@@ -405,6 +405,13 @@ impl Workspace {
     /// once when Cursio opens, are for the next time.)
     pub fn apply_config(&mut self, new: &Config, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.config, new.clone());
+        // The popover of the bar that is open lists the Automations as the file now has them: a yes on a card of an agent's ask writes the file under it.
+        if new.schedules != old.schedules
+            && let Some(open) = &self.schedules_open
+        {
+            let (list, refused) = (new.schedules.list.clone(), new.schedules.problems.len());
+            open.view().update(cx, |view, cx| view.set_schedules(list, refused, cx));
+        }
         if new.projects_removed() != old.projects_removed() {
             // The lists of projects are made when they are asked for and leave out what was taken out (`listed_projects`); a strip that was scoped to a project that was taken out is every project again.
             if self.strip_scope.as_deref().is_some_and(|root| new.project_removed(root)) {

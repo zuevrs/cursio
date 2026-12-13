@@ -4897,6 +4897,7 @@ impl Palette {
         if self.narrow != Narrow::All {
             out.push_str(&format!("  narrowed: {}\n", self.narrow.name()));
         }
+        out.push_str(&self.pick_lede_told());
         // Under `%` the list says what the look is doing while it has no rows (the files are read, no file says the words), as the window draws it.
         if self.narrow == Narrow::Text && self.rows.is_empty() {
             let (title, hint) = self.empty_words(cx);
@@ -5250,7 +5251,7 @@ impl Palette {
 
     /// How wide the card is: for the longest title of any row, and so the same whatever is typed.
     fn width(&self) -> f32 {
-        let longest = self.entries.iter().map(|entry| entry.title.chars().count()).max().unwrap_or(0);
+        let longest = self.entries.iter().map(|entry| entry.title.chars().count()).max().unwrap_or(0).max(self.pick_longest_lede());
         fit_width(longest, self.past.is_some())
     }
 
@@ -6656,12 +6657,14 @@ impl Render for Palette {
             )
         });
         // The list is as tall as its rows ask; when that is not what it was, it glides there (`glide`), and the foot with it.
-        let list_asked = if empty { 0.0 } else { list_shown(&self.stops, f32::from(viewport.height), prefixes.is_some(), pinned) } + pinned;
+        let list_asked = if empty { 0.0 } else { list_shown(&self.stops, f32::from(viewport.height), prefixes.is_some(), pinned + self.pick_room()) } + pinned;
         self.glide.ask(list_asked, shown, (f32::from(viewport.width), f32::from(viewport.height)));
         let list = self.glide.of(probe::named(
             div().id("palette-list").h(px(list_asked)).child(self.list.clone()),
             || "palette-list".to_string(),
         ));
+        // A list of a question may have lines that are only read over its rows, and a line under them that says what its keys do (`plugin_pick.rs`).
+        let (lede, hint) = (self.pick_lede(), self.pick_hint());
 
         div()
             .id("palette")
@@ -6737,6 +6740,7 @@ impl Render for Palette {
                     )
                     .children(prefixes)
                     .child(design::divider(&theme, Tone::Floating))
+                    .when_some(lede, |card, lede| card.child(lede).child(design::divider(&theme, Tone::Floating)))
                     .when(empty, |card| match reading_folder {
                         Some(reading) => card.child(reading.named("state-palette-empty")),
                         None => card.child(
@@ -6757,6 +6761,7 @@ impl Render for Palette {
                         ),
                     })
                     .when(shown, |card| card.child(list))
+                    .when_some(hint, |card, hint| card.child(hint))
                     .child(design::divider(&theme, Tone::Floating))
                     .child(
                         div()

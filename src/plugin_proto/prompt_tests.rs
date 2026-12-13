@@ -170,3 +170,19 @@ fn a_question_and_an_answer_are_the_same_after_they_cross_the_wire() {
         assert_eq!(back, answer);
     }
 }
+
+#[test]
+fn a_plugin_cannot_mark_a_row_quiet_or_quick_and_the_marks_are_on_the_wire_only_when_set() {
+    // `read` is the plugin's way in: what it lists is rows to take, whatever else it writes in them.
+    let spec = pick(json!({ "title": "t", "items": [{ "id": "a", "quiet": true, "quick": true }] })).unwrap();
+    let item = &spec.pick.expect("a list").items[0];
+    assert!(!item.quiet && !item.quick, "only the program's own card marks a row");
+    // A window of an older build is sent what it always was, and reads a row that has neither word as an ordinary row.
+    let wire = serde_json::to_string(item).unwrap();
+    assert!(!wire.contains("quiet") && !wire.contains("quick"), "{wire}");
+    let old: PromptItem = serde_json::from_str(r#"{"id":"a","title":"A"}"#).unwrap();
+    assert!(!old.quiet && !old.quick);
+    let card = PromptItem { id: "f".into(), quiet: true, quick: true, ..PromptItem::default() };
+    let back: PromptItem = serde_json::from_str(&serde_json::to_string(&card).unwrap()).unwrap();
+    assert_eq!(back, card);
+}

@@ -1782,6 +1782,10 @@ pub enum Reply {
         windows: u32,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         dropped: bool,
+        /// The words are for the Thread of `pane` as well: the window that has it puts them there as a plain note that stays (what became of an Automation that an agent asked for), besides saying them as a banner. A window of an
+        /// older build does not read this and says the banner alone.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        noted: bool,
     },
     /// The level of effort that the agent in the pane says its last turn ran at, or none where it says none (`Request::Ran`): told to a window when it attaches (if the pane has one) and every
     /// time the agent says it. The window keeps it with the pick that the Thread has at that moment, for a pick made later is no verdict on a turn that ran before it.

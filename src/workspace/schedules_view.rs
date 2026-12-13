@@ -255,6 +255,17 @@ impl SchedulesView {
         }));
     }
 
+    /// The list under the popover changed (an Automation was made, changed or taken out, by a yes on a card or by a hand on the file): the popover shows the list as it is now, and not as it was when it
+    /// was opened, so that a person who looks here after a yes sees what the yes made.
+    pub(super) fn set_schedules(&mut self, schedules: Vec<ScheduleConfig>, refused: usize, cx: &mut Context<Self>) {
+        if self.schedules == schedules && self.refused == refused {
+            return;
+        }
+        self.schedules = schedules;
+        self.refused = refused;
+        cx.notify();
+    }
+
     /// "Run now": the session server is asked to start a run of the schedule, and what it says is shown under the row.
     fn run_now(&mut self, name: String, cx: &mut Context<Self>) {
         if !self.asking.insert(name.clone()) {
@@ -550,6 +561,12 @@ impl Workspace {
 #[cfg(test)]
 mod quiet_tests;
 
+#[cfg(all(test, feature = "offscreen"))]
+mod refresh_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod answer_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -785,6 +802,25 @@ mod tests {
             click(cx, handle, "schedules-pop-new");
             // The form that opens is empty: the templates are on the page behind it.
             assert_eq!(*heard.borrow(), ["settings new form"]);
+        }
+
+        #[gpui_kit::test]
+        fn a_list_that_changes_while_the_popover_is_open_is_shown_as_it_is_now(cx: &mut TestAppContext) {
+            let (_guard, handle, view) = glance(cx, &[], 0);
+            drawn_all(cx, handle, &["schedules-pop-new"]);
+            assert!(!said(cx, &view).contains("coming: "), "nothing is made yet");
+            // A yes on a card wrote the file and the window took it up: the popover that was open on the empty list shows what was made.
+            let made = schedules(&THREE);
+            cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_schedules(made, 1, cx))).expect("the window is open");
+            cx.run_until_parked();
+            let told = said(cx, &view);
+            assert_eq!(told.lines().filter(|line| line.starts_with("coming: ")).count(), 3, "{told}");
+            drawn_all(cx, handle, &["schedules-pop-run-nightly", "schedules-pop-run-watch", "schedules-pop-run-old"]);
+            // And one that is taken out again leaves the empty list.
+            cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_schedules(Vec::new(), 0, cx))).expect("the window is open");
+            cx.run_until_parked();
+            assert!(!said(cx, &view).contains("coming: "));
+            drawn_all(cx, handle, &["schedules-pop-new"]);
         }
 
         #[gpui_kit::test]

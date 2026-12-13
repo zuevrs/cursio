@@ -56,7 +56,8 @@ struct Desk {
 fn seat(server: &Server, id: u64, draws: bool) -> (Arc<Client>, mpsc::Receiver<Frame>) {
     let (out, queue) = mpsc::sync_channel::<Frame>(1024);
     let (stream, _far_end) = UnixStream::pair().expect("a pair of sockets");
-    let client = Arc::new(Client { id, out, stream, alive: Arc::new(AtomicBool::new(true)), outside: true, native: false, feeds: AtomicBool::new(false), tabs: false, lag: Arc::new(Lag::default()) });
+    // A window that draws the questions is of a build that knows the banners of its tabs as well.
+    let client = Arc::new(Client { id, out, stream, alive: Arc::new(AtomicBool::new(true)), outside: true, native: false, feeds: AtomicBool::new(false), tabs: draws, lag: Arc::new(Lag::default()) });
     lock(&server.clients).push(client.clone());
     if draws {
         server.plugin_prompts_declared(&client);
@@ -124,7 +125,7 @@ impl Desk {
     }
 
     fn ask(&self, what: Automation, from: Option<u32>, agent: bool) -> Reply {
-        self.server.automation_asked_in(&self.config_file(), &self.history_file(), what, from, agent)
+        self.server.automation_asked_in(&self.config_file(), &self.history_file(), what, from, agent, Duration::ZERO)
     }
 
     /// The card that the window was sent, the last one: its number, who asks, and what it says.
@@ -212,18 +213,23 @@ fn an_agents_add_draws_one_card_that_says_all_of_it_and_only_a_yes_writes_the_fi
     let fields = AutomationFields { project: Some("~/app".into()), prompt: Some("Check the build".into()), ..starting("daily 09:00", PLAN) };
     let reply = desk.ask(add("morning", fields), Some(MAKER), false);
     let Reply::Automation { by_person, said } = reply else { panic!("{reply:?}") };
-    assert!(!by_person && said.contains("asked the person to make the automation morning"), "{said}");
+    // MENDED to the new fact: the ask is told in words that cannot be misread, that the person was asked and has not answered, that nothing is made until they say yes, and what to do.
+    assert!(!by_person && said.contains("has not answered") && said.contains("nothing is made until they say yes") && said.contains("answer the card"), "{said}");
     assert_eq!(desk.text(), CONFIG, "nothing is written before the person says yes");
 
     let (number, maker, spec) = desk.card().expect("a card was drawn");
     assert_eq!(maker, format!("pane-{MAKER}"), "the card says who asks: the name of its pane");
     assert_eq!(spec.title, "Make the automation \u{201c}morning\u{201d}?");
+    // MENDED to the new fact: the facts are lines that only say (`quiet`), and the two rows that answer are the only ones that can be taken, with ⌘↵ for the yes. `When` is said in the words of the list of Automations.
+    assert!(spec.placeholder.contains(&maker) && !spec.placeholder.contains("cursio"), "the card says in its own words who asks: {}", spec.placeholder);
     let items = spec.pick.expect("the card has rows").items;
     assert_eq!((items[0].id.as_str(), items[1].id.as_str()), (NO, YES), "Not now is the first row, the one that Enter takes");
     assert_eq!(items[0].title, "Not now");
-    assert!(items[2..].iter().all(|item| item.id == FACT), "the rows after the two are facts that answer nothing");
+    assert!(!items[0].quiet && !items[1].quiet && items[1].quick && !items[0].quick, "two choices, and the yes is the one that ⌘↵ takes");
+    assert!(items[2..].iter().all(|item| item.id == FACT && item.quiet), "the lines after the two are facts that answer nothing and that no key stops on");
     let facts: Vec<&str> = items[2..].iter().map(|item| item.title.as_str()).collect();
-    for wanted in ["When: daily 09:00", "Starts claude --permission-mode plan in ~/app", "Prompt: Check the build"] {
+    let when = format!("When: {}", crate::schedule_words::when_words("daily 09:00"));
+    for wanted in [when.as_str(), "Starts claude --permission-mode plan in ~/app", "Prompt: Check the build", "Name: morning"] {
         assert!(facts.contains(&wanted), "{wanted}: {facts:?}");
     }
 
@@ -296,7 +302,8 @@ fn a_card_that_was_never_looked_at_gives_way_to_the_next_ask_after_its_time() {
 fn no_window_and_a_window_that_cannot_draw_it_are_said_in_words_and_nothing_is_written() {
     let none = Desk::with(Windows::None);
     let words = said_by(none.ask(add("one", starting("daily 09:00", PLAN)), Some(MAKER), false));
-    assert!(words.contains("no window of Cursio is open") && !words.starts_with("refused"), "{words}");
+    // MENDED to the new fact: the words begin as a sentence and say that nothing is made.
+    assert!(words.contains("No window of Cursio is open to ask") && !words.starts_with("refused"), "{words}");
     let older = Desk::with(Windows::Older);
     let words = said_by(older.ask(add("one", starting("daily 09:00", PLAN)), Some(MAKER), false));
     assert!(words.contains("older build"), "{words}");
@@ -474,19 +481,23 @@ fn the_card_of_an_edit_a_rename_and_a_remove_say_what_each_does() {
     // The entry as it will be, laid over by hand: the card is built from it and from the entry that was.
     let mut now = was.clone();
     now.when = "daily 03:00".into();
-    let edit_card = card_of(&edit("nightly", Some("early"), AutomationFields { when: Some("daily 03:00".into()), ..AutomationFields::default() }), &now, Some(&was));
+    // MENDED to the new fact: `When` is said in the words of the list of Automations (`schedule_words::when_words`), and the card is built for the maker that asks.
+    let words = |when: &str| crate::schedule_words::when_words(when);
+    let edit_card = card_of(&edit("nightly", Some("early"), AutomationFields { when: Some("daily 03:00".into()), ..AutomationFields::default() }), &now, Some(&was), "omp");
     assert_eq!(edit_card.title, "Change the automation \u{201c}nightly\u{201d}?");
+    assert!(edit_card.placeholder.starts_with("omp "), "{}", edit_card.placeholder);
     let items = edit_card.pick.expect("rows").items;
     assert_eq!(items[1].title, "Change it");
     let facts: Vec<&str> = items[2..].iter().map(|item| item.title.as_str()).collect();
-    assert!(facts.iter().any(|row| row.starts_with("Was: daily 02:00, Starts claude --permission-mode plan in ~/app")), "{facts:?}");
-    assert!(facts.contains(&"Called early from now on") && facts.contains(&"When: daily 03:00") && facts.contains(&"Prompt: Fix the flaky test"), "{facts:?}");
-    let remove_card = card_of(&Automation::Remove { name: "nightly".into() }, &was, None);
+    let before = format!("Was: {}, Starts claude --permission-mode plan in ~/app", words("daily 02:00"));
+    assert!(facts.iter().any(|row| row.starts_with(&before)), "{facts:?}");
+    assert!(facts.contains(&"Called early from now on") && facts.contains(&format!("When: {}", words("daily 03:00")).as_str()) && facts.contains(&"Prompt: Fix the flaky test"), "{facts:?}");
+    let remove_card = card_of(&Automation::Remove { name: "nightly".into() }, &was, None, "omp");
     assert_eq!(remove_card.title, "Remove the automation \u{201c}nightly\u{201d}?");
     assert_eq!(remove_card.timeout, super::plugin_prompts::CARD_LASTS);
     let items = remove_card.pick.expect("rows").items;
     assert_eq!((items[0].id.as_str(), items[1].title.as_str()), (NO, "Remove it"));
-    assert!(items[2..].iter().any(|item| item.title == "When: daily 02:00"));
+    assert!(items[2..].iter().any(|item| item.title == format!("When: {}", words("daily 02:00"))));
 }
 
 #[test]
@@ -533,4 +544,164 @@ fn what_the_card_wraps_is_cut_between_words_and_whole_clusters_and_never_loses_o
     let rows = wrap(&accented, 7);
     assert!(rows.iter().all(|row| row.chars().count() <= 7 && row.starts_with('e')), "{rows:?}");
     assert_eq!(rows.concat(), accented);
+}
+
+// ---- what the person and the agent are told of an ask (his A1405: a card nobody understood, an automation nobody found) ----------------------------------------------------------------
+
+/// A Thread's pane: its program is `cursio`, which says nothing of who asks.
+const THREAD: u32 = 5926;
+
+/// The words of an ask that is made while the card is open, and answered from here: the ask waits on a thread of its own, as an agent's command does, for the answer of `answer` to the card.
+fn asked_and_answered(desk: &Desk, what: Automation, answer: impl FnOnce(&Desk, u64)) -> Reply {
+    let (server, config, history) = (desk.server.clone(), desk.config_file(), desk.history_file());
+    let asker = std::thread::spawn(move || server.automation_asked_in(&config, &history, what, Some(MAKER), false, Duration::from_secs(30)));
+    let number = (0..2000)
+        .find_map(|_| {
+            let card = desk.card().map(|(number, ..)| number);
+            card.or_else(|| {
+                std::thread::sleep(Duration::from_millis(5));
+                None
+            })
+        })
+        .expect("the card was drawn while the ask waited");
+    answer(desk, number);
+    asker.join().expect("the ask ended")
+}
+
+fn said_to_the_agent(reply: Reply) -> String {
+    let Reply::Automation { by_person: false, said } = reply else { panic!("an ask that was drawn: {reply:?}") };
+    said
+}
+
+/// The banners that the window was sent, as the pane, the words and whether the Thread is to have them.
+fn banners(desk: &Desk) -> Vec<(Option<u32>, String, bool)> {
+    let (_, queue) = desk.window.as_ref().expect("the desk has a window");
+    told(queue)
+        .into_iter()
+        .filter_map(|reply| match reply {
+            Reply::Banner { pane, text, noted, .. } => Some((pane, text, noted)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_agent_waiting_for_the_card_is_told_what_the_person_said_in_each_case() {
+    // A yes: the entry is in the file, and the agent is told so.
+    let desk = Desk::new();
+    let said = said_to_the_agent(asked_and_answered(&desk, add("morning", starting("daily 09:00", PLAN)), |desk, number| desk.yes(number)));
+    assert!(said.contains("The person said yes") && said.contains("morning") && said.contains("made"), "{said}");
+    assert_eq!(desk.names(), ["nightly", "morning"]);
+    // A no and Esc: nothing is written, and the agent is told that the person said no and that nothing was made.
+    for (what, answer) in [("not now", PromptAnswer::Picked { ids: vec![NO.into()], text: None }), ("Esc", PromptAnswer::Cancelled)] {
+        let desk = Desk::new();
+        let said = said_to_the_agent(asked_and_answered(&desk, add("morning", starting("daily 09:00", PLAN)), |desk, number| desk.answer(number, answer)));
+        assert_eq!(said, "The person said no; nothing was made", "{what}");
+        assert_eq!(desk.text(), CONFIG, "{what}");
+    }
+    // A no to a change or a removal says what was not done.
+    let desk = Desk::new();
+    let said = said_to_the_agent(asked_and_answered(&desk, Automation::Remove { name: "nightly".into() }, |desk, number| desk.answer(number, PromptAnswer::Cancelled)));
+    assert_eq!(said, "The person said no; nothing was removed");
+    assert_eq!(desk.names(), ["nightly"]);
+}
+
+#[test]
+fn an_ask_that_is_not_answered_in_time_says_so_and_nothing_is_made_until_the_yes() {
+    let desk = Desk::new();
+    let said = said_to_the_agent(desk.ask(add("morning", starting("daily 09:00", PLAN)), Some(MAKER), false));
+    assert!(said.contains("has not answered") && said.contains("nothing is made until they say yes") && said.contains("answer the card"), "{said}");
+    assert_eq!(desk.text(), CONFIG);
+    // The yes that comes later still writes it: the agent that gave up waiting is not what the file waits for.
+    let (number, ..) = desk.card().expect("the card is still there");
+    desk.yes(number);
+    assert_eq!(desk.names(), ["nightly", "morning"]);
+}
+
+#[test]
+fn a_card_that_another_question_took_away_is_told_to_the_waiting_agent_as_not_answered() {
+    let desk = Desk::new();
+    let said = said_to_the_agent(asked_and_answered(&desk, add("morning", starting("daily 09:00", PLAN)), |desk, _| {
+        let question = PromptSpec { title: "Branch name".into(), timeout: 300, ..PromptSpec::default() };
+        assert_eq!(desk.server.plugin_prompt_open("demo", 5, &question), Ok(()));
+    }));
+    assert!(said.contains("taken away") && said.contains("nothing is made"), "{said}");
+    assert_eq!(desk.text(), CONFIG);
+}
+
+#[test]
+fn the_person_is_told_in_the_thread_that_asked_what_the_answer_made_and_a_no_is_a_quiet_line_too() {
+    let desk = Desk::new();
+    let number = desk.asked(add("morning", starting("every 20m", PLAN)), Some(MAKER));
+    desk.yes(number);
+    let heard = banners(&desk);
+    let made = format!("Made the automation \u{201c}morning\u{201d}: {}", crate::schedule_words::when_words("every 20m").to_lowercase());
+    assert_eq!(heard, [(Some(MAKER), made, true)], "told to the pane that asked, to be put in its Thread as well");
+    // A rename is told by the name it has now.
+    let number = desk.asked(edit("morning", Some("early"), AutomationFields::default()), Some(MAKER));
+    desk.yes(number);
+    assert!(banners(&desk).iter().any(|(pane, text, noted)| *pane == Some(MAKER) && *noted && text.starts_with("Changed the automation \u{201c}early\u{201d}")), "a rename says the new name");
+    // A no, and Esc, leave a quiet line in the same Thread, and the file as it was.
+    for answer in [PromptAnswer::Picked { ids: vec![NO.into()], text: None }, PromptAnswer::Cancelled] {
+        let before = desk.text();
+        let number = desk.asked(add("again", starting("daily 09:00", PLAN)), Some(MAKER));
+        desk.answer(number, answer);
+        assert_eq!(banners(&desk), [(Some(MAKER), "Not made: \u{201c}again\u{201d}".to_string(), true)]);
+        assert_eq!(desk.text(), before);
+    }
+    // A yes that the file no longer allows is told as it is, and no automation is claimed.
+    let number = desk.asked(add("late", starting("daily 09:00", PLAN)), Some(MAKER));
+    std::fs::write(desk.config_file(), format!("{CONFIG}\n[[schedule]]\nname = \"late\"\nwhen = \"daily 05:00\"\nagent = \"{PLAN}\"\n")).expect("the config is written");
+    desk.yes(number);
+    let heard = banners(&desk);
+    assert!(heard.len() == 1 && heard[0].1.contains("was not changed") && !heard[0].1.starts_with("Made"), "{heard:?}");
+}
+
+#[test]
+fn a_thread_is_named_by_the_agent_that_spoke_in_it_and_never_by_the_program_that_runs_it() {
+    let desk = Desk::new();
+    let _pane = desk.server.add_test_pane(THREAD, None, "cursio", Some("omp"));
+    let pane = desk.server.pane(THREAD).expect("the pane was just made");
+    let set = |name: Option<&str>, agent: Option<&str>| {
+        let mut inner = lock(&pane.inner);
+        inner.name = name.map(str::to_string);
+        inner.status = agent.map(|agent| crate::wire::PaneStatus {
+            state: crate::wire::AgentState::Working,
+            message: None,
+            serial: 1,
+            task: None,
+            activity: None,
+            agent: Some(agent.into()),
+            subagents: Vec::new(),
+            session: None,
+            doing: None,
+        });
+    };
+    set(None, None);
+    assert_eq!(desk.server.maker_name(Some(THREAD)), "an agent", "`cursio` is what runs a Thread, and says nothing of who asks");
+    set(None, Some("omp"));
+    assert_eq!(desk.server.maker_name(Some(THREAD)), "omp");
+    set(Some("reviewer"), Some("omp"));
+    assert_eq!(desk.server.maker_name(Some(THREAD)), "reviewer (omp)", "the name the pane was given and the agent that speaks in it");
+    set(Some("OMP"), Some("omp"));
+    assert_eq!(desk.server.maker_name(Some(THREAD)), "omp", "a name that is the agent's own is said once, as the agent says it");
+    set(Some("reviewer"), None);
+    assert_eq!(desk.server.maker_name(Some(THREAD)), "reviewer");
+}
+
+#[test]
+fn a_long_text_of_an_entry_is_one_line_cut_with_an_ellipsis_and_the_prompt_of_an_ask_is_on_the_card_whole() {
+    let mut entry = Config::parse(CONFIG).expect("the config reads").schedules.list[0].clone();
+    entry.prompt = Some("check the build and tell me ".repeat(40));
+    let facts = super::automation::facts_of(&entry);
+    let prompt = facts.iter().find(|line| line.starts_with("Prompt: ")).expect("the prompt is a fact");
+    assert!(prompt.ends_with('\u{2026}') && prompt.chars().count() <= ROW * 3 + 2, "one line, cut at three rows' worth: {} characters", prompt.chars().count());
+    assert!(facts.iter().all(|line| !line.contains('\n')), "each fact is one line that the window wraps to its own width");
+    // What an ask may say is held to what the card has room for (`MOST_PROMPT`), so the cut is only for what the person's own entry already says: a prompt of an ask that is as long as a few lines is on the card as it was written.
+    let text = vec!["check the build and tell me"; 5].join(" ");
+    let short = AutomationFields { prompt: Some(text.clone()), ..starting("daily 09:00", PLAN) };
+    let desk = Desk::new();
+    let (_, _, spec) = desk.drawn(add("whole", short), Some(MAKER));
+    let items = spec.pick.expect("rows").items;
+    assert!(items.iter().any(|item| item.title == format!("Prompt: {text}")), "the whole prompt of an ask is on the card, as one line");
 }

@@ -315,9 +315,13 @@ impl Workspace {
     /// the tab. A window that does not have the pane has nothing to do, so with two windows the one that owns it shows it. A banner of no pane
     /// belongs to no tab: it is said by the system whether or not the window is in front, since nothing in the window would show it (a script
     /// outside Cursio asked, and its person is told), under the same switches (`notifications.enabled` and `programs`).
-    pub(super) fn banner_told(&mut self, pane: Option<u32>, title: Option<String>, text: String, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn banner_told(&mut self, pane: Option<u32>, title: Option<String>, text: String, noted: bool, window: &Window, cx: &mut Context<Self>) {
         match pane {
             Some(id) if self.panes.contains_key(&id) => {
+                // What became of an Automation that the agent of the pane asked for is also a line of its Thread, which stays after the banner is gone (`Reply::Banner::noted`).
+                if noted {
+                    self.thread_line(id, &text, cx);
+                }
                 let title = crate::notify_verb::banner_title(Some(&self.pane_name(id, cx)), title.as_deref());
                 self.attend(id, Kind::Told, Some(title), Some(text), window, cx);
             }
@@ -328,6 +332,18 @@ impl Workspace {
                     cx.emit(WorkspaceEvent::Notify(Note { machine: self.machine.clone(), pane: 0, kind: Kind::Told, title, body: text }));
                 }
             }
+        }
+    }
+
+    /// Puts `text` in the Thread of the pane as a plain note that stays; a pane that shows no Thread (a program of its own) has it as the note that every pane has, for a moment.
+    fn thread_line(&mut self, id: PaneId, text: &str, cx: &mut Context<Self>) {
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
+            return;
+        };
+        if terminal.read(cx).chat().is_some() {
+            terminal.update(cx, |terminal, cx| terminal.note_plainly(text, cx));
+        } else {
+            self.say_plain_for(id, text.to_string(), SETTLED, cx);
         }
     }
 
@@ -598,7 +614,7 @@ impl Workspace {
                 self.adopt_tab(name, &panes, layout.as_deref(), ratio, focus, window, cx);
             }
             News::TabShown { panes, .. } => self.tab_shown(&panes, window, cx),
-            News::Banner { pane, title, text } => self.banner_told(pane, title, text, window, cx),
+            News::Banner { pane, title, text, noted } => self.banner_told(pane, title, text, noted, window, cx),
             // A command line asked for panes to be arranged (`workspace/arrange.rs`).
             News::Arrange { ticket, what, new } => self.arrange_asked(ticket, what, new.as_deref(), window, cx),
             News::Link(link) => {

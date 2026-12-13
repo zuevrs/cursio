@@ -11,7 +11,7 @@ fn entry(verb: &str, lines: usize) -> String {
 }
 
 fn banner(windows: u32, dropped: bool) -> Reply {
-    Reply::Banner { pane: Some(3), title: Some("Build done".to_string()), text: "tests are green".to_string(), windows, dropped }
+    Reply::Banner { pane: Some(3), title: Some("Build done".to_string()), text: "tests are green".to_string(), windows, dropped, noted: false }
 }
 
 #[test]

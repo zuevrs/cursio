@@ -9603,9 +9603,18 @@ Remove it	Удалить
 Nothing changes	Ничего не изменится
 Was: {was}	Было: {was}
 Called {name} from now on	Теперь называется {name}
-The automation “{name}” is made	Автоматизация «{name}» создана
-The automation “{name}” is changed	Автоматизация «{name}» изменена
-The automation “{name}” is removed	Автоматизация «{name}» удалена
+{maker} asks to make an automation	{maker} просит создать автоматизацию
+{maker} asks to change an automation	{maker} просит изменить автоматизацию
+{maker} asks to remove an automation	{maker} просит удалить автоматизацию
+It will start by itself, with nobody at the keys	Она будет запускаться сама, когда за клавиатурой никого нет
+It will not start any more	Она больше не будет запускаться
+Name: {name}	Название: {name}
+Made the automation “{name}”: {when}	Автоматизация «{name}» создана: {when}
+Changed the automation “{name}”: {when}	Автоматизация «{name}» изменена: {when}
+Removed the automation “{name}”	Автоматизация «{name}» удалена
+Not made: “{name}”	Не создана: «{name}»
+Not changed: “{name}”	Не изменена: «{name}»
+Not removed: “{name}”	Не удалена: «{name}»
 The automation “{name}” was not changed: {why}	Автоматизация «{name}» не изменена: {why}
 Started on its time	Запущено в своё время
 Started by a change in the files	Запущено по изменению файлов

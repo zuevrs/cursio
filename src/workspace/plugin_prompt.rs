@@ -91,8 +91,10 @@ impl Workspace {
                 palette
             }
             Some(list) => {
+                // What the question says of itself while the field is empty is the line that it was given (`placeholder`, as a line to type has it), and the plugin's name and the title when it was given none.
+                let question = if spec.placeholder.is_empty() { tr_f!("{plugin}: {title}", plugin = who, title = spec.title) } else { spec.placeholder.clone() };
                 let pick = Pick {
-                    question: tr_f!("{plugin}: {title}", plugin = who, title = spec.title),
+                    question,
                     nothing: tr!("Nothing to choose from. Type your own answer and press Enter.").to_string(),
                     items: list.items.clone(),
                     multiple: list.multiple,

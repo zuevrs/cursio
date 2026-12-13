@@ -487,7 +487,6 @@ mod region_ui;
 mod resize_settle;
 #[cfg(feature = "gui")]
 mod runs_inbox;
-#[cfg(feature = "gui")]
 mod schedule_words;
 #[cfg(feature = "gui")]
 mod scale;

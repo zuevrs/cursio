@@ -63,7 +63,7 @@ fn scene(cx: &mut TestAppContext, away: bool) -> (crate::probe::WindowGuard, Any
 
 /// The server tells the window that a program asked for a banner (`Reply::Banner`, as the session hands it on).
 fn banner(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, pane: Option<u32>, title: Option<&str>, text: &str) {
-    let news = News::Banner { pane, title: title.map(str::to_string), text: text.to_string() };
+    let news = News::Banner { pane, title: title.map(str::to_string), text: text.to_string(), noted: false };
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.on_news(news, window, cx))).unwrap();
     cx.run_until_parked();
 }

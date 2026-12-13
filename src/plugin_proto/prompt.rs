@@ -95,6 +95,13 @@ pub struct PromptItem {
     /// The row is ticked (or, with one answer, lit) to begin with.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub selected: bool,
+    /// A line that is only read: it is no choice, the keys do not stop on it, and it answers nothing. The window draws it as a line over the rows (the facts of an Automation that an agent asks for). A
+    /// window of an older build lists it as a row; taking that row is an answer that is not a yes, so nothing is done.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
+    /// With one answer, ⌘↵ takes this row whichever row the keys are on, and ↵ takes the row that is lit: the line under the rows says what each key does. A plugin's list has none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quick: bool,
 }
 
 /// What `ui.pick` adds to a question: the list, and whether one or many may be taken and whether words of the person's own may stand in place of an item.
@@ -198,7 +205,7 @@ impl PromptItem {
                 let detail = words(object, "detail", DETAIL_MOST).map_err(|why| format!("item {number}: {why}"))?;
                 let icon = words(object, "icon", ICON_MOST).map_err(|why| format!("item {number}: {why}"))?;
                 let selected = flag(object, "selected").map_err(|why| format!("item {number}: {why}"))?;
-                Ok(PromptItem { id, title, subtitle, detail, icon, selected })
+                Ok(PromptItem { id, title, subtitle, detail, icon, selected, ..PromptItem::default() })
             }
             _ => Err(format!("item {number} is a string or an object with an `id`")),
         }

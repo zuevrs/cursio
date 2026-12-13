@@ -3016,6 +3016,11 @@ impl Server {
     /// count is taken (5 in a minute): over it, no window is told and the answer says `dropped`; within it, every window that knows the word
     /// is told, and the one that has the pane shows it.
     pub(crate) fn banner(&self, text: &str, title: Option<&str>, pane: Option<u32>) -> Reply {
+        self.banner_with(text, title, pane, false)
+    }
+
+    /// `banner`, and with `noted` the windows are also told to put the words in the Thread of the pane (`Reply::Banner::noted`).
+    pub(crate) fn banner_with(&self, text: &str, title: Option<&str>, pane: Option<u32>, noted: bool) -> Reply {
         use crate::notify_verb::{Verdict, plain, TEXT_LETTERS, TITLE_LETTERS};
         let text = plain(text, TEXT_LETTERS);
         if text.is_empty() {
@@ -3026,7 +3031,7 @@ impl Server {
         }
         let title = title.map(|title| plain(title, TITLE_LETTERS)).filter(|title| !title.is_empty());
         let windows: Vec<Arc<Client>> = lock(&self.clients).iter().filter(|client| client.tabs).cloned().collect();
-        let said = |windows: u32, dropped: bool| Reply::Banner { pane, title: title.clone(), text: text.clone(), windows, dropped };
+        let said = |windows: u32, dropped: bool| Reply::Banner { pane, title: title.clone(), text: text.clone(), windows, dropped, noted };
         if windows.is_empty() {
             return said(0, false);
         }

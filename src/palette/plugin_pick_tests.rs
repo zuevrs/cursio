@@ -249,3 +249,53 @@ fn the_picture_the_plugin_named_is_the_rows_and_a_row_with_none_has_the_lists_ow
     assert_eq!(icons[0], icon_for(&Choice::PromptItem(0)));
     assert_eq!(icons[2], icons[0]);
 }
+
+fn quiet(title: &str) -> PromptItem {
+    PromptItem { id: "fact".into(), title: title.into(), quiet: true, ..PromptItem::default() }
+}
+
+/// The card of an Automation that an agent asks for, as the server sends it: the two rows that answer, then the lines that only say.
+fn a_card() -> Vec<PromptItem> {
+    vec![item("no", "Not now", "Nothing changes"), PromptItem { quick: true, ..item("yes", "Make it", "") }, quiet("It will start by itself"), quiet("When: every 20 minutes")]
+}
+
+#[gpui_kit::test]
+fn lines_that_are_only_read_are_no_rows_and_the_rows_keep_the_places_of_their_items(cx: &mut TestAppContext) {
+    let (_guard, handle, palette, heard) = open(cx, pick(a_card(), false, false));
+    assert_eq!(choices(cx, &palette), [Choice::PromptItem(0), Choice::PromptItem(1)], "a line that is only read is no row, so no key stops on it");
+    let said = told(cx, &palette);
+    assert!(said.contains("note: It will start by itself\n") && said.contains("note: When: every 20 minutes\n"), "{said}");
+    // The keys begin on the first row, and what that takes is the answer by its own id.
+    press(cx, handle, &palette, "enter");
+    assert_eq!(*heard.borrow(), [picked(&["no"], None)]);
+}
+
+#[gpui_kit::test]
+fn a_list_that_has_no_such_lines_and_no_quick_row_says_none_of_them(cx: &mut TestAppContext) {
+    let (_guard, _handle, plain, _heard) = open(cx, pick(three(), false, false));
+    let said = told(cx, &plain);
+    assert!(!said.contains("note:") && !said.contains("keys:"), "{said}");
+}
+
+#[gpui_kit::test]
+fn a_quick_row_means_nothing_in_a_list_of_many(cx: &mut TestAppContext) {
+    let (_guard, _handle, many, _heard) = open(cx, pick(a_card(), true, false));
+    assert!(!told(cx, &many).contains("keys:"));
+}
+
+#[gpui_kit::test]
+fn the_quick_row_is_what_the_second_way_takes_from_any_row_and_the_line_under_the_rows_says_what_each_key_does(cx: &mut TestAppContext) {
+    let (_guard, handle, palette, heard) = open(cx, pick(a_card(), false, false));
+    let said = told(cx, &palette);
+    assert!(said.contains("keys: \u{21b5} not now \u{b7} ") && said.contains(" make it\n"), "on Not now: Enter is not now and the second key is the yes: {said}");
+    // ⌘↵ on the lit row `Not now` is a yes: the one deliberate way to it that is not a move onto the row.
+    cx.update_window(handle, |_, window, cx| palette.update(cx, |palette, cx| palette.run(0, true, false, window, cx))).unwrap();
+    assert_eq!(*heard.borrow(), [picked(&["yes"], None)]);
+    heard.borrow_mut().clear();
+    // On the yes itself the line says only what Enter does.
+    press(cx, handle, &palette, "down");
+    let said = told(cx, &palette);
+    assert!(said.contains("keys: \u{21b5} make it\n") && !said.contains(" \u{b7} "), "{said}");
+    press(cx, handle, &palette, "enter");
+    assert_eq!(*heard.borrow(), [picked(&["yes"], None)]);
+}
