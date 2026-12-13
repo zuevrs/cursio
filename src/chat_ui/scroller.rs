@@ -782,6 +782,12 @@ impl MessageScrollerState {
     /// so that the frame that is being drawn asks for the next. It asks for none itself and notifies nothing: it is called from the draw of the list. A jump that
     /// is over puts the list on its place here, in the frame in which the last of the move is given.
     fn wheel_frame(&mut self, now: Instant) -> bool {
+        // A jump to the end goes to where the end is in this frame (`Wheel::chase_end`): what the agent wrote or ran since the jump began has grown it, and the list is not left to be
+        // put on the end by all of that in one frame when the move is over.
+        if self.wheel.is_jumping_to_end() {
+            let down = self.room().down;
+            self.wheel.chase_end(down, now);
+        }
         let step = self.wheel.step(now);
         if step.by != 0.0 {
             self.scroll_by(step.by);

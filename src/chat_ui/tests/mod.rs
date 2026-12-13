@@ -358,3 +358,5 @@ mod list_cut;
 mod devin_plan_card;
 // What a reader hears for the header of a helper's card: its title, its kind and how the helper stands, in every state.
 mod helper_header_name;
+// A jump to the end of the Thread while the agent writes goes to the end where it is, as arithmetic: the list is put on it within half a line and not by all that was written meanwhile.
+mod jump_chase;

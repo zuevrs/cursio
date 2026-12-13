@@ -1016,3 +1016,5 @@ mod sheet_over_foot;
 mod folding_headers;
 // What a person types, pastes and composes into the field, put through hard input: odd texts, a megabyte, a cancelled composition, words too long to send.
 mod composer_inputs;
+// The Thread while the agent writes and the way back to the latest pressed in the middle of it: no decision changes and no row moves on a tick of the stream, and a press ends on the end and follows it.
+mod arrow_stream;
