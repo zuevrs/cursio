@@ -8,6 +8,27 @@ pub(super) fn model_menu_key() -> &'static str {
     crate::keymap::live::chord_or("\u{2318}/", "ctrl-/")
 }
 
+/// What the chip of the model says when it is rested on: the action and its key, and under them what the chip leaves out, which is nothing that a person must open the menu to find: the name
+/// whole where the chip says less of it (`chat_options::chip_name`), and the level in the agent's own words where the chip says it in bars; then the key that goes to the next level, where the
+/// agent lists levels to go through, and the mode where it is not the one the agent begins in.
+fn chip_tip(control: &chat_options::ModelControl, mark: Option<&access::Mark>, key: String, theme: Theme) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static {
+    let mut says = Vec::new();
+    if control.name_in_use() != control.chip {
+        says.push(control.name_in_use().to_string());
+    }
+    if let Some(level) = level_words(control) {
+        // The words of a switch (`Thinking off`) stand alone; a level is said under the name of the option that it is a level of (`Effort: High`).
+        says.push(if level.starts_with("Thinking ") { level } else { format!("{}: {}", control.levels_title, level) });
+    }
+    let mut rows = vec![(SharedString::from(tr!("Switch model")), Some(SharedString::from(key)))];
+    if control.levels_id.is_some() && control.levels.len() > 1 && control.forced.is_none() {
+        if let Some(keys) = crate::keymap::live::tip_keys("thread-next-thinking", "\u{2325}T") {
+            rows.push((SharedString::from(tr!("Next level")), Some(SharedString::from(keys))));
+        }
+    }
+    widgets::tip_stack_of(rows, says, mark.map(|mark| SharedString::from(mark.words.clone())), theme)
+}
+
 /// What an undo of a turn is about (`ChatView::turn_hunks_to_put_back`): the folder of the Thread; the hunks to put back, each with the words of its tool; where in the last part each of those stands; and every hunk of the turn
 /// that is the person's, as (tool id, hunk, row).
 pub(super) type TurnHunks = (PathBuf, Vec<(Option<String>, chat_tools::ToolHunk)>, Vec<usize>, Vec<(String, usize, usize)>);
@@ -46,7 +67,9 @@ impl RenderOnce for TippedChip {
         let mut now = gate.get();
         now.seen_open(self.open, widgets::pointer(window));
         gate.set(now);
-        let anchor = widgets::Anchor::default();
+        // The card stands over the chip, centred on it, whatever the width of the window: the chip is at the right of the field, and a card that is taller than a line would otherwise stand at its
+        // left, over the words that are being written, as soon as the chip is narrow enough to have its middle in the last quarter of the window.
+        let anchor = widgets::Anchor::default().beside(widgets::TipSide::Above);
         anchor.gated(&gate);
         let tip = self.tip;
         let mut frame = div().id(self.id).flex_none().max_w_full();
@@ -55,13 +78,13 @@ impl RenderOnce for TippedChip {
     }
 }
 
-/// How the chip of the model is made: whole; without how much it thinks (the stacked bar's old way of saying less, `slots::plan_with_bare`); with its mark and its level
-/// only; with its mark alone (the card's row, `slots::one_row`); whole with the name as the row has room for it (`slots::Form::Full`).
+/// How the chip of the model is made: whole (its mark, its name and how much it thinks); with its mark and its name only (what the card gives up first where the room is short,
+/// `slots::Form::Name`, and the way of the stacked bar, `slots::plan_with_bare`); with its mark alone (`slots::Form::Mark`); whole with the name as the row has room for it
+/// (`slots::Form::Full`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Chip {
     Whole,
-    NoLevel,
-    Level,
+    Name,
     Mark,
     Full,
 }
@@ -170,19 +193,19 @@ impl ChatView {
             self.want_model_menu();
         }
         self.model_list_seen(cx, control);
-        // The chip says the model and, after it and dimmer, how much it thinks. Where the room is short it says less: the card asks for its mark and level only, then for its mark
-        // alone (`slots::one_row`), and the bar of the stacked card for the name without the word of how much it thinks, as it always did (`slots::plan_with_bare`).
+        // The chip says the model and, after it, in bars, how much it thinks. Where the room is short it says less: the card asks for the mark and the name without the bars, then for the mark alone
+        // (`slots::one_row`), and the bar of the stacked card for the name without the bars (`slots::plan_with_bare`).
         let mark = setup.mark();
         let whole = self.model_chip(cx, control, at, Chip::Whole, extras, mark.as_ref(), &live, &view);
         let mut entry = slots::Entry::new(slots::Slot::Model, whole);
         let level = level_words(control).is_some();
         if level {
-            entry = entry.without_effort(self.model_chip(cx, control, at, Chip::NoLevel, extras, mark.as_ref(), &live, &view));
+            entry = entry.without_effort(self.model_chip(cx, control, at, Chip::Name, extras, mark.as_ref(), &live, &view));
         }
-        let level_chip = level.then(|| self.model_chip(cx, control, at, Chip::Level, extras, mark.as_ref(), &live, &view));
+        let name_chip = level.then(|| self.model_chip(cx, control, at, Chip::Name, extras, mark.as_ref(), &live, &view));
         // A model whose name is longer than the chip says it has a chip of its own for the row that has room for the name (`chat_options::CHIP_ROOM`): the bar cuts it by the room.
         let full = control.chip_with_room().map(|_| self.model_chip(cx, control, at, Chip::Full, extras, mark.as_ref(), &live, &view));
-        Some(entry.shorter(level_chip, self.model_chip(cx, control, at, Chip::Mark, extras, mark.as_ref(), &live, &view)).with_room(full))
+        Some(entry.shorter(name_chip, self.model_chip(cx, control, at, Chip::Mark, extras, mark.as_ref(), &live, &view)).with_room(full))
     }
 
     /// The controls of the card's row that the rule says (`calm`) for what the Thread is now (`setup`): how freely the agent acts, the plan that is left where it is nearly gone, and
@@ -291,16 +314,28 @@ impl ChatView {
         // An agent that says nothing of its models has itself to show in this chip: it is named as the model all the same.
         let id = if control.id.is_empty() { "model" } else { control.id.as_str() };
         let mut parts = vec![widgets::disc(14.0, crate::mark::auto_rgb(&control.mark), agent_face(&control.mark), None, theme).into_any_element()];
-        if matches!(form, Chip::Whole | Chip::NoLevel | Chip::Full) {
+        // The mark alone says no name; every other form does, and the sign of how much it thinks is the first thing that the card gives up where the room is short (`Form::Name`).
+        if form != Chip::Mark {
             let words = if form == Chip::Full { control.chip_with_room().unwrap_or_else(|| control.chip.clone()) } else { control.chip.clone() };
             // The name of a model that is the person's own is a mask while the window hides what is private (`hide_private`, the app's word).
             let words = crate::privacy::chip_words(crate::privacy::hidden(cx), control, words);
             let name = chip_words(words).text_color(inks.name);
             parts.push(named(name, || "chat-model-name".to_string()).into_any_element());
         }
-        if let Some(level) = level_words(control).filter(|_| matches!(form, Chip::Whole | Chip::Level | Chip::Full)) {
-            let level = field::lifted(SharedString::from(level), META).flex_none().text_color(inks.effort);
-            parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
+        if matches!(form, Chip::Whole | Chip::Full) {
+            match effort_card::sign_of(control) {
+                effort_card::Sign::Nothing => {}
+                // Levels that make no track (a switch, two of them) have no bars to be lit: the chip says the agent's word, as it always did.
+                effort_card::Sign::Word(level) => {
+                    let level = field::lifted(SharedString::from(level), META).flex_none().text_color(inks.effort);
+                    parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
+                }
+                effort_card::Sign::Bars(bars) => {
+                    // The quiet ink while the level is where the agent usually works, the ink of the name once it was moved away from there.
+                    let bars = effort_card::bars_element(bars, if bars.away { inks.name } else { inks.effort });
+                    parts.push(named(bars, || "chat-model-level".to_string()).into_any_element());
+                }
+            }
         }
         // The mode, while it is not the one the agent begins in: a quiet mark after the words, in every form of the chip, since it is the one thing of the mode that the bar says.
         if let Some(mark) = mark {
@@ -368,12 +403,8 @@ impl ChatView {
         }
         // A menu of the footer is open (the Thread is told by every chip's button, `menu_changed`): none of the tips of the foot is drawn over it.
         let open = self.placing.menu;
-        // A chip that wears the mark of the mode says the mode under its title.
-        let key = model_menu_key().to_string();
-        let tip: TipMaker = match mark {
-            Some(mark) => Rc::new(widgets::tip_rows_of(vec![(SharedString::from(tr!("Switch model")), Some(SharedString::from(key)))], Some(SharedString::from(mark.words.clone())), theme)),
-            None => Rc::new(widgets::tip(tr!("Switch model"), None, Some(key), theme)),
-        };
+        // The tip says the name whole where the chip says less of it, the level in words, and the keys; a chip that wears the mark of the mode says the mode under them.
+        let tip: TipMaker = Rc::new(chip_tip(control, mark, model_menu_key().to_string(), theme));
         TippedChip { id: ("model-tip", at).into(), open, tip, chip }.into_any_element()
     }
 

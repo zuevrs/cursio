@@ -18,12 +18,12 @@ fn at_rest() -> Vec<Item> {
     [(Slot::Attach, HEIGHT), (Slot::Model, 130.0), (Slot::Voice, HEIGHT), (Slot::Send, HEIGHT)].into_iter().map(|(slot, width)| Item { slot, width }).collect()
 }
 
-/// The same with a model whose name is as long as a gateway's (`deepseek-official Max`): a chip of 190 whole, 70 with its mark and its level, and 28 with its mark alone.
+/// The same with a model whose name is as long as a gateway's (`deepseek-official Max`): a chip of 190 whole, 70 with its mark and its name only, and 28 with its mark alone.
 fn long_name() -> Vec<Item> {
     at_rest().into_iter().map(|item| if item.slot == Slot::Model { Item { slot: Slot::Model, width: 190.0 } } else { item }).collect()
 }
 
-const SHORTER: Short = Short { level: Some(70.0), mark: HEIGHT, full: None };
+const SHORTER: Short = Short { name: Some(70.0), mark: HEIGHT, full: None };
 
 #[test]
 fn a_thread_at_rest_is_a_row_in_a_pane_of_700_and_the_words_have_all_that_the_controls_leave() {
@@ -42,11 +42,11 @@ fn a_thread_at_rest_is_a_row_in_a_pane_of_700_and_the_words_have_all_that_the_co
 fn the_chip_says_less_before_the_words_have_less_than_their_least_and_the_row_is_a_row_down_to_the_floor() {
     let items = long_name();
     let at = |pane: f32| one_row(bar_in(pane), &items, Some(SHORTER), None);
-    // The whole chip (190) leaves the words their 160 from a bar of 446 (a pane of 494); the chip with its mark and its level (70) from a bar of 326 (a pane of 374); under that it is
+    // The whole chip (190) leaves the words their 160 from a bar of 446 (a pane of 494); the chip with its mark and its name (70) from a bar of 326 (a pane of 374); under that it is
     // its mark alone (24), and the words have their floor of 88 from a bar of 208 (a pane of 256). Mended to the new fact (the controls are 24 and were 28, so each edge is 12 points
     // of pane nearer, and the floor 16: three controls stand in the row beside the words and four beside the mark alone): they were 506, 386 and 272. The last control ends 4 in from the
     // bar's room (`field::SEND_INSET`, his A1037g), and the words and the chip give those 4.
-    for (pane, form) in [(900.0, Form::Whole), (520.0, Form::Whole), (494.0, Form::Whole), (493.0, Form::Level), (400.0, Form::Level), (374.0, Form::Level), (373.0, Form::Mark), (300.0, Form::Mark), (290.0, Form::Mark)] {
+    for (pane, form) in [(900.0, Form::Whole), (520.0, Form::Whole), (494.0, Form::Whole), (493.0, Form::Name), (400.0, Form::Name), (374.0, Form::Name), (373.0, Form::Mark), (300.0, Form::Mark), (290.0, Form::Mark)] {
         let row = at(pane);
         assert!(row.fits, "a pane of {pane} is a row: {row:?}");
         assert_eq!(row.form, form, "a pane of {pane}: {row:?}");
@@ -59,8 +59,8 @@ fn the_chip_says_less_before_the_words_have_less_than_their_least_and_the_row_is
     // The edge of each form is whole: the room that a form needs gives it, a point less gives the next.
     let wanted = |model: f32| field::TEXT_LEAST + field::PLUS_INSET + HEIGHT + GAP + GAP + model + GAP + HEIGHT + GAP + HEIGHT + field::SEND_INSET;
     assert_eq!(one_row(wanted(190.0), &items, Some(SHORTER), None).form, Form::Whole);
-    assert_eq!(one_row(wanted(190.0) - 1.0, &items, Some(SHORTER), None).form, Form::Level);
-    assert_eq!(one_row(wanted(70.0), &items, Some(SHORTER), None).form, Form::Level);
+    assert_eq!(one_row(wanted(190.0) - 1.0, &items, Some(SHORTER), None).form, Form::Name);
+    assert_eq!(one_row(wanted(70.0), &items, Some(SHORTER), None).form, Form::Name);
     assert_eq!(one_row(wanted(70.0) - 1.0, &items, Some(SHORTER), None).form, Form::Mark);
     // A chip that has no shorter forms (the row is asked with none) says what it says and the row is a row where the words keep the floor.
     assert!(one_row(bar_in(300.0), &items, None, None).text < field::TEXT_FLOOR && !one_row(bar_in(300.0), &items, None, None).fits, "no mark to give: the whole chip leaves the words {}", one_row(bar_in(300.0), &items, None, None).text);
@@ -69,11 +69,11 @@ fn the_chip_says_less_before_the_words_have_less_than_their_least_and_the_row_is
 #[test]
 fn a_model_that_has_no_level_goes_from_its_whole_chip_to_its_mark() {
     let items = long_name();
-    let none = Short { level: None, mark: HEIGHT, full: None };
+    let none = Short { name: None, mark: HEIGHT, full: None };
     let (wide, narrow) = (one_row(bar_in(700.0), &items, Some(none), None), one_row(bar_in(380.0), &items, Some(none), None));
     assert_eq!((wide.form, narrow.form), (Form::Whole, Form::Mark), "{wide:?} {narrow:?}");
-    // A level that is not shorter than the chip is no form of it.
-    let same = Short { level: Some(190.0), mark: HEIGHT, full: None };
+    // A name chip that is not shorter than the whole chip is no form of it.
+    let same = Short { name: Some(190.0), mark: HEIGHT, full: None };
     assert_eq!(one_row(bar_in(380.0), &items, Some(same), None).form, Form::Mark);
 }
 
@@ -112,7 +112,7 @@ fn a_bar_with_no_model_has_the_mode_and_the_ring_in_its_row_and_a_control_that_i
 
 #[test]
 fn the_mode_says_its_picture_alone_before_the_model_says_less_and_the_ring_stands_after_the_model() {
-    // The chip of the mode gives up its words first (28 wide with its picture alone), and only then the model's chip says its mark and its level, and then its mark alone.
+    // The chip of the mode gives up its words first (28 wide with its picture alone), and only then the model's chip says its mark and its name, and then its mark alone.
     let mut items = at_rest();
     items.push(Item { slot: Slot::Mode, width: 96.0 });
     items.push(Item { slot: Slot::Ring, width: HEIGHT });
@@ -125,8 +125,8 @@ fn the_mode_says_its_picture_alone_before_the_model_says_less_and_the_ring_stand
     assert_eq!(whole.plan.rows, vec![vec![Slot::Attach, Slot::Mode, Slot::Model, Slot::Ring, Slot::Voice, Slot::Send]], "the mode before the model, the ring after it");
     let picture = at(wanted(96.0, 130.0) - 1.0);
     assert_eq!((picture.form, picture.narrow), (Form::Whole, true), "the mode gives up its words and the model keeps its own: {picture:?}");
-    let level = at(wanted(28.0, 130.0) - 1.0);
-    assert_eq!((level.form, level.narrow), (Form::Level, true), "{level:?}");
+    let named = at(wanted(28.0, 130.0) - 1.0);
+    assert_eq!((named.form, named.narrow), (Form::Name, true), "{named:?}");
     let mark = at(wanted(28.0, 70.0) - 1.0);
     assert_eq!((mark.form, mark.narrow), (Form::Mark, true), "{mark:?}");
 }
@@ -147,9 +147,9 @@ fn words_that_need_more_room_than_the_least_have_the_chips_say_less_for_them_bef
     let picture = at(field::TEXT_LEAST + 40.0);
     assert_eq!((picture.form, picture.narrow, picture.fits), (Form::Whole, true, true), "the mode gives its words up first: {picture:?}");
     assert!(picture.text >= field::TEXT_LEAST + 40.0 - EPS, "and the words have what they need: {}", picture.text);
-    let level = at(picture.text + 1.0);
-    assert_eq!((level.form, level.narrow), (Form::Level, true), "then the model its name: {level:?}");
-    let mark = at(level.text + 1.0);
+    let named = at(picture.text + 1.0);
+    assert_eq!((named.form, named.narrow), (Form::Name, true), "then the model its name: {named:?}");
+    let mark = at(named.text + 1.0);
     assert_eq!((mark.form, mark.narrow), (Form::Mark, true), "then its mark alone: {mark:?}");
     let beyond = at(mark.text + 1.0);
     assert_eq!((beyond.form, beyond.narrow, beyond.fits), (Form::Mark, true, true), "a line that needs more than the shortest chips leave is the row that they make: {beyond:?}");
@@ -171,7 +171,7 @@ fn the_stacked_cards_bar_keeps_its_four_controls_in_one_row_with_the_chip_as_who
     let items = long_name();
     // Held: the `+`, the voice and the send are 24 each and the chip is 190, 70 or 24, with 4 between the four: 274, 154 or 108 (`STACK_LEAST`). Mended to the new fact (the controls were 28:
     // 286, 166 and 124).
-    for (width, form) in [(400.0, Form::Whole), (274.0, Form::Whole), (273.9, Form::Level), (154.0, Form::Level), (153.9, Form::Mark), (STACK_LEAST, Form::Mark)] {
+    for (width, form) in [(400.0, Form::Whole), (274.0, Form::Whole), (273.9, Form::Name), (154.0, Form::Name), (153.9, Form::Mark), (STACK_LEAST, Form::Mark)] {
         let (plan, said, _) = stacked_forms(width, &items, Some(SHORTER), None).unwrap_or_else(|| panic!("{width} has room for the four with the mark alone"));
         assert_eq!(said, form, "{width}");
         assert_eq!(plan.rows, vec![vec![Slot::Attach, Slot::Model, Slot::Voice, Slot::Send]], "{width}: one row, the `+` at the left and the model, the mic and the send at the right");

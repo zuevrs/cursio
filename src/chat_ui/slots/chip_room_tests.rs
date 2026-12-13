@@ -15,8 +15,8 @@ fn items() -> Vec<Item> {
     [(Slot::Attach, HEIGHT), (Slot::Model, 190.0), (Slot::Voice, HEIGHT), (Slot::Send, HEIGHT)].into_iter().map(|(slot, width)| Item { slot, width }).collect()
 }
 
-/// The chip with its name whole is 300 points; with its mark and its level it is 70, and with its mark alone `HEIGHT`.
-const WITH_ROOM: Short = Short { level: Some(70.0), mark: HEIGHT, full: Some(300.0) };
+/// The chip with its name whole is 300 points; with its mark and its name only it is 70, and with its mark alone `HEIGHT`.
+const WITH_ROOM: Short = Short { name: Some(70.0), mark: HEIGHT, full: Some(300.0) };
 
 /// The bar that leaves the chip of `model` points the words' least and no more: the `+` with its inset and gap, and the model, the voice and the send with a gap before each, and the
 /// inset that the last control stands in from the bar's end (`field::SEND_INSET`). Mended to the facts of today's main (2026-11-22, the squash of `pack_small_mends_mac_1120`): this
@@ -47,7 +47,7 @@ fn a_chip_with_a_longer_name_takes_what_the_words_can_spare_and_the_name_is_cut_
 #[test]
 fn a_row_that_has_no_more_than_the_short_chip_is_as_it_was() {
     // From the room that the short chip needs (190) down: no spare room, so no longer name, and then the ladder of the short forms as before.
-    for (model, form) in [(190.0, Form::Whole), (189.0, Form::Level), (70.0, Form::Level), (69.0, Form::Mark)] {
+    for (model, form) in [(190.0, Form::Whole), (189.0, Form::Name), (70.0, Form::Name), (69.0, Form::Mark)] {
         let row = one_row(wanted(model), &items(), Some(WITH_ROOM), None);
         assert_eq!((row.form, row.plan.model), (form, None), "a bar with {model} for the chip: {row:?}");
         assert_eq!(row, one_row(wanted(model), &items(), Some(Short { full: None, ..WITH_ROOM }), None), "a name that the short chip says whole changes nothing");
@@ -73,5 +73,5 @@ fn the_stacked_cards_bar_says_the_name_by_the_room_that_is_left() {
     assert!(plan.model.is_some_and(|room| (room - (350.0 - beside)).abs() < 0.01), "the name is cut at the room that is left: {plan:?}");
     let (plan, form, _) = at(beside + 190.0);
     assert_eq!((form, plan.model), (Form::Whole, None), "a bar that holds the short chip and no more is as it was");
-    assert_eq!(at(beside + 190.0 - 0.1).1, Form::Level);
+    assert_eq!(at(beside + 190.0 - 0.1).1, Form::Name);
 }

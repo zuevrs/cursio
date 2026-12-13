@@ -15,6 +15,7 @@
 //! other list keeps its rows.
 
 mod arrival;
+mod bars;
 mod card;
 mod colours;
 mod drag;
@@ -30,6 +31,7 @@ mod sparkles;
 mod sprite;
 mod stops;
 
+pub(super) use bars::{Sign, element as bars_element, sign_of};
 pub(super) use card::{Aim, CardEvent, EffortCard, STRIP_BLOCK};
 pub(super) use paint::CARD_W;
 #[cfg(all(test, feature = "offscreen"))]

@@ -5,6 +5,8 @@ use crate::chat;
 
 mod efforts;
 pub use efforts::ModelRange;
+mod chip_name;
+pub use chip_name::chip_name;
 
 /// Maximum character count on a footer setting chip before truncation with an ellipsis. It is the room of a chip where no row says how much there is (the lists, the rail's
 /// line); the model's chip in the card's row takes the room that its row has (`CHIP_ROOM`).
@@ -134,8 +136,13 @@ impl ModelControl {
     /// What the chip says of the name where its row has room for more than `chip` does (`CHIP_ROOM`, the same rule for a qualifier in brackets as `chip` has): none where that is
     /// no more than the chip says, which is every name of `CHIP_WORDS` letters or less.
     pub fn chip_with_room(&self) -> Option<String> {
-        let words = model_chip_label(self.name_in_use(), CHIP_ROOM);
+        let words = chip_name(self.name_in_use(), &self.names(), CHIP_ROOM);
         (words.chars().count() > self.chip.chars().count()).then_some(words)
+    }
+
+    /// The names of the agent's models as its list has them: what the chip tells the model in use from (`chip_name`).
+    pub fn names(&self) -> Vec<&str> {
+        self.rows.iter().map(|row| row.title.as_str()).collect()
     }
 }
 
@@ -213,19 +220,11 @@ pub fn short(value: &str, most: usize) -> String {
     }
 }
 
-/// The label on the model chip: strips a trailing parenthetical qualifier like `" (auto, off-peak)"` when the full label is longer than a short chip says
-/// (the menu shows the full qualifier on its row), then cuts it at `room` letters, between whole clusters and with an ellipsis, so that it fits the row that has that room: `CHIP_WORDS`
-/// for the short chip, `CHIP_ROOM` where the row has room for the name.
+/// The label on the model chip of a model that has no others to be told from (`chip_name` says what it keeps of the name): the provider in brackets or before a slash and, where the name is longer than
+/// a short chip says, any qualifier in brackets (the menu shows the full name on its row), then cut at `room` letters, between whole clusters and with an ellipsis, so that it fits the row that has
+/// that room: `CHIP_WORDS` for the short chip, `CHIP_ROOM` where the row has room for the name.
 pub fn model_chip_label(name: &str, room: usize) -> String {
-    let trimmed = if name.chars().count() > CHIP_WORDS && name.ends_with(')') {
-        match name.find(" (") {
-            Some(idx) if name[..idx].chars().count() >= 4 => name[..idx].trim_end(),
-            _ => name,
-        }
-    } else {
-        name
-    };
-    short(trimmed, room)
+    chip_name(name, &[], room)
 }
 
 /// Whether the name of a model or of its provider is one that has a logo: what the card of an agent or the table of the other programs says (`vendors::logos`), as the marks of
@@ -703,9 +702,10 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
         let searchable = rows.len() > 8;
         // A model that the agent never named (no model in use, or one with no words) is its default one: the chip says the agent's own word for it, and not nothing.
         let shown = [name, value].into_iter().find(|words| !words.trim().is_empty()).map_or_else(|| default_model_word(&rows), str::to_string);
+        let chip = chip_name(&shown, &rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), CHIP_WORDS);
         Some(ModelControl {
             id: setting.id.clone(),
-            chip: model_chip_label(&shown, CHIP_WORDS),
+            chip,
             level,
             mark,
             searchable,
@@ -1630,6 +1630,9 @@ mod efforts_tests;
 mod devin_levels_tests;
 
 #[cfg(test)]
+mod chip_name_tests;
+
+#[cfg(test)]
 mod tests {
     use super::fixtures;
     use crate::vendors::omp::OMP_DEFAULT_MODE_NOTE;
@@ -1703,10 +1706,14 @@ mod tests {
         assert_eq!(model_chip_label("DeepSeek-V4.1-Flash (auto, off-peak)", CHIP_WORDS), "DeepSeek-V4.1-Flash");
         assert_eq!(model_chip_label("GLM-5.3-FlashX (llm-router)", CHIP_WORDS), "GLM-5.3-FlashX");
         assert_eq!(model_chip_label("Default (recommended)", CHIP_WORDS), "Default (recommended)");
+        // Mended to the new fact: the provider before a slash is no part of the name that the chip cuts (`chip_name`), so the cut is of the model's own id.
         assert_eq!(
             model_chip_label("anthropic/claude-sonnet-4-20250514-with-a-very-long-name-thinking", CHIP_WORDS),
-            short("anthropic/claude-sonnet-4-20250514-with-a-very-long-name-thinking", CHIP_WORDS)
+            short("claude-sonnet-4-20250514-with-a-very-long-name-thinking", CHIP_WORDS)
         );
+        // And the provider in brackets goes from a short name too, where it was kept when the name was no longer than the chip says.
+        assert_eq!(model_chip_label("GLM-5.3-Flash (z.ai)", CHIP_WORDS), "GLM-5.3-Flash");
+        assert_eq!(model_chip_label("Auto (Gemini 3)", CHIP_WORDS), "Auto (Gemini 3)", "a qualifier that is no provider stays on a short name");
     }
 
     #[test]

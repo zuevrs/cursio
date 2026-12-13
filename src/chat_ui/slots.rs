@@ -12,7 +12,7 @@
 //! The controls, then (the owner's A910, way C, build305; and the foot line under the card is gone, the owner's A1395): the CARD's row, each control 24 high and 4 from the next, the whole
 //! row 8 in from the sides and the bottom of the card: the `+` at the left, the mode and the model's chip, the ring of the context, the voice and the Send (or Stop) at the right, where the
 //! eye ends. The model is in the card, in the row of the words, and it says less before the words of the field have less than `field::TEXT_LEAST`, or than the line that is written needs: the mode says its picture alone
-//! first, then the model its mark, name and level, then its mark and level, then its mark alone (`Form`, `one_row`, `one_row_for`, `stacked_forms`); never the stacked card for one line of words. A setting that is not
+//! first, then the model the bars of how much it thinks, then its name by the room that is left, then its mark alone (`Form`, `one_row`, `one_row_for`, `stacked_forms`); never the stacked card for one line of words. A setting that is not
 //! the usual, what the Thread was given and a button of a plugin are controls of the stacked card's row, which the card is where one of them stands; where they do not all fit what does not
 //! goes behind the overflow, which opens the same menus as a list, and the order in which the controls are kept is the order in which they are missed least last (`Slot::keeping`). Nothing in
 //! the row wraps and nothing is made smaller to fit.
@@ -31,6 +31,8 @@ mod row;
 mod row_tests;
 #[cfg(test)]
 mod chip_room_tests;
+#[cfg(test)]
+mod cut_chip_tests;
 
 /// How high every control of the bar is (the card's `field::CONTROLS`, the Send button's too), and the room between one and the next.
 pub(super) const HEIGHT: f32 = field::CONTROLS;
@@ -157,13 +159,14 @@ impl Slot {
     }
 }
 
-/// How the chip of the model is drawn in the card (the owner's A910): WHOLE (its mark, its name and how much it thinks), the MARK and the LEVEL only, or the MARK alone. The
-/// card says less of the model before it gives the words less than `field::TEXT_LEAST`, and it is the chip that says less, never the stacked card for one line of words.
+/// How the chip of the model is drawn in the card (the owner's A910): WHOLE (its mark, its name and how much it thinks), the MARK and the NAME only, or the MARK alone. The
+/// card says less of the model before it gives the words less than `field::TEXT_LEAST`, and it is the chip that says less, never the stacked card for one line of words. The sign of how much
+/// the model thinks goes first, then the name is cut by the room that is left (it ends in an ellipsis, down to `MODEL_LEAST`), and the mark alone is the last.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Form {
     #[default]
     Whole,
-    Level,
+    Name,
     Mark,
     /// The chip of a model whose name is longer than the short chip says it (`Short::full`), where the row has room for more of the name than the short chip has: the words keep
     /// their least and the chip takes the rest, up to the name whole, and the layout cuts what is beyond the room with an ellipsis (`Plan::model`), so a name is cut by the room
@@ -171,11 +174,11 @@ pub(super) enum Form {
     Full,
 }
 
-/// How wide the two shorter chips of the model are, in points: `level` is none for a model that has no level to say. `full` is how wide its chip is with the name whole, for a model
+/// How wide the two shorter chips of the model are, in points: `name` (the mark and the name, without how much it thinks) is none for a model that has no level to say, whose whole chip is that. `full` is how wide its chip is with the name whole, for a model
 /// whose name is longer than its whole chip says it (`chat_options::ModelControl::chip_with_room`), and none for every other.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Short {
-    pub level: Option<f32>,
+    pub name: Option<f32>,
     pub mark: f32,
     pub full: Option<f32>,
 }
@@ -351,7 +354,7 @@ fn is_of_the_row(slot: Slot) -> bool {
 }
 
 /// The ways that the mode's chip and the model's chip say less, in the order in which they do it: the chip of the model stays whole while the chip of the mode gives up its words for its picture
-/// (`compact`, where it has one), and then the model says its mark and its level only, and then its mark alone. Each is the width of the mode's chip (none where the bar has no mode) and the form of
+/// (`compact`, where it has one), and then the model says its mark and its name only, and then its mark alone. Each is the width of the mode's chip (none where the bar has no mode) and the form of
 /// the model's chip with its width (none where it has none).
 type Ladder = Vec<(Option<(bool, f32)>, Option<(Form, f32)>)>;
 
@@ -370,8 +373,8 @@ fn ladder(mode: Option<f32>, compact: Option<f32>, model: Option<f32>, short: Op
         Some(whole) => {
             let mut forms = vec![(Form::Whole, whole)];
             if let Some(short) = short {
-                if let Some(level) = short.level.filter(|&level| level + EPS < whole) {
-                    forms.push((Form::Level, level));
+                if let Some(name) = short.name.filter(|&name| name + EPS < whole) {
+                    forms.push((Form::Name, name));
                 }
                 let last = forms.last().map_or(whole, |form| form.1);
                 if short.mark + EPS < last {
@@ -388,8 +391,8 @@ fn ladder(mode: Option<f32>, compact: Option<f32>, model: Option<f32>, short: Op
 }
 
 /// The one row for a bar `width` wide whose controls are `items` (the `+` among them, the words not), whose model's chip can also be said in `short`, and whose mode's chip in `compact`. The
-/// chips are as WHOLE as they can be while the words keep `field::TEXT_LEAST` (`ladder`): where they would not, the mode says its picture alone, the model its mark and its level only, and
-/// where they still would not, its mark alone; and the row is the row (`fits`) wherever the words keep `field::TEXT_FLOOR` after that. Nothing of the row is ever put behind an overflow: the
+/// chips are as WHOLE as they can be while the words keep `field::TEXT_LEAST` (`ladder`): where they would not, the mode says its picture alone, the model its mark and its name only, and
+/// where they still would not, its name is cut by the room that is left (`MODEL_LEAST` at the least), and then it is its mark alone; and the row is the row (`fits`) wherever the words keep `field::TEXT_FLOOR` after that. Nothing of the row is ever put behind an overflow: the
 /// `+`, the mode, the model, the ring, the voice and the send are always in it.
 pub(super) fn one_row(width: f32, items: &[Item], short: Option<Short>, compact: Option<f32>) -> OneRow {
     one_row_for(width, items, short, compact, 0.0)
@@ -420,6 +423,18 @@ pub(super) fn one_row_for(width: f32, items: &[Item], short: Option<Short>, comp
         if let Some((grown, needs_cut)) = grown(whole, short, spare) {
             chosen = (mode, Some((Form::Full, grown)));
             cut = needs_cut.then_some(grown);
+        }
+    }
+    // Where the name does not fit whole with the words at their least, the mark alone is not the next thing the chip says: the name is cut by the room that is left and not given up (the chip ends it
+    // with an ellipsis), for as long as the chip stays `MODEL_LEAST` wide, for a model is known by its name. A model that has no level to say has its whole chip for its name.
+    if matches!(chosen.1, Some((Form::Mark, _)))
+        && let Some(short) = short
+        && let Some(whole) = wide(Slot::Model)
+    {
+        let spare = room(&(chosen.0, None)) - GAP - least;
+        if spare + EPS >= MODEL_LEAST && spare + EPS < short.name.unwrap_or(whole) {
+            chosen = (chosen.0, Some((if short.name.is_some() { Form::Name } else { Form::Whole }, spare)));
+            cut = Some(spare);
         }
     }
     let text = room(&chosen);
@@ -506,8 +521,8 @@ impl Measured {
             && self.short.is_some() == other.short.is_some()
             && self.short.zip(other.short).is_none_or(|(a, b)| {
                 near(a.mark, b.mark)
-                    && a.level.is_some() == b.level.is_some()
-                    && a.level.zip(b.level).is_none_or(|(x, y)| near(x, y))
+                    && a.name.is_some() == b.name.is_some()
+                    && a.name.zip(b.name).is_none_or(|(x, y)| near(x, y))
                     && a.full.is_some() == b.full.is_some()
                     && a.full.zip(b.full).is_none_or(|(x, y)| near(x, y))
             })
@@ -556,8 +571,8 @@ pub(super) struct Entry {
     bare: Option<AnyElement>,
     /// The same control with its picture alone, for the chip of the access (`compact_helps`): drawn in place of `element` where that keeps more of the bar.
     compact: Option<AnyElement>,
-    /// The chip of the model with its mark and its level only, and with its mark alone (`one_row`): drawn in place of `element` where the words of the field need the room.
-    level: Option<AnyElement>,
+    /// The chip of the model with its mark and its name only, and with its mark alone (`one_row`): drawn in place of `element` where the words of the field need the room.
+    name: Option<AnyElement>,
     mark: Option<AnyElement>,
     /// The chip of a model whose name is longer than `element` says it, with the name whole (`Form::Full`): drawn in place of `element` where the row has room for more of the name.
     full: Option<AnyElement>,
@@ -565,7 +580,7 @@ pub(super) struct Entry {
 
 impl Entry {
     pub(super) fn new(slot: Slot, element: AnyElement) -> Self {
-        Entry { slot, element, listing: None, bare: None, compact: None, level: None, mark: None, full: None }
+        Entry { slot, element, listing: None, bare: None, compact: None, name: None, mark: None, full: None }
     }
 
     /// What the chip of a model with a long name is made as where its row has room for the name (`Form::Full`): the same control with the same names and the same menu (they share
@@ -575,10 +590,10 @@ impl Entry {
         self
     }
 
-    /// What the chip of the model is made as where the card gives the words the room (`one_row`): the mark with the level only (none for a model that says no level) and the
+    /// What the chip of the model is made as where the card gives the words the room (`one_row`): the mark with the name only (none for a model that says no level: its whole chip is that) and the
     /// mark alone. The same control with the same names and the same menu (they share their state), saying less.
-    pub(super) fn shorter(mut self, level: Option<AnyElement>, mark: AnyElement) -> Self {
-        self.level = level;
+    pub(super) fn shorter(mut self, name: Option<AnyElement>, mark: AnyElement) -> Self {
+        self.name = name;
         self.mark = Some(mark);
         self
     }
@@ -703,13 +718,13 @@ impl Element for Bar {
         let bare = at(Slot::Model)
             .and_then(|ix| self.entries[ix].bare.as_mut())
             .map(|bare| f32::from(bare.layout_as_root(natural, window, cx).width) / factor);
-        // The chip of the model also says less: the mark with the level, and the mark alone (`one_row`).
+        // The chip of the model also says less: the mark with the name, and the mark alone (`one_row`).
         let short = at(Slot::Model).and_then(|ix| {
             let entry = &mut self.entries[ix];
             let mark = entry.mark.as_mut().map(|mark| f32::from(mark.layout_as_root(natural, window, cx).width) / factor)?;
-            let level = entry.level.as_mut().map(|level| f32::from(level.layout_as_root(natural, window, cx).width) / factor);
+            let name = entry.name.as_mut().map(|name| f32::from(name.layout_as_root(natural, window, cx).width) / factor);
             let full = entry.full.as_mut().map(|full| f32::from(full.layout_as_root(natural, window, cx).width) / factor);
-            Some(Short { level, mark, full })
+            Some(Short { name, mark, full })
         });
         let compact = at(Slot::Mode)
             .and_then(|ix| self.entries[ix].compact.as_mut())
@@ -742,7 +757,7 @@ impl Element for Bar {
             && let Some(ix) = at(Slot::Model)
         {
             let shorter = match form {
-                Form::Level => self.entries[ix].level.take(),
+                Form::Name => self.entries[ix].name.take(),
                 Form::Full => self.entries[ix].full.take(),
                 _ => self.entries[ix].mark.take(),
             };

@@ -78,6 +78,13 @@ pub struct Stop {
     pub own: bool,
 }
 
+impl Stop {
+    /// Whether this level is the one that turns thinking off (`Off`, `None`): the scale's lowest rank, which the bars of the chip (`bars`) leave unlit.
+    pub fn is_off(&self) -> bool {
+        rank_of(&LevelRow { value: self.value.clone(), label: self.label.clone(), tip: None, current: false }) == Some(0)
+    }
+}
+
 /// The stops of one agent's track, and where it is now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stops {

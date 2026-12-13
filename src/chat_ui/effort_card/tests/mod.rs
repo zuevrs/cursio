@@ -25,3 +25,4 @@ mod stops;
 mod real_levels;
 mod real_shapes;
 mod courier;
+mod bars;

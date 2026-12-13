@@ -1254,11 +1254,12 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_says_less_in_the_order_of_its_
             setting("thinking", "Thinking", "thought_level", "medium", "Medium"),
         ];
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items }], cx));
-        // The form of the chip for each width, from the widest pane down: 0 the whole chip, 1 the mark with the level, 2 the mark alone; and whether the card is the row there (it is the stacked card
-        // under a pane of about 268, `field::shape`).
+        // The form of the chip for each width, from the widest pane down: 0 the whole chip, 1 the mark with the name (how much it thinks has gone first, and then the name is cut by the room), 2 the mark
+        // alone; and whether the card is the row there (it is the stacked card under a pane of about 268, `field::shape`). Mended to the new fact (the chip gives up how much it thinks before its name:
+        // it was the name that went first and the level stayed after the mark), and the widths have steps of ten where the two forms in the middle are.
         let mut seen: Vec<(f32, u8, bool)> = Vec::new();
         // (Mended to the new fact, the owner's A959, P2: the bare microphone is not in the row at rest, so the row stands down to about 236 and the widths go on to 200, where the card is the stacked one.)
-        for width in [900.0f32, 480.0, 420.0, 380.0, 360.0, 340.0, 320.0, 300.0, 280.0, 260.0, 240.0, 220.0, 200.0] {
+        for width in [900.0f32, 480.0, 420.0, 400.0, 390.0, 380.0, 370.0, 360.0, 350.0, 340.0, 320.0, 300.0, 280.0, 260.0, 240.0, 220.0, 200.0] {
             cx.update_window(handle, |_, window, cx| {
                 window.resize(gpui_kit::size(px(width), px(760.0)));
                 window.bounds_changed(cx);
@@ -1269,7 +1270,7 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_says_less_in_the_order_of_its_
                 let boxes = boxes_drawn();
                 let (field, chip) = (boxes["chat-field"], boxes["chat-setting-model"]);
                 let (words, level) = (boxes.get("chat-model-name").copied(), boxes.get("chat-model-level").copied());
-                let rank = if words.is_some() { 0 } else if level.is_some() { 1 } else { 2 };
+                let rank = if words.is_some() && level.is_some() { 0 } else if words.is_some() { 1 } else { 2 };
                 assert!(
                     chip.0 >= field.0 - 1.0 && chip.0 + chip.2 <= field.0 + field.2 + 1.0 && chip.1 >= field.1 - 0.5 && chip.1 + chip.3 <= field.1 + field.3 + 0.5,
                     "{name}: the chip is inside the card at {width}px: {chip:?} {field:?}"
@@ -1293,7 +1294,7 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_says_less_in_the_order_of_its_
                     assert_eq!(rank, 0, "{name}: a pane of {width}px has room for the whole chip");
                 }
                 if width <= 240.0 {
-                    assert!(rank >= 1, "{name}: the name has given way in a pane of {width}px");
+                    assert!(rank >= 1, "{name}: how much it thinks has given way in a pane of {width}px");
                 }
                 // In the stacked card the model is in its bottom row, under the words.
                 let in_the_row = (field.3 - field::ONE_ROW).abs() <= 0.5;
@@ -1309,7 +1310,7 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_says_less_in_the_order_of_its_
         let row_only: Vec<(f32, u8)> = seen.iter().filter(|&&(_, _, in_the_row)| in_the_row).map(|&(width, rank, _)| (width, rank)).collect();
         assert!(row_only.windows(2).all(|pair| pair[1].1 >= pair[0].1), "{name}: in the row the chip says less as the pane narrows, never more: {seen:?}");
         assert!(seen.iter().any(|&(_, _, in_the_row)| !in_the_row), "{name}: there is a width where the card is the stacked one: {seen:?}");
-        assert!(seen.iter().any(|&(_, rank, _)| rank == 1), "{name}: there is a width where the name has gone and the level stays: {seen:?}");
+        assert!(seen.iter().any(|&(_, rank, _)| rank == 1), "{name}: there is a width where how much it thinks has gone and the name stays: {seen:?}");
         assert!(seen.iter().any(|&(_, rank, _)| rank == 2), "{name}: there is a width where the chip is its mark alone: {seen:?}");
     }
 }
