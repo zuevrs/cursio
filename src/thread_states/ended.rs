@@ -474,13 +474,56 @@ pub fn program_missing(command: &str) -> bool {
 
 /// `program_missing` looking in the folders it is given, so that a test is one computer's and not the one it runs on.
 pub(crate) fn program_missing_in(command: &str, dirs: &[std::path::PathBuf]) -> bool {
-    let Some(program) = crate::agents::acp_command_of(command).and_then(crate::os_exec::program_of) else {
-        return false;
-    };
-    if crate::os_exec::has_separator(program) {
-        return crate::os_exec::way_is_no_program(program);
+    Programs::Folders(dirs).lack(command)
+}
+
+/// `program_missing` for a Thread that runs on a Computer that said which programs it has (`told`: the names of those that its agents need). The folders of this Mac say nothing of
+/// the Computer, whose own programs are what the Thread's is looked for among: a name that it did not tell is missing. A path is not judged, for the list holds names and this Mac's disk is not
+/// the Computer's: what the Computer itself says when it cannot run the program (the 127 of its shell, `cursio acp`'s note of what it could not run) is what tells.
+pub(crate) fn program_missing_among(command: &str, told: &std::collections::HashSet<String>) -> bool {
+    Programs::Told(told).lack(command)
+}
+
+/// What the program of a Thread is looked for among: the folders of this Mac, or the names of the programs that a Computer said it has.
+#[derive(Clone, Copy)]
+enum Programs<'a> {
+    Folders(&'a [std::path::PathBuf]),
+    Told(&'a std::collections::HashSet<String>),
+}
+
+impl Programs<'_> {
+    /// Whether the program that `command` starts a Thread of is not among them.
+    fn lack(self, command: &str) -> bool {
+        let Some(program) = crate::agents::acp_command_of(command).and_then(crate::os_exec::program_of) else {
+            return false;
+        };
+        match self {
+            Programs::Folders(dirs) => {
+                if crate::os_exec::has_separator(program) {
+                    return crate::os_exec::way_is_no_program(program);
+                }
+                !crate::agents::installed(&[program], dirs).contains(program)
+            }
+            // A Computer may be of another system than this Mac: a way is told by either slash, not by this system's own.
+            Programs::Told(told) => !program.contains(['/', '\\']) && !told.contains(program),
+        }
     }
-    !crate::agents::installed(&[program], dirs).contains(program)
+
+    /// Whether the agent's own screen cannot be opened for a Thread started with `command`: its program is not among them, and neither is what the agent has for its own screen when the
+    /// Thread goes through Node (`screen_program_missing`).
+    fn lack_screen(self, who: &str, command: &str) -> bool {
+        if !self.lack(command) {
+            return false;
+        }
+        let argv: Vec<String> = crate::agents::acp_command_of(command).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+        if !argv.first().is_some_and(|program| crate::adapters::runs_on_node(program)) {
+            return true;
+        }
+        crate::vendors::acp_vendor(&argv, who, false).is_none_or(|vendor| match self {
+            Programs::Folders(dirs) => crate::agents::installed(vendor.binaries, dirs).is_empty(),
+            Programs::Told(told) => !vendor.binaries.iter().any(|binary| told.contains(*binary)),
+        })
+    }
 }
 
 /// Whether the agent's own screen cannot be opened from a Thread that did not start, because the program it would run is not on this computer. A Thread of Claude Code, Codex or pi is
@@ -492,14 +535,12 @@ pub fn screen_program_missing(who: &str, command: &str) -> bool {
 }
 
 pub(crate) fn screen_program_missing_in(who: &str, command: &str, dirs: &[std::path::PathBuf]) -> bool {
-    if !program_missing_in(command, dirs) {
-        return false;
-    }
-    let argv: Vec<String> = crate::agents::acp_command_of(command).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
-    if !argv.first().is_some_and(|program| crate::adapters::runs_on_node(program)) {
-        return true;
-    }
-    crate::vendors::acp_vendor(&argv, who, false).is_none_or(|vendor| crate::agents::installed(vendor.binaries, dirs).is_empty())
+    Programs::Folders(dirs).lack_screen(who, command)
+}
+
+/// `screen_program_missing` for a Thread that runs on a Computer that said which programs it has (`program_missing_among`).
+pub fn screen_program_missing_among(who: &str, command: &str, told: &std::collections::HashSet<String>) -> bool {
+    Programs::Told(told).lack_screen(who, command)
 }
 
 /// Whether `log` holds the technical note that `cursio acp` writes when the agent's program could not be found (`exit code 127`).
@@ -509,6 +550,16 @@ fn cannot_run_in(log: &ChatLog) -> bool {
 
 /// How a conversation whose `ChatLog` is over (`log.over`) ended, from what the log and the pane's command say.
 pub fn ended_from_log(log: &ChatLog, command: Option<&str>) -> Ended {
+    ended_from_log_judging(log, command, &program_missing)
+}
+
+/// `ended_from_log` for a Thread that runs on a Computer that said which programs it has (`program_missing_among`).
+pub fn ended_from_log_among(log: &ChatLog, command: Option<&str>, told: &std::collections::HashSet<String>) -> Ended {
+    ended_from_log_judging(log, command, &|command| program_missing_among(command, told))
+}
+
+/// `ended_from_log` where `program_missing` says whether the program of a command is not where the Thread ran.
+fn ended_from_log_judging(log: &ChatLog, command: Option<&str>, program_missing: &dyn Fn(&str) -> bool) -> Ended {
     let code = exit_code_in(log);
     let missing = !log.ready
         && ((code == Some(127) && (cannot_run_in(log) || command.is_some_and(program_missing)))
@@ -613,6 +664,16 @@ pub(crate) fn old_program_way(ways: &mut Vec<DeadEndButton>, why: Why, who: &str
 /// (the shell says 127, or the program is not on this computer) is not installed, as is one where `cursio acp` itself reported 127
 /// because it could not run the program.
 pub fn end_thread(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, command: Option<&str>) -> Ended {
+    end_thread_judging(log, shell_exit, heard, command, &program_missing)
+}
+
+/// `end_thread` for a Thread that runs on a Computer that said which programs it has (`program_missing_among`).
+pub fn end_thread_among(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, command: Option<&str>, told: &std::collections::HashSet<String>) -> Ended {
+    end_thread_judging(log, shell_exit, heard, command, &|command| program_missing_among(command, told))
+}
+
+/// `end_thread` where `program_missing` says whether the program of a command is not where the Thread ran.
+fn end_thread_judging(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, command: Option<&str>, program_missing: &dyn Fn(&str) -> bool) -> Ended {
     let code = exit_code_in(log).or(shell_exit.filter(|code| *code != 0));
     let missing = !log.ready
         && ((!heard && (shell_exit == Some(127) || command.is_some_and(program_missing)))
@@ -1190,3 +1251,5 @@ mod not_run_tests;
 mod bun_gone_tests;
 #[cfg(test)]
 mod not_started_tests;
+#[cfg(test)]
+mod told_programs_tests;

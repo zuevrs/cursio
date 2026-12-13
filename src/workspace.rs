@@ -2065,6 +2065,9 @@ mod place_judges_tests;
 // A search of the files whose read of the project never ends says so after a while, and Try again reads the files once more.
 #[cfg(all(test, feature = "offscreen"))]
 mod files_search_stalled_tests;
+// An ended Thread is judged by the programs of the place its window is in: a Thread of a Computer whose program only that Computer has is not "not installed" and offers the agent's own screen.
+#[cfg(all(test, feature = "offscreen"))]
+mod ended_place_judges_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

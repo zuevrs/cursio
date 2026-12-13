@@ -84,7 +84,7 @@ impl States {
         };
         // The person's own Stop of a fetch is no alarm: the dot is the quiet one.
         let alarming = ended.why != Why::NotReady(crate::adapters::Reason::Stopped) && (ended.code.is_some_and(|code| code != 0) || ended.why.is_a_start());
-        let missing = command.as_deref().is_some_and(|command| screen_program_missing(&who, command));
+        let missing = command.as_deref().is_some_and(|command| terminal.screen_program_missing(&who, command));
         let mut buttons: Vec<AnyElement> = Vec::new();
         let mut ways = start_buttons(DeadEnd::Stopped, &who, &said, false, missing, false, self.local);
         old_program_way(&mut ways, ended.why, &who, command.as_deref(), self.local);

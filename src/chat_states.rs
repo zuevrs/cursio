@@ -41,8 +41,9 @@ pub(crate) use details_trigger::{CHEVRON as DETAILS_CHEVRON, details_trigger};
 pub use crate::thread_states::*;
 // What only the window asks of the dead ends and of the words of an error, which `thread_states` does not name for a build that has no window.
 pub use crate::thread_states::ended::{
-    NotBroughtBack, Why, action_here, plain_here, ended_from_log, end_thread, install_note_of, install_words_of,
-    command_for_reason, dead_end_buttons, is_ended_item, is_ended_note, keep_last_two, node_is_missing, not_brought_back_events, not_installed_reason, screen_program_missing, who_of_command,
+    NotBroughtBack, Why, action_here, plain_here, ended_from_log, ended_from_log_among, end_thread, end_thread_among, install_note_of, install_words_of,
+    command_for_reason, dead_end_buttons, is_ended_item, is_ended_note, keep_last_two, node_is_missing, not_brought_back_events, not_installed_reason, screen_program_missing,
+    screen_program_missing_among, who_of_command,
     ended_details_in, reads_in_words, asked_folder_gone, not_started_in, not_started_line, tell_not_started,
 };
 pub use crate::thread_states::errors_form::request_id_of as extract_request_id;
@@ -834,9 +835,12 @@ impl States {
         // What the line needs of the computer and does not say (dsh's npm line asks for a newer Node): one plain sentence under the line, where the line is shown.
         let install_note = (kind == DeadEnd::NotInstalled && !node_missing && self.how).then(|| install_note_of(who, command.as_deref())).flatten();
         // Whether the agent's own screen is out of reach: the one thing that `missing` is asked for is the button that goes to it (`Open in Terminal`).
-        let missing = match kind {
-            DeadEnd::NotInstalled => command.as_deref().is_none_or(|command| screen_program_missing(who, command)),
-            _ => command.as_deref().is_some_and(|command| screen_program_missing(who, command)),
+        let missing = {
+            let terminal = self.terminal.read(cx);
+            match kind {
+                DeadEnd::NotInstalled => command.as_deref().is_none_or(|command| terminal.screen_program_missing(who, command)),
+                _ => command.as_deref().is_some_and(|command| terminal.screen_program_missing(who, command)),
+            }
         };
         let toggle = named(
             div()

@@ -1823,6 +1823,15 @@ impl Workspace {
         self.files.card.there.as_ref().and_then(|there| there.found.as_ref())
     }
 
+    /// What `programs_there` says, told to each pane: the Thread of a pane that ends is judged by the programs of the Computer it ran on, and not by this Mac's (`Terminal::set_programs_there`).
+    /// A pane that is made later is told as it is made (`add_pane`).
+    pub(super) fn tell_panes_programs_there(&self, cx: &mut Context<Self>) {
+        let there = self.programs_there().cloned();
+        for pane in self.panes.values() {
+            pane.terminal.update(cx, |terminal, cx| terminal.set_programs_there(there.as_ref(), cx));
+        }
+    }
+
     /// A test's window on a Computer that has said which programs it has (`None`: it did not say).
     #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn told_programs_there(&mut self, found: Option<Vec<String>>) {
@@ -1860,6 +1869,8 @@ impl Workspace {
                     None => None,
                 };
                 this.files.card.there = Some(there);
+                // The Thread of a pane that ends is judged by what it said.
+                this.tell_panes_programs_there(cx);
                 cx.notify();
                 // The one search that is open lists the agents that this Computer has, and not the ones that this Mac has.
                 this.refresh_palette(cx);

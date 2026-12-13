@@ -970,6 +970,8 @@ impl Workspace {
         // on another computer has its own Tab, unless that computer tells of its own.
         let tab_menu = self.config.terminal.tab_menu && (self.machine.is_none() || self.far.is_some());
         let far = self.far.clone();
+        // A Thread of this pane that ends is judged by the programs of the Computer it runs on, where that Computer has said which it has (`tell_panes_programs_there`).
+        let programs_there = self.programs_there().cloned();
         let history = self.history.clone();
         let (padding, padding_y) = (self.config.terminal.room_x(), self.config.terminal.room_y());
         let lenses = crate::config::LensDoors::of(&self.config.terminal);
@@ -1011,13 +1013,14 @@ impl Workspace {
             view.far = far;
             view.history = Some(history);
         });
-        terminal.update(cx, |terminal, _| {
+        terminal.update(cx, |terminal, cx| {
             terminal.command_blocks = command_blocks;
             terminal.transient_prompts = transient_prompts;
             terminal.notify_commands = notify_commands;
             terminal.told_after = told_after;
             terminal.tab_title = tab_title;
             terminal.set_smooth_resize(smooth_resize);
+            terminal.set_programs_there(programs_there.as_ref(), cx);
         });
         let subscriptions = vec![
             cx.subscribe_in(&terminal, window, move |this, _, event: &TerminalEvent, window, cx| {

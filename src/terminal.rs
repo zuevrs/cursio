@@ -564,6 +564,11 @@ pub struct Terminal {
     /// How the program behind the conversation ended, when it did and the pane went on (see `thread_ended`): the conversation stays, and
     /// says so. A Thread that is started again is a new pane in this one's place, with a new conversation of its own.
     ended: Option<Ended>,
+    /// What the shell said of the command whose end `ended` is, kept for the end to be judged again (`set_programs_there`).
+    ended_shell_exit: Option<i32>,
+    /// Which programs the Computer that this pane is on said it has (`set_programs_there`): the program of a Thread that ends is looked for among them, as it is there that it ran. None where
+    /// the pane is on this Mac, and where the Computer has not said: this Mac's programs judge, as they did before.
+    programs_there: Option<std::collections::HashSet<String>>,
     /// Whether a program in this pane has told a conversation at all: a pane that was started to run one and never heard of it has none
     /// to keep, and one that dropped its conversation on purpose (a session that is gone) is not given a new one.
     heard_chat: bool,
@@ -865,6 +870,8 @@ impl Terminal {
             _grace: None,
             _pump: pump,
             ended: None,
+            ended_shell_exit: None,
+            programs_there: None,
             heard_chat: false,
             last_problem: None,
             asked_in: None,
@@ -1326,11 +1333,33 @@ impl Terminal {
     /// (`Event::Over`, with the exit code that the engine gave of the agent). The conversation stays either way.
     pub fn ended(&self) -> Option<Ended> {
         self.ended.clone().or_else(|| {
-            self.chat
-                .as_ref()
-                .filter(|log| log.over)
-                .map(|log| crate::chat_states::ended_from_log(log, self.chat_command.as_deref()))
+            self.chat.as_ref().filter(|log| log.over).map(|log| match self.programs_there.as_ref() {
+                Some(told) => crate::chat_states::ended_from_log_among(log, self.chat_command.as_deref(), told),
+                None => crate::chat_states::ended_from_log(log, self.chat_command.as_deref()),
+            })
         })
+    }
+
+    /// Which programs the Computer that this pane is on has, as it said (`None`: it is this Mac, or the Computer has not said, and this Mac's programs judge). The program of a Thread that ends is
+    /// looked for there, as it is there that it ran: a Thread of a Computer is not "not installed" for what this Mac lacks, and its way into the agent's own screen is not withheld for it. A Thread
+    /// that ended before the Computer said is judged again by what it said.
+    pub fn set_programs_there(&mut self, there: Option<&std::collections::HashSet<String>>, cx: &mut Context<Self>) {
+        if self.programs_there.as_ref() == there {
+            return;
+        }
+        self.programs_there = there.cloned();
+        if self.ended.is_some() && self.chat.is_some() {
+            self.thread_ended_with(self.ended_shell_exit, None, cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether the agent's own screen cannot be opened for a Thread that was started with `command`, its program being missing where the Thread runs (`chat_states::screen_program_missing`).
+    pub fn screen_program_missing(&self, who: &str, command: &str) -> bool {
+        match self.programs_there.as_ref() {
+            Some(told) => crate::chat_states::screen_program_missing_among(who, command, told),
+            None => crate::chat_states::screen_program_missing(who, command),
+        }
     }
 
     /// The program behind the conversation is gone, and the pane goes on: the shell is back in front, or says that its command is over.
@@ -1367,7 +1396,11 @@ impl Terminal {
         if let Some(refusal) = refusal {
             crate::chat_states::tell_not_started(log, refusal);
         }
-        let ended = crate::chat_states::end_thread(log, shell_exit, heard, command.as_deref());
+        let ended = match self.programs_there.as_ref() {
+            Some(told) => crate::chat_states::end_thread_among(log, shell_exit, heard, command.as_deref(), told),
+            None => crate::chat_states::end_thread(log, shell_exit, heard, command.as_deref()),
+        };
+        self.ended_shell_exit = shell_exit;
         if self.ended.as_ref() != Some(&ended) {
             self.ended = Some(ended);
             if begins {
