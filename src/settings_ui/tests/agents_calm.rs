@@ -9,8 +9,9 @@ use catalogue_page::{more, rows};
 /// Sentence case: a capital to begin each sentence, and after that only the names that keep one (Thread and Terminal are two of them).
 fn sentence_case(text: &str) -> Result<(), String> {
     // `I` is the person's own word in `When I switch agent, carry` (build126): the pronoun is a capital wherever it stands. Customize is the name of the sheet that
-    // the page's own agents and the skills of an agent open in (`Opens in Customize`).
-    const NAMES: [&str; 9] = ["Cursio", "Thread", "Threads", "Terminal", "Undo", "Computers", "Mac", "I", "Customize"];
+    // the page's own agents and the skills of an agent open in (`Opens in Customize`). Steer is the name of a choice of `While working` and `Send now`, which the lines
+    // under them name in the middle of a sentence (`Queue waits for the turn to end; Steer goes into the turn`).
+    const NAMES: [&str; 10] = ["Cursio", "Thread", "Threads", "Terminal", "Undo", "Computers", "Mac", "I", "Customize", "Steer"];
     let mut begins = true;
     for word in text.split_whitespace() {
         let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
