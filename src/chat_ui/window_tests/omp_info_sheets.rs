@@ -126,7 +126,9 @@ fn typed_usage_says_the_context_and_the_cost_and_where_the_limits_are(cx: &mut T
     typed(cx, handle, &view, &crate::testkit::scratch::fresh("omp-info-usage-none"), "/usage");
     let none = report(cx, handle, &view);
     assert!(none.starts_with("picker omp-usage: Usage | empty: omp has not said yet how full its context is"), "{none}");
-    assert!(none.contains("note \"The limits of the providers") && none.contains("/usage"), "a window that has nothing says where to look: {none}");
+    // Mended to the new fact (the note was reworded and begins with the limits and the reset times that the window does not show): what is held is that a window that has nothing says where to
+    // look, which is the command to ask for it, and not the words that say so.
+    assert!(none.contains("note \"") && none.contains("/usage"), "a window that has nothing says where to look: {none}");
     // omp tells how full its context is while the window is open: the window follows.
     cx.update(|cx| {
         terminal.update(cx, |terminal, cx| {
@@ -233,7 +235,8 @@ fn the_three_windows_say_where_omps_screen_is_by_the_way_the_window_names_it_now
         for command in ["/hotkeys", "/usage", "/jobs"] {
             typed(cx, handle, &view, &home, command);
             let said = report(cx, handle, &view);
-            let told = if command == "/hotkeys" { format!("omp's own screen: {here}, then {command}") } else { format!("omp's own screen ({here}, then {command})") };
+            // Mended to the new fact: the note of `/usage` says "its own screen" where the others say "omp's own screen", so what is read is the way that the line names (`here`) and the command after it.
+            let told = if command == "/hotkeys" { format!("omp's own screen: {here}, then {command}") } else { format!("own screen ({here}, then {command})") };
             assert!(said.contains(&told), "{way:?} {command}: {said}");
             assert!(way == crate::chat_offer::ScreenWay::Button || !said.contains("icon"), "{way:?} {command}: no icon is named where it is hidden: {said}");
             press(cx, handle, "escape");

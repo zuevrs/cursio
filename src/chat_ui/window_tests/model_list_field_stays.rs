@@ -23,7 +23,10 @@ type Bx = (f32, f32, f32, f32);
 /// has the room over the chip for the list of 360 now, by one point (361), so the list opens over it whole and the field does not move for it; that is the other branch of the rule, and in this window (whose
 /// pane begins at the window's top) the library's 8 points from the edge would push a list that ends exactly there down over its chip. The first size is the one that keeps what this test is for, a list a little
 /// too tall for its room, held to it: 1024 x 746, five points lower.
-const SIZES: [(f32, f32); 3] = [(1024.0, 746.0), (900.0, 640.0), (700.0, 600.0)];
+/// Mended to the new fact again (the line under the card is gone, so the card of the empty Thread stands at half the pane less 8, as high as the rule of the room says): at 746 the room over the chip is
+/// 361 again, by one point, and the list would end three points inside the card, pushed down by the library's margin. The size that keeps what this test is for is five points lower still: 1024 x 741,
+/// where the room over the chip is 358.5 and the list of 360 is held to it.
+const SIZES: [(f32, f32); 3] = [(1024.0, 741.0), (900.0, 640.0), (700.0, 600.0)];
 
 /// The forty models of a gateway that has five companies, as OpenCode lists the models it was given: more than eight, so the list has its field, and grouped by company.
 fn forty_models() -> chat::Setting {

@@ -274,19 +274,21 @@ mod tests {
         // Where the pane is not known, the field has what it ever has at the most.
         assert_eq!(most_rows(None, 0.0), MAX_ROWS, "an unmeasured pane keeps the most that there is");
         assert_eq!(most_rows(None, 42.0), MAX_ROWS, "and so it does where the bar of the find is open: the pane is measured a frame later");
-        // A tall pane is held to 420: the card of the most rows, the room that the composer keeps besides them and three lines of the Thread are 565.
-        for pane in [565.0, 566.0, 700.0, 1400.0] {
+        // A tall pane is held to 420: the card of the most rows, the room that the composer keeps besides them and three lines of the Thread are 536, and three quarters of the pane hold the 408 of
+        // seventeen lines from 544. Mended to the new fact (the line under the card is gone, and with it the 29 points that the composer kept for it): the room besides the lines is the
+        // composer's 56 and the Thread's 72, 128, where it was 157 and the pane 565; it is now the three quarters that bind first.
+        for pane in [544.0, 545.0, 700.0, 1400.0] {
             assert_eq!(most_rows(Some(pane), 0.0), 17, "a pane of {pane}");
         }
-        assert_eq!(most_rows(Some(564.0), 0.0), 16, "a point less than the 565 of the most rows and the three lines of the Thread is a line less");
-        // Mended to the new fact (a short pane keeps three lines of the Thread over the card): three quarters of a pane of 300 were nine lines, which with the composer's 85 besides are 301
-        // points of 300 and left the Thread nothing. The card now gives up the lines that the room of the composer and the three lines take: 300 less 157 is 143, five lines and a part.
-        assert_eq!(most_rows(Some(300.0), 0.0), 5);
-        assert_eq!(most_rows(Some(480.0), 0.0), 13, "480 less 157 is 323: thirteen lines, where three quarters of 480 were fifteen");
-        assert_eq!(most_rows(Some(325.0), 0.0), 7, "325 less 157 is 168, which is seven lines to the point");
-        assert_eq!(most_rows(Some(324.0), 0.0), 6, "and a point less is six");
+        assert_eq!(most_rows(Some(543.0), 0.0), 16, "a point less than the 544 where three quarters of the pane hold the most rows is a line less");
+        // Mended to the new fact (a short pane keeps three lines of the Thread over the card): three quarters of a pane of 300 were nine lines, which with the composer's 56 besides are 272
+        // points of 300 and left the Thread under its three lines. The card gives up the lines that the room of the composer and the three lines take: 300 less 128 is 172, seven lines and a part.
+        assert_eq!(most_rows(Some(300.0), 0.0), 7);
+        assert_eq!(most_rows(Some(480.0), 0.0), 14, "480 less 128 is 352: fourteen lines, where three quarters of 480 were fifteen");
+        assert_eq!(most_rows(Some(320.0), 0.0), 8, "320 less 128 is 192, which is eight lines to the point");
+        assert_eq!(most_rows(Some(319.0), 0.0), 7, "and a point less is seven");
         // The bar of the find takes its own room from the pane's, and the card gives the lines up for it.
-        assert_eq!(most_rows(Some(300.0), 42.0), 4, "300 less 42 and 157 is 101: four lines and a part");
+        assert_eq!(most_rows(Some(300.0), 42.0), 5, "300 less 42 and 128 is 130: five lines and a part");
         assert_eq!(most_rows(Some(700.0), 70.0), MAX_ROWS, "a pane that holds the most rows, the bar of the find and three lines of the Thread has the most");
         // A pane that is nearly nothing keeps the one row that an empty field has, with the bar or without it.
         for pane in [0.0, 1.0, 30.0, 31.9, 150.0] {

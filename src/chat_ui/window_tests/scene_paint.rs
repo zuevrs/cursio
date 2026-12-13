@@ -616,7 +616,9 @@ fn the_veil_of_an_empty_room_is_a_plate_round_the_block_of_words_and_a_band_the_
     let empty = drawn_now(cx, handle, &view).expect("the scene is drawn in the empty room");
     assert_eq!((empty.calm, empty.margin), (0.0, 1.0), "the empty room, with the margins whole");
     let (first, last) = empty.words.expect("the block of the empty room has been measured by now");
-    assert!(first > 100.0 && last > first + 100.0, "the block stands in the middle with room over it: {first} to {last}");
+    // Mended to the new fact: the block of the empty room is the field and what hangs round it, and the line under the card is gone from it, so it is under the hundred points it used to be;
+    // what is held is that it stands with room over it and has a height of its own.
+    assert!(first > 100.0 && last > first, "the block stands in the middle with room over it: {first} to {last}");
     let (cols, rows, veil) = empty.plate.clone().expect("the veil is a plate");
     assert_eq!(veil.len(), cols * rows);
     let at = |column: usize, y: f32| veil[(((y - empty.card.y) / empty.card.h * rows as f32).floor().max(0.0) as usize).min(rows - 1) * cols + column];

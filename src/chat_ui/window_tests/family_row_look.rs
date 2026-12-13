@@ -15,7 +15,7 @@ use super::report_row::press;
 use super::*;
 use crate::agent_row;
 use crate::chat_ui::code_blocks::{dim, legible};
-use crate::design::{self, Tone};
+use crate::design;
 use crate::family::Kin;
 use crate::mark::Status;
 use crate::rail::Look;
@@ -59,7 +59,9 @@ fn the_button_that_the_pointer_is_on_has_the_ground_of_a_sunken_thing_and_the_ot
         let (open, stop) = (boxes["chat-family-open-4"], boxes["chat-family-stop-4"]);
         let ground = |window: &Window, at: (f32, f32, f32, f32)| painted(window).into_iter().find(|quad| same(quad.at, at) && quad.fill.is_some()).and_then(|quad| quad.fill);
         assert!(ground(window, open).is_none() && ground(window, stop).is_none(), "at rest no button has a ground of its own");
-        let sunken = design::hover(&theme, Tone::Sunken).to_rgb();
+        // Mended to the new fact: a button that is bare at rest has the window's one hover under the pointer, the wash of the text at six per cent laid over what it stands on (`design::wash`),
+        // and no longer the solid colour of the sunken tone.
+        let sunken = design::wash(&theme).to_rgb();
         point_at(window, cx, "chat-family-open-4");
         window.render_frame(cx);
         assert!(ground(window, open).is_some_and(|fill| alike(fill, sunken)), "the pointer is on Open and it has the ground of a sunken thing: {:?}", ground(window, open));
@@ -97,7 +99,9 @@ fn how_a_helper_stands_is_a_dot_and_its_word_in_the_ink_of_that_state_where_the_
                 .filter(|quad| near(quad.at.2, 6.0) && near(quad.at.3, 6.0) && quad.at.0 < word_at.0 && word_at.0 - (quad.at.0 + quad.at.2) < 8.0 && quad.at.1 >= row.1 - 0.5)
                 .filter(|quad| quad.fill.is_some_and(|fill| alike(fill, status.colour(theme).to_rgb())))
                 .collect();
-            assert_eq!(dots.len(), 1, "one dot of the colour of the state stands before the word of the helper {pane}: {:?} before {word_at:?}", dots.iter().map(|dot| dot.at).collect::<Vec<_>>());
+            // Mended to the new fact: a helper at work has the sign of work before its word and not a dot (`agent_row::draw`); the others have the dot.
+            let wanted = if matches!(status, Status::Working) { 0 } else { 1 };
+            assert_eq!(dots.len(), wanted, "{wanted} dot(s) of the colour of the state stand before the word of the helper {pane}: {:?} before {word_at:?}", dots.iter().map(|dot| dot.at).collect::<Vec<_>>());
         }
         // The word stands where the row puts it, before the buttons, and the dot before the word: nothing else is between the name and the buttons.
         let (word, open) = (boxes["chat-family-word-4"], boxes["chat-family-open-4"]);
