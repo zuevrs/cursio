@@ -129,12 +129,11 @@ const ROWS: &[Row] = &[
     },
     Row {
         file: "src/widgets.rs",
-        calls: 3,
-        what: "a tooltip: the wait for its delay, its fade in, and one frame when it first comes into sight",
+        calls: 2,
+        what: "a tooltip: the wait for its delay, and its fade in",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "the wait has an end (the tip's delay) and the fade is `TIP_IN` long; a tip that is shown and still asks nothing; the one frame is asked the first time the card is drawn \
-                 (`comes_into_sight`), so that a layer that gives way to a tip in sight is asked again with the tip in it",
+        reason: "the wait has an end (the tip's delay) and the fade is `TIP_IN` long; a tip that is shown and still asks nothing",
     },
     // A tip that comes into sight (`Tip::comes_into_sight`) draws the window once more, so that a layer that gives way to a tip in sight is asked again with the tip in it.
     Row {
@@ -685,16 +684,6 @@ const ROWS: &[Row] = &[
         when: When::Moving,
         rate: Rate::Refresh,
         reason: "`FilesPanel::moving` is some only from the click on the folder until the end of its 200 ms (`Unfold::ended`), and the call is not made with a stepped clock; `Unfold` is only begun where motion is wanted, so a scripted run, Reduce motion and a tree at rest ask nothing",
-    },
-    // A NEW row: the Files panel that glides between its card and the room it fills, from the press on Fill until it is there.
-    Row {
-        file: "src/workspace/files_fill.rs",
-        calls: 1,
-        what: "the Files panel gliding between its card and the room it fills: the window is drawn again in the next frame while the glide is on its way",
-        when: When::Moving,
-        rate: Rate::Refresh,
-        reason: "`fill_glide_box` is some only from the press on Fill (or on the way back) until the glide has ended, and the call is not made with a stepped clock (`widgets::step_mode`); a panel at rest, \
-                 in its card or filling the window, asks nothing",
     },
 ];
 
