@@ -4305,3 +4305,6 @@ mod alt_click_window_tests;
 // What stands on a command block with the pointer on it: no buttons, and the one chip of a block that failed.
 #[cfg(all(test, feature = "offscreen"))]
 mod block_controls_window_tests;
+// What the pane does with the letters an input method is composing: shown at the cursor, typed once when committed, nothing when cancelled.
+#[cfg(all(test, feature = "offscreen"))]
+mod composition_window_tests;
