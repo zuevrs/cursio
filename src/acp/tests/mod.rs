@@ -1456,3 +1456,5 @@ mod droid_command_marks;
 mod hermes_bookkeeping_rows;
 // Devin's reconnect: each try is said once, the next word of the agent takes the words back, and the failure after the last try is told as it was (`engine/reconnect.rs`).
 mod devin_reconnect;
+// What a window's ring of the context says through the turns of a real run of an agent: the reading holds against the requests that begin with a count of nothing, a window that flips and a cost that is not said (`chat::readout`).
+mod ring_holds;

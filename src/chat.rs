@@ -454,7 +454,8 @@ pub enum Event {
     /// long for a window to take costs the card its way to more lines and not its end. What does not fit one event is filed (`Filed`).
     Output { id: String, lines: Vec<Detail> },
     /// How many tokens the context of the session holds, how many it can hold, and what the session cost so far, when the
-    /// agent says: the whole of it, each time. It is no part of the conversation, and what is told last is what is.
+    /// agent says: the whole of it, each time. It is no part of the conversation. What a Thread says of it is the last GOOD reading of what was told (`readout`), not the last report: a
+    /// count of nothing, a count under the one before, a window other than the one before and a report with no cost are held, as the engine's copy for a window that comes later is.
     Usage {
         used: u64,
         size: u64,
@@ -1258,6 +1259,11 @@ impl Cost {
 }
 
 impl Usage {
+    /// Whether the agent has said how many tokens its context holds: a count of nothing is no count (`readout::hold`), and a window with no count in it is a ring that waits for one.
+    pub fn counted(&self) -> bool {
+        self.used > 0
+    }
+
     /// How much of the context is used, in whole percent: not known where the agent has not said how much it holds.
     pub fn percent(&self) -> Option<u64> {
         (self.size > 0).then(|| (self.used.saturating_mul(100) + self.size / 2) / self.size)
@@ -2019,8 +2025,10 @@ pub struct ChatLog {
     pub commands: Vec<Command>,
     /// How many models the agent listed and how many of them the window was told, when the list was cut to what a window takes (`Event::ModelsCut`); none for a list that is whole.
     pub models_cut: Option<(usize, usize)>,
-    /// How full the context of the session is, and what it cost, when the agent says.
+    /// How full the context of the session is, and what it cost, when the agent says: the last good reading of what it said, which `readout` holds still.
     pub usage: Option<Usage>,
+    /// What `usage` is made of: the reading held and the doubts about the next reports. Open like the rest, for a log is built with `..ChatLog::default()` outside this file.
+    pub readout: Readout,
     /// The models that served the answers and the edits that the agent refused, by why, as `(name, how many)` with the most first, when it says
     /// (`Event::Stats`): the Session window lists them.
     pub served: Vec<(String, u64)>,
@@ -2518,6 +2526,12 @@ impl ChatLog {
             preview.behind.apply(event);
             return;
         }
+        // The ring of the context says the last good reading and not the last report, and learns from what a Thread is told that a context was cut or a model changed (`readout`).
+        self.readout.watch(&event);
+        // A clear or another session takes the reading away; a report is told to `usage` by its own arm below.
+        if matches!(event, Event::Hello { .. } | Event::User { .. }) {
+            self.usage = self.readout.shown().cloned();
+        }
         self.told += 1;
         if matches!(event, Event::Said { .. } | Event::Thought { .. } | Event::ToolBegan { .. } | Event::ToolEnded { .. } | Event::Usage { .. }) {
             self.news += 1;
@@ -2949,7 +2963,7 @@ impl ChatLog {
                     tool.whole = whole;
                 }
             }
-            Event::Usage { used, size, cost } => self.usage = Some(Usage { used, size, cost }),
+            Event::Usage { .. } => self.usage = self.readout.shown().cloned(),
             Event::Stats { served, refused } => {
                 self.served = served;
                 self.refused = refused;
@@ -4812,6 +4826,10 @@ mod closed_folder_tests;
 /// The words of an agent that reaches for its server again: what the engine tells with `Working`, read back by a window, which says it in its own language.
 pub mod reconnect;
 
+/// What the ring of the context says: the last good reading of what the agent said, held still against the reports that are no reading.
+pub mod readout;
+pub use readout::Readout;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4992,7 +5010,8 @@ mod tests {
         log.apply(Event::Usage { used: 42_000, size: 200_000, cost: Some(Cost { amount: 0.31, currency: "USD".into() }) });
         assert_eq!(log.describe(), vec!["usage 42000/200000 cost 0.31 USD => 21% of 200k \u{b7} $0.31"]);
         log.apply(Event::Usage { used: 50_000, size: 200_000, cost: None });
-        assert_eq!(log.describe(), vec!["usage 50000/200000 => 25% of 200k"]);
+        // Mended to the new fact: a report that says no cost leaves the one that was said, for an agent says the cost with the update that ends a turn and not with the ones in it (`readout`).
+        assert_eq!(log.describe(), vec!["usage 50000/200000 cost 0.31 USD => 25% of 200k \u{b7} $0.31"]);
         // It is said in words that a program and a window of the same make can read; without a cost it is as short as it can be.
         assert_eq!(serde_json::to_string(&Event::Usage { used: 1, size: 2, cost: None }).unwrap(), r#"{"t":"usage","used":1,"size":2}"#);
         assert_eq!(

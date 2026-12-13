@@ -46,6 +46,8 @@ mod commands_told;
 mod failed_words;
 // What the Thread draws of a change of a setting that its agent refuses, on the menus of the agents that were recorded.
 mod refused_changes;
+// What the ring of the context says after each line of the recorded runs of Claude Code: a count that was said is not taken back, and what the session cost does not go.
+mod ring_trail;
 
 /// The folder of the recordings.
 fn folder() -> PathBuf {
@@ -461,24 +463,29 @@ impl Rig {
 
     pub(crate) fn run(&mut self, steps: &[Step]) {
         for step in steps {
-            match step {
-                Step::Wait(secs) => self.wait(Duration::from_secs_f64(*secs)),
-                Step::Say(text) => self.input(chat::Input::Say { text: text.clone(), files: Vec::new() }),
-                Step::Stop => self.input(chat::Input::Cancel),
-                Step::Answer { request, option } => self.answer(request, option),
-                Step::Reply { method, nth, body } => match self.engine_id(method, *nth) {
-                    Some(id) => {
-                        let mut line = body.clone();
-                        line["id"] = json!(id);
-                        self.agent(line);
-                    }
-                    None => self.left_out.push(format!("an answer to {method} number {nth}, which the engine never sent")),
-                },
-                Step::Agent(line) => self.agent(line.clone()),
-            }
+            self.play(step);
         }
         // The window stays open after the last line of a recording: a turn that the agent began by itself ends when it has been quiet.
         self.wait(Duration::from_secs(15));
+    }
+
+    /// One step of a recording and no waiting after it: a test that looks at the window between the lines plays them one at a time.
+    fn play(&mut self, step: &Step) {
+        match step {
+            Step::Wait(secs) => self.wait(Duration::from_secs_f64(*secs)),
+            Step::Say(text) => self.input(chat::Input::Say { text: text.clone(), files: Vec::new() }),
+            Step::Stop => self.input(chat::Input::Cancel),
+            Step::Answer { request, option } => self.answer(request, option),
+            Step::Reply { method, nth, body } => match self.engine_id(method, *nth) {
+                Some(id) => {
+                    let mut line = body.clone();
+                    line["id"] = json!(id);
+                    self.agent(line);
+                }
+                None => self.left_out.push(format!("an answer to {method} number {nth}, which the engine never sent")),
+            },
+            Step::Agent(line) => self.agent(line.clone()),
+        }
     }
 }
 

@@ -505,6 +505,8 @@ mod keys_let_go;
 // `Stop the agent` by name: the palette and the menu bar press the button's own Stop, and the one question of whether there is anything to stop.
 mod stop_by_name;
 pub(crate) use stop_by_name::StopDoor;
+// What the ring of the context shows while a turn runs: the reading of the log, taken in no oftener than once a second and not for a change under one in a hundred of the window.
+mod ring_calm;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a

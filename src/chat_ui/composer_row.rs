@@ -18,4 +18,6 @@ pub(super) struct Memory {
     pub(super) cache: Seen,
     /// What the chip of the access says of omp's approval mode, which omp does not tell as an option of the session (`omp_approval`).
     pub(super) approval: super::omp_approval::State,
+    /// What the ring of the context shows while a turn runs, and since when (`ring_calm`).
+    pub(super) ring: super::ring_calm::Held,
 }

@@ -55,7 +55,9 @@ fn how_much_of_its_context_a_session_uses_and_what_it_cost_is_told_to_a_window_w
     let again = talk.heard();
     assert!(matches!(again[0], chat::Event::Reset), "{again:?}");
     assert_eq!(again.iter().filter(|event| matches!(event, chat::Event::Usage { .. })).count(), 1, "{again:?}");
-    assert!(again.contains(&chat::Event::Usage { used: 51_000, size: 200_000, cost: None }), "{again:?}");
+    // Mended to the new fact: what a window that comes later is told is the last good reading, which keeps the cost that an earlier report said when a later one says none.
+    let kept = chat::Cost { amount: 0.31, currency: "USD".into() };
+    assert!(again.contains(&chat::Event::Usage { used: 51_000, size: 200_000, cost: Some(kept) }), "{again:?}");
     // It is no part of what the screen of the program says; and an agent that never says it has nothing told.
     assert!(!talk.plain().contains("51000") && !talk.plain().contains("200000"), "{}", talk.plain());
     let mut quiet = Talk::new(chatty());

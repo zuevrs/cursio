@@ -230,8 +230,11 @@ pub(super) struct Telling {
     commands: Option<chat::Event>,
     /// How many models the agent listed and how many of them the window is told, while the list is cut to what a window takes (`ask_fit::models_cut`; no part of the conversation).
     models_cut: Option<chat::Event>,
-    /// How much of its context the session uses, and what it cost, as it is now (nor is this).
+    /// How much of its context the session uses, and what it cost, as it is now (nor is this): the last good reading of what the agent said (`readout`), which is what a window that comes
+    /// later is told.
     usage: Option<chat::Event>,
+    /// What lets `usage` hold a reading still against the reports that are none, by the same rule as a window's log (`chat::readout`).
+    readout: chat::Readout,
     /// The models that served the answers and the edits that omp refused, as it said last (`Event::Stats`; nor is this part of the conversation, and the
     /// session that is gone to has none of the one that was left).
     stats: Option<chat::Event>,
@@ -1807,6 +1810,11 @@ impl Engine {
         let Some(event) = self.keep_holds_back(event) else {
             return;
         };
+        self.chat.readout.watch(&event);
+        // A clear, another session or a new start takes the reading away, and what a window that comes later is told of the context goes with it (`chat::readout`).
+        if matches!(&event, chat::Event::Hello { .. } | chat::Event::User { .. } | chat::Event::Reset) {
+            self.chat.usage = self.chat.readout.told();
+        }
         let emit_rewindable = self.opts.omp_rpc
             && self.chat.rewindable.is_none()
             && matches!(&event, chat::Event::Hello { .. } | chat::Event::Forkable { .. });
@@ -1836,7 +1844,7 @@ impl Engine {
             chat::Event::Commands { .. } => self.chat.commands = Some(event.clone()),
             // Kept while the list is cut; a list that is whole again says it once and is forgotten.
             chat::Event::ModelsCut { offered, held } => self.chat.models_cut = (offered > held).then(|| event.clone()),
-            chat::Event::Usage { .. } => self.chat.usage = Some(event.clone()),
+            chat::Event::Usage { .. } => self.chat.usage = self.chat.readout.told(),
             chat::Event::Stats { .. } => self.chat.stats = Some(event.clone()),
             chat::Event::Todos { .. } => self.chat.todos = Some(event.clone()),
             chat::Event::Forkable { .. } => self.chat.forkable = Some(event.clone()),
@@ -2068,9 +2076,6 @@ impl Engine {
         if let Some(commands) = self.chat.commands.clone() {
             out.push(Out::Chat(commands));
         }
-        if let Some(usage) = self.chat.usage.clone() {
-            out.push(Out::Chat(usage));
-        }
         if let Some(cache) = self.chat.cache.clone() {
             out.push(Out::Chat(cache));
         }
@@ -2136,6 +2141,10 @@ impl Engine {
         }
         for event in self.chat.kept.iter().cloned() {
             out.push(Out::Chat(event));
+        }
+        // After the conversation, in which a `/clear` takes the reading away from a window that learns of it (`chat::readout`): the reading is of the session as it stands now.
+        if let Some(usage) = self.chat.usage.clone() {
+            out.push(Out::Chat(usage));
         }
         // A sign-in that the agent runs itself and that goes on: the `Reset` above took it from every window, the one that asked and those that were there.
         if let Some(signing) = self.sign_in_by_agent_told() {

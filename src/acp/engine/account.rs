@@ -133,10 +133,12 @@ impl Engine {
         // Another account is another sign-in: one that is not made is asked for, as at a first start.
         self.signed_in = false;
         self.fetching_said = false;
-        // The context that the ring shows is the old session's: it is of nothing used until the new session says. Not kept for a window that
-        // comes later (`chat.usage` is none), so that what the end of a turn says of the usage is still learned.
-        if let Some(chat::Event::Usage { size, .. }) = self.chat.usage.take() {
-            out.push(Out::Chat(chat::Event::Usage { used: 0, size, cost: None }));
+        // The context that the ring shows is the old session's: it says nothing until the new session says, for a report of nothing is that there is no reading (`chat::readout`). Not kept for a
+        // window that comes later (`chat.usage` is none), so that what the end of a turn says of the usage is still learned.
+        let void = chat::Event::Usage { used: 0, size: 0, cost: None };
+        self.chat.readout.watch(&void);
+        if self.chat.usage.take().is_some() {
+            out.push(Out::Chat(void));
         }
         self.tell(
             Told { state: Some(AgentState::Working), activity: Some("Switching account\u{2026}".to_string()), ..Told::default() },

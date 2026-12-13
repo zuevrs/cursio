@@ -101,6 +101,11 @@ pub(in crate::chat_ui) fn tip_of(usage: &chat::Usage) -> Option<TipWords> {
         }
         return Some(TipWords { head: tr_f!("{cost} so far", cost = cost), dim });
     };
+    // A window and no count: the agent has not said how much it holds yet, and `0%` would be a number made up (`chat::readout`).
+    if !usage.counted() {
+        dim.extend(cost.map(|cost| tr_f!("{cost} so far", cost = cost)));
+        return Some(TipWords { head: tr!("Not said by the agent yet").to_string(), dim });
+    }
     dim.push(tr_f!("{used} / {size} tokens", used = chat::compact(usage.used), size = chat::compact(usage.size)));
     dim.extend(cost.map(|cost| tr_f!("{cost} so far", cost = cost)));
     Some(TipWords { head: tr_f!("{percent}% context used", percent = percent), dim })
@@ -151,7 +156,8 @@ pub(in crate::chat_ui) struct Tray {
 /// The tray for what the agent said (`usage`) and, for a Claude Thread, what it said of its last turn (`turn`). The bar is `Used` and the free rest of the window; an agent that says
 /// more is a piece more here, and an agent that says no window has no bar and no `Full`.
 pub(in crate::chat_ui) fn tray_of(usage: &chat::Usage, turn: Option<&Request>) -> Tray {
-    let known = usage.size > 0;
+    // A window with no count in it is a window that the agent has not filled in yet: the tray says so and has no numbers made up for it (`chat::readout`).
+    let known = usage.size > 0 && usage.counted();
     let used_here = usage.used.min(usage.size);
     let mut pieces = Vec::new();
     if known {
@@ -180,9 +186,10 @@ pub(in crate::chat_ui) fn tray_of(usage: &chat::Usage, turn: Option<&Request>) -
     }
     Tray {
         title: tr!("Context usage").to_string(),
-        full: usage.percent().map(|percent| tr_f!("{percent}% full", percent = percent)),
+        full: usage.percent().filter(|_| known).map(|percent| tr_f!("{percent}% full", percent = percent)),
         of: match (known, usage.used) {
             (true, _) => tr_f!("{used} / {size} tokens", used = chat::compact(usage.used), size = chat::compact(usage.size)),
+            (false, 0) if usage.size > 0 => tr!("Not said by the agent yet").to_string(),
             (false, 0) => String::new(),
             (false, used) => tr_f!("{} tokens", chat::compact(used)),
         },
@@ -254,6 +261,11 @@ fn bar(pieces: &[Piece], ink: gpui_kit::Hsla, theme: Theme, lit: &Lit, on: Optio
     Some(strip)
 }
 
+/// The digits of the tray's numbers, each as wide as the next, so that a figure that changes does not move what stands beside it.
+fn digits() -> gpui_kit::FontFeatures {
+    crate::chat_ui::motion::tabular()
+}
+
 /// What starts a row of the tray.
 #[derive(Clone, Copy)]
 enum Dot {
@@ -295,7 +307,7 @@ fn line(theme: Theme, id: (&'static str, usize), row: &Row, dot: Dot, lit: Optio
         .when_some(hot, |this, hot| this.on_hover(hot))
         .children(mark)
         .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(row.name.clone())))
-        .child(div().flex_none().text_size(px(12.5)).text_color(dim(theme)).child(SharedString::from(row.value.clone())));
+        .child(div().flex_none().font_features(digits()).text_size(px(12.5)).text_color(dim(theme)).child(SharedString::from(row.value.clone())));
     // The probe name rides on a wrapper: the row itself is the stateful box that the pointer is read from. The wrapper is the wider box, by the margin that the row's padding gives back.
     named(div().mx(px(-BLEED)).child(stand), || row.probe.to_string())
 }
@@ -312,9 +324,9 @@ pub(in crate::chat_ui) fn body(tray: Tray, tone: RingTone, live: LiveTheme, lit:
         let said = div().w_full().flex().items_center().justify_between().gap(px(12.0));
         let said = match (&tray.full, tray.of.is_empty()) {
             (Some(full), _) => said
-                .child(named(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(full.clone())), || "chat-usage-full".to_string()))
-                .child(named(div().text_size(px(13.0)).text_color(dim(theme)).child(SharedString::from(tray.of.clone())), || "chat-usage-of".to_string())),
-            (None, false) => said.child(named(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(tray.of.clone())), || "chat-usage-of".to_string())),
+                .child(named(div().font_features(digits()).text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(full.clone())), || "chat-usage-full".to_string()))
+                .child(named(div().font_features(digits()).text_size(px(13.0)).text_color(dim(theme)).child(SharedString::from(tray.of.clone())), || "chat-usage-of".to_string())),
+            (None, false) => said.child(named(div().font_features(digits()).text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(tray.of.clone())), || "chat-usage-of".to_string())),
             (None, true) => said,
         };
         // Room for a dot is kept only where a row of the tray has one.
@@ -478,3 +490,5 @@ pub(in crate::chat_ui) fn usage_ring(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod holds;

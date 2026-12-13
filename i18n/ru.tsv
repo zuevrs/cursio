@@ -9319,6 +9319,7 @@ Context usage	Использование контекста
 {used} / {size} tokens	{used} / {size} токенов
 {cost} so far	Пока потрачено {cost}
 Left in the window	Осталось в окне
+Not said by the agent yet	Агент пока не сообщил
 Read from the cache	Прочитано из кэша
 Written to the cache	Записано в кэш
 Not cached	Без кэша

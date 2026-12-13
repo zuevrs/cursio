@@ -89,7 +89,8 @@ impl ChatView {
         if let Some(model) = footer.model.as_mut() {
             super::model_hidden::leave_out(model, self.hidden_for(&who));
         }
-        let usage = log.and_then(|log| log.usage.clone());
+        // What the log has of the context, taken in calmly while a turn runs (`ring_calm`).
+        let usage = self.memory.ring.shown(log.and_then(|log| log.usage.as_ref()), log.is_some_and(|log| log.working.is_some()), std::time::Instant::now());
         // How much of the plan is left, where the agent has told (what the rail and the card read last: nothing is read for this) and is
         // on this computer, whose limits those are.
         let left = if ready && self.local && self.machine.is_none() {

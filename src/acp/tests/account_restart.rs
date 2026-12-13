@@ -412,11 +412,17 @@ fn the_ring_of_the_context_is_of_nothing_used_when_the_session_is_a_new_one() {
     say(&mut talk, "one");
     talk.update(json!({"sessionUpdate": "usage_update", "used": 150_000, "size": 200_000}));
     prompt_ends(&mut talk);
-    talk.heard();
+    let mut log = chat::ChatLog::default();
+    talk.heard().into_iter().for_each(|event| log.apply(event));
+    assert_eq!(log.usage.as_ref().map(|usage| usage.used), Some(150_000));
     profiles.switch_to("work");
     say(&mut talk, "two");
     let told = talk.heard();
-    assert!(told.contains(&chat::Event::Usage { used: 0, size: 200_000, cost: None }), "the old session's context is not the new one's: {told:?}");
+    // Mended to the new fact: the old reading is told away as a report of nothing at all, and not as a count of nothing under the old window, which a window now holds as the request that
+    // begins (`chat::readout`) and so would go on saying 150,000 until the new session spoke.
+    assert!(told.contains(&chat::Event::Usage { used: 0, size: 0, cost: None }), "the old session's context is not the new one's: {told:?}");
+    told.into_iter().for_each(|event| log.apply(event));
+    assert_eq!(log.usage, None, "the ring says nothing until the new session says its own");
 }
 
 #[test]
