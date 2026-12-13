@@ -552,14 +552,20 @@ fn a_list_put_away_under_the_pointer_in_the_strip_leaves_the_buttons_where_they_
     names(cx, handle);
     assert!(read(cx, &workspace, |ws| ws.list_head_concealed(900.0)), "the list is shown: the corner has no pill to hide, and the list's own row is what hover conceals");
     assert!(!names(cx, handle).contains_key("chrome-pill"), "and no pill is drawn for it");
+    // The row is brought as a person brings it before pressing the list's button: from the gutter along the window's edge, and it comes in whole while the pointer goes down to the button. Below
+    // the gutter the pointer is over the list's rows, and the row that is away at rest does not come for it.
+    point_at(cx, handle, (40.0, GUTTER / 2.0));
+    pass(cx, handle, 130);
     point_at(cx, handle, IN_THE_STRIP);
+    assert!(up(cx, &workspace) && shown(cx, &workspace) == 1.0, "the row is up and whole under the pointer while the list is shown");
     // The list is put away: the pill is up in the first frame, with nothing that glides, because the buttons were under the pointer.
     edit(cx, &workspace, |ws, cx| {
         ws.sidebar.away = true;
         cx.notify();
     });
     draw(cx, handle);
-    assert!(up(cx, &workspace) && shown(cx, &workspace) == 1.0, "up and whole in the first frame");
+    let (is_up, whole) = (up(cx, &workspace), shown(cx, &workspace));
+    assert!(is_up && whole == 1.0, "up and whole in the first frame: up {is_up}, shown {whole}");
     // The pointer then goes: the pill goes as it should, with a glide.
     point_at(cx, handle, OVER_THE_PANES);
     pass(cx, handle, 130);
