@@ -1014,3 +1014,5 @@ mod table_scene;
 mod sheet_over_foot;
 // The header of a helper's card and the head of the to-do tray are buttons that tell a screen reader whether they are open, and a press turns them.
 mod folding_headers;
+// What a person types, pastes and composes into the field, put through hard input: odd texts, a megabyte, a cancelled composition, words too long to send.
+mod composer_inputs;
