@@ -2905,6 +2905,11 @@ struct FilesPanel {
     fills: bool,
     /// The keyboard is being taken to the panel that fills the window: a call for the panes' keyboard that comes of it goes to the panes, and does not ask for the panel again.
     fill_keeps: bool,
+    /// Whether the panel filled the window in the last frame that drew it, and the box it was drawn at (the glide's, while one ran): none while it is not drawn. The next frame finds by it that the
+    /// panel began to fill the window or stopped, and the glide between its card and the room it fills begins from that box (`files_fill::follow_files_fill`).
+    fill_stood: Option<(bool, Rect)>,
+    /// The panel on its way between its card and the room it fills, for as long as that takes.
+    fill_glide: Option<files_fill::FillGlide>,
 }
 
 /// The files of a project, by their paths from its root.
@@ -4266,6 +4271,7 @@ impl Render for Workspace {
         self.files.card.hold.away();
         // The panel of the files and the changes: before the panes, or over them while it glides to the other edge (`render_files_layers`), or over the whole window while it fills it (`files_fill.rs`).
         let fill = self.files_fill_rect(&cards, one_row);
+        self.follow_files_fill(cards.files, fill);
         let mut files_over_panes = Vec::new();
         if let Some(rect) = cards.files.filter(|_| fill.is_none()) {
             let (files, over) = self.render_files_layers(rect, window, cx);

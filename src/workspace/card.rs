@@ -988,9 +988,97 @@ pub(super) fn head_fit_with(width: f32, digits: usize, chip: bool, extra: f32) -
 /// What one tool of the head takes: an icon button of the window, 24 points (`controls::ICON_BUTTON`).
 pub(super) const HEAD_TOOL: f32 = controls::ICON_BUTTON;
 
-/// The tools that the head of the panel has, in the order they are kept in: find a file, the `...` of the panel (`panel_menu.rs`; a new file and a new folder are lines of it), and the one
-/// that shuts every folder of the tree (the Files page's own: the Changes page has two). The last goes first; the one that shuts the folders is drawn before the `...` (b5191).
-pub(super) const HEAD_TOOLS: usize = 3;
+/// The tools that the head of the panel has, in the order they are kept in: find a file, the `...` of the panel (`panel_menu.rs`; a new file and a new folder are lines of it), the one
+/// that shuts every folder of the tree (the Files page's own: the Changes page has three), and the one that fills the window with the panel and puts it back (`files_fill.rs`), a way that
+/// the `...` has as a line too. The last goes first; the one that shuts the folders and the one that fills are drawn before the `...` (b5191).
+pub(super) const HEAD_TOOLS: usize = 4;
+
+/// One tool of the head of the panel (`HEAD_TOOLS`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Tool {
+    Find,
+    More,
+    Collapse,
+    Fill,
+}
+
+/// What the head of the panel is asked to draw in its tools: which of them its page has, and whether the panel fills the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ToolPage {
+    /// There is a folder to look in: the search sign is its.
+    pub tree: bool,
+    /// The Files page of that folder: the tool that shuts the folders is its.
+    pub folders: bool,
+    /// The panel can fill the window here (not in a window in one row, where the key only says why it cannot).
+    pub can_fill: bool,
+    /// The panel fills the window now.
+    pub filling: bool,
+}
+
+/// The tools of the head that are drawn: the same four that `Tool` names, each as drawn or not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct HeadTools {
+    pub find: bool,
+    pub more: bool,
+    pub collapse: bool,
+    pub fill: bool,
+}
+
+impl HeadTools {
+    /// How many are drawn: what the head gives room to (`head_tools_room`).
+    pub(super) fn count(self) -> usize {
+        [self.find, self.more, self.collapse, self.fill].into_iter().filter(|drawn| *drawn).count()
+    }
+}
+
+/// The tools that `page` has, in the order they are kept in as the head narrows: find a file, the `...`, the one that shuts the folders, and last the one that fills the window, which is the first to go
+/// (the `...` has it as a line, so nothing is lost). While the panel fills the window it is the other way for that one: the way back is kept before the rest, so that the panel
+/// that covers the panes is never left with no way back in sight.
+pub(super) fn tools_wanted(page: ToolPage) -> Vec<Tool> {
+    let mut wanted = Vec::with_capacity(HEAD_TOOLS);
+    if page.can_fill && page.filling {
+        wanted.push(Tool::Fill);
+    }
+    if page.tree {
+        wanted.push(Tool::Find);
+    }
+    wanted.push(Tool::More);
+    if page.folders {
+        wanted.push(Tool::Collapse);
+    }
+    if page.can_fill && !page.filling {
+        wanted.push(Tool::Fill);
+    }
+    wanted
+}
+
+/// Which tools of `page` the head draws at `width` (`head_tools` says how many there is room for, `extra` and `close` are as it has them), taken in the order they are kept in. A panel that
+/// fills the window always has its way back: one tool is kept whatever the room, for the panes are out of sight and a way out must be in sight.
+pub(super) fn head_tool_set(width: f32, extra: f32, close: bool, page: ToolPage) -> HeadTools {
+    let wanted = tools_wanted(page);
+    let kept = head_tools(width, extra, wanted.len(), close);
+    let kept = if page.can_fill && page.filling { kept.max(1) } else { kept };
+    let has = |tool: Tool| wanted[..kept].contains(&tool);
+    HeadTools { find: has(Tool::Find), more: has(Tool::More), collapse: has(Tool::Collapse), fill: has(Tool::Fill) }
+}
+
+/// What the head of `page` draws at `width`: its tools, and what the rest of it (`head_fit_with`: the count and the chip, with `digits` and `chip` as the head has them) keeps in the room that
+/// the tools leave. The tool that fills the window is the first of everything to go, the count of the changes and the chip of the pull request too: it is a line of the `...` as well, and the
+/// count and the chip say what no line does. So it is drawn only where the head keeps all that it would keep without it. While the panel fills the window it is the way back, and nothing goes before it.
+pub(super) fn head_plan(width: f32, extra: f32, close: bool, digits: usize, chip: bool, page: ToolPage) -> (HeadTools, HeadFit) {
+    let plan = |page: ToolPage| {
+        let tools = head_tool_set(width, extra, close, page);
+        (tools, head_fit_with(width - head_tools_room(tools.count()), digits, chip, extra))
+    };
+    let (tools, fit) = plan(page);
+    if tools.fill && !page.filling {
+        let (without, fit_without) = plan(ToolPage { can_fill: false, ..page });
+        if fit_without != fit {
+            return (without, fit_without);
+        }
+    }
+    (tools, fit)
+}
 
 /// What `tools` of them take of the head: a box each, with no gap between the switch and the first (the last word of the switch has its own room
 /// round it, and so has the glyph of a tool in its box). None take nothing.
@@ -3191,6 +3279,10 @@ mod viewed_tests;
 #[cfg(test)]
 #[path = "card/panel_table_tests.rs"]
 mod panel_table_tests;
+// Which tools the head draws at each width, and the one that fills the window.
+#[cfg(test)]
+#[path = "card/head_tools_tests.rs"]
+mod head_tools_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/panel_window_tests.rs"]
 mod panel_window_tests;
@@ -3198,6 +3290,10 @@ mod panel_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/files_collapse_window_tests.rs"]
 mod files_collapse_window_tests;
+// The button of the head that fills the window with the panel and puts it back.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/files_fill_button_window_tests.rs"]
+mod files_fill_button_window_tests;
 // The rows and choices that are pointed at most come and go with the pointer (`controls::fade_hover`).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/hover_fade_rows_tests.rs"]

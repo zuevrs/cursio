@@ -2,6 +2,9 @@
 //! Cursor. The panes are not laid out again: the panel is drawn over them, after the panes (as the card of a crossing is, `render_files_layers`),
 //! so that no program in a pane is told another size and what the panes were is there when the panel is put back. A window in one row (its tab list put away) lends its first card to the
 //! window's own buttons, and the panel does not lie over that card: there the key says so.
+//!
+//! The way in and the way back are the key, the line of the `...` (`panel_menu.rs`) and the button of the head (`files_view::fill_tool`, as a pane has its Zoom); the three say the same words
+//! (`fill_words`). The panel moves between its card and the room it fills (`follow_files_fill`) as it moves when it opens, instead of jumping.
 
 use super::tabs_side::Room;
 use super::*;
@@ -19,6 +22,67 @@ pub(super) fn fill_room(room: &Room) -> Option<Rect> {
     Some(Rect::new(left, top, right - left, bottom - top))
 }
 
+/// What the panel's way to fill the window says, and what it says once it fills it: the line of the `...` and the tip of the button of the head both read it, so the two are one thing.
+pub(super) fn fill_words(filling: bool) -> &'static str {
+    if filling { tr!("Put the panel back") } else { tr!("Fill the window") }
+}
+
+/// The picture of that way: the window's own full-size sign while the panel is a card, and its smaller sign while it fills the window.
+pub(super) fn fill_glyph(filling: bool) -> &'static str {
+    if filling { assets::MINIMIZE } else { assets::MAXIMIZE }
+}
+
+/// The move of the panel between its card and the room it fills is the one of its own opening (`files_view::eased_dock_box`: `design::motion::SIDEBAR`), so that the panel moves the same way
+/// whichever way it goes.
+const GLIDE: crate::design::motion::Move = crate::design::motion::SIDEBAR;
+
+/// Where the box of the panel is `elapsed` after it began to go from `from` to the box `to` that it ends in: on `from` as it begins and exactly on `to` once `GLIDE` has gone by.
+pub(super) fn fill_box(from: Rect, to: Rect, elapsed: Duration) -> Rect {
+    super::glide::lerp_rect(from, to, super::glide::along(GLIDE, elapsed))
+}
+
+/// The panel on its way between its card and the room it fills: the box it was drawn at when the move began and when it began.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct FillGlide {
+    pub(super) from: Rect,
+    pub(super) since: Instant,
+}
+
+/// Where a glide begins, when this frame finds the panel between its card and the room it fills: the box it was drawn at in the frame before (`before`, with whether it filled the window then),
+/// when it is drawn in both frames and fills the window in one of them and not in the other (`now` says whether it fills it in this one, none where it is not drawn). A panel that opens or is put
+/// away, or only stays where it is, does not glide here: its opening has its own move.
+pub(super) fn glide_start(before: Option<(bool, Rect)>, now: Option<bool>) -> Option<Rect> {
+    match (before, now) {
+        (Some((was, at)), Some(now)) if was != now => Some(at),
+        _ => None,
+    }
+}
+
+impl FilesPanel {
+    /// What a frame does with the glide: it is given the card where the panel stands and the room it fills when it does (`card`, `fill`: none where it is not drawn), whether motion is wanted and the
+    /// time. When the panel began to fill the window since the frame before, or stopped, it glides between the two boxes for as long as its opening takes; where motion is not wanted it is at its end
+    /// at once. The box it is drawn at is kept for the next frame, the one the glide has now while one runs, so that a key pressed in the middle of a move turns it back from where it is.
+    fn follow_fill(&mut self, card: Option<Rect>, fill: Option<Rect>, moves: bool, now: Instant) {
+        let ends = fill.or(card);
+        let filling = ends.map(|_| fill.is_some());
+        if let Some(from) = glide_start(self.fill_stood, filling).filter(|_| moves) {
+            self.fill_glide = Some(FillGlide { from, since: now });
+        }
+        let drawn = ends.map(|rect| self.fill_glide_at(rect, moves, now).unwrap_or(rect));
+        self.fill_stood = filling.zip(drawn);
+        if ends.is_none() {
+            self.fill_glide = None;
+        }
+    }
+
+    /// The box of the panel at `now` while it is between its card and the room it fills, `to` being the box it ends in; none when it is not on the move, or where motion is not wanted.
+    fn fill_glide_at(&self, to: Rect, moves: bool, now: Instant) -> Option<Rect> {
+        let glide = self.fill_glide?;
+        let elapsed = now.saturating_duration_since(glide.since);
+        (moves && elapsed < GLIDE.time).then(|| fill_box(glide.from, to, elapsed))
+    }
+}
+
 impl Workspace {
     /// Where the panel is drawn in this frame, when it fills the window: the room of all the cards (`fill_room`) while the person asked for it. What cannot be honoured ends it: a panel put
     /// away or with no room in a window this narrow, and a window in one row, so that it does not come back by itself when the room does.
@@ -29,10 +93,46 @@ impl Workspace {
         self.files.fills.then(|| fill_room(room)).flatten()
     }
 
-    /// The panel as it is drawn while it fills the window: over everything that the panes' layer holds, with a backing that keeps a press and the pointer from the panes under it.
+    /// Looked at in each frame, after `files_fill_rect`, with the card where the panel stands and the room it fills when it does: the panel glides between the two where motion is wanted
+    /// (`design::springs::chrome_moves`: not for reduced motion, and not in a scripted run, where the panel is at its end at once).
+    pub(super) fn follow_files_fill(&mut self, card: Option<Rect>, fill: Option<Rect>) {
+        self.files.follow_fill(card, fill, crate::design::springs::chrome_moves(), widgets::now());
+    }
+
+    /// The box of the panel at this moment while it is between its card and the room it fills, `to` being the box it ends in; none when it is not on the move, or where motion is not wanted.
+    pub(super) fn fill_glide_box(&self, to: Rect) -> Option<Rect> {
+        self.files.fill_glide_at(to, widgets::moves(), widgets::now())
+    }
+
+    /// How much of the head of the panel at `rect` the bar's buttons lie over: where the panel is the card at the window's right edge, what `dock_under_the_group` says, and where it fills the window (or is
+    /// on its way there) the buttons are over the right end of its head as they were over the card's, for they are drawn after the panel. Judged by that edge, which the card and the room it fills share.
+    pub(super) fn files_under_the_group(&self, rect: Rect) -> f32 {
+        let at_the_card = self.dock_under_the_group(rect);
+        if at_the_card > 0.0 {
+            return at_the_card;
+        }
+        let frame = self.sidebar.one_row.head_row.borrow();
+        match frame.as_ref().filter(|row| row.over).and_then(|row| row.dock).filter(|dock| (dock.right() - rect.right()).abs() < 0.5) {
+            Some(_) => super::head_row::taken_by_the_group(rect.x, rect.right(), self.sidebar.one_row.group_left.get(), 0.0),
+            None => 0.0,
+        }
+    }
+
+    /// The panel as it is drawn while it fills the window, or is on its way between its card and the room it fills (`rect` is the box it ends in): over everything that the panes' layer holds, with a
+    /// backing that keeps a press and the pointer from the panes under it. On the move it is the box that the glide has now, and the window is drawn again in the next frame until it is at its end
+    /// (none is asked for under a clock that a script steps by hand, where time does not go on by itself).
     pub(super) fn render_files_fill(&self, rect: Rect, window: &mut Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        let backing = div().absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)).occlude();
-        let layer = div().absolute().top_0().left_0().size_full().child(self.render_files(rect, window, cx));
+        let at = match self.fill_glide_box(rect) {
+            Some(at) => {
+                if !widgets::step_mode() {
+                    window.request_animation_frame();
+                }
+                at
+            }
+            None => rect,
+        };
+        let backing = div().absolute().left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h)).occlude();
+        let layer = div().absolute().top_0().left_0().size_full().child(self.render_files(at, window, cx));
         vec![backing.into_any_element(), layer.into_any_element()]
     }
 
@@ -122,5 +222,108 @@ mod tests {
     #[test]
     fn a_panel_that_is_not_drawn_fills_nothing() {
         assert_eq!(fill_room(&room(Rect::new(8.0, 8.0, 500.0, 700.0), None)), None);
+    }
+
+    fn card() -> Rect {
+        Rect::new(718.0, 8.0, 300.0, 700.0)
+    }
+
+    fn the_room() -> Rect {
+        Rect::new(210.0, 8.0, 808.0, 700.0)
+    }
+
+    #[test]
+    fn the_panel_is_on_its_card_as_the_move_begins_and_in_the_room_as_it_ends() {
+        assert_eq!(fill_box(card(), the_room(), Duration::ZERO), card());
+        assert_eq!(fill_box(card(), the_room(), GLIDE.time), the_room());
+        // What is asked for after the end is the end, and the move back is the same move the other way.
+        assert_eq!(fill_box(card(), the_room(), GLIDE.time * 3), the_room());
+        assert_eq!(fill_box(the_room(), card(), Duration::ZERO), the_room());
+        assert_eq!(fill_box(the_room(), card(), GLIDE.time), card());
+    }
+
+    #[test]
+    fn the_panel_goes_between_the_two_boxes_and_never_outside_them() {
+        let steps = 40;
+        let mut last = card().w;
+        for step in 0..=steps {
+            let at = fill_box(card(), the_room(), GLIDE.time * step / steps);
+            // The right edge of the card is the window's: it stays, and the left edge goes out to the room's, a little more at each step.
+            assert!((at.right() - the_room().right()).abs() < 0.01, "right edge at step {step}: {at:?}");
+            assert!(at.w >= last - 0.01 && at.w <= the_room().w + 0.01, "width at step {step}: {at:?}");
+            assert!(at.x >= the_room().x - 0.01 && at.x <= card().x + 0.01, "left edge at step {step}: {at:?}");
+            assert_eq!((at.y, at.h), (card().y, card().h));
+            last = at.w;
+        }
+    }
+
+    #[test]
+    fn a_glide_begins_only_where_the_panel_is_drawn_in_both_frames_and_its_fill_turned() {
+        let at = card();
+        // It begins to fill, and it stops filling: from the box it was drawn at.
+        assert_eq!(glide_start(Some((false, at)), Some(true)), Some(at));
+        assert_eq!(glide_start(Some((true, the_room())), Some(false)), Some(the_room()));
+        // It stays as it is, opens (nothing was drawn before) or is put away (nothing is drawn now).
+        assert_eq!(glide_start(Some((false, at)), Some(false)), None);
+        assert_eq!(glide_start(Some((true, the_room())), Some(true)), None);
+        assert_eq!(glide_start(None, Some(true)), None);
+        assert_eq!(glide_start(None, Some(false)), None);
+        assert_eq!(glide_start(Some((true, the_room())), None), None);
+    }
+
+    #[test]
+    fn the_panel_glides_from_where_it_was_drawn_to_where_it_ends_and_is_there_when_the_time_is_over() {
+        let (mut panel, t0) = (FilesPanel::default(), Instant::now());
+        // A card that stays a card does not glide, and neither does one that opens: its opening has its own move.
+        panel.follow_fill(None, None, true, t0);
+        panel.follow_fill(Some(card()), None, true, t0);
+        panel.follow_fill(Some(card()), None, true, t0);
+        assert_eq!(panel.fill_glide_at(card(), true, t0), None);
+        // It begins to fill the window: the first frame is on the card, and the move ends in the room.
+        panel.follow_fill(Some(card()), Some(the_room()), true, t0);
+        assert_eq!(panel.fill_glide_at(the_room(), true, t0), Some(card()));
+        let half = t0 + GLIDE.time / 2;
+        let halfway = panel.fill_glide_at(the_room(), true, half).expect("it is on its way");
+        assert!(halfway.w > card().w && halfway.w < the_room().w, "{halfway:?}");
+        assert_eq!(panel.fill_glide_at(the_room(), true, t0 + GLIDE.time), None, "at the end the panel is in the room, with no glide to draw");
+        // Where motion is not wanted it never glides, whichever way it goes.
+        let mut still = FilesPanel::default();
+        still.follow_fill(Some(card()), None, false, t0);
+        still.follow_fill(Some(card()), Some(the_room()), false, t0);
+        assert_eq!(still.fill_glide_at(the_room(), false, t0), None);
+        assert!(still.fill_glide.is_none());
+    }
+
+    #[test]
+    fn a_move_that_is_turned_back_in_the_middle_goes_back_from_where_the_panel_is() {
+        let (mut panel, t0) = (FilesPanel::default(), Instant::now());
+        panel.follow_fill(Some(card()), None, true, t0);
+        panel.follow_fill(Some(card()), Some(the_room()), true, t0);
+        // A frame in the middle of the move, in which it still fills the window, notes the box it was drawn at.
+        let middle = t0 + GLIDE.time / 4;
+        panel.follow_fill(Some(card()), Some(the_room()), true, middle);
+        let at = panel.fill_glide_at(the_room(), true, middle).expect("it is on its way");
+        // The next frame finds it put back: the move begins from that box and ends on the card.
+        let turned = middle + Duration::from_millis(16);
+        panel.follow_fill(Some(card()), None, true, turned);
+        assert_eq!(panel.fill_glide_at(card(), true, turned), Some(at));
+        assert_eq!(panel.fill_glide_at(card(), true, turned + GLIDE.time), None);
+        // A panel that is put away while it moves has no move left.
+        panel.follow_fill(None, None, true, turned + Duration::from_millis(16));
+        assert!(panel.fill_glide.is_none() && panel.fill_stood.is_none());
+    }
+
+    // The head's button and the line of the `...` are one way: they say the same words and show the same picture in both states, and the two states are told apart.
+    #[test]
+    fn the_button_and_the_line_of_the_menu_say_the_same() {
+        use super::super::panel_menu::{PanelDo, panel_lines};
+        for filling in [false, true] {
+            let lines = panel_lines(false, false, filling);
+            let line = lines.iter().find(|line| line.what == PanelDo::Fill).expect("the fill is a line of the menu");
+            assert_eq!(line.label, fill_words(filling));
+            assert_eq!(line.icon, fill_glyph(filling));
+        }
+        assert_ne!(fill_words(false), fill_words(true));
+        assert_ne!(fill_glyph(false), fill_glyph(true));
     }
 }

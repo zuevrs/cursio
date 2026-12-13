@@ -259,7 +259,7 @@ impl Workspace {
     }
 
     /// The tool that shuts every folder of the tree and leaves the rows of its first level (b5191, Cursor's "Collapse all folders"): quiet like the others, two chevrons that point at each other (the
-    /// fold sign of the Changes list points one way, and says where a list goes), drawn before the `...` and the first of the tools to give way.
+    /// fold sign of the Changes list points one way, and says where a list goes), drawn before the `...` and the second of the tools to give way (the one that fills the window goes first).
     fn collapse_tool(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let button = probe::named(
@@ -269,6 +269,21 @@ impl Workspace {
             || "files-collapse".to_string(),
         );
         self.card_stop("files-collapse", button, Form::Chip.corner(), window, cx, |this, _, cx| this.collapse_files_tree(cx)).into_any_element()
+    }
+
+    /// The tool that fills the window with the panel and puts it back (`toggle_files_fill`): the line `Fill the window` of the `...` with a button of its own, as a pane has its Zoom, so that the way is
+    /// in sight and not found by reading a menu. Its picture and its words are the line's (`files_fill::fill_words`, `fill_glyph`) and turn over with the state of the panel; its tip adds the key.
+    /// It is drawn before the `...` and is the first of the tools to give way, except while the panel fills the window, when it is the one that is kept first (`card::tools_wanted`).
+    fn fill_tool(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let filling = self.files.fills;
+        let button = probe::named(
+            controls::icon_button("files-fill", super::files_fill::fill_glyph(filling), theme)
+                .tooltip(widgets::tip(super::files_fill::fill_words(filling), None, tip_keys("toggle-files-fill", "\u{21e7}\u{2318}M"), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files_fill(window, cx))),
+            || "files-fill".to_string(),
+        );
+        self.card_stop("files-fill", button, Form::Chip.corner(), window, cx, |this, window, cx| this.toggle_files_fill(window, cx)).into_any_element()
     }
 
     /// Shuts every folder of the tree but the root, as the tool of the head does: the rows are made again from what each folder had, and the one that was picked stays only if it is still a row.
@@ -363,8 +378,9 @@ impl Workspace {
         let digits = self.changes_badge().map_or(0, |badge| badge.chars().count());
         // The tabs of plugins that stand in the switch keep their room: the chip and the count give way for them.
         let tabs = self.plugin_tabs();
-        // Where the bar's buttons stand over the head of this card (the Glass of a Mac, `head_row.rs`) the head has that much less room, and keeps clear of them.
-        let under_group = self.dock_under_the_group(rect);
+        // Where the bar's buttons stand over the head of this card (the Glass of a Mac, `head_row.rs`) the head has that much less room, and keeps clear of them: while the panel fills
+        // the window too, for the buttons are over the right end of its head as they were over the card's.
+        let under_group = self.files_under_the_group(rect);
         // In a window in one row with the panel at the left of the panes it is the first card at the left and wears the window's corner (`corner_of_files`): the room of the window's buttons
         // and the corner's buttons stand before the switch and take that much of the head, a place to take the window by is the room of the buttons, and the head is as tall as a pane's, which is
         // the row the window's buttons are centred in (`note_one_row`).
@@ -377,19 +393,19 @@ impl Workspace {
         let files_away = self.bar_away.borrow().contains(&"files");
         let shown = plugin_panels::tabs_in_switch(rect.w - under_group - corner_taken, &tabs);
         let extra = plugin_panels::switch_extra(&tabs, shown);
-        // The tools of the head are the search sign (with a folder to look in) and the `...`, quiet icons at its right end. They keep their room before the count and the chip
-        // (`card::head_tools`; the `...` is the one that gives way first) and the rest of the head is laid out with what is left; the switch and the way to put the panel away are never given up for them.
+        // The tools of the head are the search sign (with a folder to look in), the one that shuts the folders, the one that fills the window and the `...`, quiet icons at its right end. They keep their room
+        // before the count and the chip, except the one that fills the window, which is the first of all to give way (`card::head_plan`: the `...` has it as a line); the rest of the head is laid out with
+        // what is left, and the switch and the way to put the panel away are never given up for them.
         let in_tree = tree.is_some() && view == card::View::Files;
-        // The tool that shuts every folder belongs to the tree of the Files page: the Changes page, and a panel with no folder to look in, ask for fewer.
-        let wanted = if tree.is_none() { 1 } else if in_tree { card::HEAD_TOOLS } else { card::HEAD_TOOLS - 1 };
+        // The tool that shuts every folder belongs to the tree of the Files page: the Changes page, and a panel with no folder to look in, ask for fewer. The one that fills the window is not
+        // offered where it cannot be had (a window in one row), and while it is had it is the way back and is kept first.
+        let filling = self.files.fills;
+        let can_fill = filling || !self.one_row(f32::from(crate::scale::viewport(window).width));
         let close_drawn = super::head_row::dock_close_drawn(rect.w, under_group + corner_taken, extra, files_away);
-        let tools = card::head_tools(rect.w - under_group - corner_taken, extra, wanted, close_drawn);
-        // The search sign is the first tool, and is there only where there is a folder to look in.
-        let find_drawn = tree.is_some() && tools > 0;
-        let more_drawn = tools > usize::from(tree.is_some());
-        // The one that shuts every folder is the last to be kept, and stands before the `...` at the right end.
-        let collapse_drawn = in_tree && tools >= card::HEAD_TOOLS;
-        let fit = card::head_fit_with(rect.w - under_group - corner_taken - card::head_tools_room(tools), digits, self.files.card.ship.pr().is_some(), extra);
+        let page = card::ToolPage { tree: tree.is_some(), folders: in_tree, can_fill, filling };
+        let (tools, fit) = card::head_plan(rect.w - under_group - corner_taken, extra, close_drawn, digits, self.files.card.ship.pr().is_some(), page);
+        // The search sign is there only where there is a folder to look in.
+        let find_drawn = tools.find;
         // The field of the search is the row under the head while it has the keyboard or holds words, and is folded into the icon of the head otherwise.
         let field = self.files.search.clone().filter(|_| in_tree);
         let search_open = field.as_ref().is_some_and(|field| searching || field.read(cx).focus.is_focused(window));
@@ -418,16 +434,17 @@ impl Workspace {
             .child(div().flex_1().min_w_0())
             // The pull request of the branch, when it has one: its number and how its checks stand.
             .children(self.ship_chip(cx).filter(|_| fit.chip))
-            // The tools, quiet icons that stand together at the right of the head: find a file, and the `...` with what is done to the panel (`panel_menu.rs`).
-            .when(tools > 0, |header| {
+            // The tools, quiet icons that stand together at the right of the head: find a file, shut the folders, fill the window, and the `...` with what is done to the panel (`panel_menu.rs`).
+            .when(tools.count() > 0, |header| {
                 header.child(
                     div()
                         .flex_none()
                         .flex()
                         .items_center()
-                        .when(find_drawn, |row| row.child(self.find_tool(search_open, window, cx)))
-                        .when(collapse_drawn, |row| row.child(self.collapse_tool(window, cx)))
-                        .when(more_drawn, |row| row.child(self.more_tool(rect, window, cx))),
+                        .when(tools.find, |row| row.child(self.find_tool(search_open, window, cx)))
+                        .when(tools.collapse, |row| row.child(self.collapse_tool(window, cx)))
+                        .when(tools.fill, |row| row.child(self.fill_tool(window, cx)))
+                        .when(tools.more, |row| row.child(self.more_tool(rect, window, cx))),
                 )
             })
             // Not where the bar's Files button is over the head: it puts the panel away from right there, and a cross beside it would be a second way to do one thing (his A899e). Nor where the room is taken
@@ -836,8 +853,12 @@ impl Workspace {
     /// by what was painted first: its stops would come between the tab strip and the head of the pane (from the far right back to the middle). A group of its own, one step later than the
     /// rest, puts them where the panel is on the screen, after the panes, and paints nothing differently. At the left of the panes it is the first card on the screen and the order of the
     /// paint is the screen's, so it needs none. While it crosses to the other edge (`files_panel::Crossing`) it is drawn over the panes, which are laid out where they end, and glides from
-    /// where it stood to where it stands for the time the panes' own slide takes, its edge to drag not drawn until it is there.
+    /// where it stood to where it stands for the time the panes' own slide takes, its edge to drag not drawn until it is there. The same while it goes back from the room it filled to its card
+    /// (`files_fill::follow_files_fill`): it is drawn over the panes the way it was while it filled the window, until it is in its card.
     pub(super) fn render_files_layers(&self, rect: Rect, window: &mut Window, cx: &mut Context<Self>) -> (Vec<gpui_kit::AnyElement>, bool) {
+        if self.fill_glide_box(rect).is_some() {
+            return (self.render_files_fill(rect, window, cx), true);
+        }
         let at = self.files.at.get();
         let layer = div().absolute().top_0().left_0().size_full();
         let layer = if at.left() { layer } else { layer.tab_group().tab_index(1) };

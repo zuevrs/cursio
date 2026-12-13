@@ -130,7 +130,7 @@ fn every_control_of_the_head_stands_in_its_row_and_the_room_kept_for_the_switch_
 #[gpui_kit::test]
 fn the_head_keeps_every_control_apart_and_inside_its_card_at_every_width_and_gives_the_tools_the_room_that_is_left(cx: &mut TestAppContext) {
     let project = Project::make("widths");
-    const HEAD: [&str; 10] = ["card-files", "card-changes", "files-search", "files-collapse", "files-more", "files-close", "palette", "bar-board", "files", "bar-more"];
+    const HEAD: [&str; 11] = ["card-files", "card-changes", "files-search", "files-collapse", "files-fill", "files-more", "files-close", "palette", "bar-board", "files", "bar-more"];
     let mut drawn_tools = std::collections::BTreeSet::new();
     for (name, style) in LOOKS {
         if !readable(style) {
@@ -154,11 +154,12 @@ fn the_head_keeps_every_control_apart_and_inside_its_card_at_every_width_and_giv
                     assert!(a[0] >= dock.x - SAME && a[0] + a[2] <= dock.right() + SAME, "{look}: {a_name} {a:?} is inside the card {dock:?}");
                 }
             }
-            let tools = ["files-search", "files-more", "files-collapse"].iter().filter(|tool| seen.contains_key(**tool)).count();
+            let tools = ["files-search", "files-more", "files-collapse", "files-fill"].iter().filter(|tool| seen.contains_key(**tool)).count();
             let close = seen.contains_key("files-close");
             assert_eq!(tools, head_tools(dock.w - under, 0.0, HEAD_TOOLS, close), "{look}: the tools drawn are those there is room for");
-            // They go last first (the one that shuts the folders, then the `...`), and the find tool is the one that stays.
-            for (ix, tool) in ["files-search", "files-more", "files-collapse"].iter().enumerate() {
+            // They go last first (the one that fills the window, then the one that shuts the folders, then the `...`), and the find tool is the one that stays. Mended to the new fact: the head has a
+            // fourth tool, the one that fills the window, and it is the first to go. This project has no changes and no pull request, so the count and the chip that it would keep the room of are not there.
+            for (ix, tool) in ["files-search", "files-more", "files-collapse", "files-fill"].iter().enumerate() {
                 assert_eq!(seen.contains_key(*tool), ix < tools, "{look}: {tool} is drawn when {tools} of the tools are");
             }
             drawn_tools.insert(tools);
