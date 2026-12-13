@@ -80,6 +80,9 @@ mod unseen_tool_tests;
 // A command that the person ran on pi's own screen, in a session that is loaded again.
 #[cfg(test)]
 mod person_command_tests;
+// What the model thought, in a session that is loaded again.
+#[cfg(test)]
+mod thought_replay_tests;
 
 /// The words of the refusal that asks a person to sign in: the adapter's own (`pi-acp`), so that the Thread says the same on both roads.
 const SIGN_IN_WORDS: &str = "Authentication required: Configure an API key or log in with an OAuth provider.";
@@ -628,7 +631,7 @@ fn said_in(content: Option<&Value>) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
-/// What was said in a session, as the updates that a load tells before it is answered: the person's words, pi's answers, and the row of each tool call with what it came to, in the order
+/// What was said in a session, as the updates that a load tells before it is answered: the person's words, pi's thoughts and answers, and the row of each tool call with what it came to, in the order
 /// they stand in `get_messages` (the adapter tells the same, from the same answer), what an extension showed as a row of its own (`extension_message_rows`) and a command that the person ran on pi's
 /// screen (`person_command_rows`). A message of another kind (a summary) is not told, and of a very long session only the latest `MOST_REPLAYED` messages are.
 fn replay(messages: &[Value], session: &str, to: &mut Outs) {
@@ -642,6 +645,13 @@ fn replay(messages: &[Value], session: &str, to: &mut Outs) {
                 }
             }
             "assistant" => {
+                // What the model thought, as the live turn told it (`thinking_delta`): before its words, and nothing of a block that pi redacted or that has no words.
+                let thoughts = message.get("content").and_then(Value::as_array).into_iter().flatten().filter(|block| {
+                    block.get("type").and_then(Value::as_str) == Some("thinking") && block.get("redacted").and_then(Value::as_bool) != Some(true)
+                });
+                for thought in thoughts.filter_map(|block| word(block, "thinking")) {
+                    to.update(session, json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": thought}}));
+                }
                 if let Some(text) = said_in(message.get("content")) {
                     to.update(session, json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}));
                 }
