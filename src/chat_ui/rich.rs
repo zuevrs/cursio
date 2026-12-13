@@ -1650,11 +1650,17 @@ pub(super) enum ServerRow {
     Tool { verb: &'static str, server: String, name: String },
     /// A title that names no server.
     Title { verb: &'static str },
+    /// A call of one of Cursio's own tools that start, tell, stop or list agents (`chat_tools::deed_words`): the row says the deed (`Started` `a worker`), then the agent that it is for and the
+    /// first words of the work that it was given (`deed_el`), and no name of a tool or of a server.
+    Deed { verb: &'static str, object: &'static str },
 }
 
 /// The words of the row of a call of a tool of a server: by its title (`mcp__cursio__ask_user_question` or `Tool: cursio/ask_user_question`), what it
 /// was given in a few words and how it stands.
 pub(super) fn server_row(title: &str, args: Option<&str>, state: ToolState) -> ServerRow {
+    if let Some((verb, object)) = tools::deed_words(title, state) {
+        return ServerRow::Deed { verb, object };
+    }
     let calling = match state {
         ToolState::Running => tr!("Calling"),
         _ => tools::attempted_words("call", state).unwrap_or(tr!("Called")),
@@ -1698,6 +1704,54 @@ fn computer_notes(look: &Look) -> Option<AnyElement> {
     )
 }
 
+/// What follows the verb of a call that is a deed (`Started` `a worker`): the rest of the verb's words, the agent that the call is for and the first words of the work that it was given (not
+/// where the person took what a call was given off the row, `shows_input`). The agent is named in the medium weight, as a tool is, and is a button that opens its pane while the pane is
+/// in the window (`Open Ada`, `ChatEvent::FamilyOpen`, the door that every other name of a helper is); where the pane is gone or is not known it is the words alone.
+fn deed_el(look: &Look, object: &'static str, shows_input: bool, cx: &App) -> AnyElement {
+    let (tool, ix, theme) = (look.tool, look.ix, look.theme);
+    let deed = tools::deed_of(tool);
+    // A pane that is only a number is said as the Thread says a pane that has no name.
+    let who = deed.who.map(|who| match who.parse::<u32>() {
+        Ok(number) => tr_f!("pane {pane}", pane = number),
+        Err(_) => who,
+    });
+    let open = deed.pane.filter(|pane| look.view.read_with(cx, |this, cx| this.pane_is_there(*pane, cx)).unwrap_or(false));
+    let who = who.map(|who| {
+        let name = div().flex_none().max_w(px(220.0)).truncate().text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).child(SharedString::from(who.clone()));
+        let probe = move || format!("chat-line-who-{ix}");
+        match open {
+            Some(pane) => {
+                let asked = look.view.clone();
+                named(
+                    name.id(("chat-deed-open", ix))
+                        .cursor_pointer()
+                        // The name keeps its ink; what shows that it can be pressed is the line under it while the pointer is on it.
+                        .hover(|style| style.underline())
+                        .tooltip(widgets::tip_of(tr_f!("Open {who}", who = who), None, theme))
+                        .on_click(move |_: &ClickEvent, _, cx| {
+                            // The row is a button too, and opens and shuts.
+                            cx.stop_propagation();
+                            asked.update(cx, |_, cx| cx.emit(ChatEvent::FamilyOpen(pane))).ok();
+                        }),
+                    probe,
+                )
+                .into_any_element()
+            }
+            None => named(name, probe).into_any_element(),
+        }
+    });
+    let work = deed.work.filter(|_| shows_input);
+    div()
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap(px(S1))
+        .when(!object.is_empty(), |this| this.child(div().flex_none().text_size(px(THREAD_ROW)).child(object)))
+        .children(who)
+        .when_some(work, |this, work| this.child(named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).child(SharedString::from(work)), move || format!("chat-line-work-{ix}"))))
+        .into_any_element()
+}
+
 /// A call of a tool of a server: the tool and the server as two names (`Ran search_issues in github`), and what it was given in a few words; it opens to what came of it. A call of
 /// Cursio's own question tool says `Asking you` and `Asked you` instead (`server_row`), with the names and the words it was given as the first line
 /// of what it opens to, and a call of computer use says `Using computer` and `Used computer`, with the picture that it carries and the lines under it.
@@ -1710,6 +1764,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     let args = |args: String| named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).child(SharedString::from(args)), move || format!("chat-line-args-{ix}"));
     // The words of what it was given are off the row when the person took them off in the row's menu (`row_menu`: `Hide input`).
     let given = if look.view.read_with(cx, |this, _| this.is_open(&row_menu::input_key(ix), false)).unwrap_or(false) { None } else { tool.args.clone() };
+    let shows_input = given.is_some();
     let row = server_row(&tool.title, tool.args.as_deref(), look.state);
     let names = if let ServerRow::Question { names, .. } = &row { Some(names.clone()) } else { None };
     let computer = matches!(row, ServerRow::Computer { .. });
@@ -1753,6 +1808,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .when_some(given, |this, words| this.child(args(words)))
                 .into_any_element(),
         ),
+        ServerRow::Deed { verb, object } => (verb.to_string(), deed_el(look, object, shows_input, cx)),
     };
     let (kept, left) = counted(tool, lines);
     // A result that is one object or list of JSON is a tree whose entries open (`json_tree`), and is not the lines that it was printed in, so it has no way to more of them.

@@ -120,6 +120,9 @@ Read resource	Прочитан ресурс
 Writing to shell	Запись в оболочку
 Wrote to shell	Записано в оболочку
 Write to shell	Записать в оболочку
+Telling a worker	Поручается воркеру
+Told a worker	Поручено воркеру
+Tell a worker	Поручить воркеру
 
 # The heads of the parts of the `/` menu that the agent's screen has and a Thread has not, and the note of such a row (src/chat_offer.rs, b2593)
 In terminal	В терминале

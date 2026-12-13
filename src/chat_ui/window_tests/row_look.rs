@@ -44,7 +44,8 @@ fn every_kind_of_row() -> Vec<Event> {
     said.extend(call("file", "Read src/main.rs (lines 1-40)", "read", None, numbered(3)));
     said.extend(call("edit", "Edit src/lib.rs", "edit", None, vec![Detail::File("src/lib.rs".into()), Detail::Removed("fn old() {}".into()), Detail::Added("fn new() {}".into())]));
     said.extend(call("renamed", "Rename the helper", "edit", None, vec![Detail::File("src/util.rs".into()), Detail::Added("fn help() {}".into())]));
-    said.extend(call("server", "mcp__cursio__agent_start", "other", Some("{\"agent\": \"omp\"}"), numbered(1)));
+    // A tool of Cursio's own server that is no deed of one agent to another (those say a deed and the agent, and have no two names), so that this is the row of a tool of a server.
+    said.extend(call("server", "mcp__cursio__pane_list", "other", Some("{\"agent\": \"omp\"}"), numbered(1)));
     said.extend(call("search", "grep agent_start", "search", None, vec![Detail::Output("src/main.rs:12:agent_start".into())]));
     said.extend(call("command", "Run ls -la", "execute", None, numbered(2)));
     said.extend(call("fetch", "Fetch https://example.com/docs/agents", "fetch", None, numbered(2)));

@@ -1018,3 +1018,5 @@ mod folding_headers;
 mod composer_inputs;
 // The Thread while the agent writes and the way back to the latest pressed in the middle of it: no decision changes and no row moves on a tick of the stream, and a press ends on the end and follows it.
 mod arrow_stream;
+// The name of the agent that a call of one agent to another is for opens its pane while the pane is in the window, and is words when the pane is gone or the call made none.
+mod agent_deed;

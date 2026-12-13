@@ -113,6 +113,8 @@ fn the_seven_calls_and_the_one_that_starts_a_worker_each_have_a_name_in_the_tabl
         Named::ListResources,
         Named::ReadResource,
         Named::WriteToShell,
+        // The one that tells a worker (`agent_prompt`), the tool of Cursio's own server that sends a prompt to the agent in a pane.
+        Named::TellWorker,
     ] {
         assert!(NAMED_CALLS.iter().any(|(listed, names)| *listed == named && !names.is_empty()), "{named:?} has no name");
     }

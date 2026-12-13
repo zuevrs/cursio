@@ -364,3 +364,5 @@ mod jump_chase;
 mod live_box_follows;
 // A call that waits for the person's yes says so on its row and its verb stands still; a question, a plan, an answered permission and a call that no ask holds up are not waited for.
 mod waiting_row;
+// The row of a call of one agent to another through Cursio's own server says the deed (`Started` `a worker`) and not the names of a tool and a server, and a call that failed keeps the row of a tool of a server.
+mod agent_deed_row;

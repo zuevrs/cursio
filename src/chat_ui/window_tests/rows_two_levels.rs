@@ -39,7 +39,8 @@ fn the_thread() -> Vec<Event> {
         Event::Thought { text: "The rows hold a picture, a verb and an object.".into() },
     ];
     said.extend(call("read", "Read src/chat_ui/rich.rs (lines 1-40)", "read", None, lines(3)));
-    said.extend(call("server", "mcp__cursio__agent_start", "other", Some("{\"agent\": \"omp\"}"), lines(1)));
+    // A tool of Cursio's own server that is no deed of one agent to another (those say a deed and the agent, and have no two names), so that this is the row of a tool of a server.
+    said.extend(call("server", "mcp__cursio__pane_list", "other", Some("{\"agent\": \"omp\"}"), lines(1)));
     said.extend(call("command", "Run ls -la", "execute", None, lines(2)));
     said.push(Event::Thought { text: "A quick look at what it printed.".into() });
     said.extend(call("between", "Read src/main.rs (lines 1-5)", "read", None, lines(1)));
