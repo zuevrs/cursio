@@ -10,9 +10,11 @@ fn notes(terminal: &Entity<Terminal>, cx: &App) -> Vec<String> {
     log.items.iter().filter_map(|item| if let Item::Note { text, .. } = item { Some(text.clone()) } else { None }).collect()
 }
 
+mod attach_odd_files;
 mod composition_edges;
 mod draft_big_words;
 mod hostile_keys;
 mod hostile_paste;
 mod hostile_size;
+mod mixed_clipboard;
 mod send_too_long;
