@@ -287,7 +287,14 @@ fn the_funnels_line_past_sessions_puts_the_rows_out_and_in_the_tabs_stay_and_the
 /// of every folder).
 #[gpui_kit::test]
 fn the_foots_words_narrow_the_past_rows_and_the_switch_off_leaves_nothing_to_find(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = column(cx, false, sessions_of("words", 4));
+    // The words are looked for in the folder of a session as well as in its title (`arrange_noted`), and the temporary folder's name is the machine's own: where it holds a 3, the word "3" found all
+    // four of these sessions. They stand in the project's own folder, which holds no digit, so the typed 3 is found in one title alone.
+    let in_the_project = |mut one: sessions::Past| {
+        one.cwd = PathBuf::from(ROOT);
+        one
+    };
+    let list: Vec<_> = sessions_of("words", 4).into_iter().map(in_the_project).collect();
+    let (_guard, handle, view) = column(cx, false, list);
     settle(cx, handle);
     assert_eq!(rows(cx, handle).len(), 4);
     type_in_the_pill(cx, handle, "words 3");
