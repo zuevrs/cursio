@@ -36,7 +36,8 @@ impl Workspace {
     fn files_unanswered(&self, folder: &Path, theme: &crate::theme::Theme) -> gpui_kit::AnyElement {
         let shown = super::files_panel::said_without_the_disk(folder);
         if crate::stuck_disk::not_answering(folder) {
-            state_block(Phase::Empty, Room::Panel, tr_f!("{shown} is not answering.", shown = shown), theme).icon(assets::FOLDER).named("state-files-unanswered").into_any_element()
+            // The head of a state is a phrase without a full stop (`states_look_tests`); the toasts that say the same keep theirs.
+            state_block(Phase::Empty, Room::Panel, tr_f!("{shown} is not answering", shown = shown), theme).icon(assets::FOLDER).named("state-files-unanswered").into_any_element()
         } else {
             probe::named(
                 div().id("files-unanswered").flex_1().min_h_0().child(files_reading(theme, tr_f!("Reading {machine}\u{2026}", machine = shown))),

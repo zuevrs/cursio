@@ -14,8 +14,7 @@ mod account_refused;
 // The twelve ways that an agent fails, one table for each agent, and what the Thread tells of each.
 mod twelve_failures;
 // A program that a signal ends is told to the engine with the code that a shell shows for it.
-#[cfg(unix)]
-mod signal_end;
+#[cfg(unix)] mod signal_end;
 mod cursor_pairs;
 mod cursor_unified_sign_in;
 mod cursor_unified_helper;
@@ -170,8 +169,7 @@ mod npx_first_start;
 // What the card of a first start says when the adapter's package has to be fetched, and the Stop that is heard while it is (`pack_adapter_first_start_offline_1203`); stand-in processes.
 #[cfg(unix)] mod npx_fetch_card;
 // A computer that is connected to a second time: its adapter is in place, so the window is told nothing to wait for and npm is asked for nothing; stand-in programs.
-#[cfg(unix)]
-mod computer_second_connect;
+#[cfg(unix)] mod computer_second_connect;
 // What an agent is told of the comments put on lines of a change: ONE text block of the very words, after the person's own (b2077).
 mod review_notes;
 // Antigravity's `agy acp` through the engine from the frames that a stand-in of it sends: its sign-in, its four modes, a plan, a command that asks, a Stop and a failed turn (`antigravity.rs`).

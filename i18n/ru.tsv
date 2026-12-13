@@ -2893,6 +2893,7 @@ Your message was not sent: it is back in the field.	Ваше сообщение 
 The folder of this Thread is gone. Start a new Thread in the project to go on.	Папки этого Треда больше нет. Начните новый Тред в проекте, чтобы продолжить.
 {shown} is not there any more.	{shown} больше нет.
 {shown} is not answering.	{shown} не отвечает.
+{shown} is not answering	{shown} не отвечает
 the folder of this Thread is gone ({shown}): start a new Thread in the project to go on	папки этого Треда больше нет ({shown}): начните новый Тред в проекте, чтобы продолжить
 macOS keeps {shown} from Cursio, so the agent cannot work there. Open System Settings, Privacy & Security, Files & Folders, switch Cursio on, then start a new Thread.	macOS не даёт Cursio доступ к {shown}, поэтому агент не может там работать. Откройте Системные настройки, Конфиденциальность и безопасность, Файлы и папки, включите Cursio и начните новый Тред.
 Cursio is not allowed to read {shown}, so the agent cannot work there. Allow access to the folder, then start a new Thread.	Cursio не может читать {shown}, поэтому агент не может там работать. Разрешите доступ к папке и начните новый Тред.
