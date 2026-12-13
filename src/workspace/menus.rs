@@ -1995,7 +1995,8 @@ mod tests {
         assert!(line_of(PaneFacts { break_out: Some(line("break-out")), ..nowhere.clone() }), "a tab of its own is a place");
         assert!(line_of(PaneFacts { window: Some(line("move-to-window")), ..nowhere }), "a window of its own is a place");
         // And none of the places is a line of the menu: the list that the one line opens holds them.
-        let all: Vec<&str> = pane_menu_lines(PaneMenuKind::Head, full_thread_menu()).keys().into_iter().flatten().collect();
+        let head_menu = pane_menu_lines(PaneMenuKind::Head, full_thread_menu());
+        let all: Vec<&str> = head_menu.keys().into_iter().flatten().collect();
         assert!(!all.iter().any(|key| ["break-out", "move-to-window", "move-back-to-window"].contains(key)) && !all.iter().any(|key| key.starts_with("move-") && *key != "move"), "{all:?}");
     }
 
