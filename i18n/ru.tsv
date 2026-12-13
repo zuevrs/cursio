@@ -4829,7 +4829,7 @@ No changes	Нет изменений
 Not in a git repository	Не в репозитории git
 What you change shows here, to review and commit	Здесь видно, что вы изменили: можно проверить и закоммитить
 Undo works without it. Run git init in this folder to start one	Отмена работает и без репозитория. Выполните git init в этой папке, чтобы завести его
-Your agents' sessions show here, to open again	Здесь появятся сессии агентов, чтобы открыть их снова
+Your agents' sessions show here	Здесь появятся сессии агентов
 Retry	Повторить попытку
 Load	Загрузить
 Couldn’t load {names} sessions	Не удалось загрузить сессии: {names}
