@@ -215,6 +215,9 @@ mod start_load;
 mod background_commands;
 // What each agent offers about its settings, held against what a Thread of it lets a person set (the recordings of all thirteen, read as the card of each agent reads them).
 mod settings_parity;
+// A starter whose first session comes late (Hermes Agent), and a past Thread whose replay is slow to begin: what the Thread tells and what the agent is sent, in order.
+mod slow_load;
+mod slow_starter;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
