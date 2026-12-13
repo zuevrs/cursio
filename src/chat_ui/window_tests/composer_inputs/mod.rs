@@ -7,3 +7,4 @@ use super::*;
 mod draft_big_words;
 mod hostile_keys;
 mod hostile_paste;
+mod hostile_size;
