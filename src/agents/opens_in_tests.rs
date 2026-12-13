@@ -40,6 +40,16 @@ fn the_older_lists_are_heard_where_the_agent_has_no_word() {
 }
 
 #[test]
+fn what_the_person_said_of_an_agent_is_told_from_the_thread_that_every_agent_has_where_nothing_is_said() {
+    let said = config("acp_agents = [\"Gemini CLI\"]\nown_screen_agents = [\"omp\"]\n\n[agent_start.codex]\nopen_in = \"terminal\"\n");
+    assert_eq!(opens_in_said(&said, "Gemini CLI"), Some(Form::Chat));
+    assert_eq!(opens_in_said(&said, "omp"), Some(Form::Terminal));
+    assert_eq!(opens_in_said(&said, "Codex"), Some(Form::Terminal), "the word of its card");
+    assert_eq!(opens_in_said(&said, "OpenCode"), None, "nothing was said of it, and it opens as a Thread all the same");
+    assert_eq!(opens_in(&said, "OpenCode"), Form::Chat);
+}
+
+#[test]
 fn an_agent_has_a_line_for_each_form_it_has_and_none_for_the_form_it_has_not() {
     let agent = both();
     assert_eq!(agent.line_in(Form::Terminal), Some("claude"));

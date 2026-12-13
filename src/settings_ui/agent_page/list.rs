@@ -167,8 +167,9 @@ impl SettingsView {
     pub(super) fn agent_list(&self, lines: &[Listed<'_>], cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let missing = |row: &Listed<'_>| self.row_stand(row.entry, &row.state, &row.line) == Stand::NotInstalled;
-        // What is folded away is an agent that is not here and that the person did not ask for as a Thread: one that was asked for stays in the list, with the word that it is not installed and the button that gets it.
-        let foldable = |row: &Listed<'_>| missing(row) && row.line.opens != Some(true);
+        // What is folded away is an agent that is not here and that the person said nothing of: one that was asked for (a Thread or the Terminal, by the choice of its page or by their file) stays in the list, with
+        // the word that it is not installed and the button that gets it. A Thread is what every agent opens as where nothing is said, so `row.line.opens` cannot tell the two: the word of the person can.
+        let foldable = |row: &Listed<'_>| missing(row) && crate::agents::opens_in_said(&self.config, &row.entry.name).is_none();
         let here = lines.iter().filter(|row| !missing(row)).count();
         let folded = here > 0 && !self.catalogue.agent_page.missing_shown;
         let hidden = if here > 0 { lines.iter().filter(|row| foldable(row)).count() } else { 0 };

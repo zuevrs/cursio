@@ -551,6 +551,12 @@ pub fn starts_as_chat(config: &Config, name: &str) -> bool {
 /// where nothing was said it is the Thread, which is what Cursio draws. A door that names a form (`New Terminal`, `Open in Terminal`, `cursio agent start --terminal`) keeps its own and does not ask. Whether the
 /// agent HAS the form is not asked here: `Agent::line_in` and `Product::has_screen` say.
 pub fn opens_in(config: &Config, name: &str) -> Form {
+    opens_in_said(config, name).unwrap_or(Form::Chat)
+}
+
+/// What the person said of where an agent opens, by the word of its card or by the list it stands in, and none where they said nothing of it: `opens_in` answers with the Thread then all the same, so
+/// the answer of that is no sign that the agent was asked for, and this is. An agent that is not installed and was said something of stays in the Agents list.
+pub fn opens_in_said(config: &Config, name: &str) -> Option<Form> {
     use crate::config::OpenIn;
     let said = |list: &[String], name: &str| list.iter().any(|asked| same_agent(asked, name));
     let own_word = |name: &str| crate::vendors::by_name(name).and_then(|card| config.open_in_of(card));
@@ -560,11 +566,11 @@ pub fn opens_in(config: &Config, name: &str) -> Form {
         _ => name,
     };
     match own_word(word_of) {
-        Some(OpenIn::Terminal) => Form::Terminal,
-        Some(OpenIn::Thread) => Form::Chat,
-        None if said(&config.acp_agents, word_of) => Form::Chat,
-        None if said(&config.own_screen_agents, word_of) => Form::Terminal,
-        None => Form::Chat,
+        Some(OpenIn::Terminal) => Some(Form::Terminal),
+        Some(OpenIn::Thread) => Some(Form::Chat),
+        None if said(&config.acp_agents, word_of) => Some(Form::Chat),
+        None if said(&config.own_screen_agents, word_of) => Some(Form::Terminal),
+        None => None,
     }
 }
 
