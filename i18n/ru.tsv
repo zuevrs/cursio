@@ -7464,6 +7464,7 @@ Nothing was put back: the files of this Thread are on another computer	Ниче�
 # src/chat_ui/view_offers.rs
 there is no terminal beside this Thread	рядом с этим Тредом нет терминала
 a message can carry up to {most} files	к сообщению можно приложить не больше {most} файлов
+a message can carry up to {most} elements	к сообщению можно приложить не больше {most} элементов
 Manage skills…	Управление навыками…
 Fix `{cmd}` (exit {code})	Исправить `{cmd}` (код выхода {code})
 Fix `{cmd}`	Исправить `{cmd}`

@@ -362,6 +362,15 @@ fn an_address_loses_its_sign_in_and_the_keys_of_a_token_and_a_word_that_nobody_r
 }
 
 #[test]
+fn the_refusal_of_one_more_element_says_how_many_a_message_carries_in_the_window_s_language() {
+    let said = full_words();
+    assert!(said.contains(&MOST_PICKS.to_string()) && said.is_ascii(), "{said}");
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let said = full_words();
+    assert!(said.contains(&MOST_PICKS.to_string()) && !said.is_ascii(), "a window that speaks Russian is not told it in English: {said}");
+}
+
+#[test]
 fn only_the_first_24_are_in_the_block_and_the_25th_is_refused() {
     assert!(room(0) && room(23) && !room(24) && !room(25));
     assert!(full_words().contains("24"));
