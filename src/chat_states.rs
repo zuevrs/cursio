@@ -57,6 +57,14 @@ const S2: f32 = 8.0;
 const S3: f32 = 12.0;
 const S4: f32 = 16.0;
 const S5: f32 = 24.0;
+/// How wide the card of a Thread that did not open is at the most, in points.
+const CARD_MOST: f32 = 460.0;
+
+/// How wide the line is that the buttons of that card wrap in, `widths` wide each: the room of the card, or the narrowest line that keeps their lines, so that no button stands alone on a second line
+/// that two could have shared (`controls::choice_shape::balanced_line`).
+fn ways_line(widths: &[f32]) -> f32 {
+    crate::controls::choice_shape::balanced_line(widths, S2, CARD_MOST - 2.0 * S4)
+}
 // The Thread's own type, read from its table and not copied (`build15_thread_type_b`: they were 12, 13 and 14 here, a copy of the classic
 // numbers that stood right by chance): what the Thread shows while it loads, fails or is empty is set in the size of the conversation it
 // takes the place of, whatever that is.
@@ -221,6 +229,8 @@ pub struct States {
     cold: std::cell::Cell<Option<bool>>,
     /// What the files of the agent said of the session that did not open, for the button that goes on from a summary of it (`find_summary`).
     carry: Carry,
+    /// How wide each button that was made since the card of a failure began is, in the order they were made: the card wraps them evenly in the room it has (`controls::choice_shape::balanced_line`).
+    way_widths: std::cell::RefCell<Vec<f32>>,
 }
 
 /// Whether the session that did not open has been looked into, for the summary that `Continue from a summary` carries: the card asks once.
@@ -372,6 +382,7 @@ impl States {
             age_source: None,
             cold: std::cell::Cell::new(None),
             carry: Carry::Unasked,
+            way_widths: std::cell::RefCell::new(Vec::new()),
         };
         states.find_out(cx);
         states.find_summary(cx);
@@ -625,6 +636,7 @@ impl States {
     /// could hardly be read on (`cards::error_button_as` and `widgets::on_picked` do the same).
     fn look_button_as(&self, name: impl Into<SharedString>, label: &'static str, fills: design::Fills, cx: &mut Context<Self>) -> Button {
         let name: SharedString = name.into();
+        self.way_widths.borrow_mut().push(crate::controls::choice_shape::words_width(cx, label, ROW, FontWeight::MEDIUM) + 2.0 * S3);
         let look = ButtonCustomVariant::new(cx).color(fills.fill).foreground(fills.ink).hover(fills.hover).active(fills.pressed);
         let button = Button::new(name.clone())
             .label(label)
@@ -886,6 +898,7 @@ impl States {
             div().min_w_0().child(SharedString::from(keep_last_two(&reason))).into_any_element()
         };
         let mut buttons: Vec<AnyElement> = Vec::new();
+        self.way_widths.borrow_mut().clear();
         // The first way is the one thing to do and is the bright pill (`design::primary`), as the one button of Cursor's card is; the others are the raised pills they were.
         let raised = tone_fills(&theme, Tone::Raised);
         let fills_of = |drawn: usize| if drawn == 0 { design::primary(&theme) } else { raised };
@@ -961,11 +974,14 @@ impl States {
         {
             buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-carry", tr!(words::CONTINUE_FROM_SUMMARY), Way::Carry(summary.clone()), cx));
         }
-        let ways = div().pt(px(S1)).flex().flex_wrap().items_center().gap(px(S2)).children(buttons);
+        // The buttons wrap evenly in the room of the card: where the last would stand alone on a second line, two stand on each.
+        let widths = self.way_widths.take();
+        let line = if widths.len() == buttons.len() { ways_line(&widths) } else { CARD_MOST - 2.0 * S4 };
+        let ways = div().pt(px(S1)).flex().flex_wrap().items_center().gap(px(S2)).max_w(px(line)).children(buttons);
         let how = install.or(look_at).filter(|_| self.how);
         let card = div()
             .w_full()
-            .max_w(px(460.0))
+            .max_w(px(CARD_MOST))
             .flex()
             .flex_col()
             .gap(px(S2))
@@ -1111,6 +1127,7 @@ impl Render for States {
         // The controls of a state that was left are not there any more.
         forget_named("chat-state-");
         forget_named("chat-ended-install");
+        self.way_widths.get_mut().clear();
         let state = self.state(cx);
         let (who, cwd) = {
             let terminal = self.terminal.read(cx);
@@ -1173,6 +1190,8 @@ fn says_it_looks(terminal: &Terminal) -> bool {
 
 #[cfg(test)]
 mod balance_tests;
+#[cfg(test)]
+mod ways_line_tests;
 #[cfg(test)]
 mod errors_form_tests;
 #[cfg(test)]
