@@ -590,6 +590,11 @@ impl Notice {
         if !self.record.agents_stuck.is_empty() {
             record.agents_stuck = std::mem::take(&mut self.record.agents_stuck);
         }
+        // The words of a line that changed nothing are for the newest version that it could not take: a look that finds a newer one offers the agent afresh, and the words of the older pair go
+        // (one that is held while the pair is still the newest stays, as `agent_update_stuck` makes the rows again with it).
+        self.runs.retain(|run| {
+            !matches!(run.state, crate::agent_update_run::State::Stayed { .. }) || record.agents.iter().any(|look| look.key == run.key && record.is_stuck(run.key, &look.newest))
+        });
         // The version that ran last is told to the file only forward, by this window: a record that was cloned before it was told and comes
         // back from an ask must not take it back, or the card would come again at the next start.
         if !self.record.last_run_version.is_empty() {
@@ -890,6 +895,8 @@ impl Workspace {
         if changed {
             self.update.record.save(&self.update.path);
         }
+        // What the Settings window lists of the agents is what the window holds, and a look that came in changes it.
+        self.agent_update_told(cx);
         cx.notify();
     }
 
@@ -1027,7 +1034,7 @@ impl Workspace {
     /// The list is shut, and the keyboard goes back to the pane that had it.
     pub(super) fn close_update_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.update.list) {
-            self.agent_update_unlisted();
+            self.agent_update_unlisted(cx);
             self.focus_current(window, cx);
             cx.notify();
         }

@@ -182,6 +182,24 @@ struct Thing {
     buttons: Vec<AnyElement>,
 }
 
+/// The one button of an agent's row: its own update line run in place, or the Terminal's way, where the line is typed for the person to run and to read the agent's own words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Press {
+    Update,
+    Terminal,
+}
+
+/// What the row of an agent says and offers, before it is drawn.
+pub(super) struct AgentRow {
+    pub(super) says: Says,
+    /// The one line under the name.
+    pub(super) hint: String,
+    /// The button at the end of the row: none while the line goes, and none for an agent whose card has no line.
+    pub(super) press: Option<Press>,
+    /// What `Copy details` copies, for a line that failed.
+    pub(super) copy: Option<String>,
+}
+
 impl SettingsView {
     /// How many agents have a newer version out, while the look is on: part of the one number that the page counts in the list (and the shut fold over it).
     pub(super) fn updates_wanted_agents(&self) -> usize {
@@ -363,44 +381,53 @@ impl SettingsView {
         Some(Thing { key: "server", name: tr!(SERVER_NAME), hint, says, buttons })
     }
 
-    /// The row of one agent: what runs and, where it is another, the newest; or what the window says of the update it follows. `Update` types the agent's own update line (the window runs it in place),
-    /// `Open in Terminal` is the same press for an update that needs the person or a jump to a newer major line, and `Copy details` goes with a line that failed.
+    /// How the row of one agent stands and what it offers: what runs and, where it is another, the newest; or what the window says of the update it follows; or, for an agent whose update
+    /// line ran to its end and left it where it was, that it is still there and the Terminal's way: the same press is never offered again for the version that it could not take, whether the
+    /// run that said so is still held by the window or was let go of (the page is told the record, `SettingsView::agent_versions`).
+    pub(super) fn agent_row(&self, vendor: crate::vendors::VendorId, newer: Option<&AgentNewer>) -> AgentRow {
+        let key = vendor.spec().key;
+        let said = self.about.said.iter().find(|said| said.key == key);
+        match (said, newer) {
+            (Some(said), _) => {
+                let says = said_says(said);
+                let press = (said.button && (newer.is_some_and(|newer| newer.line.is_some()) || said.terminal)).then_some(if said.terminal { Press::Terminal } else { Press::Update });
+                AgentRow { says, hint: said.words.clone(), press, copy: (says == Says::Failed).then(|| said.words.clone()) }
+            }
+            (None, Some(newer)) => {
+                let press = newer.line.is_some().then_some(if newer.major().is_some() { Press::Terminal } else { Press::Update });
+                AgentRow { says: Says::Available, hint: newer_hint(newer), press, copy: None }
+            }
+            (None, None) => {
+                if let Some((_, still)) = self.about.stuck.iter().find(|(one, _)| *one == vendor) {
+                    let press = vendor.spec().update_line.is_some().then_some(Press::Terminal);
+                    return AgentRow { says: Says::NeedsYou, hint: crate::agent_update_run::still_on(version_word(still)), press, copy: None };
+                }
+                match self.about.newest_bad.iter().find(|(one, _)| *one == vendor) {
+                    Some((_, newest)) => AgentRow { says: Says::Waiting, hint: tr_f!("The newest, {newest}, is known not to work yet", newest = version_word(newest)), press: None, copy: None },
+                    None => {
+                        let installed = self.about.looks.iter().find(|look| look.key == key).map(|look| look.installed.clone()).unwrap_or_default();
+                        AgentRow { says: Says::UpToDate, hint: version_word(&installed).to_string(), press: None, copy: None }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The row of one agent as it is drawn (`agent_row`): `Update` runs the agent's own update line in place, `Open in Terminal` types it for the person (an update that needs them, a jump to a newer
+    /// major line, a line that changed nothing), and `Copy details` goes with a line that failed.
     fn updates_agent(&self, vendor: crate::vendors::VendorId, newer: Option<&AgentNewer>, cx: &mut Context<Self>) -> Thing {
         let spec = vendor.spec();
         let key = spec.key;
-        let installed = newer
-            .map(|newer| newer.installed.clone())
-            .or_else(|| self.about.looks.iter().find(|look| look.key == key).map(|look| look.installed.clone()))
-            .unwrap_or_default();
-        let installed = version_word(&installed).to_string();
-        let said = self.about.said.iter().find(|said| said.key == key);
+        let row = self.agent_row(vendor, newer);
         let mut buttons = Vec::new();
-        let (says, hint) = match (said, newer) {
-            (Some(said), _) => {
-                let says = said_says(said);
-                if said.button && (newer.is_some_and(|newer| newer.line.is_some()) || said.terminal) {
-                    let label = if said.terminal { tr!("Open in Terminal") } else { tr!("Update") };
-                    buttons.push(self.updates_button(format!("updates-update-{key}"), label, Kind::Secondary, cx, move |_, _, cx| cx.emit(SettingsEvent::UpdateAgent(key))));
-                }
-                if says == Says::Failed {
-                    buttons.push(self.updates_copy_button(key, said.words.clone(), cx));
-                }
-                (says, said.words.clone())
-            }
-            (None, Some(newer)) => {
-                let jump = newer.major().is_some();
-                if newer.line.is_some() {
-                    let label = if jump { tr!("Open in Terminal") } else { tr!("Update") };
-                    buttons.push(self.updates_button(format!("updates-update-{key}"), label, Kind::Secondary, cx, move |_, _, cx| cx.emit(SettingsEvent::UpdateAgent(key))));
-                }
-                (Says::Available, newer_hint(newer))
-            }
-            (None, None) => match self.about.newest_bad.iter().find(|(one, _)| *one == vendor) {
-                Some((_, newest)) => (Says::Waiting, tr_f!("The newest, {newest}, is known not to work yet", newest = version_word(newest))),
-                None => (Says::UpToDate, installed),
-            },
-        };
-        Thing { key, name: spec.display_name, hint, says, buttons }
+        if let Some(press) = row.press {
+            let label = if press == Press::Terminal { tr!("Open in Terminal") } else { tr!("Update") };
+            buttons.push(self.updates_button(format!("updates-update-{key}"), label, Kind::Secondary, cx, move |_, _, cx| cx.emit(SettingsEvent::UpdateAgent(key))));
+        }
+        if let Some(words) = row.copy {
+            buttons.push(self.updates_copy_button(key, words, cx));
+        }
+        Thing { key, name: spec.display_name, hint: row.hint, says: row.says, buttons }
     }
 
     /// The agents that the look found on this computer, the ones with something to say first (a newer version, an update that goes or ended), then the ones that are on the newest.
@@ -410,6 +437,12 @@ impl SettingsView {
         for newer in &self.about.agents {
             seen.push(newer.vendor);
             things.push(self.updates_agent(newer.vendor, Some(newer), cx));
+        }
+        for (vendor, _) in &self.about.stuck {
+            if !seen.contains(vendor) {
+                seen.push(*vendor);
+                things.push(self.updates_agent(*vendor, None, cx));
+            }
         }
         let told = self.about.said.iter().map(|said| said.key);
         let looked = self.about.looks.iter().filter(|look| !look.installed.is_empty()).map(|look| look.key.as_str());
@@ -474,7 +507,7 @@ impl SettingsView {
     }
 
     /// How many agents have an `Update` that the window runs in place, while none goes: where it is two or more, the page offers them all at once (the list of the window does the same).
-    fn updates_runnable(&self) -> usize {
+    pub(super) fn updates_runnable(&self) -> usize {
         let going = self.about.said.iter().any(|said| !said.button && said.words == tr!(crate::update_check::follow::UPDATING));
         if going {
             return 0;

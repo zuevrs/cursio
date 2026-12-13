@@ -186,6 +186,19 @@ pub fn read_again(vendor: VendorId, dirs: &[PathBuf]) -> Result<String, String> 
     read_within(vendor, dirs, VERSION_WITHIN)
 }
 
+/// The version of `vendor`'s program read again at the very place that the window launched it from, as `read_again` reads it: after an update the program is not looked for again among the places
+/// (the line may have put another copy ahead of it, where the shell that ran the line finds it first, and that is not the program that the window runs). Where the program is no longer there
+/// (an update that moved it), the places are looked in again.
+pub fn read_at(vendor: VendorId, program: &Path, dirs: &[PathBuf]) -> Result<String, String> {
+    read_at_within(vendor, program, dirs, VERSION_WITHIN)
+}
+
+/// `read_at` with the time the program is given, which a test makes long.
+pub(super) fn read_at_within(vendor: VendorId, program: &Path, dirs: &[PathBuf], within: Duration) -> Result<String, String> {
+    let Some(words) = vendor.spec().version_args else { return Err(NO_WAY.to_string()) };
+    if program.exists() { read_program(program, words, within, cfg!(windows)) } else { read_within(vendor, dirs, within) }
+}
+
 /// `read_again` with the time the program is given, which a test makes short.
 pub(super) fn read_within(vendor: VendorId, dirs: &[PathBuf], within: Duration) -> Result<String, String> {
     let spec = vendor.spec();
@@ -288,6 +301,23 @@ pub fn newer(record: &Record) -> Vec<Newer> {
             (spec.update_feed.is_told()
                 && update_version::is_newer(&look.installed, &look.newest)
                 && !record.is_stuck(spec.key, &look.newest)
+                && catalogue::update_mends(spec, Some(&look.newest)))
+            .then(|| Newer { vendor, installed: look.installed.clone(), newest: look.newest.clone() })
+        })
+        .collect()
+}
+
+/// The agents that `newer` leaves out because their update line ran to its end and left them where they were (`Record::is_stuck`), while their newest version is still the one that was
+/// tried: a row of the Updates page says so and sends the person to a Terminal, where the line that did nothing is not offered again. A newer version that is out later has no entry here, and
+/// `newer` has it.
+pub fn stuck(record: &Record) -> Vec<Newer> {
+    in_page_order()
+        .filter_map(|vendor| {
+            let spec = vendor.spec();
+            let look = record.agents.iter().find(|look| look.key == spec.key)?;
+            (spec.update_feed.is_told()
+                && update_version::is_newer(&look.installed, &look.newest)
+                && record.is_stuck(spec.key, &look.newest)
                 && catalogue::update_mends(spec, Some(&look.newest)))
             .then(|| Newer { vendor, installed: look.installed.clone(), newest: look.newest.clone() })
         })

@@ -244,7 +244,10 @@ fn a_line_that_ends_well_and_changes_nothing_says_what_the_agent_is_still_on_and
     let runs = runs_of(cx, &scene);
     assert!(matches!(&runs[..], [("claude", State::Stayed { still })] if still == "2.1.2"), "{runs:?}");
     assert_eq!(scene.2.read_with(cx, |ws, _| ws.update.record.agents[0].installed.clone()), "2.1.2", "nothing was learnt");
-    assert!(row_of(cx, &scene, "Claude Code").0.starts_with("Update failed: it is still on 2.1.2"), "the row says why while the list that was open shows it");
+    // Mended to the new sentence (`Still on 2.1.2: the update did not change it`): the pin of the old words `Update failed: it is still on 2.1.2` is now the fact that the row names the version the
+    // agent is on and has no Update beside it, while the list that was open shows it.
+    let said = row_of(cx, &scene, "Claude Code");
+    assert!(said.0.contains("2.1.2") && !said.1, "the row says where the agent is, with no Update: {said:?}");
     assert!(scene.2.read_with(cx, |ws, _| ws.update.record.is_stuck("claude", "2.1.9")), "and the window keeps that this version was tried");
     // The list is shut: what it showed has been seen, the row is let go of and is not made again from the record, for the version that cannot be taken.
     toggle_list(cx, &scene);

@@ -24,6 +24,10 @@ pub const WITHIN: Duration = Duration::from_secs(10 * 60);
 /// How much of the end of what a line printed is kept, in bytes. It is only read to tell why a line failed.
 pub const KEEP: usize = 4096;
 
+/// How long after a line that ended well and left the agent on the version it was on the version is read once more, before it is said that the line changed nothing: a link that is moved when the
+/// program that ran the line has gone, or an installer that finishes in the background, puts the new version in place a moment after the line's end.
+pub const LATER: Duration = Duration::from_secs(3);
+
 /// How long a row says what its update came to before it is a row of the list again (or gone from it).
 pub const DONE_SHOWN: Duration = Duration::from_secs(3);
 
@@ -54,6 +58,8 @@ pub struct Way {
     /// The PATH that the line is given, where a test gives one of its own; the person's is none.
     path: Option<OsString>,
     within: Duration,
+    /// The moment before the second reading of a version that did not change (`LATER`; a test gives none).
+    later: Duration,
 }
 
 impl Default for Way {
@@ -66,7 +72,12 @@ impl Way {
     /// The person's own login shell and the ten minutes of `WITHIN`.
     #[cfg(not(test))]
     pub fn system() -> Way {
-        Way { shell: None, path: None, within: WITHIN }
+        Way { shell: None, path: None, within: WITHIN, later: LATER }
+    }
+
+    /// The moment to wait before the second reading of a version that a line left as it was (`LATER`).
+    pub fn later(&self) -> Duration {
+        self.later
     }
 
     /// In a test the way refuses every program (a plain shell whose PATH holds nothing), so that no window of a test can reach an agent of whoever runs it: a test that wants a
@@ -79,7 +90,7 @@ impl Way {
     /// A shell that a test names, with what goes before the line and the time it has: no rc file of whoever runs the test is read.
     #[cfg(test)]
     pub fn stand_in(shell: &str, flags: &[&'static str], within: Duration) -> Way {
-        Way { shell: Some((PathBuf::from(shell), flags.to_vec())), path: None, within }
+        Way { shell: Some((PathBuf::from(shell), flags.to_vec())), path: None, within, later: Duration::ZERO }
     }
 
     /// The same, with the folder of the test's own first on the PATH and the system's two after it, which is all that a stand-in needs to run; `/var/empty` stands alone.
@@ -305,6 +316,8 @@ pub enum Needs {
     Time,
     /// The shell did not know the program of the line.
     Program,
+    /// The copy was put where it stands by a way that no line of the agent's card updates (`line_for`): nothing was run, for a line that is not the copy's own would change another copy.
+    Way,
 }
 
 impl Needs {
@@ -316,6 +329,7 @@ impl Needs {
             Needs::Permission => tr!("Update is not allowed to write where it is installed").to_string(),
             Needs::Time => tr_f!("Update took more than {}", crate::elapsed::span(WITHIN.as_secs())),
             Needs::Program => tr!("Update could not find the agent in your shell").to_string(),
+            Needs::Way => tr!("Update has no line for the way it was installed").to_string(),
         }
     }
 }
@@ -382,12 +396,18 @@ impl State {
             // One clause, with the door beside it (`Open in Terminal`, b5345): it read `Update failed: its version could not be read: it ended with an error`, a reason inside a reason that a person
             // had to take apart to find that nothing was wrong with them. The reason stays in the state and in the detail of the notice (`workspace/agent_update.rs`), where there is room for it.
             State::Failed { .. } => Some(tr!("Could not update automatically").to_string()),
-            // The words of a failure that it always had, so that the row reads as it did and a language that has them has them: the reason is one short clause here, a fact of the version and not a
-            // message of a program, and it is the one failure that a person can read at a glance.
-            State::Stayed { still } => Some(tr_f!("Update failed: {}", tr_f!("it is still on {}", still))),
+            // One plain sentence of a fact that a person can read at a glance: the line ended well and the agent is where it was. The page says the same of an agent whose newest version was tried
+            // (`still_on`), so that the row reads the same after the run was let go of as it did while the run was there.
+            State::Stayed { still } => Some(still_on(still)),
             State::NeedsTerminal(needs) => Some(needs.words()),
         }
     }
+}
+
+/// What a row says of an agent that an update line left on the version it was on: where it stands, and that the line did not move it. The row's button is `Open in Terminal`, where the agent's
+/// own words are read.
+pub fn still_on(version: &str) -> String {
+    tr_f!("Still on {}: the update did not change it", version)
 }
 
 /// What a line that was run came to: after one that ended well the version is read again with `read`, since an update that changed nothing is no update.
@@ -430,6 +450,49 @@ pub fn is_npm_line(line: &str) -> bool {
 /// Whether `program` is a copy that Homebrew put on the computer: the place it stands in, with every link followed, is in a `Cellar` or a `Caskroom`. A program that cannot be looked at is not taken for one.
 pub fn is_from_brew(program: &Path) -> bool {
     std::fs::canonicalize(program).is_ok_and(|place| place.components().any(|part| matches!(part.as_os_str().to_str(), Some("Cellar" | "Caskroom"))))
+}
+
+/// How a copy of an agent came to stand where it does, as far as its place says: the way decides which line can update it, and a line that is another way's changes another copy, or none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Came {
+    /// Homebrew's: its place, with every link followed, is in a `Cellar` or a `Caskroom`.
+    Homebrew,
+    /// npm's: a program of a package that stands under a `node_modules`, in whichever prefix (Homebrew's own node has its prefix at `/opt/homebrew`, a version manager has its own): it is npm that put it there.
+    Npm,
+    /// Any other: the agent's own installer (`~/.local/bin`), the folders of bun, pnpm and yarn, a download. The agent's own update line is the way.
+    Own,
+}
+
+/// `came_by` for the program at `program`: its place with every link followed, or where it was given when it cannot be looked at.
+pub fn came_of(program: &Path) -> Came {
+    came_by(&std::fs::canonicalize(program).unwrap_or_else(|_| program.to_path_buf()))
+}
+
+/// What a place says of how the program that stands in it came: a `Cellar` or a `Caskroom` is Homebrew's, a `node_modules` is npm's (the folders of bun, pnpm and yarn are not: their packages stand under a
+/// `node_modules` that they made, `npm install -g` would put a second copy beside it, and the agent's own line is the way there), and anything else is the agent's own.
+pub fn came_by(place: &Path) -> Came {
+    let parts: Vec<&str> = place.components().filter_map(|part| part.as_os_str().to_str()).collect();
+    if parts.iter().any(|part| matches!(*part, "Cellar" | "Caskroom")) {
+        Came::Homebrew
+    } else if parts.iter().any(|part| matches!(*part, ".bun" | "pnpm" | ".pnpm" | "yarn" | ".yarn")) {
+        Came::Own
+    } else if parts.contains(&"node_modules") {
+        Came::Npm
+    } else {
+        Came::Own
+    }
+}
+
+/// The line that updates a copy of the agent with this card that `came` put there: the card's own update line for a copy of its own installer, the card's npm way for a copy of npm's, and
+/// `brew upgrade` of what the card's way with brew installs for a copy of Homebrew's (`brew install NAME` is the card's, `brew upgrade NAME` updates what it put there). None where the card has no
+/// such way: nothing is guessed for it, and the row is the Terminal's.
+pub fn line_for(spec: &crate::vendors::VendorSpec, came: Came) -> Option<String> {
+    let way = |label: &str| spec.install.iter().find(|way| way.label == label).map(|way| way.line);
+    match came {
+        Came::Own => spec.update_line.map(str::to_string),
+        Came::Homebrew => way("brew").and_then(|install| install.strip_prefix("brew install ").map(|rest| format!("brew upgrade {rest}"))),
+        Came::Npm => way("npm").map(str::to_string),
+    }
 }
 
 /// What a row says of an agent whose copy came with Homebrew and whose card has only an npm line for an update: the line that would be run puts a second copy of the agent under npm and leaves
@@ -632,3 +695,5 @@ impl Batch {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod way_tests;

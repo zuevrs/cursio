@@ -1082,6 +1082,9 @@ mod agent_update_window_tests;
 // The update of an agent that runs where `Update` is pressed, and the row that says how it goes.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_update_in_place_tests;
+// What the window tells the Settings window of the versions while an update runs, and what a line that changed nothing leaves behind (the mark, the count, the press).
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_update_told_tests;
 // `/upgrade` in a Thread: the same update, begun by the Thread, and the lines that the Thread says of it.
 #[cfg(all(test, feature = "offscreen", unix))]
 mod agent_update_thread_tests;
@@ -2749,6 +2752,9 @@ pub enum WorkspaceEvent {
     BringInAgents,
     /// The settings are to be opened at the sheet that takes Cursio out of every agent that has something of it (the palette's `Take Cursio out of agents`).
     TakeCursioOut,
+    /// What the window knows of the agents' versions now (`update.json` as the window holds it), told to the Settings window with every telling of `AgentUpdates`, and when a row of the list is let go of:
+    /// the Updates page read the file once when it was opened, and an update that took, or that changed nothing, left it offering the same `Update` again (`SettingsView::agent_versions`).
+    AgentVersions(crate::update_check::Record),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

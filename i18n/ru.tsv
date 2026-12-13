@@ -6170,7 +6170,7 @@ The newest, {newest}, has this too, so an update does not help until a newer one
 Updating	Обновляем
 Updating {at} of {of}	Обновляем {at} из {of}
 Updated to {}	Обновлено до {}
-Update failed: {}	Не удалось обновить: {}
+Still on {}: the update did not change it	По-прежнему версия {}: обновление ничего не изменило
 Could not update automatically	Не удалось обновить автоматически
 It is installed on another computer: update it there	Он установлен на другом компьютере: обновите его там
 Its update line is typed into a new tab for you to run	Строка обновления набрана в новой вкладке: запустите её сами
@@ -6179,6 +6179,7 @@ Update asks you a question	Обновление задаёт вопрос
 Update is not allowed to write where it is installed	Обновлению нельзя записывать туда, где установлен агент
 Update took more than {}	Обновление шло дольше, чем {}
 Update could not find the agent in your shell	Обновление не нашло агента в вашей оболочке
+Update has no line for the way it was installed	У обновления нет строки для того способа, которым он установлен
 its version could not be read: {}	не удалось прочитать версию: {}
 it is still on {}	он по-прежнему на {}
 The update of {name} failed	Не удалось обновить {name}

@@ -91,6 +91,17 @@ impl Versions {
         version
     }
 
+    /// Forgets what was kept of `program`: an update that ended may have changed what the program says without changing what the file looks like (a shim, or a launcher that npm unpacks with the
+    /// size and the time that every version of it has), and the answer that was kept would be believed for a day.
+    pub(super) fn forget(&self, program: &Path) {
+        let key = program.to_string_lossy().into_owned();
+        if let Ok(mut held) = self.known.lock()
+            && held.0.programs.remove(&key).is_some()
+        {
+            held.1 = true;
+        }
+    }
+
     /// Puts what is known in the file when it is more than the file holds. A file that cannot be written is left as it is: the list that was
     /// just made is no worse for it.
     pub(super) fn save(&self) {
@@ -134,6 +145,10 @@ pub(super) fn file() -> PathBuf {
 #[cfg(test)]
 #[path = "catalogue_versions_clock_tests.rs"]
 mod clock_tests;
+
+#[cfg(test)]
+#[path = "catalogue_versions_forget_tests.rs"]
+mod forget_tests;
 
 #[cfg(all(test, windows))]
 #[path = "catalogue_versions_shim_tests.rs"]

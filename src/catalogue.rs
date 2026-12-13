@@ -1895,6 +1895,14 @@ pub(crate) fn said_once(file: &Path, program: &Path, ask: impl FnOnce() -> Optio
     said
 }
 
+/// Drops what the kept file holds of the version of `program`, when an update of it has ended: the answer is kept by the size and the time of change of the file, which an update can leave as they
+/// were, and the next list asks the program again. A file that cannot be read or written is no error.
+pub(crate) fn forget_version_of(program: &Path) {
+    let versions = versions::Versions::open(&versions::file());
+    versions.forget(program);
+    versions.save();
+}
+
 /// Whether any version of the agent of `spec` is known not to work, in the rows of its card or in the file (`known_bad_file`): only an agent that has
 /// a row has its program asked for its version, for the Agents page and for the line of a silent start.
 pub(crate) fn has_known_bad(spec: &crate::vendors::VendorSpec) -> bool {

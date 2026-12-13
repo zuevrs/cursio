@@ -1330,6 +1330,11 @@ impl Shell {
                 let said = said.clone();
                 self.in_settings_window(cx, |settings, _, cx| settings.agent_updates(said, cx));
             }
+            // What the window knows of the agents' versions changed with an update: the page says what is true now, and not what the file said when it was opened.
+            WorkspaceEvent::AgentVersions(record) => {
+                let record = record.clone();
+                self.in_settings_window(cx, |settings, _, cx| settings.agent_versions(&record, cx));
+            }
             // A command ended in a pane: the Agents page of Settings, when it is the page that is open, looks again at what is installed (the line that was run there may have put an agent on the computer).
             WorkspaceEvent::CommandEnded => {
                 self.in_settings_window(cx, |settings, _, cx| settings.catalogue_command_ended(cx));

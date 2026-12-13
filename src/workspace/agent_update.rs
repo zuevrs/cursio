@@ -126,7 +126,13 @@ impl Workspace {
     /// Whether a press of the Agents page's `Update` for this key opens a tab: where the row says that its update needs the person, and where the newest version is of a later major line
     /// than the one that runs and the card has its own way across (`agent_update_major`): that line is typed and never run.
     pub fn agent_update_opens_a_tab(&self, key: &str) -> bool {
-        self.update.runs.iter().any(|run| run.key == key && run.state.needs_the_person()) || self.agent_update_major(key).is_some()
+        self.update.runs.iter().any(|run| run.key == key && run.state.needs_the_person()) || self.agent_update_major(key).is_some() || self.agent_update_is_stuck(key)
+    }
+
+    /// Whether the update line of the agent with this key ran to its end and left it where it was, while the newest version that it could not take is still the newest and the agent is behind it
+    /// (`Record::is_stuck`): the same line run in place again would do what it did, so the press is the Terminal's, where the agent's own words are read.
+    pub fn agent_update_is_stuck(&self, key: &str) -> bool {
+        crate::update_check::agents::stuck(&self.update.record).iter().any(|found| found.vendor.spec().key == key)
     }
 
     /// The jump to a newer major line that the row of the agent with this key stands for, where it is one (`Newer::major`): the line to type and what the agent says that it does.
@@ -160,9 +166,42 @@ impl Workspace {
             let came = cx
                 .background_executor()
                 .spawn(async move {
-                    // Where the shell finds the agent: an npm line is not run for a copy that came with Homebrew (`update_of`), and the places are looked at here and not on the window's thread.
+                    // The program that the window launches: an npm line is not run for a copy that came with Homebrew (`update_of`), and the places are looked at here and not on the window's thread.
                     let program = crate::agents::find(vendor.spec().tui_binary, &dirs);
-                    run::update_of(&way, line, program.as_deref(), vendor.spec().install, asked.as_deref(), || crate::update_check::agents::read_again(vendor, &dirs))
+                    // The card's own line updates the copy of its own installer; a copy that Homebrew or npm put there is updated by theirs (`run::line_for`), and where the card has none for it nothing is run:
+                    // a line that is another way's would change another copy, or none, and the row would say that the update did nothing.
+                    let spec = vendor.spec();
+                    let line = match program.as_deref().filter(|_| spec.update_line == Some(line)) {
+                        Some(program) => match run::line_for(spec, run::came_of(program)) {
+                            Some(line) => line,
+                            None => return run::State::NeedsTerminal(run::Needs::Way),
+                        },
+                        None => line.to_string(),
+                    };
+                    // The version after the line is the one of THAT program, at its own place, and not of whichever copy the places have first once the line has run.
+                    let read = || match program.as_deref() {
+                        Some(program) => crate::update_check::agents::read_at(vendor, program, &dirs),
+                        None => crate::update_check::agents::read_again(vendor, &dirs),
+                    };
+                    let mut came = run::update_of(&way, &line, program.as_deref(), spec.install, asked.as_deref(), &read);
+                    // A line that ended well and left the version where it was may have put the new one in place a moment after its end: it is read once more before it is said that nothing changed.
+                    let stayed = match &came {
+                        run::State::Stayed { still } => Some(still.clone()),
+                        _ => None,
+                    };
+                    if let Some(still) = stayed {
+                        std::thread::sleep(way.later());
+                        if let Ok(now) = read()
+                            && now != still
+                        {
+                            came = run::State::Done { now };
+                        }
+                    }
+                    // What was kept of the program's version is not believed after an update (`catalogue::forget_version_of`).
+                    if let Some(program) = program.as_deref() {
+                        crate::catalogue::forget_version_of(program);
+                    }
+                    came
                 })
                 .await;
             let _ = this.update(cx, |this, cx| this.agent_update_ran(key, came, cx));
@@ -252,6 +291,12 @@ impl Workspace {
         self.update.record.stick(key, &newest);
         if self.update.keeps_file() {
             self.update.record.save(&self.update.path);
+        }
+        // A list that is not open shows nothing that is to be seen: the rows are made again now, without the version that cannot be taken, so that the mark, its count and `Update all` do not offer it
+        // (an open list keeps the row, with its words, until it is shut: `agent_update_unlisted`).
+        if !self.update.list {
+            let record = self.update.record.clone();
+            self.update.learn(record);
         }
     }
 
@@ -562,15 +607,20 @@ impl Workspace {
     /// The list of the mark was shut: what it showed of an update that is over has been seen, and the rows say what they said before. An
     /// agent that is on a new version is gone from the list when it is on the newest. A run that failed, or needs the person, is let go of once it was seen: its row has its
     /// button again (the notice that it left stays); a run that took has its own moments (`agent_update_settled`), and a run that goes on is not touched by a list that is shut.
-    pub(super) fn agent_update_unlisted(&mut self) {
+    pub(super) fn agent_update_unlisted(&mut self, cx: &mut Context<Self>) {
         let had = self.update.follows.iter().any(|follow| follow.seen && matches!(follow.stage, Stage::Over(Ending::Took { .. })));
         self.update.follows.retain(|follow| !(follow.seen && follow.stage.is_over()));
         // A line that left the agent where it was is let go of with its row, and the rows are made again without the version that it could not take (`Record::is_stuck`).
         let stuck = self.update.runs.iter().any(|run| run.seen && matches!(run.state, run::State::Stayed { .. }));
+        let held = self.update.runs.len();
         self.update.runs.retain(|run| !(run.seen && run.state.needs_the_person()));
         if had || stuck {
             let record = self.update.record.clone();
             self.update.learn(record);
+        }
+        // What the Settings window says of the runs that were let go of is said no more, and what it lists is what the record says now.
+        if held != self.update.runs.len() || had || stuck {
+            self.agent_update_told(cx);
         }
     }
 
@@ -642,7 +692,9 @@ impl Workspace {
 
     /// The shell is told what the follows say now, for the Agents page: when an update begins and whenever one goes to another stage. A tab that is
     /// closed and the list's closing change what a row says too and tell nothing until the next change: the page asks again when it is opened.
-    fn agent_update_told(&self, cx: &mut Context<Self>) {
+    pub(super) fn agent_update_told(&self, cx: &mut Context<Self>) {
         cx.emit(WorkspaceEvent::AgentUpdates(self.agent_update_said()));
+        // And what stands behind the words: the versions as the window holds them now (an update that took, a pair that was tried), so that the page lists what is true when the words are gone.
+        cx.emit(WorkspaceEvent::AgentVersions(self.update.record.clone()));
     }
 }

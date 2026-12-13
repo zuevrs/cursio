@@ -180,12 +180,14 @@ fn a_row_that_did_not_know_its_version_is_never_told_that_it_did_not_take() {
 }
 
 // Mended to the new fact (the OpenCode row that offered an update that could never take, again and again): a line that ended well and changed nothing is a state of its own, `Stayed`,
-// for the window keeps it and does not offer that newest version again; it was a `Failed` whose words were the same, and they still are (`every_state_but_idle_has_its_sentence`).
+// for the window keeps it and does not offer that newest version again. Its words are one plain sentence of the version it is on (`still_on`, the one the Updates page says when the run is gone):
+// the pin of the old words `Update failed: it is still on 2.1.2` is mended to the fact that matters, that the row names the version the agent is on.
 #[test]
 fn a_line_that_ended_well_and_changed_nothing_stayed_and_says_where_it_stands() {
     let came = came_to(exit_with(0, "all is up to date\n"), Some("2.1.2"), || Ok("2.1.2".to_string()));
     assert_eq!(came, State::Stayed { still: "2.1.2".to_string() });
-    assert_eq!(came.sentence().as_deref(), Some("Update failed: it is still on 2.1.2"), "the words of the failure that it always had");
+    assert_eq!(came.sentence(), Some(still_on("2.1.2")), "the words are the page's own, so a row reads the same with the run and without it");
+    assert!(came.sentence().is_some_and(|said| said.contains("2.1.2")), "and they name the version that the agent is on");
     assert!(came.is_over() && came.needs_the_person(), "the row has its Terminal, as after a failure");
     let failed = came_to(exit_with(1, "boom\n"), Some("2.1.2"), || Ok("2.1.2".to_string()));
     assert!(matches!(failed, State::Failed { .. }), "a line that failed is not one that stayed: {failed:?}");
@@ -330,10 +332,10 @@ fn every_state_but_idle_has_its_sentence() {
     assert_eq!(State::Done { now: "2.1.333".into() }.sentence().as_deref(), Some("Updated to 2.1.333"));
     // DELETED (b5345, rule 8: a pin of a word of the window): the two lines that held the words `Update failed: it is still on 2.1.2` for a `Failed` state and said that a `Stayed` one reads the same. A
     // failure that has a reason of its own (`Failed`) says one clause now, and its reason stays in the state for the detail of the notice, which the tests of `came_to` above pin (`it is still on 2.1.2`,
-    // `its version could not be read`); a `Stayed` keeps the words it has, which `came_to` above and the row of `agent_update_in_place_tests` pin.
+    // `its version could not be read`); a `Stayed` says the version it is on (`still_on`), which `came_to` above and the row of `agent_update_in_place_tests` pin.
     assert!(State::Failed { why: "it is still on 2.1.2".into() }.sentence().is_some(), "a failure has its sentence");
     assert!(State::Stayed { still: "2.1.2".into() }.sentence().is_some(), "and so has a version that stayed");
-    for needs in [Needs::Password, Needs::Question, Needs::Permission, Needs::Time, Needs::Program] {
+    for needs in [Needs::Password, Needs::Question, Needs::Permission, Needs::Time, Needs::Program, Needs::Way] {
         let words = State::NeedsTerminal(needs).sentence().expect("a need has its words");
         assert!(words.starts_with("Update "), "{words}");
     }

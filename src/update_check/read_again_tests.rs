@@ -89,6 +89,25 @@ fn the_version_that_the_program_says_now_is_read_and_a_change_between_two_reads_
     assert_eq!(asked(&dir), ["--version", "--version"]);
 }
 
+#[cfg(unix)]
+#[test]
+fn the_version_is_read_of_the_program_that_was_asked_for_and_not_of_the_first_copy_of_the_places() {
+    // Two copies of one agent: the one that the window launches stands in the second place, and a copy that a line put ahead of it stands in the first. The read after an update is of the program
+    // that the window launches, whatever stands ahead of it now.
+    let dir = folder("same-program");
+    let (ahead, launched) = (dir.join("ahead"), dir.join("bin"));
+    std::fs::create_dir_all(&ahead).unwrap();
+    updatable(&dir, "claude", "2.1.2 (Claude Code)\n");
+    let other = stage::executable(&ahead.join("claude"), "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '9.9.9 (Claude Code)'; fi\n".to_string());
+    stage::first_run(&other);
+    let (places, program) = (vec![ahead, launched.clone()], launched.join("claude"));
+    assert_eq!(read_at_within(VendorId::Claude, &program, &places, LOADED_GATE), Ok("2.1.2".to_string()), "the program that was given says what it says");
+    assert_eq!(read_within(VendorId::Claude, &places, LOADED_GATE), Ok("9.9.9".to_string()), "the first copy of the places is another program, and says what it says");
+    // A program that is gone from its place (an update moved it) is looked for in the places again.
+    std::fs::remove_file(&program).unwrap();
+    assert_eq!(read_at_within(VendorId::Claude, &program, &places, LOADED_GATE), Ok("9.9.9".to_string()));
+}
+
 #[test]
 fn it_reads_the_line_of_each_agent_as_the_first_look_does() {
     let dir = folder("lines");
