@@ -86,6 +86,9 @@ mod thought_replay_tests;
 // A compaction that pi made earlier, in a session that is loaded again.
 #[cfg(test)]
 mod compaction_replay_tests;
+// A session that is loaded again draws what its turn drew.
+#[cfg(test)]
+mod reopen_tests;
 
 /// The words of the refusal that asks a person to sign in: the adapter's own (`pi-acp`), so that the Thread says the same on both roads.
 const SIGN_IN_WORDS: &str = "Authentication required: Configure an API key or log in with an OAuth provider.";
