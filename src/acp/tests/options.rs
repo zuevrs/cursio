@@ -106,10 +106,16 @@ fn the_older_ways_of_saying_modes_and_models_are_changed_the_older_ways() {
     talk.says(chat::Input::Set { id: "mode".into(), value: "code".into() });
     assert_eq!(talk.sent.last().unwrap()["method"], "session/set_mode");
     assert_eq!(talk.sent.last().unwrap()["params"], json!({"sessionId": "s1", "modeId": "code"}));
+    let mode_call = talk.sent.last().unwrap()["id"].clone();
     talk.says(chat::Input::Set { id: "model".into(), value: "b".into() });
     assert_eq!(talk.sent.last().unwrap()["method"], "session/set_model");
     assert_eq!(talk.sent.last().unwrap()["params"], json!({"sessionId": "s1", "modelId": "b"}));
-    // What the agent says of itself changes them too.
+    // What the agent says of itself changes them too. Mended to the new fact (a deliberate change, `kept_for`): while the change of the mode waits for its answer, the mode that the person
+    // moved off, said by the agent, is what it knew before it took the change and the pick stays; once the agent has answered, the same word is its own.
+    talk.heard();
+    talk.update(json!({"sessionUpdate": "current_mode_update", "currentModeId": "ask"}));
+    assert!(!talk.heard().iter().any(|event| matches!(event, chat::Event::Settings { .. })), "the pick stands while it waits");
+    talk.hears(json!({"jsonrpc": "2.0", "id": mode_call, "result": {}}));
     talk.heard();
     talk.update(json!({"sessionUpdate": "current_mode_update", "currentModeId": "ask"}));
     assert_eq!(settings_told(&talk.heard())[0].current, "ask");

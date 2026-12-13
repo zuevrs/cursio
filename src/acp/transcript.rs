@@ -2459,7 +2459,9 @@ impl Transcript {
             draws.extend(self.end_oldest_open_helper());
         }
         let call_title = self.tools.get(id).map(|tool| tool.title.clone()).unwrap_or_default();
-        if let Some(phases) = dialect::todo_phases_of(update, &call_title) {
+        // The checklist that a helper keeps is the helper's: the plan of the Thread is not taken from a call that is a step of another.
+        let of_helper = self.tools.get(id).is_some_and(|tool| tool.parent.is_some());
+        if !of_helper && let Some(phases) = dialect::todo_phases_of(update, &call_title) {
             let steps = crate::tsp::phases_to_plan(&phases);
             if steps != self.plan {
                 self.plan = steps.clone();

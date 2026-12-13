@@ -1491,7 +1491,21 @@ impl Engine {
         self.plan_file_mode_seen();
         // A window draws a control for what it is told, so what the agent cannot do is not told (`thread_caps::Run::drawn`).
         let items = self.caps.drawn(&self.settings);
-        self.window(out, chat::Event::Settings { items });
+        let event = chat::Event::Settings { items };
+        // The chips are told whole each time, and an agent says them again as they were (Hermes Agent, two or three times in a turn): what the window holds already is no news.
+        if self.chat.settings.as_ref() == Some(&ask_fit::fit_list(event.clone())) {
+            return;
+        }
+        self.window(out, event);
+    }
+
+    /// An update of the options that lists none, over chips that stand, is not read until the agent says it twice in a row (`list_holds`); true where this one is held. An update that
+    /// names options, or the older modes and models, is the list.
+    pub(super) fn holds_back_empty_options(&mut self, update: &Value) -> bool {
+        let said = !thread_settings_of(update.get("configOptions")).is_empty() || update.get("modes").is_some() || update.get("models").is_some();
+        let (verdict, doubted) = list_holds::judge(!self.settings.is_empty(), said, self.list_doubts.options);
+        self.list_doubts.options = doubted;
+        verdict == list_holds::Verdict::Hold
     }
 }
 
@@ -1699,7 +1713,10 @@ impl Engine {
         {
             vendor.acp_quirks.learn_vendor_commands(&mut items);
         }
-        if items == self.commands {
+        // A list with nothing in it, over a whole one, is believed when it is said twice in a row (`list_holds`): the menu does not go empty for a reload.
+        let (verdict, doubted) = list_holds::judge(!self.commands.is_empty(), !items.is_empty(), self.list_doubts.commands);
+        self.list_doubts.commands = doubted;
+        if verdict == list_holds::Verdict::Hold || items == self.commands {
             return;
         }
         self.commands = items.clone();
@@ -1819,6 +1836,10 @@ impl Engine {
         } else {
             return;
         };
+        // The mode that the person moved off, said again while their change waits for its answer, is what the agent knew before it took the change: the pick stays (`kept_for`).
+        if self.kept_for(&id, mode).is_some() {
+            return;
+        }
         self.set_current(&id, mode, out);
     }
 

@@ -88,6 +88,8 @@ mod gone_files;
 mod waits;
 // What the live line says while an agent reaches for its server again, and what it goes back to.
 mod reconnect;
+// A list of commands or options that has nothing in it, said over a whole one, is believed when it is said twice in a row (`judge`).
+mod list_holds;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -1328,6 +1330,8 @@ pub struct Engine {
     guard: waits::Guard,
     /// The words of a reconnect that the live line says now, and what it said before them (`reconnect.rs`).
     reconnect: reconnect::Reconnect,
+    /// Whether the last list of commands, and the last list of options, that the agent said had nothing in it and was held (`list_holds.rs`).
+    list_doubts: list_holds::Doubts,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -1531,6 +1535,7 @@ impl Engine {
             restarting: None,
             guard: waits::Guard::default(),
             reconnect: reconnect::Reconnect::default(),
+            list_doubts: list_holds::Doubts::default(),
         };
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());

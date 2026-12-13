@@ -407,6 +407,10 @@ impl Engine {
         let update = carved.as_ref().unwrap_or(update);
         match text(update, "sessionUpdate") {
             Some("config_option_update") => {
+                // Nothing in the list, over chips that stand, is not read until it is said twice in a row (`list_holds`).
+                if self.holds_back_empty_options(update) {
+                    return;
+                }
                 self.learn_settings(update, out);
                 // omp has listed its models: a model that was asked for at the start is chosen now (`model_wait`).
                 self.models_came(out);
@@ -952,7 +956,8 @@ impl Engine {
     /// person chose is over, as the agent has said it. A name that the modes of this agent do not list is no mode of this Thread, so nothing is set for it; the words that said it were no words of the agent's all the same.
     fn mode_said(&mut self, mode: &str, out: &mut Vec<Out>) {
         let listed = self.settings.iter().any(|setting| setting.id == "mode" && setting.choices.iter().any(|choice| choice.value == mode));
-        if listed {
+        // Words that name the mode that the person moved off, while their change waits for its answer, are no undoing of it (`kept_for`).
+        if listed && self.kept_for("mode", mode).is_none() {
             self.set_current("mode", mode, out);
         }
     }
@@ -981,7 +986,10 @@ impl Engine {
             .or_else(|| text(update, "toolCallId").and_then(|id| self.transcript.tool_title(id)))
             .unwrap_or_default()
             .to_string();
-        if let Some(phases) = dialect::todo_phases_of(update, &title) {
+        // The checklist that a helper keeps is the helper's: a call that is a step of another call (the helper's own, or one of a session that the helper has) is not the list of the Thread.
+        if child::parent_of(update).is_none()
+            && let Some(phases) = dialect::todo_phases_of(update, &title)
+        {
             self.tell_todos(phases, out);
         }
         let task_agents = dialect::task_agents_of(update, None);

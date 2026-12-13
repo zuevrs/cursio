@@ -88,7 +88,7 @@ fn model_chips(told: &[chat::Event]) -> Vec<String> {
 }
 
 #[test]
-fn one_choice_of_the_model_tells_the_chip_the_new_model_twice_and_never_the_old_one() {
+fn one_choice_of_the_model_tells_the_chip_the_new_model_once_and_never_the_old_one() {
     let mut chain = Chain::start();
     let at_start = chain.talk.heard();
     assert_eq!(model_chips(&at_start).last().map(String::as_str), Some(OLD), "the Thread starts on the model that omp is on: {at_start:?}");
@@ -97,7 +97,8 @@ fn one_choice_of_the_model_tells_the_chip_the_new_model_twice_and_never_the_old_
     assert_eq!(chain.talk.sent.last().expect("a request")["method"], "session/set_config_option");
     chain.run();
     let told = chain.talk.heard();
-    // Before the fix there were four: [NEW, OLD, OLD, NEW]. The choice, which the engine tells at once, and the answer are the two that are left.
-    assert_eq!(model_chips(&told), [NEW, NEW], "the chip never says the old model between the choice and the answer: {told:?}");
+    // Before the fix there were four: [NEW, OLD, OLD, NEW]. Mended to the new fact (a deliberate change: chips that stand are not told again): the choice, which the engine
+    // tells at once, is the one that is left, because the answer says the very same chips. It was [NEW, NEW]; the old model is still never said in between.
+    assert_eq!(model_chips(&told), [NEW], "the chip never says the old model between the choice and the answer: {told:?}");
     assert!(chain.talk.plain().contains("model: GLM-5.3-Flash (z.ai)"), "{}", chain.talk.plain());
 }

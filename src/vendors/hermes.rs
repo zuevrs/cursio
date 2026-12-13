@@ -424,8 +424,10 @@ impl VendorAcpQuirks for HermesQuirks {
     /// The first title that a wakeup gives the session is its own label, `[/loop wakeup #1, every 1m]` (T26, 0.23.6), and took the tab's name from the person's work. Only the label's opening is read: the number and the
     /// cadence in it change. The title that the agent gives a moment later (`Loop wakeup say ok`) names the work and stays. The other title of its own that names no work is `Session title request`, which its titler gave a
     /// session whose first turn was stopped before it had said anything (SEEN on 0.23.2, `traces/hermes/hermes_question_stop.jsonl`): the tab keeps the name it had, and a title that only begins with those words is a real one.
+    /// A session whose turn began with a command of the person's (`/plan`, `/init`) is titled by the command in brackets, with the start of what the command asks for after it (SEEN on 0.23.2: `[/plan — plan mode]`,
+    /// `[/init] The user wants you to generate an…`, the real name coming only after the turn): that names no work either, and the wakeup label is one of them.
     fn is_wakeup_label(&self, title: &str) -> bool {
-        title.trim_start().starts_with("[/loop wakeup") || title.trim().eq_ignore_ascii_case("Session title request")
+        is_command_in_brackets(title) || title.trim().eq_ignore_ascii_case("Session title request")
     }
 
     /// Its `initialize` answer has no `mcpCapabilities` (SEEN on 0.23.2, `traces/hermes/hermes_read.jsonl`), and a `session/new` that names a server at an address is taken all the same: the server is
@@ -477,6 +479,16 @@ impl VendorAcpQuirks for HermesQuirks {
     fn command_result(&self, words: &str) -> Option<CommandResult> {
         hermes_command::command_result(words)
     }
+}
+
+/// Whether a title is a command in brackets: `[/`, the word of the command (up to a space or the closing bracket), and nothing glued to it. A word that goes on into a path (`[/tmp/x] fix`) and a bracket that holds
+/// no command (`[WIP] fix`) are names.
+fn is_command_in_brackets(title: &str) -> bool {
+    let Some(rest) = title.trim_start().strip_prefix("[/") else {
+        return false;
+    };
+    let word = rest.find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '-' | '_' | ':' | '.'))).unwrap_or(rest.len());
+    word > 0 && rest[word..].chars().next().is_none_or(|ch| ch == ']' || ch.is_whitespace())
 }
 
 /// What Hermes Agent says, after its name, when it is up and has no provider to ask (SEEN on a real run of 2026-12-11: `Hermes is not connected to any AI provider yet. Run `hermes model` ...`).
