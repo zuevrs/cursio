@@ -1233,6 +1233,14 @@ impl Workspace {
         self.panes.get(&id).is_some_and(|pane| pane.shows_chat() && pane.chat.as_ref().is_some_and(|chat| chat.read(cx).can_find(cx)))
     }
 
+    /// Whether the bar of the find of the pane is open, the Thread's or the Terminal's.
+    fn find_is_open_in(&self, id: PaneId, cx: &gpui_kit::App) -> bool {
+        self.panes.get(&id).is_some_and(|pane| match (pane.shows_chat(), pane.chat.as_ref()) {
+            (true, Some(chat)) => chat.read(cx).find_is_open(),
+            _ => pane.view.read(cx).find.is_some(),
+        })
+    }
+
     /// The sign of the Find of the Thread in a pane, in the pane's head: the magnifier, of the head's own size, seen while the pointer is on
     /// the pane as the head's other signs are. A press is what Command-F is (`Command::Find`, so the sheet of an agent's settings and the
     /// Terminal behind a Thread are asked as the key asks them), with the keyboard in this pane. It has the name that the button had in the
@@ -2557,8 +2565,13 @@ impl Workspace {
         // showed the big card for the moment before the menu came (his A1223a, «сначала ... маленькая форма, а потом большая»).
         let card_open = panes::pane_hud_popover().is_some_and(|open| *open.key() == self.hud_key(id));
         let on_a_button = self.heads_still.on_a_button(id);
+        // Nor while the pane's own bar of the find is up: it stands under the head, where the card hangs, and the card (320 points wide, at the pointer) lay over its field and its buttons.
+        let find_open = self.find_is_open_in(id, cx);
         // It hangs `OPENS_CLEAR` under the head's tools and not a point under the pointer, where it lay over the first of them (b4483, `strip_card::hung_from_head`).
-        let card = (!menu_open && !card_open && !on_a_button).then(|| self.pane_card(id, cx)).flatten().map(|card| super::strip_card::hung_from_head(card, super::opens_from::head_edge(rect)));
+        let card = (!menu_open && !card_open && !on_a_button && !find_open)
+            .then(|| self.pane_card(id, cx))
+            .flatten()
+            .map(|card| super::strip_card::hung_from_head(card, super::opens_from::head_edge(rect)));
         let header = probe::named(
             controls::key_stop(
                     header

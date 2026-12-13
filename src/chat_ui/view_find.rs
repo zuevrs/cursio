@@ -238,6 +238,11 @@ impl ChatView {
         !self.states.read(cx).hides_the_list(cx) && self.narrow_class() != narrow::Class::Tiny
     }
 
+    /// Whether the bar of the find is open: the pane's head leaves its card out while it is (`workspace::pane_view`).
+    pub(crate) fn find_is_open(&self) -> bool {
+        self.find.is_open()
+    }
+
     /// Whether the bar is open and the keyboard is in its field: what a press on the sign in the head of the pane, or the key, has done, and one of the
     /// fields that the window counts as the pane's own (`keyboard_in_a_field`).
     pub(crate) fn find_has_keyboard(&self, window: &Window, cx: &App) -> bool {

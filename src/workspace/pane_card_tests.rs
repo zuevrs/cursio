@@ -2,6 +2,9 @@
 //! pane of the tab, opened when the pointer rests on the pane's head. A tab of two panes has the list of its panes for a card, and the card of one of them is that
 //! pane's rows alone. The window is GPUI's test platform; the processes are given, nothing is started.
 
+// The card of a head does not come over the bar of the pane's own find.
+mod find_open;
+
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{drawn, spots, window};
 use super::proc_card_window_tests::{SHELL, reach_the_stand_in};
