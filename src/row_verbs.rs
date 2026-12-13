@@ -40,7 +40,7 @@ mod tests {
 
     #[test]
     fn no_surface_spells_a_verb_of_the_table_in_a_text_of_its_own() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let root = crate::testkit::tree::root().join("src");
         let mut files = Vec::new();
         sources(&root, &mut files);
         assert!(files.len() > 100, "the sources were found under {}", root.display());
