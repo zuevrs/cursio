@@ -2,7 +2,8 @@
 //! did not answer is not known to be gone, so the Thread is not refused for it. The stand-in for such a disk is a question that is out for it and never comes back (`stuck_disk::hold_out`).
 
 use super::*;
-use crate::stuck_disk::{hold_out, place_of, until_back};
+use crate::stuck_disk::place_of;
+use crate::testkit::stuck_disk::{hold_out, until_back};
 use std::time::{Duration, Instant};
 
 #[test]
