@@ -14,7 +14,7 @@
 //!
 //! With English nothing changes: the words are the list as written, and no second title is given.
 
-use super::{Choice, Entry};
+use super::{Choice, Command, Entry};
 
 /// The words that find a row: the words of the language for the list of English words `english` and, where the language has its own, the
 /// English list too. The list is a text of the window (`tr_const!` where it is written), so a row of a table can give it in another
@@ -41,10 +41,14 @@ pub(super) fn found_by_title(words: String, shown: &str, sentence: &'static str,
 /// The title of a row as the code wrote it, English, where the window shows it in another language: the second text that the search holds up
 /// to a query (`goto::rank_keyed`), so that `new tab` finds the row that a Russian window shows as `Новая вкладка`. Only a row that is built
 /// from a table in the code has one (a command, a command whose key is to be changed, a setup row); the title of the others is a name, a
-/// path or a person's own words, which no language changes. None where the window speaks English.
+/// path or a person's own words, which no language changes. None where the window speaks English, except for the row of a new Thread that names its agent (`New Thread with Claude Code`):
+/// it is found, and ranked, as `New Thread` as well, so that `new thread` still takes it first and not `New Thread with…`, whose title is shorter than the row now has.
 pub(super) fn english_title(entry: &Entry) -> &'static str {
     if crate::i18n::english() {
-        return "";
+        return match &entry.choice {
+            Choice::Command(Command::NewChat) if entry.title != Command::NewChat.title() => Command::NewChat.title(),
+            _ => "",
+        };
     }
     match &entry.choice {
         Choice::Command(command) | Choice::Rebind(command) => command.title(),

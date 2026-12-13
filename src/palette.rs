@@ -130,6 +130,10 @@ mod lens_commands_tests;
 #[cfg(test)]
 mod title_words_tests;
 
+// The row of a new Thread that names its agent is still found first by `new thread`, before `New Thread with…` (`search_words::english_title`)
+#[cfg(test)]
+mod retitled_tests;
+
 // A tab that sleeps is said as asleep, with the crescent, in the end of its row in the one search, and keeps it while the search stays open (`Standing::sleep`).
 #[cfg(test)]
 mod standing_sleep_tests;
