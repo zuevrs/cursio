@@ -87,6 +87,12 @@ fn open(cx: &mut TestAppContext, show: Show) -> (AnyWindowHandle, Entity<Asked>)
 fn frames_a_second(cx: &mut TestAppContext, show: Show, hz: u32, seconds: u32) -> f32 {
     let (handle, asked) = open(cx, show);
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    // MENDED to the new fact: the sign comes in over `SIGN_IN` of the motion clock, and asks for a frame at every refresh until it is in (`widgets::eased`: a tween that ends by itself). The
+    // clock that is stepped here is the executor's and not that one, so the sign never came in and was counted at the display's rate. The motion clock is moved past the coming in, and what is
+    // counted is what the sign asks for while it stands.
+    if matches!(show, Show::Sign) {
+        crate::widgets::advance_clock(crate::work_motion::SIGN_IN * 2);
+    }
     frames_drawn(cx, handle, &asked, hz, seconds)
 }
 
