@@ -18,10 +18,13 @@ use super::*;
 /// and stays a guard of sentence case for every other title.
 /// `Board` joined the list for `Show the Board`: the overview of every tab is the Board, the window's own word for it as `Browser` is for a kind of tab, and the menu and the key table
 /// write it with its capital; the pin is mended to that one new fact.
+/// `Glass` joined the list for `Interface style: Glass`: it is the name of one of the window's two looks, written with its capital where the window says it, and the title names the look that
+/// the command goes to. `Settings` joined it for `Set up agents in Settings`: it is the window's own name for its page of settings, as the menu and the other lines of the window write it;
+/// `Open settings` and the others that name an act stay in sentence case. Every other word that is written with a capital in the middle of a title still fails here.
 /// `Quick` was on the list for `Show Quick Terminal` and the others of the panel, and left it when the feature was written `Quick terminal` as `Quick entry` is
 /// (one case for one name); `Quick Look` is the system's own name and is written as the system writes it.
 const KEEP: &[&str] =
-    &["Cursio", "Cursio's", "Cursor", "Zed", "Zen", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree", "MCP", "Manager", "Browser", "Look", "SSH", "URL", "JSON", "Board"];
+    &["Cursio", "Cursio's", "Cursor", "Zed", "Zen", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree", "MCP", "Manager", "Browser", "Look", "SSH", "URL", "JSON", "Board", "Glass", "Settings"];
 
 /// The words of `title` after the first that begin with a capital and are not on the list above.
 fn capitals_in(title: &str) -> Vec<&str> {
