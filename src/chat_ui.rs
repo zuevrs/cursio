@@ -627,8 +627,6 @@ const FIND_BAR: f32 = 34.0;
 const SWITCHES_BESIDE: f32 = 480.0;
 /// The height of that row of switches.
 const SWITCH_ROW: f32 = 28.0;
-/// The shield that says how freely the agent acts (one of the pictures a mark can have).
-const SHIELD: &str = "cursio/mark-shield.svg";
 /// How many lines of a change are shown before the way to all of them.
 const CUT_DIFF: usize = 12;
 /// The room above the first row of the list for the tray of to-dos, which is docked there over the list: its head and the air under it. An open tray asks for the room of its

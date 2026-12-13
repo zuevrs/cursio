@@ -89,10 +89,11 @@ fn an_empty_thread_has_its_field_in_the_middle_with_one_row_over_it_and_nothing_
             assert!(field.1 > height / 3.0 && bottom(field) < height * 2.0 / 3.0, "{width}x{height}: the field is in the middle third of the pane: {field:?}");
             // The row is over the field, at the field's left edge. Mended to the new fact (fix394, his A801): the three starters that hung under the field of an agent that told
             // no commands are gone, so nothing hangs under it, for any agent.
-            let row = ["chat-new-folder", "chat-new-where", "chat-new-agent"].map(|name| at(&boxes, name));
+            // Mended to the new fact (the owner's A1399): the row has no door of the agent (the model's menu has the agent), so it is the folder and the place.
+            let row = ["chat-new-folder", "chat-new-where"].map(|name| at(&boxes, name));
             assert!(row.iter().all(|one| bottom(*one) <= field.1 + 0.5 && one.1 >= room.1 - 0.5), "{width}x{height}: the row is over the field: {row:?} {field:?}");
             assert!((row[0].0 - field.0).abs() <= S2 + 0.5, "{width}x{height}: the row begins at the field's edge: {:?} {field:?}", row[0]);
-            // How the row wraps: the row of the folder, the place and the agent is two lines in a pane as narrow as the phone's.
+            // How the row wraps: the row of the folder and the place is one line in a pane that is wide, and wraps in one as narrow as the phone's.
             let lines = |ones: &[(f32, f32, f32, f32)]| {
                 let mut ys: Vec<i32> = ones.iter().map(|one| one.1.round() as i32).collect();
                 ys.dedup();
@@ -141,7 +142,8 @@ fn an_agent_that_told_its_commands_has_the_row_and_the_field_and_no_starters(cx:
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx, 900.0, 700.0);
         let (room, field) = (at(&boxes, "chat-state-room"), at(&boxes, "chat-field"));
-        assert!(["chat-new-folder", "chat-new-where", "chat-new-agent"].iter().all(|name| bottom(at(&boxes, name)) <= field.1 + 0.5), "the row is over the field");
+        assert!(["chat-new-folder", "chat-new-where"].iter().all(|name| bottom(at(&boxes, name)) <= field.1 + 0.5), "the row is over the field");
+        assert!(!boxes.contains_key("chat-new-agent"), "the agent is no door of the row: {:?}", names_of(&boxes));
         assert!(boxes.keys().all(|name| !name.starts_with("chat-state-starter")), "no starters under the field, as for an agent that told none: {:?}", names_of(&boxes));
         let (over, under) = (room.1, 700.0 - bottom(room));
         assert!((over - under).abs() <= 1.5, "and the block is in the middle: {over} over it and {under} under it");
@@ -195,8 +197,10 @@ fn the_row_says_this_mac_in_the_word_the_list_of_tabs_uses_for_it(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn the_agent_in_the_row_is_plain_words_until_the_head_has_a_door_for_it_and_then_a_press_or_enter_asks_for_the_door_at_its_foot(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = room_window(cx, "/w", Vec::new());
+fn the_door_of_a_thread_with_no_agent_is_plain_words_until_the_head_has_a_door_for_it_and_then_a_press_or_enter_asks_for_the_door_at_its_foot(cx: &mut TestAppContext) {
+    // The owner's A1399: the agent of an empty Thread is no door of the row (the first menu has it); the one door that stays is the line of a Thread that has no agent yet.
+    let (_guard, handle, terminal, view) = room_window(cx, "/w", Vec::new());
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.seed_agentless("/w".to_string(), cx)));
     let heard = Rc::new(RefCell::new(Vec::new()));
     let kept = heard.clone();
     let _listening = cx.update(|cx| {
@@ -250,7 +254,7 @@ fn the_agent_in_the_row_is_plain_words_until_the_head_has_a_door_for_it_and_then
 }
 
 #[gpui_kit::test]
-fn tab_goes_from_the_agent_to_the_field_and_through_the_bar_and_round_and_escape_goes_back_to_the_field(cx: &mut TestAppContext) {
+fn tab_goes_through_the_bar_to_the_field_and_round_and_escape_goes_back_to_the_field(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![claude_settings("default")]);
     view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true)));
     cx.update_window(handle, |_, window, cx| {
@@ -274,10 +278,10 @@ fn tab_goes_from_the_agent_to_the_field_and_through_the_bar_and_round_and_escape
             seen.push(name);
         }
         let place = |name: &str| seen.iter().position(|one| one == name).unwrap_or_else(|| panic!("Tab never stops at {name}: {seen:?}"));
-        // Mended to the new fact (fix394): the three starters were stops between the bar and the agent; the bar is followed by the agent now.
-        assert!(place("chat-setting-model") < place("chat-new-agent"), "the bar, and round to the agent, which is the stop before the field: {seen:?}");
-        assert!(seen.iter().all(|name| !name.starts_with("chat-state-starter")), "and no starter is a stop of the Tab key: {seen:?}");
-        assert_eq!(seen.get(place("chat-new-agent") + 1).map(String::as_str), Some("field"), "and from the agent to the field: {seen:?}");
+        // Mended to the new fact (the owner's A1399): the row has no door of the agent, so the bar is the last of the stops and the field follows it.
+        assert!(place("chat-setting-model") < place("field"), "the bar, and round to the field: {seen:?}");
+        assert!(seen.iter().all(|name| !name.starts_with("chat-state-starter") && name != "chat-new-agent"), "and neither a starter nor the agent is a stop of the Tab key: {seen:?}");
+        assert_eq!(seen.last().map(String::as_str), Some("field"), "and the field is where the round of the stops ends: {seen:?}");
         // Escape from a chip of the bar goes back to the field, as it does from every control of the pane.
         for _ in 0..40 {
             if here(window, cx) == "chat-setting-model" {
@@ -301,7 +305,7 @@ fn every_named_control_of_the_empty_room_is_24_points_each_way_to_hit_in_a_wide_
     cx.update_window(handle, |_, window, cx| {
         for (width, height) in [(900.0f32, 700.0f32), (320.0, 600.0)] {
             let boxes = drawn(window, cx, width, height);
-            for name in ["chat-new-folder", "chat-new-where", "chat-new-agent"] {
+            for name in ["chat-new-folder", "chat-new-where"] {
                 assert!(boxes.contains_key(name), "{name} is drawn at {width}: {:?}", names_of(&boxes));
             }
             let misses = crate::controls::under_hit(super::super::hit_tests::NOT_PRESSED);
@@ -313,8 +317,8 @@ fn every_named_control_of_the_empty_room_is_24_points_each_way_to_hit_in_a_wide_
 
 #[gpui_kit::test]
 fn a_door_never_leaves_its_pane_at_200(cx: &mut TestAppContext) {
-    // The row at its longest: a folder with a long name and a branch, the place, and an agent whose head has a door (a caret after its name). Each part
-    // was `flex_none` with a width of its own, so in a pane narrower than the part it hung out of the pane and took the door's caret with it.
+    // The row at its longest: a folder with a long name and a branch, and the place (a caret after each name). Each part
+    // was `flex_none` with a width of its own, so in a pane narrower than the part it hung out of the pane and took the caret with it.
     let cwd = a_folder("narrow", "a-rather-long-folder-name", Some("a-long-branch-name"));
     let (_guard, handle, _terminal, view) = room_window(cx, &cwd, Vec::new());
     view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true)));
@@ -329,10 +333,10 @@ fn a_door_never_leaves_its_pane_at_200(cx: &mut TestAppContext) {
             let boxes = drawn(window, cx, width, 600.0);
             // Mended to the new fact (build160 item 5): the row ends at the column's margin, which is 8 in a pane this narrow (`narrow::margin`), not 16.
             let margin = crate::chat_ui::narrow::margin(crate::chat_ui::narrow::class_of_thread(width));
-            // Mended to the new fact (b972): in a row this narrow only the parts that fit whole stand, the agent first, so the long folder and the place are not
-            // there; the agent is, and what is drawn stands inside the column.
-            assert!(boxes.contains_key("chat-new-agent"), "{width}: the agent is in the row: {:?}", names_of(&boxes));
-            for name in ["chat-new-folder", "chat-new-where", "chat-new-agent"] {
+            // Mended to the new fact (b972, and the owner's A1399: the agent is no part of the row): in a row this narrow only the parts that fit whole stand, the
+            // place first, so the long folder is not there; the place is, and what is drawn stands inside the column.
+            assert!(boxes.contains_key("chat-new-where"), "{width}: the place is in the row: {:?}", names_of(&boxes));
+            for name in ["chat-new-folder", "chat-new-where"] {
                 let Some(&(left, _, wide, _)) = boxes.get(name) else { continue };
                 assert!(
                     left >= -0.5 && left + wide <= width - margin + 0.5,
@@ -349,12 +353,9 @@ fn a_door_never_leaves_its_pane_at_200(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_room_row_is_one_line_in_a_small_pane(cx: &mut TestAppContext) {
-    // The row at its longest: a folder with a long name and a branch, the place, and an agent whose head has a door. In a Small pane (a Thread of 174 to 253
-    // points, a pane of 200 to 279) it is the folder and the agent on ONE line, with no branch (the study's Q4, build160 item 6); each part cuts its words to
-    // the line, and from a Medium pane the row is as it was, with the branch and the place.
-    // Mended to the new fact (b972): the folder is `abc`, short enough to stand beside the agent from a Thread of 253 (in a narrower line it is left out, which
-    // `the_agent_keeps_its_name_whole_and_the_folder_stands_only_where_it_fits_whole` holds: it was 226 until the folder became a chip with a caret, build321); the long folder
-    // of the row at its longest is not in a Small line at all.
+    // The row at its longest: a folder with a long name and a branch, and the place. In a Small pane (a Thread of 174 to 253 points, a pane of 200 to 279) it is the
+    // folder on ONE line, with no branch (the study's Q4, build160 item 6); each part cuts its words to the line, and from a Medium pane the row is as it was, with the
+    // branch and the place. Mended to the new fact (the owner's A1399): the agent is no part of the row, so the folder is the first part that stands in a Small line.
     let cwd = a_folder("small", "abc", Some("a-long-branch-name"));
     let (_guard, handle, _terminal, view) = room_window(cx, &cwd, Vec::new());
     view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true)));
@@ -363,13 +364,13 @@ fn the_room_row_is_one_line_in_a_small_pane(cx: &mut TestAppContext) {
             let boxes = drawn(window, cx, width, 600.0);
             assert!(!boxes.contains_key("chat-new-branch"), "{width}: no branch in a Small pane: {:?}", names_of(&boxes));
             // The parts that stand are on one line, inside the column (its margin is 8 here).
-            let stood: Vec<_> = ["chat-new-folder", "chat-new-where", "chat-new-agent"].iter().filter_map(|name| boxes.get(*name).map(|one| (*name, *one))).collect();
+            let stood: Vec<_> = ["chat-new-folder", "chat-new-where"].iter().filter_map(|name| boxes.get(*name).map(|one| (*name, *one))).collect();
             let middle = |one: (f32, f32, f32, f32)| one.1 + one.3 / 2.0;
             for (name, one) in &stood {
-                assert!((middle(*one) - middle(stood[stood.len() - 1].1)).abs() <= 1.0, "{width}: `{name}` is on the line of the agent: {stood:?}");
+                assert!((middle(*one) - middle(stood[stood.len() - 1].1)).abs() <= 1.0, "{width}: `{name}` is on the one line of the row: {stood:?}");
                 assert!(one.0 >= S2 - 0.5 && one.0 + one.2 <= width - S2 + 0.5, "{width}: `{name}` stays inside the column: {one:?}");
             }
-            assert!(stood.iter().any(|(name, _)| *name == "chat-new-agent"), "{width}: the agent is in the row: {stood:?}");
+            assert!(stood.iter().any(|(name, _)| *name == "chat-new-folder"), "{width}: the folder is in the row: {stood:?}");
         }
         for width in [254.0f32, 320.0, 520.0] {
             let boxes = drawn(window, cx, width, 600.0);
@@ -381,32 +382,31 @@ fn the_room_row_is_one_line_in_a_small_pane(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_agent_keeps_its_name_whole_and_the_folder_stands_only_where_it_fits_whole(cx: &mut TestAppContext) {
-    // b972 (build160's `Seen, not mended`): in a Thread of 174 to 200 points the one line has no room for the folder and the agent, and the two shrank
-    // together, the folder to `a…` and the agent to `Claud…`, which said nothing. The agent is the first part (`narrow::one_line`): it keeps its whole name, and
-    // the folder stands only where it fits whole beside it. The test platform sets every letter 7.2 points wide, so the agent with its mark, name and caret is
-    // 136 points, the folder `abc` with its mark 56, and the line is 158, 184, 210 and 237 at the four widths.
-    // Mended to the new fact (build321_new_tab_pickers_work, the owner's A931d): the folder is a chip that opens the list of folders now, with a caret after its words
-    // (`room_picker`), 18 points wider, 74 with its mark. It fits beside the agent (136, the 4 between them and 74: 214) from a line of 237, a Thread of 253, and no longer
-    // at 226, where the line is 210: the row leaves the folder out there as it leaves it out in a narrower line, whole or not at all.
+fn the_place_keeps_its_name_whole_and_the_folder_stands_only_where_it_fits_whole(cx: &mut TestAppContext) {
+    // b972 (build160's `Seen, not mended`): in a Thread of 174 to 200 points the one line has no room for the parts, and they shrank together, the folder to `a…` and
+    // the first part to `Claud…`, which said nothing. The first part (`narrow::one_line`) keeps its whole name, and a part after it stands only where it fits whole beside it.
+    // Mended to the new fact (the owner's A1399): the agent is no part of the row, so the first part is the place, where the window has another computer open, and the
+    // folder is the one after it: whole beside the place or not at all, and a wider line never has fewer of them (b996).
     let cwd = a_folder("agent-first", "abc", None);
     let (_guard, handle, _terminal, view) = room_window(cx, &cwd, Vec::new());
-    view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true)));
+    view.update(cx, |view, _| view.set_computers_source(Rc::new(|_| true)));
     cx.update_window(handle, |_, window, cx| {
         // What the two parts are drawn at where they have room: a Thread of 300.
         let roomy = drawn(window, cx, 300.0, 600.0);
-        let (door, folder) = (at(&roomy, "chat-new-agent").2, at(&roomy, "chat-new-folder").2);
-        for (width, stands) in [(174.0f32, false), (200.0, false), (226.0, false), (253.0, true)] {
+        let (place_whole, folder_whole) = (at(&roomy, "chat-new-where").2, at(&roomy, "chat-new-folder").2);
+        let mut stood = Vec::new();
+        for width in [174.0f32, 200.0, 226.0, 253.0] {
             let boxes = drawn(window, cx, width, 600.0);
-            let agent = at(&boxes, "chat-new-agent");
-            assert!(agent.2 >= door - 0.5, "{width}: the agent keeps its whole name: {agent:?} where a door is {door} wide");
-            assert!(agent.0 + agent.2 <= width - S2 + 0.5, "{width}: and stays inside the column: {agent:?}");
-            assert_eq!(boxes.contains_key("chat-new-folder"), stands, "{width}: the folder stands where it fits and not before: {:?}", names_of(&boxes));
+            let place = at(&boxes, "chat-new-where");
+            assert!(place.2 >= place_whole - 0.5, "{width}: the place keeps its whole name: {place:?} where it is {place_whole} wide");
+            assert!(place.0 + place.2 <= width - S2 + 0.5, "{width}: and stays inside the column: {place:?}");
             if let Some(&one) = boxes.get("chat-new-folder") {
-                assert!(one.2 >= folder - 0.5, "{width}: it stands whole and not cut: {one:?} against {folder}");
-                assert!((one.1 + one.3 / 2.0 - (agent.1 + agent.3 / 2.0)).abs() <= 1.0, "{width}: on the line of the agent: {one:?} {agent:?}");
+                assert!(one.2 >= folder_whole - 0.5, "{width}: it stands whole and not cut: {one:?} against {folder_whole}");
+                assert!((one.1 + one.3 / 2.0 - (place.1 + place.3 / 2.0)).abs() <= 1.0, "{width}: on the line of the place: {one:?} {place:?}");
             }
+            stood.push(boxes.contains_key("chat-new-folder"));
         }
+        assert!(stood.windows(2).all(|pair| !pair[0] || pair[1]), "a wider line never has fewer of the parts: {stood:?}");
     })
     .unwrap();
 }
@@ -531,21 +531,20 @@ fn the_rule_that_brings_the_field_down_is_the_height_of_the_list_and_the_room_ov
 
 #[gpui_kit::test]
 fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_does_not_in_a_tall_one(cx: &mut TestAppContext) {
-    // Mended for `build16_form_calm`: the bar has a chip of the mode only while it is not the usual, so this Thread is in Plan, and the menu is
-    // the one of that chip (the model's chip opens the same kind of menu: `model_menu.rs` holds how that one is placed).
-    // Mended again for `build115` t1: a menu is as tall as its plan says and no longer 360 whatever it holds, so the three plain modes of
-    // `claude_settings` (a menu of 104 points) have room over their chip in a pane of 520 and the field stays (`new_room_menu` holds that);
-    // the mode here has ten values, a menu of about 355, which has none. (Mended to the new fact: the rows of a menu are lower now, so eight values come to about 290, which has room over
+    // Mended for `build16_form_calm`: the bar has a chip of an option only while it is not the usual, and the menu is the one of that chip (the model's chip opens
+    // the same kind of menu: `model_menu.rs` holds how that one is placed).
+    // Mended again for `build115` t1: a menu is as tall as its plan says and no longer 360 whatever it holds, so the three plain values of
+    // an option (a menu of 104 points) have room over their chip in a pane of 520 and the field stays (`new_room_menu` holds that);
+    // the option here has ten values, a menu of about 355, which has none. (Mended to the new fact: the rows of a menu are lower now, so eight values come to about 290, which has room over
     // the chip in a pane of 520; and a menu that is no more than `MENU_CLAMP_SLACK` too tall for the room over its chip is held to that room and scrolls, so the field comes down only in a
     // pane whose room is that much short of the menu: 460 points here, as in `new_room_menu`.)
-    // Mended for the chip of the access: Claude's chip opens its three levels, a short menu that has room over it in a pane of 520, so this Thread is an agent that has no levels
-    // (Cursor Agent), whose chip opens the ten values of its own list.
-    let (_guard, handle, _terminal, view) = slash_window(cx, vec![Event::Hello { who: "Cursor Agent".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }, super::new_room_menu::claude_with_modes(10)]);
-    // A pane of 460: the room over the chip of a mode is about 210, which is more than the clamp's slack short of a menu of 355.
+    // Mended for the owner's A1399: the mode is no chip, so the chip is the sandbox's, an option with ten values.
+    let (_guard, handle, _terminal, view) = slash_window(cx, vec![Event::Hello { who: "Cursor Agent".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }, super::new_room_menu::claude_with_options(10)]);
+    // A pane of 460: the room over the chip of an option is about 210, which is more than the clamp's slack short of a menu of 355.
     cx.update_window(handle, |_, window, cx| {
         let before = drawn(window, cx, 900.0, 460.0);
         assert!(before.contains_key("chat-state-room"), "the room is in the middle with no menu open: {:?}", names_of(&before));
-        click_named(window, cx, "chat-setting-mode");
+        click_named(window, cx, "chat-setting-sandbox");
     })
     .unwrap();
     cx.run_until_parked();
@@ -567,7 +566,7 @@ fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_doe
         // A tall pane has room over the card for any menu: it opens where the field is.
         let tall = drawn(window, cx, 900.0, 840.0);
         let field = at(&tall, "chat-field");
-        click_named(window, cx, "chat-setting-mode");
+        click_named(window, cx, "chat-setting-sandbox");
         let _ = field;
     })
     .unwrap();
@@ -583,23 +582,22 @@ fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_doe
 #[gpui_kit::test]
 fn the_chip_of_the_footer_is_where_the_menu_rule_says_it_is(cx: &mut TestAppContext) {
     // The rule for a menu says how far under the card's top the chips are and how far over a chip a menu ends; a menu that is drawn says the
-    // same, for the two that the footer has: the model and the mode (a mode that is the usual has no chip since `build16_form_calm`: this Thread is
-    // in Plan).
-    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![claude_settings("plan")]);
+    // same, for a chip of an option (the mode is no chip since the owner's A1399; the sandbox is not at its usual here, so it has one).
+    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![super::new_room_menu::claude_with_options(3)]);
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx, 900.0, 840.0);
-        let (field, chip) = (at(&boxes, "chat-field"), at(&boxes, "chat-setting-mode"));
+        let (field, chip) = (at(&boxes, "chat-field"), at(&boxes, "chat-setting-sandbox"));
         // Mended to the new fact (the owner's A1395: the line under the card is gone): the chip is a control of the card's row and stands in the card, `field::model_under_in` under its top, as
         // the rule says (a menu clears the CARD, and `model_menu_gap` holds it from the chip by that distance).
         let under = field::model_under_in(view.read(cx).row.shape, field.3);
         assert!((chip.1 - field.1 - under).abs() <= 1.0, "the chip is {} under the card's top, the rule says so: {field:?} {chip:?}", chip.1 - field.1);
-        click_named(window, cx, "chat-setting-mode");
+        click_named(window, cx, "chat-setting-sandbox");
     })
     .unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         let open = drawn(window, cx, 900.0, 840.0);
-        let (card, last) = (at(&open, "chat-field"), at(&open, "chat-setting-mode-plan"));
+        let (card, last) = (at(&open, "chat-field"), at(&open, "chat-setting-sandbox-full"));
         let over = card.1 - bottom(last);
         assert!((0.0..=super::super::newroom::MENU_OVER_CHIP + 6.0).contains(&over), "the menu ends {over} over the card that its chip stands in: {card:?} {last:?}");
     })

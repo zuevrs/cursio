@@ -79,11 +79,11 @@ fn tab_goes_from_the_field_through_every_control_of_the_bar_in_the_order_of_the_
         to_the_field(window, cx, &view);
         assert_eq!(at(window, &view, cx), "field");
         let seen = tabbed(window, cx, &view);
-        // The bar is read from the top and from the left (A868 to A874): the card's row, the plus, the mode, the model, the ring of the context and the round button that ends the row.
-        // Mended to the new fact (the owner's A1395: the line under the card is gone, and the mode and the ring stand in the card's row, before the voice, not after it): with nothing
+        // The bar is read from the top and from the left (A868 to A874): the card's row, the plus, the model, the ring of the context and the round button that ends the row.
+        // Mended to the new fact (the owner's A1395: the line under the card is gone, and the ring stands in the card's row, before the voice, not after it; the owner's A1399: the mode is no chip): with nothing
         // written the round button in Send's place is the microphone (the owner's A959, P2), so the voice is the last of the row and there is no send; the next walk, with words written,
         // has the send after the bare voice.
-        let bar = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-usage", "chat-voice"];
+        let bar = ["chat-attach", "chat-setting-model", "chat-usage", "chat-voice"];
         for name in bar {
             assert!(boxes.contains_key(name), "{name} is drawn: {:?}", names_with(&boxes, "chat-"));
             assert!(seen.iter().any(|one| one == name), "Tab stops at {name}: {seen:?}");
@@ -107,7 +107,7 @@ fn tab_goes_from_the_field_through_every_control_of_the_bar_in_the_order_of_the_
         let boxes = drawn_wide(window, cx);
         to_the_field(window, cx, &view);
         let seen = tabbed(window, cx, &view);
-        let bar = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-usage", "chat-voice", "chat-send"];
+        let bar = ["chat-attach", "chat-setting-model", "chat-usage", "chat-voice", "chat-send"];
         for name in bar {
             assert!(boxes.contains_key(name), "{name} is drawn with words written: {:?}", names_with(&boxes, "chat-"));
             assert!(seen.iter().any(|one| one == name), "Tab stops at {name} with words written: {seen:?}");
@@ -455,12 +455,6 @@ const WAYS: &[Way] = &[
         shown: |boxes, _| boxes.contains_key("chat-model-menu"),
     },
     Way {
-        name: "the menu of the mode",
-        width: 900.0,
-        open: |window, cx, view| enter_on("chat-setting-mode")(window, cx, view),
-        shown: |boxes, _| !names_with(boxes, "chat-setting-mode-").is_empty(),
-    },
-    Way {
         name: "the menu of the ring of the context",
         width: 900.0,
         open: |window, cx, view| enter_on("chat-usage")(window, cx, view),
@@ -470,11 +464,55 @@ const WAYS: &[Way] = &[
         name: "the list behind the overflow of a narrow pane",
         width: 360.0,
         open: |window, cx, view| enter_on("chat-more")(window, cx, view),
-        // Mended with build305 (the owner's A910, way C) and again for the owner's A1395: the `+`, the mode, the model, the ring and the voice stand in the card's row, so what is behind the
+        // Mended with build305 (the owner's A910, way C) and again for the owner's A1395: the `+`, the model, the ring and the voice stand in the card's row, so what is behind the
         // overflow of a pane of 360 points is the settings that do not fit (it was `chat-more-attach`, `chat-more-mode` and the like, the rows of what the old bar left out).
         shown: |boxes, _| !names_with(boxes, "chat-more-").is_empty() || boxes.contains_key("chat-setting-approval-ask"),
     },
 ];
+
+/// Walks the first menu of the model with Down to the row of the mode and presses Enter on it: its list opens beside the menu (the owner's A1399: the mode is a row of that menu).
+fn enter_on_the_mode(window: &mut Window, cx: &mut App, view: &Entity<ChatView>) {
+    enter_on("chat-setting-model")(window, cx, view);
+    for _ in 0..8 {
+        if drawn_again(window, cx).contains_key("chat-model-row-mode-lit") {
+            break;
+        }
+        press(window, cx, "down");
+    }
+    press(window, cx, "enter");
+}
+
+#[gpui_kit::test]
+fn the_list_of_the_mode_opens_from_the_keys_by_its_row_and_escape_shuts_the_list_then_the_menu_and_leaves_the_keyboard_on_the_chip_of_the_model(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, crowded_bar());
+    cx.update_window(handle, |_, window, cx| {
+        drawn_at(window, cx, 900.0);
+        to_the_field(window, cx, &view);
+        enter_on_the_mode(window, cx, &view);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let open = drawn_again(window, cx);
+        assert!(!names_with(&open, "chat-setting-mode-").is_empty() && open.contains_key("chat-model-menu"), "the list of the mode is open beside the menu: {:?}", names_with(&open, "chat-"));
+        press(window, cx, "escape");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let first = drawn_again(window, cx);
+        assert!(names_with(&first, "chat-setting-mode-").is_empty() && first.contains_key("chat-model-menu"), "the first Escape shuts the list and leaves the menu: {:?}", names_with(&first, "chat-"));
+        press(window, cx, "escape");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let shut = drawn_again(window, cx);
+        assert!(!shut.contains_key("chat-model-menu"), "the next Escape shuts the menu: {:?}", names_with(&shut, "chat-"));
+        assert_eq!(at(window, &view, cx), "chat-setting-model", "the keyboard is on the chip that opened it");
+    })
+    .unwrap();
+}
 
 #[gpui_kit::test]
 fn every_surface_that_opens_in_the_conversation_is_shut_by_escape_and_leaves_the_keyboard_on_a_control(cx: &mut TestAppContext) {

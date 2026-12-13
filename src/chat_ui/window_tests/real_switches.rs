@@ -92,18 +92,18 @@ fn claudes_ultracode_is_a_row_with_a_switch_and_is_a_chip_of_the_bar_only_while_
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     // Nothing of what the adapter offers is dropped, and the switch is the agent's own boolean with its words.
     assert!(off.iter().any(|setting| setting.id == "ultracode" && setting.current == "false" && setting.name == "Ultracode"), "{off:?}");
-    // At rest the bar has the model and the access chip (Claude has a mode) and nothing else: the switch is off. The three dots have nothing behind them.
+    // At rest the bar has the model and nothing else (the mode is a row of the model's menu): the switch is off. The three dots have nothing behind them.
     let bar = cx.update_window(handle, |_, window, cx| agent_says(window, cx, &terminal, &view, who, &off)).unwrap();
-    assert!(bar.contains_key("chat-setting-model") && bar.contains_key("chat-setting-mode"), "{:?}", names_with(&bar, "chat-"));
+    assert!(bar.contains_key("chat-setting-model") && !bar.contains_key("chat-setting-mode"), "{:?}", names_with(&bar, "chat-"));
     for name in ["chat-setting-ultracode", "chat-more"] {
         assert!(!bar.contains_key(name), "{name} is not in the bar at rest: {:?}", names_with(&bar, "chat-"));
     }
 
-    // The first menu has it as a row of its own below the second hairline, and Fast mode's place (the list of models) has nothing of it. (Mended for the owner's A933d: the mode's
-    // row that stood beside it is the chip of the foot line now.)
+    // The first menu has it as a row of its own below the second hairline, after the row of the mode, and Fast mode's place (the list of models) has nothing of it. (Mended for the owner's
+    // A1399: the mode is a row of this menu again, the first below the hairline, as it was before A933d made it the chip of the foot line.)
     let first = the_first_menu(cx, handle);
     assert!(
-        first.contains_key("chat-model-row-ultracode") && !first.contains_key("chat-model-row-mode"),
+        first.contains_key("chat-model-row-ultracode") && first.contains_key("chat-model-row-mode"),
         "the rows of the settings: {:?}",
         names_with(&first, "chat-")
     );

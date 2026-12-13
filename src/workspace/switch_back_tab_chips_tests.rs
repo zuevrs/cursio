@@ -167,12 +167,12 @@ fn an_agent_that_had_no_chips_before_the_screen_has_none_after_it(cx: &mut TestA
         comes_up(cx, workspace, handle, thread, &is_up(root, session));
         let seen = drawn(cx, handle, workspace);
         // The model's chip is drawn from the first moment of every Thread, as the label that names the agent where the agent has told no model
-        // (`ChatView::model_chip`), so it is the chip of the mode that would be made up.
-        assert!(!seen.contains("chat-setting-mode:"), "no chip of a mode is made up for an agent that had none:\n{seen}");
+        // (`ChatView::model_chip`), so it is the mark of a mode that would be made up (the mode is no chip, the owner's A1399).
+        assert!(!seen.contains("chat-setting-mode:") && !seen.contains("chat-opt-mode-mark:"), "no mark of a mode is made up for an agent that had none:\n{seen}");
     });
 }
 
-/// The lines of a dump of the controls that are the chips of the model and the mode, with their boxes: the same words are the same width, so a chip that says other
+/// The lines of a dump of the controls that are the chip of the model and the mark of the mode on it, with their boxes: the same words are the same width, so a chip that says other
 /// words has another box.
 fn chips(seen: &str) -> Vec<&str> {
     seen.lines().filter(|line| ["chat-setting-", "chat-model-", "chat-opt-", "chat-access"].iter().any(|name| line.starts_with(name))).collect()
@@ -194,16 +194,17 @@ fn told_to(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId)
 #[gpui_kit::test]
 fn the_thread_that_comes_back_has_the_chips_it_had_until_the_new_connection_answers_and_then_those_it_says(cx: &mut TestAppContext) {
     there_and_back(cx, "back-chips-had", had(), |cx, handle, workspace, thread, root, session| {
-        // The new connection is up and has said nothing of what can be changed (its answer is late): the Thread shows the model and the mode it had.
+        // The new connection is up and has said nothing of what can be changed (its answer is late): the Thread shows the model and the mode it had (Plan: the mark on the chip).
         comes_up(cx, workspace, handle, thread, &is_up(root, session));
         let seen = drawn(cx, handle, workspace);
-        assert!(seen.contains("chat-setting-mode:"), "the chip of the mode is there at once:\n{seen}");
+        assert!(seen.contains("chat-opt-mode-mark:"), "the mark of the mode is there at once:\n{seen}");
         assert_eq!(told_to(cx, workspace, thread), Vec::<(String, String)>::new(), "what the bar shows is not what the agent told: the window still asks the agent for the person's picks");
         let held = chips(&seen);
-        // The late answer comes: the chips are what it says, and no longer what the Thread had (the model and the mode are others, so their chips are other boxes).
+        // The late answer comes: the chip is what it says, and no longer what the Thread had (the model and the mode are others: the chip is another box, and the mode that the answer
+        // says is the agent's own start, which leaves no mark).
         comes_up(cx, workspace, handle, thread, &[Event::Settings { items: late() }]);
         let seen = drawn(cx, handle, workspace);
-        assert!(seen.contains("chat-setting-model:") && seen.contains("chat-setting-mode:"), "the chips are there when the answer has come:\n{seen}");
+        assert!(seen.contains("chat-setting-model:") && !seen.contains("chat-opt-mode-mark:"), "the chip is there when the answer has come, with no mark:\n{seen}");
         assert_ne!(chips(&seen), held, "the bar says what the answer says and not what it held:\n{seen}");
         assert_eq!(told_to(cx, workspace, thread), [pair("model", "sonnet"), pair("mode", "default")], "and they say what the answer says");
     });
@@ -232,7 +233,7 @@ fn a_thread_that_never_went_to_the_screen_draws_the_options_its_agent_told_and_h
     comes_up(cx, &workspace, handle, PANE, &[Event::Settings { items: had() }]);
     assert!(cx.update(|cx| workspace.read(cx).panes[&PANE].terminal.read(cx).picks().is_none()), "a Thread that was never switched holds no picks");
     let seen = drawn(cx, handle, &workspace);
-    assert!(seen.contains("chat-setting-model:") && seen.contains("chat-setting-mode:"), "the Thread draws the options that its own agent told:\n{seen}");
+    assert!(seen.contains("chat-setting-model:") && seen.contains("chat-opt-mode-mark:"), "the Thread draws the options that its own agent told:\n{seen}");
     assert_eq!(told_to(cx, &workspace, PANE), [pair("model", "opus"), pair("mode", "plan")], "and they are what the agent told, to the last value");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -245,7 +246,7 @@ fn what_the_new_connection_says_is_the_bar_also_where_it_leaves_out_an_option_th
         comes_up(cx, workspace, handle, thread, &[Event::Settings { items: late().into_iter().take(1).collect() }]);
         let seen = drawn(cx, handle, workspace);
         assert!(seen.contains("chat-setting-model:"), "the chip of the model that the agent told is there:\n{seen}");
-        assert!(!seen.contains("chat-setting-mode:"), "the mode that the agent did not tell is not drawn, though the Thread had one:\n{seen}");
+        assert!(!seen.contains("chat-opt-mode-mark:"), "the mode that the agent did not tell is not drawn, though the Thread had one:\n{seen}");
         assert_eq!(told_to(cx, workspace, thread), [pair("model", "sonnet")]);
     });
 }

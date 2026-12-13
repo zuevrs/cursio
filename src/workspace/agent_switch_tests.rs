@@ -296,6 +296,37 @@ fn a_thread_that_has_said_something_has_what_goes_along_in_its_list(cx: &mut Tes
     assert_eq!(carries(cx), Some(true), "a Thread with messages has what goes along under its list");
 }
 
+/// The agent chosen in the first menu of an empty Thread (the row `Agent` and the tabs send `ChatEvent::PickAgent`; the owner's A1399: the start row has no door of the agent any
+/// more) goes the way of the head's list: a choice that cannot go on says what it says there, and one that can leaves the same panes in the same way.
+#[gpui_kit::test]
+fn the_agent_chosen_in_the_first_menu_of_an_empty_thread_is_the_choice_that_the_head_list_makes(cx: &mut TestAppContext) {
+    let outcome = |cx: &mut TestAppContext, label: &str, in_the_menu: bool| {
+        let home = TestHome::new(label);
+        let (_guard, handle, ws) = window_of(cx, &home, &[(THREAD, "claude")], false);
+        cx.update(|cx| ws.update(cx, |ws, _| own_catalogue(ws)));
+        begins_a_thread(&ws, THREAD, "Alpha", &home, cx);
+        let mut said = Vec::new();
+        for agent in ["delta", "beta"] {
+            if in_the_menu {
+                let chat = cx.update(|cx| ws.read(cx).panes[&THREAD].chat.clone().expect("the pane shows a Thread"));
+                cx.update(|cx| chat.update(cx, |_, cx| cx.emit(crate::chat_ui::ChatEvent::PickAgent { id: agent.to_string(), alt: false })));
+                cx.run_until_parked();
+            } else {
+                ask(cx, handle, &ws, agent, false);
+            }
+            // A choice that goes on hands the Thread to the new agent and the pane that said it is gone, so what is said is looked for where it may be.
+            said.push(cx.update(|cx| ws.read(cx).panes.get(&THREAD).and_then(|pane| pane.note.as_ref().map(|note| (note.text.clone(), note.bad)))));
+        }
+        let mut panes = cx.update(|cx| ws.read(cx).panes.keys().copied().collect::<Vec<_>>());
+        panes.sort();
+        (said, panes)
+    };
+    let by_the_head = outcome(cx, "switch-menu-head", false);
+    let by_the_menu = outcome(cx, "switch-menu-block", true);
+    assert_eq!(by_the_menu, by_the_head, "the first menu and the head's list make the one choice");
+    assert!(by_the_head.0[0].as_ref().is_some_and(|(text, _)| text.starts_with("Delta is not installed")), "and a choice that cannot go on says so: {:?}", by_the_head.0);
+}
+
 #[gpui_kit::test]
 fn a_choice_that_cannot_go_on_says_so_in_a_plain_line_and_changes_nothing(cx: &mut TestAppContext) {
     let home = TestHome::new("switch-refuse");

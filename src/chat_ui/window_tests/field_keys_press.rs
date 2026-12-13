@@ -1,5 +1,5 @@
 //! The two chords of the field that Cursor's Composer has (his A1065a on b3291), as the window hears them: Shift-Command-/ asks the agent for the next level of how much it thinks, and
-//! Command-. opens the menu of the access, from the field, with words written in it and with none. No agent runs: the Thread is told by hand, and what the window asks of it is read.
+//! Command-. opens the first menu of the model, where the access is a row, from the field, with words written in it and with none. No agent runs: the Thread is told by hand, and what the window asks of it is read.
 
 use super::model_agent_tabs::{press, seen};
 use super::*;
@@ -64,42 +64,71 @@ fn effort_chord() -> &'static str {
 }
 
 #[gpui_kit::test]
-fn the_key_of_the_access_opens_its_menu_from_the_field_with_words_written_and_what_it_asked_is_served_by_one_draw_and_not_kept(cx: &mut TestAppContext) {
+fn the_key_of_the_access_opens_the_first_menu_of_the_model_from_the_field_with_words_written_and_what_it_asked_is_served_by_one_draw_and_not_kept(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = in_the_field(cx, vec![claude_without("effort")], "fix the tests");
     let rest = seen(cx, handle);
-    assert!(rest.contains_key("chat-opt-mode"), "the access chip is drawn: {:?}", names_with(&rest, "chat-"));
-    assert!(!rest.contains_key("chat-access-plan-track"), "and its menu is shut: {:?}", names_with(&rest, "chat-access-"));
+    assert!(rest.contains_key("chat-setting-model"), "the chip of the model is drawn: {:?}", names_with(&rest, "chat-"));
+    assert!(!rest.contains_key("chat-opt-mode"), "the access is no chip: {:?}", names_with(&rest, "chat-"));
+    assert!(!rest.contains_key("chat-model-menu"), "and the first menu is shut: {:?}", names_with(&rest, "chat-model"));
     let open = press(cx, handle, access_chord());
-    assert!(open.contains_key("chat-access-plan-track"), "the key opened the menu with words in the field: {:?}", names_with(&open, "chat-"));
+    assert!(open.contains_key("chat-model-menu") && open.contains_key("chat-opt-mode"), "the key opened the menu where the access is a row, with words in the field: {:?}", names_with(&open, "chat-"));
     assert_eq!(view.read_with(cx, |view, cx| view.draft(cx)), "fix the tests", "a chord types nothing into the words");
+    // The key still opens the list of the mode, as it did when the mode had a chip of its own: its row is the lit one and its values stand beside the menu.
+    let listed = seen(cx, handle);
+    assert!(listed.contains_key("chat-model-row-mode-lit"), "the row of the mode is lit: {:?}", names_with(&listed, "chat-model-row-"));
+    assert!(!names_with(&listed, "chat-setting-mode-").is_empty(), "and its list is open: {:?}", names_with(&listed, "chat-"));
     // The draw that followed the key served what it asked, and nothing of it is kept for a draw after that: a menu that is dismissed is not opened again by a key that was pressed before.
     // (Escape is not read here: three presses of it did not shut this menu in a window test after the key had opened it, so its dismissal is left to a scripted check.)
-    seen(cx, handle);
-    let kept = view.read_with(cx, |view, _| (view.row.access_by_key.get(), view.row.access_now.get()));
-    assert_eq!(kept, (false, false), "the ask of the key is served once and is not kept");
+    let kept = view.read_with(cx, |view, _| (view.row.access_by_key.get(), view.row.access_now.get(), view.row.mode_list.get()));
+    assert_eq!(kept, (false, false, false), "the ask of the key is served once and is not kept");
 }
 
 #[gpui_kit::test]
-fn the_key_of_the_access_opens_its_menu_in_an_empty_field_too(cx: &mut TestAppContext) {
+fn the_key_of_the_access_puts_the_keyboard_in_the_list_of_the_mode_where_the_menu_has_a_row_of_tabs_too(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _clock) = super::model_agent_tabs::window_of(cx);
+    super::model_agent_tabs::tell(cx, &view, super::model_agent_tabs::three_ready);
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&[hello("Claude Code"), super::menus_and_slash::claude_settings("default")], cx));
+        view.update(cx, |_, cx| cx.notify());
+        drawn_at(window, cx, 860.0)
+    })
+    .unwrap();
+    write(cx, handle, &view, "fix the tests");
+    let open = press(cx, handle, access_chord());
+    assert!(open.contains_key("chat-model-tabs"), "it is the menu with its row of tabs: {:?}", names_with(&open, "chat-"));
+    seen(cx, handle);
+    let listed = seen(cx, handle);
+    assert!(!names_with(&listed, "chat-setting-mode-").is_empty(), "the list of the mode is open: {:?}", names_with(&listed, "chat-"));
+    // The row of tabs has the keyboard when its menu is made. The key of the access takes it to the list of the mode all the same, so that a key that is pressed next is the list's:
+    // Down is its second row and Return chooses it, where the head would have lit a model of its own.
+    forget_told();
+    press(cx, handle, "down");
+    press(cx, handle, "enter");
+    let told = said_so();
+    assert!(matches!(&told[..], [chat::Input::Set { id, value }] if id == "mode" && value != "default"), "the second mode was chosen with the keys: {told:?}");
+}
+
+#[gpui_kit::test]
+fn the_key_of_the_access_opens_the_first_menu_in_an_empty_field_too(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = in_the_field(cx, vec![claude_without("effort")], "");
     let rest = seen(cx, handle);
-    assert!(!rest.contains_key("chat-access-plan-track"), "the menu is shut: {:?}", names_with(&rest, "chat-access-"));
+    assert!(!rest.contains_key("chat-model-menu"), "the menu is shut: {:?}", names_with(&rest, "chat-model"));
     let open = press(cx, handle, access_chord());
-    assert!(open.contains_key("chat-access-plan-track"), "the key opened it in an empty field: {:?}", names_with(&open, "chat-"));
+    assert!(open.contains_key("chat-model-menu") && open.contains_key("chat-opt-mode"), "the key opened it in an empty field: {:?}", names_with(&open, "chat-"));
     assert!(view.read_with(cx, |view, cx| view.draft(cx)).is_empty(), "a chord types nothing");
 }
 
 #[gpui_kit::test]
-fn the_key_of_the_access_opens_nothing_where_the_agent_has_no_mode_and_does_not_keep_the_ask_for_a_chip_that_comes_later(cx: &mut TestAppContext) {
+fn the_key_of_the_access_opens_nothing_where_the_agent_has_no_mode_and_does_not_keep_the_ask_for_a_row_that_comes_later(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = in_the_field(cx, vec![claude_without("mode")], "");
     let none = press(cx, handle, access_chord());
-    assert!(!none.contains_key("chat-opt-mode") && !none.contains_key("chat-access-plan-track"), "no chip and no menu: {:?}", names_with(&none, "chat-"));
-    // The agent tells a mode afterwards: the chip comes, and it is not opened by the key that was pressed before it.
+    assert!(!none.contains_key("chat-model-menu"), "no mode, no menu: {:?}", names_with(&none, "chat-"));
+    // The agent tells a mode afterwards: the menu has its row, and it is not opened by the key that was pressed before it.
     terminal.update(cx, |terminal, cx| terminal.hears(&[claude()], cx));
     seen(cx, handle);
     let later = seen(cx, handle);
-    assert!(later.contains_key("chat-opt-mode"), "the chip is there now: {:?}", names_with(&later, "chat-"));
-    assert!(!later.contains_key("chat-access-plan-track"), "and its menu is shut: {:?}", names_with(&later, "chat-access-"));
+    assert!(later.contains_key("chat-setting-model"), "the chip is there: {:?}", names_with(&later, "chat-"));
+    assert!(!later.contains_key("chat-model-menu") && !later.contains_key("chat-opt-mode"), "and its menu is shut: {:?}", names_with(&later, "chat-"));
     assert!(view.read_with(cx, |view, cx| view.draft(cx)).is_empty());
 }
 

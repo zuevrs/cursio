@@ -7,7 +7,7 @@
 //! never short of the one that is drawn. A window test holds each of them to the menu that is drawn, for every agent of the fixtures.
 
 use super::*;
-use crate::chat_options::{ModeControl, ModelControl, OtherControl, OtherKind};
+use crate::chat_options::{ModelControl, OtherControl, OtherKind};
 use crate::controls::card_kit;
 
 /// What a menu of the component library puts round its rows: its padding (4) and its edge (1), at the top and at the foot.
@@ -71,14 +71,6 @@ pub(in crate::chat_ui) fn on_one_line(words: &str, width: f32) -> String {
 /// A menu of the library over rows `rows` tall, kept to the height that all of them have (`max_h(360)`: a taller one scrolls).
 fn library(rows: &[f32]) -> f32 {
     (LIBRARY_AROUND + rows.iter().sum::<f32>() + BETWEEN * rows.len().saturating_sub(1) as f32).min(MENU_HIGH)
-}
-
-/// How tall the menu of the mode is (`cards::mode_menu`): each value is a row of `mode_rows::menu_row` (`mode_rows::row_height`): its name on one line and, where the agent has words for it,
-/// ONE line of them under the name, cut with an ellipsis where they are longer, so that the height is the same at every width of the pane (`room` is kept for the callers, which all ask
-/// with it).
-pub(in crate::chat_ui) fn mode(control: &ModeControl, _room: Option<f32>) -> f32 {
-    let rows: Vec<f32> = control.rows.iter().map(|row| mode_rows::row_height(&row.note)).collect();
-    library(&rows)
 }
 
 /// How tall the menu of an option besides the model and the mode is (`cards::other_menu`): a switch is one row with its note under its name; a choice

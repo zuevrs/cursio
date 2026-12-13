@@ -73,11 +73,12 @@ pub(super) fn listen(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (Rc<Re
 
 #[gpui_kit::test]
 fn the_chip_stands_in_the_row_between_the_folder_and_the_place(cx: &mut TestAppContext) {
+    // Mended to the new fact (the owner's A1399): the agent is no door of the row, so the row ends with the place.
     let (_guard, handle, _terminal, _view, _said) = thread_with(cx, Some(a_project(false)));
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx, 900.0, 700.0);
-        let (folder, chip, place, agent) = (at(&boxes, "chat-new-folder"), at(&boxes, "chat-isolation"), at(&boxes, "chat-new-where"), at(&boxes, "chat-new-agent"));
-        assert!(folder.0 + folder.2 <= chip.0 + 0.5 && chip.0 + chip.2 <= place.0 + 0.5 && place.0 + place.2 <= agent.0 + 0.5, "folder, chip, place, agent: {folder:?} {chip:?} {place:?} {agent:?}");
+        let (folder, chip, place) = (at(&boxes, "chat-new-folder"), at(&boxes, "chat-isolation"), at(&boxes, "chat-new-where"));
+        assert!(folder.0 + folder.2 <= chip.0 + 0.5 && chip.0 + chip.2 <= place.0 + 0.5, "folder, chip, place: {folder:?} {chip:?} {place:?}");
         assert!((chip.1 - folder.1).abs() <= 1.5 && chip.3 >= crate::controls::HIT - 0.5, "on the line of the row, and a target of 24 points: {chip:?} {folder:?}");
     })
     .unwrap();
@@ -134,7 +135,7 @@ fn in_a_small_pane_the_chip_stands_only_where_a_worktree_is_chosen_and_stays_in_
         let boxes = drawn(window, cx, 240.0, 600.0);
         let chip = at(&boxes, "chat-isolation");
         assert!(chip.0 >= -0.5 && chip.0 + chip.2 <= 240.0 + 0.5, "the chip does not hang out of the pane: {chip:?}");
-        assert!(boxes.contains_key("chat-new-agent"), "and the agent of the row is still there");
+        assert!(boxes.contains_key("chat-new-folder"), "and the folder of the row is still there");
     })
     .unwrap();
 }

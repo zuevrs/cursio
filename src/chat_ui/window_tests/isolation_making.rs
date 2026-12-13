@@ -80,7 +80,7 @@ fn the_line_of_a_worktree_in_the_making_stands_whole_inside_the_pane_with_its_ca
                 found.push(format!("{width}x{height} ({words}): the starters stand while the worktree is made: {:?}", names(boxes)));
             }
             // What hangs takes no room, and what gives way moves nothing: the field and the row are where they are with no line at all.
-            for name in ["chat-field", "chat-state-room", "chat-new-folder", "chat-new-agent"] {
+            for name in ["chat-field", "chat-state-room", "chat-new-folder"] {
                 if boxes.get(name) != quiet.get(name) {
                     found.push(format!("{width}x{height} ({words}): {name} moved for the line: {:?} against {:?}", boxes.get(name), quiet.get(name)));
                 }

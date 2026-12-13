@@ -176,7 +176,8 @@ fn no_probe_name_key_or_word_of_a_command_line_in_the_thread_is_put_behind_the_l
 
     // What this guards is where the lint looks for it, and none of it is wrapped (a move of the code fails here and does not pass for nothing).
     for (file, name) in [
-        ("src/chat_ui/access.rs", "chat-more-mode"),
+        // Mended to the new fact (the owner's A1399): the rows of the mode's list moved into the model's menu, and the one name that `access.rs` still draws is the mark of the mode.
+        ("src/chat_ui/access.rs", "chat-opt-mode-mark"),
         ("src/chat_ui/agent_list.rs", "agent-list-none"),
         ("src/chat_ui/branch_notice.rs", "chat-where-notice"),
         ("src/chat_ui/continue_where.rs", "chat-continue"),

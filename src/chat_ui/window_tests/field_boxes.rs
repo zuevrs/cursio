@@ -182,10 +182,10 @@ fn two_lines_make_the_stacked_card_and_clearing_them_makes_the_row_again(cx: &mu
 }
 
 #[gpui_kit::test]
-fn a_chip_that_differs_and_the_ring_stand_beside_the_model_chip_at_the_right_of_the_row_and_the_stop_takes_the_place_of_the_send(cx: &mut TestAppContext) {
-    // The mode of the agent is not the usual one and the context is 80 per cent full: the chip of the mode and the ring stand in the card's row (mended to the new fact, the owner's
-    // A1395: the access before the model and the ring after it; they are what `calm::plan` says the bar has when it differs; nothing is behind a `...`), with the `+`, the text, the
-    // model's chip, the mic and the send or the stop.
+fn a_mark_on_the_model_chip_and_the_ring_stand_at_the_right_of_the_row_and_the_stop_takes_the_place_of_the_send(cx: &mut TestAppContext) {
+    // The mode of the agent is not the usual one and the context is 80 per cent full: the model's chip carries the mark of the mode (mended to the new fact, the owner's A1399: the mode
+    // is no chip) and the ring stands after it in the card's row (mended, the owner's A1395: they are what `calm::plan` says the bar has when it differs; nothing is behind a `...`), with
+    // the `+`, the text, the model's chip, the mic and the send or the stop.
     // Mended for build224 (A3): this Thread is Claude's, whose own start is `auto`, and the bar does not tell the mode that an agent begins in; the id is one a person picked.
     let more = vec![setting("mode", "Mode", "mode", "balanced", "Auto")];
     for (width, working) in [(860.0f32, false), (700.0, false), (700.0, true)] {
@@ -196,10 +196,11 @@ fn a_chip_that_differs_and_the_ring_stand_beside_the_model_chip_at_the_right_of_
             let boxes = drawn_at(window, cx, width);
             let when = format!("at {width} points{}", if working { " while the agent works" } else { "" });
             assert_the_row(&boxes, &when);
-            let (field, model, mode, ring) = (boxes["chat-field"], boxes["chat-setting-model"], boxes.get("chat-setting-mode").copied(), boxes.get("chat-usage").copied());
-            let (mode, ring) = (mode.unwrap_or_else(|| panic!("the mode's chip is in the row {when}")), ring.unwrap_or_else(|| panic!("the ring is in the row {when}")));
-            assert!(mode.1 >= field.1 - 0.5 && ring.1 >= field.1 - 0.5 && mode.1 + mode.3 <= field.1 + field.3 + 0.5 && ring.1 + ring.3 <= field.1 + field.3 + 0.5, "the chip of the mode and the ring are in the card {when}: {mode:?} {ring:?} {field:?}");
-            assert!(mode.0 + mode.2 <= model.0 + 0.5 && model.0 + model.2 <= ring.0 + 0.5, "the access first, the model, then the ring {when}: {mode:?} {model:?} {ring:?}");
+            let (field, model, ring) = (boxes["chat-field"], boxes["chat-setting-model"], boxes.get("chat-usage").copied());
+            let ring = ring.unwrap_or_else(|| panic!("the ring is in the row {when}"));
+            assert!(boxes.contains_key("chat-opt-mode-mark") && !boxes.contains_key("chat-setting-mode"), "the mark of the mode is on the model's chip and no chip of the mode stands {when}: {:?}", names_with(&boxes, "chat-"));
+            assert!(ring.1 >= field.1 - 0.5 && ring.1 + ring.3 <= field.1 + field.3 + 0.5, "the ring is in the card {when}: {ring:?} {field:?}");
+            assert!(model.0 + model.2 <= ring.0 + 0.5, "the model, then the ring {when}: {model:?} {ring:?}");
             assert_eq!(boxes.contains_key("chat-stop"), working, "the stop takes the send's place while the agent works, and only then {when}");
             // Mended to the new fact (the owner's A959, P2): with nothing written the round button in Send's place is the microphone, and the Stop takes the place while the agent works (the
             // bare microphone stays away then, so that the model's chip does not move).

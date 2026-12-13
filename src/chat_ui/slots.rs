@@ -575,13 +575,6 @@ impl Entry {
         self
     }
 
-    /// What the control is made as where the bar has no room for its words and has for its picture: the same control, with the same names and the same menu (the two share
-    /// their state), that says its words in a tip instead.
-    pub(super) fn compact(mut self, element: AnyElement) -> Self {
-        self.compact = Some(element);
-        self
-    }
-
     /// What the chip of the model is made as where the card gives the words the room (`one_row`): the mark with the level only (none for a model that says no level) and the
     /// mark alone. The same control with the same names and the same menu (they share their state), saying less.
     pub(super) fn shorter(mut self, level: Option<AnyElement>, mark: AnyElement) -> Self {

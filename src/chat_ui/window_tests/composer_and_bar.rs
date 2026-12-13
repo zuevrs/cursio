@@ -310,17 +310,17 @@ pub(super) fn bar_names(boxes: &Boxes) -> Vec<&String> {
 }
 
 /// The controls that the bar can have behind its overflow, by the names a script knows them by, in the order that the bar keeps them when the room is short (`slots::Slot::keeping`): the
-/// access, the ring, and then the other settings. The `+`, the model, the voice and the send are kept before them or after the access (the owner's A1395 put every control of the line
-/// under the card into the card's own row, so this is the order of what is kept in ONE row).
-pub(super) const KEEPING: [&str; 4] = ["chat-setting-mode", "chat-usage", "chat-setting-sandbox", "chat-setting-approval"];
+/// ring, and then the other settings. The `+`, the model, the voice and the send are kept before them (the owner's A1395 put every control of the line under the card into the card's
+/// own row, so this is the order of what is kept in ONE row). The mode is no control of the bar any more (the owner's A1399: it is a row of the model's first menu).
+pub(super) const KEEPING: [&str; 3] = ["chat-usage", "chat-setting-sandbox", "chat-setting-approval"];
 
-/// What holds of the controls at any width that has them in one row: the `+`, the access chip, the other settings, the model's chip, the ring, the voice and the send all stand in the
+/// What holds of the controls at any width that has them in one row: the `+`, the other settings, the model's chip, the ring, the voice and the send all stand in the
 /// card, in the one row of the one-row card or in the bottom row of the stacked one (the owner's A1395: there is no line under the card). Every control is as high as the send, and the round
 /// ones as wide (the stop is the send's own round button, with a square in it and no word; the model's chip is as wide as its words, and 24 for its mark alone); each stands in the middle
 /// of its row, 8 in from the card's sides (the `+` of the one row `field::SIDE` in, where the words of every row begin, and the last control of the one row `field::SEND_INSET` further in at the
 /// right, as far from its edge as the `+` is from the left one: his A1037g), 4 from the next of its own side, none over another and none out of the card. The row ends with the model, the
-/// ring, the voice and the send, in that order, and the access chip stands before the model.
-/// Where the card is the ONE ROW (no higher than 40) the `+` stands at its left, the text begins after it, a gap from it, and the access, the model, the ring, the voice and the send stand at
+/// ring, the voice and the send, in that order.
+/// Where the card is the ONE ROW (no higher than 40) the `+` stands at its left, the text begins after it, a gap from it, and the model, the ring, the voice and the send stand at
 /// the right of the text, which has the room between (at least `field::TEXT_FLOOR`) and is on the middle of the row (its line raised by its x-height: `chat-words-line` is the box that is
 /// centred). Returns the controls of the card from the left.
 pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
@@ -338,8 +338,8 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     let card_middle = if one_row { field_top + field_high / 2.0 } else { field_top + field_high - field::BOTTOM - slots::HEIGHT / 2.0 };
     let mut card: Vec<Placed> = names.iter().map(|name| (*name, boxes[*name])).collect();
     card.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
-    // Which of the controls stand at the right of the row: in the one row they stand after the text (the access chip too), in the stacked card the access is at the left with the `+`.
-    let right_of = |name: &str| matches!(name, "chat-setting-model" | "chat-usage" | "chat-voice" | "chat-send" | "chat-stop") || (one_row && name == "chat-setting-mode");
+    // Which of the controls stand at the right of the row: in the one row they stand after the text, in the stacked card the settings are at the left with the `+`.
+    let right_of = |name: &str| matches!(name, "chat-setting-model" | "chat-usage" | "chat-voice" | "chat-send" | "chat-stop");
     for (at, (name, b)) in card.iter().enumerate() {
         assert!((b.3 - slots::HEIGHT).abs() <= 0.5, "{name} is {} high, not {} {when}: {b:?}", b.3, slots::HEIGHT);
         // The round buttons keep their size, whatever the pane: the send and the stop (the one button), the more and the gear of omp are what a hand aims at.
@@ -367,7 +367,7 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     }
     if one_row {
         // The `+` is the first of the row, `field::SIDE` in from the card's edge, and the text begins after it, a gap from it (the kit's own 4 are inside its
-        // box); where a Thread cannot attach the text is the first, 8 in from the card's edge. The access, the model, the ring, the voice and the send are after the text.
+        // box); where a Thread cannot attach the text is the first, 8 in from the card's edge. The model, the ring, the voice and the send are after the text.
         let input = *boxes.get("chat-input").unwrap_or_else(|| panic!("the text is in the row {when}: {boxes:?}"));
         let text_at = match boxes.get("chat-attach") {
             Some(plus) => {
@@ -391,7 +391,7 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     let mic_in_place = card.last().unwrap().0.as_str() == "chat-voice" && !card.iter().any(|(name, _)| name.as_str() == "chat-send");
     assert!(mic_in_place || matches!(card.last().unwrap().0.as_str(), "chat-send" | "chat-stop"), "the send, or the microphone in its place, ends the card's row {when}: {card:?}");
     let place = |row: &[Placed], name: &str| row.iter().position(|(known, _)| known.as_str() == name);
-    for pair in [("chat-setting-mode", "chat-setting-model"), ("chat-setting-model", "chat-usage"), ("chat-usage", "chat-voice"), ("chat-setting-model", "chat-voice"), ("chat-voice", "chat-send")] {
+    for pair in [("chat-setting-model", "chat-usage"), ("chat-usage", "chat-voice"), ("chat-setting-model", "chat-voice"), ("chat-voice", "chat-send")] {
         if let (Some(a), Some(b)) = (place(&card, pair.0), place(&card, pair.1)) {
             assert!(a < b, "{} stands before {} {when}", pair.0, pair.1);
         }
@@ -404,7 +404,7 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
     // Names of the length that the agents give, and not the longest: the test's text is wider than a real one (0.6 of the size for every byte),
     // and a pane of 860 points, whose bar is at most 764, has room for all of the five settings and the ring.
     let items = vec![
-        // Mended for build224 (A3): the Thread is Claude's, whose own start is `auto` and is not told by the bar; the id is a mode that a person picked (`balanced`).
+        // The mode is a row of the model's first menu and no chip (the owner's A1399); the Thread is Claude's and its mode is one that a person picked (`balanced`).
         setting("mode", "Mode", "mode", "balanced", "Auto"),
         setting("model", "Model", "model", "opus", "Opus (extended)"),
         setting("effort", "Effort", "thought_level", "high", "High"),
@@ -421,7 +421,7 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
     // all that is beside it is the overflow and the send).
     let mut wide: std::collections::BTreeMap<(String, String), Vec<(f32, bool)>> = std::collections::BTreeMap::new();
     for appearance in [Appearance::Dark, Appearance::Light] {
-        // 320 is the pane that is too narrow for all of it: the card's row holds the `+`, the access, the model, the ring, the voice and the settings, which the five settings and the
+        // 320 is the pane that is too narrow for all of it: the card's row holds the `+`, the model, the ring, the voice and the settings, which the five settings and the
         // ring of this test have room for at 360 only in part.
         for width in [320.0f32, 360.0, 440.0, 520.0, 860.0] {
             cx.update_window(handle, |_, window, cx| {
@@ -443,22 +443,20 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
                 // left out of the middle of it. The overflow is there when something is left out, and only then.
                 let kept: Vec<&str> = KEEPING.iter().copied().filter(|name| boxes.contains_key(*name)).collect();
                 assert_eq!(kept, KEEPING[..kept.len()].to_vec(), "what is kept comes first in the order of keeping {when}: {bar:?}");
-                // Mended to the new fact (the owner's A1395): the access chip is in the card's row, and the bar keeps the model first, then the `+`, the access, the ring and the settings, so a pane
+                // Mended to the new fact (the owner's A1395): the bar keeps the model first, then the `+`, the ring and the settings, so a pane
                 // that is too narrow for the row has none of the others in its bar (320 points here): what stands at every width is the model's chip and the round button that ends the row.
                 assert!(boxes.contains_key("chat-setting-model"), "the card's row keeps the model's chip at every width {when}: {bar:?}");
                 // (Mended to the new fact, the owner's A959, P2: the round button in Send's place is the microphone while nothing is written, and there is no send.)
                 assert!(boxes.contains_key("chat-voice"), "the card's row keeps the round button that ends it at every width {when}: {bar:?}");
                 // The `+` is the first that the bar keeps after the model, so it stands wherever any other of the controls does and is behind the overflow with them where none does.
-                assert!(boxes.contains_key("chat-attach") || kept.is_empty(), "the `+` is kept before the access and the settings {when}: {bar:?}");
+                assert!(boxes.contains_key("chat-attach") || kept.is_empty(), "the `+` is kept before the ring and the settings {when}: {bar:?}");
                 assert_eq!(boxes.contains_key("chat-more"), kept.len() < KEEPING.len(), "the overflow stands where something is behind it, and only there {when}: {bar:?}");
-                // The chip of the model says less before the words of the field go (`slots::Form`: the mark with the level, then the mark alone), and that is the one chip of the bar,
-                // with the access chip that is its picture alone, that is not as wide as its words in a narrow pane.
+                // The chip of the model says less before the words of the field go (`slots::Form`: the mark with the level, then the mark alone), and that is the one chip of the bar
+                // that is not as wide as its words in a narrow pane.
                 let cut_allowed = true;
-                for name in ["chat-setting-mode", "chat-setting-model", "chat-model-level", "chat-setting-sandbox", "chat-setting-approval"] {
+                for name in ["chat-setting-model", "chat-model-level", "chat-setting-sandbox", "chat-setting-approval"] {
                     if let Some(b) = boxes.get(name) {
-                        // The chip of the access is its picture alone where that keeps one more control in the bar (`slots::compact_helps`): it is made so, and is not squeezed.
-                        let picture_alone = name == "chat-setting-mode" && !boxes.contains_key("chat-access-words");
-                        wide.entry((format!("{appearance:?}"), name.to_string())).or_default().push((b.2, (cut_allowed && name == "chat-setting-model") || picture_alone));
+                        wide.entry((format!("{appearance:?}"), name.to_string())).or_default().push((b.2, cut_allowed && name == "chat-setting-model"));
                     }
                 }
                 // What the chip of the model says of how much it thinks is inside the chip, where it says it at all (the mark alone, in a narrow pane, says nothing of it: build305).
@@ -474,7 +472,7 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
     for appearance in ["Dark", "Light"] {
         // A chip is as wide as its words every time it is drawn: the one that the widest pane gives it, and no narrower where it is drawn in a
         // narrow pane. The chip of the model is the one that can be cut, where it has all of the row, and then it is the name that gives way.
-        for name in ["chat-setting-mode", "chat-setting-model", "chat-model-level", "chat-setting-sandbox", "chat-setting-approval"] {
+        for name in ["chat-setting-model", "chat-model-level", "chat-setting-sandbox", "chat-setting-approval"] {
             let drawn = wide.get(&(appearance.to_string(), name.to_string())).unwrap_or_else(|| panic!("{name} was never drawn: {standing:?} {:?}", wide.keys().collect::<Vec<_>>()));
             let natural = drawn.iter().map(|(width, _)| *width).fold(f32::MIN, f32::max);
             let least = if name == "chat-model-level" { 20.0 } else { 60.0 };
@@ -506,8 +504,8 @@ fn the_overflow_lists_what_the_bar_has_no_room_for_as_the_menus_of_those_control
     let said = vec![Event::Settings { items }, Event::Usage { used: 80_000, size: 100_000, cost: None }];
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
-        // Mended to the new fact (the owner's A1395): the access, the ring and the settings are controls of the card's row, kept in that order after the model, the `+` and the voice, so the
-        // pane here is the first of these that has the sandbox and the approval behind the overflow. The scan begins at a pane wide enough for the `+`, the access and the ring with the
+        // Mended to the new fact (the owner's A1395): the ring and the settings are controls of the card's row, kept in that order after the model, the `+` and the voice, so the
+        // pane here is the first of these that has the sandbox and the approval behind the overflow. The scan begins at a pane wide enough for the `+` and the ring with the
         // long names of this Thread: below that the `+` is behind the overflow with the rest.
         let (width, shut) = (9..=43)
             .rev()
@@ -531,7 +529,6 @@ fn the_overflow_lists_what_the_bar_has_no_room_for_as_the_menus_of_those_control
         let rows_of_control = |name: &str| -> Vec<&'static str> {
             match name {
                 "chat-attach" => vec!["chat-more-attach"],
-                "chat-setting-mode" => vec!["chat-more-mode", "chat-setting-mode-balanced"],
                 "chat-setting-sandbox" => vec!["chat-setting-sandbox-ws"],
                 "chat-setting-approval" => vec!["chat-setting-approval-ask"],
                 "chat-usage" => vec!["chat-usage-used", "chat-usage-left", "chat-usage-full", "chat-usage-compact"],
@@ -541,7 +538,7 @@ fn the_overflow_lists_what_the_bar_has_no_room_for_as_the_menus_of_those_control
         };
         let mut want = Vec::new();
         // In the order of the bar, not the order of keeping.
-        for name in ["chat-attach", "chat-setting-mode", "chat-setting-sandbox", "chat-setting-approval", "chat-usage", "chat-voice"] {
+        for name in ["chat-attach", "chat-setting-sandbox", "chat-setting-approval", "chat-usage", "chat-voice"] {
             for row in rows_of_control(name) {
                 assert_eq!(open.contains_key(row), behind.contains(&name), "{row} is in the list exactly when {name} is behind the overflow: {:?}", names_with(&open, "chat-"));
                 if behind.contains(&name) {
@@ -572,8 +569,8 @@ fn the_overflow_lists_what_the_bar_has_no_room_for_as_the_menus_of_those_control
 #[gpui_kit::test]
 fn the_overflow_is_there_only_while_something_is_behind_it_and_a_control_that_fits_is_not_listed_twice(cx: &mut TestAppContext) {
     // The three chips that a session of Claude Code has: a pane of 860 points has room for all of them, with the ring.
-    // Mended for `build16_form_calm`: a mode that is the agent's usual (`Default`) is not a chip of the bar and the ring is there from 75 per
-    // cent full, so for the bar to have the chips this test is about the Thread is in Plan and its context is 80 per cent full.
+    // Mended for `build16_form_calm` and the owner's A1399: the mode is no chip of the bar (a Thread in Plan has a mark on the model's chip), and the ring is there from 75 per
+    // cent full, so its context is 80 per cent full.
     let items = vec![
         setting("mode", "Mode", "mode", "plan", "Plan"),
         setting("model", "Model", "model", "sonnet", "Claude Sonnet"),
@@ -584,9 +581,9 @@ fn the_overflow_is_there_only_while_something_is_behind_it_and_a_control_that_fi
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
         let bar = assert_the_bar(&boxes, "at 860px");
-        // Mended to the new fact (the owner's A1395): the access chip stands in the card's row before the model and the ring after it; the line under the card is gone.
+        // Mended to the new fact (the owner's A1395): the model's chip stands in the card's row and the ring after it; the line under the card is gone, and the mode is no chip (A1399).
         // (Mended to the new fact, the owner's A959, P2: with nothing written the microphone is in Send's place, and there is no send.)
-        assert_eq!(bar, ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-usage", "chat-voice"], "all of it, in the card's row");
+        assert_eq!(bar, ["chat-attach", "chat-setting-model", "chat-usage", "chat-voice"], "all of it, in the card's row");
         assert!(!boxes.contains_key("chat-more"), "nothing is behind the overflow, so there is none: {bar:?}");
         // The ring is a button with the ring in it, as high as the bar, in the card's row after the model. Mended for the ring that is always there: it is in the bar at every
         // fill and says no number (`cursor::usage_ring`; the figure is in its tip), so it is round, as wide as the bar is high.
@@ -604,7 +601,7 @@ fn the_overflow_is_there_only_while_something_is_behind_it_and_a_control_that_fi
         window.press("escape", cx);
     })
     .unwrap();
-    // Mended to the new fact (the owner's A1395): the access chip says its picture alone and the model its mark alone before anything of the row goes (`slots::stacked_forms`), so the ring
+    // Mended to the new fact (the owner's A1395): the model says its mark alone before anything of the row goes (`slots::stacked_forms`), so the ring
     // stands in every pane down to the narrowest of these and nothing is behind the overflow; the list of the overflow keeps the ring's rows for a pane that has no room for it, and
     // `the_overflow_lists_what_the_bar_has_no_room_for_...` holds the order of that list for what IS behind it.
     cx.update_window(handle, |_, window, cx| {
@@ -651,12 +648,11 @@ fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_co
         .detach()
     });
     let before = cx.update(|cx| terminal.read(cx).chat().unwrap().items.len());
-    // A chat that has no plugin's button has the bar at rest: the plus, the model, the chip of the access (it stands whatever the mode is) and the ring
-    // (it stands from the first per cent), the voice and the send. Mended for the chip and the ring that are always there: the mode that is the usual and the context that is 42 per cent
-    // full used to be left out of the bar.
-    // (Mended to the new fact, the owner's A1395: the access and the ring are in the card's row, the access before the model and the ring after it.)
+    // A chat that has no plugin's button has the bar at rest: the plus, the model, the ring (it stands from the first per cent), the voice and the send. Mended for the ring
+    // that is always there: the context that is 42 per cent full used to be left out of the bar.
+    // (Mended to the new fact, the owner's A1399: the mode is no chip of the card's row, it is a row of the model's menu; the ring is after the model.)
     // (Mended to the new fact, the owner's A959, P2: with nothing written the microphone stands in Send's place, so the bar has no `chat-send`.)
-    let at_rest = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-usage", "chat-voice"];
+    let at_rest = ["chat-attach", "chat-setting-model", "chat-usage", "chat-voice"];
     cx.update_window(handle, |_, window, cx| {
         let plain = drawn_at(window, cx, 860.0);
         assert_eq!(names_with(&plain, "composer-plugin-"), Vec::<String>::new(), "no plugin, no button: {:?}", names_with(&plain, "chat-"));
@@ -670,13 +666,12 @@ fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_co
         assert!(names_with(&boxes, "composer-plugin-").is_empty(), "the bar has no button of a plugin: {:?}", names_with(&boxes, "chat-"));
         assert_eq!(assert_the_bar(&boxes, "at 860px with a plugin"), at_rest);
         assert!(!boxes.contains_key("chat-more"), "nothing is behind the overflow: {:?}", bar_names(&boxes));
-        // The row is in the menu of the model, under the model's row and the second hairline, with the plugin's words and its name. (Mended for the owner's A933d: the mode is a chip of
-        // the card's row and has no row here.)
+        // The row is in the menu of the model, under the model's row and the second hairline, with the plugin's words and its name. (Mended for the owner's A1399: the mode is a row of
+        // this menu now, the first under the second hairline.)
         click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
-        let (model, row) = (open["chat-model-row-model"], open["chat-model-row-plugin-demo-review"]);
-        assert!(!open.contains_key("chat-model-row-mode"), "the mode is no row of this menu: {:?}", names_with(&open, "chat-model-row-"));
-        assert!(row.1 > model.1, "the row of the plugin is under the model's: {model:?} {row:?}");
+        let (model, mode, row) = (open["chat-model-row-model"], open["chat-model-row-mode"], open["chat-model-row-plugin-demo-review"]);
+        assert!(row.1 > model.1 && row.1 > mode.1, "the row of the plugin is under the model's and the mode's: {model:?} {mode:?} {row:?}");
         assert_eq!(open["composer-plugin-demo-review"], row, "and the name that a script knew the button by is the row's: {:?}", names_with(&open, "chat-"));
         click_on(window, cx, "composer-plugin-demo-review");
     })
@@ -762,11 +757,11 @@ fn a_control_that_goes_behind_the_overflow_is_not_found_where_it_was(cx: &mut Te
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         let before = drawn_at(window, cx, 860.0);
-        // The `+`, the model and the voice are kept before the access, the ring and the settings (`Slot::keeping`), so what a pane of 220 points has behind the overflow is the settings;
+        // The `+`, the model and the voice are kept before the ring and the settings (`Slot::keeping`), so what a pane of 220 points has behind the overflow is the settings;
         // the test asks of every control of `KEEPING` that was drawn at 860 and is not drawn at 220 (mended to the new fact, the owner's A1395: they stand in the card's row).
         let standing: Vec<&str> = KEEPING.iter().copied().filter(|name| before.contains_key(*name)).collect();
-        assert!(standing.contains(&"chat-setting-mode") && standing.contains(&"chat-usage"), "the card's row has the access and the ring in a pane of 860 points: {:?}", bar_names(&before));
-        assert!(before.contains_key("chat-opt-mode") && before.contains_key("chat-context-ring"), "and the names that a script knew them by: {:?}", bar_names(&before));
+        assert!(standing.contains(&"chat-usage") && standing.contains(&"chat-setting-sandbox"), "the card's row has the ring and the settings in a pane of 860 points: {:?}", bar_names(&before));
+        assert!(before.contains_key("chat-context-ring"), "and the name that a script knew the ring by: {:?}", bar_names(&before));
         // The pane narrows. What the bar has no room for now is not drawn, and a script that asks for it is not to be told where it was:
         // what was known of the frame before is kept here, as the app keeps it.
         window.resize(gpui_kit::size(px(220.0), px(820.0)));
@@ -780,7 +775,6 @@ fn a_control_that_goes_behind_the_overflow_is_not_found_where_it_was(cx: &mut Te
             assert!(!after.contains_key(name), "{name} is not in a pane of 220 points, and is still known at {:?}", after.get(name));
             // The other name of the same control goes with it.
             let other = match name {
-                "chat-setting-mode" => Some("chat-opt-mode"),
                 "chat-usage" => Some("chat-context-ring"),
                 _ => None,
             };
@@ -849,8 +843,7 @@ fn the_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_l
     // What the layout lint of the scripts met in a pane of 360 points: the model (with how much it thinks inside its chip) and the mode of
     // an agent, with its voice and send beside them; and tools that are at work, and one that failed, which are the rows that have a bar at
     // their left edge.
-    // Mended for `build16_form_calm`: a mode that is the agent's usual is not a chip of the bar, so for the mode to be one of the two chips that
-    // this test is about the Thread is in Plan.
+    // Mended for the owner's A1399: the mode is no chip of the bar (a Thread in Plan has a mark on the model's chip), so the chip that this test is about is the model's.
     let items = vec![
         setting("mode", "Mode", "mode", "plan", "Plan"),
         setting("model", "Model", "model", "deepseek-official", "deepseek-official"),
@@ -866,7 +859,7 @@ fn the_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_l
         began("t3", "Run cargo clippy"),
     ];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
-    let chips = ["chat-setting-mode", "chat-setting-model", "chat-model-level"];
+    let chips = ["chat-setting-model", "chat-model-level"];
     let mut natural = std::collections::BTreeMap::new();
     // The widest pane first: what each chip needs for its words is what it is there.
     for width in [900.0f32, 439.0, 400.0, 360.0, 320.0] {
@@ -884,13 +877,13 @@ fn the_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_l
             let (all, boxes) = (crate::probe::all(), boxes_drawn());
             let field = boxes["chat-field"];
             // One row at every width, in the card, none over another: what does not fit is behind the overflow, and the widest pane has
-            // the attach, the two chips, the voice and the send.
+            // the attach, the model's chip, the voice and the send.
             let bar = assert_the_bar(&boxes, &format!("at {width}px"));
             let kept = bar.iter().filter(|name| name.as_str() != "chat-more").count();
-            // (Mended to the new fact, the owner's A959, P2: with nothing written the bar is the attach, two chips and the microphone in Send's place: four.)
-            assert_eq!(boxes.contains_key("chat-more"), kept < 4, "the overflow is there where something is behind it, at {width}px: {bar:?}");
+            // (Mended to the new fact, the owner's A959, P2: with nothing written the bar is the attach, the model's chip and the microphone in Send's place: three.)
+            assert_eq!(boxes.contains_key("chat-more"), kept < 3, "the overflow is there where something is behind it, at {width}px: {bar:?}");
             if width >= 900.0 {
-                assert_eq!(bar.len(), 4, "the attach, two chips and the voice at {width}px: {bar:?}");
+                assert_eq!(bar.len(), 3, "the attach, the model's chip and the voice at {width}px: {bar:?}");
             }
             for name in chips {
                 // A chip that is not in the bar is behind the overflow, and the widest pane has them all.
@@ -904,10 +897,7 @@ fn the_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_l
                 // it needs) has not.
                 // (Mended with build305, the owner's A910: the model's chip is in the card's row and says less before the words of the field go, so a narrow pane may have it as its mark.)
                 let fills_the_row = name == "chat-setting-model" && width < 900.0;
-                // The chip of the access is its picture alone where that keeps one more control in the bar (`slots::compact_helps`): it is made so, with no words on
-                // it, and is not squeezed. Where it says its words it is as wide as they need.
-                let picture_alone = name == "chat-setting-mode" && !boxes.contains_key("chat-access-words");
-                assert!(chip.2 + 1.0 >= needed || fills_the_row || picture_alone, "{name} is squeezed at {width}px: {} wide where its words need {needed}", chip.2);
+                assert!(chip.2 + 1.0 >= needed || fills_the_row, "{name} is squeezed at {width}px: {} wide where its words need {needed}", chip.2);
                 assert!(chip.0 >= field.0 - 1.0 && chip.0 + chip.2 <= field.0 + field.2 + 1.0, "{name} sticks out of the card at {width}px: {chip:?} {field:?}");
             }
             // The rows of work are boxes of their own: the bar at the left edge of the one that runs or failed is no box that a script knows,
@@ -1233,14 +1223,10 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                 for must in ["chat-setting-model", "chat-stop"] {
                     assert!(composer_names.iter().any(|name| name == must), "{must} is in the bar at {width}px, {appearance:?}: {composer_names:?}");
                 }
-                // Mended to the new fact (the owner's A1395): the card's row has four controls to keep after the model, the `+` and the voice (the access, the ring and the two other settings),
-                // and a pane of 360 points has no room for all of them.
-                if width <= 360.0 {
-                    assert!(composer_names.iter().any(|name| name == "chat-more"), "the row has no room for all four settings at {width}px, {appearance:?}: {composer_names:?}");
-                }
-                // The row keeps the access, the ring and the two other settings; the overflow is there where one is behind it.
-                let kept = composer_names.iter().filter(|name| matches!(name.as_str(), "chat-setting-mode" | "chat-usage" | "chat-setting-sandbox" | "chat-setting-approval")).count();
-                assert_eq!(composer_names.iter().any(|name| name == "chat-more"), kept < 4, "the overflow is there where something is behind it: {composer_names:?}");
+                // Mended to the new fact (the owner's A1399): the card's row has three controls to keep after the model, the `+` and the voice (the ring and the two other settings; the mode is
+                // no chip any more), so a pane of 360 points may have room for all of them. The row keeps the ring and the two other settings; the overflow is there where one is behind it.
+                let kept = composer_names.iter().filter(|name| matches!(name.as_str(), "chat-usage" | "chat-setting-sandbox" | "chat-setting-approval")).count();
+                assert_eq!(composer_names.iter().any(|name| name == "chat-more"), kept < 3, "the overflow is there where something is behind it: {composer_names:?}");
                 for (i, name) in composer_names.iter().enumerate() {
                     let b = boxes[name];
                     let (left, right) = (b.0, b.0 + b.2);

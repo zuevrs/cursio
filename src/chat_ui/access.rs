@@ -1,15 +1,16 @@
-//! How freely the agent acts, as the one chip of the bar that is always there for an agent that has a mode (a lock, a menu of three levels and a switch of the plan,
-//! as the composers that show it at once have them).
+//! How freely the agent acts, as a row of the model's block for an agent that has a mode: a menu of three levels and a switch of the plan, as the composers that show it have them.
+//! The mode is no chip of the bar: the chip of the model is the one chip of what the agent is set to, and says the mode only by a quiet mark while it is not the one the agent begins
+//! in (`mark_of`).
 //!
 //! The agents word this each in its own way (Claude's `acceptEdits`, Codex's `workspace-write`, Gemini's `autoEdit`), and a person who switches between them thinks in
 //! three levels: it asks before commands and file changes, it applies edits and asks before the rest, it asks about nothing. This file is the ONE table that says which
-//! value of which agent's option is which level (`TABLE`), the rule that makes the chip and its rows from what an agent told (`plan_of`: data, no window), and the chip and the
-//! menu that draw it. It is a table of facts of the agents' own words and never a guess: a value that is not in it (Claude's `auto` and `dontAsk`, Codex's `Auto review`, Cursor's
-//! `agent`) shows the agent's own words on the chip and no level, and is a row of its own under the levels, in the agent's own words with its own note (`Plan::others`): the chip is
-//! the one door to the mode, since the menu of the model has no row for it, so every value that the agent has is a row here and a Thread that stands in one of them can be put
+//! value of which agent's option is which level (`TABLE`), the rule that makes the words and the rows from what an agent told (`plan_of`: data, no window), the mark of the chip
+//! (`mark_of`) and the menu that draws the rows. It is a table of facts of the agents' own words and never a guess: a value that is not in it (Claude's `auto` and `dontAsk`, Codex's `Auto review`, Cursor's
+//! `agent`) shows the agent's own words and no level, and is a row of its own under the levels, in the agent's own words with its own note (`Plan::others`): the row of the block is
+//! the one door to the mode, so every value that the agent has is a row here and a Thread that stands in one of them can be put
 //! back. The start lines of an agent and what they allow are `vendors::power`'s, which this does not touch: that table is about what a helper may be started with, this one is
 //! about what a person sees and chooses. omp has no mode among the options it tells a window: how freely it acts is `tools.approvalMode` of its own config, which the Thread reads and writes itself and
-//! gives the footer as the agent's mode (`omp_approval`), so its chip is made by this table like the others.
+//! gives the footer as the agent's mode (`omp_approval`), so its row is made by this table like the others.
 //!
 //! A row sends the agent's own option change by the path the model's menu rows use (`ChatView::set`), so the Thread keeps the same quiet note (`Mode set to Accept Edits.`). This
 //! never answers a helper's ask and never raises the power of a helper above its Manager: those are the server's (`server_power`), and a change of mode here is the person's own.
@@ -238,6 +239,49 @@ pub(super) fn plan_of(who: &str, footer: &Footer, before: Option<&str>) -> Optio
     Some(Plan { option: control.id.clone(), current: current.map_or_else(String::new, |choice| choice.value.clone()), level, words, rows, others, plan, own })
 }
 
+/// What the chip of the model says of the mode while it is not the one the agent begins in (`ModeControl::usual`): the words of the mode that is on, which the tip gives, the picture of what it
+/// is, and the colour. A Thread that is as the agent begins it has no mark, so the chip is the model alone; a plan that the person switched on, a level they chose or the agent's own other
+/// mode has one, and keeps it until it is set back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Mark {
+    /// The words of the mode that is on, as its row in the block has them.
+    pub(super) words: String,
+    /// The picture of what the mode is: the level's, the list of the plan, or the kind that the agent's card names for the value. None where nothing names one, and then the mark is a small dot.
+    pub(super) picture: Option<&'static str>,
+    /// The colour of a warning for the level that asks about nothing, by the table; every other mode is quiet.
+    pub(super) tone: ModeTone,
+}
+
+/// The mark of the chip of the model for the mode of the agent named `who` that `plan` says is on, or none where it is the one the agent begins in. A plan that is switched on is a mark
+/// even where the mode itself is the agent's own start (the newest Codex keeps its plan in an option of its own, and its mode stays in `Auto review`).
+pub(super) fn mark_of(who: &str, plan: &Plan, control: &ModeControl) -> Option<Mark> {
+    let planning = plan.plan.as_ref().filter(|switch| switch.on);
+    if control.usual && planning.is_none() {
+        return None;
+    }
+    if let Some(switch) = planning {
+        return Some(Mark { words: switch.on_title.clone(), picture: Some(assets::LIST), tone: ModeTone::Quiet });
+    }
+    let picture = match plan.level {
+        Some(level) => Some(level.picture()),
+        None => mode_rows::kind_of(mode_rows::look_of(who), &plan.option, &plan.current).and_then(mode_rows::picture_of),
+    };
+    // The colour of a warning is for the level that asks about nothing, by the table: the words of a value that the table does not know do not colour the mark.
+    let tone = if plan.level == Some(Level::Full) { ModeTone::Free } else { ModeTone::Quiet };
+    Some(Mark { words: plan.words.clone(), picture, tone })
+}
+
+/// The mark as it is drawn after the words of the model's chip: its picture at the size of the picture beside words, or a small dot where nothing names one, in the ink of its tone. It is named
+/// `chat-opt-mode-mark`, as the picture of the mode's chip was.
+pub(super) fn mark_element(mark: &Mark, theme: Theme) -> AnyElement {
+    let (ink, _, _) = mode_chip_look(mark.tone, theme);
+    let part = match mark.picture {
+        Some(path) => glyph(path, crate::controls::ICON_SMALL, ink).into_any_element(),
+        None => widgets::dot(ink, CHIP_MARK).into_any_element(),
+    };
+    named(div().flex_none().child(part), || "chat-opt-mode-mark".to_string()).into_any_element()
+}
+
 /// The switch of the plan for an agent that has one: a value of the mode, or of the `collaboration_mode` option of the newest Codex.
 fn plan_switch(agent: VendorId, footer: &Footer, mode: &ModeControl, choices: &[Choice], before: Option<&str>) -> Option<PlanSwitch> {
     let at = PLANS.iter().find(|at| at.agent == agent)?;
@@ -275,25 +319,9 @@ fn plan_switch(agent: VendorId, footer: &Footer, mode: &ModeControl, choices: &[
 // ---- the menu
 
 /// How wide the menu is: wide enough for the longest of its lines on one, and no wider than the pane has room for (`model_menu::within`).
-const MENU_MIN: f32 = 280.0;
+pub(super) const MENU_MIN: f32 = 280.0;
 /// 24 more than it was (340): the words of a row stand in one column after the picture, and a note keeps the room it had.
 const MENU_MAX: f32 = 364.0;
-
-/// How tall the menu is, said from its plan before it opens (`newroom::menus`, which a menu of the footer is held to): the library's padding, each row at its lines (`mode_rows::row_height`:
-/// the name and, where it has words, ONE line of them, cut where it is long, so that no width and no pane makes a row taller), the gap between rows and the hairline before the plan.
-pub(super) fn tall(plan: &Plan, room: Option<f32>) -> f32 {
-    if let Some(control) = &plan.own {
-        return newroom::menus::mode(control, room);
-    }
-    let mut rows: Vec<f32> = plan.rows.iter().map(|row| mode_rows::row_height(row.level.allows())).collect();
-    // The rows of the other values are the agent's own (`cards::mode_item`): each at its own note.
-    rows.extend(plan.others.iter().map(|row| mode_rows::row_height(&row.note)));
-    if plan.plan.is_some() {
-        rows.push(mode_rows::row_height(tr!(PLAN_WORDS)));
-    }
-    let rule = if plan.rows.is_empty() || plan.plan.is_none() { 0.0 } else { 5.0 };
-    (10.0 + rows.iter().sum::<f32>() + 2.0 * rows.len().saturating_sub(1) as f32 + rule + 4.0).min(newroom::MENU_HIGH)
-}
 
 /// A level as a row of the kit of cards: its picture, its word and the one line of what it allows. The row is named as the row of the same value is in the agent's own list of modes
 /// (`chat-setting-{option}-{value}`, its parts `chat-menu-{option}-{value}-dot|title|note`), so that a script that chooses a value by name chooses it here.
@@ -393,55 +421,6 @@ impl ChatView {
         }
         let called = switch.in_mode.then(|| chat::setting_notes::Called { what: chat::setting_notes::WHAT_MODE, title: title.clone() });
         self.set(switch.option.clone(), value.clone(), called, cx);
-    }
-
-    /// The chip of the access for what the agent told, as an entry of the bar (`slots`): the picture of the level and its word, and a caret; a press opens the menu. It is named as the
-    /// mode's chip always was (`chat-opt-mode`, its frame `chat-setting-mode`) and `chat-access` besides, so the word on it is `chat-access-words`.
-    pub(super) fn access_entry(&self, cx: &mut Context<Self>, setup: &calm_rows::Setup, at: usize, live: LiveTheme, view: &WeakEntity<ChatView>, room: Option<f32>) -> Option<slots::Entry> {
-        let theme = self.theme;
-        let plan = plan_of(&setup.who, &setup.footer, self.memory.before_plan.as_deref())?;
-        // The colour of a warning is for the level that asks about nothing, by the table: the words of a value that the table does not know do not colour the chip.
-        let tone = if plan.level == Some(Level::Full) { ModeTone::Free } else { ModeTone::Quiet };
-        let (ink, fill, hover) = mode_chip_look(tone, theme);
-        // The picture of the chip: the level's own, or for a value the table has no level for what the agent's own card says it is (a shield, the agent's mark, or nothing). The words and
-        // the picture are in one ink (`mode_chip_look`): the quiet one, or the colour of a warning for the mode that does what it likes.
-        let mark = || -> Vec<AnyElement> {
-            match plan.level {
-                Some(level) => {
-                    let picture = glyph(level.picture(), crate::controls::ICON_SMALL, ink);
-                    vec![named(div().flex_none().child(picture), || "chat-opt-mode-mark".to_string()).into_any_element()]
-                }
-                // The value that the agent's option holds and its name for it; omp's approval is no option of the session, so the chip's own words stand for it.
-                None => {
-                    let (value, name) = setup.settings.iter().find(|setting| setting.id == plan.option).map_or((plan.current.as_str(), plan.words.as_str()), |setting| (setting.current.as_str(), setting.current_name()));
-                    mode_rows::chip_lead(mode_rows::look_of(&setup.who), &plan.option, value, name, ink, theme).into_iter().collect()
-                }
-            }
-        };
-        let mut parts = mark();
-        let words = chip_words(SharedString::from(plan.words.clone())).text_color(ink);
-        parts.push(named(words, || "chat-access-words".to_string()).into_any_element());
-        let tall = tall(&plan, room);
-        let chip = self.setting_chip_wished(cx, at, &plan.option, parts, fill, hover, tall, menu(&plan, live.clone(), view), self.row.access_now.clone());
-        let chip = named(named(chip, || "chat-access".to_string()), || "chat-opt-mode".to_string());
-        // Where the bar has no room for the words of the level and has for its picture, the chip is the picture alone (`slots::compact_helps`): the same chip, the same names and the same
-        // menu, and the tip says the level and what it allows, as the words did.
-        let marks = mark();
-        let compact = (!marks.is_empty()).then(|| {
-            let small = self.setting_chip_wished(cx, at, &plan.option, marks, fill, hover, tall, menu(&plan, live.clone(), view), self.row.access_now.clone());
-            let tip = widgets::tip_of(plan.words.clone(), plan.level.map(Level::allows), theme);
-            let small = div().id(("chat-access-small", at)).flex_none().tooltip(tip).child(small);
-            named(named(small, || "chat-access".to_string()), || "chat-opt-mode".to_string()).into_any_element()
-        });
-        // In a list among others the menu needs a name over it, as the mode's did.
-        let rows = menu(&plan, live.clone(), view);
-        let listed_live = live;
-        let listed = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| rows(menu.item(quiet_label(tr!("Access"), "chat-more-mode".to_string(), listed_live.clone())), window, cx);
-        let entry = slots::Entry::new(slots::Slot::Mode, chip.into_any_element()).listed(listed);
-        Some(match compact {
-            Some(small) => entry.compact(small),
-            None => entry,
-        })
     }
 }
 

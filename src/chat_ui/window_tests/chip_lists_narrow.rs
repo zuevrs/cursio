@@ -1,9 +1,9 @@
-//! The list that a chip of the bar opens by itself, the mode's, an option's (the sandbox) or a switch's, in a Thread under 300 points (b973, the follow-up of
+//! The list that a chip of the bar opens by itself, an option's (the sandbox) or a switch's, in a Thread under 300 points (b973, the follow-up of
 //! build160 item 8 and `model_menu_under_300`). The model's menu, its levels and the lists beside its rows are as wide as the pane's room there
 //! (`model_menu::room_of`); these asked for 260 to 352 points wherever they were, so in a Thread of 226 the right of each row was cut off by the pane's edge. They are
 //! held to the same room now (`cards::menu_room`), their notes follow the width of the list, their plans count a note at what is left of the room (`newroom::menus`),
-//! and from 300 up they are as they were, except that the mode's list, which a note on one line makes as wide as 376, is held to the window (`cards::menu_room_in`). The pane is the window
-//! here, as in `model_menu_under_300`, so its edges are the window's.
+//! and from 300 up they are as they were. The pane is the window here, as in `model_menu_under_300`, so its edges are the window's. (The mode's list was a third of these until the owner's
+//! A1399: the mode is a row of the model's first menu now, and its list is a list beside that menu, which `model_menu_under_300` holds.)
 //!
 //! The agent of these windows has a model with a name of one letter and a Thread that is not on this computer (no button to attach files), so that a chip stands in the
 //! bar of a pane this narrow: with the attach button the bar of a pane under 253 keeps every chip but the model's behind the overflow, whose lists are the model menu's
@@ -14,8 +14,7 @@ use super::edit_and_revert::{Boxes, click_named};
 use super::menus_and_slash::{close_menu, names_with, slash_window};
 use super::new_room_menu::setting;
 use super::*;
-use crate::chat_ui::newroom::MENU_HIGH;
-use crate::chat_ui::{MODE_MENU_MAX, OTHER_MENU_MAX};
+use crate::chat_ui::OTHER_MENU_MAX;
 
 /// How near the pane's edge a list is kept (`model_menu::EDGE`).
 const EDGE: f32 = 4.0;
@@ -33,27 +32,21 @@ struct Chip {
     reached: f32,
 }
 
-// Mended for design39: the chip of the mode wears the picture of its kind (the agent's card names it: Plan is a list), 12 points and the gap after it, so the narrowest Thread
-// that keeps the mode's chip in its bar is 240 and not 226; narrower ones keep it behind the overflow, as they do for the sandbox's and a switch's.
-const MODE: Chip = Chip { chip: "chat-setting-mode", rows: "chat-setting-mode-", widest: MODE_MENU_MAX, reached: 240.0 };
 const SANDBOX: Chip = Chip { chip: "chat-setting-sandbox", rows: "chat-setting-sandbox-", widest: OTHER_MENU_MAX, reached: 253.0 };
 const SWITCH: Chip = Chip { chip: "chat-setting-web", rows: "chat-setting-web-", widest: OTHER_MENU_MAX, reached: 253.0 };
 
-/// A note that is longer than the widest list holds on a line, so that the list of the mode and of a switch is as wide as it may be at every width; its note wraps in a switch's and is cut on one line in the mode's.
+/// A note that is longer than the widest list holds on a line, so that the list of a switch is as wide as it may be at every width; its note wraps.
 const LONG: &str = "Does what it is asked to do without stopping to ask about each step on the way, and says what it did at the end of it";
 
 fn hello() -> Event {
     Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
 }
 
-/// The agent whose bar has the chip of `chip`: a model whose name is one letter (so that its chip leaves room in a bar this narrow) and the mode (Plan is on, a note
-/// that is long on one of its values), the sandbox (not at its usual, short notes) or a switch (on, a long note).
+/// The agent whose bar has the chip of `chip`: a model whose name is one letter (so that its chip leaves room in a bar this narrow) and the sandbox (not at its usual, short notes)
+/// or a switch (on, a long note).
 fn agent_with(chip: &Chip) -> Vec<Event> {
     let model = setting("model", "Model", "model", "a", &[("a", "A", ""), ("b", "B", "")], "");
-    let item = if chip.chip == MODE.chip {
-        // None of these values is a level of the table, so the chip opens the agent's own list of its modes, whose notes are cut on one line in a pane this narrow.
-        setting("mode", "Mode", "mode", "plan", &[("ask", "Ask", "Asks before it edits"), ("auto", "Auto", LONG), ("plan", "Plan", "Drafts a plan first")], "")
-    } else if chip.chip == SWITCH.chip {
+    let item = if chip.chip == SWITCH.chip {
         setting("web", "Web", "other", "on", &[("on", "On", ""), ("off", "Off", "")], LONG)
     } else {
         // The notes of the option's list are lines that do not wrap (a value's, cut where it is long) or are not as wide as the room (the head's): short ones here, so that
@@ -138,7 +131,7 @@ fn opened_with(cx: &mut TestAppContext, chip: &Chip, events: Vec<Event>, width: 
 
 #[gpui_kit::test]
 fn the_list_of_a_chip_stands_inside_the_panes_room_in_a_thread_under_300_and_is_as_it_was_from_300_up(cx: &mut TestAppContext) {
-    for chip in [&MODE, &SANDBOX, &SWITCH] {
+    for chip in [&SANDBOX, &SWITCH] {
         // As it was: as wide as its words make it (a long note wants all of the widest, which keeps some 44 points of it for the padding of its rows and a check), and the
         // same at every width from 300 up.
         let (wide, _) = opened_in_a_window_of(cx, chip, 520.0).unwrap_or_else(|| panic!("{} is in the bar of a Thread of 520", chip.chip));
@@ -147,13 +140,7 @@ fn the_list_of_a_chip_stands_inside_the_panes_room_in_a_thread_under_300_and_is_
         for width in AS_IT_WAS {
             let (boxes, _) = opened_in_a_window_of(cx, chip, width).unwrap_or_else(|| panic!("{} is in the bar of a Thread of {width}", chip.chip));
             let rows = rows_of(&boxes, chip.rows);
-            if chip.chip == MODE.chip && width < chip.widest + 2.0 * crate::controls::SM {
-                // Mended for the one line of a mode's note: a long note makes the list as wide as its widest, which is more than a window of this width leaves, so the list is held to the window
-                // (`cards::menu_room_in`: the window here is the pane) and ends inside it; it is never wider than it was.
-                assert!(rows.right <= width + 0.5 && rows.wide <= was + 0.5, "{} at {width}: the rows end at {} and are {} wide ({was} at 520)", chip.chip, rows.right, rows.wide);
-            } else {
-                assert!((rows.wide - was).abs() <= 0.5, "{} at {width}: the rows are {} wide, and {was} at 520", chip.chip, rows.wide);
-            }
+            assert!((rows.wide - was).abs() <= 0.5, "{} at {width}: the rows are {} wide, and {was} at 520", chip.chip, rows.wide);
         }
         // Under 300 the rows end inside the pane's room (the pane less an edge at each side), and are never wider than they were.
         let mut stood = Vec::new();
@@ -175,26 +162,6 @@ fn the_list_of_a_chip_stands_inside_the_panes_room_in_a_thread_under_300_and_is_
         for width in WIDTHS.iter().filter(|width| **width >= chip.reached) {
             assert!(stood.contains(width), "{}: the chip is in the bar of a Thread of {width} (from {} up), and its list was opened there: {stood:?}", chip.chip, chip.reached);
         }
-    }
-}
-
-#[gpui_kit::test]
-fn the_height_of_the_modes_list_is_the_same_in_a_thread_under_300_because_a_note_is_one_line(cx: &mut TestAppContext) {
-    // Mended for the one column of the mode's rows: the note of a mode is ONE line, cut with an ellipsis (`mode_rows::menu_row`), so a narrow Thread cuts it sooner and never makes the
-    // list taller, where the note wrapped and the plan counted the lines that it took there. The mode's list is its rows and nothing else, so its drawn height is measured by them, and the
-    // plan, which counts one line for a note, is the list's height at every width. (The plan of the option's list has a head that no probe names, and is held to its notes by
-    // `new_room_menu`.)
-    let chip = &MODE;
-    let (wide, plan_wide) = opened_in_a_window_of(cx, chip, 520.0).expect("the mode is in the bar of a Thread of 520");
-    let (plan_wide, rows) = (plan_wide.expect("a menu is open"), rows_of(&wide, chip.rows));
-    let tall_wide = (rows.foot - rows.top + 10.0).min(MENU_HIGH);
-    assert!((plan_wide - tall_wide).abs() <= 0.5, "from 300 up the plan is the list's height: the plan says {plan_wide}, the list is {tall_wide} tall");
-    for width in [MODE.reached, 253.0, 285.0] {
-        let (boxes, plan) = opened_in_a_window_of(cx, chip, width).unwrap_or_else(|| panic!("the mode is in the bar of a Thread of {width}"));
-        let (plan, rows) = (plan.expect("a menu is open"), rows_of(&boxes, chip.rows));
-        let tall = (rows.foot - rows.top + 10.0).min(MENU_HIGH);
-        assert!((tall - tall_wide).abs() <= 0.5, "the mode's list at {width} is {tall} tall, and {tall_wide} in a wide Thread: a note is one line, cut, and makes no row taller");
-        assert!((plan - plan_wide).abs() <= 0.5 && (plan - tall).abs() <= 0.5, "the plan of the mode's list at {width} says {plan}: {plan_wide} for a wide Thread, {tall} drawn");
     }
 }
 

@@ -197,9 +197,9 @@ fn every_agent_has_the_rows_that_the_plan_says_and_the_ones_below_its_second_hai
                     assert_eq!(drawn, wanted, "{case}: a row for each part the agent has, from the top, and the rows of its settings under them");
                     assert_eq!(boxes.contains_key("chat-effort-card"), block, "{case}: the block of the levels is under the rows where the levels have an order, and only there");
                     assert!(!boxes.contains_key("chat-model-row-context"), "{case}: none of these says it has a choice of the window");
-                    // Mended for the owner's A933d: the mode is the chip of the foot line (drawn here, where the line has room), and the menu does not say it again.
-                    assert!(!below.iter().any(|row| row == "chat-model-row-mode"), "{case}: the mode is no row of it where its chip is in the foot line");
-                    assert_eq!(boxes.contains_key("chat-setting-mode"), case != "Pi", "{case}: the chip of the mode is in the foot line, where the agent has one");
+                    // Mended for the owner's A1399: the mode is a row of this menu for every agent that has one (Pi has none), and no chip of the foot line.
+                    assert_eq!(below.iter().any(|row| row == "chat-model-row-mode"), case != "Pi", "{case}: the row of the mode is in the menu, where the agent has a mode");
+                    assert!(!boxes.contains_key("chat-setting-mode"), "{case}: the mode is no chip of the foot line");
                 }
                 Opens::List(part) => {
                     assert!(drawn.is_empty() && !boxes.contains_key("chat-model-menu"), "{case}: a menu of one row is not made: {drawn:?}");
@@ -356,10 +356,12 @@ fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_
     assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-context-lit"], "down goes to the first row");
     press(cx, handle, "down");
     assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-model-lit"], "and down again to the last of the two above the second hairline");
-    // Mended for `build16_form_calm`: the mode is a row under the second hairline (the one row below it for this agent: no usage and no plan was
-    // said), and the keys walk through it as through the rows above. Mended for the owner's A933d: the mode is the chip of the foot line, so the row below the hairline is another option.
+    // Mended for `build16_form_calm`: the mode is a row under the second hairline, and the keys walk through it as through the rows above. Mended again for the owner's A1399: the mode
+    // is no chip of the foot line any more, so it is the first row below the hairline again, and the option below it (no usage and no plan was said) is the next.
     press(cx, handle, "down");
-    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-approval-lit"], "and on to the row of the option below the second hairline");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "and on to the mode, the first row below the second hairline");
+    press(cx, handle, "down");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-approval-lit"], "and on to the row of the option below it");
     press(cx, handle, "down");
     assert!(lit(&seen(cx, handle)).is_empty(), "and on to the block of the levels, which is no row and has none lit");
     press(cx, handle, "down");
@@ -368,6 +370,8 @@ fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_
     assert!(lit(&seen(cx, handle)).is_empty(), "up goes round the other way, to the block");
     press(cx, handle, "up");
     assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-approval-lit"], "and up again to the last row");
+    press(cx, handle, "up");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "and up again to the mode");
     press(cx, handle, "up");
     let at_model = seen(cx, handle);
     assert_eq!(lit(&at_model), ["chat-model-row-model-lit"], "and up again to the model");

@@ -354,8 +354,6 @@ pub(super) const PART_SIDE: f32 = S2;
 pub(super) const PART_GAP: f32 = S1 + 2.0;
 /// The most that a part of the row is wide.
 const PART_MOST: f32 = 240.0;
-/// How wide the disc that is an agent's mark in the row is.
-const DISC: f32 = 16.0;
 
 /// How the block of the room gives way where the pane is lower than it is (b1893), as the flex factors of what gives. A part of the squeeze goes to each of them in
 /// proportion to its factor and its height, so the factors are so far apart that the first takes all of it until it has nothing left, and the next after it: the 8 points
@@ -816,17 +814,13 @@ impl ChatView {
         Facts { who, agentless, folder: folder_of(&path), branch, computer: self.machine.clone(), this_mac: self.this_mac.clone() }
     }
 
-    /// The agent in the row: its mark and its name, and where the pane's head has a door for it, the door itself (a caret, a tip, a stop of
-    /// the Tab key with its ring, and a press that asks the window for the same door at this place: `ChatEvent::HandOff`).
+    /// The row's door for a Thread that has no agent yet (`ChatLog::agentless`): a plain mark of an agent and `Choose an agent`, and where the pane's head has a door, the door itself (a caret, a tip, a
+    /// stop of the Tab key with its ring, and a press that asks the window for the same door at this place: `ChatEvent::HandOff`). A Thread that has its agent has no such door in the row: the agent
+    /// was chosen, it is named in the tab and the head, and it is changed from the first menu of the model (its row of tabs) or by the head's own door.
     fn agent_door(&self, facts: &Facts, cx: &mut Context<Self>) -> AnyElement {
         let (who, theme) = (facts.who.as_str(), self.theme);
         let ink = dim(theme);
-        // A Thread with no agent has none to show: a plain mark of an agent stands for the one that is to be chosen.
-        let mark = if facts.agentless {
-            glyph(assets::BOT, crate::controls::ICON_SMALL, ink).into_any_element()
-        } else {
-            widgets::disc(DISC, crate::mark::auto_rgb(who), agent_face(who), None, theme).into_any_element()
-        };
+        let mark = glyph(assets::BOT, crate::controls::ICON_SMALL, ink).into_any_element();
         let name = div().min_w_0().truncate().child(SharedString::from(who.to_string())).into_any_element();
         let door = self.has_door(cx);
         if !door {
@@ -929,11 +923,10 @@ impl ChatView {
         self.placing.door.as_ref().is_some_and(|door| door(cx))
     }
 
-    /// How wide the agent in the row is drawn whole: its mark, its name and, where the head has a door for it, the caret after it (`agent_door`).
+    /// How wide the door of a Thread with no agent is drawn whole: its mark, its words and, where the head has a door for it, the caret after it (`agent_door`).
     fn agent_width(&self, facts: &Facts, window: &Window, cx: &App) -> f32 {
-        let mark = if facts.agentless { crate::controls::ICON_SMALL } else { DISC };
         let caret = if self.has_door(cx) { PART_GAP + crate::controls::ICON_SMALL } else { 0.0 };
-        part_width(mark + PART_GAP, row_words(window, &facts.who), caret)
+        part_width(crate::controls::ICON_SMALL + PART_GAP, row_words(window, &facts.who), caret)
     }
 
     /// The row over the field: the folder and the branch, where it runs, and the agent. It is a row that wraps (in a pane as narrow as the
@@ -971,9 +964,9 @@ impl ChatView {
         // A Small pane whose chip does not fit beside the agent still shows it, on a line of its own: where a worktree is chosen a person has to see it.
         let mut wraps = false;
         if small && let Some(wide) = self.thread_width() {
-            // In the order that they matter: the agent, the chip where a worktree is chosen, the place where it is said, the folder.
+            // In the order that they matter: the door of a Thread with no agent, the chip where a worktree is chosen, the place where it is said, the folder.
             let marks = crate::controls::ICON_SMALL + PART_GAP;
-            let mut widths = vec![self.agent_width(&facts, window, cx)];
+            let mut widths: Vec<f32> = facts.agentless.then(|| self.agent_width(&facts, window, cx)).into_iter().collect();
             let chip_at = isolation.as_ref().map(|isolation| {
                 widths.push(self.isolation_width(isolation, window));
                 widths.len() - 1
@@ -1015,7 +1008,7 @@ impl ChatView {
                 .children(folder)
                 .children(chip)
                 .children(place)
-                .child(self.agent_door(&facts, cx))
+                .children(facts.agentless.then(|| self.agent_door(&facts, cx)))
                 .on_children_prepainted(self.row_listener()),
         )
         .flex_shrink(GIVES_LAST)

@@ -18,7 +18,7 @@ const WINDOW: (f32, f32) = (900.0, 700.0);
 
 /// What the room draws that a point of its old box can belong to, by the names that a script knows them by. (The three starters of an agent that had not told
 /// its own commands were in it, down to the foot of the room; they are gone, fix394.)
-const ROOM: [&str; 3] = ["chat-state-room", "chat-field", "chat-new-agent"];
+const ROOM: [&str; 3] = ["chat-state-room", "chat-field", "chat-new-folder"];
 
 /// A length of the painted scene (scaled pixels) in points.
 fn points(pixels: impl Into<f64>, scale: f32) -> f32 {

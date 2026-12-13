@@ -62,7 +62,7 @@ fn the_line_of_the_first_task_stands_whole_inside_the_pane_or_is_not_drawn_and_t
             }
         }
         // The field, the row and the block are where they are with no line at all: what hangs takes no room, and what gives way moves nothing.
-        for name in ["chat-field", "chat-state-room", "chat-new-folder", "chat-new-agent"] {
+        for name in ["chat-field", "chat-state-room", "chat-new-folder"] {
             assert_eq!(boxes.get(name), bare.get(name), "{width}x{height}: {name} moved for the line");
         }
     }

@@ -20,8 +20,9 @@ pub(super) struct Setup {
     pub(super) left: Option<LeftChip>,
     pub(super) door: Option<&'static str>,
     pub(super) plugins: Vec<ComposerAction>,
-    /// What the card's row left behind its overflow in the frame before (`calm::Facts::behind`).
-    pub(super) behind: Vec<slots::Slot>,
+    /// How freely the agent acts, from what it told (`access::plan_of`): the words and the menu of the mode's row in the model's block, and what the chip of the model wears while it is not
+    /// the agent's own start. None where the agent has no mode.
+    pub(super) access: Option<access::Plan>,
     /// What the ring's tooltip adds of the prompt cache, for a Claude Thread whose cache can be spoken of (`cache_hint`).
     pub(super) cache: Option<super::cache_hint::Tip>,
 }
@@ -29,7 +30,12 @@ pub(super) struct Setup {
 impl Setup {
     /// What the rule is given.
     pub(super) fn facts(&self) -> calm::Facts<'_> {
-        calm::Facts { footer: &self.footer, usage: self.usage.as_ref(), left: self.left.as_ref(), door: self.door, plugins: &self.plugins, behind: &self.behind }
+        calm::Facts { footer: &self.footer, usage: self.usage.as_ref(), left: self.left.as_ref(), door: self.door, plugins: &self.plugins, access: self.access.as_ref() }
+    }
+
+    /// What the chip of the model wears for the mode: a quiet mark while it is not the one the agent begins in (`access::mark_of`), none otherwise.
+    pub(super) fn mark(&self) -> Option<access::Mark> {
+        access::mark_of(&self.who, self.access.as_ref()?, self.footer.mode.as_ref()?)
     }
 }
 
@@ -96,7 +102,8 @@ impl ChatView {
             None
         };
         let door = if ready && self.is_omp_thread(cx) { self.settings_door(cx) } else { None };
-        Setup { who, settings, footer, usage, left, door, plugins: self.plugin_actions.clone(), behind: self.behind.borrow().clone(), cache: self.cache_tip(cx) }
+        let access = access::plan_of(&who, &footer, self.memory.before_plan.as_deref());
+        Setup { who, settings, footer, usage, left, door, plugins: self.plugin_actions.clone(), access, cache: self.cache_tip(cx) }
     }
 }
 
@@ -140,10 +147,12 @@ pub(super) fn rows(calm: &calm::Calm, facts: &calm::Facts, live: &LiveTheme, vie
     for &lower in &calm.lower {
         let Some(words) = calm::row_words(lower, facts) else { continue };
         let how = match lower {
-            calm::Lower::Mode => {
-                let Some(mode) = &footer.mode else { continue };
-                How::List(Rc::new(mode_menu(mode, live.clone(), view)), MODE_MENU_MIN)
-            }
+            calm::Lower::Mode => match (facts.access, &footer.mode) {
+                // The levels, the agent's other values and the switch of the plan, as the chip of the mode had them.
+                (Some(plan), _) => How::List(Rc::new(access::menu(plan, live.clone(), view)), access::MENU_MIN),
+                (None, Some(mode)) => How::List(Rc::new(mode_menu(mode, live.clone(), view)), MODE_MENU_MIN),
+                (None, None) => continue,
+            },
             calm::Lower::Other(place) => {
                 let Some(other) = footer.others.get(place) else { continue };
                 How::List(Rc::new(other_menu(other, live.clone(), view)), OPTION_MENU_MIN)

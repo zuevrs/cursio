@@ -165,6 +165,7 @@ mod reflow_ease;
 mod jump_glide;
 mod page_keys;
 mod mode_in_foot;
+mod mode_mark;
 mod live_line_waits;
 mod native_subagent_card;
 mod helper_intro;

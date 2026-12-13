@@ -136,7 +136,7 @@ pub(super) fn menu_boxes(cx: &mut TestAppContext, handle: AnyWindowHandle, termi
     .unwrap()
 }
 
-/// What the list of the MODE of an agent draws: the list that the mode's own chip in the foot line opens (the first menu of the model has no second door to it, the owner's A933d),
+/// What the list of the MODE of an agent draws: the list that the row `Mode` of the first menu of the model opens (the owner's A1399: the mode is no chip of the foot line),
 /// with its rows named as they were (`chat-setting-{id}-{value}`, `chat-menu-{id}-{value}-title` ...).
 pub(super) fn mode_boxes(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, who: &str, items: &[chat::Setting]) -> Boxes {
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
@@ -169,11 +169,12 @@ pub(super) fn close_menu(window: &mut Window, cx: &mut App) {
     }
 }
 
-/// The menu of the mode, opened as a hand opens it since the first menu of the model has no second door to it (the owner's A933d): by the chip of the mode in the foot line, which is where
-/// the mode is. What is drawn after the press is the list of its values, `chat-setting-mode-{value}`. Where the foot line has no room for the chip it is the row `chat-model-row-mode`
-/// of the first menu that opens it, and a test of that width presses that row.
+/// The list of the values of the mode, opened as a hand opens it (the owner's A1399): the chip of the model opens the first menu, and its row `Mode` (`chat-opt-mode`) opens the list beside it.
+/// What is drawn after the two presses is the list of its values, `chat-setting-mode-{value}`.
 pub(super) fn open_mode_menu(window: &mut Window, cx: &mut App) -> Boxes {
-    click_on(window, cx, "chat-setting-mode");
+    click_on(window, cx, "chat-setting-model");
+    drawn_again(window, cx);
+    click_on(window, cx, "chat-opt-mode");
     drawn_again(window, cx)
 }
 
@@ -882,22 +883,21 @@ fn codex_2_2_2_has_its_model_in_the_bar_what_is_as_it_is_by_default_in_the_menu_
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         let shut = drawn_at(window, cx, 860.0);
-        // The model and the access chip (Codex's own start has no level of the table, so the chip says the agent's words), and nothing else of what the agent is set to: not the three
-        // dots, which had nothing left to hold.
-        assert!(shut.contains_key("chat-setting-model") && shut.contains_key("chat-setting-mode"), "the model and the access chip are in the bar: {:?}", names_with(&shut, "chat-"));
+        // The model, and nothing else of what the agent is set to (the mode is a row of its menu, the owner's A1399): not the three dots, which had nothing left to hold.
+        assert!(shut.contains_key("chat-setting-model") && !shut.contains_key("chat-setting-mode"), "the model is in the bar and the mode is not: {:?}", names_with(&shut, "chat-"));
         for name in ["chat-more", "chat-setting-collaboration_mode", "chat-setting-fast-mode", "chat-opt-fast-mode-mark"] {
             assert!(!shut.contains_key(name), "{name} is as it is by default and not in the bar: {:?}", names_with(&shut, "chat-"));
         }
         assert_eq!(shut["chat-setting-model"].3, slots::HEIGHT, "the chip is as high as the bar");
 
-        // The menu of the model has the rest under its second hairline, in the order of the agent: the collaboration mode, a choice with its words once at its head (the
-        // access is the chip that the bar has, and no row of this menu: the owner's A933d). Fast mode is not a row of it: it is one row of the list of models (`fast_mode_home`).
+        // The menu of the model has the rest under its second hairline, in the order of the agent: the mode, then the collaboration mode, a choice with its words once at its head
+        // (the owner's A1399: the access is the first of them). Fast mode is not a row of it: it is one row of the list of models (`fast_mode_home`).
         click_on(window, cx, "chat-setting-model");
         let first = drawn_again(window, cx);
         let rows = names_with(&first, "chat-model-row-");
         // MENDED for `build43_effort_in_menu`: Effort is no row, its levels are the block under the rows (it stands in the first menu); and the search
         // for Fast mode looks for its own name (`fast-mode`): the block has a label `Faster`, named `chat-effort-faster`, which a bare `fast` found.
-        assert_eq!(rows, ["chat-model-row-model", "chat-model-row-collaboration-mode"], "from the top, and the levels are the block under them");
+        assert_eq!(rows, ["chat-model-row-model", "chat-model-row-mode", "chat-model-row-collaboration-mode"], "from the top, and the levels are the block under them");
         assert!(first.contains_key("chat-effort-card") && !first.contains_key("chat-model-row-effort"), "Codex's levels are the block of the menu: {:?}", names_with(&first, "chat-"));
         assert!(names_with(&first, "chat-").iter().all(|name| !name.contains("fast-mode")), "Fast mode is no row of the first menu: {:?}", names_with(&first, "chat-"));
         click_on(window, cx, "chat-model-row-collaboration-mode");
@@ -919,8 +919,8 @@ fn codex_2_2_2_has_its_model_in_the_bar_what_is_as_it_is_by_default_in_the_menu_
         view.update(cx, |view, cx| view.sync(cx));
         let lit = drawn_again(window, cx);
         assert!(lit.contains_key("chat-setting-fast-mode") && lit.contains_key("chat-opt-fast-mode-mark"), "Fast mode is on: {:?}", names_with(&lit, "chat-"));
-        // The plan is no chip of the bar, and the mode is the chip of the access, which stands whatever the mode is.
-        assert!(!lit.contains_key("chat-setting-collaboration_mode") && lit.contains_key("chat-setting-mode"), "the plan is not a chip and the access is: {:?}", names_with(&lit, "chat-"));
+        // The plan is no chip of the bar, and neither is the mode (the owner's A1399).
+        assert!(!lit.contains_key("chat-setting-collaboration_mode") && !lit.contains_key("chat-setting-mode"), "the plan is not a chip and the access is not: {:?}", names_with(&lit, "chat-"));
         let (fast, model) = (lit["chat-setting-fast-mode"], lit["chat-setting-model"]);
         // Mended to the new fact (the owner's A1395: the line under the card is gone): Fast mode is a chip of the card's bar, as high as its chips, in the middle of the model's chip
         // and before it.

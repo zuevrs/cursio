@@ -82,7 +82,8 @@ pub(super) fn cases() -> Vec<Case> {
     vec![
         Case { what: "Context", who: "Claude", items: every_row(), row: "context", least: 180.0 },
         Case { what: "Model (3)", who: "Claude", items: every_row(), row: "model", least: 260.0 },
-        Case { what: "Mode", who: "Claude", items: every_row(), row: "mode", least: 260.0 },
+        // The mode is a row of the first menu again (the owner's A1399), and its list asks the window for `access::MENU_MIN`, the width of the list of an agent that has a plan for it.
+        Case { what: "Mode", who: "Claude", items: every_row(), row: "mode", least: 280.0 },
         Case { what: "Effort (7 levels)", who: "Claude", items: seven_levels(), row: "effort", least: 180.0 },
         // MENDED for `build72_omp_windows_2` q1: the gateway is OpenCode's, since omp's Model row opens its window and no list.
         Case { what: "Model (30)", who: "OpenCode", items: gateway(), row: "model", least: 340.0 },

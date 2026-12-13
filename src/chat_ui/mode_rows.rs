@@ -8,7 +8,7 @@
 //! The probe names of a row are the ones it always had: `chat-setting-{id}-{value}` for the row and `chat-menu-{id}-{value}-dot`, `-title` and `-note` for its parts (the first
 //! is the lead, which is a picture now and was a dot).
 
-use super::cards::{ModeLead, mode_dot, mode_lead};
+use super::cards::mode_dot;
 use super::*;
 use crate::controls::card_kit::{self, Lead};
 use crate::vendors::{ModeKind, ModeLook, NO_MODE_LOOK};
@@ -71,16 +71,10 @@ pub(super) fn note_most(menu_max: f32, room: Option<f32>) -> f32 {
 /// A row of any menu of a mode, a level, a sandbox or an approval, said ONCE: the picture of the kind in a box of its own, and beside it ONE column of the name on one line and under
 /// it the agent's own words for it on ONE line, cut with an ellipsis where they are longer (`card_kit::Row::note_lines`: the rule of the menus of the reference, a description that is
 /// never a second line of the row nor hangs under the picture). `most` is the widest the row may be, which the menu takes from its longest note. The parts are named `chat-menu-{stem}`
-/// `-dot` (the lead), `-title` and `-note`. Every menu of this kind builds its rows with this, and `row_height` counts them.
+/// `-dot` (the lead), `-title` and `-note`. Every menu of this kind builds its rows with this.
 pub(super) fn menu_row(window: &Window, lead: Lead, title: SharedString, note: SharedString, stem: &str, most: f32) -> card_kit::Row {
     // The note that is longer than its room ends at a word (`note_at_a_word`), not in the middle of one: `window` measures it.
     card_kit::Row::new(lead, title).note(note).note_lines(1).note_max(most).note_at_a_word(window).parts(stem).lead_part("dot")
-}
-
-/// How tall a row of `menu_row` is, said from its note before the menu opens (`newroom::menus`): the room round the name's line, and a second line where there is a note, which is one
-/// line whatever its length, since a long one is cut.
-pub(super) fn row_height(note: &str) -> f32 {
-    card_kit::row_height(f32::from(u8::from(!note.is_empty())), false)
 }
 
 /// The element closure of a row of the mode menu, drawn in `live` on every frame: the picture of the mode's kind (`look` says it; a mode it does not name is a dot), its name on one
@@ -122,21 +116,5 @@ pub(super) fn value_row_element(id: &str, value: &str, title: &str, note: Option
             let key = key.clone();
             move || key.clone()
         })
-    }
-}
-
-/// What the chip of the bar wears before its words for the mode that is on: the picture of its kind where the card names one, drawn at the size of the picture beside words
-/// and named `chat-opt-{id}-mark` as the old marker was; where the card names none, what the words say as before (`mode_lead`: nothing, the small marker, or the shield).
-pub(super) fn chip_lead(look: ModeLook, setting_id: &str, value: &str, name: &str, ink: gpui_kit::Hsla, theme: Theme) -> Option<AnyElement> {
-    match kind_of(look, setting_id, value).and_then(|kind| picture_of(kind).map(|path| (kind, path))) {
-        Some((_, path)) => {
-            let id = setting_id.to_string();
-            Some(named(div().flex_none().child(glyph(path, crate::controls::ICON_SMALL, ink)), move || format!("chat-opt-{id}-mark")).into_any_element())
-        }
-        None => match mode_lead(value, name) {
-            ModeLead::Shield => Some(glyph(SHIELD, crate::controls::ICON_SMALL, ink).into_any_element()),
-            ModeLead::Mark => Some(chip_mark(setting_id, theme).into_any_element()),
-            ModeLead::Nothing => None,
-        },
     }
 }

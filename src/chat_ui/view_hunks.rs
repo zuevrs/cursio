@@ -162,19 +162,27 @@ impl ChatView {
         let control = setup.footer.model.as_ref()?;
         let (live, view) = (self.card_theme.clone(), cx.entity().downgrade());
         let at = setup.settings.iter().position(|setting| setting.id == control.id).unwrap_or(setup.settings.len());
+        // Command-. asked for the menu of the access, which is the row `Mode` of this chip's first menu: the chip opens that menu as Command-/ does, with the list of the mode open (`mode_list`).
+        // A Thread whose agent has no mode has none to open, and the ask dies with this frame (`serve_key_asks`).
+        if self.row.access_now.replace(false) && setup.footer.mode.is_some() {
+            self.row.model_by_key.set(true);
+            self.row.mode_list.set(true);
+            self.want_model_menu();
+        }
         self.model_list_seen(cx, control);
         // The chip says the model and, after it and dimmer, how much it thinks. Where the room is short it says less: the card asks for its mark and level only, then for its mark
         // alone (`slots::one_row`), and the bar of the stacked card for the name without the word of how much it thinks, as it always did (`slots::plan_with_bare`).
-        let whole = self.model_chip(cx, control, at, Chip::Whole, extras, &live, &view);
+        let mark = setup.mark();
+        let whole = self.model_chip(cx, control, at, Chip::Whole, extras, mark.as_ref(), &live, &view);
         let mut entry = slots::Entry::new(slots::Slot::Model, whole);
         let level = level_words(control).is_some();
         if level {
-            entry = entry.without_effort(self.model_chip(cx, control, at, Chip::NoLevel, extras, &live, &view));
+            entry = entry.without_effort(self.model_chip(cx, control, at, Chip::NoLevel, extras, mark.as_ref(), &live, &view));
         }
-        let level_chip = level.then(|| self.model_chip(cx, control, at, Chip::Level, extras, &live, &view));
+        let level_chip = level.then(|| self.model_chip(cx, control, at, Chip::Level, extras, mark.as_ref(), &live, &view));
         // A model whose name is longer than the chip says it has a chip of its own for the row that has room for the name (`chat_options::CHIP_ROOM`): the bar cuts it by the room.
-        let full = control.chip_with_room().map(|_| self.model_chip(cx, control, at, Chip::Full, extras, &live, &view));
-        Some(entry.shorter(level_chip, self.model_chip(cx, control, at, Chip::Mark, extras, &live, &view)).with_room(full))
+        let full = control.chip_with_room().map(|_| self.model_chip(cx, control, at, Chip::Full, extras, mark.as_ref(), &live, &view));
+        Some(entry.shorter(level_chip, self.model_chip(cx, control, at, Chip::Mark, extras, mark.as_ref(), &live, &view)).with_room(full))
     }
 
     /// The controls of the card's row that the rule says (`calm`) for what the Thread is now (`setup`): how freely the agent acts, the plan that is left where it is nearly gone, and
@@ -195,15 +203,6 @@ impl ChatView {
             && let Some(left) = &setup.left
         {
             entries.push(self.left_entry(cx, settings.len() + 1, left, live.clone()));
-        }
-        // How freely the agent acts is a chip of the bar for every agent that has a mode (`access`): the level on it, and a menu of three levels and the switch of the plan,
-        // or the agent's own list of modes where the table of levels has none of its values. It is the option of the mode, whatever it says.
-        if let Some(control) = &footer.mode
-            && calm.has(slots::Slot::Mode)
-            && (settings.iter().any(|setting| setting.id == control.id) || control.id == omp_approval::ID)
-            && let Some(entry) = self.access_entry(cx, setup, at_of(&control.id), live.clone(), &view, room)
-        {
-            entries.push(entry);
         }
         for (place, control) in footer.others.iter().enumerate() {
             let Some(words) = &control.chip else {
@@ -275,6 +274,7 @@ impl ChatView {
         at: usize,
         form: Chip,
         extras: &Rc<Vec<model_menu::Extra>>,
+        mark: Option<&access::Mark>,
         live: &LiveTheme,
         view: &WeakEntity<ChatView>,
     ) -> AnyElement {
@@ -301,6 +301,10 @@ impl ChatView {
         if let Some(level) = level_words(control).filter(|_| matches!(form, Chip::Whole | Chip::Level | Chip::Full)) {
             let level = field::lifted(SharedString::from(level), META).flex_none().text_color(inks.effort);
             parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
+        }
+        // The mode, while it is not the one the agent begins in: a quiet mark after the words, in every form of the chip, since it is the one thing of the mode that the bar says.
+        if let Some(mark) = mark {
+            parts.push(access::mark_element(mark, theme));
         }
         let mark_only = form == Chip::Mark;
         let rows = model_menu::rows(control);
@@ -346,6 +350,7 @@ impl ChatView {
                     .list_rows(rows)
                     .tabbed_in(self.placing.tabbed.clone(), self.placing.others.clone())
                     .wish_in(self.placing.wish.clone(), self.has_draft(cx) && !self.row.model_by_key.get())
+                    .mode_list_in(self.row.mode_list.clone())
                     .on_open_change(move |open, _, cx| {
                         told.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, rows, limit, cx)).ok();
                     });
@@ -363,7 +368,13 @@ impl ChatView {
         }
         // A menu of the footer is open (the Thread is told by every chip's button, `menu_changed`): none of the tips of the foot is drawn over it.
         let open = self.placing.menu;
-        TippedChip { id: ("model-tip", at).into(), open, tip: Rc::new(widgets::tip(tr!("Switch model"), None, Some(model_menu_key().to_string()), theme)), chip }.into_any_element()
+        // A chip that wears the mark of the mode says the mode under its title.
+        let key = model_menu_key().to_string();
+        let tip: TipMaker = match mark {
+            Some(mark) => Rc::new(widgets::tip_rows_of(vec![(SharedString::from(tr!("Switch model")), Some(SharedString::from(key)))], Some(SharedString::from(mark.words.clone())), theme)),
+            None => Rc::new(widgets::tip(tr!("Switch model"), None, Some(key), theme)),
+        };
+        TippedChip { id: ("model-tip", at).into(), open, tip, chip }.into_any_element()
     }
 
     /// What the model's chip opens in this Thread (his A994, b2224, b2257 and b2320): `own` is what the agent's rows say (`model_menu::opens_with`), and where the window can switch the agent
@@ -470,27 +481,10 @@ impl ChatView {
         menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
         mark_only: bool,
     ) -> Div {
-        self.framed_chip(cx, at, id, parts, fill, hover, tall, menu, mark_only, None)
+        self.framed_chip(cx, at, id, parts, fill, hover, tall, menu, mark_only)
     }
 
-    /// `setting_chip` whose menu opens in the frame where `wish` is set (the key of the access, `field_keys`): the wish is the frame's own, so that a chip that is not drawn does not keep it for a later one.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn setting_chip_wished(
-        &self,
-        cx: &mut Context<Self>,
-        at: usize,
-        id: &str,
-        parts: Vec<AnyElement>,
-        fill: gpui_kit::Hsla,
-        hover: gpui_kit::Hsla,
-        tall: f32,
-        menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
-        wish: std::rc::Rc<std::cell::Cell<bool>>,
-    ) -> Div {
-        self.framed_chip(cx, at, id, parts, fill, hover, tall, menu, false, Some(wish))
-    }
-
-    /// The chip of a setting and its drop-down: what `setting_chip` and `setting_chip_wished` make.
+    /// The chip of a setting and its drop-down: what `setting_chip` makes.
     #[allow(clippy::too_many_arguments)]
     fn framed_chip(
         &self,
@@ -503,7 +497,6 @@ impl ChatView {
         tall: f32,
         menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
         mark_only: bool,
-        wish: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     ) -> Div {
         let button = self.chip_button_as(cx, at, id, parts, fill, hover, mark_only);
         // The field of an empty Thread stands in the middle of the pane, and an open menu is told to it (`newroom`): `tall` is how tall the menu is
@@ -517,10 +510,6 @@ impl ChatView {
         let chip = button.dropdown_framed(way.anchor(), menu).gap(gap).on_open_change(move |open, _, cx| {
             view.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, None, limit, cx)).ok();
         });
-        let chip = match wish {
-            Some(wish) => chip.opened_by(wish),
-            None => chip,
-        };
         self.chip_frame(id, chip)
     }
 

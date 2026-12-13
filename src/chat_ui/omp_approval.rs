@@ -34,6 +34,9 @@ pub(super) const VALUES: [&str; 4] = ["always-ask", "always-ask-cached", "write"
 /// What omp's docs say `always-ask-cached` asks about, in one line under its title.
 const REMEMBER_WORDS: &str = tr_const!("Ask before commands, edits and reading new files.");
 
+/// The value that omp starts in when nothing says otherwise (its docs: `yolo` "asks about nothing"): the mode that is on at the start, which the chip of the model says nothing of.
+const STARTS_IN: &str = "yolo";
+
 /// The title of a value: the word of the level where the value is one (`access::TABLE`), omp's own heading for the one that is none.
 pub(super) fn title_of(value: &str) -> &'static str {
     match value {
@@ -64,7 +67,7 @@ pub(super) fn control(current: &str) -> ModeControl {
         .map(|value| ModeRow { value: value.to_string(), title: title_of(value).to_string(), note: note_of(value).to_string(), current: *value == current })
         .collect();
     let said = if VALUES.contains(&current) { title_of(current).to_string() } else { current.to_string() };
-    ModeControl { id: ID.to_string(), chip: said.clone(), bar: said, rows, name: tr!("Approval mode").to_string(), usual: false }
+    ModeControl { id: ID.to_string(), chip: said.clone(), bar: said, rows, name: tr!("Approval mode").to_string(), usual: current == STARTS_IN }
 }
 
 /// The setting as `omp_config::set` checks a value against it: a choice among the four.

@@ -1,14 +1,15 @@
-//! The list of agents has three ways in, and the one list must stand where each of them opens it, in a pane of 200 to 400 points, now that its rows are one line
-//! (`build162_agent_list_plain` item 5, the owner's A610): the name of the agent in the head of a Thread, and the row over the field of an empty Thread, which are
-//! here, and the row `Agent` of the model's first menu, which is the Thread's own menu and has its pin in `chat_ui::window_tests::agent_list_way_in`. A way in is pressed
+//! The list of agents has two ways in, and the one list must stand where each of them opens it, in a pane of 200 to 400 points, now that its rows are one line
+//! (`build162_agent_list_plain` item 5, the owner's A610): the name of the agent in the head of a Thread, which is here, and the row `Agent` of the model's first menu,
+//! which is the Thread's own menu and has its pin in `chat_ui::window_tests::agent_list_way_in` (the owner's A1399: the row over the field of an empty Thread has no door of the agent any
+//! more, so its test is gone with it). A way in is pressed
 //! as a hand would press it, the list that opens is the pane's menu, and what is read is what is drawn: every agent that is here is a row of ONE line, `Add an agent…`
 //! is the last line and whole, the card is inside the window, and the way in itself is where it was before the press. No agent runs: the Thread is a stand-in whose
 //! session is closed, and the catalogue is the config's own (`own_catalogue`: Alpha and Beta, whose program is `sh`, and Delta, whose program is nowhere).
 //!
-//! The window is as narrow as the pane in the first two tests (the window of the app is never under 700 points, and a pane of 200 to 400 is one of several side by side
+//! The window is as narrow as the pane in the first test (the window of the app is never under 700 points, and a pane of 200 to 400 is one of several side by side
 //! or beside the panels): a menu of the layer that the panes' menus are drawn in is kept inside the WINDOW (`controls::popup_layer`,
-//! `snap_to_window_with_margin`), so a card of 280 points has room from a window of about 300 points, which is the narrowest that these two ways in are looked at.
-//! The third test is the real case, three Threads side by side in a window of 800 points, each pane of about 200 to 400.
+//! `snap_to_window_with_margin`), so a card of 280 points has room from a window of about 300 points, which is the narrowest that this way in is looked at.
+//! The second test is the real case, three Threads side by side in a window of 800 points, each pane of about 200 to 400.
 
 use super::super::agent_door_tests::{begins_a_thread, window_of};
 use super::super::agent_switch_tests::own_catalogue;
@@ -19,7 +20,6 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 const HEAD: PaneId = 85;
-const ROOM: PaneId = 88;
 /// How high the window is.
 const HEIGHT: f32 = 700.0;
 /// The widths of a window whose Thread is a pane of about 270 to 400 points (a window has its margins round the pane, and the docks are put away when it is this
@@ -156,44 +156,6 @@ fn the_name_in_the_head_of_a_thread_opens_the_list_of_one_line_rows_in_a_pane_of
         }
         put_away(cx, handle, &ws);
     }
-    assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
-}
-
-// Mended to the new fact (the owner's A1395): the line under the card is gone, so the row over the field of an empty Thread is the one place that says where it will work and lets the
-// person choose (it was not drawn where the foot line had the chain), and the head says the same words, which is no second row. The press on the agent in the row opens the same list
-// as the name in the head (the test above) and the tabs of the model's menu (`chat_ui::window_tests::agent_list_way_in`) do.
-#[gpui_kit::test]
-fn the_row_over_the_field_of_an_empty_thread_opens_the_same_list_where_it_stands(cx: &mut TestAppContext) {
-    let home = TestHome::new("way-room");
-    let (_guard, handle, ws) = threads(cx, &home, &[ROOM]);
-    let mut faults = Vec::new();
-    let mut pressed = 0;
-    for width in WIDTHS {
-        at_width(cx, handle, width);
-        let drawn = spots(cx, handle, "chat-");
-        // A pane that has no room for the row whole does not draw it (`newroom::row_stands`): its way to the list is the name in the head.
-        if !drawn.contains_key("chat-new-agent") {
-            continue;
-        }
-        pressed += 1;
-        let at_rest = box_of(cx, handle, "chat-new-agent");
-        click(cx, handle, "chat-new-agent", "chat-new-agent");
-        if !cx.update(|cx| ws.read(cx).pane_menu.is_some()) {
-            faults.push(format!("the row over the field at {width}: a press on the agent in the row opens a list"));
-            continue;
-        }
-        faults.extend(faults_of_the_list(cx, handle, &ws, ROOM, width, "the row over the field"));
-        // A Thread that has said nothing has the row `Terminal` first, as the list from the head has it.
-        if !spots(cx, handle, "chat-agent-terminal").contains_key("chat-agent-terminal") {
-            faults.push(format!("the row over the field at {width}: an empty Thread's list begins with the row Terminal"));
-        }
-        let open = box_of(cx, handle, "chat-new-agent");
-        if !same(at_rest, open) {
-            faults.push(format!("the row over the field at {width}: the agent in the row is where it was before the press: {at_rest:?} {open:?}"));
-        }
-        put_away(cx, handle, &ws);
-    }
-    assert!(pressed > 0, "the row stands in a pane of at least one of the widths");
     assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
 }
 

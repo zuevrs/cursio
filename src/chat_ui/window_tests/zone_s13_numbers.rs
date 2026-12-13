@@ -101,7 +101,7 @@ fn the_controls_of_the_cards_row_never_stand_over_each_other_nor_out_of_the_card
             let boxes = drawn_with(&view, "", window, cx);
             let when = format!("at {width} points");
             let card = boxes["chat-field"];
-            let mut chips: Vec<(&str, Box4)> = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-usage", "chat-voice"].into_iter().filter_map(|name| boxes.get(name).map(|chip| (name, *chip))).collect();
+            let mut chips: Vec<(&str, Box4)> = ["chat-attach", "chat-setting-model", "chat-usage", "chat-voice"].into_iter().filter_map(|name| boxes.get(name).map(|chip| (name, *chip))).collect();
             chips.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
             assert!(chips.len() >= 3, "the row has its controls {when}: {:?}", names_with(&boxes, "chat-"));
             for (name, chip) in &chips {

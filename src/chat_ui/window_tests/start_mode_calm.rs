@@ -1,15 +1,13 @@
-//! The mode that the agent begins in is told by the bar like any other: the access chip is always there for an agent with a mode. Since the adapter 0.101.0 a session of
-//! Claude Code begins in `auto` (it began in `default` before, and still does where the model has no Auto or the person's settings turn it off), a value that the table of
-//! levels has no level for, so the chip says the agent's own word `Auto`; `default` is the level Supervised. A mode picked is the chip's word, the one picked back is too,
-//! and the chip is the one door to the mode for all of them (the menu of the model has no row for it, the owner's A933d). What is read is the frame of the adapter itself, `vendors/fixtures/claude.json` (read from
-//! claude-agent-acp 0.102.0 on 2026-11-10), with the mode that is on said in turn. No agent runs: the Thread is told by hand.
+//! The mode that the agent begins in leaves nothing on the chip of the model, and any other mode leaves a quiet mark on it until it is set back (the owner's A1399: the mode is no
+//! chip of the bar, its list is a row of the first menu of the model). Since the adapter 0.101.0 a session of Claude Code begins in `auto` (it began in `default` before, and
+//! still does where the model has no Auto or the person's settings turn it off): both are the agent's own start. What is read is the frame of the adapter itself,
+//! `vendors/fixtures/claude.json` (read from claude-agent-acp 0.102.0 on 2026-11-10), with the mode that is on said in turn. No agent runs: the Thread is told by hand.
 
 use super::*;
 use crate::testkit::chat_options::fixtures;
 
-// (Mended with build305, the owner's A910, way C: the model's chip is in the card's row between the `+` and the voice, and the access chip is the foot line's.)
-// (Mended to the new fact, the owner's A959, P2: with nothing written the voice is the round button in Send's place and there is no `chat-send`.)
-const WITH_MODE: [&str; 4] = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-voice"];
+// (Mended to the new fact, the owner's A959, P2: with nothing written the voice is the round button in Send's place and there is no `chat-send`; and to the owner's A1399: the mode is no chip.)
+const THE_BAR: [&str; 3] = ["chat-attach", "chat-setting-model", "chat-voice"];
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
@@ -37,72 +35,73 @@ fn step<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, what: impl FnOnce(&
     cx.update_window(handle, |_, window, cx| what(window, cx)).unwrap()
 }
 
-fn has_chip(boxes: &Boxes) -> bool {
-    boxes.contains_key("chat-setting-mode") || boxes.contains_key("chat-opt-mode")
+/// Whether the chip of the model carries the quiet mark of a mode that is not the agent's own start; no chip of the mode stands in the bar whatever the mode is.
+fn has_mark(boxes: &Boxes) -> bool {
+    assert!(!boxes.contains_key("chat-setting-mode"), "the mode is no chip of the bar: {:?}", names_with(boxes, "chat-"));
+    boxes.contains_key("chat-opt-mode-mark")
 }
 
 #[gpui_kit::test]
-fn a_session_that_begins_in_auto_or_in_default_has_the_chip_of_its_mode_all_the_same_and_the_chip_is_the_way_to_it_and_the_menu_of_the_model_has_no_row(cx: &mut TestAppContext) {
+fn a_session_that_begins_in_auto_or_in_default_leaves_no_mark_and_the_row_of_the_mode_in_the_menu_of_the_model_is_the_way_to_its_list(cx: &mut TestAppContext) {
     for (case, said) in [("auto, where the model has it", session_in("auto")), ("default, where it has not", session_without_auto())] {
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), said]);
         step(cx, handle, |window, cx| {
             let boxes = drawn_at(window, cx, 860.0);
-            assert_eq!(assert_the_bar(&boxes, case), WITH_MODE, "{case}: the plus, the model, the access chip and the voice in Send's place");
-            assert!(has_chip(&boxes), "{case}: the agent's own start is told like any other mode: {:?}", names_with(&boxes, "chat-"));
-            // Mended for the owner's A933d: the chip is the one door to the mode, for the usual too, and the first menu has no row that says it again.
+            assert_eq!(assert_the_bar(&boxes, case), THE_BAR, "{case}: the plus, the model and the voice in Send's place");
+            assert!(!has_mark(&boxes), "{case}: the agent's own start leaves nothing: {:?}", names_with(&boxes, "chat-"));
+            // Mended for the owner's A1399: the first menu has the row of the mode, for the usual too, and it is the way to the list.
             click_on(window, cx, "chat-setting-model");
             let open = drawn_again(window, cx);
-            assert!(!open.contains_key("chat-model-row-mode"), "{case}: the first menu has no second door to the mode: {:?}", names_with(&open, "chat-model-row-"));
-            close_menu(window, cx);
-            let modes = open_mode_menu(window, cx);
-            assert!(!names_with(&modes, "chat-setting-mode-").is_empty(), "{case}: the chip opens the values of the mode: {:?}", names_with(&modes, "chat-"));
+            assert!(open.contains_key("chat-model-row-mode"), "{case}: the first menu has the row of the mode: {:?}", names_with(&open, "chat-model-row-"));
+            click_on(window, cx, "chat-opt-mode");
+            let modes = drawn_again(window, cx);
+            assert!(!names_with(&modes, "chat-setting-mode-").is_empty(), "{case}: the row opens the values of the mode: {:?}", names_with(&modes, "chat-"));
             close_menu(window, cx);
         });
     }
 }
 
 #[gpui_kit::test]
-fn a_mode_that_a_person_picks_changes_the_chip_and_the_mode_that_the_session_began_in_picked_back_keeps_it(cx: &mut TestAppContext) {
+fn a_mode_that_a_person_picks_leaves_a_mark_on_the_chip_of_the_model_and_the_mode_that_the_session_began_in_picked_back_takes_it_away(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), session_in("auto")]);
     step(cx, handle, |window, cx| {
-        assert!(has_chip(&drawn_at(window, cx, 860.0)), "it begins in auto: the chip says Auto");
+        assert!(!has_mark(&drawn_at(window, cx, 860.0)), "it begins in auto: nothing is marked");
     });
-    // Each of the other modes is a choice, and is seen as one, in the bar and in the row of the menu.
-    // (The chip is there for all of them; what changes is its word and its picture.)
+    // Each of the other modes is a choice, and is seen as one: the bar is the same and the chip of the model carries the mark.
     for chosen in ["plan", "acceptEdits", "bypassPermissions"] {
         step(cx, handle, |window, cx| {
             terminal.update(cx, |terminal, cx| terminal.hears(&[session_in(chosen)], cx));
             let boxes = drawn_at(window, cx, 860.0);
-            assert_eq!(assert_the_bar(&boxes, chosen), WITH_MODE, "{chosen} was chosen, so it is told");
-            assert_eq!(boxes["chat-opt-mode"], boxes["chat-setting-mode"], "{chosen}: and it keeps both its names");
+            assert_eq!(assert_the_bar(&boxes, chosen), THE_BAR, "{chosen} was chosen, so it is told");
+            assert!(has_mark(&boxes), "{chosen}: the chip of the model carries the mark: {:?}", names_with(&boxes, "chat-"));
         });
     }
-    // Picked back to the one it began in: the chip stays (and the first menu has no row of the mode, the owner's A933d).
+    // Picked back to the one it began in: the mark goes, and the row of the mode in the first menu stays.
     step(cx, handle, |window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&[session_in("auto")], cx));
         let boxes = drawn_at(window, cx, 860.0);
-        assert_eq!(assert_the_bar(&boxes, "auto again"), WITH_MODE, "{:?}", names_with(&boxes, "chat-"));
-        assert!(has_chip(&boxes), "{:?}", names_with(&boxes, "chat-"));
+        assert_eq!(assert_the_bar(&boxes, "auto again"), THE_BAR, "{:?}", names_with(&boxes, "chat-"));
+        assert!(!has_mark(&boxes), "{:?}", names_with(&boxes, "chat-"));
         click_on(window, cx, "chat-setting-model");
-        assert!(!drawn_again(window, cx).contains_key("chat-model-row-mode"), "the mode is the chip's and no row's, for the usual too");
+        assert!(drawn_again(window, cx).contains_key("chat-model-row-mode"), "the mode is a row of the first menu, for the usual too");
     });
     step(cx, handle, close_menu);
-    // `default` is the agent's own word for nothing chosen, as it was before: the level Supervised, and the chip is there.
+    // `default` is the agent's own word for nothing chosen, as it was before: it leaves nothing.
     step(cx, handle, |window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&[session_in("default")], cx));
-        assert!(has_chip(&drawn_at(window, cx, 860.0)));
+        assert!(!has_mark(&drawn_at(window, cx, 860.0)));
     });
 }
 
 #[gpui_kit::test]
-fn a_session_that_a_profile_began_in_another_mode_keeps_its_chip_and_another_agents_auto_is_still_told(cx: &mut TestAppContext) {
+fn a_session_that_a_profile_began_in_another_mode_has_its_mark_and_another_agents_auto_is_still_told(cx: &mut TestAppContext) {
     // A mode that was chosen at the start (`--mode acceptEdits` of a profile, a session that was left in a wide mode and is resumed) is seen from the first frame.
     // (One window at a time: the guard of the lock that a window holds is not let in twice by one test, so the first is let go before the second is made.)
     {
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), session_in("bypassPermissions")]);
         step(cx, handle, |window, cx| {
             let boxes = drawn_at(window, cx, 860.0);
-            assert!(boxes.contains_key("chat-setting-mode"), "a mode that was chosen is told, also when it is the first one the Thread hears: {:?}", names_with(&boxes, "chat-"));
+            assert!(has_mark(&boxes), "a mode that was chosen is told, also when it is the first one the Thread hears: {:?}", names_with(&boxes, "chat-"));
         });
     }
     // `auto` is Claude Code's own start and no other agent's: Codex's older preset of that id, which a person picks, is told as it was.
@@ -110,6 +109,6 @@ fn a_session_that_a_profile_began_in_another_mode_keeps_its_chip_and_another_age
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Codex"), Event::Settings { items: vec![preset] }]);
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
-        assert!(boxes.contains_key("chat-setting-mode"), "Codex's `auto` is a choice: {:?}", names_with(&boxes, "chat-"));
+        assert!(has_mark(&boxes), "Codex's `auto` is a choice: {:?}", names_with(&boxes, "chat-"));
     });
 }

@@ -5,12 +5,10 @@
 //! The first menu of the model chip (`model_menu`) is the one place that has everything the agent is set to: the window, the effort and the
 //! model above its hairline, and below a second hairline the mode, every other option, how full the context is, how much of the plan is
 //! left, the door to the agent's own settings sheet and the buttons that plugins put here. The bar is only a mirror of what differs, and of
-//! what is in danger: it has an option when it is not at its usual and the words of the plan when it is nearly gone. Three facts are the
-//! exception: how freely the agent acts and how full the context is should be seen at once: the access chip is there for every agent that has a mode (`access`), and the ring of the
-//! context is there wherever the agent says how big its window is, grey to `RING_FROM` per cent and a warning colour from there (`ring_tone`); where the Thread works is its head's
-//! (`branch_chip`). The rows of the menu below its second hairline stay for the plan with the names they had, and for the access only where the card's row has no room for its chip
-//! (`Facts::behind`: the chip is the door to the mode's menu, and a second door in the menu of the model said it twice, the owner's A933d); the ring has no row
-//! (the card of the context opens from the ring itself, the owner's A870).
+//! what is in danger: it has an option when it is not at its usual and the words of the plan when it is nearly gone. The mode is no chip of the bar: it is the first row below the
+//! second hairline, and the chip of the model wears a quiet mark while the mode is not the one the agent begins in (`access::mark_of`). One fact is the exception: how full the context is should be
+//! seen at once, so the ring of the context is there wherever the agent says how big its window is, grey to `RING_FROM` per cent and a warning colour from there (`ring_tone`); where the Thread works is its head's
+//! (`branch_chip`). The ring has no row (the card of the context opens from the ring itself, the owner's A870).
 //!
 //! A bar that has no chip of the model (an agent that says nothing of itself) has no menu to hold the rest, and nothing is taken out of it:
 //! it is as it was before this rule, so that nothing is ever left with no way to it.
@@ -59,9 +57,9 @@ pub(super) struct Facts<'a> {
     pub door: Option<&'static str>,
     /// The buttons that plugins put in the footer.
     pub plugins: &'a [ComposerAction],
-    /// What the card's row left behind its overflow when it was last laid out (`slots::Plan::behind`): the mode's chip stands in that row, so the menu of the model has a row
-    /// of the mode only where the chip is one of these, and nothing is left with no way to it. Nothing is behind it while the line has not been laid out.
-    pub behind: &'a [Slot],
+    /// How freely the agent acts, as the table of levels makes it from what the agent told (`access::plan_of`): the words of the mode's row in the menu of the model, and the menu that the row
+    /// opens. None where the agent has no mode.
+    pub access: Option<&'a access::Plan>,
 }
 
 /// A row below the second hairline of the first menu: what the bar had, and what it may have again. How full the context is, and what it cost, is
@@ -109,14 +107,10 @@ pub(super) fn plan(facts: &Facts) -> Calm {
     if facts.left.is_some_and(|left| left.danger || !hosted) {
         bar.push(Slot::Left);
     }
-    if access::is_in(footer) {
-        // How freely the agent acts is always in the bar for an agent that has a mode (`access`), and the chip is the door to its menu, so the menu of the model does not say it
-        // a second time (the owner's A933d: «зачем session mode если он есть под строкой сообщения?»). Where the card's row has no room for the chip it is behind the overflow and the
-        // menu of the model has the row again, so that the mode is never left with no way to it at a narrow width.
-        bar.push(Slot::Mode);
-        if hosted && facts.behind.contains(&Slot::Mode) {
-            lower.push(Lower::Mode);
-        }
+    // How freely the agent acts is the first row below the hairline for an agent that has a mode (`access`): the chip of the model is the one chip of what the agent is set to, and says
+    // the mode by a mark only while it is not the one the agent begins in (`access::mark_of`). A named agent always has that chip (`chat_options::footer`), so the mode is never left with no way to it.
+    if hosted && access::is_in(footer) {
+        lower.push(Lower::Mode);
     }
     for (place, other) in footer.others.iter().enumerate() {
         // Fast mode, off or on, is a row of the model's list, and a chip of the bar only while it is on, as any option is.
@@ -173,7 +167,9 @@ pub(super) fn row_words(lower: Lower, facts: &Facts) -> Option<RowWords> {
     match lower {
         Lower::Mode => {
             let mode = footer.mode.as_ref()?;
-            made("mode", Some("chat-opt-mode"), &mode.name, &mode.chip)
+            // The words that the mode had on its chip: the level's where the table has one, else the agent's own.
+            let words = facts.access.map_or_else(|| mode.chip.clone(), |plan| plan.words.clone());
+            made("mode", Some("chat-opt-mode"), &mode.name, &words)
         }
         Lower::Other(place) => {
             let other = footer.others.get(place)?;

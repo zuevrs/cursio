@@ -3,7 +3,8 @@
 //! field came down and went up again (the owner: "everything slides down and back") in every pane lower than about 720 points; now each menu is as
 //! tall as its plan says, and the field is read three times for each of the three menus, before the menu, while it is open and after it is shut:
 //! it is where it was wherever the menu has its place over the chip, and it comes down only in a pane that has none. The model's first menu and
-//! the library's two (the mode and an option) are held to their plans, for the agents of the fixtures too: a menu is never taller than its plan says.
+//! the library's (an option's) are held to their plans, for the agents of the fixtures too: a menu is never taller than its plan says. (The mode's list was one of them until the owner's
+//! A1399: it is a row of the model's first menu now, and its list opens beside that menu.)
 
 use super::composer_and_bar::boxes_drawn;
 use super::edit_and_revert::{click_named, Boxes};
@@ -78,34 +79,43 @@ pub(super) fn modes_of(rows: usize) -> chat::Setting {
     setting("mode", "Mode", "mode", "plan", &modes, "")
 }
 
-/// An agent whose footer has all three menus: the model, with a block for how much it thinks (five levels in order), the mode (`modes_of`), which
-/// is Plan and so has its chip, and an option, the sandbox, which is not at its usual and so has its chip too.
+/// An option of the agent that is not at its usual value, so that it has its chip, with `rows` values: Read only and Workspace write (which is on) with a note of one line, then
+/// values with a note of one line, and Full access as the last (so that a script that wants the foot of the menu names `chat-setting-sandbox-full`). Ten values come to a menu
+/// of about 355 points, which is taller than the room over a chip in a pane under 680 and still fits the 360 that a menu is cut at.
+pub(super) fn options_of(rows: usize) -> chat::Setting {
+    let long = "Plans first, edits nothing";
+    let values: Vec<(String, String, String)> = (0..rows)
+        .map(|n| match n {
+            0 => ("ro".to_string(), "Read only".to_string(), "Asks before it edits".to_string()),
+            1 => ("ws".to_string(), "Workspace write".to_string(), "Edits inside the folder".to_string()),
+            n if n + 1 == rows => ("full".to_string(), "Full access".to_string(), "Drafts a plan first".to_string()),
+            n => (format!("opt{n}"), format!("Option {n}"), long.to_string()),
+        })
+        .collect();
+    let values: Vec<(&str, &str, &str)> = values.iter().map(|(value, words, note)| (value.as_str(), words.as_str(), note.as_str())).collect();
+    setting("sandbox", "Sandbox", "other", "ws", &values, "How far the agent may reach")
+}
+
+/// An agent whose footer has all the menus: the model, with a block for how much it thinks (five levels in order) and, below its second hairline, the mode (`modes_of`, a row of
+/// that menu, the owner's A1399), and an option, the sandbox (`options_of`), which is not at its usual and so has its chip.
 pub(super) fn footer(rows: usize) -> Vec<chat::Setting> {
     let mut items = settings_with(&FIVE, "medium");
-    items.push(modes_of(rows));
-    items.push(setting(
-        "sandbox",
-        "Sandbox",
-        "other",
-        "ws",
-        &[("ro", "Read only", ""), ("ws", "Workspace write", "Edits inside the folder"), ("full", "Full access", "")],
-        "How far the agent may reach",
-    ));
+    items.push(modes_of(3));
+    items.push(options_of(rows));
     items
 }
 
-/// What `claude_settings("plan")` says, with a mode that has `rows` values (`modes_of`): the old tests of the glide want a menu that is as tall as
-/// a menu can be, which a mode of three plain values is not any more (`menus::mode` says its height from its plan).
-pub(super) fn claude_with_modes(rows: usize) -> Event {
+/// What `claude_settings("plan")` says, with an option that has `rows` values (`options_of`): the tests of the glide want a menu that is as tall as a menu can be, which an option of
+/// three plain values is not (`menus::option` says its height from its plan).
+pub(super) fn claude_with_options(rows: usize) -> Event {
     let Event::Settings { mut items } = claude_settings("plan") else { unreachable!("claude_settings says its settings") };
-    items.retain(|item| item.id != "mode");
-    items.push(modes_of(rows));
+    items.push(options_of(rows));
     Event::Settings { items }
 }
 
-/// The three chips, the name of the control of each and what it opens: the first menu (a box of its own) and the rows of a menu of the library, by
+/// The two chips, the name of the control of each and what it opens: the first menu (a box of its own) and the rows of a menu of the library, by
 /// the name that their values are known by.
-const MENUS: [(&str, &str); 3] = [("chat-setting-model", "chat-model-menu"), ("chat-setting-mode", "chat-setting-mode-"), ("chat-setting-sandbox", "chat-setting-sandbox-")];
+const MENUS: [(&str, &str); 2] = [("chat-setting-model", "chat-model-menu"), ("chat-setting-sandbox", "chat-setting-sandbox-")];
 
 /// What the rule says of the menu of a chip that is `tall`, for a card whose top is `field_top` and that is `card` high, in a pane `height` high, and the room that the menu is held to where it has no
 /// place and is clamped to the room there is (`menu_clamp`): every chip is a control INSIDE the card (`field::model_under`) and its menu clears the CARD (`ChatView::chip_geometry`: the card is
@@ -198,20 +208,20 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
 
 #[gpui_kit::test]
 fn a_pane_that_is_too_low_for_the_menu_brings_the_field_down_and_it_is_back_when_the_menu_is_shut(cx: &mut TestAppContext) {
-    // Ten values of a mode, each with a note of a line: a menu of about 355, which has room over its chip from a pane of about 760 points, and is held to the room (and scrolls) in a pane
-    // that is not much lower. In a pane of 460 the room over the card is far less than the menu, and the field comes down. (An agent that has no levels, as Cursor Agent: the chip of
-    // Claude opens its three levels, a short menu.) Mended to the new fact (the owner's A1395): the pane was 560, and the mode's menu is clamped to the room there as the model's is.
+    // Ten values of an option, each with a note of a line: a menu of about 355, which has room over its chip from a pane of about 760 points, and is held to the room (and scrolls) in a pane
+    // that is not much lower. In a pane of 460 the room over the card is far less than the menu, and the field comes down. Mended to the new fact (the owner's A1395): the pane was 560, and the
+    // menu is clamped to the room there as the model's is; and (the owner's A1399) the menu is the sandbox's, for the mode is no chip any more.
     let (_guard, handle, _terminal, view) = room_of(cx, "Cursor Agent", footer(10));
     let before = cx.update_window(handle, |_, window, cx| settled(window, cx, 700.0, 460.0)).unwrap();
     let field = at(&before, "chat-field");
-    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-setting-mode")).unwrap();
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-setting-sandbox")).unwrap();
     cx.run_until_parked();
     let (way, tall) = cx.update_window(handle, |_, _, cx| view.read(cx).open_menu().expect("the menu is open")).unwrap();
     assert!(way == MenuPlace::Glide && (300.0..=360.0).contains(&tall), "no room in a pane of 460 for a menu that is taller than the pane's room over its chip: {way:?} {tall}");
     let open = cx.update_window(handle, |_, window, cx| settled(window, cx, 700.0, 460.0)).unwrap();
     assert!(!open.contains_key("chat-state-room"), "the field is not in the middle");
     assert!(at(&open, "chat-field").1 > field.1 + 40.0, "it is lower than it was: {field:?} {:?}", at(&open, "chat-field"));
-    let first = at(&open, "chat-setting-mode-default");
+    let first = at(&open, "chat-setting-sandbox-ro");
     assert!(first.1 - 5.0 >= -0.5, "and the menu clears the head over the field at the foot: {first:?}");
     cx.update_window(handle, |_, window, cx| window.press("escape", cx)).unwrap();
     cx.run_until_parked();
@@ -219,7 +229,7 @@ fn a_pane_that_is_too_low_for_the_menu_brings_the_field_down_and_it_is_back_when
     assert!((at(&after, "chat-field").1 - field.1).abs() <= 0.5, "and it is back in the middle when the menu is shut");
     // In a tall pane the same menu has its place over its chip and the field does not move.
     let tall_before = cx.update_window(handle, |_, window, cx| settled(window, cx, 700.0, 840.0)).unwrap();
-    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-setting-mode")).unwrap();
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-setting-sandbox")).unwrap();
     cx.run_until_parked();
     let tall_open = cx.update_window(handle, |_, window, cx| settled(window, cx, 700.0, 840.0)).unwrap();
     assert!((at(&tall_open, "chat-field").1 - at(&tall_before, "chat-field").1).abs() <= 0.5, "the field stays in a pane of 840");

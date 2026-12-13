@@ -154,7 +154,7 @@ fn a_scene_of_a_plugin_is_painted_in_layers_from_its_own_folder_under_the_room_a
     let _listed = Listed::new(fixture.scenes.clone());
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
-    const NAMES: [&str; 4] = ["chat-field", "chat-state-room", "chat-new-folder", "chat-new-agent"];
+    const NAMES: [&str; 3] = ["chat-field", "chat-state-room", "chat-new-folder"];
     let boxes = || NAMES.iter().map(|name| (*name, box_of(name))).collect::<Vec<_>>();
     let k = crate::scale::factor();
     let plain = {

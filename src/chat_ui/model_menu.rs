@@ -998,6 +998,13 @@ impl ModelMenu {
         }
     }
 
+    /// The row of the mode is lit and its list is open with the keyboard in it, the way the key of the access opens this menu. A menu that has no such row stays as it opened.
+    fn open_the_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(place) = self.extras.iter().position(|extra| extra.words.key == "mode") {
+            self.open_side(self.rows.len() + place, true, window, cx);
+        }
+    }
+
     /// Opens the list of row `at`, and shuts the one that was open. `keys` takes the keyboard into it (Right, Return), where a pointer
     /// that rests on a row leaves the keyboard where it was. A row that has no list (a press) only shuts the one that was open.
     fn open_side(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -1698,6 +1705,8 @@ pub(super) struct ModelMenuButton {
     wish: Option<(Rc<std::cell::Cell<agent_tabs::Wish>>, bool)>,
     /// How many rows tall the head's list is made, where the plan of the menu gave it fewer than the agent lists (`newroom::menu_fit`).
     list_rows: Option<usize>,
+    /// Whether the menu that is made now opens with the list of the mode open (the key of the access, `ChatView::open_access_by_key`): the frame's ask, taken once by the menu that it makes.
+    mode_list: Option<Rc<std::cell::Cell<bool>>>,
     /// How far from the chip the menu is held, where it is not the library's own four: the chip stands inside the card of the field and the menu clears the card's edge (`newroom::model_menu_gap`).
     gap: Option<f32>,
     live: LiveTheme,
@@ -1715,7 +1724,7 @@ impl ModelMenuButton {
         live: LiveTheme,
         view: &WeakEntity<ChatView>,
     ) -> Self {
-        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, agents: None, tabbed: None, wish: None, list_rows: None, gap: None, live, view: view.clone(), on_open_change: None }
+        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, agents: None, tabbed: None, wish: None, list_rows: None, mode_list: None, gap: None, live, view: view.clone(), on_open_change: None }
     }
 
     /// How far from the chip the menu is held, in points of the design (`newroom::model_menu_gap`).
@@ -1733,6 +1742,12 @@ impl ModelMenuButton {
     /// How many rows tall the head's list is made (a menu that the room over its chip holds only with a shorter list).
     pub(super) fn list_rows(mut self, rows: Option<usize>) -> Self {
         self.list_rows = rows;
+        self
+    }
+
+    /// Where the ask of the key of the access is kept for this frame (`field_row::Kept::mode_list`): the menu that is made while it is set opens with the list of the mode beside its row.
+    pub(super) fn mode_list_in(mut self, ask: Rc<std::cell::Cell<bool>>) -> Self {
+        self.mode_list = Some(ask);
         self
     }
 
@@ -1760,6 +1775,7 @@ impl RenderOnce for ModelMenuButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| HostState::default());
         let (control, extras, agents, list_rows, live, view) = (self.control, self.extras, self.agents, self.list_rows, self.live, self.view);
+        let mode_list = self.mode_list;
         // Whether there is a row of tabs is told to the Thread, for the plan of the menu's height. The list of agents reads every Thread of the window, so it is asked here, where the
         // Thread's own draw is over, and once a second at most; a change is a reason to draw the chip again with the new plan.
         if let (Some((memo, others)), Some(source)) = (&self.tabbed, &agents) {
@@ -1801,6 +1817,12 @@ impl RenderOnce for ModelMenuButton {
                 let menu = cx.new(|cx| ModelMenu::new(control.clone(), extras.clone(), agents.clone(), list_rows, live.clone(), view.clone(), window, cx));
                 state.update(cx, |state, _| state.menu = Some(menu.clone()));
                 menu.focus_handle(cx).focus(window, cx);
+                // The row of tabs at the head of the menu puts the keyboard into its field when the menu is made, but after the draw (`AgentTabs::new`), so the list of the mode is opened after
+                // that and not now: the keyboard that it takes would be the head's again.
+                if mode_list.as_ref().is_some_and(|ask| ask.replace(false)) {
+                    let menu = menu.clone();
+                    window.defer(cx, move |window, cx| menu.update(cx, |menu, cx| menu.open_the_mode(window, cx)));
+                }
                 // Weak handles: the listener lives as long as the menu, which the state owns, and a strong one would close a cycle.
                 let popover = cx.entity().downgrade();
                 let held = state.downgrade();

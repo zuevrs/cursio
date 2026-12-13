@@ -557,7 +557,8 @@ impl ChatView {
         let (live, view) = (self.card_theme.clone(), cx.entity().downgrade());
         let at = frame.setup.settings.iter().position(|setting| setting.id == control.id).unwrap_or(frame.setup.settings.len());
         self.model_list_seen(cx, control);
-        Some(self.model_chip(cx, control, at, super::view_hunks::Chip::Whole, &frame.extras, &live, &view))
+        let mark = frame.setup.mark();
+        Some(self.model_chip(cx, control, at, super::view_hunks::Chip::Whole, &frame.extras, mark.as_ref(), &live, &view))
     }
 
     /// The `+` of the box: the system's own dialog asks which files are to go along with the message that is edited, as the `+` of the field asks for the next one (`pick_files`).

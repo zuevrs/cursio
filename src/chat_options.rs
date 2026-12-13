@@ -721,10 +721,12 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             recommended: Vec::new(),
             efforts: Vec::new(),
         })
-    } else if !who.is_empty() {
+    } else if !who.is_empty() || mode_at.is_some() {
+        // An agent that says nothing of its models has its own name in the chip, and one that told no name either has a mode all the same: the chip is the door to it, since the mode is a row of that
+        // chip's menu and no chip of the bar.
         Some(ModelControl {
             id: String::new(),
-            chip: model_chip_label(who, CHIP_WORDS),
+            chip: model_chip_label(if who.is_empty() { tr!("Agent") } else { who }, CHIP_WORDS),
             level,
             mark: who.to_string(),
             searchable: false,

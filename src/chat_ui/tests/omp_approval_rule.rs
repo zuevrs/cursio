@@ -33,7 +33,8 @@ fn the_four_values_are_omps_own_in_the_order_of_its_docs_and_carry_the_words_of_
 fn the_mode_that_stands_in_the_footer_lights_the_value_omp_holds_and_names_what_it_is() {
     for value in VALUES {
         let control = omp_approval::control(value);
-        assert_eq!((control.id.as_str(), control.name.as_str(), control.usual), (ID, "Approval mode", false), "{value}");
+        // Mended for the owner's A1399: the value that omp begins in (`yolo`) is its usual one and leaves no mark on the chip of the model; every other value is a choice and does.
+        assert_eq!((control.id.as_str(), control.name.as_str(), control.usual), (ID, "Approval mode", value == "yolo"), "{value}");
         assert_eq!(control.rows.iter().map(|row| row.value.as_str()).collect::<Vec<_>>(), VALUES, "{value}: a row for each of the four, in omp's order");
         assert_eq!(control.rows.iter().filter(|row| row.current).map(|row| row.value.as_str()).collect::<Vec<_>>(), [value], "{value}: one lit row, the one omp holds");
         assert_eq!(control.chip, omp_approval::title_of(value), "{value}: the chip says the title of the value");

@@ -65,7 +65,7 @@ fn the_empty_thread_has_no_starters_at_any_size_and_is_the_same_for_an_agent_tha
     }
     // The row over the field and the field are there where the pane has the room: the walk reads a room and not an empty window.
     for (width, height, boxes) in told_none.iter().filter(|(_, height, _)| *height >= 600.0) {
-        for name in ["chat-field", "chat-state-room", "chat-new-folder", "chat-new-agent"] {
+        for name in ["chat-field", "chat-state-room", "chat-new-folder"] {
             assert!(boxes.contains_key(name), "{width}x{height}: {name} is drawn: {:?}", names(boxes));
         }
     }

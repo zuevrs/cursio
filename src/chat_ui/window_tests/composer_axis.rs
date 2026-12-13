@@ -1,10 +1,10 @@
 //! The model's chip is IN the card's row, and everything of the row stands on ONE axis (build305; the owner's A909 and, of the three ways drawn for it, his choice of C in A910).
 //!
-//! At every width from 360 to 1200 points the card at rest is the one row of 40: the `+`, the words, the access chip, the model's chip (its mark, its name and how much it thinks), the
-//! mic and the send. Mended to the new fact (the owner's A1395): the line under the card is gone, so the access chip is in the row before the model (and the ring after it, where the agent
-//! says its context). The words keep 160 points, and where they would not the access says its picture alone and the chip says less (its mark and its level, then its mark alone): never the
+//! At every width from 360 to 1200 points the card at rest is the one row of 40: the `+`, the words, the model's chip (its mark, its name and how much it thinks), the
+//! mic and the send. Mended to the new fact (the owner's A1395): the line under the card is gone, so the ring is in the row after the model, where the agent says its context; and to the
+//! owner's A1399: the mode is no chip of the row. The words keep 160 points, and where they would not the chip says less (its mark and its level, then its mark alone): never the
 //! stacked card for one line of words and never a chip under the card. A second line, a newline, a file, a quote or an offer makes the stacked card: the words over, and in its bottom row
-//! the `+` and the access at the left and the model, the mic and the send at the right.
+//! the `+` at the left and the model, the mic and the send at the right.
 //!
 //! Read by the boxes that the window names (no pictures: the scripted pictures are drawn by the golden check, elsewhere). His case is the first test: a pane of 640 points, the folder `~`,
 //! `deepseek-official` at `Max`, `Supervised`, one line of words, and the card was the stacked 80 in design57 where it is the row of 40 now. The last two say that the axis is one:
@@ -78,7 +78,7 @@ fn form_of(boxes: &Boxes) -> &'static str {
 }
 
 #[gpui_kit::test]
-fn his_case_one_line_of_words_in_a_pane_of_640_is_the_row_of_44_with_the_access_and_the_model_in_it(cx: &mut TestAppContext) {
+fn his_case_one_line_of_words_in_a_pane_of_640_is_the_row_of_44_with_the_model_in_it(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, his_thread());
     with_chain(cx, &view);
     cx.update_window(handle, |_, window, cx| {
@@ -87,17 +87,16 @@ fn his_case_one_line_of_words_in_a_pane_of_640_is_the_row_of_44_with_the_access_
         let field = boxes["chat-field"];
         assert!((field.3 - field::ONE_ROW).abs() <= 0.5, "the card is the row of {}, not {} high (design57 made it the stacked {}): {field:?}", field::ONE_ROW, field.3, field::height(field::REST_ROWS, 1, field::LINE));
         let at = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn: {boxes:?}"));
-        let (plus, words, access, model, voice, send) = (at("chat-attach"), at("chat-input"), at("chat-setting-mode"), at("chat-setting-model"), at("chat-voice"), at("chat-send"));
+        let (plus, words, model, voice, send) = (at("chat-attach"), at("chat-input"), at("chat-setting-model"), at("chat-voice"), at("chat-send"));
         assert!(
-            plus.0 + plus.2 <= words.0 + 0.5 && words.0 + words.2 <= access.0 + 0.5 && access.0 + access.2 <= model.0 + 0.5 && model.0 + model.2 <= voice.0 + 0.5 && voice.0 + voice.2 <= send.0 + 0.5,
-            "in the order +, words, access, model, mic, send: {plus:?} {words:?} {access:?} {model:?} {voice:?} {send:?}"
+            plus.0 + plus.2 <= words.0 + 0.5 && words.0 + words.2 <= model.0 + 0.5 && model.0 + model.2 <= voice.0 + 0.5 && voice.0 + voice.2 <= send.0 + 0.5,
+            "in the order +, words, model, mic, send: {plus:?} {words:?} {model:?} {voice:?} {send:?}"
         );
         assert!(model.1 >= field.1 && model.1 + model.3 <= field.1 + field.3 + 0.5, "the model's chip is in the card, not under it: {model:?} {field:?}");
         assert!(words.2 >= field::TEXT_LEAST - 0.5, "the words have their {} points, {} here: {words:?}", field::TEXT_LEAST, words.2);
         assert_eq!(form_of(&boxes), "whole", "640 points have room for the whole chip: its mark, its name and its level");
         assert!(boxes.contains_key("chat-model-name") && boxes.contains_key("chat-model-level"), "the name and the level are in the chip: {:?}", names_with(&boxes, "chat-model"));
-        // The access is a chip of the card's row, and nothing stands under the card.
-        assert!(access.1 >= field.1 - 0.5 && access.1 + access.3 <= field.1 + field.3 + 0.5, "the access is in the card's row: {access:?} {field:?}");
+        assert!(!boxes.contains_key("chat-setting-mode"), "the mode is no chip of the row: {:?}", names_with(&boxes, "chat-"));
         assert_the_bar(&boxes, "in his case");
     })
     .unwrap();
@@ -105,9 +104,9 @@ fn his_case_one_line_of_words_in_a_pane_of_640_is_the_row_of_44_with_the_access_
 
 #[gpui_kit::test]
 fn the_card_is_the_row_at_every_width_and_the_chip_says_less_before_the_words_do(cx: &mut TestAppContext) {
-    // (pane width, the form of the chip that is expected at least as short as). The row is the same at 360 as at 900: the access gives its words up, then the chip gives its name up
+    // (pane width, the form of the chip that is expected at least as short as). The row is the same at 360 as at 900: the chip gives its name up
     // before the words go under 160 points, its level before the words go under the floor of the row, and the stacked card is never the answer to one line. (Mended to the new fact, the
-    // owner's A1395: the access chip is in the row too, so the narrowest of these panes is 360 and not 300.)
+    // owner's A1395: the ring is in the row too, so the narrowest of these panes is 360 and not 300.)
     let (_guard, handle, _terminal, view) = chat_window(cx, true, his_thread());
     with_chain(cx, &view);
     let mut forms = Vec::new();
@@ -153,11 +152,11 @@ fn a_second_line_makes_the_stacked_card_with_the_model_at_the_right_of_its_botto
             let field = stacked["chat-field"];
             assert!(field.3 > field::ONE_ROW + 20.0, "two lines make the stacked card {when}: {field:?}");
             assert_the_bar(&stacked, &when);
-            let (plus, words, access, model, voice, send) = (stacked["chat-attach"], stacked["chat-input"], stacked["chat-setting-mode"], stacked["chat-setting-model"], stacked["chat-voice"], stacked["chat-send"]);
+            let (plus, words, model, voice, send) = (stacked["chat-attach"], stacked["chat-input"], stacked["chat-setting-model"], stacked["chat-voice"], stacked["chat-send"]);
             assert!(words.1 + words.3 <= plus.1 + 0.5, "the words are over the bottom row {when}: {words:?} {plus:?}");
             assert!(
-                plus.0 + plus.2 <= access.0 + 0.5 && access.0 + access.2 <= model.0 + 0.5 && model.0 + model.2 <= voice.0 + 0.5 && voice.0 + voice.2 <= send.0 + 0.5,
-                "the `+` and the access at the left, then the model, the mic and the send at the right {when}: {plus:?} {access:?} {model:?} {voice:?} {send:?}"
+                plus.0 + plus.2 <= model.0 + 0.5 && model.0 + model.2 <= voice.0 + 0.5 && voice.0 + voice.2 <= send.0 + 0.5,
+                "the `+` at the left, then the model, the mic and the send at the right {when}: {plus:?} {model:?} {voice:?} {send:?}"
             );
             assert!(model.1 >= field.1 + words.3 - 0.5 && model.1 + model.3 <= field.1 + field.3, "the model is in the card's bottom row {when}: {model:?} {field:?}");
             // Clearing the words gives the row back.

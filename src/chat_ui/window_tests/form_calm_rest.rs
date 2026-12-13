@@ -1,19 +1,18 @@
-//! The bar under the field at rest, in a window (`build16_form_calm`): the plus, the model, the access chip where the agent has a mode, the voice (the microphone in Send's place while nothing is written) for every
+//! The bar under the field at rest, in a window (`build16_form_calm`): the plus, the model, the voice (the microphone in Send's place while nothing is written) for every
 //! agent and at every width, and the ring where the agent says its context; the other settings of the agent only when they are not the usual; the first menu of the model
-//! as the one place that has all the rest, in the order the old bar had it; and each of them reachable by the name that a script knew it by. No agent runs: the Thread is told by hand.
+//! as the one place that has all the rest (the mode too, the owner's A1399), in the order the old bar had it; and each of them reachable by the name that a script knew it by. No agent runs: the Thread is told by hand.
 //!
 //! A menu is gone after the update that pressed Escape, so a test that opens one menu after another does each in a step of its own.
 
 use super::*;
 use crate::testkit::chat_options::fixtures;
 
-// (Mended to the new fact, the owner's A1395: `assert_the_bar` lists the card's row from the left, and the access chip and the ring are in it, the access before the model and the ring after it.)
+// (Mended to the new fact, the owner's A1395: `assert_the_bar` lists the card's row from the left, and the ring is in it, after the model.)
 // (Mended to the new fact, the owner's A959, P2: with nothing written the voice is the round button in Send's place and there is no `chat-send` in these lists.)
+// (Mended to the new fact, the owner's A1399: the access is no chip of the bar, so an agent with a mode has the same bar as one without.)
 const AT_REST: [&str; 3] = ["chat-attach", "chat-setting-model", "chat-voice"];
-/// The same for an agent that has a mode: the access chip stands before the model, whatever the mode is.
-const WITH_MODE: [&str; 4] = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-voice"];
 /// The same with the context told: the ring stands after the model, whatever the figure is.
-const WITH_CONTEXT: [&str; 5] = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-usage", "chat-voice"];
+const WITH_CONTEXT: [&str; 4] = ["chat-attach", "chat-setting-model", "chat-usage", "chat-voice"];
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
@@ -39,7 +38,7 @@ fn step<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, what: impl FnOnce(&
 }
 
 #[gpui_kit::test]
-fn at_rest_every_agent_has_a_bar_of_the_plus_the_model_the_access_chip_where_it_has_a_mode_the_voice_and_the_send_in_one_row_at_every_width(cx: &mut TestAppContext) {
+fn at_rest_every_agent_has_a_bar_of_the_plus_the_model_the_voice_and_the_send_in_one_row_at_every_width(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     let mut every = the_seven();
     every.push(("Gemini CLI", "Gemini CLI", fixtures::learned(&fixtures::gemini())));
@@ -50,9 +49,9 @@ fn at_rest_every_agent_has_a_bar_of_the_plus_the_model_the_access_chip_where_it_
             for width in [860.0f32, 520.0, 360.0] {
                 let boxes = drawn_at(window, cx, width);
                 let bar = assert_the_bar(&boxes, &format!("for {case} at {width} points"));
-                let rest: &[&str] = if crate::chat_options::footer(who, items).mode.is_some() { &WITH_MODE } else { &AT_REST };
+                let rest: &[&str] = &AT_REST;
                 if width >= 520.0 {
-                    assert_eq!(bar, rest, "{case} at {width} points: the plus, the model, the access chip where the agent has a mode, the voice (the microphone in Send's place while nothing is written), and nothing else of what the agent is set to");
+                    assert_eq!(bar, rest, "{case} at {width} points: the plus, the model, the voice (the microphone in Send's place while nothing is written), and nothing else of what the agent is set to");
                     assert!(!boxes.contains_key("chat-more"), "{case} at {width} points: nothing is behind an overflow: {bar:?}");
                 } else {
                     // A pane of 360 points is the room of the old rule, which is not this round's: a model with a long name may leave the plus
@@ -70,35 +69,35 @@ fn at_rest_every_agent_has_a_bar_of_the_plus_the_model_the_access_chip_where_it_
 }
 
 #[gpui_kit::test]
-fn the_first_menu_of_the_model_has_the_plan_and_a_plugin_under_a_second_hairline_in_the_order_of_the_old_bar_and_not_the_mode_that_the_foot_line_has(cx: &mut TestAppContext) {
+fn the_first_menu_of_the_model_has_the_mode_the_plan_and_a_plugin_under_a_second_hairline_in_the_order_of_the_old_bar(cx: &mut TestAppContext) {
     let _told = crate::testkit::limits::told_in_test("Claude Code", said_of_the_plan(8, 45));
     let said = vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, usage(12_000)];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update(|cx| view.update(cx, |view, cx| view.set_plugin_actions(vec![plugin_button("demo", "review", "Review this")], cx)));
     step(cx, handle, |window, cx| {
         let rest = drawn_at(window, cx, 860.0);
-        assert_eq!(assert_the_bar(&rest, "with everything told"), WITH_CONTEXT, "a Thread with its context told, its plan told and a plugin has the access chip and the ring, and the plan and the plugin are rows of the menu (the access is not: the chip says it)");
+        assert_eq!(assert_the_bar(&rest, "with everything told"), WITH_CONTEXT, "a Thread with its context told, its plan told and a plugin has the ring, and the mode, the plan and the plugin are rows of the menu");
         click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
         // MENDED for `build43_effort_in_menu`: how much it thinks is no row any more, it is the block of the levels under the last row (checked below);
-        // the rows are the model, and under the second hairline the plan and the plugin, in the order of the old bar. MENDED for the owner's A933d: the access is the chip of the foot
-        // line, which has room for it at 860 points, and the menu does not say it again (where the line has no room it is a row again: `tests/mode_in_foot.rs`).
+        // the rows are the model, and under the second hairline the mode, the plan and the plugin, in the order of the old bar. MENDED for the owner's A1399: the access is a row of
+        // this menu again (the foot line has no chip of it: `tests/mode_in_foot.rs` has the whole rule).
         assert_eq!(
             rows_of_the_menu(&open),
-            ["chat-model-row-model", "chat-model-row-left", "chat-model-row-plugin-demo-review"],
-            "the model, and under the second hairline the plan and the plugin, in the order of the old bar (the context is the ring's and has no row: the owner's A870; the mode is the chip's: A933d); how much it thinks is the block below them"
+            ["chat-model-row-model", "chat-model-row-mode", "chat-model-row-left", "chat-model-row-plugin-demo-review"],
+            "the model, and under the second hairline the mode, the plan and the plugin, in the order of the old bar (the context is the ring's and has no row: the owner's A870); how much it thinks is the block below them"
         );
         let (last, block) = (open["chat-model-row-plugin-demo-review"], open.get("chat-effort-card").copied().unwrap_or_else(|| panic!("the levels are the block of the menu: {:?}", names_with(&open, "chat-"))));
         assert!(block.1 >= last.1 + last.3, "the block of the levels is under the last row: {last:?} {block:?}");
         // The hairline: there is room between the model's row and the first below it that the rows below do not have between themselves.
         let gap = |upper: &str, lower: &str| open[lower].1 - (open[upper].1 + open[upper].3);
-        let (rule, between) = (gap("chat-model-row-model", "chat-model-row-left"), gap("chat-model-row-left", "chat-model-row-plugin-demo-review"));
-        assert!(rule > between + 1.0, "a hairline stands between the model and the plan, and none between the rows under it: {rule} {between}");
-        // Each row is known by the name of the control that it took the place of, at the same place. (The mode's chip is in the foot line and no row of this menu took its place.)
-        for (row, old) in [("left", "chat-plan-left"), ("plugin-demo-review", "composer-plugin-demo-review")] {
+        let (rule, between) = (gap("chat-model-row-model", "chat-model-row-mode"), gap("chat-model-row-left", "chat-model-row-plugin-demo-review"));
+        assert!(rule > between + 1.0, "a hairline stands between the model and the mode, and none between the rows under it: {rule} {between}");
+        // Each row is known by the name of the control that it took the place of, at the same place; the mode's row keeps the name its chip had (the owner's A1399).
+        for (row, old) in [("mode", "chat-opt-mode"), ("left", "chat-plan-left"), ("plugin-demo-review", "composer-plugin-demo-review")] {
             assert_eq!(open[old], open[&format!("chat-model-row-{row}")], "{old} is the row {row}: {:?}", names_with(&open, "chat-"));
         }
-        assert!(rest.contains_key("chat-opt-mode") && !open.contains_key("chat-model-row-mode"), "the mode has the chip and no row: {:?}", names_with(&open, "chat-"));
+        assert!(!rest.contains_key("chat-opt-mode") && !rest.contains_key("chat-setting-mode"), "the bar has no chip of the mode: {:?}", names_with(&rest, "chat-"));
     });
 }
 
@@ -120,26 +119,26 @@ fn the_menu_has_no_row_of_the_context_at_any_figure_and_the_ring_is_in_the_bar_a
 }
 
 #[gpui_kit::test]
-fn the_access_chip_is_in_the_bar_for_the_plan_and_for_the_usual_alike_and_the_menu_has_no_row_for_it(cx: &mut TestAppContext) {
+fn the_plan_leaves_a_mark_and_the_usual_leaves_none_and_the_menu_has_the_row_of_the_mode_for_both(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, _view) = chat_window(cx, true, vec![hello("Claude"), claude_settings("plan")]);
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
-        assert_eq!(assert_the_bar(&boxes, "in Plan"), WITH_MODE, "a mode that was chosen is told");
-        assert_eq!(boxes["chat-opt-mode"], boxes["chat-setting-mode"], "and it keeps both its names");
+        assert_eq!(assert_the_bar(&boxes, "in Plan"), AT_REST, "a mode that was chosen is told on the chip of the model, and the bar is the same");
+        assert!(boxes.contains_key("chat-opt-mode-mark") && !boxes.contains_key("chat-setting-mode"), "{:?}", names_with(&boxes, "chat-"));
         click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
-        // Mended for the owner's A933d: the chip is the one door to the mode while the foot line has room for it.
-        assert!(!open.contains_key("chat-model-row-mode"), "the first menu has no row of the mode as well: {:?}", rows_of_the_menu(&open));
+        // Mended for the owner's A1399: the first menu has the row of the mode, the one door to it.
+        assert!(open.contains_key("chat-model-row-mode"), "the first menu has the row of the mode: {:?}", rows_of_the_menu(&open));
     });
     step(cx, handle, close_menu);
-    // Chosen back to the usual: the chip stays (it says the level now), and the menu still has no row.
+    // Chosen back to the usual: the mark goes, and the menu still has its row.
     step(cx, handle, |window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&[claude_settings("default")], cx));
         let boxes = drawn_at(window, cx, 860.0);
-        assert_eq!(assert_the_bar(&boxes, "in Default"), WITH_MODE, "the usual mode is told like the others");
-        assert!(boxes.contains_key("chat-opt-mode") && boxes.contains_key("chat-setting-mode"), "{:?}", names_with(&boxes, "chat-"));
+        assert_eq!(assert_the_bar(&boxes, "in Default"), AT_REST, "the usual mode leaves nothing");
+        assert!(!boxes.contains_key("chat-opt-mode-mark"), "{:?}", names_with(&boxes, "chat-"));
         click_on(window, cx, "chat-setting-model");
-        assert!(!drawn_again(window, cx).contains_key("chat-model-row-mode"), "no row of the mode for the usual either");
+        assert!(drawn_again(window, cx).contains_key("chat-model-row-mode"), "the row of the mode is there for the usual too");
     });
 }
 
@@ -149,21 +148,17 @@ fn the_plan_that_is_nearly_gone_is_a_chip_of_the_foot_line_under_the_card_and_on
     let plenty = crate::testkit::limits::told_in_test("Claude Code", said_of_the_plan(8, 45));
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
-        assert_eq!(assert_the_bar(&boxes, "with plenty left"), WITH_MODE, "{:?}", names_with(&boxes, "chat-"));
+        assert_eq!(assert_the_bar(&boxes, "with plenty left"), AT_REST, "{:?}", names_with(&boxes, "chat-"));
     });
     drop(plenty);
     let _nearly_gone = crate::testkit::limits::told_in_test("Claude Code", said_of_the_plan(95, 45));
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
         assert!(boxes.contains_key("chat-plan-left"), "a plan that is nearly gone is told: {:?}", names_with(&boxes, "chat-"));
-        // Mended to the new fact (the owner's A1395: the line under the card is gone): the plan that is nearly gone is a chip of the card's row, which is then the stacked card, and it
-        // stands before the access chip at the left of the row.
+        // Mended to the new fact (the owner's A1395: the line under the card is gone): the plan that is nearly gone is a chip of the card's row, which is then the stacked card.
         let (model, left, card) = (boxes["chat-setting-model"], boxes["chat-plan-left"], boxes["chat-field"]);
         assert!(left.1 >= card.1 - 0.5 && left.1 + left.3 <= card.1 + card.3 + 0.5 && (left.3 - slots::HEIGHT).abs() <= 0.5, "the plan is a chip of the card's row: {left:?} {card:?}");
         assert!(model.1 >= card.1 - 0.5 && model.1 + model.3 <= card.1 + card.3 + 0.5, "and the model is in the card with it: {model:?} {card:?}");
-        if let Some(access) = boxes.get("chat-setting-mode") {
-            assert!(left.0 + left.2 <= access.0 + 1.0, "before the access chip: {access:?} {left:?}");
-        }
     });
 }
 

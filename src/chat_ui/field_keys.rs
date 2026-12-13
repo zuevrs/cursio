@@ -75,8 +75,9 @@ impl ChatView {
         self.change(&next.id, &next.value, Some(&called), false, cx);
     }
 
-    /// Command-.: the menu of the access opens at the next draw, as a press on its chip opens it (`access_entry` hands the ask to the chip that is drawn). A Thread whose bar has no chip of
-    /// the access, or has it behind its overflow, has nothing to open, and the ask is dropped with the frame.
+    /// Command-.: the menu where the access is set opens at the next draw. The access is a row of the first menu of the model, so the chip of the model opens that menu (`model_entry` takes the
+    /// ask) with the row of the mode lit and its list open, the keyboard in it: the key still opens the list of the mode, as it did when the mode had a chip of its own. A Thread whose agent has
+    /// no mode has nothing to open, and the ask is dropped with the frame.
     pub(super) fn open_access_by_key(&mut self, cx: &mut Context<Self>) {
         self.row.access_by_key.set(true);
         cx.notify();
@@ -85,6 +86,7 @@ impl ChatView {
     /// At the start of each draw: what a key asked of the chips is handed to this frame's chips, once. The cell is made again by every frame, so an ask that no chip took is not kept for a later one.
     pub(super) fn serve_key_asks(&mut self) {
         self.row.access_now = Rc::new(Cell::new(self.row.access_by_key.replace(false)));
+        self.row.mode_list = Rc::new(Cell::new(false));
     }
 }
 

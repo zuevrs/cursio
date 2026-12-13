@@ -60,11 +60,14 @@ pub(super) struct Kept {
     pub caret: Cell<Option<gpui_kit::Hsla>>,
     /// How many rows the field was last told it may grow to (`ChatView::settle_most_rows`): none before the first frame, which is the most that there is (`field::MAX_ROWS`).
     pub most_rows: Cell<Option<usize>>,
-    /// The key of the access menu was pressed (`field_keys`) and no frame has served it yet.
+    /// The key of the menu of the access was pressed (`field_keys`) and no frame has served it yet.
     pub access_by_key: Cell<bool>,
-    /// What the chip of the access is told in this frame: whether its menu opens (`ChatView::serve_key_asks`). It is made again at each draw, so that a key that no chip was drawn to hear dies with
+    /// What the chip of the model is told in this frame: whether the menu of the access opens (`ChatView::serve_key_asks`). It is made again at each draw, so that a key that no chip was drawn to hear dies with
     /// its frame and does not open a chip that comes later.
     pub access_now: Rc<Cell<bool>>,
+    /// The first menu that the key of the access opens in this frame has the list of the mode open and the keyboard in it (`model_menu::ModelMenuButton::mode_list_in`). Like `access_now`
+    /// it dies with its frame: a menu that is opened by a press on the chip later is not opened at the mode.
+    pub mode_list: Rc<Cell<bool>>,
 }
 
 /// How wide `text` is set on one line in the field's own size, in points of the design: in the window's own font, rounded up to a whole point

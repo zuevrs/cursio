@@ -1,4 +1,4 @@
-//! The row of the card as the window draws it and a hand uses it: the access chip with its menu of three levels and the switch of the plan, the ring of the context, the door that the
+//! The row of the card as the window draws it and a hand uses it: the mode, a row of the model's first menu whose list is three levels and the switch of the plan, the ring of the context, the door that the
 //! Thread gives the head of the pane to say where it works, and the line that says the folder is on another branch than the Thread. What each is made from is data and is
 //! tested with no window in `tests/composer_row_rule.rs`; these read what the window draws of it and what a press does. No agent runs: the Thread is told by hand.
 
@@ -30,6 +30,13 @@ fn shut(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     step(cx, handle, close_menu);
 }
 
+/// The list of the mode, opened as a hand opens it (the owner's A1399): the chip of the model, and the row `Mode` of its first menu.
+fn open_list(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    step(cx, handle, |window, cx| {
+        open_mode_menu(window, cx);
+    });
+}
+
 /// What Claude Code says of itself with the mode `mode` on, as the Thread learns it.
 fn claude_in(mode: &str) -> Event {
     let mut said = fixtures::claude_code();
@@ -49,18 +56,18 @@ fn claude_at(cx: &mut TestAppContext, mode: &str, width: f32) -> (WindowGuard, A
     (guard, handle, terminal, view, boxes)
 }
 
-// ---- the access chip
+// ---- the mode
 
 #[gpui_kit::test]
-fn the_access_chip_is_there_for_the_usual_too_and_its_menu_is_three_levels_and_a_switch_that_ask_the_agent_for_its_own_values(cx: &mut TestAppContext) {
+fn the_mode_is_a_row_of_the_first_menu_for_the_usual_too_and_its_list_is_three_levels_and_a_switch_that_ask_the_agent_for_its_own_values(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view, boxes) = claude_at(cx, "default", 860.0);
-    let chip = *boxes.get("chat-opt-mode").unwrap_or_else(|| panic!("the chip is there at the usual: {:?}", names_with(&boxes, "chat-")));
-    assert_eq!(boxes["chat-setting-mode"], chip, "and it keeps both its names");
-    assert!(boxes.contains_key("chat-access-words") && boxes.contains_key("chat-opt-mode-mark"), "the lock and the word: {:?}", names_with(&boxes, "chat-"));
-    // (Mended to the new fact, the owner's A1395: the line under the card is gone and the access chip leads the card's own row, before the model.)
-    let field = boxes["chat-field"];
-    assert!(chip.0 < boxes["chat-setting-model"].0 && chip.1 >= field.1 - 0.5 && chip.1 + chip.3 <= field.1 + field.3 + 0.5, "first in the card's row, before the model and inside the card: {boxes:?}");
-    click(cx, handle, "chat-setting-mode");
+    // (Mended to the new fact, the owner's A1399: the mode is no chip of the card's row, and the usual leaves no mark on the chip of the model.)
+    assert!(!boxes.contains_key("chat-opt-mode") && !boxes.contains_key("chat-setting-mode") && !boxes.contains_key("chat-opt-mode-mark"), "{:?}", names_with(&boxes, "chat-"));
+    click(cx, handle, "chat-setting-model");
+    let first = seen(cx, handle);
+    assert_eq!(first["chat-opt-mode"], first["chat-model-row-mode"], "the row of the first menu is known by the name that the chip had: {:?}", names_with(&first, "chat-"));
+    shut(cx, handle);
+    open_list(cx, handle);
     let open = seen(cx, handle);
     let rows: Vec<_> =
         ["default", "acceptEdits", "bypassPermissions"].iter().map(|value| (*value, *open.get(&row_name("mode", value)).unwrap_or_else(|| panic!("a row of {value}: {:?}", names_with(&open, "chat-setting-mode-"))))).collect();
@@ -86,7 +93,7 @@ fn a_value_of_the_mode_that_is_no_level_is_a_row_under_the_levels_and_the_thread
     // Claude Code in `dontAsk`, which the table of levels has no level for: the chip says the agent's own word, and the menu has a row for it (checked) under the three levels, before the
     // hairline of the plan. Choosing a level goes back; and from a level the row goes to it again, which was no door at all while the menu listed the levels only.
     let (_guard, handle, terminal, _view, _boxes) = claude_at(cx, "dontAsk", 860.0);
-    click(cx, handle, "chat-setting-mode");
+    open_list(cx, handle);
     let open = seen(cx, handle);
     let own = *open.get(&row_name("mode", "dontAsk")).unwrap_or_else(|| panic!("a row of dontAsk, the value that is on: {:?}", names_with(&open, "chat-setting-mode-")));
     let (freest, plan) = (open[&row_name("mode", "bypassPermissions")], open[&row_name("mode", "plan")]);
@@ -101,7 +108,7 @@ fn a_value_of_the_mode_that_is_no_level_is_a_row_under_the_levels_and_the_thread
         drawn_at(window, cx, 860.0);
     });
     forget_told();
-    click(cx, handle, "chat-setting-mode");
+    open_list(cx, handle);
     click(cx, handle, &row_name("mode", "dontAsk"));
     assert_eq!(said_so(), [chat::Input::Set { id: "mode".into(), value: "dontAsk".into() }], "and the row of the value that is no level asks the agent for its own word of it");
 }
@@ -110,16 +117,16 @@ fn a_value_of_the_mode_that_is_no_level_is_a_row_under_the_levels_and_the_thread
 fn the_plan_switch_asks_for_the_plan_and_then_goes_back_to_the_level_the_mode_was_in(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, _view, _boxes) = claude_at(cx, "acceptEdits", 860.0);
     forget_told();
-    click(cx, handle, "chat-setting-mode");
+    open_list(cx, handle);
     click(cx, handle, &row_name("mode", "plan"));
     assert_eq!(said_so(), [chat::Input::Set { id: "mode".into(), value: "plan".into() }], "on: the agent's own plan");
-    // The agent says it is in the plan now: the chip says its own word (the plan is no level) and the switch is on.
+    // The agent says it is in the plan now: the chip of the model carries the mark (the plan is no level) and the switch is on.
     step(cx, handle, |window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&[claude_in("plan")], cx));
         drawn_at(window, cx, 860.0);
     });
     forget_told();
-    click(cx, handle, "chat-setting-mode");
+    open_list(cx, handle);
     click(cx, handle, &row_name("mode", "plan"));
     assert_eq!(said_so(), [chat::Input::Set { id: "mode".into(), value: "acceptEdits".into() }], "off: the mode it was in before the plan, not the agent's plain way");
 }
@@ -128,11 +135,11 @@ fn the_plan_switch_asks_for_the_plan_and_then_goes_back_to_the_level_the_mode_wa
 fn the_plan_goes_back_to_the_plain_way_where_nothing_was_remembered_and_a_level_picked_in_the_plan_is_the_way_out(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view, _boxes) = claude_at(cx, "plan", 860.0);
     forget_told();
-    click(cx, handle, "chat-setting-mode");
+    open_list(cx, handle);
     click(cx, handle, &row_name("mode", "plan"));
     assert_eq!(said_so(), [chat::Input::Set { id: "mode".into(), value: "default".into() }], "nothing was remembered: the agent's plain way");
     forget_told();
-    click(cx, handle, "chat-setting-mode");
+    open_list(cx, handle);
     click(cx, handle, &row_name("mode", "bypassPermissions"));
     assert_eq!(said_so(), [chat::Input::Set { id: "mode".into(), value: "bypassPermissions".into() }], "a level chosen in the plan is asked as it is");
 }
@@ -142,7 +149,7 @@ fn the_newest_codex_keeps_its_plan_in_an_option_of_its_own_and_the_switch_writes
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Codex"), Event::Settings { items: fixtures::learned(&fixtures::codex_new()) }]);
     step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
     forget_told();
-    click(cx, handle, "chat-setting-mode");
+    open_list(cx, handle);
     let open = seen(cx, handle);
     assert!(open.contains_key(&row_name("collaboration_mode", "plan")), "the switch is the option's own row: {:?}", names_with(&open, "chat-setting-"));
     click(cx, handle, &row_name("collaboration_mode", "plan"));
@@ -150,12 +157,15 @@ fn the_newest_codex_keeps_its_plan_in_an_option_of_its_own_and_the_switch_writes
 }
 
 #[gpui_kit::test]
-fn an_agent_with_no_level_to_name_opens_its_own_list_of_modes_and_one_with_no_mode_has_no_chip(cx: &mut TestAppContext) {
+fn an_agent_with_no_level_to_name_opens_its_own_list_of_modes_and_one_with_no_mode_has_no_row(cx: &mut TestAppContext) {
     // omp has Default and Plan and nothing of the three levels: its own list, with the plan as a row.
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("omp"), Event::Settings { items: fixtures::learned(&fixtures::omp_reasoning()) }]);
     let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
-    assert!(boxes.contains_key("chat-opt-mode"), "the chip is there: {:?}", names_with(&boxes, "chat-"));
-    click(cx, handle, "chat-setting-mode");
+    assert!(!boxes.contains_key("chat-opt-mode"), "the mode is no chip of the bar: {:?}", names_with(&boxes, "chat-"));
+    click(cx, handle, "chat-setting-model");
+    assert!(seen(cx, handle).contains_key("chat-model-row-mode"), "the row of the mode is in the first menu");
+    shut(cx, handle);
+    open_list(cx, handle);
     let open = seen(cx, handle);
     assert!(open.contains_key(&row_name("mode", "default")) && open.contains_key(&row_name("mode", "plan")), "its own two: {:?}", names_with(&open, "chat-setting-mode-"));
     assert!(!open.contains_key("chat-access-plan-track"), "no switch beside levels there are none of");
@@ -166,6 +176,8 @@ fn an_agent_with_no_level_to_name_opens_its_own_list_of_modes_and_one_with_no_mo
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Pi"), Event::Settings { items: fixtures::learned(&fixtures::pi()) }]);
     let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
     assert!(!boxes.contains_key("chat-opt-mode") && !boxes.contains_key("chat-setting-mode"), "{:?}", names_with(&boxes, "chat-"));
+    click(cx, handle, "chat-setting-model");
+    assert!(!seen(cx, handle).contains_key("chat-model-row-mode"), "and the first menu has no row of a mode");
 }
 
 // ---- the ring
