@@ -4168,6 +4168,9 @@ pub struct Sources {
     /// The ids of the sessions whose whole talk a tab of the window has, because the Thread was continued there with another agent: what was said in them is not found again as a Thread
     /// of its own while that tab is open (`Workspace::sessions_carried`).
     pub carried: Arc<Vec<String>>,
+    /// What is said while the files or the Threads are still being read and nothing that is typed is found yet (`no_files` or `no_words`, as they say it); empty when no read is going on. The rows that the
+    /// read will bring are not there yet, and that is no sign that nothing matches.
+    pub reading: String,
 }
 
 impl Sources {
@@ -6443,7 +6446,9 @@ impl Palette {
 fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<String>) {
     let typed = !rest.trim().is_empty();
     match narrow {
-        Narrow::Files if one.sources.files.is_empty() => (one.sources.no_files.clone(), None),
+        Narrow::Files if one.sources.files.is_empty() && !one.sources.no_files.is_empty() => (one.sources.no_files.clone(), None),
+        // The read is done and there is no file in it: a line with nothing on it would say less than this.
+        Narrow::Files if one.sources.files.is_empty() => (tr!("No files in this project").to_string(), None),
         Narrow::History if one.sources.history.is_empty() => (one.sources.no_history.clone(), None),
         Narrow::Words if one.sources.words.is_none() => (one.sources.no_words.clone(), None),
         Narrow::Words if !typed => (
@@ -6461,6 +6466,8 @@ fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<Stri
         ),
         // Nothing typed, so nothing was looked for: it is not that nothing matches, there is nothing to list yet.
         Narrow::Agents if !typed => (tr!("No agents or sessions to show yet").to_string(), None),
+        // Words typed and nothing found while a read is not done: the rows that it will bring are not there yet, and it is not yet that nothing matches.
+        Narrow::All if typed && !one.sources.reading.is_empty() => (one.sources.reading.clone(), None),
         // The prefixes are the chips under the field (`render`), and a page that is narrowed has its name in the field: not a sentence under these words.
         _ => (tr!("Nothing matches").to_string(), None),
     }
@@ -8304,3 +8311,6 @@ mod move_pane_to_tab_tests;
 // A command whose name begins with the typed words stands above the door to a row of the settings that the same words find: the order of the two and what is left alone.
 #[cfg(test)]
 mod door_order_tests;
+
+#[cfg(test)]
+mod nothing_words_tests;

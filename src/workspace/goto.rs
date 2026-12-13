@@ -51,6 +51,8 @@ pub(super) struct Goto {
     /// The files of a project, when this search had to read them itself.
     files: Option<FilesIndex>,
     reading_files: Option<Task<()>>,
+    /// The project whose files were asked of another computer and did not come back: its list is empty because of that, and is not the list of a project that has no file.
+    files_failed: Option<PathBuf>,
     /// Asks the palette to look again for what was not there yet (the commands of a shell are read on a thread of their own).
     again: Option<Task<()>>,
     /// The words that were said in the Threads, as last read (`session_index`): what the one search finds a message by; when it was
@@ -94,6 +96,7 @@ impl Goto {
             reading_sessions: None,
             files: None,
             reading_files: None,
+            files_failed: None,
             again: None,
             words: None,
             words_at: None,
@@ -225,7 +228,16 @@ impl Workspace {
         );
         // The sessions whose whole talk a tab of this window has are not found again by what was said in them (`Sources::carried`).
         let carried = Arc::new(self.sessions_carried(cx).into_iter().map(str::to_string).collect());
-        Sources { files, root, no_files, history, no_history, words, no_words, text_in, labels, carried }
+        // What is still being read, for the line that stands where nothing typed was found yet: the files first, then the Threads.
+        let reading_files = self.goto.reading_files.is_some() || self.files.reading.is_some();
+        let reading = if root.is_some() && files.is_empty() && reading_files && !no_files.is_empty() && self.goto.files_failed != root {
+            no_files.clone()
+        } else if words.is_none() && self.goto.reading_words.is_some() {
+            no_words.clone()
+        } else {
+            String::new()
+        };
+        Sources { files, root, no_files, history, no_history, words, no_words, text_in, labels, carried, reading }
     }
 
     /// The index of the words said in the Threads, as it is now, and why there is none when there is none. When it was never read or is old,
@@ -305,14 +317,18 @@ impl Workspace {
             return (None, none, tr!("This pane is not in a project folder, so there are no files to look through.").to_string());
         };
         if let Some(index) = self.files.index.as_ref().filter(|index| index.root == root) {
-            return (Some(root), index.files.clone(), String::new());
+            // The card's list is a provisional one while it reads: with nothing in it yet, it is the read that is not done, and not a project with no file.
+            let said = if index.partial && index.files.is_empty() { tr!("Reading the files of this project\u{2026}").to_string() } else { String::new() };
+            return (Some(root), index.files.clone(), said);
         }
         if let Some(index) = self.goto.files.as_ref().filter(|index| index.root == root) {
             let files = index.files.clone();
+            let failed = files.is_empty() && self.goto.files_failed.as_ref() == Some(&root);
+            let said = if failed { tr!("The files did not load").to_string() } else { String::new() };
             if index.at.elapsed() >= FILES_FRESH {
                 self.goto_read_files(root.clone(), cx);
             }
-            return (Some(root), files, String::new());
+            return (Some(root), files, said);
         }
         self.goto_read_files(root.clone(), cx);
         (Some(root), none, tr!("Reading the files of this project\u{2026}").to_string())
@@ -330,16 +346,19 @@ impl Workspace {
                 cx.background_executor()
                     .spawn(async move {
                         match far {
-                            Some(far) => {
-                                far.ask(Question::Index { root: far::text_of(&root) }).map(|told| told.files).unwrap_or_default()
-                            }
-                            None => files::index(&root),
+                            Some(far) => match far.ask(Question::Index { root: far::text_of(&root) }) {
+                                Ok(told) => (told.files, false),
+                                Err(_) => (Vec::new(), true),
+                            },
+                            None => (files::index(&root), false),
                         }
                     })
                     .await
             };
+            let (listed, failed) = listed;
             let _ = this.update(cx, |this, cx| {
                 this.goto.reading_files = None;
+                this.goto.files_failed = failed.then(|| root.clone());
                 this.goto.files = Some(FilesIndex { root, files: Arc::new(listed), at: Instant::now(), partial: false });
                 this.refresh_palette(cx);
             });
