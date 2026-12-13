@@ -705,10 +705,16 @@ impl Workspace {
     }
 
     /// Whether a sheet that puts itself away on Esc stands over the line that waits: the picture of a Thread and the gallery of its pictures, the list of agents that Control-Tab
-    /// holds open, and a sheet of the shell (the first-run screen, the import, the Looks editor, a question about a remote machine), which the shell tells the window of
-    /// (`update_covered`). The order of the layers puts the line under each of them (`layers.rs`), so the sheet has the first Esc and the line the second.
+    /// holds open, the two lists that the marks of the bar open (what can be updated, and the notices that were told), and a sheet of the shell (the first-run screen, the import,
+    /// the Looks editor, a question about a remote machine), which the shell tells the window of (`update_covered`). The order of the layers puts the line under each of them
+    /// (`layers.rs`), so the sheet has the first Esc and the line the second.
     fn a_sheet_is_over_the_line(&self) -> bool {
-        self.viewer.is_some() || self.picture_gallery.is_some() || self.recent.is_some() || self.update_covered()
+        self.viewer.is_some()
+            || self.picture_gallery.is_some()
+            || self.recent.is_some()
+            || self.update.list
+            || self.notices_list.open
+            || self.update_covered()
     }
 
     /// Whether something that Esc puts away is open over the panes.

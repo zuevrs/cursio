@@ -1,5 +1,6 @@
 //! A line that waits for an answer has Esc wherever the keyboard is (`listen_for_escape`), but a sheet over the window stands over it in the order of the layers (`layers.rs`) and has the
-//! first Esc, the line the second: the picture that a Thread shows large, and a sheet of the shell, which the shell tells the window of (`Workspace::set_update_covered`). Each is put
+//! first Esc, the line the second: the picture that a Thread shows large, the list of the notices that the mark of the bar opens, and a sheet of the shell, which the shell tells the window of
+//! (`Workspace::set_update_covered`). Each is put
 //! up the way the window puts it up; what is read is which of the two is still there after a key, never how either is drawn.
 
 use super::scene_tests::{press, scene, settle};
@@ -40,6 +41,25 @@ fn the_sheet_of_a_picture_has_the_first_escape_over_a_line_that_waits_and_the_li
     press(cx, handle, "escape");
     assert!(!sheet_is_up(cx), "the first Escape did not put the sheet away (the line under it took it: {})", !waits(cx, &workspace));
     assert!(waits(cx, &workspace), "the first Escape put away the line that is under the sheet");
+
+    press(cx, handle, "escape");
+    assert!(!waits(cx, &workspace), "the second Escape did not put the line away");
+}
+
+#[gpui_kit::test]
+fn the_list_of_notices_has_the_first_escape_over_a_line_that_waits_and_the_line_has_the_second(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace, _) = scene(cx);
+    ask_to_stop_a_clone(cx, handle, &workspace);
+    // What the mark of the notices does: the list opens over the panes and has the keyboard.
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_notices(window, cx))).expect("the window is open");
+    settle(cx, handle);
+    let list_is_open = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).notices_list.open);
+    assert!(list_is_open(cx), "the list of notices is not open");
+    assert!(waits(cx, &workspace), "the line that waits went when the list opened");
+
+    press(cx, handle, "escape");
+    assert!(!list_is_open(cx), "the first Escape did not put the list away (the line under it took it: {})", !waits(cx, &workspace));
+    assert!(waits(cx, &workspace), "the first Escape put away the line that is under the list");
 
     press(cx, handle, "escape");
     assert!(!waits(cx, &workspace), "the second Escape did not put the line away");
