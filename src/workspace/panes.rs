@@ -35,10 +35,16 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let persist = session.persistent();
+        // A window whose connection really is over ssh asks its Computer at once which programs it has: what its first start is judged by is then
+        // that Computer's and not this Mac's (`programs_there`). A window that has some other connection (a test's) reaches nothing.
+        let over_ssh = session.machine_name().is_some();
         let mut workspace = Self::build(scheme, config, session, &state, persist, machine, machines, window, cx);
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);
         workspace.browser_watch(window, cx);
+        if over_ssh && workspace.machine.is_some() {
+            workspace.card_know_askers(cx);
+        }
         // The layout that was just put back is handed to the thread that writes it at once, and not after the first change: the file still holds the mark that this start left in it
         // (`State::read_from`), and a window that is killed before its first save, which took most of a second, left the mark for the next start to count.
         workspace.save_soon(cx);

@@ -417,11 +417,11 @@ impl Workspace {
     }
 
     /// Whether a thread can be started with the default agent (the one `new_chat` would start). Which one is named does not matter to
-    /// this: there is one where any agent that speaks ACP can start, so no project's own default is asked for.
+    /// this: there is one where any agent that speaks ACP can start, so no project's own default is asked for. An agent stands as the window's own place has it (`standing_in_window`).
     fn can_start_thread(&self) -> bool {
         let merged = crate::catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
-        let state_of = |entry: &crate::catalogue::Entry| crate::catalogue::standing(entry, &dirs, &self.found);
+        let state_of = |entry: &crate::catalogue::Entry| self.standing_in_window(entry, &dirs);
         crate::catalogue::default_of(&merged.entries, None, &state_of).is_some()
     }
 

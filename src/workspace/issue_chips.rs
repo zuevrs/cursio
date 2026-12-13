@@ -273,4 +273,19 @@ esac"#;
             assert!(found.is_empty() && asked.len() == 1, "{said}: {found:?} {asked:?}");
         }
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn on_a_computer_one_look_asks_for_the_remotes_once_however_many_links_it_has() {
+        let script = r#"case "$*" in
+*remotes*) echo '{"ok":true,"remotes":[{"name":"origin","github":"acme/widgets"}]}' ;;
+*/issues/*) echo '{"ok":true,"item":{"kind":"issue","number":1,"title":"An issue","body":"","url":"https://github.com/acme/widgets/issues/1","labels":[],"state":"open"}}' ;;
+*) echo 'nothing like it' >&2; exit 1 ;;
+esac"#;
+        let links: Vec<Ref> = (1..=4).map(|number| Ref { owner: "acme".into(), repo: "widgets".into(), number, pull: false }).collect();
+        let (found, asked) = on_a_computer("chips-once", script, links);
+        assert_eq!(found.len(), 4, "{found:?} {asked:?}");
+        assert_eq!(asked.iter().filter(|call| call.contains("remotes")).count(), 1, "the Computer is asked for its remotes once for the look: {asked:?}");
+        assert_eq!(asked.len(), 5, "and once for each link: {asked:?}");
+    }
 }

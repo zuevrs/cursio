@@ -395,7 +395,7 @@ impl Workspace {
     /// The agent that a New Thread started in `cwd` takes: that of the profile the settings name for a new Thread (`default_profile_start`), else (`agent_for_new_thread`) the one
     /// used last in its project, else the one used last anywhere, else the one the settings name, else the first that is ready. It is the one place for the choice, asked by the
     /// press (`open_thread_tab_in`) and by the adapter that is held before the press (`warm_watch::first_new_thread`), so that the adapter that waits is the agent that the press
-    /// starts. None where no agent can be started.
+    /// starts. None where no agent can be started. An agent stands as the window's own place has it (`standing_in_window`): the window of a Computer starts what that Computer has.
     pub(super) fn agent_for_a_new_thread_in(&self, cwd: Option<&Path>, cx: &gpui_kit::App) -> Option<catalogue::Entry> {
         // The profile that the settings name for a new Thread comes first, with the very agent that a press on it starts, so the adapter that waits is that one too.
         if let Ok(Some((entry, _))) = self.default_profile_start() {
@@ -406,7 +406,7 @@ impl Workspace {
         let dirs = agents::search_dirs();
         // An agent that asked to sign in in a Thread here, and has said nothing since, is not the one for the next (`as_asked`).
         let signed_out = self.signed_out_here(&merged.entries, cx);
-        let state_of = |entry: &catalogue::Entry| as_asked(entry, catalogue::standing(entry, &dirs, &self.found), &signed_out);
+        let state_of = |entry: &catalogue::Entry| as_asked(entry, self.standing_in_window(entry, &dirs), &signed_out);
         let last = root.as_deref().and_then(|root| self.projects.agents.of(root));
         // The agent that the settings name is the one of the folder the Thread starts in: a project may say its own.
         let named = self.settings_in(cwd).default_chat_agent;

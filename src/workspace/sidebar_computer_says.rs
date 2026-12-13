@@ -97,7 +97,7 @@ fn cause_named(told: &str) -> Option<&'static str> {
     let has = |word: &str| lower.contains(word);
     if has("connection refused") {
         Some(tr!("Refused"))
-    } else if has("timed out") {
+    } else if has("timed out") || has("did not answer within") {
         Some(tr!("Timed out"))
     } else if has("could not resolve hostname") || has("name or service not known") || has("nodename nor servname") {
         Some(tr!("Unknown host"))
@@ -187,6 +187,15 @@ mod tests {
         assert_eq!(words("zsh:1: command not found: cursio"), Some(("No Cursio there".to_string(), Ink::Warn)));
         assert_eq!(words("devbox closed the connection without saying why"), Some(("Offline".to_string(), Ink::Danger)));
         assert_eq!(said(Status::Failed, false, None), Some(("Offline".to_string(), Ink::Danger, true)), "a failure that has no words with it is still one");
+    }
+
+    /// A computer that was given up on for not answering in the time it is given says what one that ssh itself timed out on says: for a person they are one cause, with one way back.
+    #[test]
+    fn a_computer_that_was_given_up_on_for_staying_silent_is_named_as_one_that_timed_out() {
+        let by_ssh = "connect to host devbox port 22: Operation timed out";
+        let silent = "me@devbox did not answer within 25 seconds\n\nIs it on, and is the network up?";
+        assert!(cause_named(by_ssh).is_some());
+        assert_eq!(cause_named(silent), cause_named(by_ssh));
     }
 
     /// The advice that follows ssh's own words names causes of its own and must not decide the words of the heading.

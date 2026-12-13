@@ -65,9 +65,10 @@ impl Workspace {
     // ---- who can be handed what ----------------------------------------------------------------------------------------------
 
     /// The agents that a session can be handed to: the ones that are installed and can start, but for the one it is with, each in
-    /// the form that suits it (a chat where the agent has one, else its own screen).
+    /// the form that suits it (a chat where the agent has one, else its own screen). Installed is as the window's own place has it: this Mac's
+    /// programs, and in the window of a Computer what that Computer said it has (`programs_there`), this Mac's until it has said.
     pub(super) fn hand_off_targets(&self, from: Option<Product>) -> Vec<Target> {
-        targets_in(&agents::available(&self.candidates, &self.found, self.machine.is_none()), from)
+        targets_in(&agents::available(&self.candidates, self.programs_there().unwrap_or(&self.found), self.machine.is_none()), from)
     }
 
     /// What the agent in a pane is, and where: none for a pane with no agent in it.

@@ -766,10 +766,7 @@ fn way_advice(said: &str, host: &str) -> Option<String> {
              connection: try again in a minute."
         )
     } else if has(&["timed out"]) {
-        format!(
-            "{host} cannot be reached: it did not answer. Is it on, and is the network (or the VPN) up? A firewall that drops what it \
-             does not allow looks the same."
-        )
+        no_answer_advice(host)
     } else if has(&["no route to host"]) {
         format!(
             "{host} cannot be reached: {} has no route to it. Is the network (or the VPN) up, and is the address right?",
@@ -797,6 +794,14 @@ fn way_advice(said: &str, host: &str) -> Option<String> {
     } else {
         return None;
     })
+}
+
+/// What to do about a computer that did not answer: the same words whether ssh said that the connection timed out or said nothing until the time that a computer is given was up.
+fn no_answer_advice(host: &str) -> String {
+    format!(
+        "{host} cannot be reached: it did not answer. Is it on, and is the network (or the VPN) up? A firewall that drops what it \
+         does not allow looks the same."
+    )
 }
 
 /// What ssh says of a login that went on, with a home folder that cannot be entered. It is told last: it is a warning, and a failure that
@@ -1762,7 +1767,8 @@ pub(crate) fn connect_inner(program: &str, machine: &MachineConfig, timeout: Dur
             } else if talked.load(Ordering::SeqCst) > 0 {
                 TALKING_LOGIN.to_string()
             } else if timed_out {
-                format!("{} did not answer within {} seconds", machine.host, timeout.as_secs())
+                // The cause, and a way back: a silent computer is told as one that timed out (`way_advice`), not left as a sentence with nothing to do.
+                format!("{} did not answer within {} seconds\n\n{}", machine.host, timeout.as_secs(), no_answer_advice(&machine.host))
             } else {
                 explain(&said, &machine.host)
             };
@@ -1821,6 +1827,8 @@ mod tests {
     mod remote_command;
     #[cfg(feature = "gui")]
     mod ask_through_the_window;
+    #[cfg(unix)]
+    mod ways_back;
 
     #[test]
     fn a_computer_is_told_from_the_build_it_says_it_is() {

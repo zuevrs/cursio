@@ -768,7 +768,8 @@ fn as_started_here(agent: &Agent, local: bool) -> Option<Agent> {
 /// The agents to show, given the programs found so far. An agent that has both forms is shown when either can be
 /// started, in the form that is asked for when it can be, and in the other when only that can. A screen that the person has
 /// to make before there is one (dsh's) can be started only once it is made, and only in a window on this Mac, which is what `local`
-/// says (`as_started_here`). `found` is what this Mac has, in every window.
+/// says (`as_started_here`). `found` is what the window's own place has: this Mac's in a window of this Mac, and in the window of a Computer
+/// what that Computer said it has (`Workspace::programs_there`), this Mac's until it has said.
 pub fn available(candidates: &[Agent], found: &HashSet<String>, local: bool) -> Vec<Agent> {
     let here = |command: &str| needs_of(command).is_some_and(|binary| found.contains(binary));
     candidates
