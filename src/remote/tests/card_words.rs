@@ -32,7 +32,8 @@ fn the_card_of_a_changed_host_key_has_the_advice_before_the_lines_that_ssh_said(
 
 #[test]
 fn a_failure_that_has_no_advice_is_shown_as_it_is() {
-    let made = explain("", "far");
-    assert!(!made.contains("\n\n"), "a computer that closed the connection without a word has one paragraph: {made:?}");
+    // Mended to the new fact: a connection that ends with no word has advice now (`closed_advice`), so the failure that has none is one that ssh words as nothing knows.
+    let made = explain("a word that ssh has never said", "far");
+    assert!(!made.contains("\n\n"), "a failure that nothing is known of has one paragraph: {made:?}");
     assert_eq!(card_words(&made), made);
 }
