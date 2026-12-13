@@ -4,7 +4,8 @@
 //! window's own buttons, and the panel does not lie over that card: there the key says so.
 //!
 //! The way in and the way back are the key, the line of the `...` (`panel_menu.rs`) and the button of the head (`files_view::fill_tool`, as a pane has its Zoom); the three say the same words
-//! (`fill_words`). The panel moves between its card and the room it fills (`follow_files_fill`) as it moves when it opens, instead of jumping.
+//! (`fill_words`). A double press on the bare stretch of the head (`head_press.rs`) is the same way, and so is Escape once nothing in the panel has anything left to put away (`escape_from_the_panel`),
+//! the way back only. The panel moves between its card and the room it fills (`follow_files_fill`) as it moves when it opens, instead of jumping.
 
 use super::tabs_side::Room;
 use super::*;
@@ -196,6 +197,43 @@ impl Workspace {
         self.touch(cx);
         cx.notify();
     }
+
+    /// The last rung of every Escape that a key of the panel takes. The panel's keys take Escape one thing at a time (the words of a field, what is picked, the file or the change that is read, a menu),
+    /// and the Escape that is left over gives the keyboard back to the pane. While the panel fills the window the pane is under it, so there the Escape puts the panel back (`toggle_files_fill`, as the
+    /// button and the key do), and the keyboard goes to the pane with it. The keys that ask are those of the panel's own stops, so the keyboard is in the panel: what a program in a pane is sent never
+    /// comes here.
+    pub(super) fn escape_from_the_panel(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let at = EscapeAt {
+            fills: self.fill_stands(window),
+            plain: !event.keystroke.modifiers.modified(),
+            repeats: event.is_held,
+            taken: self.covers_the_window() || self.sidebar.menu.is_some() || self.mark_menu.is_some() || cx.has_active_drag(),
+        };
+        if at.puts_the_panel_back() {
+            self.toggle_files_fill(window, cx);
+        } else {
+            self.focus_current(window, cx);
+        }
+    }
+}
+
+/// What stands between an Escape that the panel did not keep for itself and the way out of the fill: it puts the panel back only while the panel fills the window and nothing else has the key.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct EscapeAt {
+    /// The panel fills the window as the next frame draws it (`fill_stands`).
+    pub(super) fills: bool,
+    /// The key came alone: no Shift, Control, Option or Command is held with it.
+    pub(super) plain: bool,
+    /// The press is the system's repeat of a key that is held down: a held Escape puts away one thing, never two.
+    pub(super) repeats: bool,
+    /// A menu, the palette, a sheet or the like is up, or something is being dragged: the Escape is theirs.
+    pub(super) taken: bool,
+}
+
+impl EscapeAt {
+    pub(super) fn puts_the_panel_back(self) -> bool {
+        self.fills && self.plain && !self.repeats && !self.taken
+    }
 }
 
 #[cfg(test)]
@@ -325,5 +363,22 @@ mod tests {
         }
         assert_ne!(fill_words(false), fill_words(true));
         assert_ne!(fill_glyph(false), fill_glyph(true));
+    }
+
+    // The rule of the Escape that is left over once the panel's keys have taken theirs: it puts the panel back only while the panel fills the window, and only when nothing else has the key.
+    #[test]
+    fn an_escape_that_is_left_over_puts_the_panel_back_only_while_it_fills_the_window_and_nothing_else_has_the_key() {
+        let plain = EscapeAt { fills: true, plain: true, repeats: false, taken: false };
+        assert!(plain.puts_the_panel_back(), "the panel fills the window and the key came alone");
+        let stands_in_the_way = [
+            ("the panel is a card beside the panes", EscapeAt { fills: false, ..plain }),
+            ("a key is held with it", EscapeAt { plain: false, ..plain }),
+            ("it is the repeat of a key held down", EscapeAt { repeats: true, ..plain }),
+            ("a menu, a sheet or a drag has it", EscapeAt { taken: true, ..plain }),
+            ("a card, and a key held with it, and a repeat of it", EscapeAt { fills: false, plain: false, repeats: true, taken: true }),
+        ];
+        for (what, at) in stands_in_the_way {
+            assert!(!at.puts_the_panel_back(), "{what}");
+        }
     }
 }

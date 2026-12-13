@@ -2810,14 +2810,15 @@ impl Workspace {
             .when(ringed, |stop| stop.child(div().absolute().top_0().left_0().size_full().rounded_by(corner).shadow(design::focus_ring(&theme))))
     }
 
-    /// What a stop of the Tab key does with a key: Enter and Space press it, Esc gives the keyboard back to the pane. A stop of an overlay
-    /// (`of_overlay`) leaves Esc alone: it is the overlay's own, which puts the file or the change away, and the pane under it is not where
+    /// What a stop of the Tab key does with a key: Enter and Space press it, Esc gives the keyboard back to the pane (and puts the panel back first, where it fills the window and the stop is the
+    /// panel's: `escape_from_the_panel`). A stop of an overlay (`of_overlay`) leaves Esc alone: it is the overlay's own, which puts the file or the change away, and the pane under it is not where
     /// the keyboard should go while the overlay is up.
     fn stop_keys<F>(cx: &mut Context<Self>, name: &str, activate: F) -> impl Fn(&KeyDownEvent, &mut Window, &mut gpui_kit::App) + 'static
     where
         F: Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     {
         let overlay = of_overlay(name);
+        let panel = files_panel::is_files_stop(name);
         cx.listener(move |this, event: &KeyDownEvent, window, cx| {
             if event.keystroke.modifiers.platform || event.keystroke.modifiers.control || event.keystroke.modifiers.alt {
                 return;
@@ -2832,7 +2833,11 @@ impl Workspace {
                     cx.notify();
                 }
                 "escape" if !overlay => {
-                    this.focus_current(window, cx);
+                    if panel {
+                        this.escape_from_the_panel(event, window, cx);
+                    } else {
+                        this.focus_current(window, cx);
+                    }
                     cx.stop_propagation();
                     cx.notify();
                 }
@@ -3422,3 +3427,7 @@ mod repository_look_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/head_press_window_tests.rs"]
 mod head_press_window_tests;
+// Escape while the panel fills the window, in a window: what the panel's keys take first, and the Escape that is left over puts the panel back (`files_fill.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/fill_escape_window_tests.rs"]
+mod fill_escape_window_tests;

@@ -2163,7 +2163,7 @@ impl Workspace {
         true
     }
 
-    /// Handles keyboard navigation inside the Changes panel list (`Up`/`Down`/`Home`/`End`/`PageUp`/`PageDown`, a letter goes to the next file that begins with it, `Left`/`Right` fold, `Return`/`Space` preview, `Esc` back to pane).
+    /// Handles keyboard navigation inside the Changes panel list (`Up`/`Down`/`Home`/`End`/`PageUp`/`PageDown`, a letter goes to the next file that begins with it, `Left`/`Right` fold, `Return`/`Space` preview, `Esc` back to pane, or puts the panel back where it fills the window).
     pub(super) fn changes_list_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.changes_letter(event, cx) {
             return;
@@ -2175,7 +2175,7 @@ impl Workspace {
         }
         if key == "escape" {
             cx.stop_propagation();
-            self.focus_current(window, cx);
+            self.escape_from_the_panel(event, window, cx);
             return;
         }
         // An older turn stands in place of the rows of git, which the arrows would walk without being seen: its rows are looked at with a click.

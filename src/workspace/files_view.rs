@@ -272,14 +272,16 @@ impl Workspace {
     }
 
     /// The tool that fills the window with the panel and puts it back (`toggle_files_fill`): the line `Fill the window` of the `...` with a button of its own, as a pane has its Zoom, so that the way is
-    /// in sight and not found by reading a menu. Its picture and its words are the line's (`files_fill::fill_words`, `fill_glyph`) and turn over with the state of the panel; its tip adds the key.
-    /// It is drawn before the `...` and is the first of the tools to give way, except while the panel fills the window, when it is the one that is kept first (`card::tools_wanted`).
+    /// in sight and not found by reading a menu. Its picture and its words are the line's (`files_fill::fill_words`, `fill_glyph`) and turn over with the state of the panel; its tip adds the key, and
+    /// while the panel fills the window the other way back (Escape, `escape_from_the_panel`). It is drawn before the `...` and is the first of the tools to give way, except while the panel fills the
+    /// window, when it is the one that is kept first (`card::tools_wanted`).
     fn fill_tool(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let filling = self.files.fills;
+        let escape = filling.then(|| tr!("Escape does it too"));
         let button = probe::named(
             controls::icon_button("files-fill", super::files_fill::fill_glyph(filling), theme)
-                .tooltip(widgets::tip(super::files_fill::fill_words(filling), None, tip_keys("toggle-files-fill", "\u{21e7}\u{2318}M"), theme))
+                .tooltip(widgets::tip(super::files_fill::fill_words(filling), escape, tip_keys("toggle-files-fill", "\u{21e7}\u{2318}M"), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files_fill(window, cx))),
             || "files-fill".to_string(),
         );
@@ -741,7 +743,7 @@ impl Workspace {
                 |this, event: &KeyDownEvent, window, cx| {
                     if event.keystroke.key == "escape" {
                         cx.stop_propagation();
-                        this.focus_current(window, cx);
+                        this.escape_from_the_panel(event, window, cx);
                     }
                 },
             ));
@@ -763,7 +765,7 @@ impl Workspace {
                             cx.stop_propagation();
                         }
                         "escape" => {
-                            this.focus_current(window, cx);
+                            this.escape_from_the_panel(event, window, cx);
                             cx.stop_propagation();
                         }
                         _ => {}

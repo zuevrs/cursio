@@ -1406,11 +1406,19 @@ impl Workspace {
     }
 
     /// A key in the place where a file is looked for that is not for the
-    /// text: Enter names the file that is picked, Esc gives the keyboard
-    /// back, and the arrows pick another.
+    /// text: Enter names the file that is picked, Esc takes the words back
+    /// (with none, it gives the keyboard back to the pane, as the tree's does),
+    /// and the arrows pick another.
     pub(super) fn search_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
-            "escape" => self.end_search(window, cx),
+            "escape" => {
+                let typed = self.files.search.as_ref().is_some_and(|field| !field.read(cx).text().is_empty());
+                if typed {
+                    self.end_search(window, cx);
+                } else {
+                    self.escape_from_the_panel(event, window, cx);
+                }
+            }
             "enter" => match self.picked_file() {
                 Some(path) => {
                     self.mention_path(&path, window, cx);
@@ -1504,7 +1512,7 @@ impl Workspace {
 
     /// Handles keyboard navigation inside the Files tree: Up/Down/Home/End/PageUp/PageDown walk the rows, a letter goes to the next row that begins with it,
     /// Left/Right fold and unfold a folder (or move to the parent folder), Enter and Space open the file or toggle the folder, and Esc
-    /// gives the keyboard back to the pane.
+    /// gives the keyboard back to the pane (`escape_from_the_panel`: where the panel fills the window it puts the panel back).
     pub(super) fn files_tree_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A letter that the key typed, whatever the layout (and with AltGr, which is Control and Alt held together), goes to the next file or folder that begins with it.
         if self.files_tree_letter(event, cx) {
@@ -1525,7 +1533,7 @@ impl Workspace {
         let len = self.files.list_rows;
         if len == 0 {
             if event.keystroke.key == "escape" {
-                self.focus_current(window, cx);
+                self.escape_from_the_panel(event, window, cx);
                 cx.stop_propagation();
                 cx.notify();
             }
@@ -1614,10 +1622,10 @@ impl Workspace {
                     }
                 }
             }
-            // What is picked is let go first, and the keyboard stays on the tree; the next Esc gives it back to the pane (b5202).
+            // What is picked is let go first, and the keyboard stays on the tree; the next Esc gives it back to the pane (b5202), or puts the panel back where it fills the window.
             "escape" if !self.files_chosen().is_empty() => self.choice_clear(cx),
             "escape" => {
-                self.focus_current(window, cx);
+                self.escape_from_the_panel(event, window, cx);
             }
             _ => return,
         }

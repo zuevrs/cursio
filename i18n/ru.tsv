@@ -2002,6 +2002,7 @@ The remote URL was not copied: {why}.	URL удалённого репозито�
 Find a file	Найти файл
 Nothing here yet	Здесь пока ничего нет
 New file	Новый файл
+Escape does it too	То же делает Escape
 # src/workspace/float/fresh.rs
 New floating pane	Новая плавающая панель
 # src/workspace/foot_filter.rs

@@ -502,7 +502,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A key in the box that is not for the text: Escape takes the words out and, with none, gives the keyboard back to the pane; Return and the arrow down go on to the files that are left.
+    /// A key in the box that is not for the text: Escape takes the words out and, with none, gives the keyboard back to the pane (or puts the panel back where it fills the window); Return and the
+    /// arrow down go on to the files that are left.
     fn changes_filter_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
             "escape" => {
@@ -511,7 +512,7 @@ impl Workspace {
                 if typed {
                     self.changes_filter_clear(window, cx);
                 } else {
-                    self.focus_current(window, cx);
+                    self.escape_from_the_panel(event, window, cx);
                 }
             }
             "enter" | "down" => {
