@@ -292,7 +292,7 @@ impl SettingsView {
     }
 
     /// Cursio's own row: what runs, the newest where it is another, how the download of it stands and the one act that goes with that: `Update` (which opens the page of the release, as it
-    /// always did) until the file is whole, and then the file's `Show in Finder`; a download that failed has `Retry` (the look is made again, which downloads again) and `Copy details`.
+    /// always did) until the file is whole, and then the file's `Show in Finder`; a download that failed has `Retry` (the window fetches the file again at once, whatever the pause after a failure says: `Act::Download`) and `Copy details`.
     fn updates_cursio(&self, cx: &mut Context<Self>) -> Thing {
         let (says, hint) = self.cursio_state();
         let mut buttons = Vec::new();
@@ -309,7 +309,7 @@ impl SettingsView {
             let failed = matches!(standing, Standing::Failed(_));
             let update_kind = if whole.is_some() { Kind::Quiet } else { Kind::Primary };
             if failed {
-                buttons.push(self.updates_button("updates-retry-cursio", tr!("Retry"), Kind::Secondary, cx, |this, _, cx| this.check_now(cx)));
+                buttons.push(self.updates_button("updates-retry-cursio", tr!("Retry"), Kind::Secondary, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateFromWindow(Act::Download))));
             }
             if !matches!(standing, Standing::Going) && !failed {
                 buttons.push(self.updates_button("about-update", tr!("Update"), update_kind, cx, move |_, _, cx| crate::links::open(&url, cx)));

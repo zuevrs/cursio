@@ -6218,6 +6218,7 @@ ready, panes must end	готово, панели придётся заверши
 starting	запуск
 update stopped	обновление остановлено
 the download could not be started	не удалось начать загрузку
+The download could not be started	Не удалось начать загрузку
 another window of Cursio is at the download, so try again in a minute	другое окно Cursio занято загрузкой, повторите через минуту
 the signed checksums could not be looked at again, so try again in a minute	подписанные контрольные суммы не удалось проверить ещё раз, повторите через минуту
 {words}, so the new build was not started	{words}, поэтому новая сборка не запущена

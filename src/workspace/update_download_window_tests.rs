@@ -26,13 +26,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 #[cfg(unix)]
-const NEWEST: &str = "0.1.0-alpha.4";
+pub(super) const NEWEST: &str = "0.1.0-alpha.4";
 #[cfg(unix)]
-const TAG: &str = "v0.1.0-alpha.4";
+pub(super) const TAG: &str = "v0.1.0-alpha.4";
 #[cfg(unix)]
-const NAME: &str = "Cursio-0.1.0-alpha.4-arm64.dmg";
+pub(super) const NAME: &str = "Cursio-0.1.0-alpha.4-arm64.dmg";
 #[cfg(unix)]
-const BODY: &[u8] = b"abc";
+pub(super) const BODY: &[u8] = b"abc";
 /// The SHA-256 of `abc`: nothing in here is made by the code under test.
 #[cfg(unix)]
 const SUM: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
@@ -40,7 +40,7 @@ const SUM: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f2001
 /// GitHub and its asset host, as one `curl`: the head of `releases/latest` names the tag; the head of a file is a redirect to the asset host; a file is `abc` or its
 /// sum (`sum.bin`, `dmg.bin`), or ends in the code that `exit-sum` or `exit-dmg` says. Each start writes a line of its arguments to `calls`.
 #[cfg(unix)]
-fn world(dir: &Path) -> PathBuf {
+pub(super) fn world(dir: &Path) -> PathBuf {
     std::fs::write(dir.join("dmg.bin"), BODY).unwrap();
     std::fs::write(dir.join("sum.bin"), format!("{SUM}  {NAME}\n")).unwrap();
     let here = dir.display();
@@ -77,29 +77,29 @@ cat "$here/$kind.bin" > "$out" || exit 23
 
 /// The starts of the stand-in that asked for a file (they have `-o`).
 #[cfg(unix)]
-fn gets(dir: &Path) -> usize {
+pub(super) fn gets(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().filter(|line| line.contains(" -o ")).count())
 }
 
 #[cfg(unix)]
-fn the_file(dir: &Path) -> PathBuf {
+pub(super) fn the_file(dir: &Path) -> PathBuf {
     dir.join("updates").join(TAG).join(NAME)
 }
 
 /// A Mac that can take the file at all: the dmg is the build for Apple silicon.
 #[cfg(unix)]
-fn may() -> bool {
+pub(super) fn may() -> bool {
     super::update_download::MAY_DOWNLOAD
 }
 
 #[cfg(unix)]
-fn standing(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Standing {
+pub(super) fn standing(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Standing {
     cx.update(|cx| workspace.read(cx).update_standing())
 }
 
 /// The stands that the window told its shell, in order.
 #[cfg(unix)]
-fn heard(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<Vec<Standing>>> {
+pub(super) fn heard(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Rc<RefCell<Vec<Standing>>> {
     let log: Rc<RefCell<Vec<Standing>>> = Rc::default();
     let said = log.clone();
     cx.update(|cx| {

@@ -1050,6 +1050,9 @@ mod update_official;
 mod update_now_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_download_window_tests;
+// `Retry` on a failed download of a newer Cursio fetches the file again at once, and the row says how it ended.
+#[cfg(all(test, feature = "offscreen"))]
+mod update_retry_window_tests;
 // The check of the program that runs, as the window starts it: once for its file, never for an older version.
 #[cfg(all(test, feature = "offscreen"))]
 mod update_official_window_tests;

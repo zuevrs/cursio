@@ -26,6 +26,9 @@ use download::{Outcome, Standing};
 /// `download::System` knows which of the two this is, if either.
 pub(super) const MAY_DOWNLOAD: bool = download::System::this().is_some();
 
+/// What the row says when a press of `Retry` could not begin the download at all.
+const NOT_BEGUN: &str = tr_const!("The download could not be started");
+
 /// A download that this window has under way, or has waiting.
 pub(super) struct Fetching {
     /// The version that is fetched (the newest, as the record named it when the download was asked for).
@@ -99,6 +102,18 @@ impl Workspace {
         self.update_official_begin(cx);
         // A file that is whole already (an earlier look fetched it) is where the update that goes by itself begins (`install_updates`, `update_window.rs`).
         self.update_auto(cx);
+    }
+
+    /// `Retry` on a download that failed (`Act::Download`): the file is asked for again now. A look would not do it, for one made within a minute is answered from memory and `download::due` leaves
+    /// a version whose last try ended badly alone for a day, so the row used to say `Retry` and nothing came of the press. It is asked as a press of `Update` asks it, with no wait for the agents and no
+    /// pause, and nothing is opened. Where nothing could be begun the row says so, in place of offering the same press as if it had begun.
+    pub(super) fn update_download_again(&mut self, cx: &mut Context<Self>) {
+        if self.update_download_begin(true, cx) {
+            return;
+        }
+        self.update.standing = Standing::Failed(tr!(NOT_BEGUN).to_string());
+        self.update_changed(cx);
+        cx.notify();
     }
 
     /// `update_download_start`, or (`asked`) the download that a press of `Update` asks for on Windows or a Mac (`update_window.rs`): the person has said they want the file now, so it is

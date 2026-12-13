@@ -267,7 +267,7 @@ fn cursio_has_one_word_for_how_it_stands_and_the_line_under_its_name_says_where_
 }
 
 #[gpui_kit::test]
-fn a_download_that_failed_has_retry_and_copy_details_and_retry_looks_again(cx: &mut TestAppContext) {
+fn a_download_that_failed_has_retry_and_copy_details_and_retry_asks_the_window_for_the_file_again(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Updates, &Config::default());
     a_newer(cx, &view);
     tell(cx, &view, Standing::Failed("Bad checksum, so the file was removed".to_string()));
@@ -277,18 +277,19 @@ fn a_download_that_failed_has_retry_and_copy_details_and_retry_looks_again(cx: &
     click(cx, handle, "updates-copy-cursio");
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert_eq!(copied.as_deref(), Some("Bad checksum, so the file was removed"), "the words under the name are what goes on the clipboard");
-    let asked = Rc::new(RefCell::new(0));
+    let asked = Rc::new(RefCell::new((0, Vec::new())));
     let heard = asked.clone();
     cx.update(|cx| {
-        cx.subscribe(&view, move |_, event: &SettingsEvent, _| {
-            if matches!(event, SettingsEvent::CheckForUpdates) {
-                *heard.borrow_mut() += 1;
-            }
+        cx.subscribe(&view, move |_, event: &SettingsEvent, _| match event {
+            SettingsEvent::CheckForUpdates => heard.borrow_mut().0 += 1,
+            SettingsEvent::UpdateFromWindow(act) => heard.borrow_mut().1.push(*act),
+            _ => {}
         })
         .detach();
     });
     click(cx, handle, "updates-retry-cursio");
-    assert_eq!(*asked.borrow(), 1, "`Retry` makes the look again, which downloads again");
+    // MENDED to the new fact: a look is no retry (one within a minute is answered from memory, and the pause after a failure leaves the version alone for a day), so `Retry` asks the window for the file.
+    assert_eq!(*asked.borrow(), (0, vec![crate::workspace::update_told::Act::Download]), "`Retry` asks the window to fetch the file again and makes no look");
 }
 
 #[gpui_kit::test]

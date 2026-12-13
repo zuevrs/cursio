@@ -57,6 +57,8 @@ pub(crate) enum Act {
     Restart,
     /// `Later`: the card goes, and the start that the window would make by itself waits for the next launch.
     Later,
+    /// `Retry` after a download that failed: the file is asked for again now, whatever the pause after a failure says, and nothing is opened or put in place.
+    Download,
 }
 
 impl Workspace {
@@ -76,6 +78,7 @@ impl Workspace {
                 self.update_card_done();
                 cx.notify();
             }
+            Act::Download => self.update_download_again(cx),
         }
     }
 }
