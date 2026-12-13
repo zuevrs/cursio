@@ -25,7 +25,7 @@ fn the_sheet_of_a_picture_is_painted_over_the_process_card_docked_over_the_threa
         super::panes::set_pane_procs_for_test(THREAD, SHELL, Vec::new());
         ws
     });
-    // The pane shows a Thread whose agent left a build running: the tray over its field lists it (the same fixture as `proc_thread_window_tests`).
+    // The pane shows a Thread whose agent left a build running: the list that the chip of its foot opens over its field lists it (the same fixture as `proc_thread_window_tests`).
     let terminal = cx.update(|cx| workspace.read(cx).panes[&THREAD].terminal.clone());
     cx.update(|cx| {
         let hello = crate::chat::Event::Hello { who: "omp".into(), cwd: format!("/w/{THREAD}"), ready: true, session: Some(format!("viewer-over-dock-test-{THREAD}")) };
@@ -38,9 +38,11 @@ fn the_sheet_of_a_picture_is_painted_over_the_process_card_docked_over_the_threa
     render_frame(handle, cx);
     crate::widgets::advance_clock(Duration::from_millis(600));
     render_frame(handle, cx);
+    // MENDED to the new fact: the tray that stood over the field by itself is gone, and what the agent left running is a list that the chip `Running 1` opens: a card docked over the field while it is open.
+    super::popover_kit::open_chip(cx, handle, "chat-foot-chip-running", "chat-tray");
     probe::start_counting_places();
     render_frame(handle, cx);
-    assert!(probe::drawn_of("chat-tray-strip").is_some(), "the tray of the Thread is drawn over its field");
+    assert!(probe::drawn_of("chat-foot-card").is_some(), "the list of what runs is drawn over the Thread's field");
 
     // What `Expand` of a diagram does: the sheet of the picture opens over the window (the file is not there: the sheet is up all the same, with its note).
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_viewer(ThreadPicture::file(PathBuf::from("/viewer-over-dock-test/none.png"), ""), window, cx))).expect("the window is open");
@@ -48,6 +50,6 @@ fn the_sheet_of_a_picture_is_painted_over_the_process_card_docked_over_the_threa
     probe::start_counting_places();
     render_frame(handle, cx);
     assert!(probe::drawn_of("viewer-backdrop").is_some(), "the sheet of the picture is up");
-    assert!(probe::drawn_of("chat-tray-strip").is_some(), "and the tray is under it, drawn still");
-    assert_eq!(probe::painted_over("viewer-backdrop", "chat-tray-strip"), Some(true), "the sheet is painted after the tray, so it lies over it and the card takes none of its presses");
+    assert!(probe::drawn_of("chat-foot-card").is_some(), "and the list is under it, drawn still");
+    assert_eq!(probe::painted_over("viewer-backdrop", "chat-foot-card"), Some(true), "the sheet is painted after the list, so it lies over it and the card takes none of its presses");
 }
