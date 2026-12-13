@@ -21,6 +21,8 @@ mod reasons;
 mod workers;
 // Where the card hangs where the tabs are a list: beside it, never over the row it asks about.
 mod place;
+// A chip's card of the strip goes when the question of its close opens.
+mod card_gone;
 
 // Numbers that no other test gives a pane.
 const FIRST: PaneId = 9900;

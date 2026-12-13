@@ -777,7 +777,8 @@ impl Workspace {
                 let number = numbers.get(&ix).copied();
                 // The `+N` after the marks: quiet, and a probe of its own.
                 let more_label = move |more: String| probe::named(super::tab_stack::more_label(more, theme), move || format!("tab-more-{ix}"));
-                let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
+                // A menu, or the question that closing asks, is up: no card or tip of a chip comes over it, and one that was up when it opened goes (GPUI drops a tooltip whose builder is gone).
+                let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some() || self.close_ask_tab().is_some();
                 // A tab that was chosen with others wears the fill of the one in front (`tab_select.rs`).
                 let selected = self.is_chosen(tab.id);
                 // The pill of the tab in front is the plate that lies under the chips and glides from tab to tab (`strip_moves.rs`, b3313): the chip in the scrolling row that is
