@@ -4272,6 +4272,8 @@ pub struct Palette {
     key_recording: Option<key_recorder::Recording>,
     /// Set when this page was opened from another one that stays under it (`Workspace::stack_page`): Esc, and Backspace in an empty field, go back to that one and leave this.
     returns: bool,
+    /// Where the keyboard was when this page was made, before its field took it: what the window gives it back to when the search is put away with no pick (`Workspace::dismiss_palette`).
+    came_from: Option<FocusHandle>,
     /// How the tabs of the window hang together, for a page that lists them as a tree (`Shape`).
     shape: Shape,
     /// What is folded in that tree; it is kept by the key of a thing, so that it stands while the rows are made again (`tree::Folds`).
@@ -4602,6 +4604,8 @@ impl Palette {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        // Before the field takes the keyboard, at the end of this.
+        let came_from = window.focused(cx);
         let field = cx.new(|cx| Field::new(placeholder, theme, 16.0, window, cx));
         let subscription = cx.subscribe_in(&field, window, |this, _, _: &FieldEvent, window, cx| {
             this.field_changed(window, cx);
@@ -4703,6 +4707,7 @@ impl Palette {
             pane_to_tab: None,
             key_recording: None,
             returns: false,
+            came_from,
             shape: Shape::new(),
             folds: tree::Folds::new(tree_rows::SEARCH_OPEN_TO),
             navigator: false,
@@ -4760,6 +4765,11 @@ impl Palette {
     /// This page was opened from another one that stays under it (`returns`), or it has none under it any more.
     pub fn set_returns(&mut self, returns: bool) {
         self.returns = returns;
+    }
+
+    /// Where the keyboard was before this page took it (`came_from`).
+    pub fn came_from(&self) -> Option<FocusHandle> {
+        self.came_from.clone()
     }
 
     /// The page is in front again, after the one that stood over it was left: the keyboard is the field's, and the list is as it was left, with what was typed, the row that was lit and

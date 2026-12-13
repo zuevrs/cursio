@@ -3342,6 +3342,13 @@ mod keyboard_kit;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/program_closes_keyboard_tests.rs"]
 mod program_closes_keyboard_tests;
+// The search that is put away with no pick gives the keyboard back; and the keyboard through a walk of such things.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/palette_return_tests.rs"]
+mod palette_return_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/keys_walk_tests.rs"]
+mod keys_walk_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/field_dress_tests.rs"]
 mod field_dress_tests;

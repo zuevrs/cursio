@@ -43,7 +43,7 @@ impl Workspace {
 
     pub(super) fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
-            self.close_palette(window, cx);
+            self.dismiss_palette(window, cx);
             return;
         }
         // With `palette_keeps_text` it opens with the words of the last time in it, selected so that the first letter typed takes their place (b3632).
@@ -98,10 +98,11 @@ impl Workspace {
                 palette.update(cx, |palette, cx| palette.narrow_to(narrow, window, cx));
                 return;
             }
-            self.close_palette(window, cx);
             if one {
+                self.dismiss_palette(window, cx);
                 return;
             }
+            self.close_palette(window, cx);
         }
         let prefix = narrow.prefix().map(String::from).unwrap_or_default();
         self.open_one(&format!("{prefix}{seed}"), window, cx);
@@ -140,7 +141,7 @@ impl Workspace {
             palette,
             window,
             |this, palette, event: &PaletteEvent, window, cx| match event {
-                PaletteEvent::Dismiss => this.close_palette(window, cx),
+                PaletteEvent::Dismiss => this.dismiss_palette(window, cx),
                 PaletteEvent::Run { choice, alternate, other } => {
                     let (choice, alternate, other) = (choice.clone(), *alternate, *other);
                     // What is picked in the one search is remembered, so that it is at hand the next time.
@@ -207,10 +208,11 @@ impl Workspace {
     pub(super) fn open_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let was_history = self.palette.as_ref().is_some_and(|palette| palette.read(cx).is_history());
         if self.palette.is_some() {
+            if was_history {
+                self.dismiss_palette(window, cx);
+                return;
+            }
             self.close_palette(window, cx);
-        }
-        if was_history {
-            return;
         }
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
@@ -323,6 +325,22 @@ impl Workspace {
         self.leave_palette(window, cx);
     }
 
+    /// The search is put away with no pick (Escape, a press outside it, the key that opened it, a Back with no page behind): the keyboard goes back to the place that the search took it from when that place is
+    /// no pane's (the filter of a list, a field of a card), else to the pane in front, as it goes where the place is not drawn any more.
+    pub(super) fn dismiss_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The page that the search began on knows where the keyboard was; the pages that a pick opened over it were made with the keyboard in the pane.
+        let back = self.goto.pages.first().or(self.palette.as_ref()).and_then(|page| page.read(cx).came_from());
+        // A pane's own handle is for the pane in front to take (`focus_current` knows its Thread, its screen, the Browser's page).
+        let back = back.filter(|focus| !self.panes.values().any(|pane| pane.focus_handle(cx) == *focus));
+        self.close_palette(window, cx);
+        if let Some(focus) = back {
+            window.focus(&focus, cx);
+            if window.context_stack().is_empty() {
+                self.focus_current(window, cx);
+            }
+        }
+    }
+
     /// The page in front goes and the pages behind it stay, to be put in front of by `palette_back`, or let go of by `stack_page` when what was picked ends the search.
     fn leave_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // What was typed in the one search is kept for the next time, when the file asks for it (`palette_keeps_text`); in the window's memory only.
@@ -366,7 +384,7 @@ impl Workspace {
     /// was scrolled. With no page behind it is the end of the search.
     pub(super) fn palette_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = self.goto.pages.pop() else {
-            self.close_palette(window, cx);
+            self.dismiss_palette(window, cx);
             return;
         };
         // A question that a plugin put in the card that goes is answered as closed, and a look that was only being tried on goes back to the one in use.
