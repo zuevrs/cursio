@@ -2406,7 +2406,7 @@ impl Workspace {
         // The words of the session as a document stand with the lines that copy: only for a session whose file is on this computer and of an agent whose files are read.
         if session_markdown::offered(&seen, local) {
             let after_copy = lines.iter().position(|line| line.1 == "copy-command").or_else(|| lines.iter().position(|line| line.1 == "copy-id")).map_or(lines.len(), |at| at + 1);
-            lines.insert(after_copy, (tr!("Copy session as markdown").to_string(), "copy-markdown".to_string(), SessionDo::CopyMarkdown));
+            lines.insert(after_copy, (tr!("Copy session as Markdown").to_string(), "copy-markdown".to_string(), SessionDo::CopyMarkdown));
         }
         // Where its work stands: the branch its folder is on and the link of that branch's pull request, each only where there is one to copy, among the lines that copy
         // (before the session as a document, which is the last of them).

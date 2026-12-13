@@ -1181,9 +1181,9 @@ impl Workspace {
         }
         // The Thread as a document, beside the number of its session: only where the pane shows a Thread that has had something said in it.
         if self.has_thread_document(id, cx) {
-            rows.push((tr!("Copy Thread as markdown").to_string(), "copy-thread-markdown".to_string(), HeaderMenuDo::CopyThreadMarkdown, true));
+            rows.push((tr!("Copy Thread as Markdown").to_string(), "copy-thread-markdown".to_string(), HeaderMenuDo::CopyThreadMarkdown, true));
             rows.push((tr!("Export Thread\u{2026}").to_string(), "export-thread".to_string(), HeaderMenuDo::ExportThread, true));
-            rows.push((tr!("Export Thread as markdown\u{2026}").to_string(), "export-thread-markdown".to_string(), HeaderMenuDo::ExportThreadMarkdown, true));
+            rows.push((tr!("Export Thread as Markdown\u{2026}").to_string(), "export-thread-markdown".to_string(), HeaderMenuDo::ExportThreadMarkdown, true));
         }
         // The work of the last turn that the reader has looked at can be marked as not seen: the `New` line comes back over it.
         if self.can_mark_thread_unread(id, cx) {

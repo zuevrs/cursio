@@ -1900,7 +1900,7 @@ Ungrouped	Без группы
 # src/workspace/card/session_markdown.rs
 That session could not be read	Не удалось прочитать эту сессию
 Nothing was said in that session	В этой сессии ничего не говорилось
-Session copied as markdown	Сессия скопирована как markdown
+Session copied as Markdown	Сессия скопирована как Markdown
 # src/workspace/card/session_presence.rs
 {n} other window attached	{n} другое окно подключено	{n} других окна подключены	{n} других окон подключены
 away for {length}	неактивно уже {length}
@@ -1926,7 +1926,7 @@ Show archived	Показать архивные
 Archive all	Архивировать все
 Mark all as read	Отметить все как прочитанные
 Archive older sessions	Архивировать старые сессии
-Copy session as markdown	Копировать сессию как markdown
+Copy session as Markdown	Копировать сессию как Markdown
 Branch copied	Ветка скопирована
 Pull request link copied	Ссылка на пулл-реквест скопирована
 # src/workspace/card/session_select.rs
@@ -2086,7 +2086,7 @@ There is no other pane to go to	Нет другой панели, куда мо�
 There is no earlier pane to go back to	Нет предыдущей панели, к которой можно вернуться
 # src/workspace/pane_view.rs
 Export Thread…	Экспортировать Тред…
-Export Thread as markdown…	Экспортировать Тред как markdown…
+Export Thread as Markdown…	Экспортировать Тред как Markdown…
 Window menu	Меню окна
 Rename pane	Переименовать панель
 Asleep	Спит
@@ -5602,7 +5602,7 @@ Track as agent	Отслеживать как агента
 Not an agent	Не агент
 Branch: {branch}	Ветка: {branch}
 Status: {word}	Статус: {word}
-Copy Thread as markdown	Копировать Тред как markdown
+Copy Thread as Markdown	Копировать Тред как Markdown
 Put the panes back	Вернуть панели на место
 Zoom…	Масштаб…
 Can’t see its state	Не видно его состояния
@@ -6136,7 +6136,7 @@ GitHub took the merge of #{number}. The card follows when GitHub says so.	GitHub
 The branch and the worktree stay until you archive the task.	Ветка и рабочее дерево остаются, пока вы не отправите задачу в архив.
 The branch stays. The worktree stays for {}, or until you archive the task, and is then cleaned away if nothing in it would be lost.	Ветка остаётся. Рабочее дерево остаётся на {} или пока вы не отправите задачу в архив, а затем убирается, если в нём ничего не потеряется.
 # src/workspace/thread_export.rs
-Thread copied as markdown	Тред скопирован как markdown
+Thread copied as Markdown	Тред скопирован как Markdown
 # src/workspace/update_notice.rs
 {n} update	{n} обновление	{n} обновления	{n} обновлений
 {} {} is out	{} {}: вышла новая версия

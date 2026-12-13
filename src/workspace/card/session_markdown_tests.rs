@@ -94,7 +94,8 @@ fn copy_session_as_markdown_puts_the_words_of_the_file_on_the_clipboard_and_tell
     let at = |words: &str| text.find(words).unwrap_or_else(|| panic!("{words:?} is in the document: {text}"));
     assert!(at("Fix the login page") < at("I changed the form.") && at("I changed the form.") < at("And the tests?") && at("And the tests?") < at("They pass now."), "{text}");
     assert!(!text.contains("toolsecret"), "what a tool printed is no words of the session: {text}");
-    assert_eq!(told.borrow().as_slice(), ["Session copied as markdown"], "and the shell is told so");
+    // Markdown is a name, so the note spells it with a capital as the menus do.
+    assert_eq!(told.borrow().as_slice(), ["Session copied as Markdown"], "and the shell is told so");
 }
 
 #[gpui_kit::test]

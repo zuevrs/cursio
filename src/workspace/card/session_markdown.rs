@@ -39,7 +39,7 @@ impl Workspace {
                     Some(text) if text.is_empty() => tr!("Nothing was said in that session").to_string(),
                     Some(text) => {
                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
-                        tr!("Session copied as markdown").to_string()
+                        tr!("Session copied as Markdown").to_string()
                     }
                 };
                 cx.emit(WorkspaceEvent::Tell(line));

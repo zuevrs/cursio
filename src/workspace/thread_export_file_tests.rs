@@ -394,7 +394,8 @@ fn the_palette_lists_the_markdown_file_for_the_thread_in_front_and_it_asks_the_s
     let (handle, workspace) = (stage.handle, stage.workspace.clone());
     // The entry is told by its words, as a person finds it by typing them: the command is whatever the entry carries.
     let entry = |cx: &mut TestAppContext| {
-        cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open").into_iter().find(|entry| entry.title == "Export Thread as markdown\u{2026}")
+        // Markdown is a name, so the title spells it with a capital.
+        cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open").into_iter().find(|entry| entry.title == "Export Thread as Markdown\u{2026}")
     };
     assert!(entry(cx).is_none(), "a Terminal is in front");
     hears(cx, &stage, stage.thread, vec![Event::Reset, hello()]);

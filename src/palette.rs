@@ -737,8 +737,8 @@ pub enum Command {
     /// or block, search, find a letter and copy, as Vim's do (`copy_mode`, `view/copy_mode_pane.rs`). Its key is Command-Shift-E (Alt-Shift-E on Windows). A Thread has no
     /// screen of a shell to go over, so the window says so there.
     CopyMode,
-    /// Writes the Thread in front, where it has had something said in it, as the Markdown document that `Copy Thread as markdown` makes, to a file whose place the dialog of the system asks
-    /// for, as the line `Export Thread as markdown...` of the pane's head menu does for its own pane. It has no key of its own.
+    /// Writes the Thread in front, where it has had something said in it, as the Markdown document that `Copy Thread as Markdown` makes, to a file whose place the dialog of the system asks
+    /// for, as the line `Export Thread as Markdown...` of the pane's head menu does for its own pane. It has no key of its own.
     ExportThreadMarkdown,
     /// The session of the pane that has the keyboard, put into the fold at the foot of the Sessions list as the row's own Archive does (`workspace/card/session_rows.rs`, b3700; Shift-Command-E;
     /// Cursor's `archiveActiveAgent`). Offered where the pane has a session that is not in the fold. It is not `Archive task`, which takes a Worktree away.
@@ -1645,7 +1645,7 @@ impl Command {
             Command::RevealPaneHead => tr_const!("Reveal pane head"),
             Command::ZenMode => tr_const!("Enter Zen mode"),
             Command::CopyMode => tr_const!("Copy mode"),
-            Command::ExportThreadMarkdown => tr_const!("Export Thread as markdown\u{2026}"),
+            Command::ExportThreadMarkdown => tr_const!("Export Thread as Markdown\u{2026}"),
             Command::CloseWindow => tr_const!("Close window"),
             Command::GoToDirectory => tr_const!("Go to folder\u{2026}"),
             Command::GoToFolderInNewTab => tr_const!("Go to folder in new tab\u{2026}"),

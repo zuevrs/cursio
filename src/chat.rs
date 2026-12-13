@@ -4744,7 +4744,7 @@ mod help_card;
 #[allow(unused_imports)]
 pub use help_card::{HelpCard, HelpRow};
 
-/// A Thread as one Markdown document, for the line `Copy Thread as markdown` of a pane's head menu.
+/// A Thread as one Markdown document, for the line `Copy Thread as Markdown` of a pane's head menu.
 pub mod export;
 #[cfg(all(test, feature = "gui"))]
 mod export_tests;

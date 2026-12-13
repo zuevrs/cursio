@@ -97,7 +97,8 @@ fn the_head_menu_of_a_thread_that_has_said_something_has_the_line_beside_the_ses
     hears(cx, &workspace, thread, conversation());
     show(cx, handle, &workspace, 1);
     let line = rows(cx, &workspace, thread).into_iter().find(|(_, key, _, _)| key == LINE).expect("the line is in the head menu of the Thread");
-    assert_eq!((line.0.as_str(), line.2, line.3), ("Copy Thread as markdown", HeaderMenuDo::CopyThreadMarkdown, true));
+    // Markdown is a name, so the line spells it with a capital.
+    assert_eq!((line.0.as_str(), line.2, line.3), ("Copy Thread as Markdown", HeaderMenuDo::CopyThreadMarkdown, true));
     // The lines that carry a session on stand together: the line of the document is in their group, after the session's own number.
     let keys = keys_of(cx, &workspace, thread);
     let (id, document) = (keys.iter().position(|key| key == "copy-session-id"), keys.iter().position(|key| key == LINE));
@@ -117,7 +118,8 @@ fn a_press_puts_the_document_of_its_own_thread_on_the_clipboard_and_says_so(cx: 
     put(cx, "what I copied");
     choose(cx, handle, &workspace, thread);
     assert_eq!(clipboard(cx).as_deref(), Some("# Thread with Claude\n\n## You\n\nhow do I build it\n\n## Claude\n\nRun `cargo build`.\n"));
-    assert_eq!(note_of(cx, &workspace, thread).as_deref(), Some("Thread copied as markdown"));
+    // Markdown is a name, so the note spells it with a capital.
+    assert_eq!(note_of(cx, &workspace, thread).as_deref(), Some("Thread copied as Markdown"));
 }
 
 #[gpui_kit::test]
