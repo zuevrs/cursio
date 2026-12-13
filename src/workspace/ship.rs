@@ -352,10 +352,10 @@ impl Do {
             Do::Commit { .. } => tr!("Committing\u{2026}"),
             Do::Push { .. } | Do::Force => tr!("Pushing\u{2026}"),
             Do::Pull => tr!("Pulling\u{2026}"),
-            Do::PrCreate { .. } => tr!("Making the pull request\u{2026}"),
+            Do::PrCreate { .. } => tr!("Creating the pull request\u{2026}"),
             Do::PrEdit { .. } => tr!("Saving\u{2026}"),
             Do::Discard(_) => tr!("Discarding\u{2026}"),
-            Do::Switch { create: true, .. } => tr!("Making the branch\u{2026}"),
+            Do::Switch { create: true, .. } => tr!("Creating the branch\u{2026}"),
             Do::Switch { .. } => tr!("Switching\u{2026}"),
             Do::Undo => tr!("Taking the commit back\u{2026}"),
             Do::CiReport | Do::PrComments => tr!("Reading the pull request\u{2026}"),
@@ -379,10 +379,10 @@ pub(super) fn is_commit_word(doing: &str) -> bool {
     said.starts_with("Commit") || said.starts_with("Amend")
 }
 
-/// Whether the word of what is going on (`Do::doing`) is the one of a pull, a push or the making of a pull request or a branch, which the push row says under it (read as `is_commit_word` reads).
+/// Whether the word of what is going on (`Do::doing`) is the one of a pull, a push or the creating of a pull request or a branch, which the push row says under it (read as `is_commit_word` reads).
 pub(super) fn is_net_word(doing: &str) -> bool {
     let said = crate::i18n::source(doing);
-    said.starts_with("Pulling") || said.starts_with("Making") || said.starts_with("Pushing")
+    said.starts_with("Pulling") || said.starts_with("Creating") || said.starts_with("Pushing")
 }
 
 /// What `cursio git --json` printed, as the answer it is: the object when it said `ok`, else the error that it named (or
@@ -686,7 +686,7 @@ pub(super) fn commit_key() -> &'static str {
 /// Why the Commit button does not commit, in the words of its tooltip; none when it does.
 pub(super) fn commit_block(staged: usize, conflicts: usize, message_empty: bool, amend: bool, busy: bool) -> Option<&'static str> {
     if busy {
-        Some(tr!("Something is being done: wait for it"))
+        Some(tr!("Another git step is running"))
     } else if conflicts > 0 {
         Some(tr!("Files are in conflict: settle them first"))
     } else if staged == 0 && !amend {
@@ -2297,7 +2297,7 @@ impl Workspace {
         }
     }
 
-    /// A click on "Revert hunk": what it throws away is in no commit and cannot be taken back, so the first click turns the button into a question and the second, on that
+    /// A click on "Discard hunk": what it throws away is in no commit and cannot be taken back, so the first click turns the button into a question and the second, on that
     /// same piece and once the question could be read, does it, as a click on Discard does for a file (`repeated` is the second click of a double click, which does not).
     pub(super) fn ship_ask_revert_hunk(&mut self, ix: usize, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some((path, head, scope)) = self.files.card.peek_hunk(ix) else { return };
@@ -3323,7 +3323,8 @@ mod tests {
     #[test]
     fn the_commit_button_says_why_it_does_not_commit_in_the_order_that_matters() {
         assert_eq!(commit_block(2, 0, false, false, false), None);
-        assert_eq!(commit_block(2, 0, false, false, true), Some("Something is being done: wait for it"));
+        // Mended: the reason says what is going on (a git step), not that something is.
+        assert_eq!(commit_block(2, 0, false, false, true), Some("Another git step is running"));
         assert_eq!(commit_block(2, 1, false, false, false), Some("Files are in conflict: settle them first"));
         assert_eq!(commit_block(0, 0, false, false, false), Some("Nothing is staged: tick the files to commit"));
         assert_eq!(commit_block(1, 0, true, false, false), Some("Write the message first"));
@@ -3677,7 +3678,8 @@ mod tests {
         );
         assert_eq!(Do::CheckLog { name: "build".into(), link: None }.words(), ["check-log", "--name", "build"]);
         assert_eq!(Do::Undo.doing(), "Taking the commit back\u{2026}");
-        assert_eq!(Do::Switch { branch: "a".into(), create: true }.doing(), "Making the branch\u{2026}");
+        // Mended: the word of creating a branch is `Creating`, as it is on the button and in the sheet.
+        assert_eq!(Do::Switch { branch: "a".into(), create: true }.doing(), "Creating the branch\u{2026}");
     }
 
     const PULL: &str = r#"{"number":12,"url":"https://github.com/o/r/pull/12","title":"Add a thing","head":"feature/x","base":"main"}"#;

@@ -214,6 +214,11 @@ impl Gone {
         let then = if self.stuck { tr!("Cursio waits for you to put that right") } else { tr!("Cursio asks again by itself") };
         match &self.why {
             Some(why) => {
+                // A Computer that waits for a person gives the `short` of its need as the why: it is said as the chip says it, with a capital and in the window's language.
+                let why = match crate::remote::Needs::of_short(why) {
+                    Some(needs) => needs.title(),
+                    None => why.as_str(),
+                };
                 let said = |why: &str| format!("{seen}. {why}. {then}.");
                 // What is left of the room after the words round the line of why.
                 let room = SAID_ROOM.saturating_sub(said("").chars().count());
@@ -4616,9 +4621,10 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!(gone(Some(10), 1, 1, None, false).words(), "It had 1 agent then, and it waited for you. Cursio asks again by itself.");
         assert_eq!(gone(Some(10), 1, 0, Some("Connection refused"), false).words(), "It had 1 agent then. Connection refused. Cursio asks again by itself.");
         // A login that is refused is not asked again until the user has seen to it.
+        // Mended: the why of a Computer that waits for a person is said as its chip says it (`Needs a login`), not in the lower case of `Needs::short`.
         assert_eq!(
             gone(None, 0, 0, Some("needs a login"), true).words(),
-            "Nothing is known of it yet. needs a login. Cursio waits for you to put that right."
+            "Nothing is known of it yet. Needs a login. Cursio waits for you to put that right."
         );
         // It has no pane and says "Unreachable", not "Idle".
         let entry = Agent { gone: Some(gone(None, 0, 0, None, false)), ..agent(0, Look::Idle) };

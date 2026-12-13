@@ -354,7 +354,7 @@ impl Workspace {
                         .flex_1()
                         .justify_center()
                         .tooltip(widgets::tip_rows_of(
-                            vec![(SharedString::from(tr!("Put their names on the line of the agent")), None)],
+                            vec![(SharedString::from(tr!("Add their names to the prompt")), None)],
                             Some(SharedString::from(tr_f!("Hold {key} to pick more, Shift for a run", key = pick_more_key()))),
                             theme,
                         ))

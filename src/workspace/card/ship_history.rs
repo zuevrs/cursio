@@ -26,7 +26,7 @@ impl Workspace {
     pub(in crate::workspace) fn history_open(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let Ok((place, root)) = self.ship_target() else { return };
         if !self.files.tree.as_ref().is_some_and(|tree| self.in_repository(tree)) {
-            self.say_here(tr!("The history is of a project that git keeps, and this folder is not in one").to_string(), true, cx);
+            self.say_here(tr!("This folder is not in a git project, so it has no history").to_string(), true, cx);
             return;
         }
         let Some(rel) = path.strip_prefix(&root).ok().map(|rel| crate::os_paths::with_slashes(&rel.to_string_lossy()).into_owned()).filter(|rel| !rel.is_empty()) else {

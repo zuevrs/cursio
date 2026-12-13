@@ -110,7 +110,7 @@ pub(super) fn merge_view_for(facts: Option<&Result<MergeFacts, String>>, branch:
     let Some(pr) = &facts.pr else {
         let lines = vec![
             (tr_f!("{branch} has no pull request, and Cursio merges only a pull request.", branch = branch), Line::Warning),
-            (tr!("Ship it first: the Changes panel makes the pull request.").to_string(), Line::Plain),
+            (tr!("Ship it first: the Changes panel creates the pull request.").to_string(), Line::Plain),
         ];
         return held(tr_f!("Merge {branch} into {base}?", branch = branch, base = base), lines, button);
     };

@@ -299,7 +299,7 @@ pub const NOT_THERE: &str = "Cursio is not installed on that computer, or is not
 /// The one line that a computer's row says when Cursio is not on it. It is short on purpose: the row has the width of the card and
 /// this is the sentence that carries the way on, and a longer one (`NOT_THERE` and what to do) was cut in the middle of its last
 /// words at the edge of the card (`P2-12`). The words of the config (`command`) are in `Needs::hint`, for the command line.
-pub const NOT_ON_THE_COMPUTER: &str = "Cursio is not on that computer. Install it there, or tell Cursio where it is.";
+pub const NOT_ON_THE_COMPUTER: &str = tr_const!("Cursio is not on that computer. Install it there, or tell Cursio where it is.");
 
 /// What is said when a computer prints text as a login begins and never gets to the line that says Cursio is there: Cursio cannot tell
 /// that text from its own conversation, so it will not talk through it, and what mends it is in the person's own files there.
@@ -498,6 +498,23 @@ impl Needs {
             Needs::Build => "other build there",
         }
     }
+
+    /// The same five as `short`, as a chip says them: with a capital and in the window's language (`short` stays what a log, a pin and the
+    /// comparison of two states hold).
+    pub fn title(self) -> &'static str {
+        match self {
+            Needs::Login => tr!("Needs a login"),
+            Needs::HostKey { changed: false } => tr!("Unknown host key"),
+            Needs::HostKey { changed: true } => tr!("Host key changed"),
+            Needs::Cursio => tr!("No Cursio there"),
+            Needs::Build => tr!("Other build there"),
+        }
+    }
+
+    /// The need whose `short` these words are: what a log, a state and the card of a Computer that is far away hold of it.
+    pub fn of_short(short: &str) -> Option<Needs> {
+        [Needs::Login, Needs::HostKey { changed: false }, Needs::HostKey { changed: true }, Needs::Cursio, Needs::Build].into_iter().find(|needs| needs.short() == short)
+    }
 }
 
 /// The line that logs in to a Computer once by hand, to be typed into a terminal: `ssh`, the options that the Computer's own entry gives it, and its place. It has none of
@@ -539,28 +556,28 @@ pub fn row_state(needs: Option<Needs>, reached: bool, asked: bool, host: &str) -
     match needs {
         Some(Needs::Login) => (
             "Needs a login",
-            Some(format!("Add your key to {host}")),
+            Some(tr_f!("Add your key to {host}", host = host)),
             Some(Needs::Login.hint(host)),
         ),
         Some(Needs::HostKey { changed: true }) => (
             "Host key changed",
-            Some(format!("The key of {bare} is not the one on record. Someone may be between you and it.")),
+            Some(tr_f!("The key of {bare} is not the one on record. Someone may be between you and it.", bare = bare)),
             Some(Needs::HostKey { changed: true }.hint(host)),
         ),
         Some(Needs::HostKey { changed: false }) => (
             "Unknown host key",
-            Some(format!("Connect to {host} in a terminal once to trust its key.")),
+            Some(tr_f!("Connect to {host} in a terminal once to trust its key.", host = host)),
             Some(Needs::HostKey { changed: false }.hint(host)),
         ),
-        Some(Needs::Cursio) => ("Cursio is not there yet", Some(NOT_ON_THE_COMPUTER.to_string()), None),
+        Some(Needs::Cursio) => ("Cursio is not there yet", Some(tr!(NOT_ON_THE_COMPUTER).to_string()), None),
         Some(Needs::Build) => (
             "Other build there",
-            Some(format!("The session server on {host} was made by another Cursio than this one.")),
+            Some(tr_f!("The session server on {host} was made by another Cursio than this one.", host = host)),
             Some(Needs::Build.hint(host)),
         ),
         None => (
             "Cannot be reached",
-            Some(format!("{host} cannot be reached. Is it on, and is the network up?")),
+            Some(tr_f!("{host} cannot be reached. Is it on, and is the network up?", host = host)),
             None,
         ),
     }

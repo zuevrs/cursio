@@ -144,15 +144,16 @@ fn the_card_of_a_note_says_its_line_and_how_it_stands_with_the_agent() {
     note.hand_over("Alpha", std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000));
     let facts = kit::note_facts(&note);
     assert_eq!(facts.mood, kit::Mood::Sent);
-    // The head line of the card says that it went and when, in a few words (it cut `sent to Clau…` before); to whom is the tip's.
-    assert!(facts.state.starts_with("sent · "), "it went: {}", facts.state);
-    assert_eq!(facts.state.chars().count(), "sent · 16:02".chars().count(), "and when, as hours and minutes: {}", facts.state);
-    assert!(facts.state_whole.starts_with("sent to Alpha · "), "to whom, in the tip: {}", facts.state_whole);
-    assert!(facts.state_whole.ends_with(&facts.state["sent · ".len()..]), "at the same time: {}", facts.state_whole);
+    // The head line of the card says that it went and when, in a few words (it cut `added to Clau…` before); to whom is the tip's.
+    // Mended: the word is `added`, as the button's is (`Add to prompt`): the comments go on the prompt, and nothing is sent until the person sends the message.
+    assert!(facts.state.starts_with("added · "), "it went: {}", facts.state);
+    assert_eq!(facts.state.chars().count(), "added · 16:02".chars().count(), "and when, as hours and minutes: {}", facts.state);
+    assert!(facts.state_whole.starts_with("added to Alpha · "), "to whom, in the tip: {}", facts.state_whole);
+    assert!(facts.state_whole.ends_with(&facts.state["added · ".len()..]), "at the same time: {}", facts.state_whole);
 
     note.rewrite("Add the build command, and the test one.".to_string());
     let facts = kit::note_facts(&note);
-    assert_eq!((facts.mood, facts.state.as_str(), facts.words.as_str()), (kit::Mood::Edited, "edited, not sent", "Add the build command, and the test one."));
+    assert_eq!((facts.mood, facts.state.as_str(), facts.words.as_str()), (kit::Mood::Edited, "edited, not added", "Add the build command, and the test one."));
 
     let old = diff::Comment::on("README.md", &shown.hunks[0].lines[0], "Why was this taken out?");
     assert_eq!(kit::note_facts(&old).place, "old line 1", "a line that was taken out has the number of the old file");
@@ -173,11 +174,12 @@ fn the_time_a_note_went_is_the_hours_and_minutes_of_the_day() {
 #[test]
 fn the_bar_says_how_many_notes_and_where_they_stand_with_the_agent() {
     let tally = |total, files, new, edited, sent| diff::Tally { total, files, new, edited, sent };
-    assert_eq!(review_words(&tally(1, 1, 1, 0, 0), false), "1 note");
-    assert_eq!(review_words(&tally(2, 1, 2, 0, 0), false), "2 notes");
-    assert_eq!(review_words(&tally(1, 1, 0, 0, 1), false), "1 note · sent");
-    assert_eq!(review_words(&tally(1, 1, 0, 1, 0), false), "1 note · edited");
-    assert_eq!(review_words(&tally(3, 2, 1, 1, 1), false), "3 notes · 1 sent · 1 edited");
-    assert_eq!(review_words(&tally(2, 2, 2, 0, 0), true), "2 notes in 2 files", "the banner over the changes says the files too");
-    assert_eq!(review_words(&tally(1, 1, 0, 0, 1), true), "1 note in 1 file · sent");
+    // Mended: the review's lines are comments (not notes) and the state is `added`, not `sent` (see above).
+    assert_eq!(review_words(&tally(1, 1, 1, 0, 0), false), "1 comment");
+    assert_eq!(review_words(&tally(2, 1, 2, 0, 0), false), "2 comments");
+    assert_eq!(review_words(&tally(1, 1, 0, 0, 1), false), "1 comment · added");
+    assert_eq!(review_words(&tally(1, 1, 0, 1, 0), false), "1 comment · edited");
+    assert_eq!(review_words(&tally(3, 2, 1, 1, 1), false), "3 comments · 1 added · 1 edited");
+    assert_eq!(review_words(&tally(2, 2, 2, 0, 0), true), "2 comments in 2 files", "the banner over the changes says the files too");
+    assert_eq!(review_words(&tally(1, 1, 0, 0, 1), true), "1 comment in 1 file · added");
 }

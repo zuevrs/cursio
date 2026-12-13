@@ -1,6 +1,6 @@
 //! The words of going back (T3-10 of the third audit, the owner's call): the arrow under a message cuts the Thread back ("Go back to here"),
 //! and taking FILES back is "Undo", the word the card at the end of a turn already used ("Undo all"). Revert is left where it is git's own word
-//! (the Changes panel's "Revert hunk", the diff card's "Undone"); probe names, config keys and CLI words keep it too.
+//! (the Changes panel's "Discard hunk", the diff card's "Undone"); probe names, config keys and CLI words keep it too.
 
 use super::*;
 use crate::chat_checkpoint::preview_words;

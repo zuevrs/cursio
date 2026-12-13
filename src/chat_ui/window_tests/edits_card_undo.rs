@@ -268,7 +268,7 @@ fn undo_all_that_cannot_put_the_files_back_says_why_and_does_not_try_the_turns_p
     cx.update_window(handle, |_, window, cx| {
         let failed = frames_of(window, cx);
         let said = view.read(cx).undo_said().expect("what failed is said under the card");
-        let lead = "The files were not put back: ";
+        let lead = "The files were not restored: ";
         assert!(said.starts_with(lead) && said.len() > lead.len(), "the line says that it could not, and why: {said:?}");
         assert!(failed.contains_key("undo-line-1") && failed.contains_key("undo-close-1"), "the line stands under the card and can be closed: {:?}", failed.keys().collect::<Vec<_>>());
         assert!(failed.contains_key(&revert) && failed.contains_key(&keep), "the card is as it was, with both of its ways");

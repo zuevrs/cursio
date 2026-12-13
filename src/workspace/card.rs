@@ -1487,7 +1487,7 @@ pub(super) fn asked_chip(id: impl Into<ElementId>, label: impl Into<SharedString
         .text_size(px(11.5))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(gpui_kit::white())
-        .tooltip(widgets::tip(tr!("Click again to throw it away for good"), Some(tr!("Esc, or a click elsewhere, keeps it")), None, theme))
+        .tooltip(widgets::tip(tr!("Click again to discard it for good"), Some(tr!("Esc, or a click elsewhere, keeps it")), None, theme))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(label.into())
 }

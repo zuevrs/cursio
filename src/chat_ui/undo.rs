@@ -552,7 +552,7 @@ impl ChatView {
                 self.terminal.update(cx, |terminal, cx| terminal.chat_put(said, cx));
             }
             // Why, and no more: files that may be half put back are not put back again by another way (b4842).
-            Err(error) => self.undo_failed(id, tr_f!("The files were not put back: {why}", why = error)),
+            Err(error) => self.undo_failed(id, tr_f!("The files were not restored: {why}", why = error)),
         }
         self.remeasure_undo(&turn, cx);
         cx.notify();

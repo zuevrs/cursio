@@ -15,6 +15,8 @@ const BUTTON: &str = tr_const!("Start a git repository");
 const BUTTON_ASKED: &str = tr_const!("Sure? Start it here");
 /// The line under the title while the button is there to be pressed: Undo works without a repository, and this is what the repository adds.
 const LINE: &str = tr_const!("Undo works without it. Start one to review and commit what changes here");
+/// The line under the title of the home folder and the top of a disk: they are no project, so no repository is offered there (`offered`) and nobody is told to start one.
+const NOT_A_PROJECT: &str = tr_const!("Undo works without it. Open a project folder to review and commit");
 /// What the panel says while `git init` runs, and when it did not work.
 const WORKING: &str = tr_const!("Starting a git repository\u{2026}");
 const FAILED: &str = tr_const!("The git repository did not start");
@@ -130,7 +132,9 @@ impl Workspace {
                 .into_any_element();
         }
         if !self.init_offered(tree) {
-            return empty_changes(false, None, theme).into_any_element();
+            let block = empty_changes(false, None, theme);
+            // Another computer's folder is told what to run there; this Mac's home folder and the top of a disk are told to open a project.
+            return if self.machine.is_none() { block.hint(tr!(NOT_A_PROJECT)) } else { block }.into_any_element();
         }
         if state.working(&root) {
             return state_block(Phase::Loading, Room::Panel, tr!(WORKING), &theme).named("state-changes-init-working").into_any_element();

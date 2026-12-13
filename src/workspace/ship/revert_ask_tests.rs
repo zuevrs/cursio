@@ -1,4 +1,4 @@
-//! "Revert hunk" asks once more before it throws one piece of a change away, and keeps its question with the one that Discard asks: what tells the two apart must hold.
+//! "Discard hunk" asks once more before it throws one piece of a change away, and keeps its question with the one that Discard asks: what tells the two apart must hold.
 
 use super::*;
 

@@ -225,7 +225,7 @@ impl Draft {
             return said(Place::Name, tr!("It needs a name").to_string());
         }
         if name.chars().count() > config::MOST_SCHEDULE_NAME {
-            return said(Place::Name, tr_f!("The name is the front of the names of its panes: {} characters at most", config::MOST_SCHEDULE_NAME));
+            return said(Place::Name, tr_f!("The name can be {} characters at most", config::MOST_SCHEDULE_NAME));
         }
         if others.iter().any(|other| crate::fold::lower(&config::rig_word(other)) == crate::fold::lower(&name)) {
             return said(Place::Name, tr_f!("An automation called {name} is there already", name = name));

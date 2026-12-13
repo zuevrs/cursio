@@ -122,7 +122,7 @@ pub(in crate::workspace) fn reason_of(status: Status, quiet: bool, told: Option<
     let text = match status {
         Status::Failed => reason_text(told.unwrap_or_default()),
         Status::Stuck(_) => said.unwrap_or_default().to_string(),
-        Status::Reconnecting(_) => held.map(|held| tr_f!("Broken for {held}, being picked up again", held = crate::elapsed::span_fine(held.as_secs()))).unwrap_or_default(),
+        Status::Reconnecting(_) => held.map(|held| tr_f!("Down for {held}, reconnecting", held = crate::elapsed::span_fine(held.as_secs()))).unwrap_or_default(),
         Status::Ready if quiet => tr!("The link is up and the computer has not answered for a few seconds").to_string(),
         Status::Ready | Status::Connecting => String::new(),
     };
@@ -228,7 +228,8 @@ mod tests {
         assert_eq!(reason_of(Status::Stuck("needs a login"), false, None, Some("Name it as `IdentityFile`"), None), "Name it as IdentityFile");
         assert_eq!(
             reason_of(Status::Reconnecting(1), false, None, None, Some(Duration::from_secs(75))),
-            format!("Broken for {}, being picked up again", crate::elapsed::span_fine(75)),
+            // Mended: the words of a link that is down (`Up for`, `Down for`, `Stuck for`).
+            format!("Down for {}, reconnecting", crate::elapsed::span_fine(75)),
             "the age of the link is said as the Diagnostics page says it"
         );
         assert_eq!(reason_of(Status::Reconnecting(1), false, None, None, None), "");

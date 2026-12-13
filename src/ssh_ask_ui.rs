@@ -1,6 +1,6 @@
 //! The card that puts a question of ssh to the person (`ssh_ask`): what ssh asked, as it asked it, and the way to answer. A secret is typed in a
 //! field that shows no letters, a yes or a no is two buttons, and a note is only read. A yes or a no that is ssh's first meeting with a host (`HostKey`) is a card of its own: the
-//! fingerprint is what the person looks at, and Trust and Connect, Copy Fingerprint and Cancel are the ways on. The card is a sheet over the whole window, as the import
+//! fingerprint is what the person looks at, and Trust and connect, Copy fingerprint and Cancel are the ways on. The card is a sheet over the whole window, as the import
 //! is: ssh waits for the answer whichever Computer is in front, and the Computer that ssh is reaching may not be the one that is.
 //!
 //! The answer leaves the card in an event and nowhere else; the card keeps no copy of it, and the view of a question that has been answered is
@@ -270,7 +270,7 @@ impl AskView {
             .justify_end()
             .gap(px(8.0))
             .child(named(
-                widgets::button("ssh-ask-copy", if self.copied { tr!("Copied") } else { tr!("Copy Fingerprint") }, Weight::Secondary, theme).on_click(
+                widgets::button("ssh-ask-copy", if self.copied { tr!("Copied") } else { tr!("Copy fingerprint") }, Weight::Secondary, theme).on_click(
                     cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.copy_fingerprint(cx);
                     }),
@@ -282,7 +282,7 @@ impl AskView {
                 || "ssh-ask-no".to_string(),
             ))
             .child(named(
-                widgets::button("ssh-ask-yes", tr!("Trust and Connect"), Weight::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.say(true, cx))),
+                widgets::button("ssh-ask-yes", tr!("Trust and connect"), Weight::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.say(true, cx))),
                 || "ssh-ask-yes".to_string(),
             ));
         let card = widgets::card_of(theme, design::CARD)

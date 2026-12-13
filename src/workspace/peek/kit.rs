@@ -57,10 +57,10 @@ pub(super) struct NoteFacts {
     /// Where it is, `line 5`; nothing where the line is not known.
     pub(super) place: String,
     pub(super) mood: Mood,
-    /// How it stands on the head line of the card: `sent · 16:02`, `edited, not sent`; nothing for a note that is new. It does not say to whom: the line is short, and a name that
-    /// the line cut in the middle (`sent to Clau…`) told less than none (the bar above says the review went).
+    /// How it stands on the head line of the card: `added · 16:02`, `edited, not added`; nothing for a note that is new. It does not say to whom: the line is short, and a name that
+    /// the line cut in the middle (`added to Clau…`) told less than none (the bar above says the review went).
     pub(super) state: String,
-    /// The same with the name of the agent it went to, `sent to Alpha · 16:02`, for the tip of the state; nothing where the state says it all.
+    /// The same with the name of the agent it went to, `added to Alpha · 16:02`, for the tip of the state; nothing where the state says it all.
     pub(super) state_whole: String,
 }
 
@@ -81,9 +81,9 @@ pub(super) fn note_facts(comment: &diff::Comment) -> NoteFacts {
     let (mood, state, state_whole) = match &comment.sent {
         diff::Sent::Not => (Mood::New, String::new(), String::new()),
         diff::Sent::To { who, at } => {
-            (Mood::Sent, tr_f!("sent · {time}", time = clock_of(*at)), tr_f!("sent to {who} · {time}", who = who, time = clock_of(*at)))
+            (Mood::Sent, tr_f!("added · {time}", time = clock_of(*at)), tr_f!("added to {who} · {time}", who = who, time = clock_of(*at)))
         }
-        diff::Sent::Edited => (Mood::Edited, tr!("edited, not sent").to_string(), String::new()),
+        diff::Sent::Edited => (Mood::Edited, tr!("edited, not added").to_string(), String::new()),
     };
     NoteFacts { words: comment.said.clone(), place, mood, state, state_whole }
 }
@@ -113,7 +113,7 @@ pub(super) fn note_row(
         .gap(px(6.0))
         .text_size(px(11.5))
         .children(dot.map(|colour| widgets::dot(colour, 6.0)))
-        .child(div().flex_none().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!("Your note")))
+        .child(div().flex_none().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!("Your comment")))
         .children((!facts.place.is_empty()).then(|| div().flex_none().text_color(theme.text_faint).child(SharedString::from(facts.place.clone()))))
         .children((!facts.state.is_empty()).then(|| {
             let state = div().id(("peek-comment-state", ix)).min_w_0().truncate().text_color(ink).child(SharedString::from(facts.state.clone()));
@@ -125,11 +125,11 @@ pub(super) fn note_row(
         }))
         .child(div().flex_1())
         .child(probe::named(
-            small_button(("peek-comment-edit", ix), tr!("Edit"), false, theme).tooltip(widgets::tip(tr!("Write the words over"), None, None, theme)).on_click(edit),
+            small_button(("peek-comment-edit", ix), tr!("Edit"), false, theme).on_click(edit),
             move || format!("peek-comment-edit-{ix}"),
         ))
         .child(probe::named(
-            small_button(("peek-comment-x", ix), tr!("Remove"), false, theme).tooltip(widgets::tip(tr!("Take the comment back"), None, None, theme)).on_click(remove),
+            small_button(("peek-comment-x", ix), tr!("Remove"), false, theme).on_click(remove),
             move || format!("peek-comment-x-{ix}"),
         ));
     let body = div()
@@ -140,7 +140,7 @@ pub(super) fn note_row(
         .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(facts.words.clone())))
         .children(add.map(|add| {
             probe::named(
-                small_button(("peek-comment-again", ix), tr!("Add to prompt"), true, theme).tooltip(widgets::tip(tr!("Hand the new words to the agent"), None, None, theme)).on_click(add),
+                small_button(("peek-comment-again", ix), tr!("Add to prompt"), true, theme).tooltip(widgets::tip(tr!("Add the changed comment to the prompt again"), None, None, theme)).on_click(add),
                 move || format!("peek-comment-again-{ix}"),
             )
         }));
@@ -216,13 +216,13 @@ pub(super) fn composer_row(
                 )
                 .child(probe::named(
                     small_button("peek-comment-add", tr!("Add"), true, theme)
-                        .tooltip(widgets::tip(tr!("Put the comment down"), Some(tr!("Enter does the same")), None, theme))
+                        .tooltip(widgets::tip(tr!("Add the comment"), None, Some(tr!("Enter").to_string()), theme))
                         .on_click(add),
                     || "peek-comment-add".to_string(),
                 ))
                 .child(probe::named(
                     small_button("peek-comment-leave", tr!("Cancel"), false, theme)
-                        .tooltip(widgets::tip(tr!("Let it go"), Some(tr!("Esc does the same")), None, theme))
+                        .tooltip(widgets::tip(tr!("Cancel"), None, Some(tr!("Esc").to_string()), theme))
                         .on_click(leave),
                     || "peek-comment-leave".to_string(),
                 )),
@@ -316,9 +316,9 @@ impl Workspace {
     pub(super) fn selection_bar(&self, count: usize, target: Target, words: &str, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let help = match target {
-            Target::Agent => (self.add_to_agent(Adds::Lines, cx), tr!("They go on that pane’s line, to add to and send")),
-            Target::Line => (tr!("Add these lines to the line in front").to_string(), tr!("They are not run: they wait there for you")),
-            Target::Nowhere => (tr!("The pane in front does not take them").to_string(), tr!("Bring an agent in front: it would run there as lines that are typed")),
+            Target::Agent => (self.add_to_agent(Adds::Lines, cx), tr!("Nothing is sent: add your question, then send it")),
+            Target::Line => (tr!("Add these lines to the command line").to_string(), tr!("They are not run: they wait there for you")),
+            Target::Nowhere => (tr!("The pane in front would run them as commands").to_string(), tr!("Bring an agent in front")),
         };
         div()
             .flex_none()

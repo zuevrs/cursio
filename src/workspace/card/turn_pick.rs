@@ -24,7 +24,7 @@ pub(in crate::workspace) const MOST_TURNS: usize = 50;
 pub(in crate::workspace) const WORDS_MOST: usize = 56;
 
 /// What is said of a turn whose checkpoints are not there any more (the words of `chat_checkpoint::read`).
-const GONE: &str = tr_const!("The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.");
+const GONE: &str = tr_const!("The checkpoint of this turn is gone");
 
 /// A turn that was kept, as a line of the picker's menu has it.
 #[derive(Clone, Debug, PartialEq, Eq)]

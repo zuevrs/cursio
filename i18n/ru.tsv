@@ -1489,7 +1489,7 @@ Up	На связи
 Mending, try {tries}	Восстанавливается, попытка {tries}
 Stuck	Не восстанавливается
 Up for {held}	На связи уже {held}
-Broken for {held}, being picked up again	Нет связи уже {held}, идёт восстановление
+Down for {held}, reconnecting	Нет связи уже {held}, идёт восстановление
 Stuck for {held}	Не восстанавливается уже {held}
 Answers in {time}	Отвечает за {time}
 {n} pane, kept by a server that outlives the window	{n} панель, её держит сервер, который переживёт окно	{n} панели, их держит сервер, который переживёт окно	{n} панелей, их держит сервер, который переживёт окно
@@ -1550,9 +1550,8 @@ Roll back to {build}	Откатить к {build}
 Ports ({forwards})	Порты ({forwards})
 Check	Проверить
 Watch this computer	Следить за этим компьютером
-Keeps its agents on the rail even when no tab is open	Держит его агентов на боковой полосе, даже когда ни одна вкладка не открыта
 Watch	Следить
-Keeps its agents on the rail when closed	Держит его агентов на боковой полосе, когда он закрыт
+Keeps its agents on the rail when no tab is open	Держит его агентов на боковой полосе, когда ни одна вкладка не открыта
 Update there	Обновить там
 Files	Файлы
 off	выкл.
@@ -1579,7 +1578,13 @@ Installing…	Устанавливаем…
 Offline	Не в сети
 Asking {host}…	Спрашиваем {host}…
 Putting Cursio on {host}…	Ставим Cursio на {host}…
-Another build of Cursio is there ({id}; this is {}).	Там другая сборка Cursio ({id}; эта — {}).
+Another build of Cursio is there ({id}; this is {})	Там другая сборка Cursio ({id}; эта — {})
+Add your key to {host}	Добавьте свой ключ на {host}
+The key of {bare} is not the one on record. Someone may be between you and it.	Ключ {bare} не совпадает с записанным. Возможно, кто-то вклинился между вами и компьютером.
+Connect to {host} in a terminal once to trust its key.	Один раз подключитесь к {host} в Терминале, чтобы принять его ключ.
+Cursio is not on that computer. Install it there, or tell Cursio where it is.	Cursio нет на этом компьютере. Установите его там или укажите, где он лежит.
+The session server on {host} was made by another Cursio than this one.	Сервер сессий на {host} создан другой сборкой Cursio, не этой.
+{host} cannot be reached. Is it on, and is the network up?	{host} недоступен. Он включён? Есть сеть?
 An older Cursio is there.	Там более старый Cursio.
 Cursio is installed at {put} and answers	Cursio установлен в {put} и отвечает
 Install there	Установить там
@@ -1600,7 +1605,7 @@ Looking for agents there…	Ищем агентов там…
 The agents there did not answer	Агенты там не ответили
 Check that Cursio answers on that computer	Проверьте, что Cursio отвечает на том компьютере
 Not found on {}: {}	Не найдено на {}: {}
-No agent found on {name}. To get one, open a Terminal there and install it; Settings, Agents shows how.	На {name} агентов не найдено. Чтобы получить агента, откройте там Терминал и установите его; в Настройках, на странице «Агенты», показано, как.
+No agent found on {name}. Install one in a Terminal there: Settings, Agents shows how.	На {name} агентов не найдено. Установите его там в Терминале: как это сделать, показано в настройках, на странице «Агенты».
 Partly set up ({have} of {all})	Настроен частично ({have} из {all})
 Set up, and Codex does not trust it yet	Настроен, но Codex ему ещё не доверяет
 An older Cursio’s extension is there	Там расширение более старого Cursio
@@ -1839,6 +1844,7 @@ It changed no file.	Он не изменил ни одного файла.
 Start a git repository	Создать git-репозиторий
 Sure? Start it here	Уверены? Создать здесь
 Undo works without it. Start one to review and commit what changes here	Отмена работает и без него. Создайте репозиторий, чтобы проверять и коммитить то, что здесь меняется
+Undo works without it. Open a project folder to review and commit	Отмена работает и без него. Откройте папку проекта, чтобы проверять и коммитить
 Starting a git repository…	Создаём git-репозиторий…
 The git repository did not start	Не удалось создать git-репозиторий
 The folder is not there any more	Папки больше нет
@@ -2012,7 +2018,7 @@ Save changes before switching to {}	Сохранить изменения пер
 Put the changes aside and switched to {}	Изменения отложены, переключено на {}
 Committed the changes and switched to {}	Изменения закоммичены, переключено на {}
 Threw the changes away and switched to {}	Изменения отброшены, переключено на {}
-Something is being done: wait for it	Идёт другая операция: дождитесь её
+Another git step is running	Идёт другая операция git
 # src/workspace/git_bar/turn_card.rs
 The pull request could not be read: {error}	Не удалось прочитать пулл-реквест: {error}
 # src/workspace/go_to_directory.rs
@@ -2107,20 +2113,19 @@ Find in this change	Найти в этом изменении
 # src/workspace/peek/kit.rs
 line {number}	строка {number}
 old line {number}	старая строка {number}
-sent · {time}	отправлено · {time}
-sent to {who} · {time}	отправлено {who} · {time}
-edited, not sent	изменено, не отправлено
-Your note	Ваша заметка
-Write the words over	Переписать
+added · {time}	добавлено · {time}
+added to {who} · {time}	добавлено в {who} · {time}
+edited, not added	изменено, не добавлено
+Your comment	Ваш комментарий
 Add to prompt	Добавить в промпт
-Hand the new words to the agent	Передать новый текст агенту
+Add the changed comment to the prompt again	Добавить изменённый комментарий в промпт ещё раз
+Nothing is sent: add your question, then send it	Ничего не отправляется: допишите вопрос и отправьте
 # src/workspace/peek.rs
-{n} note	{n} заметка	{n} заметки	{n} заметок
 {notes} in {files}	{notes}, {files}
 {n} file	{n} файл	{n} файла	{n} файлов
-sent	отправлено
+added	добавлено
 edited	изменено
-{n} sent	отправлено: {n}
+{n} added	добавлено: {n}
 {n} edited	изменено: {n}
 That commit changed this file in no line that can be shown.	Этот коммит не изменил в этом файле ни одной строки, которую можно показать.
 the pane in front	панели на переднем плане
@@ -4386,7 +4391,7 @@ not a folder here	здесь не папка
 
 # Settings: src/settings_ui/schedule_form.rs
 If the last run is not done:	Если прошлый запуск не завершён:
-The name is the front of the names of its panes: {} characters at most	Имя — начало названий его панелей: не больше {} символов
+The name can be {} characters at most	Имя — не больше {} символов
 An automation called {name} is there already	Автоматизация с именем {name} уже есть
 It needs a time	Нужно время
 Not read: {}	Не прочитано: {}
@@ -5085,7 +5090,7 @@ on no branch	без ветки
 Drop {title}? It is gone from the list, and only its hash ({hash}) can bring it back.	Удалить {title}? Оно исчезнет из списка, вернуть его сможет только хеш ({hash}).
 Drop it	Выбросить
 # src/workspace/card/ship_history.rs
-The history is of a project that git keeps, and this folder is not in one	История есть только у проекта, который ведёт git, а эта папка не в таком
+This folder is not in a git project, so it has no history	Эта папка не в git-проекте, истории у неё нет
 That file is not in the project that the Changes panel shows	Этого файла нет в проекте, который показывает панель «Изменения»
 History of {name}	История {name}
 The history did not load: {why}	История не загрузилась: {why}
@@ -5130,11 +5135,11 @@ Put everything that is not in conflict in the next commit	Включить в с
 In conflict: settle the file first	В конфликте: сначала разрешите файл
 Staged: take it out of the next commit	В индексе: убрать из следующего коммита
 Put it in the next commit	Включить в следующий коммит
-Click again to throw it away for good	Нажмите ещё раз, чтобы выбросить насовсем
+Click again to discard it for good	Нажмите ещё раз, чтобы отбросить насовсем
 Esc, or a click elsewhere, keeps it	Esc или щелчок в другом месте оставит его
 Discard?	Отбросить?
-It cannot be taken back: it asks once more	Это нельзя вернуть, поэтому спрашиваем ещё раз
-Throw this change away	Выбросить это изменение
+It cannot be undone: it asks once more	Это нельзя отменить, поэтому спрашиваем ещё раз
+Discard this change	Отбросить это изменение
 Recent commits	Недавние коммиты
 Commits did not load: {why}	Коммиты не загрузились: {why}
 No commit yet	Коммитов пока нет
@@ -5159,17 +5164,17 @@ Reading the branches…	Читаем ветки…
 Branches did not load: {why}	Ветки не загрузились: {why}
 No branch yet	Веток пока нет
 {more} more: type to narrow them down	Ещё {more}: введите текст, чтобы сузить список
-Make branch {name}	Создать ветку {name}
+Create branch {name}	Создать ветку {name}
 This pull request has no checks.	У этого пулл-реквеста нет проверок.
 Open the pull request in the browser	Открыть пулл-реквест в браузере
-The pull request is made.	Пулл-реквест создан.
+The pull request is created.	Пулл-реквест создан.
 Open it in the browser	Открыть в браузере
 Description	Описание
 Create	Создать
-Making…	Создаём…
-Revert hunk	Отменить фрагмент
-Revert hunk?	Отменить фрагмент?
-Discard this hunk in the working tree	Отбросить этот фрагмент в рабочих файлах
+Creating…	Создаём…
+Discard hunk	Отбросить фрагмент
+Discard hunk?	Отбросить фрагмент?
+Discard this hunk	Отбросить этот фрагмент
 The rest of the file stays as it is	Остальное в файле останется как есть
 Stage hunk	Добавить фрагмент в индекс
 Unstage hunk	Убрать фрагмент из индекса
@@ -5285,7 +5290,7 @@ The file was not made: {why}	Файл не создан: {why}
 The folder was not made: {why}	Папка не создана: {why}
 There is no folder to make it in	Нет папки, в которой это можно создать
 That folder leads out of the project	Эта папка выходит за пределы проекта
-Put their names on the line of the agent	Положить их имена в строку агента
+Add their names to the prompt	Добавить их имена в промпт
 Hold {key} to pick more, Shift for a run	Удерживайте {key}, чтобы выбрать ещё, Shift — для диапазона
 # src/workspace/files_panel.rs
 Too narrow for the files	Слишком узко для файлов
@@ -5654,8 +5659,8 @@ Park	Отложить
 # src/workspace/paste_picture.rs
 Cursio does not know how this program takes a picture, so it was not pasted. Drop its file on the pane to type its path.	Cursio не знает, как эта программа принимает картинки, поэтому вставка не выполнена. Перетащите файл на панель, чтобы вписать его путь.
 # src/workspace/peek.rs
-The pane in front would run pasted lines as commands: bring an agent in front and add it again.	Передняя панель выполнила бы вставленные строки как команды: выведите вперёд агента и добавьте снова.
-{most} comments are as many as go in one message: add them to the prompt first.	{most} комментариев — столько помещается в одно сообщение: сначала добавьте их в промпт.
+The pane in front would run it as commands: bring an agent in front and add it again	Передняя панель выполнила бы это как команды: выведите вперёд агента и добавьте ещё раз
+A message takes {most} comments at most: add these to the prompt first	В одно сообщение входит не больше {most} комментариев: сначала добавьте написанные в промпт
 It does not differ from the last commit any more.	Он больше не отличается от последнего коммита.
 Nothing is left to stage in it.	В нём больше нечего добавлять в индекс.
 Nothing of it is staged any more.	В индексе от него больше ничего нет.
@@ -5693,24 +5698,17 @@ Add the comments to {name}’s prompt	Добавить комментарии в
 Add the comments to an agent’s prompt	Добавить комментарии в промпт агента
 Add these lines to {name}’s prompt	Добавить эти строки в промпт {name}
 Add these lines to an agent’s prompt	Добавить эти строки в промпт агента
-It goes on that pane’s line, to add to and send	Попадает в строку той панели: дополните и отправьте
-Add this piece to the line in front	Добавить этот фрагмент в строку передней панели
+Add this piece to the command line	Добавить этот фрагмент в командную строку
 It is not run: it waits there for you	Не выполняется: ждёт там вас
-The pane in front does not take it	Передняя панель его не принимает
-Take all the comments back	Забрать все комментарии обратно
-They go on that pane’s line as one message, to add to and send	Попадут в строку той панели одним сообщением: дополните и отправьте
-Add the comments to the line in front	Добавить комментарии в строку передней панели
+The pane in front would run it as commands	Передняя панель выполнила бы это как команды
+Discard all the comments	Отбросить все комментарии
+Add the comments to the command line	Добавить комментарии в командную строку
 # src/workspace/peek/kit.rs
-Take the comment back	Забрать комментарий
-Enter does the same	Enter делает то же
-Put the comment down	Оставить комментарий
-Esc does the same	Esc делает то же
-Let it go	Отпустить
-They go on that pane’s line, to add to and send	Попадут в строку той панели: дополните и отправьте
-Add these lines to the line in front	Добавить эти строки в строку передней панели
+Add the comment	Добавить комментарий
+Add these lines to the command line	Добавить эти строки в командную строку
 They are not run: they wait there for you	Не выполняются: ждут там вас
-Bring an agent in front: it would run there as lines that are typed	Выведите вперёд агента: иначе они выполнились бы там как набранные строки
-The pane in front does not take them	Передняя панель их не принимает
+Bring an agent in front	Выведите вперёд агента
+The pane in front would run them as commands	Передняя панель выполнила бы их как команды
 Comments on lines that are not shown now	Комментарии к строкам, которых сейчас не видно
 {count} line picked	Выбрана {count} строка	Выбраны {count} строки	Выбрано {count} строк
 # src/workspace/peek/more.rs
@@ -5906,9 +5904,9 @@ Copied the settings file path	Путь к файлу настроек скопи
 Amending…	Исправляем коммит…
 Committing…	Делаем коммит…
 Pulling…	Получаем…
-Making the pull request…	Оформляем пулл-реквест…
+Creating the pull request…	Создаём пулл-реквест…
 Discarding…	Отбрасываем…
-Making the branch…	Создаём ветку…
+Creating the branch…	Создаём ветку…
 Taking the commit back…	Забираем коммит обратно…
 Reading the pull request…	Читаем пулл-реквест…
 Reading it from GitHub…	Читаем из GitHub…
@@ -6144,7 +6142,7 @@ The pull request did not load: {problem}	Пулл-реквест не загру
 Merge into {base}	Слить в {base}
 Merging…	Сливаем…
 {branch} has no pull request, and Cursio merges only a pull request.	У {branch} нет пулл-реквеста, а Cursio сливает только пулл-реквесты.
-Ship it first: the Changes panel makes the pull request.	Сначала отправьте: пулл-реквест оформляется на панели «Изменения».
+Ship it first: the Changes panel creates the pull request.	Сначала отправьте: пулл-реквест создаётся на панели «Изменения».
 Merge {branch} into {base}?	Слить {branch} в {base}?
 Merge #{} into {base}?	Слить #{} в {base}?
 {number} was merged into {}. {}	{number} слит в {}. {}
@@ -6318,7 +6316,7 @@ no task is called {name} ({})	задачи с именем {name} нет ({})
 {} tasks are called {name}: say which one by its folder ({})	Задач с именем {name} несколько ({}): укажите нужную по её папке ({})
 {} (pane {})	{} (панель {})
 # src/chat_checkpoint.rs
-The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.	Контрольной точки этого хода больше нет: её убрали или изменили git проекта.
+The checkpoint of this turn is gone	Контрольной точки этого хода больше нет
 The files of {shown} turn stay as they are: its checkpoint cannot be read	Файлы {shown} хода остаются как есть: контрольные точки не удалось прочитать	Файлы {shown} ходов остаются как есть: контрольные точки не удалось прочитать	Файлы {shown} ходов остаются как есть: контрольные точки не удалось прочитать
 `{oid}` is not the name of a checkpoint	`{oid}` — не имя контрольной точки
 Files already match this checkpoint	Файлы уже совпадают с этой контрольной точкой
@@ -6326,11 +6324,11 @@ Undo {shown} file (+{added} -{removed})	Отменить {shown} файл (+{add
 {shown} file restored	Восстановлен {shown} файл	Восстановлены {shown} файла	Восстановлено {shown} файлов
 Nothing restored	Ничего не восстановлено
 {shown} you changed was kept	Оставлен {shown} файл, изменённый вами	Оставлены {shown} файла, изменённые вами	Оставлено {shown} файлов, изменённых вами
-{shown} could not be put back	Не удалось вернуть: {shown}
+{shown} could not be restored	Не удалось восстановить: {shown}
 {name} changed	{name} изменён
 {shown} file changed	Изменился {shown} файл	Изменились {shown} файла	Изменилось {shown} файлов
 and {shown} more file changed outside the edits above	и ещё {shown} файл изменён вне правок выше	и ещё {shown} файла изменены вне правок выше	и ещё {shown} файлов изменено вне правок выше
-{who} since this turn: there is nothing else to put back	{who} с этого хода: больше возвращать нечего
+{who} since this turn: there is nothing else to restore	{who} с этого хода: больше восстанавливать нечего
 {who} since this turn, so it stays as it is	{who} с этого хода, поэтому остаётся как есть
 {who} since this turn, so they stay as they are	{who} с этого хода, поэтому остаются как есть
 {} files	файлов: {}
@@ -7259,7 +7257,7 @@ the cards of the reviews kept for a Thread are too old and were left out	кар�
 Ask an agent to review	Попросить агента сделать ревью
 Reviewed already	Уже проверено
 Review under way	Проверка идёт
-No agent is ready to review; Settings, Agents shows which are installed and signed in	Нет агента, готового проверять; в настройках, на странице «Агенты», видно, какие установлены и вошли в аккаунт
+No agent is ready to review: see Settings, Agents	Нет агента, готового проверять: смотрите в настройках, на странице «Агенты»
 reviewed	проверено
 {} reviewed this turn already: its card is under the answer. Dismiss the card to ask it again.	{} уже проверил этот ход: его карточка под ответом. Закройте карточку, чтобы спросить его снова.
 {names} is reading this turn. One review at a time: wait for its card, or dismiss it.	{names} читает этот ход. Проверка идёт по одной: дождитесь её карточки или закройте её.	{names} читают этот ход. Проверка идёт по одной: дождитесь карточки или закройте её.	{names} читают этот ход. Проверка идёт по одной: дождитесь карточки или закройте её.
@@ -7478,7 +7476,7 @@ Apply link	Применить ссылку
 Link URL	Адрес ссылки
 # src/chat_ui/view_hunks.rs
 The level stays at {}. {}.	Уровень остаётся на {}. {}.
-Nothing was put back: the files of this Thread are on another computer	Ничего не возвращено: файлы этого Треда на другом компьютере
+Nothing was restored: the files of this Thread are on another computer	Ничего не восстановлено: файлы этого Треда на другом компьютере
 # src/chat_ui/view_offers.rs
 there is no terminal beside this Thread	рядом с этим Тредом нет терминала
 a message can carry up to {most} files	к сообщению можно приложить не больше {most} файлов
@@ -9035,7 +9033,7 @@ Still getting it ready… {span}	Всё ещё готовим… {span}
 {line}, nothing new for {idle}	{line}, нового нет уже {idle}
 Update in Terminal	Обновить в Терминале
 {why}. Your question: {question}	{why}. Ваш вопрос: {question}
-The files were not put back: {why}	Файлы не возвращены: {why}
+The files were not restored: {why}	Файлы не восстановлены: {why}
 {shown} more file was not attached	Ещё {shown} файл не приложен	Ещё {shown} файла не приложено	Ещё {shown} файлов не приложено
 {shown} file was not attached: a message can carry up to {most} files	{shown} файл не приложен: к сообщению можно приложить не больше {most} файлов	{shown} файла не приложено: к сообщению можно приложить не больше {most} файлов	{shown} файлов не приложено: к сообщению можно приложить не больше {most} файлов
 It has no effort setting.	У него нет настройки уровня рассуждения.
@@ -9507,8 +9505,8 @@ Project is called by its folder's name	Проект называется по н
 Project is now called {name}	Проект теперь называется {name}
 Server: {state}	Сервер: {state}
 Server: not started	Сервер не запущен
-Trust and Connect	Доверять и подключиться
-Copy Fingerprint	Копировать отпечаток
+Trust and connect	Доверять и подключиться
+Copy fingerprint	Копировать отпечаток
 ssh has not met this computer before. Trust it only if this is the fingerprint you expect.	ssh ещё не встречал этот компьютер. Доверяйте ему, только если это тот отпечаток, которого вы ждёте.
 Nothing named {name}	Ничего с именем {name}
 You don't have permission to view this folder	У вас нет прав на просмотр этой папки

@@ -844,7 +844,7 @@ impl Workspace {
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(gpui_kit::white())
-                .when(!menu_open, |el| el.tooltip(widgets::tip(tr!("Click again to throw it away for good"), Some(tr!("Esc, or a click elsewhere, keeps it")), None, theme)))
+                .when(!menu_open, |el| el.tooltip(widgets::tip(tr!("Click again to discard it for good"), Some(tr!("Esc, or a click elsewhere, keeps it")), None, theme)))
                 .child(tr!("Discard?"));
             Some(button.on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation()).when(!busy, |button| {
                 button.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -861,7 +861,7 @@ impl Workspace {
                 let button = probe::named(
                     controls::icon_button(("ship-discard", ix), assets::UNDO, theme)
                         .lifted()
-                        .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Throw this change away"), Some(tr!("It cannot be taken back: it asks once more")), None, theme)))
+                        .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Discard this change"), Some(tr!("It cannot be undone: it asks once more")), None, theme)))
                         .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
                         .when(!busy, |button| {
                             button.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -1561,7 +1561,7 @@ impl Workspace {
                                     .text_size(px(12.0))
                                     // accent: press — the word that makes a branch
                                     .text_color(theme.accent)
-                                    .child(SharedString::from(tr_f!("Make branch {name}", name = name))),
+                                    .child(SharedString::from(tr_f!("Create branch {name}", name = name))),
                             )
                             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -1823,7 +1823,7 @@ impl Workspace {
             SheetState::Made(url) => {
                 let (open, copy) = (url.clone(), url.clone());
                 column = column
-                    .child(div().text_size(px(12.5)).text_color(theme.ok).child(tr!("The pull request is made.")))
+                    .child(div().text_size(px(12.5)).text_color(theme.ok).child(tr!("The pull request is created.")))
                     .child(probe::named(
                         div()
                             .id("ship-sheet-url")
@@ -1954,7 +1954,7 @@ impl Workspace {
                                 foot_button("ship-sheet-save", if making { tr!("Saving\u{2026}") } else { tr!("Save") }, true, ready && changed, theme)
                                     .when(ready && changed, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_save_pr_text(window, cx))))
                             } else {
-                                foot_button("ship-create", if making { tr!("Making\u{2026}") } else { tr!("Create") }, true, ready, theme)
+                                foot_button("ship-create", if making { tr!("Creating\u{2026}") } else { tr!("Create") }, true, ready, theme)
                                     .when(ready, |button| button.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.ship_make_pr(window, cx))))
                             },
                             move || (if editing { "ship-sheet-save" } else { "ship-create" }).to_string(),
@@ -1997,7 +1997,7 @@ impl Workspace {
 
     // ---- one piece of a change ---------------------------------------------------------------------
 
-    /// The buttons over a piece of a change: Stage/Unstage hunk, and (for unstaged hunks) Revert hunk. Each is a stop of the Tab key while
+    /// The buttons over a piece of a change: Stage/Unstage hunk, and (for unstaged hunks) Discard hunk. Each is a stop of the Tab key while
     /// it can be pressed.
     pub(in crate::workspace) fn ship_hunk_buttons(&self, ix: usize, window: &Window, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
@@ -2014,7 +2014,7 @@ impl Workspace {
             let asked = self.files.card.peek_hunk(ix).is_some_and(|(path, head, _)| self.files.card.ship.discarding.asked() == Some(&ship::hunk_key(&path, &head)));
             let revert = if asked {
                 probe::named(
-                    asked_chip(("peek-revert", ix), tr!("Revert hunk?"), theme).when(idle, |button| {
+                    asked_chip(("peek-revert", ix), tr!("Discard hunk?"), theme).when(idle, |button| {
                         button.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.ship_ask_revert_hunk(ix, event.click_count() > 1, window, cx);
@@ -2024,8 +2024,8 @@ impl Workspace {
                 )
             } else {
                 probe::named(
-                    foot_button(("peek-revert", ix), tr!("Revert hunk"), false, idle, theme)
-                        .tooltip(widgets::tip(tr!("Discard this hunk in the working tree"), Some(tr!("The rest of the file stays as it is")), None, theme))
+                    foot_button(("peek-revert", ix), tr!("Discard hunk"), false, idle, theme)
+                        .tooltip(widgets::tip(tr!("Discard this hunk"), Some(tr!("The rest of the file stays as it is")), None, theme))
                         .when(idle, |button| {
                             button.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.ship_ask_revert_hunk(ix, event.click_count() > 1, window, cx)))
                         }),

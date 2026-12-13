@@ -130,7 +130,7 @@ impl Workspace {
     pub(in crate::workspace) fn git_slash(&mut self, id: PaneId, what: GitAsk, cx: &mut Context<Self>) {
         let Some(root) = self.branch_folder_of(id) else { return };
         if self.files.card.ship.bars.acting.is_some() {
-            self.git_note(id, tr!("Something is being done: wait for it"), true, cx);
+            self.git_note(id, tr!("Another git step is running"), true, cx);
             return;
         }
         let Some(said) = self.panes.get(&id).and_then(|pane| pane.chat.as_ref()).map(|chat| Said::new(&root, &chat.read(cx).changed_paths(cx))) else { return };

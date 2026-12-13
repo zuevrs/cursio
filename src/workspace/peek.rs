@@ -39,29 +39,29 @@ const MOST_DRAWN: usize = 1500;
 const LINE: f32 = 20.0;
 
 /// What is said when something is to be put on the line of a pane that would run it.
-const NOT_HERE: &str = tr_const!("The pane in front would run pasted lines as commands: bring an agent in front and add it again.");
+const NOT_HERE: &str = tr_const!("The pane in front would run it as commands: bring an agent in front and add it again");
 
 /// What is said when one more comment would not go into the message of the review: those that are written are to be added to the prompt
 /// first (the review's button is the one name of that act, `Add to prompt`).
 fn review_is_full(most: usize) -> String {
-    tr_f!("{most} comments are as many as go in one message: add them to the prompt first.", most = most)
+    tr_f!("A message takes {most} comments at most: add these to the prompt first", most = most)
 }
 
 /// What the bar of a review and the banner over the changes say of its notes (b2081, N26): how many (and in how many files, in the banner), and
-/// where they stand with the agent: `1 note · sent`, `1 note · edited`, `3 notes · 1 sent · 1 edited`. Notes that are all new say only how
+/// where they stand with the agent: `1 comment · added`, `1 comment · edited`, `3 comments · 1 added · 1 edited`. Notes that are all new say only how
 /// many there are.
 fn review_words(tally: &diff::Tally, with_files: bool) -> String {
-    let mut words = tr_n!(tally.total, "{n} note", "{n} notes");
+    let mut words = tr_n!(tally.total, "{n} comment", "{n} comments");
     if with_files {
         words = tr_f!("{notes} in {files}", notes = words, files = tr_n!(tally.files, "{n} file", "{n} files"));
     }
     if tally.total > 0 && tally.sent == tally.total {
-        words = format!("{words} · {}", tr!("sent"));
+        words = format!("{words} · {}", tr!("added"));
     } else if tally.total > 0 && tally.edited == tally.total {
         words = format!("{words} · {}", tr!("edited"));
     } else {
         if tally.sent > 0 {
-            words = format!("{words} · {}", tr_f!("{n} sent", n = tally.sent));
+            words = format!("{words} · {}", tr_f!("{n} added", n = tally.sent));
         }
         if tally.edited > 0 {
             words = format!("{words} · {}", tr_f!("{n} edited", n = tally.edited));
@@ -894,7 +894,7 @@ impl Workspace {
         let button = if self.files.card.ship.discarding.asked() == Some(&ship::review_key()) {
             asked_chip(id, tr!("Discard?"), theme)
         } else {
-            small_button(id, tr!("Discard"), false, theme).tooltip(widgets::tip(tr!("Take all the comments back"), None, None, theme))
+            small_button(id, tr!("Discard"), false, theme).tooltip(widgets::tip(tr!("Discard all the comments"), None, None, theme))
         };
         button.on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
             cx.stop_propagation();
@@ -1154,9 +1154,9 @@ impl Workspace {
     /// The tip of the button of a piece of a change: where it goes (see `add_to_agent`), and what the pane does with it.
     fn hunk_help(&self, target: Target, cx: &gpui_kit::App) -> (String, &'static str) {
         match target {
-            Target::Agent => (self.add_to_agent(Adds::Piece, cx), tr!("It goes on that pane’s line, to add to and send")),
-            Target::Line => (tr!("Add this piece to the line in front").to_string(), tr!("It is not run: it waits there for you")),
-            Target::Nowhere => (tr!("The pane in front does not take it").to_string(), tr!("Bring an agent in front: it would run there as lines that are typed")),
+            Target::Agent => (self.add_to_agent(Adds::Piece, cx), tr!("Nothing is sent: add your question, then send it")),
+            Target::Line => (tr!("Add this piece to the command line").to_string(), tr!("It is not run: it waits there for you")),
+            Target::Nowhere => (tr!("The pane in front would run it as commands").to_string(), tr!("Bring an agent in front")),
         }
     }
 
@@ -1303,9 +1303,9 @@ impl Workspace {
     /// The button that hands the comments to the agent in front, or says that it cannot.
     fn review_send_button(&self, id: &'static str, target: Target, label: &str, cx: &mut Context<Self>) -> widgets::Pill {
         let help = match target {
-            Target::Agent => (self.add_to_agent(Adds::Comments, cx), tr!("They go on that pane’s line as one message, to add to and send")),
-            Target::Line => (tr!("Add the comments to the line in front").to_string(), tr!("They are not run: they wait there for you")),
-            Target::Nowhere => (tr!("The pane in front does not take them").to_string(), tr!("Bring an agent in front: it would run there as lines that are typed")),
+            Target::Agent => (self.add_to_agent(Adds::Comments, cx), tr!("Nothing is sent: add your question, then send it")),
+            Target::Line => (tr!("Add the comments to the command line").to_string(), tr!("They are not run: they wait there for you")),
+            Target::Nowhere => (tr!("The pane in front would run them as commands").to_string(), tr!("Bring an agent in front")),
         };
         self.send_pill(id, label, target, help).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.review_send(window, cx)))
     }
@@ -1865,8 +1865,9 @@ mod tests {
     #[test]
     fn what_a_refusal_of_the_door_says_to_do_is_to_add_again_and_not_to_send() {
         // The door's name is `Add to prompt` (nothing is sent), so its refusals ask for the same act in the same words.
-        assert_eq!(NOT_HERE, "The pane in front would run pasted lines as commands: bring an agent in front and add it again.");
-        assert_eq!(review_is_full(20), "20 comments are as many as go in one message: add them to the prompt first.");
+        // Mended: each refusal is one sentence with no full stop, and says what the pane would do (as the tip over a shell does) and the one thing to do.
+        assert_eq!(NOT_HERE, "The pane in front would run it as commands: bring an agent in front and add it again");
+        assert_eq!(review_is_full(20), "A message takes 20 comments at most: add these to the prompt first");
         for said in [NOT_HERE.to_string(), review_is_full(20)] {
             assert!(!said.to_lowercase().contains("send"), "{said}");
         }

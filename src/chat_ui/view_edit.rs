@@ -115,7 +115,7 @@ impl ChatView {
     /// conversation, after the cut that it makes of its own: a note that the window put in after its own cut is a row that the program's cut takes away again, and a window that is opened later
     /// would not have it.
     fn say_files_stay(&mut self, cx: &mut Context<Self>) {
-        let words = tr!("Nothing was put back: the files of this Thread are on another computer");
+        let words = tr!("Nothing was restored: the files of this Thread are on another computer");
         self.tell(&chat::Input::Note { text: words.to_string() }, cx);
     }
 
@@ -182,7 +182,7 @@ impl ChatView {
                             cx.notify();
                         }
                         Err(Stopped::Failed(why)) => {
-                            let words = tr_f!("The files were not put back: {why}", why = why);
+                            let words = tr_f!("The files were not restored: {why}", why = why);
                             this.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
                         }
                     }

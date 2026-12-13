@@ -133,7 +133,7 @@ fn a_task_that_has_no_pull_request_is_told_that_cursio_merges_only_a_pull_reques
     assert_eq!(sheet.title, "Merge cursio/fix-parser into main?");
     assert_eq!(
         said(&sheet),
-        ["cursio/fix-parser has no pull request, and Cursio merges only a pull request.", "Ship it first: the Changes panel makes the pull request."]
+        ["cursio/fix-parser has no pull request, and Cursio merges only a pull request.", "Ship it first: the Changes panel creates the pull request."]
     );
     assert!(!sheet.ready);
 }

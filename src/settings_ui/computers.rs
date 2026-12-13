@@ -112,15 +112,6 @@ fn failed_needs(why: &str) -> Option<remote::Needs> {
     remote::needs_of(why).or_else(|| remote::is_missing(why).then_some(remote::Needs::Cursio))
 }
 
-/// The words of a chip as the first words of a sentence.
-fn capital(words: &str) -> String {
-    let mut letters = words.chars();
-    match letters.next() {
-        Some(first) => first.to_uppercase().chain(letters).collect(),
-        None => String::new(),
-    }
-}
-
 /// Whether a computer has no agent on it: every one that was looked for is absent there. A list with nothing in it says nothing of the computer (the look found nothing to name).
 pub(super) fn has_no_agent(entries: &[welcome::Entry]) -> bool {
     !entries.is_empty() && entries.iter().all(|entry| entry.standing == welcome::Standing::Absent)
@@ -129,7 +120,7 @@ pub(super) fn has_no_agent(entries: &[welcome::Entry]) -> bool {
 /// What a computer that has no agent on it says: where to get one. Cursio puts none there by itself (nothing is installed on another computer without the person's word, which is the lines
 /// of Settings, Agents typed at a Terminal on it).
 pub(super) fn no_agent_there(name: &str) -> String {
-    tr_f!("No agent found on {name}. To get one, open a Terminal there and install it; Settings, Agents shows how.", name = controls::Host::Computer(name).in_a_sentence())
+    tr_f!("No agent found on {name}. Install one in a Terminal there: Settings, Agents shows how.", name = controls::Host::Computer(name).in_a_sentence())
 }
 
 /// The refusal that is about the name and not about the address: it stands under the name's box, and every other one under the
@@ -1336,7 +1327,7 @@ impl SettingsView {
                     .shaped(Form::Chip)
                     .tooltip(widgets::tip(
                         tr!("Watch this computer"),
-                        Some(tr!("Keeps its agents on the rail even when no tab is open")),
+                        Some(tr!("Keeps its agents on the rail when no tab is open")),
                         None,
                         theme,
                     ))
@@ -1360,7 +1351,7 @@ impl SettingsView {
                             .text_size(px(11.0))
                             .line_height(px(15.0))
                             .text_color(theme.text_dim)
-                            .child(tr!("Keeps its agents on the rail when closed")),
+                            .child(tr!("Keeps its agents on the rail when no tab is open")),
                     ),
             )
             .child(
@@ -2081,8 +2072,8 @@ impl SettingsView {
             Standing::Installing => (tr!("Installing\u{2026}").to_string(), theme.text_dim, theme.text_faint),
             Standing::Reached(_) => (tr!("Ready").to_string(), theme.ok, theme.ok),
             Standing::Failed(why) => match failed_needs(why) {
-                Some(needs @ remote::Needs::Cursio) => (capital(needs.short()), theme.warn, theme.waiting),
-                Some(needs) => (capital(needs.short()), theme.danger, theme.danger),
+                Some(needs @ remote::Needs::Cursio) => (needs.title().to_string(), theme.warn, theme.waiting),
+                Some(needs) => (needs.title().to_string(), theme.danger, theme.danger),
                 None => (tr!("Offline").to_string(), theme.danger, theme.danger),
             },
         })
@@ -2105,7 +2096,7 @@ impl SettingsView {
             Standing::Reached(put) => match (self.builds.get(name).filter(|build| build.is_behind()), put) {
                 (Some(build), _) => {
                     let sentence = match build {
-                        remote::Build::Other(id) => tr_f!("Another build of Cursio is there ({id}; this is {}).", crate::BUILD, id = id),
+                        remote::Build::Other(id) => tr_f!("Another build of Cursio is there ({id}; this is {})", crate::BUILD, id = id),
                         _ => tr!("An older Cursio is there.").to_string(),
                     };
                     Told { mend: Some(Mend::Update), ..said(sentence, theme.warn) }

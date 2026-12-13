@@ -80,7 +80,7 @@ pub fn detail(row: &Row) -> String {
     let held = crate::elapsed::span_fine(row.held.as_secs());
     let mut lines = vec![match &row.condition {
         Condition::Up => tr_f!("Up for {held}", held = held),
-        Condition::Mending { .. } => tr_f!("Broken for {held}, being picked up again", held = held),
+        Condition::Mending { .. } => tr_f!("Down for {held}, reconnecting", held = held),
         Condition::Stuck { .. } => tr_f!("Stuck for {held}", held = held),
     }];
     if let Condition::Stuck { said, .. } = &row.condition {

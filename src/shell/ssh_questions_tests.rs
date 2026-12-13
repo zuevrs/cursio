@@ -139,7 +139,7 @@ fn the_card_of_a_hosts_first_key_copies_its_fingerprint_and_answers_as_a_yes_doe
     assert!(card.update(cx, |card, cx| card.copy_fingerprint(cx)));
     assert_eq!(cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text())).as_deref(), Some("SHA256:abc"));
     assert!(!program.is_finished(), "a copy is no answer");
-    // Trust and Connect is the yes that ssh reads.
+    // Trust and connect is the yes that ssh reads.
     card.update(cx, |card, cx| card.say(true, cx));
     assert_eq!(program.join().unwrap().as_deref(), Some(crate::ssh_ask::YES));
     until(cx, &o, "the card goes", |shell, _| shell.ask_card().is_none());

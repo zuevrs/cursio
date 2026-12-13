@@ -685,7 +685,7 @@ impl ChatView {
         }
         // The files of a Thread on another computer are not here to be put back: nothing is written, so nothing is marked as put back, as `revert_turn_changes` does for a whole turn.
         if !self.local {
-            let words = tr!("Nothing was put back: the files of this Thread are on another computer");
+            let words = tr!("Nothing was restored: the files of this Thread are on another computer");
             self.terminal.update(cx, |terminal, cx| terminal.note(words, cx));
             return;
         }
@@ -800,7 +800,7 @@ impl ChatView {
         // The files of a Thread on another computer are not here to be put back, and a hunk is marked as put back where the undo wrote its file (a turn,
         // when none was left): nothing is written from here, so nothing is marked. A press that does nothing says so.
         if !self.local {
-            let words = tr!("Nothing was put back: the files of this Thread are on another computer");
+            let words = tr!("Nothing was restored: the files of this Thread are on another computer");
             self.terminal.update(cx, |terminal, cx| terminal.note(words, cx));
             return;
         }

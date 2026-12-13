@@ -111,7 +111,7 @@ impl Workspace {
     pub(in crate::workspace) fn git_checkout(&mut self, id: PaneId, branch: String, way: CheckoutWay, cx: &mut Context<Self>) {
         let Some(root) = self.branch_folder_of(id) else { return };
         if self.files.card.ship.bars.acting.is_some() {
-            self.checkout_told(id, CheckoutAnswer::Failed(tr!("Something is being done: wait for it").to_string()), cx);
+            self.checkout_told(id, CheckoutAnswer::Failed(tr!("Another git step is running").to_string()), cx);
             return;
         }
         let place = match place_of(&self.config, self.machine.as_deref()) {

@@ -10,7 +10,7 @@ mod turn_files;
 pub use turn_files::changed_files;
 
 /// What is said of a turn whose checkpoints are not there any more.
-const GONE: &str = tr_const!("The checkpoint of this turn is gone: it was cleared away, or the project's git was changed.");
+const GONE: &str = tr_const!("The checkpoint of this turn is gone");
 
 /// A turn that was kept: where its files are, and by what name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -282,7 +282,7 @@ pub fn restored_words(report: &Report) -> String {
     }
     if left > 0 {
         said.push_str(", ");
-        said.push_str(&tr_f!("{shown} could not be put back", shown = crate::diff::thousands(left)));
+        said.push_str(&tr_f!("{shown} could not be restored", shown = crate::diff::thousands(left)));
     }
     said
 }
@@ -296,7 +296,7 @@ pub fn changed_since_words(changed: &[String], rest: usize) -> String {
         many => tr_n!(many.len(), "{shown} file changed", "{shown} files changed", shown = crate::diff::thousands(many.len())),
     };
     match (rest, changed.len()) {
-        (0, _) => tr_f!("{who} since this turn: there is nothing else to put back", who = who),
+        (0, _) => tr_f!("{who} since this turn: there is nothing else to restore", who = who),
         (_, 1) => tr_f!("{who} since this turn, so it stays as it is", who = who),
         _ => tr_f!("{who} since this turn, so they stay as they are", who = who),
     }
@@ -405,17 +405,18 @@ mod tests {
         assert_eq!(restored_words(&report(&["a"], &[], vec![changed("d"), changed("e")])), "1 file restored, 2 you changed were kept");
         assert_eq!(restored_words(&report(&[], &[], vec![changed("a")])), "Nothing restored, 1 you changed was kept");
         let failed = Skipped { path: "x".into(), why: Why::Failed("no".into()) };
-        assert_eq!(restored_words(&report(&["a"], &[], vec![failed])), "1 file restored, 1 could not be put back");
+        // Mended: what could not be done says `restored`, the word of what was done.
+        assert_eq!(restored_words(&report(&["a"], &[], vec![failed])), "1 file restored, 1 could not be restored");
     }
 
     #[test]
     fn files_changed_since_are_said_in_words_with_the_names_of_one_and_the_count_of_many() {
         let one = ["src/main.rs".to_string()];
         assert_eq!(changed_since_words(&one, 2), "main.rs changed since this turn, so it stays as it is");
-        assert_eq!(changed_since_words(&one, 0), "main.rs changed since this turn: there is nothing else to put back");
+        assert_eq!(changed_since_words(&one, 0), "main.rs changed since this turn: there is nothing else to restore");
         let many = ["a".to_string(), "b/c".to_string(), "d".to_string()];
         assert_eq!(changed_since_words(&many, 1), "3 files changed since this turn, so they stay as they are");
-        assert_eq!(changed_since_words(&many, 0), "3 files changed since this turn: there is nothing else to put back");
+        assert_eq!(changed_since_words(&many, 0), "3 files changed since this turn: there is nothing else to restore");
     }
 
     #[test]
@@ -459,7 +460,7 @@ mod tests {
             let names: Vec<String> = (0..count).map(|at| format!("f{at}.rs")).collect();
             assert_eq!(
                 changed_since_words(&names, 0),
-                format!("{said} files changed since this turn: there is nothing else to put back"),
+                format!("{said} files changed since this turn: there is nothing else to restore"),
                 "the line about files that were changed since"
             );
             assert_eq!(
@@ -474,7 +475,7 @@ mod tests {
             };
             assert_eq!(restored_words(&report), format!("{said} files restored, {said} you changed were kept"), "what an undo did");
             let failed = Report { skipped: names.iter().map(|path| Skipped { path: path.clone(), why: Why::Failed("no".into()) }).collect(), ..Report::default() };
-            assert_eq!(restored_words(&failed), format!("Nothing restored, {said} could not be put back"), "what an undo could not do");
+            assert_eq!(restored_words(&failed), format!("Nothing restored, {said} could not be restored"), "what an undo could not do");
         }
     }
 
