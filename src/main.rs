@@ -1103,8 +1103,8 @@ fn main() {
 }
 
 /// The verbs that do not run on Windows yet, each with its reason (the table is `verbs.tsv` of `build113`): `screen` and `rail` are about a Mac's own
-/// screen and panel, `--voice` is dictation (Apple's speech), and `app-server` is the relay to the Unix socket of the shared Codex server, which this
-/// program does not go to there yet (`codex_bridge::WINDOWS_WHY` says why). `browser` was the fifth: it handed Chrome its debugging pipe as the descriptors 3 and 4, a Unix way, and it is run now, with
+/// screen and panel, and `--voice` is dictation (Apple's speech). `app-server`, the relay to the Unix socket of the shared Codex server, was one of them and is run now: it goes to
+/// the socket that Codex keeps in its home (`codex_bridge`). `browser` was another: it handed Chrome its debugging pipe as the descriptors 3 and 4, a Unix way, and it is run now, with
 /// the two handles that Windows lets a child inherit and a job that ends the browser with its host (`browser::win`). Every other verb is files, text or
 /// the socket of the server, and is run. They are the verbs of `doctor::windows::NOT_YET`, so that what is refused here and what `cursio doctor` lists
 /// as not working yet are the same list.
@@ -1113,11 +1113,10 @@ fn windows_not_yet(verb: &str) -> bool {
 }
 
 /// The one line that a verb of `windows_not_yet` says on Windows before it leaves with 3. The browser says it in the words that the card in Settings, the panel and the agents' tools use, so that
-/// one sentence is met everywhere, and `app-server` in the words of its line in `cursio doctor` (`codex_bridge::WINDOWS_WHY`).
+/// one sentence is met everywhere.
 fn windows_refusal(shown: &str) -> String {
     match verb_of(shown) {
         "browser" => format!("cursio: browser: {}", browser::Standing::NotOnThisSystemYet.sentence()),
-        "app-server" => format!("cursio app-server is not available on Windows yet: {}", codex_bridge::WINDOWS_WHY),
         _ => format!("cursio {shown} is not available on Windows yet"),
     }
 }

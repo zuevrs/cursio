@@ -31,9 +31,8 @@ pub(super) fn passes(held: &[u32], spans: &[Span]) -> bool {
 /// with them. The number of the words themselves and the place of the message. Each message that is tested is counted into `looked`.
 pub(super) fn best_message(messages: &[Box<[u32]>], first: usize, spans: &[Span], looked: &mut usize) -> Option<(usize, usize)> {
     let mut best: Option<(usize, usize)> = None;
-    for place in first..messages.len() {
+    for (place, message) in messages.iter().enumerate().skip(first) {
         *looked += 1;
-        let message = &messages[place];
         let mut exact = 0;
         let mut all = true;
         for span in spans {

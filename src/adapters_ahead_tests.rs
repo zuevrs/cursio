@@ -77,16 +77,14 @@ fn the_look_at_the_persons_programs_says_nothing_of_an_old_one_and_asks_none_tha
 
 // ---- the fetch that a window makes when an agent is put on ----------------------------------------------------------------------------
 
-/// Waits for what another thread is to do, as long as it takes up to a generous bound: a test never asserts how long anything took.
+/// Waits for what another thread is to do, as long as it takes up to a generous bound that a slow computer is given more of: a test never asserts how long anything took.
 #[cfg(unix)]
 fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
-    for _ in 0..600 {
-        if done() {
-            return;
-        }
+    let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
+    while !done() {
+        assert!(std::time::Instant::now() < until, "never came: {what}");
         std::thread::sleep(Duration::from_millis(50));
     }
-    panic!("never came: {what}");
 }
 
 /// Whether the program with this number is still there.

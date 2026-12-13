@@ -9,9 +9,10 @@
 //! file, so it shows the lines that were taken out and the lines that came in, with none of the lines about them.
 //!
 //! One query by `sqlite3`, read-only (`session_picks_read::sqlite_json`) and given `WITHIN`, for each write or patch of a session that is told again, and at most `MOST_READS` of them for one session. A database that is not
-//! there, a `sqlite3` that is not (Windows), a call that the database does not know, a text that is more than a Thread should carry and a shape that was not seen leave the row as the agent told it.
+//! there, a `sqlite3` that is not (Windows), a call that the database does not know, a text that is more than a Thread should carry and a shape that was not seen leave the row as the agent told it. Where the row stays so for
+//! the want of the program or of the database, which a person can do nothing about from the row, the Thread says that once, in one note, when the session is up (`record_missing`).
 
-use super::session_picks_read::{is_safe_id, sqlite_json};
+use super::session_picks_read::{has_sqlite3, is_safe_id, sqlite_json};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Mutex;
@@ -143,6 +144,61 @@ pub(crate) fn told_again(session: &str, update: &Value) -> Option<Value> {
     let db = super::session_picks_newer::hermes_db()?;
     let change = written_in(&db, session, call)?;
     Some(with_change(update, &change))
+}
+
+/// The words that a Thread says once for the writes and the patches of a loaded session that stay a file's name and no lines (`VendorAcpQuirks::replayed_record_missing`), where this computer cannot read the database
+/// that holds what they put in: none for an update that is no such end, and none where the program that reads it and the database are both here (a row that is bare then is bare for another reason: a call that the
+/// database does not hold, a count of reads that is used up). Whether either is here is asked of the computer.
+pub(crate) fn record_missing(update: &Value) -> Option<&'static str> {
+    #[cfg(test)]
+    {
+        if let Some((sqlite3, database)) = HERE_IN_TEST.with(std::cell::Cell::get) {
+            return record_missing_where(update, sqlite3, database);
+        }
+    }
+    record_missing_where(update, has_sqlite3(), super::session_picks_newer::hermes_db().is_some())
+}
+
+/// `record_missing` for a computer that has `sqlite3` or has none, and has Hermes's database or has none.
+pub(crate) fn record_missing_where(update: &Value, sqlite3: bool, database: bool) -> Option<&'static str> {
+    if !is_the_bare_end_of_a_write(update) {
+        return None;
+    }
+    if !sqlite3 {
+        Some(tr_const!("The writes and patches of this session show only the names of their files: Hermes keeps what they put in a database, and reading it takes sqlite3, which this computer does not have"))
+    } else if !database {
+        Some(tr_const!("The writes and patches of this session show only the names of their files: Cursio did not find the database in which Hermes keeps what they put in"))
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What a test says this computer has, for `record_missing`: whether `sqlite3` is here and whether Hermes's database is. None is to ask the computer.
+    static HERE_IN_TEST: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) };
+}
+
+/// For a test: until this is dropped `record_missing` takes the computer to have `sqlite3` (or none) and Hermes's database (or none), whatever it has. It holds for the thread of the test and for no other, and
+/// what it was before is back when it is dropped, so that one may stand inside another.
+#[cfg(test)]
+#[must_use = "what a test says the computer has holds until this is dropped"]
+pub(crate) struct HereInTest {
+    before: Option<(bool, bool)>,
+}
+
+#[cfg(test)]
+impl HereInTest {
+    pub(crate) fn has(sqlite3: bool, database: bool) -> HereInTest {
+        HereInTest { before: HERE_IN_TEST.with(|here| here.replace(Some((sqlite3, database)))) }
+    }
+}
+
+#[cfg(test)]
+impl Drop for HereInTest {
+    fn drop(&mut self) {
+        HERE_IN_TEST.with(|here| here.set(self.before));
+    }
 }
 
 #[cfg(test)]

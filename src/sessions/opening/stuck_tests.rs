@@ -2,9 +2,12 @@
 
 use super::*;
 use crate::sessions::Product;
+#[cfg(unix)]
 use crate::stuck_disk::{hold_out, place_of, until_back};
 use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 
 fn past(product: Product, cwd: &Path) -> Past {
     Past { product, id: "s1".into(), title: "A session".into(), cwd: PathBuf::from(cwd), at: SystemTime::UNIX_EPOCH, file: None, archived: false, named: false }

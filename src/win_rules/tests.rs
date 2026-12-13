@@ -26,7 +26,6 @@ const HOME: Table = Table {
     why: "Windows has USERPROFILE and no HOME (Git Bash sets one); take the folder from the one function of the Windows work that asks for it",
     places: |line, code| count(line, code, "var(\"HOME\")", false) + count(line, code, "var_os(\"HOME\")", false),
     rows: &[
-        ("src/codex_bridge.rs", 1, "`here` lists the Codex homes in which the steering sockets are looked for: the sockets are in a folder of a Unix"),
         ("src/theme/custom/delete.rs", 1, "`real_bin` finds `~/.Trash` of a Mac and returns nothing, before it reads HOME, on any other system"),
     ],
 };
@@ -37,7 +36,7 @@ const COMMAND: Table = Table {
     places: |line, code| count(line, code, "Command::new(", true),
     rows: &[
         ("src/acp/cli.rs", 1, "`run_login_within` runs the sign-in line of an agent with the console of the person, which a window flag would cut it off from"),
-        ("src/config.rs", 1, "`open_settings` runs the opener of a Mac or a Linux (`/usr/bin/open`, `xdg-open`) and a Windows has no branch of its own yet"),
+        ("src/config.rs", 1, "`open_with` runs the opener of the system with the path as its one argument: `/usr/bin/open` of a Mac, `xdg-open` of a Linux and Notepad (`os_exec::text_editor`) of Windows, a program with a window of its own and no console to hide"),
         ("src/files.rs", 1, "`start` runs `/usr/bin/open` of a Mac to open a file or show it in the Finder; a Windows starts Explorer by `os_exec::command`, which is not this call"),
         ("src/harness.rs", 1, "the scripted app of a build that is not an offscreen one runs `/usr/sbin/screencapture` of a Mac for the picture of a window of the rail, only where `CURSIO_SCRIPT` is set (`shot` and `shotr` ask it on a Mac alone)"),
         ("src/import/plist.rs", 1, "`plutil_xml` runs `/usr/bin/plutil` of a Mac to turn a property list into text"),
@@ -55,7 +54,7 @@ const TMP: Table = Table {
     why: "Windows has no /tmp; ask std::env::temp_dir()",
     places: |line, code| count(line, code, "\"/tmp\"", false) + count(line, code, "\"/tmp/", false),
     rows: &[
-        ("src/codex_bridge.rs", 1, "`here` looks for the steering sockets of Codex in `/tmp` as well as in the temp folder (`steer_socket_in`, which did too, is for a Unix only)"),
+        ("src/ssh_ask.rs", 1, "`system_places` offers `/tmp` after the temporary folder of the account for a Unix, whose folder may leave no room for the name of a socket; a Windows (`cfg!(windows)`) takes the temporary folder alone"),
         ("src/term_images/files.rs", 1, "`remove_if_made_for_the_terminal` takes a file away only under a temporary folder, and `/tmp` is one of them"),
         ("src/typeahead/rank.rs", 1, "`same_folder` knows the `/private` that a Mac puts before `/tmp`, `/var` and `/etc`"),
     ],
@@ -190,9 +189,7 @@ const NOT_UNIX: Table = Table {
         ("src/region.rs", 1, "`make_dir` makes the folder of the pictures with the access that its parent gives, where a Unix makes it for its owner alone"),
         ("src/running.rs", 1, "`is_gone` takes `NotFound` for the process that ended between the look and the press, as `os_process` says it: the same answer"),
         ("src/server.rs", 1, "`run_daemon_resumed` ends with a line that says this system does not turn a running server into a new build: `--resume` is a Unix flag, and an update of a Windows window leaves the server of the old build as it was and asks a person to end all panes (`docs/INSTALL.md`, section 7)"),
-        // A new row (b4036): the three places where the questions of ssh come to the window over a Unix socket.
         ("src/server_swap.rs", 4, "a Windows has no turn of the server into another build: the reader of a pane waits as it did before the turn, `forget_leftover` has no file to take away, `formats_line` says layout 0, which no server accepts, and `upgrade` says in a line that this system cannot, so a window of a new build meets the old server with the row that asks a person to end all panes"),
-        ("src/ssh_ask.rs", 3, "`askpass_run` is no askpass on Windows, `Inner::drop` has no socket there to take away and `Hub::made_in` has no folder to make one in, and `remote::connector_asking` gives a Windows the ordinary connector, so its ssh keeps `BatchMode=yes` as it always had and is asked nothing in the window: a password or an unknown host key ends the try with the words that tell how to answer it in a terminal"),
     ],
 };
 

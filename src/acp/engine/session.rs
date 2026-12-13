@@ -956,6 +956,7 @@ impl Engine {
         self.session = Some(earlier.clone());
         self.replaying = method == "session/load";
         self.replay_failed = None;
+        self.transcript.record_missing = None;
         // An agent that can only go on from the session tells none of it: the preview that was told would stand over nothing, and goes. Not where the card tells the session itself from the agent's own
         // log once the agent is up (`local_history`, dsh): the preview was read from that log, and the replay of it takes its place when the Thread is ready.
         if method == "session/resume"
@@ -1127,6 +1128,14 @@ impl Engine {
             let shown = self.look.dim(&words);
             self.note(out, &shown);
             self.window(out, chat::Event::Note { text: words, bad: false });
+        }
+        // The writes of the session that were told as a file's name and no lines, because the agent's own record of them cannot be read on this computer (`VendorAcpQuirks::replayed_record_missing`): said
+        // once, here, for a note that is told while the rows are loading is taken back by the `Hello` as a word of the start.
+        if let Some(words) = self.transcript.record_missing.take() {
+            let words = tr!(words);
+            let shown = self.look.dim(words);
+            self.note(out, &shown);
+            self.window(out, chat::Event::Note { text: words.to_string(), bad: false });
         }
         // After that, not before: a chat takes back what it was told while it started, and this is for good.
         // That is how the agent works, a state of the thread and no event of it: the footer says it as a word, and the conversation has no row.

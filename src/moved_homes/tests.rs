@@ -7,6 +7,7 @@ use super::*;
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::testkit::stage;
+#[cfg(unix)]
 use std::path::PathBuf;
 
 /// Whether this process has none of the variables itself. A process that was started with one has the person's own, which is read before anything a test says the shell gave, so the tests that

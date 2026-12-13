@@ -366,6 +366,11 @@ impl VendorAcpQuirks for HermesQuirks {
         super::hermes_written::told_again(session, update)
     }
 
+    /// The words that say why the writes and the patches of a loaded session are a file's name and no lines where this computer cannot read the database that holds what they put in (`hermes_written::record_missing`).
+    fn replayed_record_missing(&self, update: &Value) -> Option<&'static str> {
+        super::hermes_written::record_missing(update)
+    }
+
     /// SEEN on 0.23.6 (2026-12-05, its own `gateway.log` beside the Thread's timeline): a start of a Thread took 47.5 s, 6.7 s of them to answer `initialize` and then about 34 s for the gateway that every screen and Thread of one
     /// home shares to start, because none ran (it leaves after ten minutes with no client): its imports, its plugins, then the MCP servers of the person's own Hermes (8.5 s, one of them fetched by `npx`), then its tools. Nothing was downloaded.
     ///

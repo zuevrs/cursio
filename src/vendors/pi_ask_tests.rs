@@ -9,7 +9,9 @@ use crate::mcp::Cancel;
 use crate::mcp::ask::{Answer, Asker, Question, Said};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+#[cfg(unix)]
+use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 
 fn line(words: &[&str]) -> Vec<String> {

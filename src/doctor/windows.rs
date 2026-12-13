@@ -58,8 +58,8 @@ pub(crate) const NOT_YET: &[NotYet] = &[
     NotYet { what: "cursio screen", verb: Some("screen"), says: "not on Windows yet: it works the screen, the mouse and the keyboard of a Mac" },
     NotYet { what: "cursio rail", verb: Some("rail"), says: "not on Windows yet: it is the status panel of a Mac" },
     NotYet { what: "cursio --voice", verb: Some("--voice"), says: "not on Windows yet: dictation is Apple's speech" },
-    // The words are `codex_bridge::WINDOWS_SAYS`, so that this line and the one the command ends with are the same sentence.
-    NotYet { what: "cursio app-server", verb: Some("app-server"), says: crate::codex_bridge::WINDOWS_SAYS },
+    // The row of `cursio app-server` was here. Mended to the new fact: the relay goes to the socket that Codex keeps in its home (`codex_bridge::find_socket`), so `main` no longer
+    // refuses the verb and the window's door to a shared server of Codex tells what is so there, as it does on a Mac.
     // The row of `cursio browser` (verb `browser`) was here. Mended to the new fact: the browser starts on Windows now, on two inherited handles and in a job
     // (`browser::win`), so `main` no longer refuses the verb and `cursio doctor` has a line `browser` (which browser it would run) instead of this one.
     // The row `parent of a program` was here. Mended to the new fact: a hook asks the list of the programs that the system gives (`procinfo::program_list`) for its own parent and

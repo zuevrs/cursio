@@ -2,6 +2,7 @@
 //! the heading's menu) is in `shell/ssh_questions_tests.rs`, and the connection that asks is in `remote/tests/ask_through_the_window.rs`.
 
 use super::*;
+#[cfg(unix)]
 use crate::os_fs::{MetadataExt as _, PermissionsExt as _};
 use crate::testkit::scratch::Scratch;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -9,7 +10,11 @@ use std::time::Instant;
 
 /// A hub whose socket is made in a folder of the test's own. The folder is kept as long as the guard is.
 fn hub_in_scratch() -> (Hub, Scratch) {
+    // A Unix socket has to fit in the length of an address; the key file of Windows has no such limit.
+    #[cfg(unix)]
     let place = Scratch::for_socket_in(&std::env::temp_dir(), "ask", "cursio-ask-1000/1234567-0.sock");
+    #[cfg(windows)]
+    let place = Scratch::new("ask");
     place.create();
     (Hub::in_folder(place.path()), place)
 }
@@ -19,6 +24,20 @@ fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
     while !ready() {
         assert!(Instant::now() < until, "{what}");
         std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// A program of this system that ends at once and well.
+fn quick_program() -> Command {
+    #[cfg(unix)]
+    {
+        Command::new("true")
+    }
+    #[cfg(windows)]
+    {
+        let mut command = Command::new("cmd");
+        command.args(["/C", "exit 0"]);
+        command
     }
 }
 
@@ -198,6 +217,7 @@ fn what_ssh_is_given_names_the_program_the_socket_and_the_attempt_and_forces_the
     assert_eq!(second.socket, ticket.socket, "one socket serves the attempts of a hub");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_socket_is_in_a_folder_of_the_persons_own_that_the_others_cannot_enter() {
     let (hub, place) = hub_in_scratch();
@@ -215,6 +235,7 @@ fn the_socket_is_in_a_folder_of_the_persons_own_that_the_others_cannot_enter() {
     assert!(ticket.socket.as_os_str().len() < SOCKET_PATH_MAX);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_where_the_folder_should_be_is_no_place_for_the_socket() {
     let place = Scratch::new("ask-link");
@@ -228,6 +249,7 @@ fn a_link_where_the_folder_should_be_is_no_place_for_the_socket() {
     assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 0, "nothing was made where the link leads");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_place_too_long_for_the_name_of_a_socket_is_said_and_no_socket_is_made_elsewhere() {
     let place = Scratch::new("ask-long");
@@ -249,8 +271,9 @@ fn sockets_that_programs_which_ended_left_are_taken_away_and_nothing_else_is() {
     let me = crate::os_fs::effective_user();
     let folder = place.path().join(format!("cursio-ask-{me}"));
     std::fs::create_dir(&folder).unwrap();
+    #[cfg(unix)]
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let mut gone = Command::new("true").spawn().unwrap();
+    let mut gone = quick_program().spawn().unwrap();
     let dead = gone.id();
     gone.wait().unwrap();
     let stale = folder.join(format!("{dead}-3.sock"));
@@ -356,6 +379,7 @@ fn the_version_that_ssh_says_is_read_from_its_first_numbers() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn ssh_is_asked_through_the_window_only_when_it_says_it_is_openssh_8_4_or_later() {
     let place = Scratch::new("ssh-version");
@@ -372,6 +396,7 @@ fn ssh_is_asked_through_the_window_only_when_it_says_it_is_openssh_8_4_or_later(
     assert!(!asks_through_the_window(place.path().join("nothing-is-here").to_str().unwrap()));
 }
 
+#[cfg(unix)]
 #[test]
 fn what_ssh_asks_is_not_told_to_a_socket_in_a_folder_that_others_can_enter() {
     let place = Scratch::for_socket_in(&std::env::temp_dir(), "ask-open", "open/ask.sock");
@@ -392,4 +417,35 @@ fn the_socket_of_the_questions_is_made_by_peer_and_a_program_of_the_same_account
     let stream = UnixStream::connect(&ticket.socket).unwrap();
     assert!(crate::peer::same_user(&stream));
     assert!(crate::peer::own_socket(&ticket.socket), "the socket and its folder are the account's alone");
+}
+
+#[cfg(windows)]
+#[test]
+fn ssh_is_asked_through_the_window_only_when_it_says_it_is_openssh_8_4_or_later_on_windows() {
+    let place = Scratch::new("ssh-version");
+    place.create();
+    let says = |name: &str, text: &str| {
+        // A stand-in that is asked what it is (`-V`) and says it on its error output, as ssh does.
+        let lines = format!("if not \"%1\"==\"-V\" exit /b 9\necho {text} 1>&2\nexit /b 0");
+        asks_of(crate::testkit::stage_windows::batch(place.path(), name, &lines).to_str().unwrap())
+    };
+    assert_eq!(says("new", "OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2"), Asks::Yes);
+    assert_eq!(says("first", "OpenSSH_for_Windows_8.4p1, LibreSSL 3.3.2"), Asks::Yes);
+    assert_eq!(says("old", "OpenSSH_for_Windows_7.7p2, LibreSSL 2.6.5"), Asks::Older(7, 7), "SSH_ASKPASS_REQUIRE is not there before 8.4");
+    assert_eq!(says("another", "Dropbear v2022.83"), Asks::Unknown, "a program that does not say OpenSSH is not asked through");
+    assert!(!asks_through_the_window(place.path().join("nothing-is-here").to_str().unwrap()));
+}
+
+#[cfg(windows)]
+#[test]
+fn the_socket_of_the_questions_on_windows_is_a_file_with_a_key_in_the_account_folder_and_goes_with_the_hub() {
+    let (hub, place) = hub_in_scratch();
+    let ticket = hub.ticket("devbox").unwrap();
+    let key_file = ticket.socket.clone();
+    assert!(key_file.is_file(), "the name of the socket is a file, which holds the port and the key");
+    assert_eq!(key_file.parent(), Some(place.path().join("cursio-ask-0").as_path()));
+    assert!(crate::peer::own_socket(&key_file), "the file and its folder are the account's alone");
+    drop(ticket);
+    drop(hub);
+    wait_until("the key file is taken away with the hub", || !key_file.exists());
 }

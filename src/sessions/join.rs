@@ -20,7 +20,7 @@ pub enum Asked {
     Ended,
     /// The shared server that holds the agent's sessions is not running, so a second screen would begin a program of its own on the session.
     NoServer,
-    /// The way to look is not on this system (no tmux, a server that listens where this system cannot go).
+    /// The way to look is not on this system (no tmux).
     NotHere,
     /// The server is somewhere, and Cursio does not know where: the address was said by the line that began it, and nothing kept it.
     NoAddress,
@@ -101,7 +101,6 @@ pub fn held_answer(product: Product, id: &str, held: Result<bool, String>) -> As
         Ok(true) => product.resume(id).map_or_else(|| Asked::Unsaid("its id is not one that can be typed".to_string()), Asked::Screen),
         Ok(false) => Asked::Ended,
         Err(why) if why.ends_with(crate::codex_bridge::NONE_RUNNING) => Asked::NoServer,
-        Err(why) if why.ends_with(crate::codex_bridge::NOT_ON_WINDOWS) => Asked::NotHere,
         Err(why) => Asked::Unsaid(shorten(&words_of(&why), 90)),
     }
 }

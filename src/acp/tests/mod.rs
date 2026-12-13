@@ -1447,6 +1447,8 @@ mod ends_only;
 mod ended_then_told;
 // A patch of Hermes Agent in a session that is loaded again says the line that went and the line that came, from the two strings that its own database keeps of the call.
 mod hermes_loaded_patch;
+// What a Thread says, once, of the writes of Hermes Agent that a loaded session tells as a file's name where this computer cannot read the database that holds what they put in.
+mod hermes_loaded_record_missing;
 // The read of Droid in a session that is loaded again says the lines that were read and never the path of the file.
 mod droid_loaded_read;
 // The row a window makes of a call after the frames of a turn and the lines it says the call printed, for the tests of a session that is loaded again.

@@ -2,8 +2,10 @@
 //! a name stay two lines (telling those apart is `tell_apart`'s).
 
 use super::*;
+#[cfg(unix)]
 use crate::stuck_disk::{hold_out, until_back};
 use std::fs;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 /// `listed` with notes of its own: the disk answers at once in these tests, and what it said to one test is not for another to lean on.

@@ -8571,6 +8571,11 @@ pub fn open_text(path: &std::path::Path) -> std::io::Result<()> {
     } else {
         crate::agents::on_path("xdg-open")
     };
+    open_with(&opener, path)
+}
+
+/// Runs `opener` with the file as its one argument: the name goes to the program as it is, and never into a line that a shell would cut at a space or an ampersand.
+fn open_with(opener: &std::path::Path, path: &std::path::Path) -> std::io::Result<()> {
     let mut command = std::process::Command::new(opener);
     if cfg!(target_os = "macos") {
         // The editor that text files open in, not whatever claims `.toml`.
@@ -12521,6 +12526,10 @@ mod voice_send_words_tests;
 // A home with Cyrillic letters, an apostrophe, an ampersand and a space in its name: the settings, the layout, the log and the socket of the server in it (Windows).
 #[cfg(all(test, windows))]
 mod odd_home_tests;
+
+// The program that shows the settings file on Windows, and the name of the file as the one argument that it is given, whatever letters the name has.
+#[cfg(all(test, windows))]
+mod open_settings_on_windows_tests;
 
 // The key `cursor_glow`: a soft light behind the cursor and a flash of it when the keyboard comes to a pane (b2511).
 #[cfg(test)]

@@ -371,6 +371,11 @@ impl Engine {
         } else {
             None
         };
+        // An end that stays as the agent told it because that record cannot be read here: the first of them gives the words that the Thread says once when the session is up (`record_missing`, told with the `Hello`).
+        if self.replaying && recorded.is_none() && self.transcript.record_missing.is_none() && text(update, "sessionUpdate") == Some("tool_call_update") {
+            let missing = self.vendor().and_then(|card| card.acp_quirks.replayed_record_missing(update));
+            self.transcript.record_missing = missing;
+        }
         let update = recorded.as_ref().unwrap_or(update);
         // The call that a session which is loaded tells by the name of its tool alone, given what the agent's own record of the session keeps of it (`VendorAcpQuirks::replayed_call`).
         let recalled = if self.replaying && text(update, "sessionUpdate") == Some("tool_call") {

@@ -3,9 +3,14 @@
 //! with a throwaway key (`signed::fixtures`, the `DL_` lists), whose private half was deleted. No test in here starts the real `curl`, reaches a network or reads the environment.
 //! The file that is served is the three bytes `abc`, whose SHA-256 is a number that everybody knows, so no sum in here is made by the code under test.
 
-use super::download::{self, Failure, Outcome, Standing, System, Tools, fetch_trust_for, must_be_signed, updates_dir};
+use super::download::{self, Failure, Outcome, Standing, must_be_signed};
+#[cfg(unix)]
+use super::download::{System, Tools, fetch_trust_for, updates_dir};
+#[cfg(unix)]
 use super::signed::fixtures::*;
-use super::signed::{ReleaseKey, Trust};
+use super::signed::Trust;
+#[cfg(unix)]
+use super::signed::ReleaseKey;
 use super::Record;
 use std::path::PathBuf;
 

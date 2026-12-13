@@ -54,7 +54,6 @@ fn away_line(theme: Theme, words: String) -> impl IntoElement {
 
 /// What ssh says of a host whose key it has not met: the name it knows the host by, the kind of the key and its fingerprint, each as ssh wrote it. The card puts the fingerprint
 /// where the person looks for it and offers to copy it, to be compared with the one that the owner of the Computer gives.
-#[cfg(unix)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HostKey {
     /// The host as ssh names it, with its address when it has one: `devbox (10.0.0.4)`.
@@ -65,7 +64,6 @@ pub struct HostKey {
     pub fingerprint: String,
 }
 
-#[cfg(unix)]
 impl HostKey {
     /// The key that the words of a question are about: none when they are not ssh's first meeting with a host (a passphrase, the use of a key, a prompt that is cut short), and then the card
     /// shows what ssh said as it said it, like any other yes or no. A name with a control character in it, or a fingerprint with a blank in it, is not taken for one: nothing that is put
@@ -94,10 +92,8 @@ pub struct AskView {
     typed: Entity<Field>,
     _typing: Subscription,
     /// The key that the question asks to trust, when it is ssh's first meeting with a host: the card is the one of a key then.
-    #[cfg(unix)]
     key: Option<HostKey>,
     /// The fingerprint was copied: its button says so.
-    #[cfg(unix)]
     copied: bool,
 }
 
@@ -105,7 +101,6 @@ impl AskView {
     pub fn new(question: Question, theme: Theme, mono: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let typed = cx.new(|cx| Field::secret(tr!("Your answer"), theme, 13.0, window, cx));
         let typing = cx.subscribe(&typed, |_, _, _: &FieldEvent, cx| cx.notify());
-        #[cfg(unix)]
         let key = if question.kind == Kind::Confirm { HostKey::of(&question.text) } else { None };
         let view = AskView {
             focus: cx.focus_handle(),
@@ -114,9 +109,7 @@ impl AskView {
             question,
             typed,
             _typing: typing,
-            #[cfg(unix)]
             key,
-            #[cfg(unix)]
             copied: false,
         };
         view.take_keyboard(window, cx);
@@ -170,15 +163,13 @@ impl AskView {
         cx.emit(AskEvent::Refused(self.question.id));
     }
 
-    /// The two buttons of a yes or a no, which a question that only a Unix asks has (`Kind::Confirm`).
-    #[cfg(unix)]
+    /// The two buttons of a yes or a no (`Kind::Confirm`).
     pub fn say(&mut self, yes: bool, cx: &mut Context<Self>) {
         let text = if yes { crate::ssh_ask::YES } else { crate::ssh_ask::NO };
         cx.emit(AskEvent::Answered { id: self.question.id, text: text.to_string() });
     }
 
     /// The fingerprint of the key that ssh asks to trust goes to the clipboard, to be compared with the one that the owner of the Computer gives. False for a question that is of no key.
-    #[cfg(unix)]
     pub fn copy_fingerprint(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(key) = &self.key else { return false };
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(key.fingerprint.clone()));
@@ -263,7 +254,6 @@ impl AskView {
 
     /// The card of ssh's first meeting with a host (`HostKey`): what the person is asked to trust, the fingerprint where it is read and compared, and the three ways on. The two buttons
     /// that answer are the plain yes and no with other words, so what ssh is given and what a script clicks (`ssh-ask-yes`, `ssh-ask-no`) are what they are for any yes or no.
-    #[cfg(unix)]
     fn host_key_card(&self, key: &HostKey, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let fingerprint = named(
@@ -327,7 +317,6 @@ impl AskView {
 
 impl Render for AskView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(unix)]
         if let Some(key) = self.key.clone() {
             return self.host_key_card(&key, cx).into_any_element();
         }
@@ -379,7 +368,6 @@ impl Render for AskView {
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.submit(cx))),
                     || "ssh-ask-answer".to_string(),
                 )),
-            #[cfg(unix)]
             Kind::Confirm => buttons
                 .child(named(
                     widgets::button("ssh-ask-no", tr!("No"), Weight::Secondary, theme)
@@ -416,7 +404,7 @@ impl Render for AskView {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod host_key_tests;
 #[cfg(all(test, unix))]
 mod away_tests;

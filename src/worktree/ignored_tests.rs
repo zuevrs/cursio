@@ -121,8 +121,8 @@ fn the_question_says_nothing_before_the_look_and_where_nothing_goes_and_owns_up_
 
 #[test]
 fn a_worktree_says_which_of_its_ignored_files_are_a_setting_a_database_and_a_build() {
-    let ignore = ".env\n*.sqlite3\n*.tmp\ntarget/\nsecrets/\n";
-    let Some((dir, path)) = task("kinds", ignore, &[]) else { return };
+    let patterns = ".env\n*.sqlite3\n*.tmp\ntarget/\nsecrets/\n";
+    let Some((dir, path)) = task("kinds", patterns, &[]) else { return };
     put(&path, ".env", "TOKEN=1\n");
     put(&path, "data/dev.sqlite3", "db");
     put(&path, "secrets/prod.pem", "key");
@@ -145,8 +145,8 @@ fn a_worktree_says_which_of_its_ignored_files_are_a_setting_a_database_and_a_bui
 
 #[test]
 fn a_copy_that_holds_what_the_task_was_given_is_no_loss_until_it_is_written_to() {
-    let ignore = ".env\n";
-    let Some((dir, path)) = task("copy", ignore, &[(".env", "A=1\n")]) else { return };
+    let patterns = ".env\n";
+    let Some((dir, path)) = task("copy", patterns, &[(".env", "A=1\n")]) else { return };
     assert!(path.join(".env").exists(), "the Task was given the project's .env");
     let found = looked(&path);
     assert!(found.is_empty(), "the project has it as it is: {found:?}");

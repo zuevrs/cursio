@@ -84,7 +84,8 @@ fn every_way_that_a_press_fails_is_one_line_that_names_the_agent_and_says_what_i
         said(&codex, Asked::NoServer).as_deref(),
         Some("Codex has no shared server running, so a second screen for Fix the loader would start another Codex on it")
     );
-    assert_eq!(said(&codex, Asked::NotHere).as_deref(), Some("Codex\u{2019}s shared server is not available on Windows yet"));
+    // Mended to the new fact: the shared server is reached on Windows too, so `NotHere` is no answer of Codex's door, and what the words say of a door that is nowhere is the general line.
+    assert_eq!(said(&codex, Asked::NotHere).as_deref(), Some("Codex has no way to its sessions on this computer"));
     assert_eq!(
         said(&cursor, Asked::NotHere).as_deref(),
         Some(format!("{} keeps its sessions in tmux, which Cursio did not find on this computer", Product::Cursor.name()).as_str())

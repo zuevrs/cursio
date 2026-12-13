@@ -83,6 +83,7 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
     // And for the arranging verbs and the kinds of event that came later: it gained `arrange_more` and then `events_more` (`wire/arrange_more_tests.rs` pins those two on their own).
     // Mended to the NEW fact: it gained `queued` last, for a start that waits for a place in the server (`wire/queued_tests.rs` pins that word on its own).
     // Mended to the NEW fact: and `queued_apart` after that, for the starts that a window has held in a thread of the server's own (`wire/queued_apart_tests.rs` pins that word on its own).
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut words = vec![
             "float".to_string(),
             "restart".to_string(),

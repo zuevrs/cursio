@@ -379,8 +379,8 @@ pub fn is_place(host: &str) -> bool {
 pub enum Needs {
     /// ssh does not know the key that the computer offers: it was never trusted, or it is not the one that was.
     HostKey { changed: bool },
-    /// No key is taken, and no password or passphrase was accepted: where ssh can be asked (`ssh_ask`) it asked in the window and was refused, or was not answered;
-    /// the ssh of Windows is never asked.
+    /// No key is taken, and no password or passphrase was accepted: where ssh can be asked (`ssh_ask`, OpenSSH 8.4 or later, on Windows too) it asked in the window and was
+    /// refused, or was not answered; an older ssh is never asked, and a try of it that fails says so.
     Login,
     /// Cursio is not on the computer, or not where it is looked for.
     Cursio,
@@ -432,7 +432,7 @@ pub fn needs_of(said: &str) -> Option<Needs> {
 /// What a person is to do about a login that is refused, at a PC of `windows` or at another. The ssh of Windows differs in three things that
 /// were looked at on a laptop (OpenSSH_for_Windows_9.5p2, read only): there is no `ssh-copy-id` there (`Get-Command` finds `ssh-keygen`, `ssh-add`
 /// and `scp`, and no more); its agent is the service `ssh-agent`, which is `Disabled` until an administrator turns it on, so `ssh-add` has
-/// nothing to talk to and a key with a passphrase cannot be used by an ssh that never asks (`BatchMode`); and, with no `user@` in front of the
+/// nothing to talk to (ssh then asks for the passphrase of a key itself, in the window of Cursio where its version can: `ssh_ask`); and, with no `user@` in front of the
 /// name and no `User` line, it signs in as the account itself, which `ssh -G` says is `DOMAIN\name` on a PC of a domain (a name that no Mac
 /// has). What is said for the other systems is what it always was, and the Windows words come after it.
 fn login_hint(host: &str, windows: bool) -> String {
@@ -453,8 +453,8 @@ fn login_hint(host: &str, windows: bool) -> String {
     format!(
         "{said} On Windows ssh has no `ssh-copy-id`: `ssh-keygen -t ed25519` makes the key, and the line of its `.pub` file goes into \
          `~/.ssh/authorized_keys` on {host}. The ssh agent of Windows is a service that is off until an administrator turns it on \
-         (`Set-Service ssh-agent -StartupType Manual`, then `Start-Service ssh-agent`); without it a key that has a passphrase cannot be \
-         used, as Cursio never asks for one.{account}"
+         (`Set-Service ssh-agent -StartupType Manual`, then `Start-Service ssh-agent`); while it is off, ssh asks for the passphrase of a key \
+         in the window of Cursio each time it connects (OpenSSH 8.4 or later; an older one asks in a terminal only).{account}"
     )
 }
 
@@ -1569,17 +1569,11 @@ pub fn connector(machine: &MachineConfig) -> Connector {
 }
 
 /// `connector` for a window that answers what ssh asks (`ssh_ask`): every try is an attempt of its own to the hub, and ssh puts its questions to the
-/// window where it can (OpenSSH 8.4 and later, on a Unix); where it cannot, the try is made as `connector` makes it.
-#[cfg(unix)]
+/// window where it can (OpenSSH 8.4 and later, on Windows as on a Mac); where it cannot, the try is made as `connector` makes it, and one that fails says
+/// why nothing was asked.
 pub fn connector_asking(machine: &MachineConfig, hub: &crate::ssh_ask::Hub) -> Connector {
     let (machine, hub) = (machine.clone(), hub.clone());
     Arc::new(move || crate::ssh_ask::connect(&program(), &machine, CONNECT, &hub))
-}
-
-/// The ssh of Windows is never asked: the window's questions are put over a Unix socket.
-#[cfg(windows)]
-pub fn connector_asking(machine: &MachineConfig, _hub: &crate::ssh_ask::Hub) -> Connector {
-    connector(machine)
 }
 
 /// The same through a program of a test's own (a stand-in for ssh) and the time that the far end has to say it is ready. A test
@@ -1611,9 +1605,8 @@ pub(crate) trait Asked {
 /// What a person is told when ssh asked and nothing answered it in all the time that is given to answers: `needs_of` takes it for a login that is refused.
 pub(crate) const UNANSWERED: &str = "nobody answered what ssh asked";
 
-/// The variables of ssh's questions: the first three are ssh's own, the other two are given to the ssh of a connection and to nothing else (`ssh_ask`). Only a Unix
-/// gives them: a Windows makes no socket for the questions.
-#[cfg(unix)]
+/// The variables of ssh's questions: the first three are ssh's own, the other two are given to the ssh of a connection and to nothing else (`ssh_ask`). The socket is the
+/// name that the window listens at (on Windows the file that holds the port and the key); what ssh asks and what is answered are never in the environment.
 pub(crate) mod askpass_vars {
     /// The program that ssh runs in place of a terminal.
     pub const PROGRAM: &str = "SSH_ASKPASS";
@@ -1850,6 +1843,8 @@ mod tests {
     mod install_windows;
     #[cfg(windows)]
     mod stand_in_windows;
+    #[cfg(windows)]
+    mod ask_through_the_window_on_windows;
     mod forwardings;
     mod remote_command;
     #[cfg(feature = "gui")]

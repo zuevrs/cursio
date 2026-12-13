@@ -27,6 +27,9 @@ pub mod hermes;
 mod hermes_command;
 mod hermes_tail;
 mod hermes_written;
+// What a test of a Thread says this computer has for the record that Hermes's loaded writes are read from (`hermes_written::record_missing`).
+#[cfg(test)]
+pub(crate) use hermes_written::HereInTest;
 // The path that Droid says as the only words of a read that a loaded session tells as ended (`VendorAcpQuirks::result_without_marks`).
 mod droid_reads;
 pub mod devin;
@@ -1339,6 +1342,14 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// loaded): Hermes Agent's replay of a write says `✅ write_file completed for ...` and none of the text that was written, which its database holds as the call's arguments (`hermes_written`).
     /// `None` where the card has no record to read, the record has nothing of the call, or the update is not the end of such a call: it is then left as the agent told it. Asked only while a session is told again.
     fn replayed_change(&self, _session: &str, _update: &serde_json::Value) -> Option<serde_json::Value> {
+        None
+    }
+
+    /// The words that a Thread which loads a session says once when the end of a call stays as the agent told it, words with no lines of what the call put in, because the agent's own record of the session cannot be
+    /// read on this computer (the program that reads it is not here, or the record is not): Hermes Agent's writes and patches (`hermes_written`) are then rows of a file's name and no more. `None` where the card
+    /// reads no record, where the update is no such end, and where the record can be read, for a row that stays bare then is bare for another reason and the words would be false of it. Asked only while a session
+    /// is told again, of the ends that `replayed_change` gave nothing for.
+    fn replayed_record_missing(&self, _update: &serde_json::Value) -> Option<&'static str> {
         None
     }
 

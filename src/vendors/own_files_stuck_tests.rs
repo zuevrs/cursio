@@ -1,7 +1,9 @@
 //! `is_agents_own` is asked at every frame that a card is drawn, on the thread that draws the window, and its disk step (where a link on the way leads) must not hold that thread when a folder does not
 //! answer. The stand-in for such a folder is a question that is out for it and never comes back (`stuck_disk::hold_out`); a real folder, read at once, would pass any test that waited for it.
 
-use super::own_files::{Disk, Memo, Places, owns_in, places_under};
+use super::own_files::Memo;
+#[cfg(unix)]
+use super::own_files::{Disk, Places, owns_in, places_under};
 use crate::stuck_disk::{hold_out, place_of, until_back};
 use std::path::PathBuf;
 

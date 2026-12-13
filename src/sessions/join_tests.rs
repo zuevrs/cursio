@@ -128,8 +128,7 @@ fn a_thread_that_the_server_does_not_hold_ended_and_a_screen_for_it_would_begin_
 fn a_shared_server_that_is_not_there_is_told_from_one_that_could_not_be_asked() {
     let none = format!("no control socket of the shared Codex server at /tmp/x or /tmp/y: {}", crate::codex_bridge::NONE_RUNNING);
     assert_eq!(held_answer(Product::Codex, CHAT, Err(none)), Asked::NoServer);
-    let windows = format!("the shared Codex server {}", crate::codex_bridge::NOT_ON_WINDOWS);
-    assert_eq!(held_answer(Product::Codex, CHAT, Err(windows)), Asked::NotHere);
+    // Mended to the new fact: Windows goes to the socket of the shared server as a Unix does, so there is no answer of its own for it (it was `NotHere`, from words that said a Windows has none).
     assert_eq!(held_answer(Product::Codex, CHAT, Err("the proxy has no input or output".to_string())), Asked::Unsaid("the proxy has no input or output".to_string()));
     // What the system wrote is one line, and not longer than a line is.
     let Asked::Unsaid(long) = held_answer(Product::Codex, CHAT, Err(format!("one\ntwo\n{}", "word ".repeat(80)))) else { panic!("unsaid") };

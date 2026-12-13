@@ -7,63 +7,51 @@
 //! question to the window over a socket, waits for the answer and prints it where ssh reads it.
 //!
 //! The socket stands in a folder that is the person's own and no one else's (`private_folder`: made for them alone, its owner looked at every
-//! time) and its name is short enough for a socket (`SOCKET_PATH_MAX`). A question belongs to the attempt that ssh is making (`Ticket`): when the
+//! time) and its name is short enough for a socket (`SOCKET_PATH_MAX`). On Windows the name is a file there that holds the port of a loopback connection and the key that
+//! it asks for (`os_socket`), and a name of that kind has no length to fit. A question belongs to the attempt that ssh is making (`Ticket`): when the
 //! attempt ends, however it ends, its questions are withdrawn, so a card never stays for an ssh that has given up. What is typed is never kept
 //! or written down: it goes from the card to the socket to ssh, and the types that carry it print no more than its length.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-// What only a Unix runs (the socket, the program that ssh runs, the attempt that asks) stands behind `cfg(unix)`, with what only it uses: a Windows makes no socket for ssh's questions
-// (`Inner::listening` has none to give there and `remote::connector_asking` gives it the ordinary connector), so nothing there asks, and what asks is not in its build (`dead_rules`).
-#[cfg(unix)]
 use crate::os_fs;
-#[cfg(unix)]
 use crate::remote::askpass_vars as vars;
-#[cfg(unix)]
 use serde::{Deserialize, Serialize};
-#[cfg(unix)]
-use std::path::Path;
-#[cfg(unix)]
-use std::process::Command;
-#[cfg(unix)]
-use std::time::Duration;
-
-#[cfg(unix)]
 use std::io::{self, BufRead as _, Read as _, Write as _};
+use std::path::Path;
+use std::process::Command;
+use std::sync::Weak;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+// Where the standard library has no Unix socket the same names are the loopback socket with a key (`os_socket`).
 #[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
-#[cfg(unix)]
-use std::sync::Weak;
-#[cfg(unix)]
-use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(windows)]
+use crate::os_socket::{Listener as UnixListener, Stream as UnixStream};
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests;
 
 /// What ssh reads as the two answers to a host's key and to a use of a key that an agent asks leave for.
-#[cfg(unix)]
 pub const YES: &str = "yes";
-#[cfg(unix)]
 pub const NO: &str = "no";
 /// The most that all the answers of one attempt may take: a passphrase is looked up and a code is waited for, but a card that stays untouched does not hold the
 /// attempt for ever.
-#[cfg(unix)]
 pub const ANSWERS_WITHIN: Duration = Duration::from_secs(10 * 60);
 /// The most bytes in the name of a socket, with the mark that ends it: `sockaddr_un` has 104 on macOS and 108 on Linux.
 #[cfg(unix)]
 const SOCKET_PATH_MAX: usize = 104;
+/// Windows has no such limit: the name is a file with a key in it, and not an address.
+#[cfg(windows)]
+const SOCKET_PATH_MAX: usize = usize::MAX;
 /// The longest line that is read from the other end: a question is a few lines of ssh's words, and an answer is a passphrase.
-#[cfg(unix)]
 const MAX_LINE: u64 = 16 * 1024;
 /// How many letters of a question the card gets: the words about a host's key are the longest that ssh asks.
-#[cfg(unix)]
 const MOST_TEXT: usize = 2000;
 /// How long a question waits before it looks again whether the one who asked has gone.
-#[cfg(unix)]
 const LOOK: Duration = Duration::from_millis(250);
 /// How long a program that connected has to say what it asks, and how long the window has to take what it answered.
-#[cfg(unix)]
 const SAY_WITHIN: Duration = Duration::from_secs(5);
 
 /// What an answer is wanted as.
@@ -72,13 +60,11 @@ pub enum Kind {
     /// A passphrase, a password or a code: typed, and not shown.
     Secret,
     /// Yes or no: a host's key that ssh has not met, or a use of a key that an agent asks leave for.
-    #[cfg(unix)]
     Confirm,
     /// Something to read while ssh goes on, such as a key to touch: nothing is answered.
     Note,
 }
 
-#[cfg(unix)]
 impl Kind {
     /// ssh says what it wants in `SSH_ASKPASS_PROMPT` when it knows (`confirm` is yes or no, `none` is only to be read) and says nothing when
     /// it wants a secret. The question that a host's key is comes as a line to type, so it is known by its words.
@@ -118,7 +104,6 @@ pub enum Reply {
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Typed(String);
 
-#[cfg(unix)]
 impl Typed {
     pub fn into_text(self) -> String {
         self.0
@@ -144,7 +129,6 @@ impl std::fmt::Debug for Typed {
 }
 
 /// What the program of ssh says over the socket.
-#[cfg(unix)]
 #[derive(Serialize, Deserialize)]
 struct Request {
     ticket: String,
@@ -154,7 +138,6 @@ struct Request {
 }
 
 /// What it is told back: the answer, or nothing when there is none.
-#[cfg(unix)]
 #[derive(Serialize, Deserialize, Default)]
 struct Response {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -169,7 +152,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Live {
     id: u64,
     /// The name that the program which ssh runs gives for this attempt, which only the socket's side reads.
-    #[cfg(unix)]
     token: String,
     machine: String,
     /// The person said no to a question of it: the rest are not asked.
@@ -184,9 +166,7 @@ struct Open {
 
 #[derive(Default)]
 struct State {
-    #[cfg(unix)]
     next_ticket: u64,
-    #[cfg(unix)]
     next_question: u64,
     tickets: Vec<Live>,
     open: Vec<Open>,
@@ -201,7 +181,6 @@ struct Inner {
     /// Where the socket is, once there is one: it is made at the first attempt that asks, and not before.
     socket: Mutex<Option<PathBuf>>,
     /// The folder that the socket's own folder is made in, for a test that must not use the system's.
-    #[cfg(unix)]
     base: Option<PathBuf>,
 }
 
@@ -215,7 +194,6 @@ impl Inner {
 
     /// The question of a program that ssh ran, waited for until it is answered, withdrawn, or `gone` says that the program was ended.
     /// `None` is no answer. A note is answered at once and stays among the open ones until its attempt ends: it is something to read.
-    #[cfg(unix)]
     fn ask(&self, request: Request, mut gone: impl FnMut() -> bool) -> Option<Reply> {
         let kind = Kind::of(&request.prompt, request.hint.as_deref());
         let id = {
@@ -253,7 +231,6 @@ impl Inner {
     }
 
     /// The socket, made when it is first wanted.
-    #[cfg(unix)]
     fn listening(self: &Arc<Self>) -> io::Result<PathBuf> {
         let mut slot = lock(&self.socket);
         if let Some(path) = slot.as_ref() {
@@ -272,14 +249,11 @@ impl Inner {
 impl Drop for Inner {
     fn drop(&mut self) {
         let socket = self.socket.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
-        #[cfg(unix)]
         if let Some(path) = socket {
             // The thread that accepts is waiting in the socket; one connection lets it see that nothing is left to serve.
             let _ = UnixStream::connect(&path);
             let _ = std::fs::remove_file(&path);
         }
-        #[cfg(not(unix))]
-        let _ = socket;
     }
 }
 
@@ -301,22 +275,18 @@ impl Hub {
     }
 
     /// A hub whose socket's folder is made in `base`, for a test.
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     pub(crate) fn in_folder(base: &Path) -> Hub {
         Hub::made_in(Some(base.to_path_buf()))
     }
 
     fn made_in(base: Option<PathBuf>) -> Hub {
-        // No socket is made on a Windows, so there is no folder to make it in.
-        #[cfg(not(unix))]
-        let _ = base;
         Hub {
             inner: Arc::new(Inner {
                 state: Mutex::new(State::default()),
                 answered: Condvar::new(),
                 wake: Mutex::new(None),
                 socket: Mutex::new(None),
-                #[cfg(unix)]
                 base,
             }),
         }
@@ -329,7 +299,6 @@ impl Hub {
 
     /// An attempt to reach `machine`: what ssh is given to ask through the window (`Ticket::apply`). It fails when there is no place for the
     /// socket; the attempt is then made as before, with no questions.
-    #[cfg(unix)]
     pub fn ticket(&self, machine: &str) -> std::io::Result<Ticket> {
         let socket = self.inner.listening()?;
         let token = token();
@@ -406,7 +375,6 @@ impl Hub {
         self.inner.tell();
     }
 
-    #[cfg(unix)]
     fn end(&self, ticket: u64) {
         {
             let mut state = lock(&self.inner.state);
@@ -419,7 +387,6 @@ impl Hub {
 }
 
 /// One attempt of ssh to reach a Computer. It lives as long as the attempt does: when it is dropped its questions are withdrawn.
-#[cfg(unix)]
 pub struct Ticket {
     hub: Hub,
     id: u64,
@@ -427,7 +394,6 @@ pub struct Ticket {
     socket: PathBuf,
 }
 
-#[cfg(unix)]
 impl Ticket {
     /// What ssh needs to ask through the window: `askpass` is the program that it runs for each question.
     pub fn apply(&self, command: &mut Command, askpass: &Path) {
@@ -460,7 +426,6 @@ impl Ticket {
     }
 }
 
-#[cfg(unix)]
 impl Drop for Ticket {
     fn drop(&mut self) {
         self.hub.end(self.id);
@@ -468,7 +433,6 @@ impl Drop for Ticket {
 }
 
 /// A name for an attempt that no other has, from the system's random numbers.
-#[cfg(unix)]
 fn token() -> String {
     let mut bytes = [0_u8; 16];
     if os_fs::random_bytes(&mut bytes).is_none() {
@@ -485,12 +449,11 @@ fn token() -> String {
 
 /// The folder that is for this account alone, and the name of a socket in it that is short enough: the first of the system's own places for
 /// such things that has room. A name that is too long is an error that is told, never a socket that is made somewhere else.
-#[cfg(unix)]
 fn socket_place(base: Option<&Path>) -> io::Result<(PathBuf, PathBuf)> {
     static SERIAL: AtomicU64 = AtomicU64::new(0);
     let places: Vec<PathBuf> = match base {
         Some(base) => vec![base.to_path_buf()],
-        None => vec![std::env::temp_dir(), PathBuf::from("/tmp")],
+        None => system_places(),
     };
     let mut last = io::Error::other("there is no folder for the questions of ssh");
     for place in places {
@@ -510,10 +473,16 @@ fn socket_place(base: Option<&Path>) -> io::Result<(PathBuf, PathBuf)> {
     Err(last)
 }
 
+/// The system's own places for such things, the first that has room first: the account's temporary folder, and `/tmp` where there is one. A Windows has no `/tmp`, and the name of its
+/// socket has no length to fit, so it has the temporary folder alone.
+fn system_places() -> Vec<PathBuf> {
+    let places = [std::env::temp_dir(), PathBuf::from("/tmp")];
+    places.into_iter().take(if cfg!(windows) { 1 } else { 2 }).collect()
+}
+
 /// `cursio-ask-<account>` in `base`, made for the account alone by `peer::private_folder`: whatever stands there already is looked at without
 /// following a link. A folder that is another account's, or a link, or not a folder is no place for it; one of this account's that others could
 /// enter is shut.
-#[cfg(unix)]
 fn private_folder(base: &Path) -> io::Result<PathBuf> {
     let folder = base.join(format!("cursio-ask-{}", os_fs::effective_user()));
     crate::peer::private_folder(&folder)?;
@@ -521,7 +490,6 @@ fn private_folder(base: &Path) -> io::Result<PathBuf> {
 }
 
 /// Takes away the sockets that a program that has ended left (`PID-N.sock`, for a PID that no process has).
-#[cfg(unix)]
 fn clear_stale(folder: &Path) {
     let Ok(entries) = std::fs::read_dir(folder) else { return };
     for entry in entries.flatten() {
@@ -544,7 +512,12 @@ fn process_exists(pid: u32) -> bool {
     found == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-#[cfg(unix)]
+/// Windows: a program that the system cannot be asked about is taken to be there, so that what it left is not taken away from a program that runs.
+#[cfg(windows)]
+fn process_exists(pid: u32) -> bool {
+    crate::os_process::seen(pid as crate::os_process::Pid) != Some(false)
+}
+
 fn accept_loop(listener: UnixListener, hub: Weak<Inner>) {
     for stream in listener.incoming() {
         let Some(inner) = hub.upgrade() else { break };
@@ -561,7 +534,6 @@ fn accept_loop(listener: UnixListener, hub: Weak<Inner>) {
 }
 
 /// One program of ssh: what it asks is put to the window, and what the person answers is written back.
-#[cfg(unix)]
 fn serve(hub: &Inner, stream: UnixStream) {
     let _ = stream.set_read_timeout(Some(SAY_WITHIN));
     let mut line = String::new();
@@ -587,7 +559,6 @@ fn serve(hub: &Inner, stream: UnixStream) {
 }
 
 /// Whether the other end of a socket that is not blocking was closed.
-#[cfg(unix)]
 fn has_gone(stream: &UnixStream) -> bool {
     let mut byte = [0_u8; 1];
     match (&*stream).read(&mut byte) {
@@ -598,7 +569,6 @@ fn has_gone(stream: &UnixStream) -> bool {
 
 /// What `main` does first: when ssh has run this program for a question (`CURSIO_ASKPASS` names the socket of the window, and the question
 /// is the one word that ssh gives), it asks the window, prints the answer for ssh to read and says how it ended. `None` is any other run.
-#[cfg(unix)]
 pub fn askpass_run() -> Option<i32> {
     let socket = std::env::var_os(vars::SOCKET)?;
     let words: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
@@ -609,7 +579,6 @@ pub fn askpass_run() -> Option<i32> {
 
 /// `askpass_run` for what it is given: `words` are the arguments of the run, and the answer is written to `out`. `None` is a run that is not ssh's (more than one word, or none
 /// that is a question: ssh gives one).
-#[cfg(unix)]
 fn askpass_through(socket: &Path, words: &[std::ffi::OsString], ticket: &str, hint: Option<&str>, out: &mut impl std::io::Write) -> Option<i32> {
     if words.len() > 1 {
         return None;
@@ -627,13 +596,7 @@ fn askpass_through(socket: &Path, words: &[std::ffi::OsString], ticket: &str, hi
     })
 }
 
-#[cfg(not(unix))]
-pub fn askpass_run() -> Option<i32> {
-    None
-}
-
 /// The question put to the window at `socket`, and its answer, which is `None` when the person gave none.
-#[cfg(unix)]
 pub fn ask_over(socket: &Path, ticket: &str, prompt: &str, hint: Option<&str>) -> Option<String> {
     // What a person types is given to a socket that is theirs, in a folder that is theirs alone, and to no other.
     if !crate::peer::own_socket(socket) {
@@ -650,14 +613,12 @@ pub fn ask_over(socket: &Path, ticket: &str, prompt: &str, hint: Option<&str>) -
 // ---- the connection that asks ------------------------------------------------------------------
 
 /// What the window gives one attempt to put its questions through: the attempt, the program that ssh runs for each of them, and how long the answers may take.
-#[cfg(unix)]
 pub struct Through<'a> {
     pub ticket: &'a Ticket,
     pub askpass: &'a Path,
     pub patience: Duration,
 }
 
-#[cfg(unix)]
 impl crate::remote::Asked for Through<'_> {
     fn ready(&self, command: &mut Command) {
         self.ticket.apply(command, self.askpass);
@@ -673,40 +634,72 @@ impl crate::remote::Asked for Through<'_> {
 }
 
 /// One try to reach `machine` for the window whose questions `hub` keeps. ssh puts its questions to the window when the one that is run can be
-/// asked to (`asks_through_the_window`) and there is a place for the socket; otherwise the try is made as it always was, with ssh told to ask nothing.
-#[cfg(unix)]
+/// asked to (`asks_of`) and there is a place for the socket; otherwise the try is made as it always was, with ssh told to ask nothing, and where the
+/// ssh is an OpenSSH that is too old to be asked, a try that fails says so after what ssh said (`too_old_words`).
 pub fn connect(program: &str, machine: &crate::config::MachineConfig, timeout: Duration, hub: &Hub) -> io::Result<UnixStream> {
-    if asks_through_the_window(program)
+    let asks = asks_of(program);
+    if asks == Asks::Yes
         && let Ok(askpass) = std::env::current_exe()
         && let Ok(ticket) = hub.ticket(&machine.name)
     {
         let through = Through { ticket: &ticket, askpass: &askpass, patience: ANSWERS_WITHIN };
         return crate::remote::connect_inner(program, machine, timeout, Some(&through));
     }
-    crate::remote::connect_with(program, machine, timeout)
+    let made = crate::remote::connect_with(program, machine, timeout);
+    match asks {
+        Asks::Older(major, minor) => made.map_err(|error| io::Error::new(error.kind(), format!("{}\n{}", crate::io_words::why(&error), too_old_words(major, minor)))),
+        Asks::Yes | Asks::Unknown => made,
+    }
+}
+
+/// What the ssh of a connection is, as far as asking through the window goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Asks {
+    /// OpenSSH 8.4 or later: it runs the program of `SSH_ASKPASS` where there is no terminal and no display.
+    Yes,
+    /// An OpenSSH before 8.4, which has no `SSH_ASKPASS_REQUIRE` and so asks nothing where there is no terminal: its version, for the words.
+    Older(u32, u32),
+    /// A program that did not say that it is OpenSSH, or did not say in time (a stand-in, another ssh): it is run as it always was, and nothing is said of it.
+    Unknown,
 }
 
 /// Whether the ssh at `program` runs the program of `SSH_ASKPASS` where there is no terminal and no display: OpenSSH 8.4 and later, which have
 /// `SSH_ASKPASS_REQUIRE`. An older one would not ask at all, and a connection that waits for a question that comes never would only be late. What
 /// `-V` says of the ssh is looked at once for each program; one that does not say OpenSSH (a stand-in, another ssh) is not asked through.
-#[cfg(unix)]
-fn asks_through_the_window(program: &str) -> bool {
-    static KNOWN: std::sync::OnceLock<Mutex<std::collections::HashMap<String, bool>>> = std::sync::OnceLock::new();
+fn asks_of(program: &str) -> Asks {
+    static KNOWN: std::sync::OnceLock<Mutex<std::collections::HashMap<String, Asks>>> = std::sync::OnceLock::new();
     let known = KNOWN.get_or_init(Default::default);
     if let Some(found) = lock(known).get(program) {
         return *found;
     }
-    let found = version_of(program).is_some_and(|version| version >= FIRST_WITH_REQUIRE);
+    let found = match version_of(program) {
+        Some(version) if version >= FIRST_WITH_REQUIRE => Asks::Yes,
+        Some((major, minor)) => Asks::Older(major, minor),
+        None => Asks::Unknown,
+    };
     lock(known).insert(program.to_string(), found);
     found
 }
 
+/// `asks_of` as a yes or a no.
+#[cfg(test)]
+fn asks_through_the_window(program: &str) -> bool {
+    asks_of(program) == Asks::Yes
+}
+
+/// What a person is told, after what ssh said, when the ssh is one that cannot ask through the window: the questions that it would have put
+/// there it did not, and a login that needs one failed for that.
+fn too_old_words(major: u32, minor: u32) -> String {
+    format!(
+        "This ssh is OpenSSH {major}.{minor}, which cannot put its questions to the window of Cursio (that needs OpenSSH 8.4 or later). \
+         Update OpenSSH, or log in once in a terminal, where it can ask."
+    )
+}
+
 /// The first OpenSSH that has `SSH_ASKPASS_REQUIRE` (8.4, September 2020).
-#[cfg(unix)]
 const FIRST_WITH_REQUIRE: (u32, u32) = (8, 4);
 
 /// The version that `program -V` says, with five seconds to say it.
-#[cfg(unix)]
 fn version_of(program: &str) -> Option<(u32, u32)> {
     let mut child = crate::os_exec::command(program)
         .arg("-V")
@@ -740,7 +733,6 @@ fn version_of(program: &str) -> Option<(u32, u32)> {
 
 /// The major and minor number in what `ssh -V` says (`OpenSSH_10.2p1, LibreSSL 3.3.6`, `OpenSSH_for_Windows_9.5p2, LibreSSL 3.8.2`): the first two numbers after
 /// `OpenSSH_`.
-#[cfg(unix)]
 pub fn version_in(text: &str) -> Option<(u32, u32)> {
     let after = text.split_once("OpenSSH_")?.1;
     let numbers = after.trim_start_matches(|c: char| !c.is_ascii_digit());

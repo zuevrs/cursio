@@ -2,7 +2,9 @@
 //! first, the ceiling, and a server that ends. The programs here are shells of the test's own that turn the words away, started in groups of their own; no agent runs. A stand-in pane has a
 //! made-up pid that no test signals: the one test that ends a pane through the server gives its pane the pid of a shell of its own.
 
-use super::hard_end::{Ceiling, Word};
+use super::hard_end::Ceiling;
+#[cfg(unix)]
+use super::hard_end::Word;
 use super::*;
 
 fn short(first: u64, second: u64, third: u64) -> [Duration; 3] {

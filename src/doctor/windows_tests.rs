@@ -291,8 +291,8 @@ fn a_mac_and_linux_say_what_they_always_said() {
 #[test]
 fn the_verbs_that_are_refused_on_windows_are_the_ones_of_the_list_that_doctor_tells() {
     let verbs: Vec<&str> = NOT_YET.iter().filter_map(|row| row.verb).collect();
-    // `browser` was the fifth: it runs on Windows now (`browser::win`), so it is not refused there and is not in the list that the doctor tells.
-    assert_eq!(verbs, ["screen", "rail", "--voice", "app-server"]);
+    // `browser` was one more and `app-server` another: they run on Windows now (`browser::win`, `codex_bridge::find_socket`), so they are not refused there and are not in the list that the doctor tells.
+    assert_eq!(verbs, ["screen", "rail", "--voice"]);
     for row in NOT_YET.iter().filter(|row| row.verb.is_some()) {
         assert!(row.what.starts_with("cursio "), "{}", row.what);
     }

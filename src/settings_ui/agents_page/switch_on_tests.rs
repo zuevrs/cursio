@@ -1,4 +1,4 @@
-//! Tests only: which agents a pick in Settings puts on (`switch_on.rs`), and what the row of an agent says of a fetch that failed (`catalogue_page::health::fetch_failed_words`). Nothing is
+//! Tests only: which agents a pick in Settings puts on (`switch_on.rs`), and what the row of an agent says of a fetch that failed (`catalogue_page::health::fetch_cause_words`). Nothing is
 //! fetched and no agent is started: the question is which adapters a pick asks for.
 
 use super::switch_on::put_on_by;
@@ -38,7 +38,7 @@ fn only_a_pick_that_puts_an_agent_on_to_open_as_a_thread_asks_for_its_adapter() 
 
 #[test]
 fn a_fetch_that_failed_is_worded_on_the_row_only_where_the_cause_is_one_that_a_person_can_mend() {
-    let said = |reason: Option<Reason>| super::super::catalogue_page::health::fetch_failed_words("Codex", &Failed { reason, ..Failed::said("it failed") });
+    let said = |reason: Option<Reason>| super::super::catalogue_page::health::fetch_cause_words("Codex", &Failed { reason, ..Failed::said("it failed") });
     let mendable = [Reason::Certificate, Reason::Offline, Reason::ProxyLogin, Reason::Registry, Reason::DiskFull, Reason::NoRight];
     for reason in Reason::ALL {
         let expected = mendable.contains(&reason).then(|| crate::thread_states::adapter_words::line("Codex", reason));

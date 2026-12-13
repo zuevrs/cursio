@@ -564,6 +564,9 @@ pub struct Transcript {
     pub(super) left_out_tools: usize,
     /// How many messages of omp over its bound (`omp_rpc::MAX_RPC_LINE_BYTES`) this turn left out: the first is said, the rest are counted.
     pub(super) left_out_frames: usize,
+    /// The words that say why the first end of a write that a loaded session told with a file's name only stayed so, where the agent's own record of the session cannot be read on this computer
+    /// (`VendorAcpQuirks::replayed_record_missing`): said once, when the session is up, and not for the rest of its rows.
+    pub(super) record_missing: Option<&'static str>,
     /// How many quiet and how many red notes of the agent's own this turn told as rows, and how many past `MOST_NOTES` it left out (`count_note`).
     notes: usize,
     bad_notes: usize,

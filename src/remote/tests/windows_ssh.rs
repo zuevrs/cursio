@@ -87,6 +87,8 @@ fn a_refused_login_is_told_as_it_always_was_and_for_windows_with_what_windows_ha
     for word in ["authorized_keys", "ssh-keygen -t ed25519", "Set-Service ssh-agent", "Start-Service ssh-agent", "DOMAIN\\name"] {
         assert!(windows.contains(word), "{word}: {windows}");
     }
+    // Mended to the new fact: the questions of ssh are put to the window on Windows too (`ssh_ask`), so the words no longer say that Cursio never asks for a passphrase.
+    assert!(!windows.contains("never asks") && windows.contains("window of Cursio"), "{windows}");
     // With the user in front of the name, the account is not what ssh signs in as.
     assert!(!login_hint("me@devbox", true).contains("DOMAIN"));
 }

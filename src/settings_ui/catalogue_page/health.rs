@@ -131,7 +131,7 @@ pub(in crate::settings_ui) fn said_with_press(said: Option<Said>, told: Option<&
 
 /// What a fetch of an adapter that a window made ahead of the first Thread says when it failed: the Thread's own plain words for the cause, with what to do (`adapter_words`). None for a cause
 /// that no person can do anything about (a wait that was too long, an end that no npm word explains, npm itself not found): the first Thread says what it finds in its own words.
-pub(in crate::settings_ui) fn fetch_failed_words(who: &str, failed: &crate::adapters::Failed) -> Option<String> {
+pub(in crate::settings_ui) fn fetch_cause_words(who: &str, failed: &crate::adapters::Failed) -> Option<String> {
     use crate::adapters::Reason;
     let reason = failed.reason.filter(|reason| matches!(reason, Reason::Certificate | Reason::Offline | Reason::ProxyLogin | Reason::Registry | Reason::DiskFull | Reason::NoRight))?;
     Some(crate::thread_states::adapter_words::line(who, reason))
@@ -213,11 +213,11 @@ impl SettingsView {
     }
 
     /// The line under a row that says why the window could not put this agent's adapter on the computer ahead of its first Thread, which tries by itself all the same: only where npm's own words
-    /// gave a cause that a person can do something about (`fetch_failed_words`), for ten minutes, and not once the adapter is in place.
+    /// gave a cause that a person can do something about (`fetch_cause_words`), for ten minutes, and not once the adapter is in place.
     fn fetch_told(&self, entry: &Entry) -> Option<Told> {
         let card = crate::vendors::by_name(&entry.name)?.spec();
         let crate::adapters::ahead::Standing::Failed(failed) = crate::adapters::ahead::standing(&self.adapter_home(), card.key)? else { return None };
-        Some(Told { kind: Of::Adapter, words: fetch_failed_words(card.display_name, &failed)?, going: false, fresh: true })
+        Some(Told { kind: Of::Adapter, words: fetch_cause_words(card.display_name, &failed)?, going: false, fresh: true })
     }
 
     /// What the last try of a button of this row said went wrong, as ONE line: the first cause that the try gave, after the title that only the opened panel

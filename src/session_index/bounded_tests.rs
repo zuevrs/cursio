@@ -8,7 +8,7 @@ const THREADS: usize = 20_000;
 
 /// A Thread of three messages: `context` in the second and, in the third, the word `con` itself for one Thread in seven and `config` for the rest.
 fn thread(at: usize) -> Arc<Record> {
-    let itself = at % 7 == 0;
+    let itself = at.is_multiple_of(7);
     let texts = [
         "please look at the project".to_string(),
         format!("the context of number {at}"),

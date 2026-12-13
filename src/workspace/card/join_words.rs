@@ -84,7 +84,6 @@ fn no_server(agent: &str, name: &str) -> String {
 fn not_here(agent: &str, door: Door) -> String {
     match door {
         Door::Held(Holder::Tmux) => tr_f!("{agent} keeps its sessions in tmux, which Cursio did not find on this computer", agent = agent),
-        Door::Held(Holder::SharedServer) => tr_f!("{agent}\u{2019}s shared server is not available on Windows yet", agent = agent),
         _ => tr_f!("{agent} has no way to its sessions on this computer", agent = agent),
     }
 }

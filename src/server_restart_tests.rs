@@ -111,6 +111,7 @@ fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_res
     // and, mended to the NEW fact, `arrange` after that for the panes that a command line arranges (`wire/arrange_tests.rs`);
     // and `keep` after that, for a closed tab's programs that stay alive for a while (`server_keep_tests.rs` pins that word on its own);
     // and, mended to the NEW fact, `automation` after that, for an agent's ask of an Automation (`wire/automation_tests.rs`), and `queued` after it, for a start that waits for a place in the server (`wire/queued_tests.rs`), and `queued_apart` last, for the starts that a window has held in a thread of the server's own (`wire/queued_apart_tests.rs`).
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut words = vec![
             "float".to_string(),
             "restart".to_string(),

@@ -30,7 +30,11 @@
 //! held" and the adapter is run as it always was. `cursio app-server` does the same, and exits with an error when the
 //! socket is gone by then. `CURSIO_CODEX_SOCK` names the socket outright; the bridge sets it for the relay, so that
 //! both go to the one it found.
+//!
+//! On Windows the socket is the Unix socket of Windows that Codex keeps in its home (`%CODEX_HOME%\app-server-control\app-server-control.sock`, and in no other place: there is no
+//! `/tmp` there), and the connection that looks at it is the system's own (`afunix`); the proxy, and everything after it, is as on a Unix.
 
+#[cfg(unix)]
 use crate::sha256;
 use serde_json::{json, Value};
 use std::ffi::OsString;
@@ -52,6 +56,9 @@ use std::time::{Duration, Instant};
 // Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
 #[cfg(windows)]
 use crate::os_socket::Stream as UnixStream;
+// What a Unix socket of Windows is looked at with: a connection that is let go of at once (`connects`).
+#[cfg(windows)]
+mod afunix;
 
 /// How long the daemon is given to answer the upgrade of a connection.
 const UPGRADE_WITHIN: Duration = Duration::from_secs(4);
@@ -633,13 +640,24 @@ fn sockets_of(home: &Path, tmp: &Path, uid: u32) -> [PathBuf; 2] {
     [named, natural]
 }
 
-/// Windows: the same two names, hashed from the text of the path as it is. Nothing is gone to there (`find_socket` says so), so the names only keep
-/// `Target` the same on both systems.
+/// Windows: the one place, in the home of Codex (`%CODEX_HOME%\app-server-control\app-server-control.sock`). A Unix has a second, a name made of the hash of this one in a folder of the user's
+/// number in `/tmp`; there is no such place on Windows, and its temporary folder is not looked in.
 #[cfg(windows)]
-fn sockets_of(home: &Path, tmp: &Path, uid: u32) -> [PathBuf; 2] {
-    let natural = home.join("app-server-control").join("app-server-control.sock");
-    let named = tmp.join(format!("codex-daemon-{uid}")).join(sha256::hex(natural.to_string_lossy().as_bytes()));
-    [named, natural]
+fn sockets_of(home: &Path) -> [PathBuf; 1] {
+    [home.join("app-server-control").join("app-server-control.sock")]
+}
+
+/// The places of the shared server in a home of Codex, as this system has them.
+#[cfg(unix)]
+fn sockets_here(home: &Path) -> Vec<PathBuf> {
+    // SAFETY: getuid cannot fail.
+    sockets_of(home, Path::new("/tmp"), unsafe { libc::getuid() }).to_vec()
+}
+
+/// The places of the shared server in a home of Codex, as this system has them.
+#[cfg(windows)]
+fn sockets_here(home: &Path) -> Vec<PathBuf> {
+    sockets_of(home).to_vec()
 }
 
 /// The home of Codex as Codex finds it: `$CODEX_HOME` when it is set and not empty, else `.codex` in the home of the
@@ -676,14 +694,7 @@ impl Target {
         let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
         let sockets = match var("CURSIO_CODEX_SOCK") {
             Some(socket) => vec![PathBuf::from(socket)],
-            None => {
-                // SAFETY: getuid cannot fail.
-                #[cfg(unix)]
-                let uid = unsafe { libc::getuid() };
-                #[cfg(windows)]
-                let uid = 0;
-                homes(var("CODEX_HOME"), var("HOME")).iter().flat_map(|home| sockets_of(home, Path::new("/tmp"), uid)).collect()
-            }
+            None => homes(var("CODEX_HOME"), crate::os_paths::home_var()).iter().flat_map(|home| sockets_here(home)).collect(),
         };
         Target {
             sockets,
@@ -697,7 +708,6 @@ impl Target {
 }
 
 /// Why a place has no socket to go to.
-#[cfg(unix)]
 enum Missing {
     /// Nothing is there: no server is running (or it is not the kind that listens here).
     Nothing,
@@ -705,14 +715,25 @@ enum Missing {
     Because(String),
 }
 
+/// A connection to the socket, let go of at once.
+#[cfg(unix)]
+fn connects(socket: &Path) -> io::Result<()> {
+    UnixStream::connect(socket).map(drop)
+}
+
+/// Windows: the Unix socket of the system, which is not the one `UnixStream` is here (`afunix`).
+#[cfg(windows)]
+fn connects(socket: &Path) -> io::Result<()> {
+    afunix::connects(socket)
+}
+
 /// Connects to the socket and lets go of it at once, giving up after `within`: asking nothing, and starting nothing
 /// either (a connection is all a socket is asked for here).
-#[cfg(unix)]
 fn connects_within(socket: &Path, within: Duration) -> io::Result<()> {
     let (tx, rx) = mpsc::channel();
     let socket = socket.to_path_buf();
     std::thread::Builder::new().name("codex socket".into()).spawn(move || {
-        let _ = tx.send(UnixStream::connect(&socket).map(drop));
+        let _ = tx.send(connects(&socket));
     })?;
     rx.recv_timeout(within).unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
 }
@@ -736,20 +757,46 @@ fn not_this_users_socket(place: &Path, meta: &std::fs::Metadata, uid: u32) -> Op
     None
 }
 
-/// Whether this place has a socket that this user's server listens on. The socket has to be this user's, in a folder
+/// What is at the place of a socket, looked at: a link is followed to the socket (a Unix).
+#[cfg(unix)]
+fn place_meta(place: &Path) -> io::Result<std::fs::Metadata> {
+    std::fs::metadata(place)
+}
+
+/// Windows: the file of a Unix socket is a reparse point, which is looked at and not gone through.
+#[cfg(windows)]
+fn place_meta(place: &Path) -> io::Result<std::fs::Metadata> {
+    std::fs::symlink_metadata(place)
+}
+
+/// Why what is at the place is not a socket that this user's server made, in one plain line, or nothing when it may be one (`not_this_users_socket`).
+#[cfg(unix)]
+fn unsuitable(place: &Path, meta: &std::fs::Metadata) -> Option<String> {
+    // SAFETY: getuid cannot fail.
+    not_this_users_socket(place, meta, unsafe { libc::getuid() })
+}
+
+/// Windows: the file of a Unix socket is a reparse point of no bytes, and a folder, a file with bytes in it or any other file is none. Whose it is is not asked, as a Unix asks: the place is in
+/// the home of Codex, and a folder that anyone could put a socket in is the other system's `/tmp`, which this system has no use of here.
+#[cfg(windows)]
+fn unsuitable(place: &Path, meta: &std::fs::Metadata) -> Option<String> {
+    use std::os::windows::fs::MetadataExt;
+    const REPARSE_POINT: u32 = 0x400;
+    (meta.is_dir() || meta.len() != 0 || meta.file_attributes() & REPARSE_POINT == 0).then(|| format!("{} is not a socket (a file that was left)", place.display()))
+}
+
+/// Whether this place has a socket that this user's server listens on. On a Unix the socket has to be this user's, in a folder
 /// that is this user's (or root's) and that no one else can write in: `/tmp` is anyone's, and the name of the socket
 /// can be worked out by anyone, so a socket that someone else left there is not spoken to (Codex's own server
 /// refuses to listen in such a folder, for the same reason).
-#[cfg(unix)]
 fn check_socket(place: &Path, within: Duration) -> Result<(), Missing> {
     let shown = place.display();
-    let meta = match std::fs::metadata(place) {
+    let meta = match place_meta(place) {
         Ok(meta) => meta,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(Missing::Nothing),
         Err(error) => return Err(Missing::Because(format!("{shown}: {}", crate::io_words::why_at(place, &error)))),
     };
-    // SAFETY: getuid cannot fail.
-    if let Some(why) = not_this_users_socket(place, &meta, unsafe { libc::getuid() }) {
+    if let Some(why) = unsuitable(place, &meta) {
         return Err(Missing::Because(why));
     }
     match connects_within(place, within) {
@@ -763,7 +810,6 @@ fn check_socket(place: &Path, within: Duration) -> Result<(), Missing> {
 
 /// The first of these places that has a socket which takes a connection, or what is the matter with them. This is the
 /// only thing that stands between the bridge and `codex`: the proxy is run for a socket found here and for none other.
-#[cfg(unix)]
 fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> {
     let (mut nothing, mut wrong) = (Vec::new(), Vec::new());
     for place in places {
@@ -780,41 +826,9 @@ fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> 
     Err(wrong.join("; "))
 }
 
-/// Windows: no place is looked at, and the bridge runs the adapter as it always did. A Codex server was run on a Windows to see why (a private home, no model turn): it listens at
-/// `%CODEX_HOME%\app-server-control\app-server-control.sock`, a Unix socket that is a file of no bytes there (a reparse point), and Codex's own `app-server proxy --sock` goes to it and
-/// is answered (`101 Switching Protocols`), which is what `open` runs once a place is found. What this program does wrong is its own: `UnixStream` here is `os_socket`, the loopback
-/// connection with a key that Cursio's own servers use, and it reads the file at the address as the key file of one of them, which the system does not let a program do with this one
-/// (error 1920, `The file cannot be accessed by the system`), so `check_socket` as the Unix side has it would say that it cannot connect, and for a place that has a live server.
-/// A look that goes to the place and leaves the connecting to `app-server proxy` would find the server, and would take a file that a killed server left for one (`daemon version` says
-/// 10061 for it): that has not been written, and `main` does not let the verb run on Windows until it has.
-#[cfg(windows)]
-fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> {
-    let _ = (places, within);
-    Err(format!("the shared Codex server {NOT_ON_WINDOWS}"))
-}
-
 /// The end of what `find_socket` says when no place has a socket at all: no shared server runs, so there is nobody to ask. The window's `Join a session...` tells it from the
-/// other reasons that a server could not be asked (`sessions::join::held_answer`), and it is told by these words, so they are said once. Only `find_socket` on a Unix and
-/// the window's door (the `gui` build, where `sessions::join` is) say it, so it is not built where neither does.
+/// other reasons that a server could not be asked (`sessions::join::held_answer`), and it is told by these words, so they are said once.
 pub const NONE_RUNNING: &str = "none is running";
-/// The end of what `find_socket` says on Windows, where this program does not go to the server's Unix socket yet (`WINDOWS_WHY` says why). Only `find_socket` on a Windows and the
-/// window's door say it.
-pub const NOT_ON_WINDOWS: &str = "is not available on Windows yet";
-
-/// What is so of `cursio app-server` on Windows, said once for the two places that tell it: the line that `cursio doctor` lists for it (`doctor::windows::NOT_YET`) and the one the command
-/// ends with. It used to say that the shared server of Codex "listens at a Unix address that no program can connect to there", and that is not so: Windows has such sockets, and the Codex
-/// of Windows keeps the socket of its server in `%CODEX_HOME%\app-server-control`, where its own `app-server proxy` connected to a server that was run to see (`find_socket` says what was
-/// seen). What is so is this relay's own: it looks at no place there, and the connection that it would open is `os_socket`'s, a port and a key, which cannot read Codex's.
-macro_rules! windows_why {
-    () => {
-        "it joins the shared Codex server by a Unix-style local connection; Codex keeps one on Windows too (in %CODEX_HOME%\\app-server-control, and its own `app-server proxy` connects to it), but this relay looks at no place for it there, and the local connection that it would open is Cursio's own (a port and a key in a file), which cannot read Codex's"
-    };
-}
-/// The reason, as the command says it after `cursio app-server is not available on Windows yet: `.
-pub const WINDOWS_WHY: &str = windows_why!();
-/// The same as a line of `cursio doctor`.
-pub const WINDOWS_SAYS: &str = concat!("not on Windows yet: ", windows_why!());
-
 /// What runs the proxy. It is always told the socket to go to: it has none to look for, and so has nothing to start.
 fn proxy_command(target: &Target, socket: &Path) -> Command {
     let mut command = crate::os_exec::command(&target.codex);
@@ -938,7 +952,7 @@ fn daemon_holds(target: &Target, thread: &str) -> Result<Option<PathBuf>, String
 /// Whether the shared server holds the thread right now, asked as the bridge asks it before it goes back to a session, for the window's `Join a session...` (build273): a
 /// second screen of a thread that the server holds rejoins it, and on a thread that it does not hold a screen begins a program of its own, which is what a join never does.
 /// Nothing is started: a connection to a socket that is there, and then `codex app-server proxy` through it, which begins no agent. `Err` says why there is nobody to ask
-/// (`NONE_RUNNING`, `NOT_ON_WINDOWS`, or what else was the matter, in one line). It waits for the server, so the window asks it off its own thread.
+/// (`NONE_RUNNING`, or what else was the matter, in one line). It waits for the server, so the window asks it off its own thread.
 pub fn shared_server_holds(thread: &str) -> Result<bool, String> {
     daemon_holds(&Target::here(), thread).map(|socket| socket.is_some())
 }
@@ -1392,13 +1406,9 @@ mod compile_cache_tests;
 #[cfg(test)]
 mod adapter_program_tests;
 
-/// What `cursio app-server` says on Windows.
-#[cfg(test)]
-mod windows_words_tests;
-
-/// That the relay looks at no place on Windows, which the line says (b2104).
+/// The place that Codex keeps its socket in on Windows, and what is done with a file that stands there.
 #[cfg(all(test, windows))]
-mod windows_no_place_tests;
+mod windows_socket_tests;
 
 /// The turn that the relay holds when a completion comes for a turn that was replaced (b2983).
 #[cfg(test)]

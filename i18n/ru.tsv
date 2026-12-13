@@ -4961,7 +4961,6 @@ Asking {agent} about {session}…	Спрашиваем {agent} о сессии {
 {session} is not running any more, so there is nothing to join	{session} больше не запущена, подключаться не к чему
 {agent} has no shared server running, so a second screen for {session} would start another {agent} on it	У {agent} не запущен общий сервер, поэтому второй экран для {session} запустил бы ещё один {agent}
 {agent} keeps its sessions in tmux, which Cursio did not find on this computer	{agent} хранит сессии в tmux, а Cursio не нашёл его на этом компьютере
-{agent}’s shared server is not available on Windows yet	Общий сервер {agent} пока недоступен в Windows
 {agent} has no way to its sessions on this computer	У {agent} нет способа добраться до его сессий на этом компьютере
 Cursio does not know where {agent}’s server is: only the line that started it says	Cursio не знает, где сервер {agent}: это сказала бы только строка, которой он был запущен
 {agent} asks for a password to join: set {variable} before Cursio starts, then join again	{agent} просит пароль для подключения: задайте {variable} до запуска Cursio и подключитесь снова
@@ -10004,3 +10003,5 @@ Next level	Следующий уровень
 the server that holds your panes did not end in time, and what runs under its number is not that server, so it was left alone	сервер, который держит ваши панели, не завершился вовремя, а то, что запущено под его номером, — не этот сервер, поэтому его не трогали
 the server that holds your panes did not end in time and was ended by force, but it has not gone yet	сервер, который держит ваши панели, не завершился вовремя и был завершён принудительно, но ещё не исчез
 the server that holds your panes did not end in time, and Windows would not end it	сервер, который держит ваши панели, не завершился вовремя, а Windows отказалась его завершать
+The writes and patches of this session show only the names of their files: Hermes keeps what they put in a database, and reading it takes sqlite3, which this computer does not have	Записи и правки файлов в этой сессии показаны только именами файлов: Hermes хранит их текст в базе данных, а чтобы её прочитать, нужен sqlite3, которого на этом компьютере нет
+The writes and patches of this session show only the names of their files: Cursio did not find the database in which Hermes keeps what they put in	Записи и правки файлов в этой сессии показаны только именами файлов: Cursio не нашёл базу данных, в которой Hermes хранит их текст
