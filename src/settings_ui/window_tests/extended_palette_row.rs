@@ -64,6 +64,7 @@ fn a_search_finds_the_row_by_what_a_person_has_for_it_and_by_the_titles_of_the_t
     for query in ["extended palette", "256 colours", "colour cube", "palette generate", "ansi ramp", "extended light palette", "extended dark palette"] {
         let hits = found(cx, handle, &view, query);
         assert!(hits.iter().any(|hit| hit == "appearance/Extended palette"), "searching for {query:?} finds the row on Appearance: {hits:?}");
-        assert!(!hits.iter().any(|hit| hit.starts_with("terminal/") && hit.contains("palette")), "and not on Terminal, where the row is not: {hits:?}");
+        // The Terminal page has the row that forces the theme's palette, which these words find too: what is not there is a row of the extended palette.
+        assert!(!hits.iter().any(|hit| hit.starts_with("terminal/") && hit.to_lowercase().contains("extended")), "and not on Terminal, where the row is not: {hits:?}");
     }
 }

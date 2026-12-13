@@ -2775,7 +2775,8 @@ mod tests {
             assert_eq!(config.font.size, 15.0);
             assert_eq!(config.font.family, "Monaco");
             assert!(!config.terminal.copy_on_select && !config.terminal.option_as_meta && !config.terminal.visual_bell);
-            assert!(!config.terminal.suggest && !config.terminal.history_at_once && !config.terminal.tab_menu);
+            // The row that set `history_at_once` is gone from the page (a file that has the key still keeps its effect), so no pick sets it here.
+            assert!(!config.terminal.suggest && !config.terminal.tab_menu);
             assert_eq!(config.terminal.history_file, "~/.cache/zsh/history");
             assert!(config.terminal.notify_commands && config.terminal.command_blocks && config.terminal.shell_integration);
             assert!(!config.notifications.enabled);
