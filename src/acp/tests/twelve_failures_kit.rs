@@ -410,9 +410,9 @@ impl Matrix {
         self.cell(11, "another version of the protocol", || speaks_another_version(agent));
         self.pinned(
             11,
-            "a program above the versions its card was tried on says one quiet word on the Agents page",
+            "a program above the versions its card was tried on says one quiet line on its own page",
             "../settings_ui/window_tests/agent_list_newer_word.rs",
-            "a_ready_agent_above_the_range_of_its_card_says_so_and_one_inside_it_or_with_no_version_read_does_not",
+            "a_ready_agent_above_the_range_of_its_card_has_one_quiet_line_on_its_page_and_its_line_of_the_list_says_how_it_stands",
         );
         self.cell(12, "the folder of the Thread is gone", || the_folder_is_gone(agent));
         self.pinned(
