@@ -2246,7 +2246,7 @@ impl Session {
         while key_file.exists() {
             let waited = began.elapsed();
             if waited >= within {
-                return Err(tr!("the server that holds your panes did not end in time").to_string());
+                return Err(ending.words().unwrap_or_else(|| tr!("the server that holds your panes did not end in time").to_string()));
             }
             if !asked_again && waited >= ASK_AGAIN_AFTER {
                 asked_again = true;

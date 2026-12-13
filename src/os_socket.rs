@@ -290,6 +290,12 @@ pub(crate) mod loopback {
         Ok((port, key, pid))
     }
 
+    /// The number of the program that wrote the key file at `path`: none for a file that is not there, is not a key file, or names no program. It is where the press of `End all panes` looks for the server that is to be ended.
+    #[cfg(windows)]
+    pub(crate) fn key_file_pid(path: &Path) -> Option<u32> {
+        read_key_file(path).ok().and_then(|(_, _, pid)| pid)
+    }
+
     /// Writes the key file whole or not at all, for the person alone (`atomic_file`: no other writer of Cursio's own files is its own).
     fn write_key_file(path: &Path, port: u16, key: &Key) -> io::Result<()> {
         let text = serde_json::json!({ "layout": LAYOUT, "port": port, "key": key.hex(), "pid": std::process::id() }).to_string();
@@ -634,6 +640,13 @@ pub(crate) mod loopback {
         /// `StreamExt::peer_is_same_user`, for a caller that has not the trait in scope (the Windows twin of `peer::same_user`).
         pub fn peer_is_same_user(&self) -> bool {
             StreamExt::peer_is_same_user(self)
+        }
+
+        /// Whether the far end of the connection has gone, by a look that takes nothing off the line and does not wait (`os_query::socket_has_hung_up`): what a Unix socket says to `recv` with `MSG_PEEK | MSG_DONTWAIT`.
+        #[cfg(windows)]
+        pub fn has_hung_up(&self) -> bool {
+            use std::os::windows::io::AsRawSocket as _;
+            crate::os_query::socket_has_hung_up(self.tcp.as_raw_socket())
         }
     }
 

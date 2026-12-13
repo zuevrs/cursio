@@ -24,11 +24,11 @@
 //!
 //! WHICH FOLDER. A pane's folder is in the project whose table is of the DEEPEST folder that is the pane's folder, one of the folders
 //! above it, or one of those of the project it is a copy of (a linked worktree is its main project's: `projects::main_project_of`). Two
-//! spellings are one folder when the disk says so: its own identity (device and inode) is what is compared, which is the same through a
+//! spellings are one folder when the disk says so: its own identity (device and inode; on Windows the serial number of the volume and the number of the folder on it) is what is compared, which is the same through a
 //! symlink, a trailing slash, a `..`, and the other case of a name on a case-insensitive disk (where `realpath` keeps the case it was
 //! given, so a canonical PATH would not do). A table whose folder is not there is compared by its words, as a path that is cleaned of
-//! `.`, `..` and trailing slashes, in the case it was written (on Windows, which has no inode to ask, the words of every folder are compared as
-//! `os_fs::same_place` compares them: in no case). The disk is looked at only when there is a table: no table, no look.
+//! `.`, `..` and trailing slashes, in the case it was written (where the disk gives no identity, as for a folder that cannot be opened on Windows or a volume that numbers nothing, the words of every folder are
+//! compared as `os_fs::same_place` compares them: in no case). The disk is looked at only when there is a table: no table, no look.
 
 use super::{ChatTools, Config, NotificationConfig, ThreadBackground};
 use std::path::{Component, Path, PathBuf};
@@ -393,10 +393,12 @@ fn identity(path: &Path) -> Option<(u64, u64)> {
     Some((meta.dev(), meta.ino()))
 }
 
-/// Where there are no inodes the words of the path are all that is compared.
-#[cfg(not(unix))]
-fn identity(_: &Path) -> Option<(u64, u64)> {
-    None
+/// The same on Windows: the serial number of the volume and the number of the folder on it (`os_query::file_identity`), which are the same through a junction, a `..`, a trailing backslash, the short name that the
+/// system keeps for a long one and the other case of a name. Where the folder cannot be opened, or the volume numbers nothing, there is none, and the words of the path are all that is compared.
+#[cfg(windows)]
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    std::fs::metadata(path).ok().filter(|meta| meta.is_dir())?;
+    crate::os_query::file_identity(path)
 }
 
 /// A path as words only: `.` and the trailing slash are gone, and a `..` takes the component before it (a `..` at the root has nothing
@@ -523,7 +525,7 @@ impl Projects {
         let mut best: Option<(usize, &Entry)> = None;
         for entry in &self.entries {
             let id = identity(&entry.folder);
-            // Where the disk gives no identity (Windows), a table written with a link to the project (a junction, a symbolic link) is the
+            // Where the disk gives no identity (a folder that cannot be opened on Windows), a table written with a link to the project (a junction, a symbolic link) is the
             // project's by where the link leads, as the places of the pane are (they are `real` above).
             let leads_to = crate::os_fs::canonical(&entry.folder).ok();
             let holds = places.iter().zip(&ids).any(|(place, seen)| {
@@ -731,3 +733,6 @@ impl Config {
 fn shortest(general: u64, projects: impl Iterator<Item = Option<u64>>) -> u64 {
     std::iter::once(general).chain(projects.flatten()).filter(|seconds| *seconds > 0).min().unwrap_or(0)
 }
+
+#[cfg(all(test, windows))]
+mod identity_tests;

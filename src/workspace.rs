@@ -4541,14 +4541,22 @@ impl Render for Workspace {
 }
 
 /// Where the first shell starts: the directory the app was run from, or home
-/// when that is the root, as it is when launched from Finder.
+/// when that is the root of a disk, as it is when a launcher starts the app.
 pub(crate) fn start_directory() -> Option<PathBuf> {
-    let current = std::env::current_dir().ok();
+    start_directory_given(std::env::current_dir().ok(), crate::os_paths::home_var().map(PathBuf::from))
+}
+
+/// `start_directory` for the folder the app was run from and the home that are given.
+fn start_directory_given(current: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
     match current {
-        Some(dir) if dir != std::path::Path::new("/") => Some(dir),
-        _ => crate::os_paths::home_var().map(PathBuf::from).or(current),
+        // The root of a disk (`/`, `C:\`, `D:\`) is where a launcher starts a program that it gave no folder.
+        Some(dir) if !(dir.has_root() && dir.parent().is_none()) => Some(dir),
+        _ => home.or(current),
     }
 }
+
+#[cfg(test)]
+mod start_directory_tests;
 
 #[cfg(test)]
 mod tests {

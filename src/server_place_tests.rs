@@ -217,7 +217,6 @@ fn a_start_goes_first_when_the_one_before_it_ends_with_its_connection() {
     assert_eq!(behind.join().unwrap(), Ok(8), "the connection of the start before it ended, and this one goes");
 }
 
-#[cfg(unix)]
 #[test]
 fn a_hung_up_connection_is_seen_and_a_quiet_one_or_one_with_something_to_read_is_not() {
     use super::placing::peer_has_left;
@@ -233,7 +232,8 @@ fn a_hung_up_connection_is_seen_and_a_quiet_one_or_one_with_something_to_read_is
     let mut byte = [0_u8; 1];
     std::io::Read::read_exact(&mut ours_reader, &mut byte).expect("the byte is still there");
     drop(theirs);
-    assert!(peer_has_left(&ours), "a line whose other end is gone is hung up");
+    // Where a connection runs over the loopback (Windows) the end of the line takes a moment to arrive; a pair of Unix sockets has it at once.
+    assert!(until(|| peer_has_left(&ours)), "a line whose other end is gone is hung up");
 }
 
 // ---- the server ----------------------------------------------------------------------------------------------------------------------------------------------

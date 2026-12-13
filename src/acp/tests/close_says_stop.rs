@@ -5,6 +5,7 @@
 //! does the same for the commands that an agent started). A program that is killed outright cannot say anything, and is no part of what is proved.
 
 use super::*;
+#[cfg(unix)]
 use crate::acp::close_cancel as closing;
 use crate::vendors::{self, VendorId};
 

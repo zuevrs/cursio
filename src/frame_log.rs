@@ -107,9 +107,10 @@ fn thread_cpu() -> Option<Duration> {
     (told == 0).then(|| Duration::new(ts.tv_sec.max(0) as u64, ts.tv_nsec.clamp(0, 999_999_999) as u32))
 }
 
-#[cfg(not(unix))]
+/// The same on Windows, which counts it in the kernel and in the program together (`os_query::thread_cpu`).
+#[cfg(windows)]
 fn thread_cpu() -> Option<Duration> {
-    None
+    crate::os_query::thread_cpu()
 }
 
 /// Takes what has been counted since the last call.
@@ -162,6 +163,9 @@ pub fn start(cx: &mut App) {
     })
     .detach();
 }
+
+#[cfg(all(test, windows))]
+mod cpu_tests;
 
 #[cfg(test)]
 mod tests {

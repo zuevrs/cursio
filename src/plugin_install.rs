@@ -541,7 +541,37 @@ fn clone_git_to_staging(
 /// can inspect and reject outward-pointing symlinks. The trees that this copies are Cursio's own (a staged plugin, a snapshot); the folder
 /// that a plugin is installed FROM is somebody else's and goes through `copy_source_tree`.
 fn copy_tree_preserving_symlinks(src: &Path, dst: &Path) -> Result<(), String> {
-    copy_tree(src, dst, src, None, &mut (0, 0))
+    copy_tree(src, dst, src, None, &mut Copying::at(src))
+}
+
+/// What a copy does with a link that it meets, and the words that say what it left out.
+mod links;
+
+/// What a copy has taken so far, and what it left out.
+#[derive(Default)]
+struct Copying {
+    bytes: u64,
+    entries: usize,
+    /// The links that were left out (`links::copy_link`).
+    left_out: links::LeftOut,
+    /// The folders that the copy is inside of by way of a link, as the system names them for good, beginning with the one that it began in: a link back to one of them, or to a folder that holds one, would be copied for ever.
+    #[cfg(windows)]
+    inside: Vec<PathBuf>,
+}
+
+impl Copying {
+    /// The state of a copy that begins in the folder `root`.
+    fn at(root: &Path) -> Copying {
+        #[cfg(windows)]
+        {
+            Copying { inside: crate::os_fs::canonical(root).ok().into_iter().collect(), ..Copying::default() }
+        }
+        #[cfg(unix)]
+        {
+            let _ = root;
+            Copying::default()
+        }
+    }
 }
 
 /// What the copy of a source folder is held to while it is made, so that a folder that is far too big is refused before it fills the disk and
@@ -578,7 +608,7 @@ fn tree_too_big(total_bytes: u64, max_total_bytes: u64) -> String {
 /// `~` and `/` are paths), so two things are asked that the tree copied by `copy_tree_preserving_symlinks` needs not: that `dst` is not
 /// inside it (Cursio's own data folder is inside a home folder, and a copy of a folder into itself goes on until the path is too long), and
 /// that the caps are counted as the copy is made.
-pub(crate) fn copy_source_tree(src: &Path, dst: &Path, limits: CopyLimits) -> Result<(), String> {
+pub(crate) fn copy_source_tree(src: &Path, dst: &Path, limits: CopyLimits) -> Result<links::LeftOut, String> {
     let from = crate::os_fs::canonical(src).map_err(|e| format!("resolve {}: {}", src.display(), crate::io_words::why(&e)))?;
     if let (Some(parent), Some(name)) = (dst.parent(), dst.file_name())
         && let Ok(parent) = crate::os_fs::canonical(parent)
@@ -586,12 +616,14 @@ pub(crate) fn copy_source_tree(src: &Path, dst: &Path, limits: CopyLimits) -> Re
     {
         return Err("refused: that folder holds the place where Cursio keeps its plugins and their data: give the folder of the plugin itself".to_string());
     }
-    copy_tree(src, dst, src, Some(&limits), &mut (0, 0))
+    let mut copying = Copying::at(src);
+    copy_tree(src, dst, src, Some(&limits), &mut copying)?;
+    Ok(copying.left_out)
 }
 
 /// The one copy: `root` is the folder the copy began in (what a refusal names its files from), `limits` is the caps of a source folder
-/// where there are some, and `spent` is what the copy has taken so far, as bytes and as entries.
-fn copy_tree(src: &Path, dst: &Path, root: &Path, limits: Option<&CopyLimits>, spent: &mut (u64, usize)) -> Result<(), String> {
+/// where there are some, and `copying` is what the copy has taken so far, as bytes and as entries, and what it left out.
+fn copy_tree(src: &Path, dst: &Path, root: &Path, limits: Option<&CopyLimits>, copying: &mut Copying) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| format!("create {}: {}", dst.display(), crate::io_words::why(&e)))?;
     let entries = fs::read_dir(src).map_err(|e| format!("read {}: {}", src.display(), crate::io_words::why(&e)))?;
     for entry in entries {
@@ -603,37 +635,36 @@ fn copy_tree(src: &Path, dst: &Path, root: &Path, limits: Option<&CopyLimits>, s
             .map_err(|e| format!("stat {}: {}", src_path.display(), crate::io_words::why(&e)))?;
         let ft = meta.file_type();
         if let Some(limits) = limits {
-            spent.1 += 1;
-            if spent.1 > limits.max_entries {
+            copying.entries += 1;
+            if copying.entries > limits.max_entries {
                 return Err(format!("refused: the folder holds more than {} files and folders", limits.max_entries));
             }
         }
         if ft.is_symlink() {
-            let target = fs::read_link(&src_path)
-                .map_err(|e| format!("readlink {}: {}", src_path.display(), crate::io_words::why(&e)))?;
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(&target, &dst_path)
-                .map_err(|e| format!("symlink {}: {}", dst_path.display(), crate::io_words::why(&e)))?;
-            // A link is read on every system and made again on a Unix only: where it is not made again, it is left out, as it was.
-            #[cfg(not(unix))]
-            let _ = target;
+            links::copy_link(&src_path, &dst_path, root, limits, copying)?;
         } else if ft.is_dir() {
-            copy_tree(&src_path, &dst_path, root, limits, spent)?;
+            copy_tree(&src_path, &dst_path, root, limits, copying)?;
         } else if ft.is_file() {
-            if let Some(limits) = limits {
-                let rel = src_path.strip_prefix(root).unwrap_or(&src_path);
-                if meta.len() > limits.max_file_bytes {
-                    return Err(file_too_big(rel, meta.len(), limits.max_file_bytes));
-                }
-                spent.0 = spent.0.saturating_add(meta.len());
-                if spent.0 > limits.max_total_bytes {
-                    return Err(tree_too_big(spent.0, limits.max_total_bytes));
-                }
-            }
-            fs::copy(&src_path, &dst_path)
-                .map_err(|e| format!("copy {}: {}", src_path.display(), crate::io_words::why(&e)))?;
+            copy_file(&src_path, &dst_path, meta.len(), root, limits, copying)?;
         }
     }
+    Ok(())
+}
+
+/// One file of the copy, `len` bytes long: held to the caps of a source folder where there are some, and counted in what the copy has taken.
+fn copy_file(src_path: &Path, dst_path: &Path, len: u64, root: &Path, limits: Option<&CopyLimits>, copying: &mut Copying) -> Result<(), String> {
+    if let Some(limits) = limits {
+        let rel = src_path.strip_prefix(root).unwrap_or(src_path);
+        if len > limits.max_file_bytes {
+            return Err(file_too_big(rel, len, limits.max_file_bytes));
+        }
+        copying.bytes = copying.bytes.saturating_add(len);
+        if copying.bytes > limits.max_total_bytes {
+            return Err(tree_too_big(copying.bytes, limits.max_total_bytes));
+        }
+    }
+    fs::copy(src_path, dst_path)
+        .map_err(|e| format!("copy {}: {}", src_path.display(), crate::io_words::why(&e)))?;
     Ok(())
 }
 
@@ -838,11 +869,12 @@ pub fn describe_manifest_declarations(manifest: &PluginManifest) -> String {
     }
 }
 
-/// Formats the human-readable report printed by `cursio plugin install`.
+/// Formats the human-readable report printed by `cursio plugin install`. `left_out` is the line that says what the copy of the folder left out (`links::LeftOut::words`), where it left something out.
 pub fn format_install_report(
     manifest: &PluginManifest,
     source: &PluginSource,
     build_summary: Option<&str>,
+    left_out: Option<&str>,
 ) -> String {
     let mut out = String::new();
     out.push_str(&format!("Name:        {} ({} {})\n", manifest.name, manifest.id, manifest.version));
@@ -865,6 +897,10 @@ pub fn format_install_report(
             out.push_str(line);
             out.push('\n');
         }
+    }
+    if let Some(words) = left_out {
+        out.push_str(words);
+        out.push('\n');
     }
     out.push_str(&format!(
         "{}: installed OFF; turn it on in Settings -> Plugins, or `cursio plugin enable {}` in your own terminal\n",
@@ -895,7 +931,8 @@ pub fn install_plugin(
     let resolved = resolve_source(source_arg, opts)?;
     let staging_dir = make_staging_dir(&opts.data_dir)?;
 
-    let staged_result = (|| -> Result<(PluginManifest, PluginSource), String> {
+    let staged_result = (|| -> Result<(PluginManifest, PluginSource, links::LeftOut), String> {
+        let mut left_out = links::LeftOut::default();
         let (expected_id, url, label, effective_ref, rev) = match &resolved {
             ResolvedSource::Git {
                 url,
@@ -926,7 +963,7 @@ pub fn install_plugin(
                     max_file_bytes: opts.max_file_bytes,
                     max_entries: MAX_COPIED_ENTRIES,
                 };
-                copy_source_tree(path, &staging_dir, limits)?;
+                left_out = copy_source_tree(path, &staging_dir, limits)?;
                 remove_git_hooks(&staging_dir);
                 (
                     expected_id.clone(),
@@ -960,10 +997,10 @@ pub fn install_plugin(
             behind: false,
             rolled_back: None,
         };
-        Ok((manifest, source_record))
+        Ok((manifest, source_record, left_out))
     })();
 
-    let (manifest, source_record) = match staged_result {
+    let (manifest, source_record, left_out) = match staged_result {
         Ok(pair) => pair,
         Err(err) => {
             let _ = fs::remove_dir_all(&staging_dir);
@@ -1003,6 +1040,7 @@ pub fn install_plugin(
         &manifest,
         &source_record,
         build_outcome.as_ref().map(|b| b.stdout_summary.as_str()),
+        left_out.words().as_deref(),
     );
 
     Ok(InstallOutcome {
@@ -1196,14 +1234,7 @@ pub fn create_snapshot(id: &str, plugin_dir: &Path, data_dir: &Path) -> Result<P
             .map_err(|e| format!("stat {}: {}", src_path.display(), crate::io_words::why(&e)))?;
         let ft = meta.file_type();
         if ft.is_symlink() {
-            let target = fs::read_link(&src_path)
-                .map_err(|e| format!("readlink {}: {}", src_path.display(), crate::io_words::why(&e)))?;
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(&target, &dst_path)
-                .map_err(|e| format!("symlink {}: {}", dst_path.display(), crate::io_words::why(&e)))?;
-            // A link is read on every system and made again on a Unix only: where it is not made again, it is left out, as it was.
-            #[cfg(not(unix))]
-            let _ = target;
+            links::copy_link(&src_path, &dst_path, plugin_dir, None, &mut Copying::at(plugin_dir))?;
         } else if ft.is_dir() {
             copy_tree_preserving_symlinks(&src_path, &dst_path)?;
         } else if ft.is_file() {
@@ -1320,14 +1351,7 @@ pub fn restore_newest_snapshot(
             .map_err(|e| format!("stat {}: {}", src_path.display(), crate::io_words::why(&e)))?;
         let ft = meta.file_type();
         if ft.is_symlink() {
-            let target = fs::read_link(&src_path)
-                .map_err(|e| format!("readlink {}: {}", src_path.display(), crate::io_words::why(&e)))?;
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(&target, &dst_path)
-                .map_err(|e| format!("symlink {}: {}", dst_path.display(), crate::io_words::why(&e)))?;
-            // A link is read on every system and made again on a Unix only: where it is not made again, it is left out, as it was.
-            #[cfg(not(unix))]
-            let _ = target;
+            links::copy_link(&src_path, &dst_path, newest, None, &mut Copying::at(newest))?;
         } else if ft.is_dir() {
             copy_tree_preserving_symlinks(&src_path, &dst_path)?;
         } else if ft.is_file() {
@@ -1802,6 +1826,8 @@ mod git_program_tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod luau_tests;
+#[cfg(all(test, windows))]
+mod links_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1967,8 +1993,8 @@ title = "Ping"
             let err = install_plugin(&symlink_folder.to_string_lossy(), None, false, &opts).unwrap_err();
             assert!(err.contains("symlink") && err.contains("outside"), "got: {err}");
         }
-        // Windows does not copy a link (copy_tree leaves it out), so there is nothing to refuse: what the link led to is not taken in, and the folder is installed without it.
-        // The link is a junction, which is the one that an account that may not make a symbolic link can make.
+        // Windows copies a link that leads inside the folder as what it leads to, and leaves out one that leads out (`links.rs`), so there is nothing to refuse: what this link led to is not taken in, the folder is installed
+        // without it, and the line of the install names it (`links_tests.rs` has the rest). The link is a junction, which is the one that an account that may not make a symbolic link can make.
         #[cfg(windows)]
         {
             let outside_folder = root.join("outside-folder");
@@ -1980,6 +2006,7 @@ title = "Ping"
             let copy = opts.plugins_dir.join("sym-plug");
             assert!(copy.join("plugin.toml").is_file());
             assert!(fs::symlink_metadata(copy.join("leak")).is_err(), "the link was copied");
+            assert!(installed.summary_text.contains("leak"), "the line of the install names the link that was left out: {}", installed.summary_text);
             assert!(outside_folder.join("secret.txt").is_file(), "what the link led to is as it was");
         }
 

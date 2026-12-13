@@ -6,7 +6,8 @@
 //! A Thread is closed in two ways, and each says it. The window's close hangs the program up and its handler (`cli::ended_by`) ends the agent; that handler may not lock, allocate or send on a channel, so it
 //! cannot say a line to the agent itself: it knocks on a pipe, and a thread that waits on it says the line by the same `Outbox` that every line to the agent goes by (so what the agent is told is written in
 //! the agent's own protocol, however it is bridged), while the handler waits by the clock. The other way is the end of the loop (the keyboard went away, a second Ctrl-C), which says it and waits itself
-//! (`say_at_end`). The loop keeps what is to be said after every step (`keep`), for the handler.
+//! (`say_at_end`). The loop keeps what is to be said after every step (`keep`), for the handler. On Windows the pane is a console and its close is an event and not a signal: the handler of the console's events says the
+//! line itself (`by_console`), where it may lock and allocate, and the end of the program is left to the system.
 //!
 //! WHAT CANNOT BE MENDED FROM HERE: a program that is killed outright (SIGKILL) runs nothing of ours, so nothing is said and the commands stay. The holder of the agent's group (`os_process::guard_group_gently`) is the
 //! one thing that outlives it, and it knows the group and nothing of the session.
@@ -31,9 +32,11 @@ pub(super) fn say_at_end(to: &Outbox, line: Option<String>) {
 #[cfg(unix)]
 pub(super) use self::by_signal::{keep, say_from_signal};
 
-/// Windows has no handler of a signal to say it from (its Thread is ended as it is until M4): nothing is kept.
-#[cfg(not(unix))]
-pub(super) fn keep(_agent: Option<&super::cli::Agent>, _line: Option<String>) {}
+/// Windows has no signal to say it from: its pane is a console, and a close of it is an event that a handler of that console hears (`by_console`), which says the line on the thread that the system makes for it.
+#[cfg(windows)]
+mod by_console;
+#[cfg(windows)]
+pub(super) use self::by_console::keep;
 
 #[cfg(unix)]
 mod by_signal {

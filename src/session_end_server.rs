@@ -4,26 +4,70 @@
 //! own, and it went on, so the next window met it again. The press now ends it for sure. The program that listens at the server's socket is found by asking the system who it is (never by the number that the
 //! welcome said when the window met the server, which may be another program's by now), it must be a program of Cursio's own, and it is told to end and, a little later, killed. This is the person's own word, `End all
 //! panes`, carried out to its end; nothing else calls it, and a turn of the server into a new build never does (it ends no pane).
+//!
+//! Windows has no signal to tell a program to end by, so there is one end only, at the moment that a Unix's server is killed: the program that the key file names is asked which file it runs and when it began, and it is ended
+//! by force only if it is a program of Cursio's own that began before the file was written (`windows.rs`). A program that is not is left alone, and where Windows refuses, the words of the press say what was done.
 
 use std::path::Path;
 use std::time::Duration;
 
 /// How long after the first ask a server that is still there is told to end by a signal.
+#[cfg(unix)]
 pub(super) const TERMINATE_AFTER: Duration = Duration::from_secs(4);
 
 /// How long after the first ask a server that is still there is killed.
 pub(super) const KILL_AFTER: Duration = Duration::from_secs(7);
 
+/// What the press did to the server that did not end, where it did something that its words tell (Windows).
+#[cfg(windows)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Done {
+    #[default]
+    Nothing,
+    /// The program that the key file names is not the server (not a program of Cursio's own, or one that began after the file was written), so it was left as it is.
+    LeftAlone,
+    /// The server was ended by force.
+    Ended,
+    /// Windows would not let the server be ended.
+    Refused,
+}
+
 /// What has been done to the server so far, and which process it is.
 #[derive(Default)]
 pub(super) struct Ending {
     pid: Option<u32>,
+    #[cfg(unix)]
     terminated: bool,
     killed: bool,
+    /// When the program that was found began, in the ticks that `os_query::Program::began` counts: what it is ended by, and told from a program that is given its number afterwards.
+    #[cfg(windows)]
+    began: u64,
+    #[cfg(windows)]
+    done: Done,
 }
 
 impl Ending {
-    /// What is to be done `waited` after the ask: the server is told to end by a signal, then killed, and when its process is gone and its socket is not, the socket is taken away (a server that is killed cannot).
+    /// What the press says when the server is there after all and something was done to it: what that was, in the window's words. None where nothing was (a Unix says nothing of it, and the words of a server that did
+    /// not end in time are the caller's).
+    pub(super) fn words(&self) -> Option<String> {
+        #[cfg(windows)]
+        {
+            let said = match self.done {
+                Done::Nothing => return None,
+                Done::LeftAlone => tr!("the server that holds your panes did not end in time, and what runs under its number is not that server, so it was left alone"),
+                Done::Ended => tr!("the server that holds your panes did not end in time and was ended by force, but it has not gone yet"),
+                Done::Refused => tr!("the server that holds your panes did not end in time, and Windows would not end it"),
+            };
+            Some(said.to_string())
+        }
+        #[cfg(unix)]
+        {
+            None
+        }
+    }
+
+    /// What is to be done `waited` after the ask: the server is told to end by a signal, then killed (a Windows server is ended by force, once), and when its process is gone and its socket is not, the socket is taken away
+    /// (a server that is killed cannot).
     pub(super) fn step(&mut self, key_file: &Path, waited: Duration) {
         #[cfg(unix)]
         {
@@ -50,12 +94,47 @@ impl Ending {
                 let _ = std::fs::remove_file(key_file);
             }
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
         {
-            let _ = (key_file, waited, &self.pid, self.terminated, self.killed);
+            if !self.killed && waited >= KILL_AFTER {
+                self.killed = true;
+                match windows::named_by(key_file) {
+                    windows::Named::Server(pid, began) => {
+                        self.pid = Some(pid);
+                        self.began = began;
+                        log::warn!("the session server did not end when it was asked: it is ended by force");
+                        self.done = match crate::os_query::end_program_since(pid, began) {
+                            Ok(_) => Done::Ended,
+                            Err(error) => {
+                                log::warn!("the session server was not ended by force: {error}");
+                                Done::Refused
+                            }
+                        };
+                    }
+                    windows::Named::Another => self.done = Done::LeftAlone,
+                    windows::Named::Nobody => {}
+                }
+            }
+            // A program that was ended cannot take its key file away: the press does, once the program is gone.
+            if let Some(pid) = self.pid
+                && self.killed
+                && !crate::os_query::runs_since(pid, self.began)
+            {
+                let _ = std::fs::remove_file(key_file);
+            }
         }
     }
 }
+
+/// Which program the key file names, as Windows says it is now.
+#[cfg(windows)]
+#[path = "session_end_server_windows.rs"]
+mod windows;
+
+/// What the press does on Windows, where a program is ended by the system's own call: the tests of it, with a stand-in server that does not end when it is asked.
+#[cfg(all(test, windows))]
+#[path = "session_end_server_windows_tests.rs"]
+mod windows_tests;
 
 #[cfg(unix)]
 mod unix {

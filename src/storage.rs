@@ -63,17 +63,41 @@ impl Usage {
     }
 }
 
-/// The disk that a file takes: the blocks the system gave it where it says so (a file of ten bytes takes a block), else its length.
-fn disk_of(meta: &std::fs::Metadata) -> u64 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        meta.blocks() * 512
+/// The disk that a file takes: the blocks the system gave it where it says so (a file of ten bytes takes a block).
+#[cfg(unix)]
+fn disk_of(entry: &std::fs::DirEntry, _cluster: u64) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    entry.metadata().map(|meta| meta.blocks() * 512).unwrap_or(0)
+}
+
+/// The same on Windows, as the properties of a file say `Size on disk`: what the system says that a file takes (less than its length for a compressed or a sparse file, `os_query::bytes_on_disk`), and the length of what
+/// it cannot say it for (a link is counted for itself and not followed), rounded up to the whole clusters of the volume (`cluster`, which is `cluster_of`), so that a file of ten bytes takes one.
+#[cfg(windows)]
+fn disk_of(entry: &std::fs::DirEntry, cluster: u64) -> u64 {
+    let Ok(meta) = entry.metadata() else { return 0 };
+    let taken = if meta.is_file() { crate::os_query::bytes_on_disk(&entry.path()) } else { None };
+    rounded_up_to(taken.unwrap_or(meta.len()), cluster)
+}
+
+/// How many bytes the disk gives a file at a time on the volume that holds `root`: a cluster. Nothing on a Unix, which says the blocks that it gave, and nothing on Windows where the volume does not say (the length is then
+/// all that is counted).
+#[cfg(unix)]
+fn cluster_of(_root: &Path) -> u64 {
+    0
+}
+
+#[cfg(windows)]
+fn cluster_of(root: &Path) -> u64 {
+    crate::os_query::cluster_of(root).unwrap_or(0)
+}
+
+/// `bytes` rounded up to a whole number of `unit` bytes: the room that a disk gives, which is whole clusters. A unit that is not known (0 or 1) leaves the bytes as they are.
+#[cfg(any(windows, test))]
+fn rounded_up_to(bytes: u64, unit: u64) -> u64 {
+    if unit <= 1 {
+        return bytes;
     }
-    #[cfg(not(unix))]
-    {
-        meta.len()
-    }
+    bytes.div_ceil(unit).saturating_mul(unit)
 }
 
 /// Counts `root`, up to `MOST_ENTRIES` entries, and says how much of the adapters `Remove old versions` would give back.
@@ -96,6 +120,7 @@ pub(crate) fn old_adapter_bytes(adapters: &Path) -> u64 {
 pub fn measure_up_to(root: &Path, most: usize) -> Usage {
     let mut usage = Usage::default();
     let Ok(top) = std::fs::read_dir(root) else { return usage };
+    let cluster = cluster_of(root);
     let mut seen = 0usize;
     // The folders still to read, each with the kind that its top folder gave it.
     let mut pending: Vec<(std::path::PathBuf, Kind)> = Vec::new();
@@ -104,7 +129,7 @@ pub fn measure_up_to(root: &Path, most: usize) -> Usage {
         seen += 1;
         match entry.file_type() {
             Ok(file) if file.is_dir() => pending.push((entry.path(), kind)),
-            Ok(_) => add(&mut usage, kind, entry.metadata().map(|meta| disk_of(&meta)).unwrap_or(0)),
+            Ok(_) => add(&mut usage, kind, disk_of(&entry, cluster)),
             Err(_) => {}
         }
     }
@@ -118,7 +143,7 @@ pub fn measure_up_to(root: &Path, most: usize) -> Usage {
             }
             match entry.file_type() {
                 Ok(file) if file.is_dir() => pending.push((entry.path(), kind)),
-                Ok(_) => add(&mut usage, kind, entry.metadata().map(|meta| disk_of(&meta)).unwrap_or(0)),
+                Ok(_) => add(&mut usage, kind, disk_of(&entry, cluster)),
                 Err(_) => {}
             }
         }
@@ -278,3 +303,9 @@ mod tests {
         assert_eq!(words(2_469_606_195), "2.3 GB");
     }
 }
+
+#[cfg(test)]
+mod rounding_tests;
+
+#[cfg(all(test, windows))]
+mod room_tests;

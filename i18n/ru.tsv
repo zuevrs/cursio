@@ -10000,3 +10000,7 @@ Computer offline	Компьютер офлайн
 Update Cursio for meters	Обновите Cursio, чтобы видеть нагрузку
 Update Cursio, then try again	Обновите Cursio и попробуйте снова
 Next level	Следующий уровень
+{n} link was left out because it leads out of the plugin's folder or cannot be read: {first}	Пропущена {n} ссылка: она ведёт за пределы папки плагина или не читается: {first}	Пропущены {n} ссылки: они ведут за пределы папки плагина или не читаются; первая — {first}	Пропущено {n} ссылок: они ведут за пределы папки плагина или не читаются; первая — {first}
+the server that holds your panes did not end in time, and what runs under its number is not that server, so it was left alone	сервер, который держит ваши панели, не завершился вовремя, а то, что запущено под его номером, — не этот сервер, поэтому его не трогали
+the server that holds your panes did not end in time and was ended by force, but it has not gone yet	сервер, который держит ваши панели, не завершился вовремя и был завершён принудительно, но ещё не исчез
+the server that holds your panes did not end in time, and Windows would not end it	сервер, который держит ваши панели, не завершился вовремя, а Windows отказалась его завершать

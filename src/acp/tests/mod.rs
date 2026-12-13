@@ -1065,6 +1065,8 @@ mod adapter_group;
 mod agent_commands;
 // What a close of a Thread with a turn at work says to an agent whose own Stop is what ends its commands (Hermes Agent), before the agent is ended.
 mod close_says_stop;
+// The same where a pane is a console and no signal ends it: the Stop is said by the handler of a console that is closed (Windows), and by the end of the loop on every system.
+mod close_by_console;
 mod omp_chip_once;
 mod busy_turns;
 mod failed_turn_queue;

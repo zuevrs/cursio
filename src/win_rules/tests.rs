@@ -179,31 +179,20 @@ const NOT_UNIX: Table = Table {
     why: "a stand-in builds and is then wrong without a word where it leaves out what the Unix side does (the store of the accounts had one that took no lock, and an update was lost); give Windows the thing itself behind `cfg(windows)` or in an `os_*` module, and for a stand-in that is right say in the row what it leaves out",
     places: |line, code| count(line, code, "cfg(not(unix))", false),
     rows: &[
-        // A new row, the table mended to the NEW fact: the last line that a close says to the agent is kept for the handler of a signal, and Windows has none.
-        ("src/acp/close_cancel.rs", 1, "`keep` keeps no last line on Windows, which has no handler of a signal to say it from, so a Thread that is closed there with a turn at work is ended as it is, with no Stop said first, until M4 (the end of the loop, `say_at_end`, says it there too)"),
         ("src/acp/warm.rs", 2, "`elsewhere` holds no warm adapter (a Unix holds it on a socket), so every Thread of a Windows starts cold"),
         ("src/complete.rs", 1, "`is_executable` asks `os_fs::is_executable`, which reads the extension of the name against `PATHEXT` where a Unix reads the mode bits: the same answer"),
-        ("src/config/project.rs", 1, "`identity` has no inode to give, so two names of one folder are told apart by their words alone"),
         // A new row (b1702): the fence is the Mac's own profile of `sandbox-exec`.
         ("src/fence.rs", 1, "`ground` reads no Seatbelt on Windows (`inside` is false there), and the fence is the Mac's alone: `mac` is false on Windows, so `fenced_when` says no before `inside` is read and every agent starts as it always did"),
-        // b2026 (a new row, the table is mended to the new fact): the frame log reads the CPU time of the window's thread, and a Windows has no such reading here.
-        ("src/frame_log.rs", 1, "`thread_cpu` has no reading of a thread's CPU time on Windows, so the line of the frame log says `main=?` there and keeps the frames, the lateness and the views drawn"),
         // A new row, the table mended to the NEW fact: the folder of the server's socket, which a Unix may move to a short one.
         ("src/os_paths.rs", 1, "`runtime_dir` answers the data folder on Windows and leaves out the short folder that a Unix gives the socket under `/tmp` when the data folder is too deep for the address of a unix socket (`runtime_dir_in`): a Windows has no unix socket, the server's address there is the file `server.json` in the data folder (`config::socket_path`), which has no such limit, and the function is built there for tests only"),
-        ("src/plugin_install.rs", 3, "a link in the folder of a plugin is read and not made again in the copy: it is left out of it, as the comment says"),
         // New rows: the server that turns into another build of itself with the panes running is Unix's alone, since a program cannot be put over a running one on Windows, where an update still asks a person to end all panes.
         ("src/pty.rs", 1, "`wait_ended` waits for nothing on Windows: the waiter of a pane takes the status of its program as it always did, for no turn of the server into another build could lose it there"),
         ("src/region.rs", 1, "`make_dir` makes the folder of the pictures with the access that its parent gives, where a Unix makes it for its owner alone"),
         ("src/running.rs", 1, "`is_gone` takes `NotFound` for the process that ended between the look and the press, as `os_process` says it: the same answer"),
         ("src/server.rs", 1, "`run_daemon_resumed` ends with a line that says this system does not turn a running server into a new build: `--resume` is a Unix flag, and an update of a Windows window leaves the server of the old build as it was and asks a person to end all panes (`docs/INSTALL.md`, section 7)"),
-        // A new row, the table mended to the NEW fact: the look at a connection that has hung up, which a start that waits for a place takes before each wait.
-        ("src/server_place.rs", 1, "`peer_has_left` is always false on Windows, which takes no look at the line, so a start that waits for a place stays in line after its client left, until its turn comes or its patience (an hour at most) is over"),
         // A new row (b4036): the three places where the questions of ssh come to the window over a Unix socket.
         ("src/server_swap.rs", 4, "a Windows has no turn of the server into another build: the reader of a pane waits as it did before the turn, `forget_leftover` has no file to take away, `formats_line` says layout 0, which no server accepts, and `upgrade` says in a line that this system cannot, so a window of a new build meets the old server with the row that asks a person to end all panes"),
-        ("src/session_end_server.rs", 1, "`Ending::step` sends no signal on Windows, so a server of an older build that does not end when it is asked stays, and the press says that it did not end in time, as it did before the end by signals (a Unix one)"),
         ("src/ssh_ask.rs", 3, "`askpass_run` is no askpass on Windows, `Inner::drop` has no socket there to take away and `Hub::made_in` has no folder to make one in, and `remote::connector_asking` gives a Windows the ordinary connector, so its ssh keeps `BatchMode=yes` as it always had and is asked nothing in the window: a password or an unknown host key ends the try with the words that tell how to answer it in a terminal"),
-        // A new row (b3375, the table is mended to the new fact): the count of Cursio's folder in Settings, Diagnostics.
-        ("src/storage.rs", 1, "`disk_of` has no count of blocks on Windows, so a file there is its length and not the room it takes: a file of ten bytes shows as ten, a sparse or compressed one as more than it takes"),
     ],
 };
 
@@ -213,7 +202,7 @@ const UNIX_ROOT: Table = Table {
     places: |line, code| {
         ["== Path::new(\"/\")", "!= Path::new(\"/\")", "== std::path::Path::new(\"/\")", "!= std::path::Path::new(\"/\")"].iter().map(|pattern| count(line, code, pattern, false)).sum()
     },
-    rows: &[("src/workspace.rs", 1, "`start_directory` takes the folder the app was run from unless that is `/`, as it is when a Mac starts it from Finder; a Windows window run from `C:\\` opens its first shell in the root of the disk and not in the home folder")],
+    rows: &[],
 };
 
 const TABLES: [&Table; 13] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME, &NOT_UNIX, &UNIX_ROOT, &MAC_KEYS, &FILE_MANAGER_WORDS, &MAC_KEY_WORDS];

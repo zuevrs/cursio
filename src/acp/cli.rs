@@ -1931,7 +1931,7 @@ fn run(mut options: Options) -> i32 {
 
     // None while the Thread sleeps: its agent was let go of (`Out::Sleep`) and is begun again at the wake (`Out::Wake`).
     let mut agent: Option<Agent> = Some(first);
-    // Windows has no SIGHUP and meets Ctrl-C and a closed console as events: nothing is registered there until M4, so the program is ended as it is.
+    // Windows has no SIGHUP and meets Ctrl-C and a closed console as events: nothing is registered here for them and the program is ended as it is, but for the Stop that a close says first, which `close_cancel::keep` keeps for the handler of the console's events.
     #[cfg(unix)]
     for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
         // SAFETY: the handler only calls what is safe in one.
