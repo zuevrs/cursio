@@ -38,15 +38,33 @@ impl Workspace {
     /// read the request (a build from before, or a Computer that runs one: it ends the programs, as it always did), when a Thread that said nothing stands in a folder that was made
     /// for it (it goes with the tab, `scratch_threads`), or when a pane of the tab is not a program that runs (the Browser, a program that ended, a link that was lost).
     pub(super) fn keeping(&self, ix: usize, cx: &gpui_kit::App) -> Option<Keeping> {
+        let secs = self.keep_secs_of(ix, cx)?;
+        Some(Keeping { secs, kept: self.kept_tab(ix, secs, cx)? })
+    }
+
+    /// For how long closing the tab at `ix` would keep its programs alive: the question of `keeping` without the record, which is cheap enough to ask each time a tip is drawn. None where
+    /// `keeping` says none: the keeping is off, the server cannot keep, a Thread that said nothing would take its scratch folder with it, or a pane of the tab runs no program (the Browser,
+    /// one that ended, one whose link was lost).
+    pub(super) fn keep_secs_of(&self, ix: usize, cx: &gpui_kit::App) -> Option<u32> {
         let secs = self.config.closed_tab_keep_secs;
         if secs == 0 || !self.session.can_keep() {
             return None;
         }
-        let tab = self.tabs.get(ix)?;
-        if self.float.panes(tab).iter().any(|id| self.scratch_of_silent_pane(*id, cx).is_some()) {
+        let panes = self.float.panes(self.tabs.get(ix)?);
+        if panes.is_empty() || panes.iter().any(|id| self.scratch_of_silent_pane(*id, cx).is_some()) {
             return None;
         }
-        Some(Keeping { secs, kept: self.kept_tab(ix, secs, cx)? })
+        for id in panes {
+            let held = self.panes.get(&id)?;
+            if held.browser.is_some() {
+                return None;
+            }
+            let terminal = held.terminal.read(cx);
+            if terminal.exited.is_some() || terminal.lost {
+                return None;
+            }
+        }
+        Some(secs)
     }
 
     /// The tab at `ix` as a record of kept programs: how it stands, and each of its panes as the window holds it, to hold it again. None when a pane of it runs no program here.
@@ -82,12 +100,29 @@ impl Workspace {
         self.closed.iter().filter_map(|closed| closed.kept.as_ref()).flat_map(|kept| kept.panes.iter().map(|held| held.id)).collect()
     }
 
+    /// The programs that the panes kept for the closed tabs of the list were running (anything but a shell at its prompt or an agent), by the number of the pane and what the program is called.
+    pub(super) fn kept_programs(&self) -> Vec<(u32, String)> {
+        self.closed
+            .iter()
+            .filter_map(|closed| closed.kept.as_ref())
+            .flat_map(|kept| kept.panes.iter())
+            .filter(|info| !crate::procinfo::is_shell(&info.process) && !self.is_agent(&info.process))
+            .map(|info| (info.id, self.program_name(&info.process)))
+            .collect()
+    }
+
     /// A record went into the list of the closed tabs and others fell off its end: the programs of those can never be reopened, so they are ended now and not when their time is over.
-    pub(super) fn end_fallen(&mut self, before: &[u32]) {
+    /// `running` is what `kept_programs` said before the record went in; the names of those among them that ended are given back, once each, for the close to say so.
+    pub(super) fn end_fallen(&mut self, before: &[u32], running: &[(u32, String)]) -> Vec<String> {
         let after = self.kept_panes();
+        let mut stopped = Vec::new();
         for pane in before.iter().filter(|pane| !after.contains(pane)) {
             self.session.request(&Request::Close { pane: *pane });
+            stopped.extend(running.iter().filter(|(id, _)| id == pane).map(|(_, name)| name.clone()));
         }
+        stopped.sort();
+        stopped.dedup();
+        stopped
     }
 
     /// What the window learns of a pane that `Appeared` (`News::Appeared`): a pane that was started from outside gets a tab (`adopt`), but not one that the server keeps for a closed

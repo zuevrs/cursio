@@ -539,6 +539,26 @@ fn back_slot(window: &Window) -> f32 {
     BACK_DOT + design::XS + calm::text_width(window, tr!(BACK_WORD), 11.5, gpui_kit::FontWeight::NORMAL)
 }
 
+/// The mark that stands before the time of a session that is over, where its row stands among the rows of open tabs (the list of tabs): the clock of the strip's door to the Sessions, so
+/// that a row that is over is told from a tab at rest, which has no time at its end. In the card of the Sessions every row is over and has none.
+fn past_mark(ix: usize, meta: &str, theme: Theme) -> gpui_kit::AnyElement {
+    probe::named(
+        div()
+            .flex()
+            .items_center()
+            .gap(px(design::XS))
+            .child(glyph(assets::HISTORY, controls::ICON_SMALL, theme.text_faint))
+            .child(calm::meta_words(meta.to_string(), theme.text_faint)),
+        move || format!("session-past-{ix}"),
+    )
+    .into_any_element()
+}
+
+/// How wide the end of a row that wears `past_mark` is at rest: the clock, its gap and the time.
+fn past_slot(window: &Window, meta: &str) -> f32 {
+    controls::ICON_SMALL + design::XS + calm::slot_width(window, meta)
+}
+
 /// What the card of a row says besides its facts (`session_facts`, b3371): the title, whole (every row has a card now, so a title that fits says itself once more
 /// and one that was cut short is said in full), and under the facts a line: for a session that came back, why (the mark at the end of the row says only that it is
 /// active again), and what else there is to tell (`more`: the recap, what it cost). The folder is a line of the facts, no longer a sentence of this one.
@@ -1801,7 +1821,8 @@ impl Workspace {
 
     /// A session of an agent that is over: its tile, its title in one line (or the name it was given), and, at the end, one meta: how
     /// long ago it was, or, in the list of all folders, which folder it was in; or, for a session that its agent worked on again after
-    /// it was archived, a quiet "Back". The whole row goes back to it. While it is pointed at (or a key has it), the buttons lie over the
+    /// it was archived, a quiet "Back". Among the rows of open tabs (the list of tabs) the meta has the clock before it (`past_mark`),
+    /// which an open tab at rest does not have. The whole row goes back to it. While it is pointed at (or a key has it), the buttons lie over the
     /// end of the title as one piece in the tone of the row, with a short fade at its start, and the age gives way to them: Archive, Pin
     /// and the menu (the three dots, which the right button opens too), as many as the panel has room for (`session_buttons`); the rest,
     /// "Open as thread" and the name among them, are in that menu. The title keeps the room it has at rest. No tooltip lies on the row
@@ -1900,7 +1921,15 @@ impl Workspace {
         // stands for it). A pointed row has the buttons that the panel has room for (`session_buttons`), which lie over the end of the
         // title: `room` is what stays in view of it before they begin, the room it has to fit in, and a title that is wider has its tooltip.
         let lead = if pinned { controls::ICON_SMALL + design::XS } else { 0.0 };
-        let rest = if back { back_slot(window) } else { calm::slot_width(window, &meta) };
+        // Among the rows of open tabs a session that is over has the clock before its time (`past_mark`); one that came back has its own mark, and a row with no time has none.
+        let marked = !back && !meta.is_empty() && self.sessions_are_rows();
+        let rest = if back {
+            back_slot(window)
+        } else if marked {
+            past_slot(window, &meta)
+        } else {
+            calm::slot_width(window, &meta)
+        };
         let buttons = session_buttons::row_buttons(rect.w, rest, lead);
         let slot_pointed = session_buttons::pointed_slot(rest, buttons.len());
         let room = calm::title_room(rect.w, slot_pointed, lead);
@@ -2029,7 +2058,13 @@ impl Workspace {
             .child(super::session_badge(crate::mark::auto_rgb(name), face, None, theme))
             .child(words)
             .when(!naming, |row| {
-                let meta_at_rest = if back { back_mark(ix, theme) } else { calm::meta_words(meta.clone(), theme.text_faint) };
+                let meta_at_rest = if back {
+                    back_mark(ix, theme)
+                } else if marked {
+                    past_mark(ix, &meta, theme)
+                } else {
+                    calm::meta_words(meta.clone(), theme.text_faint)
+                };
                 // The slot keeps the width it has at rest: the buttons of a pointed row (or of one that a key has) lie over the end of the
                 // title as one piece in the tone of the row (`calm::covering_slot`), and the title keeps its room. While the buttons are held
                 // back (`row_buttons_held`) the pointed row keeps its meta, and the buttons are there and clear.

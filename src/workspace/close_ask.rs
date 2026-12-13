@@ -1,16 +1,19 @@
-//! The question that closing a tab or a pane asks while an agent of it is busy (b3322, his A1065a; Rex Beta's popover over a tab that is closed on running programs). It was one quiet line
-//! in the pane ("Claude Code is working. Close it again to confirm") and a second press of the close; now a small card opens under the tab that is being closed, names each program that
-//! closing would end and how it stands (waits for the person, works, ended and was not looked at), and has three answers: `Cancel` (Esc), `Go to pane` (Return: the person goes to the pane
-//! that wants them first) and `Close`, the one yes. The tab is dimmed while the card is up, so that what is asked about is seen.
+//! The question that closing a tab or a pane asks while something runs in it (b3322, his A1065a; Rex Beta's popover over a tab that is closed on running programs). A small card opens under
+//! the tab that is being closed and names each thing that runs and how it stands: an agent that waits for the person or works, a program in front of a shell, a command that an agent
+//! left going, and, where the tab is not the one in front, what came since the person looked. The tab is dimmed while the card is up, so that what is asked about is seen.
+//!
+//! Where something runs the card has the answers of the table in `close_rule.rs`: `Cancel` (Esc), `Stop and close`, and, only where the session server can keep what runs for a while
+//! (a whole tab), `Close and keep running` (Return), with a line `Don't ask again` that turns the question off for what runs. A row is a press that takes the person to its pane. Where only what was
+//! not looked at is named, the answers are `Cancel`, `Go to pane` (Return) and `Close`.
 //!
 //! What did not change: a second press of the close, once the question could be read and in a few seconds (`confirm::Confirm`), is still the yes, and it takes the card away with it. A tab
-//! that is only pinned or locked, a program that runs in front of a shell, and the bulk closes (the tabs but one, a project's tabs, the chosen ones) ask with the line as before: the card
-//! is for a tab or a pane that has a program to name or, where the tab is not the one in front, something that came since the person looked (`close_reasons.rs`, b4154). Only the card's
-//! rows are the pane's own words; the question and the answers are the window's.
+//! that is only pinned or locked and the bulk closes (the tabs but one, a project's tabs, the chosen ones) ask with a line: the card is for a tab or a pane that has something to name
+//! (`close_reasons.rs`, b4154). Only the card's rows are the pane's own words; the question and the answers are the window's.
 //!
 //! Over the Board (a middle click on the card of a tab raises it) the card is a form that has the keyboard by right, as the question of a task is (`overview_left`): the Board stays under it,
-//! `Cancel` and `Close` give the keyboard back to the Board, and `Go to pane` is the person leaving the Board for the pane.
+//! `Cancel` and the closing answers give the keyboard back to the Board, and a press on a row is the person leaving the Board for the pane.
 
+use super::close_rule::{self, Plan, Reply, Way};
 use super::tab_ops::Busy;
 use super::*;
 use crate::design::{Tone, card as anatomy};
@@ -19,6 +22,8 @@ use crate::keymap::modes;
 /// How wide the card is, in points, and how near the window's edge it may come.
 const CARD_WIDTH: f32 = 320.0;
 const MARGIN: f32 = 8.0;
+/// How tall the card may be, in points, at the most: the stacked answers, five rows and the line `Don't ask again`. It hangs no lower than this from the window's foot.
+const TALLEST: f32 = 360.0;
 /// How many programs the card names before it says how many more there are.
 pub(super) const MOST: usize = 5;
 /// How clear the tab is while the card asks about it: the tab is seen, and what is asked is not the tab's.
@@ -36,6 +41,10 @@ pub(super) enum Target {
 pub(super) enum Stand {
     Waiting,
     Working,
+    /// A program runs in front of the shell of a Terminal (a build, a server, an editor).
+    Program,
+    /// A command that the agent of a Thread left running.
+    Left,
     Unseen,
     /// The person marked the pane as unread (`unread_marks.rs`).
     Marked,
@@ -56,22 +65,24 @@ impl Stand {
         match self {
             Stand::Waiting => tr!("is waiting for your answer"),
             Stand::Working => tr!("is still working"),
+            Stand::Program => tr!("is running"),
+            Stand::Left => tr!("was left running"),
             Stand::Unseen => tr!("has finished, and you have not looked yet"),
             Stand::Marked => tr!("is marked as unread"),
             Stand::Output => tr!("has new output you have not seen"),
         }
     }
 
-    /// Whether closing would end something that runs: what waits for the person and what works. The others are what was not looked at.
+    /// Whether closing would end something that runs: what waits for the person, what works, a program and a command that was left. The others are what was not looked at.
     pub(super) fn runs(self) -> bool {
-        matches!(self, Stand::Waiting | Stand::Working)
+        matches!(self, Stand::Waiting | Stand::Working | Stand::Program | Stand::Left)
     }
 
     /// The dot of a row, in the colour that the tab's own mark has for the same state.
     pub(super) fn status(self) -> mark::Status {
         match self {
             Stand::Waiting => mark::Status::Needs,
-            Stand::Working => mark::Status::Working,
+            Stand::Working | Stand::Program | Stand::Left => mark::Status::Working,
             Stand::Unseen | Stand::Marked | Stand::Output => mark::Status::Unseen,
         }
     }
@@ -94,12 +105,26 @@ pub(super) fn rows(mut lines: Vec<Line>) -> (Vec<Line>, usize) {
     (lines, more)
 }
 
-/// The three answers.
+/// The answers. `Close` is the yes that closes the way that loses the least (the server keeps what runs where it can, and ends it where it cannot), `Stop` is the yes that ends what runs
+/// now, and `Row` takes the person to the pane of that row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Answer {
     Cancel,
     Go,
     Close,
+    Stop,
+    Row(usize),
+}
+
+impl Answer {
+    /// What a button of `close_rule` is in the card's own terms.
+    fn of(reply: Reply) -> Answer {
+        match reply {
+            Reply::Cancel => Answer::Cancel,
+            Reply::Stop => Answer::Stop,
+            Reply::Keep(_) => Answer::Close,
+        }
+    }
 }
 
 /// The question that is open.
@@ -112,10 +137,24 @@ struct Ask {
     more: usize,
     /// Whether it names agents that stand in other panes than the ones closed: ones that these started, which closing ends with them.
     workers: bool,
+    /// Whether something runs in what is closed (and not only something that was not looked at): the card then asks what to do with it.
+    runs: bool,
+    /// For how long the session server can keep what runs when the tab is closed, where it can (a whole tab); none where it cannot.
+    keep: Option<u32>,
+    /// Whether `Don't ask again` is ticked.
+    never: bool,
     /// Where the card hangs from, in the window's points: under the chip of the tab in the strip, at the pointer where the tabs are a list.
     at: (f32, f32),
     /// What has the keyboard while the question is open, so that a key that comes is not typed into the pane under it.
     focus: FocusHandle,
+}
+
+impl Ask {
+    /// What Return does: where something runs, the answer that loses nothing (keeping where the card offers it, else `Cancel`); where only what was not looked at is named, the person goes
+    /// to the pane that wants them.
+    fn return_answer(&self) -> Answer {
+        if self.runs { Answer::of(close_rule::safe(self.keep)) } else { Answer::Go }
+    }
 }
 
 /// What the window keeps of the question.
@@ -187,11 +226,26 @@ impl Workspace {
             Target::Pane(id) => self.tabs.iter().position(|tab| self.float.holds(tab, id)),
         };
         let Some(ix) = ix else { return false };
-        let lines = self.close_card_lines(ix, leaves, cx);
+        let mut lines = self.close_card_lines(ix, leaves, cx);
+        // A person who said not to ask about what runs is not asked about it by a card that stands for another reason (a pin, what was not looked at): that names its own reason only.
+        if !self.config.ask_before_close_running {
+            lines.retain(|line| !line.stand.runs());
+        }
         if lines.is_empty() {
             return false;
         }
         let workers = lines.iter().any(|line| !leaves.contains(&line.pane));
+        let runs = lines.iter().any(|line| line.stand.runs());
+        // Whether the card can offer to keep what runs is the table's to say: a whole tab that the server can keep.
+        let keep = if runs {
+            let way = Way { whole_tab: matches!(target, Target::Tab(_)), keep_secs: self.keep_secs_of(ix, cx), asks: true };
+            match close_rule::plan(&self.work_of(&self.agents(cx), leaves, cx), way) {
+                Plan::Ask { keep } => keep,
+                Plan::Plain | Plan::Quiet(_) => None,
+            }
+        } else {
+            None
+        };
         let (rows, more) = rows(lines);
         let at = match self.chip_box(ix) {
             Some(chip) => (chip.x + chip.w / 2.0, chip.y + chip.h + 6.0),
@@ -202,39 +256,49 @@ impl Workspace {
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.close_ask.open = Some(Ask { target, tab: self.tabs[ix].id, rows, more, workers, at, focus });
+        self.close_ask.open = Some(Ask { target, tab: self.tabs[ix].id, rows, more, workers, runs, keep, never: false, at, focus });
         cx.notify();
         true
     }
 
-    /// The question was answered. `Cancel` leaves everything as it was, `Go` takes the person to the pane that wants them first (the first row's), and `Close` is the yes. Over the Board (a middle click
-    /// on a card raised the question) `Cancel` and `Close` leave the Board standing with the keyboard back in it, as the answer to the question of a task does; `Go` is the person leaving the Board for
-    /// the pane, which the Board reads at the next frame.
+    /// The question was answered. `Cancel` leaves everything as it was, `Go` and a press on a row take the person to the pane of the first row or of that row, `Close` is the yes that closes
+    /// the way that loses the least (what runs is kept where the server can keep it) and `Stop` the yes that ends what runs. Over the Board (a middle click on a card raised the question)
+    /// `Cancel`, `Close` and `Stop` leave the Board standing with the keyboard back in it, as the answer to the question of a task does; going to a pane is the person leaving the Board
+    /// for the pane, which the Board reads at the next frame. A closing answer with `Don't ask again` ticked turns the question off for what runs (`Ask before closing`).
     pub(super) fn answer_close_ask(&mut self, answer: Answer, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ask) = self.close_ask.open.take() else { return };
         probe::forget_named("close-ask");
         self.closing_pinned.forget();
+        if ask.never && matches!(answer, Answer::Close | Answer::Stop) {
+            self.stop_asking_to_close(cx);
+        }
+        // The row's pane may be an agent that the closed pane started, in a tab of its own: the person is taken to where it stands.
+        let go_to = |this: &mut Self, row: usize, window: &mut Window, cx: &mut Context<Self>| match ask.rows.get(row).and_then(|line| {
+            let tab = this.tabs.iter().position(|tab| this.float.holds(tab, line.pane)).or_else(|| this.tabs.iter().position(|tab| tab.id == ask.tab));
+            tab.map(|ix| (ix, line.pane))
+        }) {
+            Some((ix, pane)) => {
+                this.select_tab_at(ix, window, cx);
+                this.focus_pane(pane, window, cx);
+            }
+            None => this.focus_current(window, cx),
+        };
         match answer {
             Answer::Cancel => {
                 if !self.focus_overview(window, cx) {
                     self.focus_current(window, cx);
                 }
             }
-            // The first row may be an agent that the closed pane started, in a tab of its own: the person is taken to where it stands.
-            Answer::Go => match ask.rows.first().and_then(|line| {
-                let tab = self.tabs.iter().position(|tab| self.float.holds(tab, line.pane)).or_else(|| self.tabs.iter().position(|tab| tab.id == ask.tab));
-                tab.map(|ix| (ix, line.pane))
-            }) {
-                Some((ix, pane)) => {
-                    self.select_tab_at(ix, window, cx);
-                    self.focus_pane(pane, window, cx);
-                }
-                None => self.focus_current(window, cx),
-            },
-            Answer::Close => match ask.target {
+            Answer::Go => go_to(self, 0, window, cx),
+            Answer::Row(row) => go_to(self, row, window, cx),
+            Answer::Close | Answer::Stop => match ask.target {
                 Target::Tab(id) => {
                     if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
-                        self.close_tab_at(ix, window, cx);
+                        if answer == Answer::Stop {
+                            self.close_tab_for_good(ix, window, cx);
+                        } else {
+                            self.close_tab_at(ix, window, cx);
+                        }
                         self.board_after_tab_closed(ix, window, cx);
                     }
                 }
@@ -242,7 +306,11 @@ impl Workspace {
                     if let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, id)) {
                         // The only pane of a tab is the tab, as `request_close_pane` has it.
                         if self.float.panes(&self.tabs[ix]).len() == 1 {
-                            self.close_tab_at(ix, window, cx);
+                            if answer == Answer::Stop {
+                                self.close_tab_for_good(ix, window, cx);
+                            } else {
+                                self.close_tab_at(ix, window, cx);
+                            }
                             self.board_after_tab_closed(ix, window, cx);
                         } else {
                             // The tab stays, so the Board's front and keys are as they were: only the keyboard, which closing a pane gave to the pane in front, goes back.
@@ -256,6 +324,12 @@ impl Workspace {
         cx.notify();
     }
 
+    /// `Don't ask again` was ticked on an answer that closed: closing stops asking about what runs, in this window now and in the settings file for every window.
+    fn stop_asking_to_close(&mut self, cx: &mut Context<Self>) {
+        self.config.ask_before_close_running = false;
+        cx.emit(WorkspaceEvent::Setting(Pick::AskBeforeCloseRunning(false)));
+    }
+
     /// The question, or nothing while none is open (or its tab, or its pane, has gone).
     pub(super) fn render_close_ask(&self, size: (f32, f32), cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let Some(ask) = self.close_ask.open.as_ref().filter(|ask| self.close_ask_is_about_something(ask)) else {
@@ -266,7 +340,7 @@ impl Workspace {
         let (width, height) = size;
         let wide = CARD_WIDTH.min((width - 2.0 * MARGIN).max(0.0));
         let left = (ask.at.0 - wide / 2.0).clamp(MARGIN, (width - wide - MARGIN).max(MARGIN));
-        let top = ask.at.1.clamp(MARGIN, (height - 220.0).max(MARGIN));
+        let top = ask.at.1.clamp(MARGIN, (height - TALLEST).max(MARGIN));
         let answer = |name: &'static str, label: &'static str, kind: widgets::Kind, answer: Answer| {
             probe::named(
                 widgets::button(name, label, kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -277,18 +351,42 @@ impl Workspace {
             )
             .into_any_element()
         };
-        let mut actions = vec![answer("close-ask-cancel", tr!("Cancel"), widgets::Kind::Quiet, Answer::Cancel)];
-        if !ask.rows.is_empty() {
-            actions.push(answer("close-ask-go", tr!("Go to pane"), widgets::Kind::Quiet, Answer::Go));
+        // The strong button is the one that Return presses (`Ask::return_answer`), so that what looks like the default is the default; the other yes is a tone, and `Cancel` is a word.
+        let returned = ask.return_answer();
+        let kind = |what: Answer| match (returned == what, what) {
+            (true, _) => widgets::Kind::Primary,
+            (false, Answer::Cancel) => widgets::Kind::Quiet,
+            (false, _) => widgets::Kind::Secondary,
+        };
+        let mut actions = vec![answer("close-ask-cancel", tr!("Cancel"), kind(Answer::Cancel), Answer::Cancel)];
+        if ask.runs {
+            // Something runs: it is stopped, or, where the server can keep it, let go on. Where nothing can be kept, stopping is the only yes.
+            let kept = ask.keep.is_some();
+            actions.push(answer(if kept { "close-ask-stop" } else { "close-ask-close" }, tr!("Stop and close"), kind(Answer::Stop), Answer::Stop));
+            if kept {
+                actions.push(answer("close-ask-close", tr!("Close and keep running"), kind(Answer::Close), Answer::Close));
+            }
+        } else {
+            if !ask.rows.is_empty() {
+                actions.push(answer("close-ask-go", tr!("Go to pane"), kind(Answer::Go), Answer::Go));
+            }
+            actions.push(answer("close-ask-close", tr!("Close"), kind(Answer::Close), Answer::Close));
         }
-        actions.push(answer("close-ask-close", tr!("Close"), widgets::Kind::Primary, Answer::Close));
         let rows = ask.rows.iter().enumerate().map(|(ix, line)| {
             probe::named(
                 div()
+                    .id(("close-ask-row-press", ix))
                     .w_full()
                     .flex()
                     .items_center()
                     .gap(px(anatomy::GAP))
+                    .cursor_pointer()
+                    .tooltip(widgets::tip(tr!("Go to pane"), None, None, theme))
+                    // A row is a way to its pane.
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.answer_close_ask(Answer::Row(ix), window, cx);
+                    }))
                     .child(widgets::dot(line.stand.status().colour(theme), 7.0))
                     .child(
                         div()
@@ -318,12 +416,32 @@ impl Workspace {
             Target::Tab(_) => tr!("Close this tab?"),
             Target::Pane(_) => tr!("Close this pane?"),
         };
-        // What closing ends is said where something runs in what is closed; where only what was not looked at is named, that is said instead.
-        let note = match (ask.rows.iter().any(|line| line.stand.runs()), ask.workers) {
-            (true, true) => tr!("Closing it ends what is running in it and the agents it started."),
-            (true, false) => tr!("Closing it ends what is running in it."),
-            (false, _) => tr!("There is something in it that you have not looked at."),
-        };
+        // What closing does is said where something runs in what is closed; where only what was not looked at is named, that is said instead.
+        let note = close_words::card_note(ask.runs, ask.workers, ask.keep);
+        // The line that turns the question off for what runs: not where nothing runs, for the question that stays then is another.
+        let never = ask.runs.then(|| {
+            probe::named(
+                div()
+                    .id("close-ask-never-press")
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(anatomy::GAP))
+                    .cursor_pointer()
+                    .child(crate::workspace::card::branch_cleanup::tick_box(("close-ask-tick", 0_usize), ask.never, theme))
+                    .child(anatomy::sub(theme.text_dim).child(SharedString::from(tr!("Don\u{2019}t ask again"))))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(ask) = this.close_ask.open.as_mut() {
+                            ask.never = !ask.never;
+                        }
+                        cx.notify();
+                    })),
+                || "close-ask-never".to_string(),
+            )
+        });
+        // Three answers stand one over the other, the main one lowest; two sit in a row.
+        let foot = if actions.len() > 2 { anatomy::foot_column(actions) } else { anatomy::foot(actions) };
         let card = anatomy::frame(&theme, Tone::Floating)
             .absolute()
             .top(px(top))
@@ -336,7 +454,8 @@ impl Workspace {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(anatomy::head(&theme, title, [anatomy::sub(theme.text_dim).child(SharedString::from(note))]))
             .child(div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).children(rows).children(more))
-            .child(anatomy::foot(actions));
+            .children(never)
+            .child(foot);
         Some(
             div()
                 .id("close-ask-layer")
@@ -348,7 +467,8 @@ impl Workspace {
                 .size_full()
                 .occlude()
                 .track_focus(&ask.focus)
-                // Esc and a click away are `Cancel`; Return goes to the pane that wants the person, which closes nothing.
+                // Esc and a click away are `Cancel`; Return is the answer that loses nothing: keeping where the card offers it, else the card goes and nothing is closed (`close_rule::safe`).
+                // Where only what was not looked at is named, Return goes to the pane that wants the person, which closes nothing.
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
                     "escape" => {
                         cx.stop_propagation();
@@ -356,7 +476,8 @@ impl Workspace {
                     }
                     "enter" => {
                         cx.stop_propagation();
-                        this.answer_close_ask(Answer::Go, window, cx);
+                        let answer = this.close_ask.open.as_ref().map_or(Answer::Cancel, Ask::return_answer);
+                        this.answer_close_ask(answer, window, cx);
                     }
                     _ => {}
                 }))

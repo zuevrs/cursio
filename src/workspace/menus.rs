@@ -592,7 +592,11 @@ impl Workspace {
         let moves = self.move_lines(id, cx);
         // The pane that is all its tab has takes the tab with it when it is closed: the line says so.
         let in_tab = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)).map(|tab| self.float.panes(tab).len());
-        let close = close_line(in_tab == Some(1));
+        let mut close = close_line(in_tab == Some(1));
+        // Where something runs in the pane, the note says what the press does to it, in place of the one that says the tab goes (`close_words.rs`).
+        if let Some(note) = self.close_note_of_pane(id, cx) {
+            close.note = note;
+        }
         // A pane with company has the line that closes the others, which a pane that is all its tab has no use for.
         let close_others = in_tab.filter(|panes| *panes > 1).map(|_| close_others_line());
         // A Thread has no screen to read as a file.

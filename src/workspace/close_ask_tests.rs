@@ -1,7 +1,7 @@
 //! The card that closing a tab or a pane asks while an agent of it is busy (`close_ask.rs`, b3322, his A1065a), in a window: it opens in place of the quiet line, names each program
-//! that closing would end with what it is doing (what waits for the person first), answers `Cancel` by its button, by Esc and by a press away, `Go to pane` by its button and by Return,
-//! and `Close` by its button, and a second press of the close that follows the reading pause is still the yes and takes the card with it. A tab that holds no busy agent closes
-//! at once, a pinned one and the bulk closes keep the line. The rows, their order and the answers are the logic; where the card hangs and how it looks are not pinned.
+//! that closing would end with what it is doing (what waits for the person first), answers `Cancel` by its button, by Esc and by a press away, a press on a row by taking the person to
+//! that pane, Return by the answer that loses nothing, and `Close` by its button, and a second press of the close that follows the reading pause is still the yes and takes the card with it. A tab
+//! that holds no busy agent closes at once, a pinned one and the bulk closes keep the line. The rows, their order and the answers are the logic; where the card hangs and how it looks are not pinned.
 
 use super::close_ask::{Stand, Target};
 use super::door_tests::{quiet_workspace, tab_of};
@@ -119,7 +119,8 @@ fn a_busy_agent_asks_with_a_card_that_names_it_and_not_with_the_line(cx: &mut Te
     let tab = cx.read(|cx| scene.view.read(cx).tabs[1].id);
     assert_eq!(cx.read(|cx| scene.view.read(cx).close_ask_tab()), Some(tab), "the tab that is asked about is the one that is told");
     let drawn = drawn(cx, scene.handle, "close-ask");
-    for part in ["close-ask", "close-ask-row-0", "close-ask-cancel", "close-ask-go", "close-ask-close"] {
+    // Mended to the new fact: where something runs the way to its pane is a press on its row, not a button `Go to pane` (the card keeps that button only for what was not looked at, `reasons.rs`).
+    for part in ["close-ask", "close-ask-row-0", "close-ask-cancel", "close-ask-close"] {
         assert!(drawn.iter().any(|name| name == part), "the card has {part}: {drawn:?}");
     }
 }
@@ -175,16 +176,19 @@ fn cancel_by_its_button_by_escape_and_by_a_press_away_closes_nothing(cx: &mut Te
     assert_eq!(tabs(cx, &scene), 3, "and nothing was closed by any of the three ({height})");
 }
 
+// Mended to the new fact: where something runs, a press on a row is the way to its pane (the button `Go to pane` stays for what was not looked at only, `reasons.rs`), and Return is the answer
+// that loses nothing: it keeps what runs where the server can keep it, and says `Cancel` where it cannot (here nothing can be kept, `closed_tab_keep_secs` is none).
 #[gpui_kit::test]
-fn go_to_pane_by_its_button_and_by_return_takes_the_person_to_the_pane_that_waits_and_closes_nothing(cx: &mut TestAppContext) {
+fn a_press_on_a_row_takes_the_person_to_the_pane_that_waits_and_return_closes_nothing(cx: &mut TestAppContext) {
     let scene = open(cx, &[&[FIRST], &[FIRST + 1, FIRST + 2]]);
+    cx.update(|cx| scene.view.update(cx, |ws, _| ws.config.closed_tab_keep_secs = 0));
     set(cx, &scene, FIRST + 1, AgentState::Working, false);
     set(cx, &scene, FIRST + 2, AgentState::Waiting, false);
 
     close_tab(cx, &scene, 1, false);
-    click(cx, scene.handle, "close-ask", "close-ask-go");
+    click(cx, scene.handle, "close-ask", "close-ask-row-0");
     let (active, focused) = cx.read(|cx| (scene.view.read(cx).active, scene.view.read(cx).tabs[1].focused));
-    assert_eq!((active, focused, tabs(cx, &scene)), (1, FIRST + 2, 2), "the tab is in front and the pane that waits has the keyboard");
+    assert_eq!((active, focused, tabs(cx, &scene)), (1, FIRST + 2, 2), "the tab is in front and the pane that waits, which is the first row, has the keyboard");
     assert!(!is_open(cx, &scene));
 
     cx.update_window(scene.handle, |_, window, cx| scene.view.update(cx, |ws, cx| ws.select_tab_at(0, window, cx))).expect("the window is open");
@@ -193,8 +197,8 @@ fn go_to_pane_by_its_button_and_by_return_takes_the_person_to_the_pane_that_wait
     assert!(is_open(cx, &scene));
     cx.simulate_keystrokes(scene.handle, "enter");
     cx.run_until_parked();
-    let (active, focused) = cx.read(|cx| (scene.view.read(cx).active, scene.view.read(cx).tabs[1].focused));
-    assert_eq!((active, focused, tabs(cx, &scene)), (1, FIRST + 2, 2), "Return is the same answer");
+    let active = cx.read(|cx| scene.view.read(cx).active);
+    assert_eq!((active, tabs(cx, &scene)), (0, 2), "Return where nothing can be kept is Cancel: the card goes, nothing is closed and the person stays where they were");
     assert!(!is_open(cx, &scene));
 }
 

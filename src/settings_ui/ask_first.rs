@@ -1,5 +1,5 @@
 //! The three rows `Ask before ...` of the General page, behind its `More` (`ask_before_close_running`, `ask_before_unpin`, `ask_before_archive`): three switches, each of which makes one press that takes something away ask first, and
-//! the same press again, once the question could be read, do it. All three are off as the window comes, and what each press did before is what it still does. What asks, and how, is the workspace's
+//! the same press again, once the question could be read, do it. The one for closing is on as the window comes, the other two are off, and what a press does where its switch is off is what it did. What asks, and how, is the workspace's
 //! (`workspace/ask_first.rs`); this file draws the rows and says nothing of what they do.
 //!
 //! There is no row for deleting: nothing in the window is deleted by one press that does not ask already (a tag, a look, a branch, a schedule and a Worktree each ask), and a session is put away,
@@ -11,10 +11,10 @@ fn close_running_title() -> &'static str {
     tr!("Ask before closing")
 }
 fn close_running_about() -> &'static str {
-    tr!("A tab or pane with a program running in it asks once; close it again to confirm")
+    tr!("A tab or pane where something runs asks once: stop it, or let it go on")
 }
 const CLOSE_RUNNING_WORDS: &str =
-    "ask question confirm sure close closing running terminal tab pane program build server command process stop end kill quit";
+    "ask question confirm sure close closing running terminal tab pane program build server command process stop end kill quit agent thread keep going on";
 
 fn unpin_title() -> &'static str {
     tr!("Ask before unpinning")

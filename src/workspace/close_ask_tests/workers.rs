@@ -1,5 +1,5 @@
 //! The card of a close names the agents that the closed pane started and that are at work or wait for the person (`close_card_lines`), in whatever tab they stand, because closing a pane ends
-//! every pane it began (`Request::Close`): an idle Manager whose worker works asks, the card names the worker beside the Manager's own work, and Go to pane takes the person to the tab of
+//! every pane it began (`Request::Close`): an idle Manager whose worker works asks, the card names the worker beside the Manager's own work, and a press on its row takes the person to the tab of
 //! the worker. A worker that is not busy is not named, and a pane that started none asks as before.
 
 use super::*;
@@ -45,13 +45,14 @@ fn an_agent_that_a_worker_started_asks_though_the_pane_and_the_worker_between_ar
     assert_eq!(named(cx, &scene), vec![(FIRST + 3, Stand::Working)], "what the worker's worker is doing goes with the pane, so it is asked about");
 }
 
+// Mended to the new fact: where something runs the way to a pane is a press on its row; the button `Go to pane` is for what was not looked at only.
 #[gpui_kit::test]
-fn go_to_pane_takes_the_person_to_the_tab_of_the_worker_that_waits(cx: &mut TestAppContext) {
+fn a_press_on_the_row_of_the_worker_takes_the_person_to_its_tab(cx: &mut TestAppContext) {
     let scene = open(cx, &[&[FIRST], &[FIRST + 1], &[FIRST + 2]]);
     started_by(cx, &scene, FIRST + 2, FIRST + 1);
     set(cx, &scene, FIRST + 2, AgentState::Waiting, false);
     close_tab(cx, &scene, 1, false);
-    click(cx, scene.handle, "close-ask", "close-ask-go");
+    click(cx, scene.handle, "close-ask", "close-ask-row-0");
     let (active, focused) = cx.read(|cx| (scene.view.read(cx).active, scene.view.read(cx).tabs[2].focused));
     assert_eq!((active, focused, tabs(cx, &scene)), (2, FIRST + 2, 3), "the tab of the worker is in front, with the keyboard in the worker, and nothing is closed");
     assert!(!is_open(cx, &scene));

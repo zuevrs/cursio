@@ -790,7 +790,7 @@ pub enum Pick {
     ShowIgnoredFiles(bool),
     /// Whether a merge leaves the lines that name an agent as a co-author out of the message of its commit (`merge_drop_agent_line`).
     MergeDropAgentLine(bool),
-    /// Whether closing a tab or a pane asks first where a program runs in front of its shell (`ask_before_close_running`): written both ways, as the other switches are.
+    /// Whether closing a tab or a pane asks first where something runs in it (`ask_before_close_running`, on as the window comes): written both ways, as the other switches are.
     AskBeforeCloseRunning(bool),
     /// Whether taking the pin off a tab asks first (`ask_before_unpin`): written both ways.
     AskBeforeUnpin(bool),

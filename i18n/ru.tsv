@@ -570,7 +570,7 @@ Masks emails and custom model names while you share the screen	Скрывает 
 Shown in the Dock, Finder and Launchpad. Automatic follows the Mac's look	Показывается в Dock, Finder и Launchpad. «Автоматически» следует оформлению Mac
 Ask first	Сначала спросить
 Ask before closing	Спрашивать перед закрытием
-A tab or pane with a program running in it asks once; close it again to confirm	Вкладка или панель с работающей программой спросит один раз; закройте её ещё раз, чтобы подтвердить
+A tab or pane where something runs asks once: stop it, or let it go on	Вкладка или панель, где что-то запущено, спросит один раз: остановить или оставить работать
 Ask before unpinning	Спрашивать перед откреплением
 Unpin asks once; unpin it again to confirm	Открепление спросит один раз; открепите ещё раз, чтобы подтвердить
 Ask before archiving	Спрашивать перед архивированием
@@ -9886,3 +9886,26 @@ Closed all port forwards	Все пробросы портов закрыты
 Closed all port forwards. The saved ones come back at the next start	Все пробросы портов закрыты. Сохранённые вернутся при следующем запуске
 closed, back at the next start	закрыт, вернётся при следующем запуске
 Pick a host	Выберите хост
+
+# What closing a tab or a pane says of what runs in it: the tip of the cross, the note on the lines of the menus, the card and the line at the foot (workspace/close_words.rs, close_ask.rs)
+{first} and {second}	{first} и {second}
+{first} and {n} more	{first} и ещё {n}
+for {n} second	на {n} секунду	на {n} секунды	на {n} секунд
+for {n} minute	на {n} минуту	на {n} минуты	на {n} минут
+for {n} hour	на {n} час	на {n} часа	на {n} часов
+Asks first: {names} is running	Сначала спросит: {names} работает	Сначала спросит: {names} работают	Сначала спросит: {names} работают
+{names} keeps running {span}	{names} продолжит работать {span}	{names} продолжат работать {span}	{names} продолжат работать {span}
+Stops {names}	Остановит: {names}
+Stopped {names}	Остановлено: {names}
+The list of closed tabs is full: stopped {names}	Список закрытых вкладок полон, остановлено: {names}
+It can keep running {span} with the tab closed, or stop now.	Может продолжить работать {span} при закрытой вкладке или остановиться сейчас.
+asks first	спросит
+keeps it running	продолжит работать
+stops it	остановит
+a command	команда
+is running	работает
+was left running	оставлена запущенной
+Stop and close	Остановить и закрыть
+Close and keep running	Закрыть и оставить работать
+Don’t ask again	Больше не спрашивать
+These tabs are in a folder that is not a project	Эти вкладки лежат в папке, которая не проект

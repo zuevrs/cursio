@@ -666,6 +666,13 @@ impl IconButton {
         self.hung(widgets::tip(label, hint, None, theme))
     }
 
+    /// `tip_hint` for a line that is made as the button is drawn, not written beforehand: what pressing the cross of THIS tab does to what runs in it (`workspace::close_words`). No line
+    /// where `hint` is none, and then it is the name alone.
+    pub fn tip_said(self, label: &'static str, hint: Option<String>) -> Self {
+        let theme = self.theme;
+        self.hung(widgets::tip_rows_of(vec![(SharedString::from(label), None)], hint.map(SharedString::from), theme))
+    }
+
     /// Has the tooltip that `build` makes stand beside it, and draws the mark that says where it is.
     fn hung(mut self, build: impl Fn(&mut Window, &mut App) -> AnyView + 'static) -> Self {
         // A button that waits for `HELD` is not drawn, and the tooltip of a button that is not drawn says what nothing shows (a slip of the hand over it would bring it).

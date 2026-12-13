@@ -1865,7 +1865,7 @@ impl Workspace {
         let one_line = !state_line && !(with_facts && parts.detail == Detail::Facts) && model_line.is_none() && !parts.moving;
         let close = (under_pointer && !renaming).then(|| {
             div().relative().flex_none().w(px(32.0)).h(px(0.0)).child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
-                controls::tab_close(("side-close", id), theme, if one_line { parts.row } else { 0.0 }).tip_hint(tr!("Close tab"), super::tab_select::cross_hint(row.agents)).on(surface).lifted().on_click(cx.listener(
+                controls::tab_close(("side-close", id), theme, if one_line { parts.row } else { 0.0 }).tip_said(tr!("Close tab"), self.cross_tip(&self.agents(cx), ix, row.agents, cx)).on(surface).lifted().on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.close_by_x(ix, window, cx);
@@ -2277,6 +2277,8 @@ impl Workspace {
         }
         let theme = self.theme;
         let root = group.project.clone();
+        // The tabs that are in no project (a Terminal in the home folder, a folder that was never opened): their heading says in a tip of one line what the group is.
+        let outside = root.is_none() && !group.pinned;
         // A project's heading folds on a press; the pinned tabs and the tabs of no project have no folder to fold by. The chevron that says so is drawn
         // for as long as the pointer is on the heading and not before, and a folded project says how many of its tabs are put away.
         let foldable = root.is_some() && !group.pinned;
@@ -2404,6 +2406,7 @@ impl Workspace {
             }
             None => heading,
         };
+        let heading = if outside { heading.tooltip(widgets::tip(tr!("These tabs are in a folder that is not a project"), None, None, theme)) } else { heading };
         probe::named(heading, move || format!("side-heading-{at}")).into_any_element()
     }
 
@@ -3557,6 +3560,8 @@ impl Workspace {
             let kept = self.list.section_of(tab);
             self.list.names().iter().map(|name| (name.clone(), kept == Some(name.as_str()))).collect()
         });
+        // What pressing `Close tab` does to what runs in this tab, in a word or two at the end of its line (`close_words.rs`): nothing where nothing runs.
+        let close_note = self.close_note_of_tab(ix, cx);
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0));
@@ -3579,6 +3584,7 @@ impl Workspace {
                 let look = match (what, by_list) {
                     (TabDo::MoveBack, true) => controls::MenuLook { icon: Some(assets::CHEVRON_UP), ..tab_menu_look(what) },
                     (TabDo::MoveForward, true) => controls::MenuLook { icon: Some(assets::CHEVRON_DOWN), ..tab_menu_look(what) },
+                    (TabDo::Close, _) => controls::MenuLook { note: close_note.map(Into::into), ..tab_menu_look(what) },
                     _ => tab_menu_look(what),
                 };
                 lines.push((

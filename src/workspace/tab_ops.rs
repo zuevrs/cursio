@@ -230,7 +230,11 @@ impl Workspace {
 
     /// The panes among `panes` where an agent is working or waiting for an answer, with what each agent is called (the card that closing asks, `close_ask`, names them).
     pub(super) fn busy_in(&self, panes: &[PaneId], cx: &gpui_kit::App) -> Vec<(Busy, String)> {
-        let agents = self.agents(cx);
+        self.busy_among(&self.agents(cx), panes, cx)
+    }
+
+    /// `busy_in` for a caller that holds the agents already: the strip draws the cross of every tab, and says in its tip what closing does, so it reads them once for the frame.
+    pub(super) fn busy_among(&self, agents: &[rail::Agent], panes: &[PaneId], cx: &gpui_kit::App) -> Vec<(Busy, String)> {
         let mut out = Vec::new();
         for id in panes {
             let Some(pane) = self.panes.get(id) else {
@@ -283,7 +287,7 @@ impl Workspace {
     }
 
     /// Busy states of the agents that any pane in `closing` started, and those that these started in turn, since closing a pane ends every one of them (excluding panes in `closing` itself).
-    fn busy_children_of(&self, closing: &[PaneId], cx: &gpui_kit::App) -> Vec<Busy> {
+    pub(super) fn busy_children_of(&self, closing: &[PaneId], cx: &gpui_kit::App) -> Vec<Busy> {
         let mut children: Vec<PaneId> = closing
             .iter()
             .flat_map(|&id| self.started_by(id))
@@ -402,14 +406,15 @@ impl Workspace {
         let panes = self.float.panes(&self.tabs[ix]).len();
         let tab_id = self.tabs[ix].id;
         let held = self.held_of(&self.tabs[ix]);
-        let busy = self.busy_in(&[id], cx);
-        let started_busy = self.busy_children_of(&[id], cx);
+        // What works asks only where `Ask before closing` is on, as it is as the window comes (`close_words.rs`): where it is off, what became of what ran is said after the close.
+        let busy = self.busy_to_ask(&[id], cx);
+        let started_busy = self.busy_children_to_ask(&[id], cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
-        // A program that runs in front of the shell asks last, and only where the person turned that on (`ask_first.rs`); what was not looked at, in a tab that is not in front, asks after it (`close_reasons.rs`).
+        // A program that runs in front of the shell asks last (`ask_first.rs`); what was not looked at, in a tab that is not in front, asks after it (`close_reasons.rs`).
         if let Some(words) = closing_asks_with_children(held, panes, &borrowed, &started_busy).or_else(|| self.running_asks(&[id], cx)).or_else(|| self.news_asks(ix, &[id], cx)) {
             let key = if panes == 1 { tab_id } else { pane_confirm_key(id) };
             if !self.closing_pinned.press(key, Instant::now(), repeated) {
-                // A busy agent is asked about with a card that names it (`close_ask`, b3322); what else asks (a program in front of the shell) asks with its line.
+                // What runs is asked about with a card that names it (`close_ask`, b3322); a pinned tab asks with its line.
                 let target = if panes == 1 { close_ask::Target::Tab(tab_id) } else { close_ask::Target::Pane(id) };
                 if !self.ask_to_close(target, &[id], window, cx) {
                     self.say_here(words, false, cx);
@@ -419,17 +424,21 @@ impl Workspace {
             self.closing_pinned.forget();
             self.close_ask.dismiss();
             if panes == 1 {
-                self.close_tab_at(ix, window, cx);
+                self.close_tab_telling(ix, window, cx);
                 return;
             }
         }
         // The only pane of a tab is the tab: closed by hand it gives way to the tab the person came from, as the tab's x does. Only a pane whose
         // program ended (`pane_exited`) keeps the old rule, the tab that stood after it.
         if panes == 1 {
-            self.close_tab_at(ix, window, cx);
+            self.close_tab_telling(ix, window, cx);
             return;
         }
+        let told = self.told_before_closing_panes(&[id], cx);
         self.close_pane_by_id(id, window, cx);
+        if let Some(words) = told {
+            self.say_here(words, false, cx);
+        }
     }
 
     pub(super) fn close_pane_by_id(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
@@ -536,13 +545,13 @@ impl Workspace {
             self.say_here(tr!("No other pane to close").to_string(), true, cx);
             return;
         }
-        let busy = self.busy_in(&doomed, cx);
+        let busy = self.busy_to_ask(&doomed, cx);
         // What the doomed started and that stays is asked about as it is for one pane, but `keep` is not one of them: it stays, whoever started it.
         let mut children: Vec<PaneId> =
             doomed.iter().flat_map(|&id| self.session.children_of(id)).filter(|child| *child != keep && !doomed.contains(child)).collect();
         children.sort_unstable();
         children.dedup();
-        let started_busy: Vec<Busy> = self.busy_in(&children, cx).into_iter().map(|(state, _)| state).collect();
+        let started_busy: Vec<Busy> = self.busy_to_ask(&children, cx).into_iter().map(|(state, _)| state).collect();
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
         if let Some(words) = closing_asks_with_children(Held::Free, doomed.len() + 1, &borrowed, &started_busy).or_else(|| self.running_asks(&doomed, cx)) {
             if !self.closing_pinned.press(others_confirm_key(keep), Instant::now(), false) {
@@ -551,6 +560,7 @@ impl Workspace {
             }
             self.closing_pinned.forget();
         }
+        let told = self.told_before_closing_panes(&doomed, cx);
         let (floats, tiled): (Vec<PaneId>, Vec<PaneId>) = doomed.into_iter().partition(|pane| self.float.get(tab_id, *pane).is_some());
         for id in floats.into_iter().chain(tiled) {
             self.close_pane_by_id(id, window, cx);
@@ -560,6 +570,9 @@ impl Workspace {
         }
         self.focus_current(window, cx);
         self.touch(cx);
+        if let Some(words) = told {
+            self.say_here(words, false, cx);
+        }
         cx.notify();
     }
 
@@ -1062,13 +1075,13 @@ impl Workspace {
         let id = tab.id;
         let held = self.held_of(tab);
         let leaves = self.float.panes(tab);
-        let busy = self.busy_in(&leaves, cx);
-        let started_busy = self.busy_children_of(&leaves, cx);
+        let busy = self.busy_to_ask(&leaves, cx);
+        let started_busy = self.busy_children_to_ask(&leaves, cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
         if let Some(words) = closing_asks_with_children(held, 1, &borrowed, &started_busy).or_else(|| self.running_asks(&leaves, cx)).or_else(|| self.news_asks(ix, &leaves, cx))
             && !self.closing_pinned.press(id, Instant::now(), repeated)
         {
-            // A busy agent is asked about with a card that names it (`close_ask`, b3322); a pinned tab and a program in front of the shell ask with their line.
+            // What runs is asked about with a card that names it (`close_ask`, b3322); a pinned tab asks with its line.
             if !self.ask_to_close(close_ask::Target::Tab(id), &leaves, window, cx) {
                 self.say_here(words, false, cx);
             }
@@ -1076,7 +1089,7 @@ impl Workspace {
         }
         self.closing_pinned.forget();
         self.close_ask.dismiss();
-        self.close_tab_at(ix, window, cx);
+        self.close_tab_telling(ix, window, cx);
     }
 
     /// Closes the tabs but the one with this id (or only those after it), as they stand in the strip or in the
@@ -1098,7 +1111,7 @@ impl Workspace {
             .filter_map(|id| self.tabs.iter().find(|tab| tab.id == *id))
             .flat_map(|tab| self.float.panes(tab))
             .collect();
-        let busy = self.busy_in(&panes, cx);
+        let busy = self.busy_to_ask(&panes, cx);
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
         // The tabs of a locked project that are among the doomed ask as a pinned tab does; an agent that is busy is said first.
         let locked = doomed.iter().filter(|id| self.tabs.iter().any(|tab| tab.id == **id && self.is_locked(tab))).count();
@@ -1112,6 +1125,7 @@ impl Workspace {
             }
             self.closing_pinned.forget();
         }
+        let told = self.told_before_closing(&self.positions_of(&doomed), self.config.ask_before_close_running, cx);
         for id in doomed {
             if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
                 self.close_tab_at(ix, window, cx);
@@ -1120,6 +1134,14 @@ impl Workspace {
         if let Some(ix) = self.tabs.iter().position(|tab| tab.id == keep) {
             self.select_tab_at(ix, window, cx);
         }
+        if let Some(words) = told {
+            self.say_here(words, false, cx);
+        }
+    }
+
+    /// Where the tabs with these ids stand now.
+    pub(super) fn positions_of(&self, ids: &[u64]) -> Vec<usize> {
+        ids.iter().filter_map(|id| self.tabs.iter().position(|tab| tab.id == *id)).collect()
     }
 
     /// Closes the tabs of the project the tab in front is grouped under, the pinned ones left. It says how many and asks
@@ -1148,10 +1170,14 @@ impl Workspace {
             self.say_here(words, false, cx);
             return;
         }
+        let told = self.told_before_closing(&self.positions_of(&doomed), false, cx);
         for id in doomed {
             if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
                 self.close_tab_at(ix, window, cx);
             }
+        }
+        if let Some(words) = told {
+            self.say_here(words, false, cx);
         }
     }
 
@@ -1173,8 +1199,8 @@ impl Workspace {
             let chosen: Vec<&Tab> = ids.iter().filter_map(|id| self.tabs.iter().find(|tab| tab.id == *id)).collect();
             let panes: Vec<PaneId> = chosen.iter().flat_map(|tab| self.float.panes(tab)).collect();
             let held = chosen.iter().filter(|tab| self.held_of(tab) != Held::Free).count();
-            let busy = self.busy_in(&panes, cx);
-            let started_busy = self.busy_children_of(&panes, cx);
+            let busy = self.busy_to_ask(&panes, cx);
+            let started_busy = self.busy_children_to_ask(&panes, cx);
             let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
             closing_asks_with_children(Held::Free, 1, &borrowed, &started_busy)
                 .or_else(|| tab_select::group_asks(held, ids.len()))
@@ -1190,12 +1216,16 @@ impl Workspace {
         let front = self.tabs.get(self.active).map(|tab| tab.id);
         let mut order: Vec<u64> = ids.iter().copied().filter(|id| Some(*id) != front).collect();
         order.extend(ids.iter().copied().filter(|id| Some(*id) == front));
+        let told = self.told_before_closing(&self.positions_of(&order), self.config.ask_before_close_running, cx);
         for id in order {
             if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
                 self.close_tab_at(ix, window, cx);
             }
         }
         self.chosen.clear();
+        if let Some(words) = told {
+            self.say_here(words, false, cx);
+        }
         cx.notify();
     }
 
@@ -1256,11 +1286,17 @@ impl Workspace {
             record.kept = kept;
             let before: Vec<String> = self.closed.iter().filter_map(|closed| closed.session.clone()).collect();
             let alive = self.kept_panes();
+            let running = self.kept_programs();
             tabs::remember(&mut self.closed, record);
-            // A tab that fell off the list of the closed is closed for good: the rows kept above its Thread's session go with it (`kept_rows`), and so do the programs that were kept for it.
-            self.end_fallen(&alive);
+            // A tab that fell off the list of the closed is closed for good: the rows kept above its Thread's session go with it (`kept_rows`), and so do the programs that were kept for it,
+            // which the foot says, since the cross of that tab said that they would go on for a while.
+            let stopped = self.end_fallen(&alive, &running);
             for session in before {
                 self.forget_kept(&session, cx);
+            }
+            if !stopped.is_empty() {
+                let names: Vec<&str> = stopped.iter().map(String::as_str).collect();
+                self.say_here(tr_f!("The list of closed tabs is full: stopped {names}", names = close_words::named(&names)), false, cx);
             }
         }
     }

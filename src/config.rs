@@ -5435,9 +5435,11 @@ pub struct Config {
     /// Notifications). One plain line for each window of the limit: the next five hours are a window of their own. On unless the file says off: it is a line in a Thread that the person
     /// is looking at, and it makes no sound and no banner.
     pub limit_near: bool,
-    /// Whether closing a tab or a pane asks first where a program runs in front of its shell (a build, a server, an editor; a shell at its prompt, a Thread and a pane whose program ended
-    /// are not one), as it always asked for an agent that works and for a pinned tab: the same press again, once the question could be read, closes it (the row `Ask before closing a
-    /// running terminal` of Settings, General). Off unless the file says on: closing a program was never asked about.
+    /// Whether closing a tab or a pane asks first where something runs in it: an agent that works or waits for an answer, a program in front of a shell (a build, a server, an editor; a
+    /// shell at its prompt, an agent's own idle screen and a pane whose program ended are not one), or a command that the agent of a Thread left going. The card says what runs and offers
+    /// `Stop and close` and, where the session server can keep it for a while, `Close and keep running`; the same press again, once the question could be read, closes the way that loses the least
+    /// (the row `Ask before closing` of Settings, General, and the line `Don't ask again` of the card). On unless the file says off: closing a tab ended work with no word. Off: the close
+    /// is made at once and the line at the foot says what became of what ran. A pinned tab asks whatever this says.
     pub ask_before_close_running: bool,
     /// Whether taking the pin off a tab asks first, the same press again being the answer (the row `Ask before unpinning a tab` of Settings, General). Off unless the file says on.
     pub ask_before_unpin: bool,
@@ -6023,7 +6025,7 @@ impl Default for Config {
             default_profile: None,
             limits_left: false,
             limit_near: true,
-            ask_before_close_running: false,
+            ask_before_close_running: true,
             ask_before_unpin: false,
             ask_before_archive: false,
             limits_in_list: true,
@@ -7213,10 +7215,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # limit is hit (Settings, Notifications, "Limit warning").
 # limit_near = true
 
-# Whether closing a tab or a pane asks first where a program runs in front of its shell (a build, a server, an editor): the same
-# press again, once the question could be read, closes it. A shell at its prompt, a Thread and a pane whose program ended close at once.
-# An agent that works or waits, and a pinned tab, are asked about whatever this says (Settings, General, "Ask before closing").
-# ask_before_close_running = false
+# Whether closing a tab or a pane asks first where something runs in it: an agent that works or waits for an answer, a program in
+# front of a shell (a build, a server, an editor) or a command that an agent left going. The card offers "Stop and close" and, where
+# the session server can keep it for a while, "Close and keep running" (`closed_tab_keep_secs`). A shell at its prompt, a Thread that is idle
+# and a pane whose program ended close at once. Off: the close is made at once and a line at the foot says what became of what ran.
+# A pinned tab is asked about whatever this says (Settings, General, "Ask before closing").
+# ask_before_close_running = true
 
 # Whether taking the pin off a tab asks first: the same press again unpins it (Settings, General, "Ask before unpinning").
 # ask_before_unpin = false

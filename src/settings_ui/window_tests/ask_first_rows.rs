@@ -1,6 +1,6 @@
-//! The three rows `Ask before ...` of the General page (`ask_before_close_running`, `ask_before_unpin`, `ask_before_archive`): three switches behind its `More`, after the rows that General had. Each is off
-//! as the window comes, a press on it picks its key the other way from what the file says, and the page's search finds it. What a switch does to a press is the workspace's
-//! (`workspace/ask_first_tests.rs`, `workspace/card/ask_archive_tests.rs`).
+//! The three rows `Ask before ...` of the General page (`ask_before_close_running`, `ask_before_unpin`, `ask_before_archive`): three switches behind its `More`, after the rows that General had. The one
+//! for closing is on as the window comes and the other two are off, a press on each picks its key the other way from what the file says, and the page's search finds it. What a switch does to a press
+//! is the workspace's (`workspace/ask_first_tests.rs`, `workspace/card/ask_archive_tests.rs`).
 
 use super::cursor_rows::into_view;
 use super::*;
@@ -44,8 +44,10 @@ fn a_press_on_each_switch_picks_its_key_the_other_way_from_what_the_file_says(cx
     let picks: [fn(bool) -> Pick; 3] = [Pick::AskBeforeCloseRunning, Pick::AskBeforeUnpin, Pick::AskBeforeArchive];
     let keys = ["ask_before_close_running", "ask_before_unpin", "ask_before_archive"];
     for (n, (title, probe)) in THE_THREE.into_iter().enumerate() {
-        // Off as it comes, so a press turns it on; on in the file, so a press turns it off.
-        for (text, press) in [("".to_string(), true), (format!("{} = true\n", keys[n]), false)] {
+        // Mended to the new fact: closing is on as the window comes, so a press on it turns it off and the file has to say off for a press to turn it on; the other two are off as they came.
+        let on_as_it_comes = n == 0;
+        let (empty_press, file_says, file_press) = if on_as_it_comes { (false, false, true) } else { (true, true, false) };
+        for (text, press) in [(String::new(), empty_press), (format!("{} = {file_says}\n", keys[n]), file_press)] {
             let (_guard, handle, view) = settings_window(cx, Page::General, &Config::parse(&text).expect("the file is right"));
             let (picked, _listening) = listen(cx, &view);
             // The page is longer than the window now (nine rows), so the switch is brought into view before it is pressed.
@@ -77,23 +79,30 @@ fn the_search_finds_each_row_on_general_by_what_a_person_types_for_it(cx: &mut T
     }
 }
 
+// Mended to the new fact: closing asks as the window comes (a close that ended work with no word was a fault), unpinning and archiving do not; and a pick changes its own key to the picked value and no other key from what it was.
 #[test]
-fn the_three_keys_are_off_by_default_and_a_pick_writes_each_both_ways() {
+fn closing_asks_as_the_window_comes_and_the_other_two_do_not_and_a_pick_writes_each_both_ways() {
     let defaults = Config::default();
-    assert!(!defaults.ask_before_close_running && !defaults.ask_before_unpin && !defaults.ask_before_archive, "off as the window comes");
+    let was = [defaults.ask_before_close_running, defaults.ask_before_unpin, defaults.ask_before_archive];
+    assert_eq!(was, [true, false, false], "closing asks as the window comes, unpinning and archiving do not");
     let empty = Config::parse("").unwrap();
-    assert!(!empty.ask_before_close_running && !empty.ask_before_unpin && !empty.ask_before_archive);
+    assert_eq!([empty.ask_before_close_running, empty.ask_before_unpin, empty.ask_before_archive], was, "a file with no word says the same");
     for on in [true, false] {
-        for (pick, key) in [
+        for (n, (pick, key)) in [
             (Pick::AskBeforeCloseRunning(on), "ask_before_close_running"),
             (Pick::AskBeforeUnpin(on), "ask_before_unpin"),
             (Pick::AskBeforeArchive(on), "ask_before_archive"),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let text = crate::config_edit::apply("", &pick.changes()).expect("a flat key can be written");
             assert!(text.contains(&format!("{key} = {on}")), "{text}");
             let read = Config::parse(&text).unwrap();
             let got = [read.ask_before_close_running, read.ask_before_unpin, read.ask_before_archive];
-            assert_eq!(got.iter().filter(|set| **set == on).count(), if on { 1 } else { 3 }, "{key} = {on} changes its own key and no other: {got:?}");
+            let mut want = was;
+            want[n] = on;
+            assert_eq!(got, want, "{key} = {on} changes its own key and no other: {got:?}");
         }
     }
 }

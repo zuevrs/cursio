@@ -96,7 +96,21 @@ impl Workspace {
     pub(super) fn close_card_lines(&self, ix: usize, leaves: &[PaneId], cx: &gpui_kit::App) -> Vec<Line> {
         let mut facts = self.close_facts(leaves, cx);
         facts.extend(self.started_facts(leaves, cx));
-        reasons(self.tab_is_in_front(ix), &facts)
+        let mut lines = reasons(self.tab_is_in_front(ix), &facts);
+        lines.extend(self.work_lines(leaves, cx));
+        lines
+    }
+
+    /// The lines for what runs in `leaves` that is no agent's turn: a program in front of a shell, and a command that the agent of a Thread left going. They are named in any tab, the
+    /// one in front too: the person looking at a tab does not know what its shell is running.
+    fn work_lines(&self, leaves: &[PaneId], cx: &gpui_kit::App) -> Vec<Line> {
+        let mut lines = Vec::new();
+        let roster = self.agents(cx);
+        for &pane in leaves {
+            lines.extend(self.program_in(&roster, pane, cx).map(|who| Line { pane, who, stand: Stand::Program }));
+            lines.extend(self.commands_left_in(pane, cx).into_iter().map(|who| Line { pane, who, stand: Stand::Left }));
+        }
+        lines
     }
 
     /// What the question knows of the panes that `leaves` started, and those that these started, which closing ends with them though they are not among `leaves`: each that works or waits.

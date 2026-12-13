@@ -1940,6 +1940,11 @@ mod close_ask_tests;
 mod close_reasons;
 #[cfg(test)]
 mod close_reasons_tests;
+// What closing does to what runs in the tab or pane, as one table (`close_rule`), and the words and facts that say it: the cross's tip, a menu line's note, the line after a close (`close_words`).
+mod close_rule;
+mod close_words;
+#[cfg(all(test, feature = "offscreen"))]
+mod close_plan_tests;
 // The pane that has a state that wants the person comes to the front of its tab's stack in the strip (`tab_stack::promote`, b3329).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_stack_promote_tests;

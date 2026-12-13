@@ -1,7 +1,9 @@
 //! The switches of the card `Ask first` of Settings, General (`ask_first.rs`): closing a tab or a pane where a program runs in front of its shell, and taking the pin off a tab. Each asks once, the way
 //! that closing a pinned tab does, and the same press again after the reading closes or unpins; a switch that is off asks nothing. (Archive, which is a row of the Sessions panel, is
 //! `card/ask_archive_tests.rs`.) No tab here is in a real folder, and no program runs: a pane says which program is in front, as the server of a window tells it.
+//! Closing asks as the window comes (the switch is on unless the file says off); what it asks with, and what the answers do, is `close_ask_tests.rs`.
 
+use super::close_ask::Stand;
 use super::*;
 use crate::config::{Config, State};
 use crate::session::Session;
@@ -76,13 +78,16 @@ fn a_tab_with_a_program_in_it_asks_before_it_closes_where_the_switch_is_on_and_a
             attach(ws, 4, "zsh", false, window, cx);
             ws.active = 0;
 
-            // The tab with a program asks, and stays; the same press after the reading closes it.
+            // Mended to the new fact: the tab with a program asks with the card that names the program, not with the line on the pane; it stays, and the same press after the reading closes it.
             ws.request_close_tab(0, window, cx);
             assert_eq!(ws.tabs.len(), 4, "the first press asks and closes nothing");
-            assert_eq!(said(ws).as_deref(), Some(RUNNING));
+            assert!(ws.close_ask.is_open(), "the card is up");
+            assert_eq!(ws.close_ask.named().iter().map(|line| line.stand).collect::<Vec<_>>(), [Stand::Program], "and it names the program");
+            assert_eq!(said(ws), None, "no line says it as well");
             read(ws);
             ws.request_close_tab(0, window, cx);
             assert_eq!(ws.tabs.len(), 3, "the same press after the reading closes it");
+            assert!(!ws.close_ask.is_open(), "and the card goes with the tab");
 
             // A shell at its prompt holds nothing: one press closes it, with the switch on.
             ws.request_close_tab(0, window, cx);
@@ -91,7 +96,7 @@ fn a_tab_with_a_program_in_it_asks_before_it_closes_where_the_switch_is_on_and_a
             // The pane that is the whole tab asks as the tab does, by the key of a pane.
             ws.request_close_pane(3, false, window, cx);
             assert_eq!(ws.tabs.len(), 2, "the pane with a program in it asks first");
-            assert_eq!(said(ws).as_deref(), Some(RUNNING));
+            assert!(ws.close_ask.is_open(), "with the card");
             read(ws);
             ws.request_close_pane(3, false, window, cx);
             assert_eq!(ws.tabs.len(), 1);
@@ -99,9 +104,10 @@ fn a_tab_with_a_program_in_it_asks_before_it_closes_where_the_switch_is_on_and_a
     });
 }
 
+// Mended to the new fact: the switch is on as the window comes, so the empty file asks and only a file that says off closes on one press, and then the line at the foot says what ended.
 #[gpui_kit::test]
-fn a_tab_with_a_program_in_it_closes_on_one_press_as_it_always_did_where_the_switch_is_off(cx: &mut TestAppContext) {
-    for text in ["", "ask_before_close_running = false\n"] {
+fn a_tab_with_a_program_in_it_asks_as_the_window_comes_and_closes_on_one_press_where_the_switch_is_off(cx: &mut TestAppContext) {
+    for (text, asks) in [("", true), ("ask_before_close_running = true\n", true), ("ask_before_close_running = false\n", false)] {
         let (_guard, handle, workspace) = a_workspace(cx, text);
         let _ = handle.update(cx, |_, window, cx| {
             workspace.update(cx, |ws, cx| {
@@ -109,7 +115,13 @@ fn a_tab_with_a_program_in_it_closes_on_one_press_as_it_always_did_where_the_swi
                 attach(ws, 2, "zsh", false, window, cx);
                 ws.active = 0;
                 ws.request_close_tab(0, window, cx);
-                assert_eq!(ws.tabs.len(), 1, "{text:?}: the switch is off, and a program in front is closed with its tab on one press");
+                if asks {
+                    assert_eq!((ws.tabs.len(), ws.close_ask.is_open()), (2, true), "{text:?}: the first press asks and closes nothing");
+                } else {
+                    assert_eq!(ws.tabs.len(), 1, "{text:?}: the switch is off, and a program in front is closed with its tab on one press");
+                    let told = said(ws).unwrap_or_default().to_lowercase();
+                    assert!(told.contains("cursio"), "{text:?}: and the foot says what ended: {told:?}");
+                }
             })
         });
     }

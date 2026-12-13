@@ -12,7 +12,7 @@ use crate::workspace::popover_kit;
 use gpui_kit::test::TestWindowExt as _;
 
 fn pane_info(id: PaneId) -> PaneInfo {
-    PaneInfo { pid: id + 100, process: "cursio".to_string(), cwd: Some("/tmp".to_string()), ..pane_info_for_test(id) }
+    PaneInfo { pid: id + 100, process: "zsh".to_string(), cwd: Some("/tmp".to_string()), ..pane_info_for_test(id) }
 }
 
 /// A tab of one pane that the server of the test never heard of, with the words of a Thread when `thread` (idle: it closes on one press).
