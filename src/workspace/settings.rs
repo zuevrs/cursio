@@ -8,7 +8,7 @@ impl Workspace {
     /// once, however many changes there were.
     pub(super) fn touch(&mut self, cx: &mut Context<Self>) {
         self.keep_panes_even();
-        self.tell_floats();
+        self.tell_floats(3, cx);
         self.forget_gone_muted();
         self.forget_gone_list();
         self.stamp_tabs();

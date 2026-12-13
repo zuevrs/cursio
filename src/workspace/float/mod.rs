@@ -271,13 +271,21 @@ impl Workspace {
     /// Tells the server which panes float, as far as it has not been told (`Request::Float`): the word it keeps for `cursio ps` and for a
     /// window that comes up later. A word that was not sent (the link is down, or the server is of a build from before it) is sent at the next
     /// change of the arrangement, and a pane that is gone is not asked about.
-    pub(super) fn tell_floats(&mut self) {
+    ///
+    /// A pane whose shell was not asked for yet is not the server's: it would answer `no such pane`, and the pane would print that in red. The word waits until it is, and is asked for
+    /// again a moment later (`again` times at most; any change of the arrangement asks as well).
+    pub(super) fn tell_floats(&mut self, again: u8, cx: &mut Context<Self>) {
         let now: std::collections::BTreeSet<PaneId> = self.float.all().map(|(_, float)| float.pane).collect();
         if now == self.float.told {
             return;
         }
         let mut told = self.float.told.clone();
+        let mut waiting = false;
         for &pane in now.difference(&self.float.told) {
+            if self.panes.get(&pane).is_some_and(|held| !held.terminal.read(cx).has_started()) {
+                waiting = true;
+                continue;
+            }
             if self.session.set_floating(pane, true) {
                 told.insert(pane);
             }
@@ -288,6 +296,13 @@ impl Workspace {
             }
         }
         self.float.told = told;
+        if waiting && again > 0 {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(400)).await;
+                let _ = this.update(cx, |this, cx| this.tell_floats(again - 1, cx));
+            })
+            .detach();
+        }
     }
 
     /// What the harness is told of the floats of each tab that has any: how many of how many, and for each where it sits, what it floats over

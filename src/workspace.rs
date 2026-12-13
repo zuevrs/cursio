@@ -1326,6 +1326,9 @@ mod float_show_all_tests;
 // `New floating pane`: a new shell floats over the pane under the keyboard, in a tab of one pane too (b2273).
 #[cfg(all(test, feature = "offscreen"))]
 mod float_new_pane_tests;
+// A new float is told to the server after its shell was asked for, not before: the server answers `no such pane` to a word about a pane it does not have.
+#[cfg(all(test, feature = "offscreen"))]
+mod float_started_tests;
 // A pane that floats is drawn once whatever the width: the layout docks floats by the room the panes END with, the float layer goes by the room of the frame (`float::frame::layout_holds_the_floats`).
 #[cfg(all(test, feature = "offscreen"))]
 mod float_docked_once_window_tests;

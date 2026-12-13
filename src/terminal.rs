@@ -2713,6 +2713,12 @@ impl Terminal {
         matches!(self.link, Link::Live) && !self.hold_launch && self.resuming_until.is_none_or(|until| Instant::now() >= until)
     }
 
+    /// Whether the server was asked to start the pane's shell: a pane that is new, or brought back, is not the server's until its first frame (or the slot it is held for), and a word about
+    /// it that comes sooner is one the server answers with `no such pane`.
+    pub fn has_started(&self) -> bool {
+        !matches!(self.link, Link::Waiting { .. })
+    }
+
     /// Says that a person typed into this pane `ago` ago, as a test has it (the clock of a test is not one that a key is waited for with).
     #[cfg(test)]
     pub(crate) fn typed_for_test(&self, ago: Duration) {
