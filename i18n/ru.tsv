@@ -7287,6 +7287,14 @@ Hunk {} · {after}	Фрагмент {} · {after}
 {count} token	{count} токен	{count} токена	{count} токенов
 Read attempted	Попытка чтения
 Edit attempted	Попытка правки
+Search attempted	Попытка поиска
+Fetch attempted	Попытка загрузки
+Delete attempted	Попытка удаления
+Move attempted	Попытка перемещения
+Search the web attempted	Попытка поиска в интернете
+Call attempted	Попытка вызова
+Run attempted	Попытка выполнения
+Outcome unknown	Исход неизвестен
 L{from}	стр. {from}
 L{from}–{to}	стр. {from}–{to}
 Show all {}	Показать все: {}

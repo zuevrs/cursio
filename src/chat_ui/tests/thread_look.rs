@@ -32,25 +32,35 @@ fn call(id: &str, title: &str, kind: &str, state: ToolState, details: Vec<Detail
 }
 
 #[test]
-fn a_read_or_an_edit_that_failed_says_it_was_attempted_and_no_other_call_says_anything() {
-    let cases: [(&str, ToolState, Option<&str>); 14] = [
+fn a_call_that_failed_says_it_was_attempted_where_cursor_says_it_and_a_command_or_a_helper_that_failed_says_what_it_did() {
+    // Mended to the new fact: a search, a fetch, a delete, a move, a search of the web and a call of a tool say `attempted` too when they failed (they said `Searched`, `Fetched`, `Deleted`,
+    // `Moved` and `Called` of what did not happen, and the test held that they said nothing); a command that failed ran, and a helper has its own card.
+    let cases: [(&str, ToolState, Option<&str>); 22] = [
         ("read", ToolState::Failed, Some("Read attempted")),
         ("edit", ToolState::Failed, Some("Edit attempted")),
         ("write", ToolState::Failed, Some("Edit attempted")),
+        ("search", ToolState::Failed, Some("Search attempted")),
+        ("fetch", ToolState::Failed, Some("Fetch attempted")),
+        ("delete", ToolState::Failed, Some("Delete attempted")),
+        ("move", ToolState::Failed, Some("Move attempted")),
+        ("web_search", ToolState::Failed, Some("Search the web attempted")),
+        ("call", ToolState::Failed, Some("Call attempted")),
         ("execute", ToolState::Failed, None),
-        ("search", ToolState::Failed, None),
-        ("fetch", ToolState::Failed, None),
-        ("delete", ToolState::Failed, None),
         ("subagent", ToolState::Failed, None),
         ("read", ToolState::Done, None),
         ("read", ToolState::Running, None),
         ("read", ToolState::Stopped, None),
         ("edit", ToolState::Done, None),
         ("edit", ToolState::Stopped, None),
+        ("search", ToolState::Done, None),
+        ("search", ToolState::Stopped, None),
+        ("fetch", ToolState::Running, None),
+        ("delete", ToolState::Done, None),
+        ("move", ToolState::Stopped, None),
         ("execute", ToolState::Done, None),
     ];
     for (kind, state, expected) in cases {
-        assert_eq!(rich::attempted_words(kind, state), expected, "{kind} {state:?}");
+        assert_eq!(rich::verb_instead(kind, state, false), expected, "{kind} {state:?}");
     }
 }
 

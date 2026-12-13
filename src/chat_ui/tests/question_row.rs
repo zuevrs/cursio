@@ -43,8 +43,8 @@ fn the_names_and_the_count_are_the_first_line_of_the_opened_row_and_a_call_given
 #[test]
 fn a_tool_of_that_name_on_another_server_and_another_tool_of_cursios_stay_rows_of_names() {
     // The verb of a tool of a server is the one of a command (Cursor's `Ran search_issues in github`, `chat_tools::server_call_verb`); a title that names no server keeps `Calling` and `Called`.
-    // A call that was stopped says `Stopped`, as a command does (mended to the new fact).
-    for (state, calling) in [(ToolState::Running, "Running"), (ToolState::Done, "Ran"), (ToolState::Failed, "Ran"), (ToolState::Stopped, "Stopped")] {
+    // A call that was stopped says `Stopped`, as a command does (mended to the new fact); one that failed says `Run attempted` and not `Ran` (mended to the new fact).
+    for (state, calling) in [(ToolState::Running, "Running"), (ToolState::Done, "Ran"), (ToolState::Failed, "Run attempted"), (ToolState::Stopped, "Stopped")] {
         // The same name on another server is that server's tool, in either wording.
         assert_eq!(server_row("Tool: github/ask_user_question", ARGS, state), tool(calling, "github", "ask_user_question"), "{state:?}");
         assert_eq!(server_row("mcp__github__ask_user_question", ARGS, state), tool(calling, "github", "ask_user_question"), "{state:?}");
@@ -70,7 +70,7 @@ fn a_name_that_only_begins_like_cursios_question_or_differs_in_its_case_is_not_i
 
 #[test]
 fn a_title_that_names_no_server_is_a_row_of_its_title_as_it_was() {
-    for (state, calling) in [(ToolState::Running, "Calling"), (ToolState::Done, "Called")] {
+    for (state, calling) in [(ToolState::Running, "Calling"), (ToolState::Done, "Called"), (ToolState::Failed, "Call attempted")] {
         // The bare name of the tool is no server's tool: the row of it has no server to say.
         assert_eq!(server_row("ask_user_question", ARGS, state), ServerRow::Title { verb: calling });
         assert_eq!(server_row("Ask the person", None, state), ServerRow::Title { verb: calling });

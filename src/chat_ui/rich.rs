@@ -40,6 +40,8 @@ struct Look<'a> {
     ix: usize,
     root: usize,
     state: ToolState,
+    /// Whether the call was stopped because nobody told how it ended, and not by a person (`unknown_of`).
+    unknown: bool,
     theme: Theme,
     mono: &'a SharedString,
     view: &'a WeakEntity<ChatView>,
@@ -65,7 +67,8 @@ pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: 
     if !known {
         return None;
     }
-    let look = Look { tool, ix, root, state: state_of(tool, ix, view, cx), theme, mono, view, folder: folder_of(view, cx) };
+    let state = state_of(tool, ix, view, cx);
+    let look = Look { tool, ix, root, state, unknown: unknown_of(tool, state, view, cx), theme, mono, view, folder: folder_of(view, cx) };
     Some(match tool.kind.as_str() {
         // A call that began a subagent is a card of its own, from the first (`subagent_card`); the stages that an adapter tells of one that began already are rows in the card of
         // the call that spawned it (`chat_tools::Tree`), and the card of a start that no spawn came before is its own.
@@ -105,6 +108,11 @@ fn state_of(tool: &Tool, ix: usize, view: &WeakEntity<ChatView>, cx: &App) -> To
     view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map_or(tool.state, |log| this.tree.state(&log.items, ix))).unwrap_or(tool.state)
 }
 
+/// Whether a call that is stopped was stopped because nobody told how it ended, and not because a person stopped it (`ChatLog::outcome_unknown`).
+fn unknown_of(tool: &Tool, state: ToolState, view: &WeakEntity<ChatView>, cx: &App) -> bool {
+    state == ToolState::Stopped && view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| log.outcome_unknown(&tool.id))).unwrap_or(false)
+}
+
 /// The texts that name the Thread's folder, as the view made them when the folder was set (`ChatView::folder_forms_sync`): a row asks them for
 /// each path it says, and reads no disk.
 fn folder_of(view: &WeakEntity<ChatView>, cx: &App) -> std::rc::Rc<chat::folder_forms::Forms> {
@@ -114,7 +122,8 @@ fn folder_of(view: &WeakEntity<ChatView>, cx: &App) -> std::rc::Rc<chat::folder_
 /// A tool of a kind that has no look of its own (`row` has none for it): its title, and what it changed or printed behind a press, as a
 /// row of the others is. `ix` is its place among the items, and `root` the row of the list that holds it.
 pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let look = Look { tool, ix, root, state: state_of(tool, ix, view, cx), theme, mono, view, folder: folder_of(view, cx) };
+    let state = state_of(tool, ix, view, cx);
+    let look = Look { tool, ix, root, state, unknown: unknown_of(tool, state, view, cx), theme, mono, view, folder: folder_of(view, cx) };
     let (verb, said) = tools::words(tool, look.state);
     let lines = lines_of(&tool.details);
     let edits = lines.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
@@ -249,15 +258,14 @@ pub(super) fn metrics_words(tools: u64, tokens: u64) -> String {
     )
 }
 
-/// What the verb of a row says in place of its own when the call failed, as Cursor says it: `Read attempted` of a read that did not come
-/// to anything and `Edit attempted` of an edit that did not. Nothing is said of any other call that failed (a command that failed is a
-/// command, drawn as the others are), and nothing of one that was stopped or that went well.
-pub(super) fn attempted_words(kind: &str, state: ToolState) -> Option<&'static str> {
-    match (kind, state) {
-        ("read", ToolState::Failed) => Some(tr!("Read attempted")),
-        ("edit" | "write", ToolState::Failed) => Some(tr!("Edit attempted")),
-        _ => None,
+/// What the verb of a row says in place of its own: `Outcome unknown` for a call that was stopped because nobody told how it ended (`ChatLog::outcome_unknown`: a person's Stop is how a call
+/// ended, and its row says `Stopped`), and for a call that failed what Cursor says of it, `Read attempted` and the like (`chat_tools::attempted_words`, the one table that the live line asks
+/// too). Nothing for any other call.
+pub(super) fn verb_instead(kind: &str, state: ToolState, unknown: bool) -> Option<&'static str> {
+    if unknown && state == ToolState::Stopped {
+        return Some(tr!("Outcome unknown"));
     }
+    tools::attempted_words(kind, state)
 }
 
 /// A name: the tool and the server of a call of a tool of a server, as words in the font of code (the tool, `strong`, in the
@@ -593,7 +601,9 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
 /// opens (the last lines that a command at work printed, `tail_under`).
 fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String, usize)>, tail: Option<AnyElement>, cx: &App) -> AnyElement {
     let mut parts = parts;
-    if let Some(words) = attempted_words(&look.tool.kind, look.state) {
+    if !parts.verb.is_empty()
+        && let Some(words) = verb_instead(&look.tool.kind, look.state, look.unknown)
+    {
         parts.verb = words.to_string();
     }
     let (theme, ix, root) = (look.theme, look.ix, look.root);
@@ -613,7 +623,7 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
     let took = look.view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
     let time = time_words(look.state, took.map(|took| took.how_long()));
     // A tool that did not go well is a row like the rest (Cursor's way): no red word at the end of it and no red line under it. Why it did
-    // not is what it printed, in the card that the row opens to; a read or an edit says `attempted` in its verb (`attempted_words`).
+    // not is what it printed, in the card that the row opens to; a call that failed says `attempted` in its verb (`verb_instead`).
     // What stands after the object is of the size of the object (see `object_el`). Each piece of the line is named `chat-line-…` (not
     // `chat-tool-…`: what counts the boxes of that prefix counts the rows), so that a test reads that they all stand in the one line.
     let mut said: Vec<AnyElement> = parts
@@ -1633,7 +1643,10 @@ pub(super) enum ServerRow {
 /// The words of the row of a call of a tool of a server: by its title (`mcp__cursio__ask_user_question` or `Tool: cursio/ask_user_question`), what it
 /// was given in a few words and how it stands.
 pub(super) fn server_row(title: &str, args: Option<&str>, state: ToolState) -> ServerRow {
-    let calling = if state == ToolState::Running { tr!("Calling") } else { tr!("Called") };
+    let calling = match state {
+        ToolState::Running => tr!("Calling"),
+        _ => tools::attempted_words("call", state).unwrap_or(tr!("Called")),
+    };
     match tools::server_of(title) {
         Some((server, name)) if server == crate::mcp_setup::NAME && name == crate::mcp::ask::NAME => ServerRow::Question {
             verb: if state == ToolState::Running { tr!("Asking") } else { tr!("Asked") },

@@ -2139,6 +2139,9 @@ pub struct ChatLog {
     /// The ids of those calls that are at work (`hushes`): a call that updates the to-do list is no item, so the live line cannot find it among them, and asks the log
     /// (`updating_todos`) to say Cursor's `Updating todos` while one goes on. An id goes with its call's end, and all of them with the end of the turn.
     pub(crate) hushed_running: std::collections::HashSet<String>,
+    /// The ids of the calls that were stopped because nobody told how they ended (their turn failed, the program ended, a replay stopped short, or a good end of the turn came with the
+    /// call still at work): they are not calls that a person stopped, and their row says that how they ended is not known (`outcome_unknown`). An id goes if the agent tells the end after all.
+    pub(crate) unknown_ends: std::collections::HashSet<String>,
     /// Whether a call that is no row (`hushes`) began since the last words or thought: what the agent says next is a message of its own, as it was when a row
     /// of that call stood between the two. An agent that does not name its messages says that the words after a call go on, and with no row they were glued to the
     /// end of the words before it.
@@ -2928,7 +2931,11 @@ impl ChatLog {
                         tool.agent = agent.or(tool.agent.take());
                         tool.args = args.or(tool.args.take());
                     }
-                    None => self.add(Item::Tool(Tool { id, title, kind, state: ToolState::Running, details: Vec::new(), whole: Vec::new(), parent, agent, args, purpose: None })),
+                    None => {
+                        // A call that begins is a call of its own: what an earlier turn's call of the same number was stopped for is no more known by that number (`unknown_ends`).
+                        self.unknown_ends.remove(&id);
+                        self.add(Item::Tool(Tool { id, title, kind, state: ToolState::Running, details: Vec::new(), whole: Vec::new(), parent, agent, args, purpose: None }))
+                    }
                 }
             }
             Event::ToolEnded { id, title, ok, details, stopped } => {
@@ -2939,6 +2946,8 @@ impl ChatLog {
                     (false, false) => ToolState::Failed,
                 };
                 let mut words_of = None;
+                // The end that was not told is told after all: how the call ended is known.
+                self.unknown_ends.remove(&id);
                 match self.tool_ending_mut(&id) {
                     Some(tool) => {
                         if !title.trim().is_empty()
@@ -3130,7 +3139,8 @@ impl ChatLog {
                     self.give_up_asks();
                     // A turn that was cut ends what it had at work, but for the rows of the jobs that run apart and the calls that go on (`going`) with the steps under them.
                     let keep: Vec<String> = apart.iter().cloned().chain(going.iter().cloned()).chain(self.steps_under(from, &going)).collect();
-                    self.settle_tools(from, &keep);
+                    // A turn that a person stopped says how its calls ended: they were stopped. One that failed does not.
+                    self.settle_tools(from, &keep, how == How::Failed);
                 } else {
                     self.settle_plain_calls(from);
                 }
@@ -3194,7 +3204,7 @@ impl ChatLog {
                 // card, banner or Stop is made for it.
                 self.give_up_asks();
                 // Nothing more is told of what was at work, not even of a command that the agent kept after a good end of its turn.
-                self.settle_tools(0, &[]);
+                self.settle_tools(0, &[], true);
                 self.stop_subagents(true);
                 self.going_on.clear();
                 if let Some(secs) = cut {
@@ -3214,7 +3224,7 @@ impl ChatLog {
                     // inside it (an Escape on the agent's own screen, a program that was killed) has no footer, because the replay has none, and nothing
                     // would say that it ended. Left at work it is a wheel that turns for good in a Thread that stands idle, and the step that the tab list
                     // says the agent is at. A word that comes later (`ToolEnded`) is still taken, and the calls of a turn that is lived here are after this.
-                    self.settle_tools(0, &[]);
+                    self.settle_tools(0, &[], true);
                     self.going_on.clear();
                     // A list of to-dos that the replay told is of the last turn it replayed: the agent does not say in which it told it, and the
                     // replay has no footers to say where one turn ends and the next begins (`run_of`).
@@ -4124,16 +4134,25 @@ impl ChatLog {
     /// A tool of the items from `from` on that was told as begun and never as ended is not at work once nothing more can be said of it: its turn was
     /// stopped or failed, or the program that would say that it ended is gone. It is stopped, as `chat_tools::Tree::state` already shows a call of a
     /// turn that has a footer; a word of the agent that comes later (`ToolEnded`) is still taken. The ones named in `keep` are left at work. The
-    /// lists and the scans hold no state of a tool, so nothing is touched (the same as `ToolEnded` does).
-    fn settle_tools(&mut self, from: usize, keep: &[String]) {
+    /// lists and the scans hold no state of a tool, so nothing is touched (the same as `ToolEnded` does). `lost` says that how they ended is not known (a turn that failed, a program that
+    /// ended, a replay that stopped short), and not that a person stopped them: the calls are then kept in `unknown_ends`.
+    fn settle_tools(&mut self, from: usize, keep: &[String], lost: bool) {
         for item in self.items.iter_mut().skip(from) {
             if let Item::Tool(tool) = item
                 && tool.state == ToolState::Running
                 && !keep.contains(&tool.id)
             {
                 tool.state = ToolState::Stopped;
+                if lost {
+                    self.unknown_ends.insert(tool.id.clone());
+                }
             }
         }
+    }
+
+    /// Whether the call `id` was stopped because nobody told how it ended, and not because a person stopped it: what its row says is that its outcome is not known.
+    pub fn outcome_unknown(&self, id: &str) -> bool {
+        self.unknown_ends.contains(id)
     }
 
     /// The calls of the items from `from` on that were told as begun and never as ended, when their turn ends well, but for those that began a child and the steps of one (`settle_children`
@@ -4159,6 +4178,8 @@ impl ChatLog {
                 && !waiting.contains(&tool.id)
             {
                 tool.state = ToolState::Stopped;
+                // Nobody said how it ended: it is not one that a person stopped.
+                self.unknown_ends.insert(tool.id.clone());
             }
         }
     }
@@ -4838,6 +4859,8 @@ mod filed_output_tests;
 pub mod closed_folder;
 #[cfg(test)]
 mod closed_folder_tests;
+#[cfg(test)]
+mod unknown_end_tests;
 
 /// The words of an agent that reaches for its server again: what the engine tells with `Working`, read back by a window, which says it in its own language.
 pub mod reconnect;

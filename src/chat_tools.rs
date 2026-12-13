@@ -137,12 +137,39 @@ fn command_verb(state: ToolState) -> &'static str {
     }
 }
 
-/// The verb of a call of a tool of a server, the one of a command (Cursor's line has the same verbs for both: `Ran search_issues in github`): `Running` while it goes, `Stopped` where it was stopped
-/// and `Ran` where it ended. The tool comes first and the server after it, joined by `server_call_joint`; the row draws the three as boxes (`chat_ui::rich::by_server`) and the live line says
-/// them as one text (`step_words`), so both ask here and cannot word the call apart.
+/// The verb of a call of a tool of a server, the one of a command (Cursor's line has the same verbs for both: `Ran search_issues in github`): `Running` while it goes, `Stopped` where it was stopped,
+/// `Ran` where it ended and `Run attempted` where it did not come to anything. The tool comes first and the server after it, joined by `server_call_joint`; the row draws the three as boxes
+/// (`chat_ui::rich::by_server`) and the live line says them as one text (`step_words`), so both ask here and cannot word the call apart.
 pub fn server_call_verb(state: ToolState) -> &'static str {
-    command_verb(state)
+    match state {
+        ToolState::Failed => tr!("Run attempted"),
+        _ => command_verb(state),
+    }
 }
+
+/// What the verb of a row says in place of its own when the call failed, as Cursor says it: `Read attempted` of a read that did not come to anything, and so for an edit, a search, a fetch, a
+/// delete, a move, a search of the web and a call of a tool. A call that failed and was told it had `Searched`, `Fetched` or `Deleted` said what was not so. Nothing is said of a command that
+/// failed (it ran, and its code is in its box), of a call of the agent's own that has words for what it does (`Started a worker`), or of a call that was stopped or that went well. The one table
+/// that the row and the line of the call both ask (`said`, `chat_ui::rich::frame_with`), so that none of them can say it in other words.
+pub fn attempted_words(kind: &str, state: ToolState) -> Option<&'static str> {
+    if state != ToolState::Failed {
+        return None;
+    }
+    match kind {
+        "read" => Some(tr!("Read attempted")),
+        "edit" | "write" => Some(tr!("Edit attempted")),
+        "search" => Some(tr!("Search attempted")),
+        "fetch" => Some(tr!("Fetch attempted")),
+        "delete" => Some(tr!("Delete attempted")),
+        "move" => Some(tr!("Move attempted")),
+        WEB_SEARCH => Some(tr!("Search the web attempted")),
+        "call" => Some(tr!(CALL_ATTEMPTED)),
+        _ => None,
+    }
+}
+
+/// The verb of a call of a tool that did not come to anything, whether the agent worded the call as a call (`call`) or the row is the one of a tool of a server whose name is all it has.
+const CALL_ATTEMPTED: &str = tr_const!("Call attempted");
 
 /// The word between the tool and the server of a call of a tool of a server: `search_issues in github`.
 pub fn server_call_joint() -> &'static str {
@@ -273,10 +300,12 @@ pub fn said(tool: &Tool, state: ToolState) -> Said {
                 || (server_of(title).is_none()
                     && (tool.args.is_some() || (!title.is_empty() && !title.contains(char::is_whitespace)))) =>
         {
-            (&["call", "calling", "called"], tr!("Calling"), tr!("Called"))
+            (&["call", "calling", "called"], tr!("Calling"), if state == ToolState::Failed { tr!(CALL_ATTEMPTED) } else { tr!("Called") })
         }
         _ => (&[], "", ""),
     };
+    // A call that did not come to anything says so (`attempted_words`) and not the word of one that did.
+    let then = attempted_words(&tool.kind, state).unwrap_or(then);
     let object = match first_word(title) {
         Some(word) if verbs.contains(&word.as_str()) => title[title.find(char::is_whitespace).unwrap_or(title.len())..].trim(),
         _ if tool.kind == "execute" => {
@@ -1936,6 +1965,8 @@ mod outside_words_tests;
 mod outside_hunks_tests;
 #[cfg(test)]
 mod stopped_command_tests;
+#[cfg(test)]
+mod attempted_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

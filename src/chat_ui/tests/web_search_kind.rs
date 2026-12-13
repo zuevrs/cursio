@@ -1,5 +1,5 @@
 //! A search of the web is a row of its own kind, `web_search`: the verb is `Searched the web` (`Searching the web` while it goes, `Search the web` when
-//! it was stopped), the object is the query in quotes once however the agent words the call, and the fold, the live line and the count take it for a
+//! it was stopped, `Search the web attempted` when it failed), the object is the query in quotes once however the agent words the call, and the fold, the live line and the count take it for a
 //! search and say what it is for. It was a fetch: `Fetched "rust gpui table layout" 214 B`, and counted as a page.
 
 use crate::chat::{Tool, ToolState};
@@ -36,7 +36,8 @@ fn the_row_of_a_search_of_the_web_says_the_search_and_the_query_in_quotes_once_w
     // How it goes.
     assert_eq!(said("\"x\"", ToolState::Running).0, "Searching the web");
     assert_eq!(said("\"x\"", ToolState::Stopped).0, "Search the web");
-    assert_eq!(said("\"x\"", ToolState::Failed).0, "Searched the web");
+    // Mended to the new fact: a search of the web that failed says it was attempted, as every call that failed does, and not `Searched the web`.
+    assert_eq!(said("\"x\"", ToolState::Failed).0, "Search the web attempted");
 }
 
 #[test]
