@@ -51,7 +51,7 @@ fn in_cursio_light_the_state_word_of_an_agent_that_asks_is_the_deeper_amber_and_
 }
 
 /// The heads over the parts of a card are sentence case, as the heads of every other card of the window are: `Asked`,
-/// `Waiting for you · 2 of 5`. They were shouted in capitals (`ASKED`, `SUBAGENTS · 2 at work`, `WAITING FOR YOU`), and an agent that does its
+/// `Needs you · 2 of 5`. They were shouted in capitals (`ASKED`, `SUBAGENTS · 2 at work`, `WAITING FOR YOU`), and an agent that does its
 /// turn was at work here and working everywhere else.
 #[test]
 fn the_heads_are_sentence_case_and_say_working() {
@@ -69,6 +69,7 @@ fn the_heads_are_sentence_case_and_say_working() {
     assert!(shouted.is_empty(), "a head of the card is in capitals: {shouted:?}");
     // MENDED to the new fact (his A991g): the head `Agents · 2 working` over the helpers' block is gone; the one row over the helpers says `3 helpers done`, and it is
     // pinned by `rail::kids_words` in `src/rail/helpers_row_tests.rs`.
-    assert_eq!(waiting_head(Some((2, 5)), 4), "Waiting for you \u{b7} 2 of 5");
-    assert_eq!(waiting_head(None, 3), "Waiting for you \u{b7} 3");
+    // The head says `Needs you`, as the rest of the window names an agent that waits for the person; it was `Waiting for you`.
+    assert_eq!(waiting_head(Some((2, 5)), 4), "Needs you \u{b7} 2 of 5");
+    assert_eq!(waiting_head(None, 3), "Needs you \u{b7} 3");
 }
