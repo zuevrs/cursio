@@ -32,6 +32,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod rank;
+use rank::{Span, best_message, holds, passes, standing};
+
 #[cfg(test)]
 mod tests;
 
@@ -491,28 +494,11 @@ pub struct Found {
     pub more: usize,
 }
 
-/// The numbers a word stands for in the vocabulary: a word that is only a beginning stands for a range of them.
-struct Span {
-    lo: u32,
-    hi: u32,
-    /// The word itself is a word of the vocabulary (its number is `lo`).
-    exact: bool,
-}
-
 fn span(vocab: &[Box<str>], word: &Word) -> Span {
     let lo = vocab.partition_point(|token| token.as_ref() < word.text.as_str());
     let exact = vocab.get(lo).is_some_and(|token| **token == *word.text);
     let hi = if word.prefix { lo + vocab[lo..].partition_point(|token| token.starts_with(word.text.as_str())) } else { lo + usize::from(exact) };
     Span { lo: lo as u32, hi: hi as u32, exact }
-}
-
-/// Whether the message holds a word in the span, and whether it is the word itself and not one that begins with it.
-fn holds(message: &[u32], span: &Span) -> Option<bool> {
-    let at = message.partition_point(|&token| token < span.lo);
-    match message.get(at) {
-        Some(&token) if token < span.hi => Some(span.exact && token == span.lo),
-        _ => None,
-    }
 }
 
 impl Index {
@@ -606,43 +592,33 @@ impl Index {
     /// `carried` are the ids of the Threads whose whole talk a tab of the window has, because it was continued there with another agent: they are not hits and not counted, as the
     /// tab says what they said (`Workspace::sessions_carried`).
     pub fn search_beyond(&self, words: &Words, most: usize, titled: &[(Product, String)], carried: &[String]) -> Found {
+        self.search_counted(words, most, titled, carried, &mut 0)
+    }
+
+    /// `search_beyond`, with the count of the messages that it looked at added to `looked`: the work of a query, which a test bounds. A query of one word looks at the messages of the Threads that
+    /// are shown (and of those that the list has by their titles) and at no other, however many Threads say the word (`rank::standing`), so a beginning that most Threads have costs a pass
+    /// over the words that each Thread holds and not over all the messages.
+    fn search_counted(&self, words: &Words, most: usize, titled: &[(Product, String)], carried: &[String], looked: &mut usize) -> Found {
         let mut spans: Vec<Span> = words.words.iter().map(|word| span(&self.vocab, word)).collect();
         if spans.iter().any(|span| span.lo >= span.hi) {
             return Found::default();
         }
         // The rarest word first: most messages are done with at the first test.
         spans.sort_by_key(|span| span.hi - span.lo);
-        let mut found: Vec<(usize, usize, usize)> = Vec::new();
+        // For each Thread that says the words: how many of them it says themselves, where it is, and the place of its message where the messages were looked at.
+        let mut found: Vec<(usize, usize, Option<usize>)> = Vec::new();
         for (at, record) in self.records.iter().enumerate() {
             if carried.contains(&record.id) {
                 continue;
             }
             // A Thread that holds none of one of the words has no message that holds them all: its messages are not looked at.
-            if spans.iter().any(|span| holds(&self.held[at], span).is_none()) {
+            if !passes(&self.held[at], &spans) {
                 continue;
             }
             let base = self.starts[at] as usize;
-            let mut best: Option<(usize, usize)> = None;
             let by_title = titled.iter().any(|(product, id)| *product == record.product && *id == record.id);
             let first = usize::from(by_title && record.messages.first().is_some_and(|said| said.who == Who::You));
-            for place in first..record.messages.len() {
-                let message = &self.tokens[base + place];
-                let mut exact = 0;
-                let mut all = true;
-                for span in &spans {
-                    match holds(message, span) {
-                        Some(itself) => exact += usize::from(itself),
-                        None => {
-                            all = false;
-                            break;
-                        }
-                    }
-                }
-                if all && best.is_none_or(|(top, _)| exact > top) {
-                    best = Some((exact, place));
-                }
-            }
-            if let Some((exact, place)) = best {
+            if let Some((exact, place)) = standing(&self.held[at], &self.tokens[base..base + record.messages.len()], first, &spans, looked) {
                 found.push((exact, at, place));
             }
         }
@@ -670,6 +646,15 @@ impl Index {
                 continue;
             }
             let base = self.starts[at] as usize;
+            // A Thread that was settled by the words it holds is read for its message now that it is shown.
+            let place = match place {
+                Some(place) => place,
+                None => match best_message(&self.tokens[base..base + record.messages.len()], 0, &spans, looked) {
+                    Some((_, place)) => place,
+                    None => continue,
+                },
+            };
+            *looked += place;
             let nth = (0..place).filter(|&earlier| spans.iter().all(|span| holds(&self.tokens[base + earlier], span).is_some())).count();
             let said = &record.messages[place];
             let (sentence, marks) = excerpt(&said.text, words);
@@ -1150,3 +1135,7 @@ mod carried_tests;
 mod keeping_tests;
 #[cfg(test)]
 mod held_tests;
+#[cfg(test)]
+mod rank_tests;
+#[cfg(test)]
+mod bounded_tests;
