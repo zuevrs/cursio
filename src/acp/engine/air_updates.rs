@@ -93,7 +93,8 @@ impl Engine {
 
     /// A press on the Stop of a background task in the tray: the request that the agent has for it (`_session/async_task/stop`, `sessionId` and `asyncTaskId`), and only for a task
     /// that the agent said in its frame it can end (`canStop`) and that still runs, once at a time: a press for any other task (a script, a key) sends nothing. Nothing is
-    /// changed here before the agent says it but the word `Stopping` of the row: the task ends by the agent's own `async_task_state_update`.
+    /// changed here before the agent says it but the word `Stopping` of the row: the task ends by the agent's own `async_task_state_update`. An agent that does not answer the request
+    /// in `STOP_WITHIN` has the Stop given back, as a helper's agent has (`helper_stops_due`), so that the row never says `Stopping` for good.
     pub(super) fn air_task_stop(&mut self, task: &str, out: &mut Vec<Out>) {
         let Some(session) = self.session.clone() else {
             return;
@@ -105,6 +106,7 @@ impl Engine {
         let id = self.next_id();
         self.air_stop_calls.push((id, task.to_string()));
         out.push(Out::Agent(request(id, air::ASYNC_STOP_METHOD, json!({"sessionId": session, "asyncTaskId": task}))));
+        self.helper_stops.push((task.to_string(), self.now + super::helper_stop::STOP_WITHIN));
         if self.chat.roster.stopping(task, true) {
             let items = self.chat.roster.agents().to_vec();
             self.window(out, chat::Event::Subagents { items });
@@ -114,6 +116,7 @@ impl Engine {
     /// The agent answered a request to stop a background task. `stopped: true` is all there is to do: the row ends by its own word. A task that it did not stop (it had ended, or was
     /// being stopped already, or the request failed) gets its Stop back and one line in the agent's name, so that a press never goes without a word.
     pub(super) fn air_task_stop_answered(&mut self, task: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        self.helper_stop_over(task);
         let who = if self.who.trim().is_empty() { tr!("The agent").to_string() } else { self.who.trim().to_string() };
         let name = self.chat.roster.agents().iter().find(|row| row.id == task).map(|row| row.description.clone()).unwrap_or_default();
         let name = if name.trim().is_empty() { tr!("the task").to_string() } else { name };

@@ -5,6 +5,7 @@
 use super::async_tasks::{begin, claude_spawn, quiet_thread, state};
 use super::*;
 use crate::acp::plan::{AgentStatus, Subagent};
+use std::time::Duration;
 
 /// The row of the roster with this id, in the last roster that the window was told.
 fn row(told: &[chat::Event], id: &str) -> Option<Subagent> {
@@ -96,6 +97,53 @@ fn a_stop_that_the_agent_did_not_take_says_so_once_in_its_words_and_gives_the_st
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].1 && said[0].0.contains("did not stop Run the build: not allowed"), "{said:?}");
     assert!(!row(&told, "bx1").unwrap().stopping);
+}
+
+#[test]
+fn a_stop_that_the_agent_never_answers_has_the_stop_back_when_the_time_is_out_with_one_line_and_the_next_press_asks_again() {
+    let mut talk = with_a_task();
+    talk.says(chat::Input::StopTask { id: "bx1".into() });
+    assert!(row(&talk.heard(), "bx1").unwrap().stopping);
+    // Not yet: the agent has its few seconds, and the row still says that it was asked.
+    talk.later(Duration::from_secs(4));
+    talk.ev(Ev::Tick);
+    let told = talk.heard();
+    assert!(notes(&told).is_empty(), "{told:?}");
+    talk.later(Duration::from_secs(10));
+    talk.ev(Ev::Tick);
+    let told = talk.heard();
+    let said = notes(&told);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].1 && said[0].0.contains("did not stop Run the build"), "{said:?}");
+    assert!(!row(&told, "bx1").unwrap().stopping, "the Stop is back: it can be pressed again");
+    // It says it once. The request that was never answered is not held against the press that follows, which asks again.
+    talk.later(Duration::from_secs(60));
+    talk.ev(Ev::Tick);
+    assert!(notes(&talk.heard()).is_empty());
+    talk.says(chat::Input::StopTask { id: "bx1".into() });
+    assert_eq!(stops(&talk).len(), 2, "{:?}", talk.sent);
+    // The answer to the first request, which comes late, changes nothing: no line, and the second press still waits for its own answer.
+    let late = stops(&talk)[0]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": late, "result": {"stopped": false}}));
+    let told = talk.heard();
+    assert!(notes(&told).is_empty(), "{told:?}");
+    talk.says(chat::Input::StopTask { id: "bx1".into() });
+    assert_eq!(stops(&talk).len(), 2, "a press while the second request waits sends nothing: {:?}", talk.sent);
+}
+
+#[test]
+fn a_stop_that_the_agent_took_is_not_given_back_when_the_time_runs_out_and_the_row_ends_by_the_agents_word() {
+    let mut talk = with_a_task();
+    talk.says(chat::Input::StopTask { id: "bx1".into() });
+    let id = stops(&talk)[0]["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopped": true}}));
+    talk.heard();
+    talk.later(Duration::from_secs(30));
+    talk.ev(Ev::Tick);
+    let told = talk.heard();
+    assert!(notes(&told).is_empty(), "{told:?}");
+    talk.update(state("bx1", "stopped", None));
+    assert_eq!(row(&talk.heard(), "bx1").unwrap().status, AgentStatus::Aborted);
 }
 
 #[test]

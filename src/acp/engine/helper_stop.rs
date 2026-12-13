@@ -37,7 +37,7 @@ impl Engine {
         self.helper_stops.retain(|(waiting, _)| waiting != helper);
     }
 
-    /// Time passes: a helper that a Stop was sent for and that still runs when the time is out has its Stop back, and the agent's name says that it did not stop it.
+    /// Time passes: a helper (or a task of Air) that a Stop was sent for and that still runs when the time is out has its Stop back, and the agent's name says that it did not stop it.
     pub(super) fn helper_stops_due(&mut self, out: &mut Vec<Out>) {
         if self.helper_stops.is_empty() {
             return;
@@ -50,6 +50,8 @@ impl Engine {
             // What the helper is called: what it is for, else its kind, else its session's name.
             let name = [&row.description, &row.agent, &helper].into_iter().map(|words| words.trim()).find(|words| !words.is_empty()).map(|words| crate::graphemes::head(words, 80).to_string());
             let name = name.unwrap_or_default();
+            // An Air task's request is held until it is answered, and an agent that never answers would leave the next press nothing to ask with: the answer that comes late is left out (`answered`).
+            self.air_stop_calls.retain(|(_, held)| *held != helper);
             if self.chat.roster.stopping(&helper, false) {
                 let items = self.chat.roster.agents().to_vec();
                 self.window(out, chat::Event::Subagents { items });
