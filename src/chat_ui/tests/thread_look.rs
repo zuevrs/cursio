@@ -60,7 +60,7 @@ fn a_call_that_failed_says_it_was_attempted_where_cursor_says_it_and_a_command_o
         ("execute", ToolState::Done, None),
     ];
     for (kind, state, expected) in cases {
-        assert_eq!(rich::verb_instead(kind, state, false), expected, "{kind} {state:?}");
+        assert_eq!(rich::verb_instead(kind, state, false, false), expected, "{kind} {state:?}");
     }
 }
 

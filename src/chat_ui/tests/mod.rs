@@ -362,3 +362,5 @@ mod helper_header_name;
 mod jump_chase;
 // The open box of a command at work follows the end of what it prints while the reader is at the end, lets go when he scrolls up and keeps his place; it holds a hundred lines of which the shut row shows five.
 mod live_box_follows;
+// A call that waits for the person's yes says so on its row and its verb stands still; a question, a plan, an answered permission and a call that no ask holds up are not waited for.
+mod waiting_row;

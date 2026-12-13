@@ -258,10 +258,13 @@ pub(super) fn metrics_words(tools: u64, tokens: u64) -> String {
     )
 }
 
-/// What the verb of a row says in place of its own: `Outcome unknown` for a call that was stopped because nobody told how it ended (`ChatLog::outcome_unknown`: a person's Stop is how a call
-/// ended, and its row says `Stopped`), and for a call that failed what Cursor says of it, `Read attempted` and the like (`chat_tools::attempted_words`, the one table that the live line asks
-/// too). Nothing for any other call.
-pub(super) fn verb_instead(kind: &str, state: ToolState, unknown: bool) -> Option<&'static str> {
+/// What the verb of a row says in place of its own: `Waiting for approval` for a call that is at work only on paper, since it waits for the person's yes (`Took::asking`; the helper's card says
+/// the same words), `Outcome unknown` for a call that was stopped because nobody told how it ended (`ChatLog::outcome_unknown`: a person's Stop is how a call ended, and its row says
+/// `Stopped`), and for a call that failed what Cursor says of it, `Read attempted` and the like (`chat_tools::attempted_words`, the one table that the live line asks too). Nothing for any other call.
+pub(super) fn verb_instead(kind: &str, state: ToolState, unknown: bool, waiting: bool) -> Option<&'static str> {
+    if waiting && state == ToolState::Running {
+        return Some(subagent_card::phase_words(subagent_card::Phase::Waiting));
+    }
     if unknown && state == ToolState::Stopped {
         return Some(tr!("Outcome unknown"));
     }
@@ -467,11 +470,17 @@ pub(super) fn exit_code(details: &[Detail], state: ToolState) -> Option<i32> {
     }
 }
 
-/// The verb of a row (`Reading`, `Ran`). The one sign that a tool is at work is that its verb shimmers; where motion is not wanted the
+/// Whether the verb of a row shows that its call is at work: the call goes on and nobody waits for the person's yes to it. A call that waits for it (`waiting`) is at work only on paper, and says
+/// so in words (`verb_instead`): a verb that shimmers over it would say that something goes on.
+pub(super) fn shimmers(state: ToolState, waiting: bool) -> bool {
+    state == ToolState::Running && !waiting
+}
+
+/// The verb of a row (`Reading`, `Ran`). The one sign that a tool is at work is that its verb shimmers (`shimmers`); where motion is not wanted the
 /// verb is in the colour of the text and not the dim one. It is the quiet one when the tool failed too (a read or an edit says `attempted`). `lit` is the row pointed at that opens:
 /// it has no fill under the pointer, so its verb goes one step up, to the text.
-pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, lit: bool, theme: Theme) -> AnyElement {
-    let running = state == ToolState::Running;
+pub(super) fn verb_el(verb: String, state: ToolState, ix: usize, lit: bool, waiting: bool, theme: Theme) -> AnyElement {
+    let running = shimmers(state, waiting);
     let moves = widgets::moves();
     let ink = if (running && !moves) || lit { theme.text } else { dim(theme) };
     #[cfg(test)]
@@ -601,8 +610,12 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
 /// opens (the last lines that a command at work printed, `tail_under`).
 fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String, usize)>, tail: Option<AnyElement>, cx: &App) -> AnyElement {
     let mut parts = parts;
+    let took = look.view.read_with(cx, |this, _| this.took.get(&look.ix).copied()).ok().flatten();
+    // A call whose permission is asked and not answered (`Took::asking`: only a plain permission is a call's ask, `rows::asked_calls`) is not at work: its verb says so and stands still
+    // (`verb_instead`, `shimmers`).
+    let waiting = look.state == ToolState::Running && took.is_some_and(|took| took.asking.is_some());
     if !parts.verb.is_empty()
-        && let Some(words) = verb_instead(&look.tool.kind, look.state, look.unknown)
+        && let Some(words) = verb_instead(&look.tool.kind, look.state, look.unknown, waiting)
     {
         parts.verb = words.to_string();
     }
@@ -620,7 +633,6 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
         Some(usual) => look.view.read_with(cx, |this, _| this.disclosure(&key, usual, widgets::Tempo::OPEN)).unwrap_or((usual, None)),
         None => (false, None),
     };
-    let took = look.view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
     let time = time_words(look.state, took.map(|took| took.how_long()));
     // A tool that did not go well is a row like the rest (Cursor's way): no red word at the end of it and no red line under it. Why it did
     // not is what it printed, in the card that the row opens to; a call that failed says `attempted` in its verb (`verb_instead`).
@@ -698,7 +710,7 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
                     .gap(px(S1))
                     // Named by the row, so that a test or a script reads how wide the words of the verb are (`Read attempted` is wider than `Read`).
                     // Not `chat-tool-…`: what counts the boxes of that prefix counts the rows. A row that says no verb (a slash command) has none.
-                    .when(!verb.is_empty(), |this| this.child(named(div().flex().flex_none().child(verb_el(verb, state, ix, lit, theme)), move || format!("chat-verb-{ix}"))))
+                    .when(!verb.is_empty(), |this| this.child(named(div().flex().flex_none().child(verb_el(verb, state, ix, lit, waiting, theme)), move || format!("chat-verb-{ix}"))))
                     // The object is as wide as its words and gives way at the end of the line (it has no room of its own to grow into), and the ink that it and its parts take is the line's.
                     .child(named(div().min_w_0().flex().overflow_hidden().text_color(if lit { dim(theme) } else { thing }).child(object), move || format!("chat-line-object-{ix}")))
                     .children(said)
