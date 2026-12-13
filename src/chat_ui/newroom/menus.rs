@@ -1,5 +1,5 @@
 //! How tall a menu of the footer is, said from what it is made of before it is open. The field of an empty Thread stands in the middle of the
-//! pane, and a menu that is over its chip must not reach over the head of the pane (`menu_place`). Until now a menu was not measured and was
+//! pane, and a menu that is over its chip must not reach over the head of the pane (`menu_place_of`). Until now a menu was not measured and was
 //! taken to be as tall as a menu can be (`MENU_HIGH`, 360 points), so the field came down for every menu in a pane lower than about 720
 //! points, and the menus of the footer are rarely over 260. The plan of each menu is data (the rows of the model, the rows of the mode, the
 //! values of an option), so its height is arithmetic: what the plan says is laid out the way the menu lays it out (a row, the gap, a hairline,

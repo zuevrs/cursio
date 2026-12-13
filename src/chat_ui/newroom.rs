@@ -28,7 +28,7 @@ use crate::design::{Form, Shaped};
 
 /// The glide of the field between its two stands: the move, the element that draws it and the state that it keeps.
 pub(super) mod slide;
-/// How tall each menu of the footer is, said from its plan, for `menu_place` to ask before a menu is open (`build115`, t1).
+/// How tall each menu of the footer is, said from its plan, for `menu_place_of` to ask before a menu is open (`build115`, t1).
 pub(super) mod menus;
 
 /// Whether the pane's head has a hand-off door for this Thread's agent, asked of the window at each frame (it knows the panes and which
@@ -101,7 +101,7 @@ pub(super) fn menu_list_for(menu: f32, chip_under: f32) -> f32 {
     menu + MENU_OVER_CHIP - chip_under - S2
 }
 
-/// Where a menu of a chip in the footer opens, while the field stands in the middle of the pane (`menu_place`).
+/// Where a menu of a chip in the footer opens, while the field stands in the middle of the pane (`menu_place_of`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MenuPlace {
     /// Over its chip, as a menu opens in every Thread: it fits between the chip and the head of the pane, and the field does not move.
@@ -121,17 +121,11 @@ impl MenuPlace {
     }
 }
 
-/// Where a menu `menu` tall opens from a chip of the footer. `anchor` is how far under the top of the pane the card of the field stands (what
+/// Where a menu `menu` tall opens from a chip that is `chip` points high. `anchor` is how far under the top of the pane the card of the field stands (what
 /// `stand` is given too) and `below` how far the foot of the pane is under the top of that card, both in points of the design. The chip is
-/// `chip_under` under the card's top (none for a chip of the card, whose menu clears the card: `chip_geometry`) and as high as the chip; a menu is `MENU_OVER_CHIP` over
+/// `chip_under` under the card's top (none for a chip of the card, whose menu clears the card: `chip_geometry`); a menu is `MENU_OVER_CHIP` over
 /// it or `MENU_UNDER_CHIP` under it, and it stays inside the pane: over its chip where it clears the head, else under its chip where it clears
-/// the foot, else neither. The first is the same condition as `covers_head` for a list of `menu_list_for(menu, chip_under)` and no lift. The window asks `menu_place_of`; the tests ask this one.
-#[cfg(test)]
-pub(super) fn menu_place(anchor: f32, below: f32, menu: f32, chip_under: f32) -> MenuPlace {
-    menu_place_of(anchor, below, menu, chip_under, slots::HEIGHT)
-}
-
-/// `menu_place` for a chip that is `chip` points high: the chips of the card's row are `slots::HEIGHT`.
+/// the foot, else neither. The first is the same condition as `covers_head` for a list of `menu_list_for(menu, chip_under)` and no lift.
 pub(super) fn menu_place_of(anchor: f32, below: f32, menu: f32, chip_under: f32, chip: f32) -> MenuPlace {
     let over = anchor + chip_under - MENU_OVER_CHIP;
     let under = below - chip_under - chip - MENU_UNDER_CHIP;
@@ -626,7 +620,7 @@ impl ChatView {
     }
 
     /// What a menu of the footer that is open stands for as a list that the field must clear (`stand`): only a menu with no place in the middle
-    /// of the pane, over its chip or under it (`menu_place`). A menu that has one does not move the field.
+    /// of the pane, over its chip or under it (`menu_place_of`). A menu that has one does not move the field.
     fn menu_list(&self) -> Option<f32> {
         let open = self.placing.open.filter(|open| open.way == MenuPlace::Glide)?;
         Some(menu_list_for(open.tall, self.chip_geometry().0))

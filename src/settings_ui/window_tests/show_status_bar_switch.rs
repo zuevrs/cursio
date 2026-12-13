@@ -1,6 +1,6 @@
 //! The switch `Show the status bar in a Thread` on the Agents page, behind More (b3559): one row that sits after the switch of the tips, with a line under its title that says what it is for, and a
 //! switch that is on until the file says it is off and writes its key (`Pick::ShowStatusBar`). A file that says it is off opens More, as the other choices of a Thread do, and a search finds the
-//! row. What the key does to a Thread is in `chat_ui/window_tests/status_bar_off.rs`.
+//! row. What the key does to the head of a pane is in `workspace/status_bar.rs`.
 
 use super::agents_told::{page_down_to, rows_of_more};
 use super::*;

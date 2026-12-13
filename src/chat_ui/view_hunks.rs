@@ -319,7 +319,7 @@ impl ChatView {
             model_menu::Opens::Menu => {
                 let button = self.chip_button_as(cx, at, id, parts, bare, theme.pill_hover, mark_only);
                 let told = view.clone();
-                // How tall the menu will be is said by its plan, and where it opens by what room the chip has (`newroom::menu_place`). The list of a menu with its row of tabs gives
+                // How tall the menu will be is said by its plan, and where it opens by what room the chip has (`newroom::menu_place_of`). The list of a menu with its row of tabs gives
                 // rows up before the menu gives up its place over the chip (`menu_fit`).
                 let (way, rows, tall) = if agents.is_some() && self.menu_tabbed() {
                     // The menu is as tall as the Thread's own tab is (`own` rows, its agent's list) and the tab of another agent that lists more grows it, up to the rows that the window leaves over the chip

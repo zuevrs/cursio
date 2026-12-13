@@ -1,4 +1,4 @@
-//! Where a menu of the footer opens while the field of an empty Thread stands in the middle of the pane (`newroom::menu_place`, `build115` t1),
+//! Where a menu of the footer opens while the field of an empty Thread stands in the middle of the pane (`newroom::menu_place_of`, `build115` t1),
 //! and how tall each menu is by its plan (`newroom::menus`): the rule that keeps the field where it is when a menu opens, the one pane height
 //! at which it has to come down after all, and the arithmetic of the plans.
 

@@ -1,4 +1,4 @@
-//! A menu of the footer over the empty Thread (`newroom::menu_place` and `newroom::menus`, `build115` t1). The field of the room stands in the
+//! A menu of the footer over the empty Thread (`newroom::menu_place_of` and `newroom::menus`, `build115` t1). The field of the room stands in the
 //! middle of the pane, and a menu of its footer must not reach over the pane's head. Until now every menu was taken to be 360 points tall, so the
 //! field came down and went up again (the owner: "everything slides down and back") in every pane lower than about 720 points; now each menu is as
 //! tall as its plan says, and the field is read three times for each of the three menus, before the menu, while it is open and after it is shut:

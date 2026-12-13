@@ -7,7 +7,7 @@
 //! The test window has one pixel to the point, so a size that is not whole is drawn whole, and what is read is held to within that pixel; the exact numbers are pinned in `field.rs`.
 //!
 //! What stays as it was and is said here: the `+`'s disc stands 12 from the card's left edge (0.30 of the height), where the reference's own row has 8, because the box of the `+` is on
-//! the axis of the words of every row of the Thread (the owner's A933e, pinned in `foot_axis.rs`). Send's disc stands where the `+`'s does at the other edge, 12 from the right one (his
+//! the axis of the words of every row of the Thread (the owner's A933e). Send's disc stands where the `+`'s does at the other edge, 12 from the right one (his
 //! A1037g: it was 8.6, 0.195 of the height, and the one row read as uneven; `one_row_axes.rs` pins the two sides as each other's mirror).
 
 use super::composer_axis::drawn_in;
