@@ -1,11 +1,14 @@
 //! What the Thread makes of Devin's approval of a plan. In plan mode (the `mode` option set to `plan`) the real agent ends its plan with a call of the kind `switch_mode` titled `Exit plan mode`
 //! and a `session/request_permission` that offers `plan_accept_edits` and `plan_bypass` (both `allow_once`) and `reject_once`, and the plan is in the call's `rawInput`. The recording is the
-//! real one, run through the engine as the table of this folder runs it, and cut where the person answers; what is held against it is what the card is made of, the line that the Thread keeps
+//! real one, run through the engine as the table of the recordings runs it (`capture_rows`), and cut where the person answers; what is held against it is what the card is made of, the line that the Thread keeps
 //! of the answer, and the mode that its chip says. The answer of a no is not in the recordings (both of them say yes), so its lines are the agent's as the run that said no told them: the call
 //! fails, the agent says that the plan was not approved, the mode stays `plan` and the turn ends.
 
-use super::*;
+use crate::chat;
 use crate::chat_ui::ask_card::{Foot, Spec, line_texts, spec_of};
+use crate::testkit::acp::capture_rows::{Rig, Step, read, steps_of};
+use crate::vendors::VendorId;
+use serde_json::{Value, json};
 
 const RECORDING: &str = "devin-2026-12-11-plan-mode-approve";
 

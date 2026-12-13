@@ -353,3 +353,5 @@ mod long_thread_summaries;
 mod live_line_reconnect;
 // What of the list is painted where the pane is see-through: its own box less what is under the card that sticks and over the ground of the way back, decided once for the whole list.
 mod list_cut;
+// The card of the plan that Devin asks to approve, the line that the Thread keeps of the answer, and the mode that its chip says after it, read from the real recording that the engine replays.
+mod devin_plan_card;

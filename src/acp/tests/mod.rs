@@ -1378,7 +1378,7 @@ mod picture_scan_hostile;
 mod permission_overtaken;
 mod duplicate_choices;
 // The tool rows of every agent, made from what the agent really sent (src/acp/tests/captures/): every call a row that says what the agent said of it.
-mod capture_rows;
+pub(crate) mod capture_rows;
 // What a Thread draws for what its agent can do and says where the agent cannot (the table in `vendors::thread_caps`): a method the agent has not got, a start that lists more than its row says, and a session that cannot be gone back to.
 mod thread_caps;
 // The plan of an ask that is none of a permission's (Cursor Agent's `create_plan`, a plan that Antigravity wrote as a file) is told to the window whole, so that its card is the card of every plan.

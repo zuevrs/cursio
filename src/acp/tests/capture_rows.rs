@@ -46,9 +46,6 @@ mod commands_told;
 mod failed_words;
 // What the Thread draws of a change of a setting that its agent refuses, on the menus of the agents that were recorded.
 mod refused_changes;
-// The card of the plan that Devin asks to approve, the line that the Thread keeps of the answer, and the mode that its chip says after it. It reads the card of the window, which the build with no window does not have.
-#[cfg(feature = "gui")]
-mod devin_plan;
 
 /// The folder of the recordings.
 fn folder() -> PathBuf {
@@ -262,13 +259,13 @@ const CASES: &[Case] = &[
 // ---- the recording
 
 /// One line of a recording: when, which way, what.
-struct Rec {
+pub(crate) struct Rec {
     at: f64,
     way: char,
     line: Value,
 }
 
-fn read(name: &str) -> Vec<Rec> {
+pub(crate) fn read(name: &str) -> Vec<Rec> {
     let path = folder().join(format!("{name}.jsonl"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{name}: {} is not read: {error}", path.display()));
     text.lines()
@@ -284,7 +281,7 @@ fn read(name: &str) -> Vec<Rec> {
 }
 
 /// What happens in a replay, in order.
-enum Step {
+pub(crate) enum Step {
     /// A message or a request of the agent's.
     Agent(Value),
     /// The agent's answer to the request that the window made: the `nth` request of this method. Its id is the engine's own.
@@ -306,7 +303,7 @@ fn words_of(prompt: &Value) -> String {
     said.join("\n")
 }
 
-fn steps_of(recs: &[Rec]) -> Vec<Step> {
+pub(crate) fn steps_of(recs: &[Rec]) -> Vec<Step> {
     let mut steps = Vec::new();
     // How many requests of each method the window made so far, and the method and number of each by its id.
     let mut made: HashMap<String, usize> = HashMap::new();
@@ -371,20 +368,20 @@ fn main_session(steps: &[Step]) -> String {
 // ---- the replay
 
 /// A Thread that is run on a recording: the engine, and the log that the window makes of what the engine tells it.
-struct Rig {
+pub(crate) struct Rig {
     talk: Talk,
     clock: Duration,
-    log: chat::ChatLog,
+    pub(crate) log: chat::ChatLog,
     /// The asks that the window was told of since the last message of the agent, the newest last.
     fresh: Vec<u64>,
     /// The asks that a request of the agent made: the request's id, the ask's number, and the ids of its offers in the order they were told.
     asks: Vec<(Value, u64, Vec<String>)>,
     /// What the replay could not do, in words.
-    left_out: Vec<String>,
+    pub(crate) left_out: Vec<String>,
 }
 
 impl Rig {
-    fn new(vendor: VendorId, resume: Option<String>) -> Rig {
+    pub(crate) fn new(vendor: VendorId, resume: Option<String>) -> Rig {
         let spec = vendor.spec();
         let mut opts = parse_args(&[spec.tui_binary.to_string()], true, false, 80).unwrap_or_else(|error| panic!("{} parse_args failed: {error}", spec.key));
         opts.cwd = PathBuf::from("/tmp/work");
@@ -462,7 +459,7 @@ impl Rig {
         self.talk.sent.iter().filter(|frame| frame["method"] == method).nth(nth).and_then(|frame| frame["id"].as_u64())
     }
 
-    fn run(&mut self, steps: &[Step]) {
+    pub(crate) fn run(&mut self, steps: &[Step]) {
         for step in steps {
             match step {
                 Step::Wait(secs) => self.wait(Duration::from_secs_f64(*secs)),

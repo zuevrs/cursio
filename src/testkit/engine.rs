@@ -17,6 +17,9 @@ pub(crate) mod acp {
     pub(crate) mod omp_rpc {
         pub(crate) use crate::acp::omp_rpc::with_test_omp_agent_dir;
     }
+    pub(crate) mod capture_rows {
+        pub(crate) use crate::acp::tests::capture_rows::{Rig, Step, read, steps_of};
+    }
 }
 pub(crate) mod activity {
     pub(crate) use crate::activity::fold_line;
