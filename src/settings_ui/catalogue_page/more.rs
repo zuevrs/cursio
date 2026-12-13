@@ -158,7 +158,7 @@ pub(in crate::settings_ui) const SCRATCH_THREADS_WORDS: &str = "scratch thread t
 /// Whether the head of a Thread says where it works (`show_status_bar`, b3559): the folder and the branch, and the door they are to the Branch view.
 pub(in crate::settings_ui) const SHOW_STATUS_BAR: &str = tr_const!("Status bar");
 pub(in crate::settings_ui) const SHOW_STATUS_BAR_ABOUT: &str = tr_const!("Where the Thread works: the folder and the branch in its head.");
-pub(in crate::settings_ui) const SHOW_STATUS_BAR_WORDS: &str = "status bar line head header branch folder worktree git where works thread chat hide show door pull request dot";
+pub(in crate::settings_ui) const SHOW_STATUS_BAR_WORDS: &str = "status bar line head header branch folder worktree git where works thread chat hide show pull request dot";
 
 /// The three blocks at the end of the fold, by what a search lists them as.
 pub(in crate::settings_ui) const ADD_AGENT: &str = tr_const!("Add an agent\u{2026}");
