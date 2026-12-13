@@ -1555,8 +1555,8 @@ pub(super) fn message_updates(inner: &Value) -> Vec<Value> {
                 });
                 // The time that a command took and the code that it ended with are in the `details` of its result, and the card reads the lines that the command printed out of the words with them
                 // (`vendors::omp::omp_shell_output`). A command that is told again says them as the one that ran in this window did (`tool_execution_end` hands over the whole result), so that its
-                // row has the lines and the code, and not omp's notices for them.
-                if let Some(details) = inner.get("details").filter(|details| ["wallTimeMs", "exitCode"].iter().any(|key| details.get(key).is_some_and(Value::is_number))) {
+                // row has the lines and the code, and not omp's notices for them. The same goes for the files that a call changed: its row has its change from them (`says_a_change`).
+                if let Some(details) = inner.get("details").filter(|details| is_of_a_command(details) || says_a_change(details)) {
                     let words = match inner.get("content") {
                         Some(Value::String(words)) => json!([{"type": "text", "text": words}]),
                         Some(blocks @ Value::Array(_)) => blocks.clone(),
@@ -1825,6 +1825,18 @@ pub fn tool_content(result: &Value) -> Vec<Value> {
         return vec![json!({"type": "content", "content": {"type": "text", "text": text}})];
     }
     Vec::new()
+}
+
+/// Whether the `details` of a result are a command's: the time that it took, or the code that it ended with.
+fn is_of_a_command(details: &Value) -> bool {
+    ["wallTimeMs", "exitCode"].iter().any(|key| details.get(key).is_some_and(Value::is_number))
+}
+
+/// Whether the `details` of a result say what a call changed in files: the text of a file before and after it (`oldText`, `newText`), or that of each of several files (`perFileResults`). The row of
+/// an `edit` has its change from them, and from nothing in the call itself where the call is a patch in omp's default mode, which names its files in a form that the Thread does not read.
+fn says_a_change(details: &Value) -> bool {
+    let is_text = |key: &str| details.get(key).is_some_and(Value::is_string);
+    (is_text("oldText") && is_text("newText")) || details.get("perFileResults").and_then(Value::as_array).is_some_and(|files| !files.is_empty())
 }
 
 /// A picture that omp's content holds (`{"type": "image", "data", "mimeType"}`: a page that was read, a chart that a cell drew) as the content block that the Thread draws; none for a block

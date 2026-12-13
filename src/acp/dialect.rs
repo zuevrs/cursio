@@ -471,7 +471,7 @@ pub(crate) fn omp_device_intent_of(tool_name: Option<&str>, input: Option<&Value
 /// The code that omp ran where its call is titled by something else than the code: the cell of `eval` (`code`), and the command of its shell where the title is what the call is for (the
 /// `i` that omp traces, which the bridge keeps in the input of the call, so a call that has one is omp's and its command stands beside it and not in it). The card of a command holds that
 /// line, so a person can read what ran. Nothing where the title is the command (no `i`) or the call has no code.
-pub(crate) fn omp_code_of(tool_name: Option<&str>, input: Option<&Value>) -> Option<String> {
+pub(super) fn omp_code_of<'a>(tool_name: Option<&str>, input: Option<&'a Value>) -> Option<&'a str> {
     let input = input?;
     let key = if tool_name.is_some_and(|name| name.eq_ignore_ascii_case("eval")) {
         "code"
@@ -480,7 +480,7 @@ pub(crate) fn omp_code_of(tool_name: Option<&str>, input: Option<&Value>) -> Opt
     } else {
         return None;
     };
-    input.get(key).and_then(Value::as_str).map(str::trim).filter(|code| !code.is_empty()).map(str::to_string)
+    input.get(key).and_then(Value::as_str).map(str::trim).filter(|code| !code.is_empty())
 }
 
 /// The tools of Claude Code whose rows say more than their input could: the hand-over of a helper's report (the report ends the helper's card, `child::HANDBACK`) and the calls that the Thread words itself
@@ -1275,7 +1275,8 @@ fn diffs_in_value(value: &Value, default_path: Option<&str>) -> Vec<Value> {
             return out;
         }
     }
-    if let Some(files) = value.get("files").and_then(Value::as_array) {
+    // `perFileResults` is omp's list for an edit that changed several files: each entry has its own path and the text of its file before and after.
+    if let Some(files) = ["files", "perFileResults"].iter().find_map(|key| value.get(*key).and_then(Value::as_array)) {
         let mut out = Vec::new();
         for file_entry in files {
             let entry_path = raw_path_in(file_entry).or(path);

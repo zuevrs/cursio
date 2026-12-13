@@ -476,7 +476,7 @@ impl Tool {
             })
             .or_else(|| (!starts && self.kind == "other").then(|| dialect::omp_device_intent_of(self.name.as_deref(), self.input.as_ref())).flatten())
             // The code that omp ran where its call is titled by something else than the code (a cell of `eval`, a command that it worded by what it is for) is told beside the title, for the card of a command to hold.
-            .or_else(|| (!starts && self.kind == "execute").then(|| dialect::omp_code_of(self.name.as_deref(), self.input.as_ref())).flatten().map(|code| cut(&code, MOST_CODE)))
+            .or_else(|| (!starts && self.kind == "execute").then(|| dialect::omp_code_of(self.name.as_deref(), self.input.as_ref())).flatten().map(|code| cut(code, MOST_CODE)))
             // A call that Claude Code's adapter has no words for is titled by the tool's own name, and is told what it was given as a tool of a server is, so that its row says what the agent's own screen says of it (`ToolSearch`, `Monitor`).
             .or_else(|| {
                 (!starts && self.kind == "other" && self.claude_named && dialect::is_unworded_claude_tool(&self.title, self.name.as_deref()))
