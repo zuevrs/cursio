@@ -162,6 +162,7 @@ const NEEDS_TWO_STOPPED: &str = "needs two Threads that a limit stopped and whos
 const NEEDS_TWO_CUT: &str = "needs two Threads that a restart cut and that are offered to go on; the walk has none, so the command only says that none waits";
 const ONLY_WHILE_HIDDEN: &str = "is offered only while `tabs_hide` is `hidden`, which the walk's window never has, and brings a drawer or a strip over the panes: that is no part of the model";
 const NEEDS_A_TURN: &str = "needs a Thread with a finished turn or a selection; a stand-in pane has neither, so the command only says so";
+const NEEDS_A_RUNNING_TURN: &str = "needs a Thread whose agent has something to stop; a stand-in pane has none, so the command only says so (its own window test is `stop_door_window_tests`)";
 const NEEDS_A_SESSION: &str = "needs a pane whose agent has said its session, and writes the marks file of the Sessions list; a stand-in pane has no session, so the command only says so";
 const NEEDS_AN_UNDO: &str = "puts away again an archive of the Sessions list that an undo took back a moment ago, and writes the marks file; the walk makes no archive, so there is nothing to put away and the command does nothing";
 const NEEDS_AN_UPDATE: &str = "needs a newer version and a window that installs updates itself (a Windows build that runs from the folders of the setup); the walk's window has neither, so the command only says so";
@@ -389,6 +390,8 @@ fn part_of(command: Command) -> Part {
         // Needs a conversation with something in it.
         AskAgent | UndoLastTurn | HandOff | AskOnTheSide | ContinueFromSummary | BriefManager | PreviousPrompt | NextPrompt | SelectLastOutput
         | CopyLastOutput | SelectBlockOutput | ThreadPreviousPrompt | ThreadNextPrompt => Part::Out(NEEDS_A_TURN),
+        // Stop the agent by name: the stop of the button at the field, which a stand-in pane has nothing running to be stopped by.
+        StopAgent => Part::Out(NEEDS_A_RUNNING_TURN),
     }
 }
 

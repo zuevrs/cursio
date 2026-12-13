@@ -915,6 +915,8 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
             MenuItem::os_action(tr!("Select All"), gpui_kit::component::input::SelectAll, OsAction::SelectAll),
             MenuItem::separator(),
             MenuItem::action(tr!("Ask Agent"), AskAgent),
+            // Dim while the Thread in front has nothing to stop: the window hears this action only then (`workspace/stop_door.rs`).
+            MenuItem::action(tr!("Stop the Agent"), StopAgent),
             MenuItem::separator(),
             MenuItem::action(tr!("Find…"), OpenFind),
             MenuItem::action(tr!("Find Next"), FindNext),
@@ -1075,6 +1077,9 @@ mod field_ctrl_pn_tests;
 // The View menu's submenus of choices and the ticks that follow the window (b3181).
 #[cfg(all(test, feature = "offscreen"))]
 mod view_choices_tests;
+// The Edit menu's line that stops the agent (`StopAgent`): one line after Ask Agent, in no other menu, and no row of the table of keys runs it.
+#[cfg(all(test, feature = "offscreen"))]
+mod stop_agent_menu_tests;
 // The second chords of five commands (b3527 to b3531) in the keymap itself.
 #[cfg(all(test, feature = "offscreen"))]
 mod second_chords_keys_tests;

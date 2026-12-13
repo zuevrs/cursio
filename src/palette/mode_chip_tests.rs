@@ -22,6 +22,7 @@ fn heading(group: Option<&'static str>) -> Line {
         urgent: false,
         tint: None,
         standing: false,
+        dim: false,
         label: false,
         words: false,
         mono: false,

@@ -1165,6 +1165,8 @@ impl Workspace {
                     Command::ZenMode => front.is_some() || self.zen_on(),
                     Command::BreakPaneOut => front.is_some_and(|tab| self.float.panes(tab).len() > 1),
                     Command::UndoLastTurn => self.turn_to_undo(cx).is_some(),
+                    // Over a Thread, running or not: the word finds its row at any time, and the row says why it cannot act while nothing runs (`stop_door.rs`).
+                    Command::StopAgent => self.stop_agent_is_listed(),
                     // Only over a Thread that has a message of the person in it, which is what the two commands walk between.
                     Command::ThreadPreviousPrompt | Command::ThreadNextPrompt => {
                         front.and_then(|tab| self.panes.get(&tab.focused)).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()).is_some_and(|chat| chat.read(cx).has_prompts(cx))
@@ -1235,6 +1237,8 @@ impl Workspace {
                         Command::ToggleReplayBar if self.replay_is_open(cx) => while_on(*command, entry),
                         // A new Thread starts with the agent that the rule takes: the row says which, as the line of the plus's menu does.
                         Command::NewChat => self.new_thread_row(entry, cx),
+                        // Quiet, with its reason, while the Thread in front has nothing to stop.
+                        Command::StopAgent => self.stop_agent_entry(entry, cx),
                         // A new tab opens what `new_tab` says, and the row says which (the Settings row of that name says it too).
                         Command::NewTab => Entry {
                             detail: Some(match self.config.new_tab() {

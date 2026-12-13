@@ -765,7 +765,7 @@ impl ChatView {
         // While the agent works or waits to be answered and there is nothing to send, the button is the way to stop it, as Escape is.
         // The question to sign in is no turn of the agent's to stop: nothing runs while it waits, and a stop square there asked what it would stop
         // (build240, his A712); the arrow is the muted one, as in a Thread that has nothing written.
-        let busy = working || terminal.read(cx).chat().is_some_and(|log| log.asked().is_some_and(|ask| !ask.shape.sign_in));
+        let busy = self.can_stop(cx);
         let as_stop = busy && !sending;
         // A stop that this window asked for is over with the turn it stopped.
         if !busy {

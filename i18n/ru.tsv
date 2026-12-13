@@ -2290,6 +2290,7 @@ Cut	Вырезать
 Paste	Вставить
 Select All	Выбрать все
 Ask Agent	Спросить агента
+Stop the Agent	Остановить агента
 Find…	Найти…
 Find Next	Найти далее
 Find Previous	Найти ранее
@@ -9639,6 +9640,9 @@ move pane left west swap shift side place arrange reorder pass beside split wind
 move pane right east swap shift side place arrange reorder pass beside split window	переместить панель вправо справа восток поменять сдвинуть сторона разместить порядок рядом разделение окно
 move pane up north swap shift side place arrange reorder pass beside split window	переместить панель вверх сверху север поменять сдвинуть сторона разместить порядок рядом разделение окно
 move pane down south swap shift side place arrange reorder pass beside split window	переместить панель вниз снизу юг поменять сдвинуть сторона разместить порядок рядом разделение окно
+Stop the agent	Остановить агента
+Nothing is running	Ничего не выполняется
+stop cancel interrupt halt abort end kill escape esc agent thread turn running working answer reply generating	остановить стоп отмена отменить прервать прекратить завершить убить эскейп агент тред ход работает выполняется ответ генерация
 Focus Pane	Фокус на панель
 Resize Pane	Изменить размер панели
 Move Pane	Переместить панель

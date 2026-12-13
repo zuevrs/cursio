@@ -11,7 +11,8 @@ use gpui_kit::{Modifiers, OwnedMenuItem, TestAppContext};
 /// The label of each line of the menus that no row of the key table runs, the title of the palette row that is its door (none where the door is not a row), and the way in words.
 /// Two lines left this list when the table took a row for each (Split Best Fit, Enter Full Screen); Windows has its key or its reason for them in `keymap/windows.rs`.
 // MENDED to the new fact (b5152): twenty-three, with Close Other Panes of the Shell menu, which asks for the palette's made row (the table has no row of its own for it).
-const LONE: [(&str, &str, &str); 23] = [
+// MENDED to the new fact again: twenty-four, with Stop the Agent of the Edit menu, which has no key and whose door is the palette row of the same words.
+const LONE: [(&str, &str, &str); 24] = [
     ("About Cursio", "About Cursio", "the palette row that stands in for the menu line"),
     ("Check for Updates…", "Check for updates", "the palette"),
     ("Customize Agents…", "Customize agents\u{2026}", "the palette"),
@@ -36,6 +37,7 @@ const LONE: [(&str, &str, &str); 23] = [
     ("Copy Version Info", "Copy version info", "the palette"),
     ("Copy Recent Events", "Copy recent events", "the palette"),
     ("Close Other Panes", "Close other panes", "the palette"),
+    ("Stop the Agent", "Stop the agent", "the palette"),
 ];
 
 /// The submenus of choices in the View menu (b3181): each line of one is a way of picking what the submenu names, ticked while it is the one in force, so it is no command of its own

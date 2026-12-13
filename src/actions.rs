@@ -272,6 +272,9 @@ actions!(
         // Control-G in the field of a Thread, Claude Code's own key for the same: the draft goes to the person's editor, `$VISUAL` else `$EDITOR` of their shell, and what it leaves comes back
         // into the field (`chat_ui/view_editor.rs`, `workspace/draft_edit.rs`). It does nothing, and the key goes on, where the Thread is being edited in another way.
         EditDraft,
+        // The Edit menu's Stop the Agent (`palette::Command::StopAgent`, `workspace/stop_door.rs`): the Thread in front is stopped as the Stop button at its field stops it. It has no key of its own, and the window
+        // hears it only while there is something to stop, so the line is dim the rest of the time.
+        StopAgent,
     ]
 );
 

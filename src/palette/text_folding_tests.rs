@@ -16,7 +16,8 @@ fn typed(query: &str) -> String {
     crate::fold::fold(query).text.chars().filter(|ch| !ch.is_whitespace()).map(lower).collect()
 }
 
-fn one_title<'a>(pair: &'a Pair) -> impl Iterator<Item = goto::Cand<'a>> {
+/// The one row that `goto::rank` is given. MENDED: the ranker may read its rows a second time (a query typed on the other layout), so what it is given is `Clone`.
+fn one_title<'a>(pair: &'a Pair) -> impl Iterator<Item = goto::Cand<'a>> + Clone {
     std::iter::once(goto::Cand { title: pair.text, detail: "", keywords: "" })
 }
 

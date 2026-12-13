@@ -1029,6 +1029,10 @@ pub enum Command {
     /// The forwards of the Computer that were made on demand (for an address of the Browser) and are not written, in a list to write one in the settings as a forward of the Computer, so that it comes
     /// back at the next start. It is listed while there is one, and has no key of its own.
     KeepPortForward,
+    /// The Thread with the keyboard is asked to stop what it is doing, by name: the very press of the Stop button at its field (`ChatView::stop_by_name`), for a person whose field has words in it
+    /// or who does not see the button. It is listed over a Thread, and while nothing runs there the row is quiet and says so (`Show::Off`); the Edit menu has the same line. It has no key of its own:
+    /// Escape is the field's.
+    StopAgent,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1382,6 +1386,7 @@ impl Command {
         Command::MovePaneRight,
         Command::MovePaneUp,
         Command::MovePaneDown,
+        Command::StopAgent,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1735,6 +1740,7 @@ impl Command {
             Command::MovePaneRight => tr_const!("Move pane right"),
             Command::MovePaneUp => tr_const!("Move pane up"),
             Command::MovePaneDown => tr_const!("Move pane down"),
+            Command::StopAgent => tr_const!("Stop the agent"),
         }
     }
 
@@ -2156,7 +2162,8 @@ impl Command {
             | Command::MoveToWindow
             | Command::MovePutAwayWindows
             | Command::NavButtons
-            | Command::RestartShell => return None,
+            | Command::RestartShell
+            | Command::StopAgent => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
@@ -2739,6 +2746,7 @@ impl Command {
             Command::MovePaneRight => tr_const!("move pane right east swap shift side place arrange reorder pass beside split window"),
             Command::MovePaneUp => tr_const!("move pane up north swap shift side place arrange reorder pass beside split window"),
             Command::MovePaneDown => tr_const!("move pane down south swap shift side place arrange reorder pass beside split window"),
+            Command::StopAgent => tr_const!("stop cancel interrupt halt abort end kill escape esc agent thread turn running working answer reply generating"),
         }
     }
 }
@@ -3069,6 +3077,9 @@ pub enum Show {
     Value(String),
     /// How the agent of a tab or a pane stands: the end of its row says it as the tab list at the side does.
     Standing(Standing),
+    /// The row stays in the list but has nothing to act on now: its title is written in the quiet ink, and its second line says why (`Entry::off`). A press still runs it, and what it does
+    /// where there is nothing to act on is to say the same words.
+    Off,
 }
 
 /// How the agent in a tab or a pane stands: what it is doing, and for how many seconds it has been so when that is known. The row says it with the sign of that state and the age (`rows::state_view`).
@@ -3123,6 +3134,12 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// `entry` as a row that has nothing to act on now: it stays where a person looks for it, written in the quiet ink, and its second line says why in a few words (`Show::Off`). The words are
+    /// what a press says as well, where it finds nothing to act on.
+    pub fn off(entry: Entry, why: &str) -> Entry {
+        Entry { show: Show::Off, detail: Some(why.to_string()), ..entry }
+    }
+
     pub fn command(command: Command) -> Entry {
         Entry {
             choice: Choice::Command(command),
@@ -4945,6 +4962,8 @@ impl Palette {
                 (Choice::Pick { pick, .. }, _) => named(&format!("{pick:?}"), entry.show == Show::On),
                 (Choice::KeyHelp(id), _) => format!("  [{id}, {}]", crate::keymap::live::shown(id)),
                 (Choice::PromptItem(_), _) => self.pick_told(row).unwrap_or_default(),
+                // A command with nothing to act on says why, as its second line does.
+                (Choice::Command(_), Some(detail)) if entry.show == Show::Off => format!("  [{detail}]"),
                 _ => String::new(),
             };
             // How the agent of a tab or a pane stands, as the end of its row says it: the state, and for how long.
@@ -5288,6 +5307,7 @@ impl Palette {
                     urgent: entry.urgent,
                     tint: entry.tint.map(|rgb| gpui_kit::rgb(rgb).into()),
                     standing: matches!(entry.choice, Choice::Agent(_) | Choice::Session(_) | Choice::Tab(_) | Choice::Pane(_) | Choice::Words(_)),
+                    dim: entry.show == Show::Off,
                     label,
                     words: matches!(entry.choice, Choice::Words(_)),
                     mono: matches!(entry.choice, Choice::History(_)),
@@ -5606,7 +5626,11 @@ fn title_marks(query: &str, title: &str) -> Vec<usize> {
     if query.trim().is_empty() {
         return Vec::new();
     }
-    fuzzy(query, title).map(|(_, at)| at).unwrap_or_else(|| word_marks(query, title))
+    // The letters of the same keys on the other layout (`ыкс` is `src`) are the ones the search found, where the query as it was typed is not in the title.
+    fuzzy(query, title)
+        .or_else(|| goto::other_layout(query).and_then(|other| fuzzy(&other, title)))
+        .map(|(_, at)| at)
+        .unwrap_or_else(|| word_marks(query, title))
 }
 
 /// The letters of a title that a query of several words has when its words are not in the title as they were typed but each begins a word of it, in any
@@ -5656,7 +5680,8 @@ fn path_marks(query: &str, rel: &str, by_name: bool) -> (Vec<usize>, Vec<usize>)
     if by_name {
         return (title_marks(query, name), Vec::new());
     }
-    let Some((_, places)) = fuzzy(query, rel) else {
+    let found = fuzzy(query, rel).or_else(|| goto::other_layout(query).and_then(|other| fuzzy(&other, rel)));
+    let Some((_, places)) = found else {
         return (Vec::new(), Vec::new());
     };
     let dir_chars = dir.chars().count();
@@ -5950,6 +5975,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Command(Command::PreviousArea) => return "focus-previous-area".to_string(),
         // `ctl palette-mute-tab` (b4152): the one row that mutes the tab in front and lets it speak again; not counted among the commands either.
         Choice::Command(Command::MuteTab) => return "palette-mute-tab".to_string(),
+        // `ctl palette-stop-agent`: the row that stops the Thread in front by name, running or not (it is quiet while nothing runs); not counted among the commands either.
+        Choice::Command(Command::StopAgent) => return "palette-stop-agent".to_string(),
         Choice::Scheme(_) => "scheme",
         Choice::Style(_) => "style",
         Choice::Pick { .. } => "value",
@@ -6228,6 +6255,8 @@ struct Line {
     /// The second line says how it stands (`Needs you`, `working 5m`): a row of an agent, a session or a live tab. A long title gives way
     /// to it, and it is never cut.
     standing: bool,
+    /// The row has nothing to act on now (`Show::Off`): its title is in the quiet ink, and the second line says why.
+    dim: bool,
     /// The second line is a short label of where the row lives (the page of a setting, the key that narrows to the rest of a group): it stands at the end of the title's line, as how a row
     /// stands does, and does not make the row taller (`rows::is_label`).
     label: bool,
@@ -7273,6 +7302,7 @@ mod tests {
             urgent: false,
             tint: None,
             standing: false,
+            dim: false,
             label: false,
             words: false,
             mono: false,
@@ -8321,6 +8351,12 @@ mod complete_tests;
 // The rules of the lists of the one search that keep its place and say what each row is doing, in logic.
 #[cfg(test)]
 mod list_place_tests;
+// `Stop the agent`: in the list once, no key of its own, found by its words, a name in scripts that leaves the places of the other rows, and the quiet row (`Entry::off`).
+#[cfg(test)]
+mod stop_agent_tests;
+// The letters of a row that the same keys on the other layout found are drawn where the English query draws them (`ыкс` for `src`).
+#[cfg(test)]
+mod other_layout_marks_tests;
 // `Move pane to tab...` (b5118): the command's words, that it has no key and opens a list, and the row that a typed name makes at the foot of the list.
 #[cfg(test)]
 mod move_pane_to_tab_tests;

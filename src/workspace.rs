@@ -62,6 +62,8 @@ mod rail_agents;
 mod rail_menus;
 mod roster_frame;
 mod send;
+// `Stop the agent` by name: the palette's row and the Edit menu's line press the button's own Stop for the Thread in front.
+mod stop_door;
 mod schedules;
 mod settings;
 mod ship;
@@ -567,6 +569,9 @@ mod model_walk_tests;
 // What the walk found, each cut down to the steps that make it (and mended).
 #[cfg(all(test, feature = "offscreen"))]
 mod fuzz_found_tests;
+// The row of `Stop the agent` over a Thread and the line of the Edit menu in a window: quiet while nothing runs, one stop where a turn does, and why where it cannot.
+#[cfg(all(test, feature = "offscreen"))]
+mod stop_door_window_tests;
 // The strip of tabs asks for a few frames in a row and no more (`fix139`, i7).
 mod strip_passes;
 #[cfg(all(test, feature = "offscreen"))]
@@ -4235,6 +4240,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_recent_tabs))
             .on_action(cx.listener(Self::on_recent_tabs_oldest))
             .on_action(cx.listener(Self::on_go_to_recent_tab))
+            // The Edit menu's Stop the Agent is heard only while the Thread in front has something to stop: the system draws a line that nothing hears dim (`stop_door.rs`).
+            .when(self.can_stop_the_agent(cx), |root| root.on_action(cx.listener(Self::on_stop_agent)))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 this.drag_divider(event, cx);
                 this.drag_float(event, window, cx);

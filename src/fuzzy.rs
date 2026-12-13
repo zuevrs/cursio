@@ -3,6 +3,9 @@
 //! or knows a window: it works on text, so that it can be tried on fifty thousand files. It is the engine's (a program that has no window searches the
 //! plugin catalogues with it), and the palette says it again as `palette::goto`.
 
+// The same keys on the other layout (`ыкс` is `src`): the second form of a query that the three rankers below look for as well as the query as it was typed.
+mod layout;
+
 // ---- the kinds of thing, and the prefixes that narrow to them ----------------------------------------------------
 
 /// What a row is. The order is the one the groups stand in when nothing says which is better: the order the palette always
@@ -578,7 +581,7 @@ pub struct Ranked {
 /// comes after the rows that have it (`rank_reaching`). Of two that are as good the one that comes first in the list
 /// comes first: the lists are newest first, which makes it a tie by recency. With nothing to look for all of them match, in the
 /// order given.
-pub fn rank<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize) -> Ranked {
+pub fn rank<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>> + Clone, most: usize) -> Ranked {
     rank_reaching(query, cands, most, Reach::Any)
 }
 
@@ -586,7 +589,7 @@ pub fn rank<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize)
 /// that the window shows in another language is also found by (`palette::search_words::english_title`). The query is held up to both, as a
 /// title is, and the better of the two is the title's score; a row that has no second title, or whose shown title is the English one, gives
 /// `""` and is ranked as it was. With the window in English nothing is given and the order is the old one to the point.
-pub fn rank_keyed<'a, 'k>(query: &str, cands: impl Iterator<Item = (Cand<'a>, &'k str)>, most: usize, reach: Reach) -> Ranked {
+pub fn rank_keyed<'a, 'k>(query: &str, cands: impl Iterator<Item = (Cand<'a>, &'k str)> + Clone, most: usize, reach: Reach) -> Ranked {
     rank_with(query, cands, most, reach, Lead::Counts)
 }
 
@@ -601,7 +604,7 @@ fn unkeyed(cand: Cand<'_>) -> (Cand<'_>, &'static str) {
 /// the two that are shorter came first, and a switch that was turned on (`Disable ...`, a letter more) moved. What comes AFTER the word still
 /// costs, so `Sound` stands above `Sound check`. The lists of the palette that are not a table keep the length (`rank`): a shorter title is
 /// the likelier meaning there, and which of two commands is first in the table of commands says nothing.
-pub fn rank_table<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize) -> Ranked {
+pub fn rank_table<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>> + Clone, most: usize) -> Ranked {
     rank_with(query, cands.map(unkeyed), most, Reach::Any, Lead::Free)
 }
 
@@ -717,15 +720,30 @@ impl Look {
 /// title, its keywords or its second line) such a title is put below the rows that have it, in `SPREAD_TOP` and under, in the order its
 /// score gave it. Where no row has the word (`gst` is `Git Status` and nothing's word) nothing is moved, and a query of one or two letters
 /// is never taken for a word: `nt` is `New tab`.
-pub fn rank_reaching<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize, reach: Reach) -> Ranked {
+pub fn rank_reaching<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>> + Clone, most: usize, reach: Reach) -> Ranked {
     rank_with(query, cands.map(unkeyed), most, reach, Lead::Counts)
 }
 
-/// The one ranking, with how far a match may reach and whether the lead-in of a title that has the word is a cost.
-fn rank_with<'a, 'k>(query: &str, cands: impl Iterator<Item = (Cand<'a>, &'k str)>, most: usize, reach: Reach, lead: Lead) -> Ranked {
+/// The one ranking, with how far a match may reach and whether the lead-in of a title that has the word is a cost: the query as it was typed, and then the same keys on the other layout
+/// (`other_form`), whose matches that the typed form did not find stand under all of the typed form's (`with_other`).
+fn rank_with<'a, 'k>(query: &str, cands: impl Iterator<Item = (Cand<'a>, &'k str)> + Clone, most: usize, reach: Reach, lead: Lead) -> Ranked {
+    let typed = scan(query, cands.clone(), reach, lead);
+    match other_form(query, typed.is_empty()) {
+        Some(other) => {
+            // What the other layout's form finds is only what it MEANS: a name, a word, a run of letters. The same letters strewn through a long title are no reason to list a row that the
+            // person did not ask for in either layout.
+            let found = scan(&other.text, cands, Reach::Meant, lead);
+            with_other(typed, found, most)
+        }
+        None => top(typed, most),
+    }
+}
+
+/// The matches of one form of a query, in the order of the candidates and not cut: with nothing to look for every candidate matches.
+fn scan<'a, 'k>(query: &str, cands: impl Iterator<Item = (Cand<'a>, &'k str)>, reach: Reach, lead: Lead) -> Vec<Match> {
     let wanted = Wanted::new(query);
     if wanted.is_empty() {
-        return top(cands.enumerate().map(|(at, _)| Match { at, score: 0, in_title: false }).collect(), most);
+        return cands.enumerate().map(|(at, _)| Match { at, score: 0, in_title: false }).collect();
     }
     let looks: Vec<Look> = cands.map(|(cand, key)| Look::of(&wanted, query, &cand, key)).collect();
     let mut lowered: Vec<Option<i32>> = vec![None; looks.len()];
@@ -775,7 +793,32 @@ fn rank_with<'a, 'k>(query: &str, cands: impl Iterator<Item = (Cand<'a>, &'k str
             scored.push(Match { at, score, in_title });
         }
     }
-    top(scored, most)
+    scored
+}
+
+/// The query as it reads on the other layout (`ыкс` is `src`, `ghbdtn` is `привет`), for what draws the letters that were found (`palette::title_marks`) where the typed form is not in the title.
+pub(crate) fn other_layout(query: &str) -> Option<String> {
+    layout::other(query).map(|other| other.text)
+}
+
+/// The same keys on the other layout as a second form to look for (`layout::other`). A query typed with the Russian layout has it always, for most of the names a person looks for are written
+/// in English; an English query has it only where nothing at all matches as typed, so that an English query that finds anything finds what it always found, in the order it always had.
+fn other_form(query: &str, nothing_found: bool) -> Option<layout::Other> {
+    layout::other(query).filter(|other| other.typed_russian || nothing_found)
+}
+
+/// The matches of the typed form, and under all of them those that only the other layout's form found, each part in its own order (`top`). Every candidate is counted once.
+fn with_other(typed: Vec<Match>, found: Vec<Match>, most: usize) -> Ranked {
+    let held: std::collections::HashSet<usize> = typed.iter().map(|one| one.at).collect();
+    let only: Vec<Match> = found.into_iter().filter(|one| !held.contains(&one.at)).collect();
+    let mut ranked = top(typed, most);
+    if only.is_empty() {
+        return ranked;
+    }
+    let more = top(only, most.saturating_sub(ranked.best.len()));
+    ranked.total += more.total;
+    ranked.best.extend(more.best);
+    ranked
 }
 
 /// Files, by their paths from the root of the project. The name is what is looked in first: letters that run through the name are
@@ -800,10 +843,11 @@ pub fn rank_paths(query: &str, paths: &[String], most: usize) -> Ranked {
                 first: first.to_string(),
                 last: last.to_string(),
                 prev: None,
+                prev_other: None,
             });
         }
         let cached = guard.as_mut().expect("cached paths initialized");
-        rank_paths_step(query, paths, most, &mut cached.prev)
+        rank_paths_both(query, paths, most, &mut cached.prev, &mut cached.prev_other)
     })
 }
 
@@ -813,6 +857,8 @@ struct CachedPaths {
     first: String,
     last: String,
     prev: Option<(Vec<char>, Vec<usize>)>,
+    /// The same as `prev` for the other layout's form of the query (`rank_paths_both`).
+    prev_other: Option<(Vec<char>, Vec<usize>)>,
 }
 
 thread_local! {
@@ -846,12 +892,33 @@ pub fn rank_paths_step(
     most: usize,
     prev: &mut Option<(Vec<char>, Vec<usize>)>,
 ) -> Ranked {
+    rank_paths_both(query, paths, most, prev, &mut None)
+}
+
+/// `rank_paths_step` for the query as it was typed and, under it, the same keys on the other layout (`other_form`): `prev_other` is what `prev` is for that second form.
+fn rank_paths_both(
+    query: &str,
+    paths: &[String],
+    most: usize,
+    prev: &mut Option<(Vec<char>, Vec<usize>)>,
+    prev_other: &mut Option<(Vec<char>, Vec<usize>)>,
+) -> Ranked {
+    let typed = scan_paths(query, paths, prev);
+    let Some(other) = other_form(query, typed.is_empty()) else {
+        return top(typed, most);
+    };
+    // Only what the other form MEANS is listed (a name, a word, a run of letters: `MEANT_FROM`), but every match of it narrows the next one, as it does the typed form's.
+    let found = scan_paths(&other.text, paths, prev_other).into_iter().filter(|one| one.score >= MEANT_FROM).collect();
+    with_other(typed, found, most)
+}
+
+/// The matches of one form of a query in the paths, in their order and not cut; `prev` is what narrows the next form of it when the query only grew.
+fn scan_paths(query: &str, paths: &[String], prev: &mut Option<(Vec<char>, Vec<usize>)>) -> Vec<Match> {
     // The paths are the project's, with `/` between the names; a query typed on Windows with `\` between them is read as it is there.
     let wanted = Wanted::new(&crate::os_paths::with_slashes(query));
     if wanted.is_empty() {
         *prev = None;
-        let scored = (0..paths.len()).map(|at| Match { at, score: 0, in_title: true }).collect();
-        return top(scored, most);
+        return (0..paths.len()).map(|at| Match { at, score: 0, in_title: true }).collect();
     }
     let can_narrow = prev.as_ref().is_some_and(|(prev_letters, _)| {
         !prev_letters.is_empty()
@@ -878,11 +945,23 @@ pub fn rank_paths_step(
     }
     let matched: Vec<usize> = scored.iter().map(|m| m.at).collect();
     *prev = Some((wanted.letters, matched));
-    top(scored, most)
+    scored
 }
 
 /// The commands that were run, newest first: the line is the title.
 pub fn rank_lines(query: &str, lines: &[String], most: usize) -> Ranked {
+    let typed = scan_lines(query, lines);
+    match other_form(query, typed.is_empty()) {
+        Some(other) => {
+            let found = scan_lines(&other.text, lines).into_iter().filter(|one| one.score >= MEANT_FROM).collect();
+            with_other(typed, found, most)
+        }
+        None => top(typed, most),
+    }
+}
+
+/// The lines that one form of a query matches, in their order and not cut.
+fn scan_lines(query: &str, lines: &[String]) -> Vec<Match> {
     let wanted = Wanted::new(query);
     let mut scored = Vec::new();
     for (at, line) in lines.iter().enumerate() {
@@ -892,7 +971,7 @@ pub fn rank_lines(query: &str, lines: &[String], most: usize) -> Ranked {
             scored.push(Match { at, score, in_title: true });
         }
     }
-    top(scored, most)
+    scored
 }
 
 /// The best `most` of what matched, in order: better first, and of two as good the earlier.
@@ -1573,3 +1652,7 @@ mod path_order_tests;
 
 #[cfg(test)]
 mod ascii_tests;
+
+// The same keys on the other layout: what a query finds that was typed with the Russian layout on, and what it does not do to an English one.
+#[cfg(test)]
+mod layout_tests;

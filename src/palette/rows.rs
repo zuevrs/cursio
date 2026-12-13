@@ -484,7 +484,7 @@ impl Rows {
             .text_ellipsis()
             .text_size(px(measure::TITLE))
             .when_some(mono, |title, mono| title.font_family(mono))
-            .text_color(if place.is_some_and(|place| place.context) && !chosen { theme.text_dim } else { ink })
+            .text_color(if (line.dim || place.is_some_and(|place| place.context)) && !chosen { theme.text_dim } else { ink })
             .child(StyledText::new(line.title.clone()).with_highlights(highlights));
         let words = if subtitled {
             div()
