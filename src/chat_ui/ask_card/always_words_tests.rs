@@ -1,9 +1,10 @@
 //! What the one quiet `Always allow` says on its button and in its tip (`always_words`): where the window's own is the one, the button says what it
 //! covers, `` Always allow `cargo test` this session `` and `Always allow edits inside the project this session`, when the three buttons are in one line
-//! of the card; where they are not, or the card has not been measured, it is the plain button and its tip says all of it, as it did; the agent's own
-//! `Always allow` is never given words that it did not say.
+//! of the card; where they are not it says how long it lasts, `Always allow this session`, if that fits, and its tip says what it covers; where not even that
+//! fits, or the card has not been measured, it is the plain button and its tip says all of it, as it did; the agent's own `Always allow` is never given words
+//! that it did not say.
 
-use super::always_words::{PLAIN, words};
+use super::always_words::{PLAIN, RUN_SESSION, SESSION, words, words_as};
 use super::*;
 
 /// What a card has beside the `Always allow`: the two buttons that every permission has.
@@ -100,4 +101,29 @@ fn a_long_name_is_cut_at_a_whole_letter_inside_the_backquotes_and_still_says_it_
 fn a_short_name_is_not_cut() {
     let said = words(&own("`git`"), &OTHERS, Some(592.0));
     assert_eq!(said.label, "Always allow `git` this session");
+}
+
+#[test]
+fn where_what_it_covers_does_not_fit_the_button_says_how_long_it_lasts_and_the_tip_says_what_it_covers() {
+    // The inside of a card of a pane of about 450 points is 340: room for the three buttons with `Always allow this session` (326 points) and not for the words of what it covers
+    // (411 for `cargo test`). (The case, whether it is the ask of a shell command, the inside of the card in points, the words of the button.)
+    let cases: [(&str, bool, Option<f32>, &str); 6] = [
+        ("room for how long it lasts only", false, Some(340.0), SESSION),
+        ("the same for the ask of a command, whose buttons are shorter", true, Some(340.0), RUN_SESSION),
+        ("room for what it covers too", false, Some(592.0), "Always allow `cargo test` this session"),
+        ("room for what a command covers too", true, Some(592.0), "Always run `cargo test` this session"),
+        ("no room for even that", false, Some(300.0), PLAIN),
+        ("a card that was not measured", false, None, PLAIN),
+    ];
+    for (name, run, across, label) in cases {
+        let others: &[&str] = if run { &["Skip", "Run"] } else { &OTHERS };
+        let said = words_as(run, &own("`cargo test`"), others, across);
+        assert_eq!(said.label, label, "{name}");
+        if label == SESSION || label == RUN_SESSION {
+            assert_eq!(said.tip, sentence("`cargo test`"), "{name}: the tip says what the label does not");
+        }
+    }
+    // The agent's own is never given how long it lasts: its scope is its own word.
+    let said = words_as(false, &agents(), &OTHERS, Some(340.0));
+    assert_eq!((said.label.as_str(), said.tip.as_str()), (PLAIN, "Allow always in this project"));
 }

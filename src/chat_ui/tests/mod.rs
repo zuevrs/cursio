@@ -360,3 +360,5 @@ mod devin_plan_card;
 mod helper_header_name;
 // A jump to the end of the Thread while the agent writes goes to the end where it is, as arithmetic: the list is put on it within half a line and not by all that was written meanwhile.
 mod jump_chase;
+// The open box of a command at work follows the end of what it prints while the reader is at the end, lets go when he scrolls up and keeps his place; it holds a hundred lines of which the shut row shows five.
+mod live_box_follows;

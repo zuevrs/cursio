@@ -1788,10 +1788,15 @@ pub fn paragraphs(details: &[Detail]) -> Vec<String> {
     out
 }
 
-/// How many lines of what a command that is at work has printed are told to a window while it goes on, and how many letters of them at most: Cursor's own
+/// How many lines of what a command that is at work has printed its shut row shows, and how many letters of them at most: Cursor's own
 /// row shows five lines or two thousand characters, whichever is less (`fix186` t3, b765).
 pub const TAIL_LINES: usize = 5;
 pub const TAIL_CHARS: usize = 2000;
+
+/// How many of the last lines of what a command at work has printed are told to a window while it goes on, and how many letters of them at most: what its open box holds, which
+/// a reader follows to the end and scrolls back through (`live_of`). The shut row shows the last `TAIL_LINES` of them.
+pub const LIVE_LINES: usize = 100;
+pub const LIVE_CHARS: usize = 12_000;
 
 /// The address of the picture that a line of what a tool printed is, when that is all the line is: `![image](file:///...)`, which is how a picture that a tool
 /// sent comes into its card (`acp::transcript::picture_text` writes it, the path percent-encoded). Words round it, any other kind of address, a title, and an
@@ -1805,26 +1810,37 @@ pub fn picture_address(line: &str) -> Option<&str> {
     (whole && is_file).then_some(url)
 }
 
-/// The last lines of what was printed, as `TAIL_LINES` and `TAIL_CHARS` bound them: the end is kept, and a line that does not fit is left out whole where
-/// others are kept (a line that stands alone is kept: the card cuts it). What is not a line of the print (a gap, a file's name, a code) is not among
-/// them, and neither is a line that is only a picture (`picture_address`): a picture is drawn by a card (the permission's, or the call's own when it ends), and
-/// in the tail it was the link as text, a line of the five and its letters taken from the words. The engine tells these while a command is at work
-/// (`acp::transcript::Tool::tail_to_tell`, `Event::Output` of a call that is not over), the window keeps them as `Tool::whole`, and the shut row of the command
-/// shows them. A call whose permission is open and that has told nothing else has NO row of its own, the card says it (`PermissionPairs::tool_hidden`: its
-/// `details` and `whole` are empty): the link was what made `golden_ask_pictures_perm` show a `Running` row, and a print that is only a picture now leaves none.
+/// The last lines of what was printed, as `TAIL_LINES` and `TAIL_CHARS` bound them (`end_of`): what the shut row of a command at work shows under its line, out of what was told
+/// of it (`live_of`).
 pub fn tail_of(printed: &[Detail]) -> Vec<Detail> {
+    end_of(printed, TAIL_LINES, TAIL_CHARS)
+}
+
+/// The last lines of what was printed, as `LIVE_LINES` and `LIVE_CHARS` bound them (`end_of`): what the engine tells of a command that is at work
+/// (`acp::transcript::Tool::tail_to_tell`, `Event::Output` of a call that is not over), the window keeps as `Tool::whole`, and the open box of the command is set
+/// from. A call whose permission is open and that has told nothing else has NO row of its own, the card says it (`PermissionPairs::tool_hidden`: its
+/// `details` and `whole` are empty): the link of a picture was what made `golden_ask_pictures_perm` show a `Running` row, and a print that is only a picture leaves none.
+pub fn live_of(printed: &[Detail]) -> Vec<Detail> {
+    end_of(printed, LIVE_LINES, LIVE_CHARS)
+}
+
+/// The end of what was printed, `lines` of them and `letters` at most: the end is kept, and a line that does not fit is left out whole where others are kept (a line that
+/// stands alone is kept: the card cuts it). What is not a line of the print (a gap, a file's name, a code) is not among them, and neither is a line that is only a
+/// picture (`picture_address`): a picture is drawn by a card (the permission's, or the call's own when it ends), and in the tail it was the link as text, a line of the
+/// five and its letters taken from the words.
+fn end_of(printed: &[Detail], lines: usize, letters: usize) -> Vec<Detail> {
     let mut kept: Vec<Detail> = Vec::new();
-    let mut letters = 0;
+    let mut counted = 0;
     for detail in printed.iter().rev() {
         let Detail::Output(line) = detail else { continue };
         if picture_address(line).is_some() {
             continue;
         }
         let width = line.chars().count();
-        if kept.len() == TAIL_LINES || (!kept.is_empty() && letters + width > TAIL_CHARS) {
+        if kept.len() == lines || (!kept.is_empty() && counted + width > letters) {
             break;
         }
-        letters += width;
+        counted += width;
         kept.push(detail.clone());
     }
     kept.reverse();

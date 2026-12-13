@@ -894,14 +894,16 @@ fn command(look: &Look, cx: &App) -> AnyElement {
             // What the card is opened to is read only when it is: a call that printed a hundred thousand lines holds two thousand rows of them.
             let whole = if all_open { plain(&tool.whole) } else { Vec::new() };
             let source = if all_open && !whole.is_empty() { &whole } else { &details };
-            // A command at work has not told its lines of its own yet (they come with its end): its box holds the last that it printed, which its shut row shows under its line (`tail_under`).
-            let live = if source.is_empty() { live_lines(look) } else { Vec::new() };
+            // A command at work has not told its lines of its own yet (they come with its end): its box holds the last that it printed, of which its shut row shows the last five under its line
+            // (`tail_under`), and it follows the end of them while the reader is at it (`scrolled`).
+            let live = if source.is_empty() { live_box(look) } else { Vec::new() };
             let source = if live.is_empty() { source } else { &live };
+            let following = !live.is_empty();
             // What the command printed in colour, read only for a card that is open.
             let ink = inks_of(look, cx);
             let output = (!source.is_empty()).then(|| match &binary {
                 Some(words) => binary_line(words.clone(), look),
-                None => scrolled(printed(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, &ink), ix, all_open, box_ground(look.theme), look.view, cx),
+                None => scrolled(printed(source, if all_open || following { usize::MAX } else { MOST_DETAIL }, look, &ink), ix, all_open, box_ground(look.theme), look.view, following, cx),
             });
             // The code is under the box that scrolls and not the last of its lines: a print of more than the 200 points that the box shows would keep it behind its scroll.
             let foot = code.map(|code| {
@@ -1061,8 +1063,19 @@ fn tail_under(look: &Look, cx: &App) -> Option<AnyElement> {
     Some(shell_card(None, Some(printed(&lines, lines.len(), look, &[])), look, cx, false, format!("chat-tail-{ix}")))
 }
 
-/// The last lines that a command at work has printed, as the tail of its shut row and its open box show them: none for a call that is over or has printed nothing yet.
+/// The last five lines that a command at work has printed, as the tail of its shut row shows them: none for a call that is over or has printed nothing yet.
 fn live_lines(look: &Look) -> Vec<Detail> {
+    live_end(look, chat::tail_of)
+}
+
+/// The lines that the open box of a command at work holds: all that were told of what it has printed, the last `chat::LIVE_LINES` of it, none for a call that is over or has printed nothing
+/// yet. The shut row shows the last five of them (`live_lines`).
+fn live_box(look: &Look) -> Vec<Detail> {
+    live_end(look, chat::live_of)
+}
+
+/// What a command at work has printed, as far as `end` keeps it.
+fn live_end(look: &Look, end: fn(&[Detail]) -> Vec<Detail>) -> Vec<Detail> {
     let tool = look.tool;
     if tool.state != ToolState::Running {
         return Vec::new();
@@ -1070,22 +1083,35 @@ fn live_lines(look: &Look) -> Vec<Detail> {
     // What a command at work has printed that is bytes is the one line that says so, as in its card: a build that prints a program is not a tail of boxes.
     match tools::binary_words(&tool.whole) {
         Some(words) => vec![Detail::Output(words)],
-        None => chat::tail_of(&plain(&tool.whole)),
+        None => end(&plain(&tool.whole)),
     }
 }
 
 /// What a box holds of the lines of a call, as tall as its lines and no taller than `SHELL_MOST`: what is more is scrolled until the card is opened to all of its lines. The box keeps its place in the
 /// Thread's own state, and the wheel reaches it where the Thread's list cannot move (`nested_scroll`). It is the output of a command in the box of its card (`shell_card`) and the reply of a slash command.
 /// The lines that go on past the box's top or its bottom give way to its `ground` over the last 16 points on that side (`open_box::edges`), so that a box that holds back what wrapped lines pushed out of
-/// its height is seen to scroll and not to end there.
-fn scrolled(well: AnyElement, ix: usize, all_open: bool, ground: gpui_kit::Hsla, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+/// its height is seen to scroll and not to end there. The box of a command at work (`following`) is read as its lines come: it stays on its last line while the reader is at it, lets go of it when he
+/// scrolls up and keeps his place as lines come in, takes it up again when he is back at the end (`nested_scroll::let_go_after`), and has the wheel before the Thread so that it can be read upwards.
+fn scrolled(well: AnyElement, ix: usize, all_open: bool, ground: gpui_kit::Hsla, view: &WeakEntity<ChatView>, following: bool, cx: &App) -> AnyElement {
     let card = div().id(("tool-out", ix)).w_full().shaped(Form::Card).child(well);
     if all_open {
         return card.into_any_element();
     }
     let card = card.max_h(px(SHELL_MOST)).overflow_y_scroll();
-    match view.read_with(cx, |this, _| this.nested.handle(ix)) {
-        Ok(handle) => {
+    let boxes = view.read_with(cx, |this, _| {
+        // A box that was read as its lines came and is not now (its call is over) begins at its first line.
+        if !following {
+            this.nested.over(ix);
+        }
+        (this.nested.handle(ix), following.then(|| this.nested.let_go(ix)))
+    });
+    match boxes {
+        Ok((handle, Some(let_go))) => {
+            nested_scroll::follow(&handle, &let_go);
+            let scroller = nested_scroll::listen_live(card.track_scroll(&handle).into_any_element(), handle.clone(), view.clone(), format!("chat-tool-out-{ix}"), let_go);
+            div().relative().w_full().child(scroller).child(open_box::edges(ix, handle, ground, None)).into_any_element()
+        }
+        Ok((handle, None)) => {
             let scroller = nested_scroll::listen(card.track_scroll(&handle).into_any_element(), handle.clone(), view.clone(), format!("chat-tool-out-{ix}"));
             div().relative().w_full().child(scroller).child(open_box::edges(ix, handle, ground, None)).into_any_element()
         }
@@ -1106,7 +1132,7 @@ fn slash(look: &Look, cx: &App) -> AnyElement {
     let parts = Parts { verb: String::new(), object: shell_el(look.tool.title.trim(), look.mono), chips: Vec::new(), usual: Some(true), line: None };
     let ix = look.ix;
     // A reply is `SHELL_MOST` tall at most, as it was (b1813); the box that scrolls it is what stands at the header's edges.
-    frame(look, parts, |all_open| Some(hung(ix, scrolled(well_of_lines(&lines, MOST_CARD, look, None, &ink), ix, all_open, well_ground(look.theme), look.view, cx))), None, cx)
+    frame(look, parts, |all_open| Some(hung(ix, scrolled(well_of_lines(&lines, MOST_CARD, look, None, &ink), ix, all_open, well_ground(look.theme), look.view, false, cx))), None, cx)
 }
 
 // ---- a file read --------------------------------------------------------------------------------------------------------------

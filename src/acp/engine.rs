@@ -331,6 +331,8 @@ const MOST_JSON: usize = crate::osc::REPORT_LIMIT * 3 / 4;
 const MOST_LOG_LINE: usize = 2000;
 /// How many of the first lines it printed are kept apart from the last ones (see `Engine::first_printed`).
 const FIRST_PRINTED: usize = 3;
+/// How many of the events that were kept last are looked through for the telling of the last lines of a command that is told again (`Telling::keep_one`).
+const MOST_LOOKED_BACK: usize = 256;
 
 impl Telling {
     pub(super) fn weight(event: &chat::Event) -> usize {
@@ -403,6 +405,18 @@ impl Telling {
         {
             *kept = event.clone();
             return;
+        }
+        // What a command at work has printed is told again with each change of its last lines, and the window sets the lines of the call to what it was told last: one telling is kept
+        // for the call, so that a build that prints for an hour does not push the conversation out of what a window that comes late is told.
+        if let chat::Event::Output { id, .. } = event {
+            let back = self.kept.iter().rev().take(MOST_LOOKED_BACK).position(|kept| {
+                matches!(kept, chat::Event::Output { id: of, .. } | chat::Event::ToolBegan { id: of, .. } | chat::Event::ToolEnded { id: of, .. } if of == id)
+            });
+            if let Some(at) = back.map(|back| self.kept.len() - 1 - back).filter(|at| matches!(self.kept[*at], chat::Event::Output { .. })) {
+                let old = std::mem::replace(&mut self.kept[at], event.clone());
+                self.size = (self.size + Self::weight(event)).saturating_sub(Self::weight(&old));
+                return;
+            }
         }
         match (self.kept.back_mut(), event) {
             (Some(chat::Event::Said { text: kept, .. }), chat::Event::Said { text, fresh: false }) if merges(kept, text) => {

@@ -34,8 +34,10 @@ fn goes_on(talk: &mut Talk, content: Value) {
     talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "in_progress", "content": content}));
 }
 
+// MENDED to the new fact: what the window is told of a command at work is the last `chat::LIVE_LINES` lines of what it printed, which its open box follows and is read back through, and no longer
+// the last five: the five are what the shut row shows of them (`chat::tail_of`, `window_tests/command_tail.rs`).
 #[test]
-fn a_command_at_work_tells_the_last_five_lines_it_has_printed_each_time_they_change_and_not_the_words_it_began_with() {
+fn a_command_at_work_tells_the_last_hundred_lines_it_has_printed_each_time_they_change_and_not_the_words_it_began_with() {
     let mut talk = at_work();
     // What Claude Code's adapter puts in the content of a command when it begins is a description of it, and no print.
     begins(&mut talk, "execute", printed(&["Build the release binary"]));
@@ -43,17 +45,20 @@ fn a_command_at_work_tells_the_last_five_lines_it_has_printed_each_time_they_cha
     goes_on(&mut talk, printed(&["   Compiling a v1.0.0", "   Compiling b v2.0.0"]));
     assert_eq!(tails(&talk.heard()), [["   Compiling a v1.0.0", "   Compiling b v2.0.0"]], "what it has printed is told as it goes");
     let eight: Vec<String> = (1..=8).map(|n| format!("   Compiling crate{n}")).collect();
-    let eight: Vec<&str> = eight.iter().map(String::as_str).collect();
-    goes_on(&mut talk, printed(&eight));
-    assert_eq!(
-        tails(&talk.heard()),
-        [["   Compiling crate4", "   Compiling crate5", "   Compiling crate6", "   Compiling crate7", "   Compiling crate8"]],
-        "only the last five lines"
-    );
-    goes_on(&mut talk, printed(&eight));
+    let eight_lines: Vec<&str> = eight.iter().map(String::as_str).collect();
+    goes_on(&mut talk, printed(&eight_lines));
+    assert_eq!(tails(&talk.heard()), [eight.clone()], "eight lines are all told: the bound is a hundred");
+    goes_on(&mut talk, printed(&eight_lines));
     assert!(tails(&talk.heard()).is_empty(), "the same lines are not told again");
+    // More than the bound: the end of them is what is told.
+    let many: Vec<String> = (1..=130).map(|n| format!("   Compiling crate{n}")).collect();
+    goes_on(&mut talk, printed(&many.iter().map(String::as_str).collect::<Vec<_>>()));
+    let told = tails(&talk.heard());
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].len(), chat::LIVE_LINES, "the last hundred of a hundred and thirty");
+    assert_eq!((told[0].first().map(String::as_str), told[0].last().map(String::as_str)), (Some("   Compiling crate31"), Some("   Compiling crate130")));
     // It ends: the window is told how it ended, and no tail comes after the end.
-    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed", "content": printed(&eight)}));
+    talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed", "content": printed(&eight_lines)}));
     let told = talk.heard();
     assert!(told.iter().any(|event| matches!(event, chat::Event::ToolEnded { id, ok: true, .. } if id == "c1")), "{told:?}");
     assert!(tails(&told).is_empty(), "a call that is over tells no tail: {told:?}");

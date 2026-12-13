@@ -1458,3 +1458,5 @@ mod hermes_bookkeeping_rows;
 mod devin_reconnect;
 // What a window's ring of the context says through the turns of a real run of an agent: the reading holds against the requests that begin with a count of nothing, a window that flips and a cost that is not said (`chat::readout`).
 mod ring_holds;
+// What is kept of a command at work to be told again to a window that comes late: the last telling of its lines, once, and what it told at its end after its end (`Telling::keep_one`).
+mod command_tail_kept;

@@ -1,9 +1,9 @@
 //! What the one quiet `Always allow` of a permission says on its button and in its tip. Where the window's own `Always allow` is the one (it is the window
 //! that remembers a kind of call for the session) the button says what it will remember, in the few words that the card has for it: ``Always allow `cargo
 //! test` this session``, `Always allow edits inside the project this session`; the tip then says what the button does not (how it is taken back). Where
-//! those words would not fit with the other two buttons in the card's one line, or the card does not know its width yet, the button is the plain `Always
-//! allow` and the tip says it all, as it always did. The agent's own `Always allow` has the agent's words for a tip, and is never given a label that it
-//! did not say.
+//! those words would not fit with the other two buttons in the card's one line, the button says how long it lasts and nothing else, `Always allow this
+//! session`, and the tip says what it covers; where not even that fits, or the card does not know its width yet, the button is the plain `Always allow` and the
+//! tip says it all, as it always did. The agent's own `Always allow` has the agent's words for a tip, and is never given a label that it did not say.
 
 use super::{Always, BUTTON_PAD, shell_words};
 use crate::design::card as anatomy;
@@ -12,6 +12,11 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 /// The words of the button where nothing is said of what it covers.
 pub(super) const PLAIN: &str = tr_const!("Always allow");
+
+/// The words of the button where what it covers does not fit beside the others but how long it lasts does: the window remembers the kind of call for the session, whatever the kind is.
+pub(super) const SESSION: &str = tr_const!("Always allow this session");
+/// `SESSION` for the ask of a shell command, where the buttons say what will happen (`shell_words`).
+pub(super) const RUN_SESSION: &str = tr_const!("Always run this session");
 
 /// How long the words of what is covered may be before they are cut (a program with a long name), in letters.
 const MOST_COVERED: usize = 30;
@@ -47,7 +52,12 @@ pub(super) fn words_as(run: bool, always: &Always, others: &[&str], across: Opti
     };
     let covers = cut_covered(covers);
     let label = if run { tr_f!("Always run {covers} this session", covers = covers) } else { tr_f!("Always allow {covers} this session", covers = covers) };
-    if one_line(&label, others, across) { Words { label, tip: tr!(TAKEN_BACK).to_string() } } else { plain }
+    if one_line(&label, others, across) {
+        return Words { label, tip: tr!(TAKEN_BACK).to_string() };
+    }
+    // What it covers does not fit, and how long it lasts is the one thing that the plain button leaves to the tip: it is said on the button, and the tip says what it covers.
+    let session = if run { tr!(RUN_SESSION) } else { tr!(SESSION) };
+    if one_line(session, others, across) { Words { label: session.to_string(), tip: always.scope.clone() } } else { plain }
 }
 
 /// What a button of the foot with this label is wide, at most: its letters and the fill that goes beyond them at each side.

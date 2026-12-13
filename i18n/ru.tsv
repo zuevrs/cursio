@@ -6567,6 +6567,8 @@ Always allow	Всегда разрешать
 Press Allowing under the field to be asked again.	Нажмите «Разрешено» под полем, чтобы вас снова спрашивали.
 Always allow {covers} this session	Всегда разрешать {covers} в этой сессии
 Always run {covers} this session	Всегда выполнять {covers} в этой сессии
+Always allow this session	Всегда разрешать в этой сессии
+Always run this session	Всегда выполнять в этой сессии
 # src/chat_ui/ask_card/plan_body.rs
 show all	показать все
 show less	показать меньше

@@ -172,7 +172,7 @@ pub struct Tool {
     /// what it is for in a telling of that kind before the card that asks (Grok Build), so words in `content` count as print only once the call
     /// has a status that says it began (`Tool::has_begun`).
     live: bool,
-    /// The last lines of what the command had printed, as a window was last told them while it was at work (`Draw::Output`), so that it is told
+    /// The last lines of what the command had printed (`chat::live_of`), as a window was last told them while it was at work (`Draw::Output`), so that it is told
     /// again only when they change (`Tool::tail_to_tell`).
     tail_told: Vec<Detail>,
     /// Whether its diff was already shown, to ask for a permission.
@@ -504,9 +504,10 @@ impl Tool {
     }
 
     /// The last lines of what the command has printed so far, when they are other than the ones that a window was last told (`fix186` t3, b765): a command
-    /// that is at work says them as it goes, so that the Thread's shut row can show a build move without being opened. They are read as the end of the call
-    /// is (`dialect::shown_of`: what is fenced is said without its fence) and bounded as the row bounds them (`chat::tail_of`). Nothing for a call that is not
-    /// a command, one that has ended, one that has said nothing of what it prints since it began (`live`), and one whose last lines are the ones that were told.
+    /// that is at work says them as it goes, so that the Thread's shut row can show a build move without being opened, and its open box can be followed and read back
+    /// through. They are read as the end of the call is (`dialect::shown_of`: what is fenced is said without its fence) and bounded as the box bounds them
+    /// (`chat::live_of`; the shut row takes the last five of them, `chat::tail_of`). Nothing for a call that is not a command, one that has ended, one that has said
+    /// nothing of what it prints since it began (`live`), and one whose last lines are the ones that were told.
     fn tail_to_tell(&mut self) -> Option<Vec<Detail>> {
         if self.ended || self.kind != "execute" || matches!(self.status.as_str(), "completed" | "failed") {
             return None;
@@ -520,7 +521,7 @@ impl Tool {
         if details_of(&shown.content, false).is_empty() && !self.streamed_output.trim().is_empty() {
             shown.content.push(json!({"type": "content", "content": {"type": "text", "text": self.streamed_output.trim_matches(['\r', '\n'])}}));
         }
-        let tail = chat::tail_of(&details_of(&shown.content, true));
+        let tail = chat::live_of(&details_of(&shown.content, true));
         (!tail.is_empty() && tail != self.tail_told).then(|| {
             self.tail_told = tail.clone();
             tail

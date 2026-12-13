@@ -12,27 +12,45 @@
 //! The box listens in the capture phase too. It is registered while its row paints, which is after the list has claimed the wheel and before the
 //! list acts, so it is the one that is asked first; it moves its own `ScrollHandle` and stops the event, and then the list does nothing.
 //!
-//! Who has the wheel first is the box's `Wheel`: the Thread's, as above (the output of a command, which is read where the Thread ends), or the box's own
-//! (the words of a message of his that is open, `open_box`, which is a box that a person scrolls where it stands and not only at the end of the Thread):
-//! such a box takes the wheel wherever it can move, and at its own end hands the event on to the list, as a page does with a box inside it.
+//! Who has the wheel first is the box's `Wheel`: the Thread's, as above (the output of a command that is over, which is read where the Thread ends), or the box's own
+//! (the words of a message of his that is open, `open_box`, and the output of a command that is at work, `listen_live`: boxes that a person scrolls where they stand and
+//! not only at the end of the Thread): such a box takes the wheel wherever it can move, and at its own end hands the event on to the list, as a page does with a box inside it.
+//! The box of a command at work is also read as its lines come (`follow`, `let_go_after`): it stays on its last line until the reader scrolls up from it.
 
 use super::*;
 // GPUI's own `px`, not the interface's scaled one (`crate::scale::px`, which `super::*` brings): the wheel and the box's offset are in real points.
 use gpui_kit::{HitboxBehavior, ListOffset, ScrollEvent, ScrollHandle, canvas, px};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// Where the boxes of one Thread are scrolled to, by the item that each is a card of: a box keeps its place across frames, and while its card
 /// is shut and opened again.
 #[derive(Default)]
 pub(super) struct Boxes {
     handles: RefCell<HashMap<usize, ScrollHandle>>,
+    /// The boxes that are read as their lines come (the output of a command at work), by item: whether the reader has let go of the end of each (`let_go_after`). A box that
+    /// is not here follows its end, as one that was never scrolled does.
+    live: RefCell<HashMap<usize, Rc<Cell<bool>>>>,
 }
 
 impl Boxes {
     /// The scroll handle of the box of the item `ix`, made the first time it is asked for.
     pub(super) fn handle(&self, ix: usize) -> ScrollHandle {
         self.handles.borrow_mut().entry(ix).or_default().clone()
+    }
+
+    /// Whether the reader of the box of the item `ix`, which is read as its lines come, has let go of its end: false until he scrolls up from it.
+    pub(super) fn let_go(&self, ix: usize) -> Rc<Cell<bool>> {
+        self.live.borrow_mut().entry(ix).or_default().clone()
+    }
+
+    /// The box of the item `ix` is no longer read as its lines come (its call is over, and what it holds is the card of what was printed): it begins at its first line, as the box of a call that
+    /// was never at work does, and what the reader let go of is forgotten. A box that never was one that is followed is left as it is.
+    pub(super) fn over(&self, ix: usize) {
+        if self.live.borrow_mut().remove(&ix).is_some() {
+            self.rest(ix);
+        }
     }
 
     /// The box of the item `ix` taken back to its first line, if it has been made: a box that was shut and is opened again begins at its top, as a box that was
@@ -90,6 +108,24 @@ pub(super) fn taken(dy: f32, dx: f32, list_moves: bool, offset: f32, most: f32) 
     (next != now).then_some(next)
 }
 
+/// How near the end of a box, in points, a reader who scrolls down counts as being at it again: a wheel does not stop on the last point, and a box that is read as its lines
+/// come takes up its end once he is this close (T3 Code's panel does the same at 8).
+const AT_END: f32 = 8.0;
+
+/// Whether the reader of a box that is read as its lines come has let go of its end, after a wheel of `dy` points moved the box to `offset` (0 at its top, `-most` at its end;
+/// `dy` above zero goes up the box). A wheel that goes up lets go, however little it moves: a box that took it up again within a few points would hold a slow swipe at the end. A wheel
+/// that goes down takes the end up again once it has brought the reader within `AT_END` of it. Anything else leaves it as it was, and so does a box that did not move.
+pub(super) fn let_go_after(let_go: bool, dy: f32, offset: f32, most: f32) -> bool {
+    let most = most.max(0.0);
+    if dy > 0.0 {
+        true
+    } else if dy < 0.0 && most + offset.clamp(-most, 0.0) <= AT_END {
+        false
+    } else {
+        let_go
+    }
+}
+
 /// The box `inner`, which scrolls by `handle`, with the ear that gives it the wheel at the end of its Thread. The ear is a layer of the box's own
 /// size beside it, and not a child, which would slide away with the lines; it is inert where something in front of the box (a menu, a sheet)
 /// hides it, as the kit's own areas are.
@@ -99,6 +135,25 @@ pub(super) fn listen(inner: AnyElement, handle: ScrollHandle, view: WeakEntity<C
 
 /// `listen` for a box whose `wheel` says who has the wheel first.
 pub(super) fn listen_with(inner: AnyElement, handle: ScrollHandle, view: WeakEntity<ChatView>, name: String, wheel: Wheel) -> AnyElement {
+    ear(inner, handle, view, name, wheel, None)
+}
+
+/// `listen` for the box of a command at work, which is read as its lines come: it follows its end while the reader is at it (`follow`), and `let_go` is told when he scrolls up from it
+/// and when he comes back (`let_go_after`). It is the reader's box and not the Thread's (`Wheel::Own`): a wheel that goes up has to reach it, where the Thread would take that wheel wherever it can
+/// move, so that a box could be read only downwards.
+pub(super) fn listen_live(inner: AnyElement, handle: ScrollHandle, view: WeakEntity<ChatView>, name: String, let_go: Rc<Cell<bool>>) -> AnyElement {
+    ear(inner, handle, view, name, Wheel::Own, Some(let_go))
+}
+
+/// A box that is read as its lines come is put on its end for the frame that is being made, if the reader has not let go of it: the scroll handle takes the end at the layout of the box,
+/// where the lines that came since the last frame are already in it, so the box is never a frame behind its last line.
+pub(super) fn follow(handle: &ScrollHandle, let_go: &Cell<bool>) {
+    if !let_go.get() {
+        handle.scroll_to_bottom();
+    }
+}
+
+fn ear(inner: AnyElement, handle: ScrollHandle, view: WeakEntity<ChatView>, name: String, wheel: Wheel, let_go: Option<Rc<Cell<bool>>>) -> AnyElement {
     let ear = canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |_, hitbox, window, _| {
@@ -115,6 +170,9 @@ pub(super) fn listen_with(inner: AnyElement, handle: ScrollHandle, view: WeakEnt
                     return;
                 };
                 handle.set_offset(gpui_kit::point(offset.x, px(next)));
+                if let Some(let_go) = &let_go {
+                    let_go.set(let_go_after(let_go.get(), f32::from(delta.y), next, most));
+                }
                 cx.notify(at);
                 cx.stop_propagation();
             });
