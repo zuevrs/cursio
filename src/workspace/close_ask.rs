@@ -22,8 +22,10 @@ use crate::keymap::modes;
 /// How wide the card is, in points, and how near the window's edge it may come.
 const CARD_WIDTH: f32 = 320.0;
 const MARGIN: f32 = 8.0;
-/// How tall the card may be, in points, at the most: the stacked answers, five rows and the line `Don't ask again`. It hangs no lower than this from the window's foot.
-const TALLEST: f32 = 360.0;
+/// How tall the card may be, in points, at the most: the stacked answers, five rows of two lines each and the line `Don't ask again`. It hangs no lower than this from the window's foot.
+const TALLEST: f32 = 440.0;
+/// The dot at the start of a row, in points.
+const ROW_DOT: f32 = 7.0;
 /// How many programs the card names before it says how many more there are.
 pub(super) const MOST: usize = 5;
 
@@ -408,7 +410,8 @@ impl Workspace {
                     .id(("close-ask-row-press", ix))
                     .w_full()
                     .flex()
-                    .items_center()
+                    // The dot stays by the first line: where the words do not fit beside the name they go under it.
+                    .items_start()
                     .gap(px(anatomy::GAP))
                     .cursor_pointer()
                     .tooltip(widgets::tip(tr!("Go to pane"), None, None, theme))
@@ -417,24 +420,21 @@ impl Workspace {
                         cx.stop_propagation();
                         this.answer_close_ask(Answer::Row(ix), window, cx);
                     }))
-                    .child(widgets::dot(line.stand.status().colour(theme), 7.0))
+                    .child(div().flex_none().mt(px((anatomy::SUB_LINE - ROW_DOT) / 2.0)).child(widgets::dot(line.stand.status().colour(theme), ROW_DOT)))
+                    // The name and how it stands: on one line, the words at the end, where they fit; else the words go whole under the name, and
+                    // the name is not cut to a few letters by a long sentence.
                     .child(
                         div()
                             .min_w_0()
                             .flex_1()
-                            .truncate()
+                            .flex()
+                            .flex_wrap()
+                            .justify_between()
+                            .gap_x(px(anatomy::GAP))
                             .text_size(px(anatomy::SUB))
                             .line_height(px(anatomy::SUB_LINE))
-                            .text_color(theme.text)
-                            .child(SharedString::from(line.who.clone())),
-                    )
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(anatomy::SUB))
-                            .line_height(px(anatomy::SUB_LINE))
-                            .text_color(theme.text_dim)
-                            .child(SharedString::from(line.stand.words())),
+                            .child(div().flex_none().max_w_full().truncate().text_color(theme.text).child(SharedString::from(line.who.clone())))
+                            .child(div().flex_none().max_w_full().truncate().text_color(theme.text_dim).child(SharedString::from(line.stand.words()))),
                     ),
                 move || format!("close-ask-row-{ix}"),
             )
