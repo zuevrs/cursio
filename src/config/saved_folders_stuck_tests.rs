@@ -49,7 +49,7 @@ fn the_home_folder_is_no_project_as_it_is_spelled_or_as_the_disk_has_it() {
 
 #[test]
 fn the_disk_is_asked_about_every_folder_together_and_says_the_project_of_each_and_where_home_is() {
-    let base = crate::os_fs::canonical(&crate::testkit::scratch::fresh("saved-mains")).unwrap();
+    let base = crate::os_fs::canonical(crate::testkit::scratch::fresh("saved-mains")).unwrap();
     let app = base.join("app");
     std::fs::create_dir_all(app.join(".git")).unwrap();
     std::fs::write(app.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();

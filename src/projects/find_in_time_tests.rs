@@ -48,7 +48,7 @@ fn a_remembered_folder_is_compared_by_what_the_disk_said_of_it_before_and_is_not
 
 #[test]
 fn the_main_project_of_a_folder_is_kept_and_a_folder_that_does_not_answer_is_itself_for_the_look() {
-    let base = crate::os_fs::canonical(&crate::testkit::scratch::fresh("main-kept")).unwrap();
+    let base = crate::os_fs::canonical(crate::testkit::scratch::fresh("main-kept")).unwrap();
     let app = base.join("app");
     std::fs::create_dir_all(app.join(".git")).unwrap();
     std::fs::write(app.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();

@@ -18,9 +18,12 @@ fn places_of(home: &Path, env: &[(&str, OsString)]) -> Vec<PathBuf> {
     places_for(Some(OsStr::new(FROM_THE_DOCK)), Some(home), &var, &[])
 }
 
+/// A line of the table below: how the program is kept, the variables of the process that decide where, and the folder of the programs.
+type Manager = (&'static str, &'static [(&'static str, &'static str)], &'static str);
+
 /// What the table below names: how the program is kept, the variables of the process that decide where (each value is a folder under the made-up home, none where the place is the same
 /// whatever the process has), and the folder of the programs under that home. The name that the test puts there is its own: the computer that runs the test may have an agent of a real name.
-const IN_THE_HOME: &[(&str, &[(&str, &str)], &str)] = &[
+const IN_THE_HOME: &[Manager] = &[
     ("bun that BUN_INSTALL moved", &[("BUN_INSTALL", "moved/bun")], "moved/bun/bin"),
     ("cargo that CARGO_HOME moved", &[("CARGO_HOME", "moved/cargo")], "moved/cargo/bin"),
     ("nvm that NVM_DIR moved", &[("NVM_DIR", "moved/nvm")], "moved/nvm/versions/node/v22.11.0/bin"),

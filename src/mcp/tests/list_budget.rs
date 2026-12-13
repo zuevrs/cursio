@@ -63,8 +63,11 @@ const READ: usize = 16_524;
 /// Read by a run on 2026-12-09: 55,335 bytes in 61 tools, 289 under the line. The line is as it was.
 const NEW_THREAD: usize = 55_624;
 /// What `initialize` may hand a client of a NEW Thread as its `instructions`, in bytes (4,345 when it was measured). The 155 above buy a sentence, not a paragraph.
-/// Read by a run on 2026-12-09: 4,482 bytes, 18 under the line. The line is as it was.
-const INSTRUCTIONS: usize = 4_500;
+/// MOVED from 4,500 to 4,900, on purpose, for the 316 bytes that tell an agent that a short job is for its own helpers, that a worker started through Cursio is for work that should show in the
+/// person's window, outlive the turn or need another agent's strength, and that closing a pane ends the workers it started. Fewer words were tried first: what the text says again that the list of
+/// tools already says is two asides of the project paragraph, about 120 bytes, and 305 were over the old line.
+/// Read by a run on 2026-12-13: 4,805 bytes, 95 under the line.
+const INSTRUCTIONS: usize = 4_900;
 
 /// What a level of `--tools` serves (`served_by` the options that the level words make).
 fn served(level: &str) -> Served {
@@ -119,7 +122,7 @@ fn the_list_that_a_new_thread_starts_with_is_not_more_than_55624_bytes() {
 }
 
 #[test]
-fn the_instructions_that_a_new_thread_is_sent_are_not_more_than_4500_bytes() {
+fn the_instructions_that_a_new_thread_is_sent_are_not_more_than_4900_bytes() {
     let bytes = served_by(&new_thread()).instructions_bytes;
     assert!(bytes > 500, "the instructions are {bytes} bytes: the test is not looking at them");
     assert!(

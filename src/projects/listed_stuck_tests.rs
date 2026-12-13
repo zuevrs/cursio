@@ -14,17 +14,17 @@ fn a_root_whose_folder_does_not_answer_keeps_what_it_was_and_holds_neither_the_l
     }
     let notes = crate::disk_seen::Notes::default();
     assert_eq!(listed(&notes, &[a.clone(), b.clone()], &[]), [a.clone(), b.clone()], "the disk answers: the roots that are there, in the order they were given");
-    assert_eq!(listed(&notes, &[a.clone()], &[e.clone(), a.clone(), outer.join("gone")]), [a.clone(), e.clone()], "what was found follows what was worked in, once each, and a folder that is gone is left out");
+    assert_eq!(listed(&notes, std::slice::from_ref(&a), &[e.clone(), a.clone(), outer.join("gone")]), [a.clone(), e.clone()], "what was found follows what was worked in, once each, and a folder that is gone is left out");
     // The folder that holds `b` and `c` stops answering: the question that `listed` asks of it is the one that is out.
     let place = crate::stuck_disk::place_of("recent", &far);
     let release = hold_out(&place);
     let began = Instant::now();
-    let held = listed(&notes, &[b.clone(), a.clone()], &[c.clone()]);
+    let held = listed(&notes, &[b.clone(), a.clone()], std::slice::from_ref(&c));
     assert_eq!(held, [b.clone(), a.clone()], "what the disk said of `b` before is what is listed, `a` is asked on its own, and `c`, which it never answered for, is not known to be there");
     assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_millis(500)), "the list was held by a disk that does not answer");
     release.send(()).unwrap();
     until_back(&place);
-    assert_eq!(listed(&notes, &[b.clone(), a.clone()], &[c.clone()]), [b, a, c], "and once the folder has answered it is asked about again");
+    assert_eq!(listed(&notes, &[b.clone(), a.clone()], std::slice::from_ref(&c)), [b, a, c], "and once the folder has answered it is asked about again");
 }
 
 #[cfg(unix)]

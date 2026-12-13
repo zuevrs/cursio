@@ -62,7 +62,7 @@ fn attempt(wire: &Wire, items: &[Item], how: End) -> Result<(), Broken> {
 
 /// How a seed ends the turns that are left open: by the agent for an even seed, by Stop for an odd one.
 fn ending(seed: u64) -> End {
-    if seed % 2 == 0 { End::Agent } else { End::Stop }
+    if seed.is_multiple_of(2) { End::Agent } else { End::Stop }
 }
 
 struct Failure {

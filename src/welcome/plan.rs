@@ -808,26 +808,28 @@ mod tests {
         assert!(one != english_one && many != english_many && one != many, "a Russian window says them in Russian: {one:?} {many:?}");
         assert!(one.contains("Cursio") && many.contains("Cursio"), "{one:?} {many:?}");
     }
+    /// Mended to the new words: the line says `Undo it in Settings, Agents.` and `try again in Settings, Agents.` (it said `You can undo it` and `you can try again` before the update card and the
+    /// failure notices were put in plainer words).
     #[test]
     fn what_is_said_when_continue_is_over_names_what_was_done_and_what_was_not_and_where_it_is_undone() {
         use named::*;
         assert_eq!(told(&[], &[]), None, "nothing was done and nothing failed");
         assert_eq!(
             told(&[Claude, Codex], &[]).as_deref(),
-            Some("Cursio is set up for Claude Code and Codex. You can undo it in Settings, Agents.")
+            Some("Cursio is set up for Claude Code and Codex. Undo it in Settings, Agents.")
         );
         assert_eq!(
             told(&[Claude, Codex, Pi, Cursor], &[]).as_deref(),
-            Some("Cursio is set up for 4 agents. You can undo it in Settings, Agents."),
+            Some("Cursio is set up for 4 agents. Undo it in Settings, Agents."),
             "a long list is a count, so that the line stays one line"
         );
         assert_eq!(
             told(&[Claude], &[Codex]).as_deref(),
-            Some("Cursio is set up for Claude Code. Codex could not be set up: you can try again in Settings, Agents.")
+            Some("Cursio is set up for Claude Code. Codex could not be set up: try again in Settings, Agents.")
         );
         assert_eq!(
             told(&[], &[Codex]).as_deref(),
-            Some("Codex could not be set up: you can try again in Settings, Agents.")
+            Some("Codex could not be set up: try again in Settings, Agents.")
         );
     }
 

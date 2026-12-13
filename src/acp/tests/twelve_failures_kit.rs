@@ -67,6 +67,13 @@ fn said_as(cause: &str, topics: &[&str]) -> Vec<(&'static str, String)> {
 
 // ---- where an agent puts the words of a failure
 
+/// What a provider cell reads and where it puts it: the files of `topics` have the rows, and each of `wires` is a place where the agent puts the words of a turn that failed.
+#[derive(Clone, Copy)]
+pub(super) struct Put<'a> {
+    topics: &'a [&'a str],
+    wires: &'a [Wire],
+}
+
 /// A place on the wire where an agent puts what failed its turn.
 #[derive(Clone, Copy)]
 pub(super) struct Wire {
@@ -305,7 +312,7 @@ fn panic_words(panic: &(dyn std::any::Any + Send)) -> String {
 
 /// The text of a test file (its path from `src/acp/`), for a cell that says another file holds it: None where the file is not there.
 fn source_of(file: &str) -> Option<String> {
-    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/acp").join(file)).ok()
+    std::fs::read_to_string(crate::testkit::tree::root().join("src/acp").join(file)).ok()
 }
 
 impl Matrix {
@@ -334,8 +341,9 @@ impl Matrix {
         self.rows.push((n, failure, result));
     }
 
-    /// A cell for which a provider says the rows of `cause` of the files of `topics`, in each of `wires`, and the Thread must tell each as `tells`.
-    pub(super) fn provider_says(&mut self, n: u8, failure: &'static str, agent: Agent, cause: &str, tells: Tells, topics: &[&str], wires: &[Wire]) {
+    /// A cell for which a provider says the rows of `cause` of the files of `put.topics`, in each of `put.wires`, and the Thread must tell each as `tells`.
+    pub(super) fn provider_says(&mut self, n: u8, failure: &'static str, agent: Agent, cause: &str, tells: Tells, put: Put<'_>) {
+        let Put { topics, wires } = put;
         self.cell(n, failure, || {
             let rows = said_as(cause, topics);
             if rows.is_empty() {
@@ -375,18 +383,19 @@ impl Matrix {
     /// `provider_cells`, for an agent that tells the balance of a provider that is used up in more than one way, by the wire that carries it: each way is the cell's name, what the Thread must tell, and the wires
     /// that it holds for (an agent whose card reads the status that the provider answered with tells it as that card does, and the same words in a place with no status are read by the words).
     pub(super) fn provider_cells_told(&mut self, agent: Agent, providers: &[&str], wires: &[Wire], balance: &[(&'static str, Tells, &[Wire])]) {
-        self.provider_says(2, "the sign-in runs out in a turn", agent, "signed_out", Tells::Cause(Cause::SignedOut), providers, wires);
-        self.provider_says(3, "a quota or a plan's limit", agent, "plan_limit", Tells::Plan, providers, wires);
+        let (of_providers, of_network) = (Put { topics: providers, wires }, Put { topics: NETWORK, wires });
+        self.provider_says(2, "the sign-in runs out in a turn", agent, "signed_out", Tells::Cause(Cause::SignedOut), of_providers);
+        self.provider_says(3, "a quota or a plan's limit", agent, "plan_limit", Tells::Plan, of_providers);
         for &(failure, tells, held_in) in balance {
-            self.provider_says(3, failure, agent, "no_balance", tells, providers, held_in);
+            self.provider_says(3, failure, agent, "no_balance", tells, Put { topics: providers, wires: held_in });
         }
-        self.provider_says(4, "a rate limit, when the agent gives up", agent, "rate_limit", Tells::Rate, providers, wires);
-        self.provider_says(5, "the model that was chosen is gone", agent, "no_model", Tells::Cause(Cause::NoModel), providers, wires);
-        self.provider_says(6, "the provider answers 5xx", agent, "busy", Tells::Cause(Cause::Busy), providers, wires);
-        self.provider_says(6, "the network is down", agent, "lost", Tells::Cause(Cause::Lost), NETWORK, wires);
-        self.provider_says(6, "the provider does not answer in time", agent, "timed_out", Tells::Cause(Cause::TimedOut), NETWORK, wires);
-        self.provider_says(6, "the name of the provider has no address", agent, "no_address", Tells::Cause(Cause::NoAddress), NETWORK, wires);
-        self.provider_says(7, "the context is too long", agent, "too_long", Tells::Cause(Cause::TooLong), providers, wires);
+        self.provider_says(4, "a rate limit, when the agent gives up", agent, "rate_limit", Tells::Rate, of_providers);
+        self.provider_says(5, "the model that was chosen is gone", agent, "no_model", Tells::Cause(Cause::NoModel), of_providers);
+        self.provider_says(6, "the provider answers 5xx", agent, "busy", Tells::Cause(Cause::Busy), of_providers);
+        self.provider_says(6, "the network is down", agent, "lost", Tells::Cause(Cause::Lost), of_network);
+        self.provider_says(6, "the provider does not answer in time", agent, "timed_out", Tells::Cause(Cause::TimedOut), of_network);
+        self.provider_says(6, "the name of the provider has no address", agent, "no_address", Tells::Cause(Cause::NoAddress), of_network);
+        self.provider_says(7, "the context is too long", agent, "too_long", Tells::Cause(Cause::TooLong), of_providers);
         self.pinned(
             7,
             "what was typed behind a failed turn waits for the person",

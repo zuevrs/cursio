@@ -48,6 +48,6 @@ fn both_commands_of_a_loaded_codex_session_show_what_they_printed() {
     let frames = [codex_call("T1", "echo one"), codex_words("T1", "one\n"), codex_call("T2", "echo two"), codex_words("T2", "two\n")];
     for (id, command, words) in [("T1", "echo one", "one"), ("T2", "echo two", "two")] {
         let row = row_after(VendorId::Codex, &frames, id);
-        assert_eq!((row.title.as_str(), printed(&row), row.state.clone()), (command, vec![words], chat::ToolState::Done), "{:?}", row.details);
+        assert_eq!((row.title.as_str(), printed(&row), row.state), (command, vec![words], chat::ToolState::Done), "{:?}", row.details);
     }
 }

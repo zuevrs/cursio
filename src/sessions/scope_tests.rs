@@ -121,7 +121,7 @@ fn the_rest_of_an_agent_comes_a_page_at_a_time_newest_first_and_has_no_session_t
     assert_eq!((second.len(), more), (25, true));
     assert_eq!(wanted_ids(30), ((0..30).map(|n| format!("o{n:02}")).collect(), false), "the last page has them all and says there is no more");
     assert_eq!(wanted_ids(31), ((0..30).map(|n| format!("o{n:02}")).collect(), false), "and so does a page for more than there are");
-    assert_eq!(wanted_ids(29).1, true, "one behind the page is more");
+    assert!(wanted_ids(29).1, "one behind the page is more");
     assert_eq!(rest_of(Product::Cursor, &wanted, &homes, 10, now), Rest::default(), "an agent that is asked, and not read from files, has no rest here");
     let _ = std::fs::remove_dir_all(&dir);
 }
