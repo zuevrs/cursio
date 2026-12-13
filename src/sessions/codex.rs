@@ -166,6 +166,11 @@ pub(crate) fn all(home: &Path, most: usize, within: Option<Duration>, now: Syste
     found
 }
 
+/// How many rollouts of the sessions that Codex keeps there are (the newest `MOST_FILES` of them, as a list reaches them), counted by their names and without opening one.
+pub(crate) fn count_rollouts(home: &Path) -> usize {
+    newest(&home.join("sessions"), &ENDS_KEPT, false).len()
+}
+
 /// The newest rollouts under `dir`, the newest first, with `put_away` for each: those whose names end as `ends` say.
 fn newest(dir: &Path, ends: &[&str], put_away: bool) -> Vec<(PathBuf, bool)> {
     let mut rollouts = Vec::new();

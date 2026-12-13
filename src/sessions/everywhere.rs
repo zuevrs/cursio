@@ -10,10 +10,10 @@ use super::*;
 const SLACK: usize = 3;
 
 /// A file that may be a session, and what it is the file of.
-struct Candidate {
-    at: SystemTime,
-    product: Product,
-    path: PathBuf,
+pub(super) struct Candidate {
+    pub(super) at: SystemTime,
+    pub(super) product: Product,
+    pub(super) path: PathBuf,
 }
 
 /// The sessions that are over, in any folder, the newest first, at most `most` of them. A session that is going on right
@@ -79,7 +79,7 @@ fn everywhere_found(homes: &Homes, most: usize, stop_at: usize, now: SystemTime)
 }
 
 /// The session a file tells of, when it tells of one that is over.
-fn read_head(candidate: &Candidate, live: &HashSet<String>, now: SystemTime) -> Option<Past> {
+pub(super) fn read_head(candidate: &Candidate, live: &HashSet<String>, now: SystemTime) -> Option<Past> {
     let (path, at) = (&candidate.path, candidate.at);
     // Written to a moment ago: that session is going on.
     let going = now.duration_since(at).is_ok_and(|ago| ago < LIVE);
@@ -127,11 +127,11 @@ fn files_in_folders(dir: &Path, product: Product, into: &mut Vec<Candidate>) {
     }
 }
 
-fn claude_files(home: &Path, into: &mut Vec<Candidate>) {
+pub(super) fn claude_files(home: &Path, into: &mut Vec<Candidate>) {
     files_in_folders(&home.join("projects"), Product::Claude, into);
 }
 
-fn omp_files(product: Product, home: &Path, into: &mut Vec<Candidate>) {
+pub(super) fn omp_files(product: Product, home: &Path, into: &mut Vec<Candidate>) {
     files_in_folders(&home.join("sessions"), product, into);
 }
 

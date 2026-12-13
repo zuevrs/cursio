@@ -186,6 +186,7 @@ impl Workspace {
             session_all: self.files.card.list_saved().0,
             session_chips: self.files.card.list_saved().1,
             session_groups: self.files.card.groups_saved(),
+            session_rest: self.files.card.rest_saved(),
             // The headings of the computers that are folded, by name: this Mac's window keeps them, as it keeps the Sessions' groups (`State::computers_folded`).
             computers_folded: if self.machine.is_none() { self.machines.read(cx).folded_names() } else { Vec::new() },
             screen_first: self.screen_first,
@@ -303,12 +304,29 @@ impl Workspace {
         // So has a scope of the strip: it is every project again.
         self.drop_gone_scope();
         let state = self.state(cx);
+        self.note_begun(&state, cx);
         let text = serde_json::to_string(&state).ok()?;
         // A write that did not go through is not what was written last: the layout is written again, as it was when the save was the window's own.
         if State::last_save_failed(self.machine.as_deref()) {
             self.last_saved.clear();
         }
         (text != self.last_saved).then_some((state, text))
+    }
+
+    /// Keeps what the panes of this window hold as the sessions that Cursio began (`sessions::begun`), and says where the Projects are to the readers that have no window to ask
+    /// (`sessions::scope::publish`). Both ride on the layout that is saved, which every change to a pane passes; a session that is held is written down once.
+    fn note_begun(&self, state: &State, cx: &gpui_kit::App) {
+        if self.machine.is_some() || !self.persist {
+            return;
+        }
+        for tab in &state.tabs {
+            for (pane, agent) in &tab.agents {
+                let (Some(product), Some(id)) = (agent.product, agent.session.as_deref()) else { continue };
+                let cwd = self.panes.get(pane).and_then(|pane| pane.terminal.read(cx).cwd.clone());
+                crate::sessions::begun::note(product, id, cwd.as_deref());
+            }
+        }
+        crate::sessions::scope::publish(self.scope_projects(cx));
     }
 
     // ---- appearance ------------------------------------------------------

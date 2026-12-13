@@ -245,6 +245,7 @@ impl Workspace {
         // The tests of the window never read the sessions of the computer they run on (they are given an index: `set_test_words`).
         if stale && self.goto.reading_words.is_none() && !cfg!(test) {
             let before = self.goto.words.clone();
+            let projects = self.scope_projects(cx);
             self.goto.reading_words = Some(cx.spawn(async move |this, cx| {
                 let path = session_index::path();
                 let known = match before {
@@ -268,8 +269,8 @@ impl Workspace {
                     .background_executor()
                     .spawn(async move {
                         let homes = sessions::Homes::here()?;
-                        let sources = word_sources(&homes, sessions::wall_now());
-                        Some(session_index::refresh(&path, &sources, limit, earlier.as_deref()))
+                        let sources = word_sources(&homes, &projects, sessions::wall_now());
+                        Some(session_index::refresh_keeping(&path, &sources, limit, earlier.as_deref()))
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
@@ -577,10 +578,12 @@ impl Workspace {
     }
 }
 
-/// The sessions that the index of the words is made of: those that are over, in every folder (the list that the Sessions panel calls All
-/// folders), of the agents that keep a file of their own. A session that is going on is not in it until it is over.
-fn word_sources(homes: &sessions::Homes, now: SystemTime) -> Vec<session_index::Source> {
-    sessions::earlier_everywhere(homes, session_index::MOST_THREADS, now).iter().filter_map(session_index::Source::of).collect()
+/// The sessions that the index of the words is made of: those that are over, in the folders of the Projects and the ones that Cursio began (the list that the Sessions panel calls All
+/// folders, before the rest of an agent is asked for: `sessions::scope`), of the agents that keep a file of their own. A session that is going on is not in it until it is over. What the
+/// index had of the others stays in it (`session_index::refresh_keeping`).
+fn word_sources(homes: &sessions::Homes, projects: &[PathBuf], now: SystemTime) -> Vec<session_index::Source> {
+    let wanted = sessions::scope::Wanted::for_projects(projects, &sessions::begun::all());
+    sessions::scope::earlier_wanted_counted(&wanted, homes, session_index::MOST_THREADS, now).0.iter().filter_map(session_index::Source::of).collect()
 }
 
 /// Reads the sessions of `roots` (the project in front and the recent ones), up to `each` per project, and then those of the other projects that the
@@ -622,7 +625,9 @@ fn elsewhere(known: &[Heard], listed: &[PathBuf], homes: &sessions::Homes, most:
         return Vec::new();
     }
     let mut found: Vec<Heard> = Vec::new();
-    for past in sessions::earlier_everywhere(homes, most, now) {
+    // Only the folders of the listed projects are read (`sessions::scope`): the sessions of every other folder were read to be left out.
+    let wanted = sessions::scope::Wanted::for_projects(listed, &[]);
+    for past in sessions::scope::earlier_wanted_counted(&wanted, homes, most, now).0 {
         if past.id.is_empty() || known.iter().any(|one| one.past.product == past.product && one.past.id == past.id) {
             continue;
         }

@@ -9264,6 +9264,10 @@ pub struct State {
     /// How the list of sessions was put in groups, and which groups were folded or ordered by hand. Not said: no groups.
     #[serde(skip_serializing_if = "SessionGroups::is_default")]
     pub session_groups: SessionGroups,
+    /// The agents whose other sessions (those of no Project's folder, which Cursio did not begin) the list of All folders brings, by name as `Product::key` says them. Not said: none, and
+    /// the list is of the Projects' folders and of what was begun here.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub session_rest: Vec<String>,
     /// The projects whose tabs were folded into one chip in the strip (their root folders).
     #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "folders_as_text")]
     pub folded: Vec<std::path::PathBuf>,
@@ -11346,6 +11350,7 @@ mod tests {
             session_names: [("claude:5f2c".to_string(), "the parser rewrite".to_string())].into(),
             session_all: true,
             session_chips: vec!["claude".into(), "omp".into()],
+            session_rest: vec!["codex".into()],
             session_groups: SessionGroups {
                 by: "agent".into(),
                 by_hand: true,
@@ -11562,6 +11567,9 @@ mod tests {
         assert!(text.contains(r#""session_chips":["claude","omp"]"#));
         let plain = serde_json::to_string(&State { session_all: false, session_chips: Vec::new(), ..state.clone() }).unwrap();
         assert!(!plain.contains("session_all") && !plain.contains("session_chips"));
+        // The agents whose other sessions the list brings are written as their names, and none at all when none was asked for.
+        assert!(text.contains(r#""session_rest":["codex"]"#));
+        assert!(!serde_json::to_string(&State { session_rest: Vec::new(), ..state.clone() }).unwrap().contains("session_rest"));
         // The groups of the list are written as the way, the order the person gave and the folded ones, and a list as it begins writes no key; a word of
         // a newer build that this one does not know is read as it is and does no harm (`workspace/card/session_groups.rs` turns it into no groups).
         assert!(text.contains(r#""session_groups":{"by":"agent","by_hand":true,"order":{"agent":["agent:omp","agent:claude"]},"collapsed":["agent:claude"]}"#), "{text}");
@@ -11837,7 +11845,7 @@ mod tests {
         assert!(!state.usage_month);
         assert!(state.projects.is_empty());
         assert!(state.session_names.is_empty());
-        assert!(!state.session_all && state.session_chips.is_empty());
+        assert!(!state.session_all && state.session_chips.is_empty() && state.session_rest.is_empty());
         assert!(state.folded.is_empty());
     }
 

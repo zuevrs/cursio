@@ -97,10 +97,12 @@ impl Kept {
     }
 }
 
-/// The Threads of this Mac as the index is given them. None are listed where the folders of the agents cannot be found.
+/// The Threads of this Mac as the index is given them: those of the folders of the Projects and the ones that Cursio began, and not the rest of what the agents keep (`sessions::scope`).
+/// None are listed where the folders of the agents cannot be found, and none until a window has said where the Projects are.
 fn read() -> Vec<Entry> {
     let Some(homes) = sessions::Homes::here() else { return Vec::new() };
-    entries(&sessions::earlier_everywhere(&homes, MOST_THREADS, sessions::wall_now()))
+    let wanted = sessions::scope::Wanted::for_projects(&sessions::scope::published(), &sessions::begun::all());
+    entries(&sessions::scope::earlier_wanted_counted(&wanted, &homes, MOST_THREADS, sessions::wall_now()).0)
 }
 
 /// The link that a pressed result carries, when it is one of ours that opens a Thread: any other address that an item of the index could be known by is no Thread, and what is not read is never opened.

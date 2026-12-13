@@ -57,6 +57,8 @@ mod session_stop;
 mod session_markdown;
 mod session_stands;
 mod session_tail;
+// The lines at the foot of the list of All folders that bring the rest of an agent's sessions, a page at a time (`sessions::scope`).
+mod session_rest;
 // The past sessions as plain rows of the list of tabs, and the body of the card of the strip (his A1089a).
 mod past_rows;
 // The past sessions of the projects of the list that are not in front: what is read for them and the rows made of it (his A1234b).
@@ -260,6 +262,11 @@ pub(super) struct Card {
     states: std::collections::BTreeSet<session_stands::Posture>,
     /// The list is of all folders and not of the project that is shown. Kept with the layout.
     all_folders: bool,
+    /// The agents whose other sessions (those of no Project's folder, which Cursio did not begin) the list of All folders brings, and how many rows of each are asked for: a page for
+    /// each press (`sessions::scope::PAGE`). Which agents is kept with the layout; how far each was brought is not.
+    rest: Vec<(sessions::Product, usize)>,
+    /// What the list was read with is not what is asked now (a line of the rest was pressed): it is read again at once and not when its time comes.
+    rest_asked: bool,
     /// How the list is put in groups: the way, the order of the groups and which are folded to their head (`session_groups`). Kept with the layout.
     groups: session_groups::View,
     /// Where the sessions ran (their project, and what kind of folder it is), read from the disk once for each folder (`session_group_rows`).
@@ -421,6 +428,21 @@ impl Card {
         (self.all_folders, self.chips.iter().cloned().collect())
     }
 
+    /// The agents whose other sessions the list of All folders brought when the layout was kept: a page of each (a name that no agent of files has is let go).
+    pub(super) fn with_rest(mut self, saved: &[String]) -> Card {
+        for product in saved.iter().filter_map(|key| sessions::scope::file_agent_of(key)) {
+            if !self.rest.iter().any(|(asked, _)| *asked == product) {
+                self.rest.push((product, sessions::scope::PAGE));
+            }
+        }
+        self
+    }
+
+    /// What the layout keeps of the rest: the agents whose other sessions are brought, by name.
+    pub(super) fn rest_saved(&self) -> Vec<String> {
+        self.rest.iter().map(|(product, _)| product.key().to_string()).collect()
+    }
+
     /// How the list of sessions was put in groups when the layout was kept.
     pub(super) fn with_groups(mut self, saved: &crate::config::SessionGroups) -> Card {
         self.groups = session_groups::View::from_saved(saved);
@@ -518,6 +540,7 @@ impl Card {
             all: self.all_folders,
             list,
             cut,
+            behind: Vec::new(),
             trouble: None,
             at,
             digests: HashMap::new(),
@@ -560,6 +583,9 @@ pub(super) struct Earlier {
     pub(super) list: Vec<sessions::Past>,
     /// The read stopped at its cap with sessions behind it: the list is the newest of what there is, and says so (`cut_words`). Not while the read ended by itself, even if it ended at the cap.
     pub(super) cut: bool,
+    /// What stands behind the rows of each agent that keeps files, for the list of All folders: how many files are not rows, and whether the rest of the agent was asked for
+    /// (`sessions::scope::Behind`). None for the list of a project.
+    pub(super) behind: Vec<sessions::scope::Behind>,
     /// Why they could not be read, when they could not.
     pub(super) trouble: Option<String>,
     pub(super) at: Instant,
@@ -798,6 +824,15 @@ fn earlier_in(far: Option<&Arc<Far>>, root: &Path, all: bool) -> Result<(Vec<ses
             Ok((told.earlier.iter().map(|session| session.past(now)).collect(), false))
         }
     }
+}
+
+/// The list of All folders as it is read now (`sessions::scope`): the sessions of the Projects' folders and the ones that were begun here, the newest `read_cap` of them, and the rest of the
+/// agents whose rest was asked for; whether the first were cut, and what stands behind the rows of each agent.
+fn earlier_in_scope(projects: &[PathBuf], open: &[(sessions::Product, usize)]) -> (Vec<sessions::Past>, bool, Vec<sessions::scope::Behind>) {
+    let Some(homes) = sessions::Homes::here() else { return (Vec::new(), false, Vec::new()) };
+    let wanted = sessions::scope::Wanted::for_projects(projects, &sessions::begun::all());
+    let scoped = sessions::scope::earlier_scoped(&wanted, open, &homes, session_rows::read_cap(true), sessions::wall_now());
+    (scoped.rows, scoped.cut, scoped.behind)
 }
 
 /// How many sessions of dsh's workers are read from its logs for one answer, the newest first: a project that a superagent has worked in for a long while has a worktree for each ticket.
@@ -1652,17 +1687,21 @@ impl Workspace {
     /// of the tabs, which reads them while no panel is open, for longer.
     fn card_read_earlier_within(&mut self, root: &Path, within: Duration, cx: &mut Context<Self>) {
         let all = self.session_all();
-        let fresh = self
-            .files
-            .card
-            .earlier
-            .as_ref()
-            .is_some_and(|earlier| earlier.root == root && earlier.all == all && earlier.at.elapsed() < within);
+        let fresh = !self.files.card.rest_asked
+            && self
+                .files
+                .card
+                .earlier
+                .as_ref()
+                .is_some_and(|earlier| earlier.root == root && earlier.all == all && earlier.at.elapsed() < within);
         if fresh || self.files.card.reading.is_some() {
             return;
         }
+        self.files.card.rest_asked = false;
         let root = root.to_path_buf();
         let far = self.far.clone();
+        // The list of All folders is what is in scope and the rest that was asked for; the folders of the Projects are the window's to say (`sessions::scope`).
+        let scope = (all && far.is_none()).then(|| (self.scope_projects(cx), self.files.card.rest.clone()));
         // A project that has no list yet is shown the newest rows from the newest files at once, and the whole list is read behind them: with thousands of sessions the first rows
         // were waiting for every head to be read (`earlier_listed_first`). Not in a test, which reads from the files it made and counts on one answer.
         let first = !cfg!(test)
@@ -1687,7 +1726,7 @@ impl Workspace {
                         // Only if the project is still the one in front's and nothing was read for it in the meantime.
                         if !this.files.card.earlier.as_ref().is_some_and(|earlier| earlier.root == root && earlier.all == all) {
                             crate::start_log::note("sessions_read", rows.len());
-                            this.earlier_arrived(root.clone(), all, Ok((rows, false)), cx);
+                            this.earlier_arrived(root.clone(), all, Ok((rows, false, Vec::new())), cx);
                         }
                     });
                 }
@@ -1696,7 +1735,10 @@ impl Workspace {
             // Off the window's thread, as a folder that may not answer is read (`read_later`): a disk that stands still holds this read and nothing else.
             let read = crate::read_later::off_the_window(cx.background_executor(), move || {
                 let began = Instant::now();
-                let read = earlier_in(far.as_ref(), &asked, all);
+                let read = match scope {
+                    Some((projects, open)) => Ok(earlier_in_scope(&projects, &open)),
+                    None => earlier_in(far.as_ref(), &asked, all).map(|(list, cut)| (list, cut, Vec::new())),
+                };
                 crate::start_log::note("sessions_scan_ms", began.elapsed().as_millis());
                 read
             })
@@ -1704,17 +1746,17 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 this.files.card.reading = None;
                 this.files.card.reading_watch = None;
-                crate::start_log::note("sessions_read", read.as_ref().map_or(0, |(list, _)| list.len()));
+                crate::start_log::note("sessions_read", read.as_ref().map_or(0, |(list, _, _)| list.len()));
                 this.earlier_arrived(root, all, read, cx);
             });
         }));
     }
 
     /// What was read of the earlier sessions of `root` is the list that the card shows from now on: it is drawn again when it says something other than the one it replaces.
-    fn earlier_arrived(&mut self, root: PathBuf, all: bool, read: Result<(Vec<sessions::Past>, bool), String>, cx: &mut Context<Self>) {
-        let (list, cut, trouble) = match read {
-            Ok((list, cut)) => (list, cut, None),
-            Err(why) => (Vec::new(), false, Some(why)),
+    fn earlier_arrived(&mut self, root: PathBuf, all: bool, read: Result<(Vec<sessions::Past>, bool, Vec<sessions::scope::Behind>), String>, cx: &mut Context<Self>) {
+        let (list, cut, behind, trouble) = match read {
+            Ok((list, cut, behind)) => (list, cut, behind, None),
+            Err(why) => (Vec::new(), false, Vec::new(), Some(why)),
         };
         // Another computer's clock is not ours: what was told is how long ago, so a
         // session is the same one when it is the same to the minute.
@@ -1727,7 +1769,12 @@ impl Workspace {
                 .collect()
         };
         let same = self.files.card.earlier.as_ref().is_some_and(|earlier| {
-            earlier.root == root && earlier.all == all && earlier.trouble == trouble && earlier.cut == cut && key(&earlier.list) == key(&list)
+            earlier.root == root
+                && earlier.all == all
+                && earlier.trouble == trouble
+                && earlier.cut == cut
+                && earlier.behind == behind
+                && key(&earlier.list) == key(&list)
         });
         // What was read of their files stays while the list is read again.
         let digests = self
@@ -1739,11 +1786,25 @@ impl Workspace {
             .map(|earlier| earlier.digests.clone())
             .unwrap_or_default();
         let id = NEXT_EARLIER_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        self.files.card.earlier = Some(Earlier { id, root, all, list, cut, trouble, at: Instant::now(), digests });
+        self.files.card.earlier = Some(Earlier { id, root, all, list, cut, behind, trouble, at: Instant::now(), digests });
         if !same {
             cx.notify();
         }
         self.card_read_digests(cx);
+    }
+
+    /// The folders that the list of All folders is of: the Projects that the window lists, and the project and the folder of every pane of every tab that is open, so that the folder of
+    /// the tab in front is in it whether or not it was ever listed (`sessions::scope`). A Computer's folders are not this Mac's: a window of one has none.
+    pub(super) fn scope_projects(&self, cx: &gpui_kit::App) -> Vec<PathBuf> {
+        if self.machine.is_some() {
+            return Vec::new();
+        }
+        let mut folders = self.listed_projects();
+        folders.extend((0..self.tabs.len()).filter_map(|ix| self.tab_root_at(ix)));
+        folders.extend(self.panes.values().filter_map(|pane| pane.terminal.read(cx).cwd.clone()));
+        let mut seen = HashSet::new();
+        folders.retain(|folder| seen.insert(folder.clone()));
+        folders
     }
 
     /// The agents that are asked which sessions they have in the project: those of the chat list that are on this computer,

@@ -132,6 +132,11 @@ pub(crate) use live::homes_for_test;
 // The same list that also says whether it was cut (`everywhere::earlier_everywhere_counted`) is asked by its path, and only by the window's Sessions panel.
 pub(crate) mod everywhere;
 pub use everywhere::earlier_everywhere;
+// What the default lists are made of: the folders of the Projects and what Cursio began, and the rest of an agent only when it is asked for.
+pub(crate) mod begun;
+pub(crate) mod scope;
+#[cfg(test)]
+mod scope_tests;
 // What the heads of the files said, kept from one list to the next, so that a list of a thousand files is a thousand stats.
 pub(crate) mod head_index;
 // The sessions that run right now on this computer, whoever started them, for the group `Running` of the Sessions panel (design41):
@@ -973,7 +978,11 @@ fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep:
 /// `earlier_where`, and with the rows how many there were before the cut to `most`: more than `most` is a list that was cut, which a second read for `most + 1` rows used to be
 /// asked to tell (the cut keeps `most` rows whenever there are more of them, so the two say the same, and the files are read once).
 fn earlier_where_counted(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep: impl Fn(&Past) -> bool, reach: Reach<'_>) -> (Vec<Past>, usize) {
-    let roots = project_roots(root);
+    earlier_where_counted_in(&project_roots(root), homes, most, now, keep, reach)
+}
+
+/// `earlier_where_counted` for any set of places, which is what the default scope reads (`scope`): the places of every Project at once, and the folders that begun sessions were in.
+fn earlier_where_counted_in(roots: &[PathBuf], homes: &Homes, most: usize, now: SystemTime, keep: impl Fn(&Past) -> bool, reach: Reach<'_>) -> (Vec<Past>, usize) {
     let mut all = Vec::new();
     for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi] {
         // In one folder that both are told to keep their sessions in, whose is which cannot be told: they are omp's, as
@@ -982,17 +991,17 @@ fn earlier_where_counted(root: &Path, homes: &Homes, most: usize, now: SystemTim
             continue;
         }
         if let Some(store) = product.spec().sessions {
-            all.extend(store.sessions(&roots, store.home_in(homes), now, false, reach));
+            all.extend(store.sessions(roots, store.home_in(homes), now, false, reach));
         }
     }
     // What the heads said of the files is written down for the next list (`head_index`).
     head_index::flush();
     // A session that a Thread of this folder recorded and that omp or pi filed in another folder (omp, begun in the home folder, works in `/tmp`): the
     // Thread knows the folder it was begun in, the agent's file says only where the agent was (`filed::recorded_in`, fix174).
-    let recorded = filed::recorded_in(&roots, homes, now, &all);
+    let recorded = filed::recorded_in(roots, homes, now, &all);
     all.extend(recorded);
     for dir in dsh_session_dirs(homes) {
-        all.extend(crate::vendors::dsh::dsh_past_sessions(&roots, &dir, now));
+        all.extend(crate::vendors::dsh::dsh_past_sessions(roots, &dir, now));
     }
     all.retain(|past| keep(past));
     all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));

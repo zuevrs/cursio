@@ -45,9 +45,11 @@ fn claude_session(homes: &sessions::Homes, root: &str, id: &str, said: &str, ans
     file.set_modified(at).unwrap();
 }
 
+/// Mended to the new fact: the index is made of the sessions in the folders of the Projects (and of the ones Cursio began: `sessions::scope`), no longer of every folder, so a
+/// session in a folder that is no Project's is not read into it.
 #[cfg(unix)]
 #[test]
-fn the_index_is_made_of_the_sessions_that_are_over_in_every_folder_and_finds_what_was_said_and_not_what_a_tool_printed() {
+fn the_index_is_made_of_the_sessions_that_are_over_in_the_projects_folders_and_finds_what_was_said_and_not_what_a_tool_printed() {
     let dir = folder("every");
     let homes = homes_in(&dir);
     let now = SystemTime::now();
@@ -56,13 +58,16 @@ fn the_index_is_made_of_the_sessions_that_are_over_in_every_folder_and_finds_wha
     claude_session(&homes, "/work/docs", "22222222-bbbb", "write the changelog", "the changelog has the release notes", "OTHERTOOL", now - a_week);
     // One that Claude says is going on (its program is there): it is not in the index until it is over.
     claude_session(&homes, "/work/live", "33333333-cccc", "a lockfile that is live", "still going", "x", now);
+    // One in a folder that is no Project's: it is over, and it is not read.
+    claude_session(&homes, "/elsewhere/tools", "55555555-eeee", "the lockfile of a tool", "nothing to regenerate here", "x", now - a_day / 2);
     std::fs::create_dir_all(homes.claude.join("sessions")).unwrap();
     let alive = json!({"pid": std::process::id(), "sessionId": "33333333-cccc"});
     std::fs::write(homes.claude.join("sessions").join("live.json"), alive.to_string()).unwrap();
 
-    let sources = word_sources(&homes, now);
+    let projects = [PathBuf::from("/work/api"), PathBuf::from("/work/docs"), PathBuf::from("/work/live")];
+    let sources = word_sources(&homes, &projects, now);
     let ids: Vec<&str> = sources.iter().map(|source| source.id.as_str()).collect();
-    assert_eq!(ids, ["11111111-aaaa", "22222222-bbbb"], "newest first, every folder, none that is going on");
+    assert_eq!(ids, ["11111111-aaaa", "22222222-bbbb"], "newest first, the folders of the Projects, none that is going on, none of a folder that is no Project's");
     assert!(sources.iter().all(|source| source.file.is_file()));
 
     let index_at = dir.join("data").join(session_index::FILE);
@@ -92,8 +97,9 @@ fn a_session_that_is_over_by_the_time_of_the_next_look_comes_into_the_index_and_
     let now = SystemTime::now();
     let a_day = Duration::from_secs(86_400);
     claude_session(&homes, &whole("/work/api"), "11111111-aaaa", "first topic is migrations", "migrations are done", "x", now - a_day);
+    let projects = [PathBuf::from(whole("/work/api")), PathBuf::from(whole("/work/web"))];
     let index_at = dir.join("data").join(session_index::FILE);
-    let Refreshed::New(first) = session_index::refresh(&index_at, &word_sources(&homes, now), 8 << 20, None) else { panic!("built") };
+    let Refreshed::New(first) = session_index::refresh(&index_at, &word_sources(&homes, &projects, now), 8 << 20, None) else { panic!("built") };
     assert_eq!(first.threads(), 1);
     // What the last run saved is what the next window asks at once, before the files are looked at.
     let saved = session_index::Index::load(&index_at, 8 << 20).expect("the file that was saved is read back");
@@ -101,7 +107,7 @@ fn a_session_that_is_over_by_the_time_of_the_next_look_comes_into_the_index_and_
     assert_eq!(saved.search(&Words::parse("migrations").unwrap(), 8).hits.len(), 1);
     // A session that ended since comes in with the next look.
     claude_session(&homes, &whole("/work/web"), "44444444-dddd", "second topic is the sidebar", "the sidebar is narrower", "x", now - a_day / 2);
-    let Refreshed::New(next) = session_index::refresh(&index_at, &word_sources(&homes, now), 8 << 20, Some(&saved)) else { panic!("a new session is read") };
+    let Refreshed::New(next) = session_index::refresh(&index_at, &word_sources(&homes, &projects, now), 8 << 20, Some(&saved)) else { panic!("a new session is read") };
     assert_eq!(next.threads(), 2);
     assert_eq!(next.search(&Words::parse("sidebar").unwrap(), 8).hits.len(), 1);
     // A limit of nothing is off: the caller never gets as far as reading.

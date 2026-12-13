@@ -127,6 +127,13 @@ impl Index {
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// How many answers are kept: each head that a list opened is one (a test counts what a list read by it).
+    #[cfg(test)]
+    pub(crate) fn kept_len(&self) -> usize {
+        let mut inner = self.held();
+        self.loaded(&mut inner).len()
+    }
+
     /// The answers of the file, read once: none when it is not there, not whole, or not of this `PARSER`.
     fn loaded<'a>(&self, inner: &'a mut Inner) -> &'a mut HashMap<String, Entry> {
         inner.entries.get_or_insert_with(|| {

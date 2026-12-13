@@ -19,10 +19,14 @@ pub(super) enum Tail {
     Ask(String),
     /// The fold of the sessions with no title: `No title (N)`, or `Hide no title (N)` when it is open.
     Untitled,
+    /// An agent's line that brings a page of the sessions that are in no Project's folder and were not begun here: `Show all sessions of ...`, then `Show more ...`. By the agent's key.
+    Rest(String),
+    /// The line that puts what `Rest` brought away again: `Hide other sessions of ...`. By the agent's key.
+    RestHide(String),
 }
 
 /// The stops at the foot of the list, in the order the rows are drawn.
-pub(super) fn tail_of(more: bool, only_archived: bool, asks: Vec<String>, untitled: bool) -> Vec<Tail> {
+pub(super) fn tail_of(more: bool, only_archived: bool, asks: Vec<String>, rests: Vec<Tail>, untitled: bool) -> Vec<Tail> {
     let mut tail = Vec::new();
     if only_archived {
         tail.push(Tail::OnlyArchived);
@@ -31,6 +35,7 @@ pub(super) fn tail_of(more: bool, only_archived: bool, asks: Vec<String>, untitl
         tail.push(Tail::More);
     }
     tail.extend(asks.into_iter().map(Tail::Ask));
+    tail.extend(rests);
     if untitled {
         tail.push(Tail::Untitled);
     }
@@ -71,10 +76,10 @@ impl Workspace {
         if self.sessions_are_rows() {
             // The past rows of the list have `Show N more` at their foot and no other row to press: the archived and the untitled sessions, an agent's own line and what a search found
             // only among the archived ones are the card's (`past_rows.rs`).
-            return tail_of(hidden > 0 || folds, false, Vec::new(), false);
+            return tail_of(hidden > 0 || folds, false, Vec::new(), Vec::new(), false);
         }
         // The card has no fold of the archived ones at its foot either: the switch is in its funnel (`funnel_lines_in_list`), so no stop is there.
-        tail_of(hidden > 0 || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0)
+        tail_of(hidden > 0 || folds, only_in_archived(filter, arranged), self.asked_stops(root), self.rest_stops(root, filter), arranged.untitled > 0)
     }
 
     /// What a press does on a stop (the click of its row, and Enter and Space on it).
@@ -84,6 +89,8 @@ impl Workspace {
             Tail::OnlyArchived => self.files.card.show_archived = true,
             Tail::Untitled => self.files.card.show_untitled = !self.files.card.show_untitled,
             Tail::Ask(name) => self.press_ask(name, cx),
+            Tail::Rest(key) => self.press_rest(key, true, cx),
+            Tail::RestHide(key) => self.press_rest(key, false, cx),
         }
         cx.notify();
     }
@@ -125,13 +132,19 @@ mod tests {
     #[test]
     fn the_stops_come_in_the_order_the_rows_are_drawn_and_only_those_that_are_there() {
         let asks = || vec!["Claude Code".to_string(), "Codex".to_string()];
-        assert_eq!(tail_of(true, false, asks(), false), [Tail::More, Tail::Ask("Claude Code".into()), Tail::Ask("Codex".into())]);
-        assert_eq!(tail_of(false, true, Vec::new(), false), [Tail::OnlyArchived], "the line of a search that only the archived ones answer is a stop");
-        assert_eq!(tail_of(true, true, Vec::new(), false), [Tail::OnlyArchived, Tail::More], "and it comes first");
-        assert!(tail_of(false, false, Vec::new(), false).is_empty(), "a list with nothing under its last session has no stop under it");
+        assert_eq!(tail_of(true, false, asks(), Vec::new(), false), [Tail::More, Tail::Ask("Claude Code".into()), Tail::Ask("Codex".into())]);
+        assert_eq!(tail_of(false, true, Vec::new(), Vec::new(), false), [Tail::OnlyArchived], "the line of a search that only the archived ones answer is a stop");
+        assert_eq!(tail_of(true, true, Vec::new(), Vec::new(), false), [Tail::OnlyArchived, Tail::More], "and it comes first");
+        assert!(tail_of(false, false, Vec::new(), Vec::new(), false).is_empty(), "a list with nothing under its last session has no stop under it");
         // `design26_sessions_door` s2: the fold of the sessions with no title is the last stop (it is drawn there).
-        assert_eq!(tail_of(true, false, asks(), true), [Tail::More, Tail::Ask("Claude Code".into()), Tail::Ask("Codex".into()), Tail::Untitled]);
-        assert_eq!(tail_of(false, false, Vec::new(), true), [Tail::Untitled]);
+        assert_eq!(tail_of(true, false, asks(), Vec::new(), true), [Tail::More, Tail::Ask("Claude Code".into()), Tail::Ask("Codex".into()), Tail::Untitled]);
+        assert_eq!(tail_of(false, false, Vec::new(), Vec::new(), true), [Tail::Untitled]);
+        // The lines that bring the rest of an agent stand after the agents' own lines and before the fold of the untitled ones, as they are drawn.
+        let rests = || vec![Tail::Rest("claude".into()), Tail::RestHide("claude".into())];
+        assert_eq!(
+            tail_of(true, false, asks(), rests(), true),
+            [Tail::More, Tail::Ask("Claude Code".into()), Tail::Ask("Codex".into()), Tail::Rest("claude".into()), Tail::RestHide("claude".into()), Tail::Untitled]
+        );
     }
 
     #[test]

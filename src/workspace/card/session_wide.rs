@@ -23,10 +23,11 @@ pub(super) fn beyond<'a>(own: &[sessions::Past], wide: &'a [sessions::Past], at_
 }
 
 impl Workspace {
-    /// Whether the words typed in the panel look through every project and not only the one in front: where the list is of this computer's project. The list of every folder has all of them already,
-    /// the list of another computer is of its project, and the past rows of the list of tabs have a block for each project of their own (`past_blocks`).
+    /// Whether the words typed in the panel look through every project and not only the one in front: where the list is of this computer's folders. The list of All folders is of the projects'
+    /// folders and what Cursio began until the rest of an agent is asked for (`sessions::scope`), so words look through the others' folders themselves. The list of another computer is of its
+    /// project, and the past rows of the list of tabs have a block for each project of their own (`past_blocks`).
     pub(super) fn session_search_is_wide(&self, cx: &gpui_kit::App) -> bool {
-        self.machine.is_none() && !self.sessions_are_rows() && !self.session_all() && !self.session_filter(cx).text.trim().is_empty()
+        self.machine.is_none() && !self.sessions_are_rows() && !self.session_filter(cx).text.trim().is_empty()
     }
 
     /// What was read of every folder, while the words typed look through them and it was read for the project that the panel is of.

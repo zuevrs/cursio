@@ -5036,6 +5036,7 @@ Filter sessions	Фильтр сессий
 Reading sessions…	Читаем сессии…
 The earlier sessions did not load	Прошлые сессии не загрузились
 No sessions in any folder	Нет сессий ни в одной папке
+No sessions in your projects	В ваших проектах нет сессий
 No sessions in this project	В этом проекте нет сессий
 No sessions here	Здесь нет сессий
 No session matches that	Ни одна сессия не подходит
@@ -5045,6 +5046,12 @@ Sessions with no title	Сессии без названия
 First called: {title}.	Сначала называлась: {title}.
 Copied the session id	Id сессии скопирован
 Copied the command that resumes it	Команда возобновления скопирована
+# src/workspace/card/session_rest.rs
+Hide other sessions of {name}	Скрыть остальные сессии {name}
+Other sessions of {name}	Остальные сессии {name}
+Sessions in folders outside your projects that Cursio did not start.	Сессии из папок вне ваших проектов, которые Cursio не запускал.
+Show all sessions of {name} ({left})	Показать все сессии {name} ({left})
+Show more sessions of {name} ({left})	Показать ещё сессии {name} ({left})
 # src/workspace/card/ship_depth.rs
 Stashes · {count}	Отложенное · {count}
 Put {title} aside	Отложено: {title}

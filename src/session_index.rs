@@ -966,6 +966,17 @@ pub enum Refreshed {
 /// the index would be more than `limit` bytes. A file is read when it is new or its size or time are not what the index has (`previous`,
 /// or the file at `path` when there is none); one that is gone is dropped. This reads files: it is for a thread of its own.
 pub fn refresh(path: &Path, sources: &[Source], limit: u64, previous: Option<&Index>) -> Refreshed {
+    refresh_with(path, sources, limit, previous, false)
+}
+
+/// `refresh` for sources that are only some of the Threads there are (the default scope of the lists, `sessions::scope`): a Thread that the index had and that `sources` does not
+/// name stays in it as it was, and is not read again, for as long as its file is there and the size allows. The words of the rest of what the agents keep are not read until
+/// they are in `sources`.
+pub fn refresh_keeping(path: &Path, sources: &[Source], limit: u64, previous: Option<&Index>) -> Refreshed {
+    refresh_with(path, sources, limit, previous, true)
+}
+
+fn refresh_with(path: &Path, sources: &[Source], limit: u64, previous: Option<&Index>, keep_others: bool) -> Refreshed {
     let dir = path.parent().unwrap_or(Path::new("."));
     let Some(_lock) = Lock::take(dir) else { return Refreshed::Busy };
     let loaded;
@@ -1029,6 +1040,25 @@ pub fn refresh(path: &Path, sources: &[Source], limit: u64, previous: Option<&In
         spent += cost;
         taken.insert(session);
         kept.push(record);
+    }
+    if keep_others && let Some(before) = before {
+        for record in &before.records {
+            if spent >= limit {
+                break;
+            }
+            let session = (record.product.key(), record.id.as_str());
+            if taken.contains(&session) || !std::fs::metadata(&record.file).is_ok_and(|meta| meta.is_file()) {
+                continue;
+            }
+            let cost = record.cost();
+            if spent + cost > limit {
+                skipped += 1;
+                continue;
+            }
+            spent += cost;
+            taken.insert(session);
+            kept.push(Arc::clone(record));
+        }
     }
     left_out(skipped);
     let same = before.is_some_and(|before| {
@@ -1097,3 +1127,5 @@ mod hostile_fourth_tests;
 mod same_session_twice_tests;
 #[cfg(test)]
 mod carried_tests;
+#[cfg(test)]
+mod keeping_tests;

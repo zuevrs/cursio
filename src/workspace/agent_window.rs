@@ -333,6 +333,7 @@ impl Workspace {
             session_all: self.files.card.list_saved().0,
             session_chips: self.files.card.list_saved().1,
             session_groups: self.files.card.groups_saved(),
+            session_rest: self.files.card.rest_saved(),
             screen_first: self.screen_first,
             sidebar_width: self.sidebar.width.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),
             sidebar_width_right: self.sidebar.width_right.filter(|width| (width - crate::sidebar::WIDTH).abs() > 0.5),

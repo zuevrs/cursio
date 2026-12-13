@@ -1586,6 +1586,8 @@ impl Workspace {
             let empty = quiet(
                 assets::CHAT,
                 match (self.session_all(), others) {
+                    // The sessions of the other folders stand behind the lines under this one: the list is empty of the projects' sessions, and not of every session there is.
+                    (true, _) if !self.rest_lines(root).is_empty() => tr!("No sessions in your projects"),
                     (true, _) => tr!("No sessions in any folder"),
                     (false, true) => self.place().map_or(tr!("No sessions in this project"), |place| place.no_sessions()),
                     (false, false) => tr!("No sessions here"),
@@ -1714,7 +1716,7 @@ impl Workspace {
         let folds = folds_back(card.more, filter, arranged.rest.len());
         // The funnel has the switch for the archived ones, so the foot has no row of them and no stop (`sessions_tail`).
         let hidden = layout.hidden;
-        let tail = tail_of(hidden > 0 || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0);
+        let tail = tail_of(hidden > 0 || folds, only_in_archived(filter, arranged), self.asked_stops(root), self.rest_stops(root, filter), arranged.untitled > 0);
         let ring_on = |stop: &Tail| ringed && tail.iter().position(|one| one == stop).is_some_and(|at| card.session_pick == running_len + ix + at);
         let ask_ring = tail.iter().find(|stop| matches!(stop, Tail::Ask(_)) && ring_on(stop)).and_then(|stop| match stop {
             Tail::Ask(name) => Some(name.clone()),
@@ -1728,6 +1730,9 @@ impl Workspace {
             list = list.child(self.fewer_row(ring_on(&Tail::More), cx));
         }
         list = list.children(self.asked_notes(root, ask_ring.as_deref(), cx));
+        // The agents' other sessions are brought one agent at a time (`session_rest.rs`).
+        let rest_ring = tail.iter().find(|stop| matches!(stop, Tail::Rest(_) | Tail::RestHide(_)) && ring_on(stop)).cloned();
+        list = list.children(self.rest_rows(root, filter, rest_ring.as_ref(), cx));
         if arranged.untitled > 0 {
             list = list.child(self.untitled_row(arranged.untitled, filter.untitled, ring_on(&Tail::Untitled), cx));
         }
