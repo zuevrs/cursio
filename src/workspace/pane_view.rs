@@ -2153,6 +2153,8 @@ impl Workspace {
                     div()
                         .id(("pane-head-tile", id))
                         .flex_none()
+                        // A double press on it is the head's (`head_press`): the tile has nothing else to do with a press.
+                        .map(|tile| Self::zooms_on_double_press(tile, id, cx))
                         // Where the pane stands among the others of its tab, as a small picture under what the tile says (`pane_minimap.rs`); a pane that is alone has the words only.
                         .when(!menu_open, |this| match self.tile_tip(id, rect, &tile_words, theme) {
                             Some(card) => this.tooltip(card),
@@ -2204,6 +2206,8 @@ impl Workspace {
                                     this.open_head_door(id, door_at, window, cx);
                                 }))
                             })
+                            // A name that is no door has nothing to do with a press but be picked up (below): a double press on it is the head's (`head_press`).
+                            .when(!door, |name| Self::zooms_on_double_press(name, id, cx))
                             .on_drag(DraggedPane { id, label: drag_label }, {
                                 let this = cx.entity().downgrade();
                                 move |carried, _, _, cx| park::ghost::take_up(&this, carried, theme, cx)
@@ -2477,6 +2481,7 @@ impl Workspace {
                 }
                 with_head(
                     div()
+                        .id(("pane-head-line", id))
                         .flex_1()
                         .min_w_0()
                         .flex()
@@ -2485,8 +2490,10 @@ impl Workspace {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_size(px(12.5))
-                        // The window has no title bar of its own to take it by: in one row the free part of a head in the top row does it, as the bar's did.
+                        // The window has no title bar of its own to take it by: in one row the free part of a head in the top row does it, as the bar's did, and a double press on it is the
+                        // window's (the system's title bar action). On any other head it is the head's (`head_press`).
                         .when(self.heads_the_window(id), crate::caption::drags_the_window)
+                        .when(!self.heads_the_window(id), |line| Self::zooms_on_double_press(line, id, cx))
                         .when(!place.is_empty(), |line| {
                             let ink = if focused { theme.text_dim } else { theme.text_faint };
                             let said = div().min_w_0().truncate().text_color(ink).child(SharedString::from(place));
@@ -2528,7 +2535,8 @@ impl Workspace {
                             let said = div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(sentence));
                             // While the pane's other form is on its way this is the way out that the head says after the words, which a script reads (`switch-cover-hint`).
                             line.child(if waiting.is_some() { probe::named(said, || "switch-cover-hint".to_string()) } else { said })
-                        }),
+                        })
+                        .map(|line| probe::named(line, move || format!("pane-head-line-{id}"))),
                     &head_group,
                     at_rest.words,
                 )

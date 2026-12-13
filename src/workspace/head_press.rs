@@ -1,8 +1,9 @@
-//! The double press on a bare place of a head: on the head of the Files and Changes panel it does what the Fill button does (`files_fill::toggle_files_fill`: the press only calls it, so the key,
-//! the button, the palette and the press can never disagree).
+//! The double press on a bare place of a head: on the head of the Files and Changes panel it does what the Fill button does, and on the head of a Thread or a Terminal it does what Zoom pane
+//! does (`files_fill::toggle_files_fill`, `zoom::toggle_zoom`: the press only calls them, so the key, the button, the palette and the press can never disagree).
 //!
-//! A head is full of controls and a press on one of them is that control's. So the press is hung only on the element of a head that has nothing else to do (the stretch between the
-//! switch and the tools), and never on the head as a whole: what a button does with its own press, or fails to stop, cannot reach a place that is not an ancestor of it.
+//! A head is full of controls and a press on one of them is that control's. So the press is hung only on the elements of a head that have nothing else to do (the stretch between the
+//! switch and the tools of the panel; the tile, the name that is not a door and the free line of a pane's head), and never on the head as a whole: what a button does with its own press,
+//! or fails to stop, cannot reach a place that is not an ancestor of it.
 
 use super::*;
 
@@ -72,6 +73,19 @@ impl Workspace {
         if self.files.fills || !self.one_row(f32::from(crate::scale::viewport(window).width)) {
             self.toggle_files_fill(window, cx);
         }
+    }
+
+    /// A double press on a bare place of the head of the pane `id`: what Zoom pane does, where the pane has it (`zoom_state`: not alone in its tab, and not in Zen mode, which holds the zoom
+    /// for the window). Where it has none the press does nothing, and says nothing.
+    pub(super) fn pane_head_double_press(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.zoom_state(id).is_some() {
+            self.toggle_zoom(id, window, cx);
+        }
+    }
+
+    /// `double_press` for a bare element of the head of the pane `id`.
+    pub(super) fn zooms_on_double_press<E: StatefulInteractiveElement>(bare: E, id: PaneId, cx: &mut Context<Self>) -> E {
+        double_press(bare, cx, move |this, window, cx| this.pane_head_double_press(id, window, cx))
     }
 
     /// `double_press` for the bare stretch of the head of the panel.

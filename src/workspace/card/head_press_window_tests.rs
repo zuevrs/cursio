@@ -1,11 +1,13 @@
-//! A double press on a bare place of a head (`head_press.rs`), in GPUI's test window: the head of the Files and Changes panel fills the window and puts the panel back, and a press on a control
-//! of the head, the end of a drag, a first or a third press does not. What the rule counts as a double press is tested as a function there.
+//! A double press on a bare place of a head (`head_press.rs`), in GPUI's test window: the head of the Files and Changes panel fills the window and puts the panel back, the head of a pane zooms it
+//! and puts the panes back, and a press on a control of the head, the end of a drag, a first or a third press does neither. What the rule counts as a double press is tested as a function there.
 
 use super::panel_window_tests::{Project, files_window};
 use super::*;
 use crate::config::InterfaceStyle;
 use crate::testkit::steps::{send, settle};
+use crate::workspace::float_window_tests::open;
 use crate::workspace::popover_kit::{drawn, spots};
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext};
 
 /// The left button goes down at `from` and comes up at `to`, as the `count`-th press of a run of presses, and the window draws what that changes.
@@ -110,4 +112,101 @@ fn the_double_press_glides_where_motion_is_wanted_as_the_button_does(cx: &mut Te
     assert!(fills(cx, &view));
     let on = view.read_with(cx, |ws, _| ws.files.fill_glide.is_some());
     assert_eq!(on, crate::design::springs::chrome_moves(), "the glide is begun where the chrome moves, and only there");
+}
+
+// ---- a pane ---------------------------------------------------------------------------------------------------------------
+
+/// The window `width` points wide and 700 high, drawn.
+fn sized(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    settle(cx, handle);
+}
+
+/// The pane of the first tab that is zoomed.
+fn zoomed(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<PaneId> {
+    view.read_with(cx, |ws, _| ws.tabs[0].zoomed)
+}
+
+#[gpui_kit::test]
+fn a_double_press_on_the_name_of_a_pane_zooms_it_and_the_next_puts_the_panes_back(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[1, 2, 3]]);
+    sized(cx, handle, 1200.0);
+    assert_eq!(zoomed(cx, &view), None);
+    let at = middle(box_of(cx, handle, "pane-", "pane-drag-2"));
+    double_press(cx, handle, at);
+    assert_eq!(zoomed(cx, &view), Some(2), "a double press on the head does what Zoom pane does");
+    settle(cx, handle);
+    let at = middle(box_of(cx, handle, "pane-", "pane-drag-2"));
+    double_press(cx, handle, at);
+    assert_eq!(zoomed(cx, &view), None, "and the same press on the zoomed pane's head puts the panes back");
+}
+
+#[gpui_kit::test]
+fn the_tile_and_the_free_line_of_a_head_take_the_double_press_as_the_name_does(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[1, 2, 3]]);
+    sized(cx, handle, 1200.0);
+    let line = box_of(cx, handle, "pane-", "pane-head-line-2");
+    assert!(line[2] > 8.0, "the free line of the head has room to be pressed: {line:?}");
+    let at = middle(box_of(cx, handle, "pane-", "pane-head-tile-2"));
+    double_press(cx, handle, at);
+    assert_eq!(zoomed(cx, &view), Some(2), "the tile");
+    settle(cx, handle);
+    let line = box_of(cx, handle, "pane-", "pane-head-line-2");
+    let at = middle(line);
+    double_press(cx, handle, at);
+    assert_eq!(zoomed(cx, &view), None, "the free line puts the panes back");
+}
+
+#[gpui_kit::test]
+fn a_first_press_and_a_third_press_on_a_pane_head_zoom_and_unzoom_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[1, 2, 3]]);
+    sized(cx, handle, 1200.0);
+    let at = middle(box_of(cx, handle, "pane-", "pane-drag-2"));
+    press(cx, handle, at, at, 1);
+    assert_eq!(zoomed(cx, &view), None, "one press is no double press");
+    assert_eq!(view.read_with(cx, |ws, _| ws.tabs[0].focused), 2, "it gives the pane the keyboard, as it always did");
+    press(cx, handle, at, at, 2);
+    assert_eq!(zoomed(cx, &view), Some(2));
+    settle(cx, handle);
+    let at = middle(box_of(cx, handle, "pane-", "pane-drag-2"));
+    press(cx, handle, at, at, 3);
+    assert_eq!(zoomed(cx, &view), Some(2), "a third press of a run does not put it back");
+}
+
+#[gpui_kit::test]
+fn the_end_of_a_drag_along_a_pane_head_is_no_double_press(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[1, 2, 3]]);
+    sized(cx, handle, 1200.0);
+    let [x, y, w, h] = box_of(cx, handle, "pane-", "pane-head-line-2");
+    assert!(w > 40.0, "the free line has room to be dragged along: {w}");
+    press(cx, handle, (x + w * 0.2, y + h / 2.0), (x + w * 0.2, y + h / 2.0), 1);
+    press(cx, handle, (x + w * 0.2, y + h / 2.0), (x + w * 0.8, y + h / 2.0), 2);
+    assert_eq!(zoomed(cx, &view), None, "a release away from the press zooms nothing");
+}
+
+#[gpui_kit::test]
+fn a_double_press_on_a_button_of_a_pane_head_is_the_buttons_and_never_the_heads(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[1, 2, 3]]);
+    sized(cx, handle, 1200.0);
+    let panes = drawn(cx, handle, "pane-");
+    // The button that pops the pane out: it never zooms, so a zoomed pane would be the head's press reaching past it (it is first because it starts no program).
+    let button = ["pane-float-2", "pane-split-right-2", "pane-split-down-2"].into_iter().find(|name| panes.iter().any(|drawn| drawn == name));
+    let button = button.unwrap_or_else(|| panic!("a head has a button that is not the zoom: {panes:?}"));
+    let at = middle(box_of(cx, handle, "pane-", button));
+    press(cx, handle, at, at, 2);
+    assert_eq!(zoomed(cx, &view), None, "a press on {button} reached the head");
+}
+
+#[gpui_kit::test]
+fn a_pane_that_is_alone_in_its_tab_has_nothing_to_zoom_and_a_double_press_on_its_head_does_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[1], &[4]]);
+    sized(cx, handle, 1200.0);
+    let at = middle(box_of(cx, handle, "pane-", "pane-drag-1"));
+    double_press(cx, handle, at);
+    assert_eq!(zoomed(cx, &view), None);
 }
