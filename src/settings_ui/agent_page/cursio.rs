@@ -167,6 +167,10 @@ impl SettingsView {
             says.insert(0, (words.to_string(), theme.text_dim));
         }
         says.extend(self.setup_said(agent).iter().map(|text| (text.clone(), theme.danger)));
+        // The one thing to do after a Set up that failed: its cause is above, and the press that follows it is the same button.
+        if self.setup_set_up_failed(agent) {
+            says.push((tr!("Fix that, then press Set up again").to_string(), theme.text_dim));
+        }
         // What `Take out` would change, once it was pressed and before the press that does it: the paths, as lines of their own.
         if let Some(lines) = self.setup_looking(agent) {
             says.push((tr!("What Take out changes:").to_string(), theme.text_dim));
@@ -188,7 +192,7 @@ impl SettingsView {
     pub(super) fn cursio_set_up_button(&self, agent: welcome::Agent, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let mut button = widgets::button("agent-page-hooks-set-up", tr!("Set up"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_change(agent, true, cx)));
-        button.interactivity().tooltip(widgets::tip(tr!("Set up"), Some(tr!(rows::SET_UP_TIP)), None, theme));
+        button.interactivity().tooltip(widgets::tip(tr!("Set up"), Some(rows::set_up_tip(agents_page::can_of(agent))), None, theme));
         named(button, || "agent-page-hooks-set-up".to_string()).into_any_element()
     }
 

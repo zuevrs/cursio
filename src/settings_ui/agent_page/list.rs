@@ -8,9 +8,9 @@ use super::*;
 use crate::design::Lit;
 use crate::vendors::tested_versions::Standing;
 
-/// The one word of an agent that is ready and runs a newer version than anything here was recorded or run on (`VendorSpec::tested_versions`): it is no fault, and it is said so that a person who meets
-/// an odd behaviour knows where to look first.
-pub(in crate::settings_ui) const NEWER_THAN_TESTED: &str = tr_const!("Newer than we tested");
+/// The one quiet line of the page of an agent that is here and runs a newer version than anything here was recorded or run on (`VendorSpec::tested_versions`): it is no fault, so the list of the
+/// agents does not say it and the agent stands there as it stands (`Installed` or `Ready`); the page says it once, for a person who meets an odd behaviour and wants to know where to look first.
+pub(in crate::settings_ui) const NEWER_THAN_TESTED: &str = tr_const!("Cursio has not seen this version yet");
 /// How big the mark of an agent is in its line.
 const LIST_MARK: f32 = 20.0;
 
@@ -22,12 +22,29 @@ impl SettingsView {
         range.standing(version) == Standing::Newer
     }
 
-    /// The word that says how the agent stands, in the list and in its head: what it is doing now, or how it stands, and for a ready agent that runs a newer version than was tested, that.
+    /// The word that says how the agent stands in the head of its page: what it is doing now, or how it stands (`head_word`).
     pub(super) fn agent_page_word(&self, row: &Listed<'_>, stand: Stand, working: Option<&'static str>) -> SharedString {
-        if working.is_none() && stand == Stand::Ready && self.agent_newer_than_tested(row) {
-            return SharedString::from(tr!(NEWER_THAN_TESTED));
-        }
         head_word(stand, working, self.agent_page_data(row.agent).map(|data| &data.status))
+    }
+
+    /// What the list says of an agent: `line` is its row as the list tells it (`agents_page::listed_line`). The word is the agent's own, and where the list asks a step of it (an agent that is used in
+    /// a Terminal tab and whose hooks are not all in place) it says how much of that agent Cursio hears, or that the Set up of this line failed (`list_word`).
+    fn agent_list_word(&self, row: &Listed<'_>, line: &Line, stand: Stand, working: Option<&'static str>) -> SharedString {
+        list_word(stand, working, line.hears, self.agent_list_set_up_failed(row, stand, working))
+    }
+
+    /// Whether the Set up that this line offers was pressed and failed, and the line still offers it: the word then says so and the button asks again.
+    fn agent_list_set_up_failed(&self, row: &Listed<'_>, stand: Stand, working: Option<&'static str>) -> bool {
+        working.is_none() && stand == Stand::OneStep && self.setup_set_up_failed(row.agent)
+    }
+
+    /// The row of an agent as the list tells it, with its stand, what it is doing, and its one step.
+    fn agent_list_facts(&self, row: &Listed<'_>) -> (Line, Stand, Option<&'static str>, Option<Step>) {
+        let line = agents_page::listed_line(row.entry, &row.line);
+        let stand = self.row_stand(row.entry, &row.state, &line);
+        let working = self.row_working(row.entry, &line);
+        let step = self.row_step(row.entry, &line, stand, working.is_some());
+        (line, stand, working, step)
     }
 
     /// The word that each line of the list shows, by the key of its card: what `agent_list_line` draws, for the tests (the word is text in a box, which a window test cannot read).
@@ -36,9 +53,8 @@ impl SettingsView {
         self.agent_page_lines()
             .iter()
             .map(|row| {
-                let stand = self.row_stand(row.entry, &row.state, &row.line);
-                let working = self.row_working(row.entry, &row.line);
-                (row.agent.spec().key, self.agent_page_word(row, stand, working).to_string())
+                let (line, stand, working, _) = self.agent_list_facts(row);
+                (row.agent.spec().key, self.agent_list_word(row, &line, stand, working).to_string())
             })
             .collect()
     }
@@ -54,10 +70,11 @@ impl SettingsView {
     }
 
     /// The one button of a line of the list, for the step that the agent would have: the same ones as the head of its page, each made for this line (its name carries the agent's, so that two
-    /// lines never share one). A `Set up` opens the page of the agent, which has the door and says what it does; the others do their work from here.
-    fn agent_list_action(&self, row: &Listed<'_>, step: Step, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// lines never share one). Every one does its work from here, `Set up` too (what it does is its tooltip); after a Set up that failed it asks again, and the page of the agent says why it failed.
+    fn agent_list_action(&self, row: &Listed<'_>, step: Step, failed: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let agent = row.agent;
         let label = match step {
+            Step::SetUp(_) if failed => Some(tr!("Try again")),
             Step::SetUp(_) => Stand::OneStep.action(),
             Step::SignIn | Step::OpenInTab => Stand::SignIn.action(),
             Step::Install => Stand::NotInstalled.action(),
@@ -65,8 +82,8 @@ impl SettingsView {
             Step::Update(_) => Stand::Update.action(),
         }?;
         let (id, name) = (row.entry.id.clone(), format!("agent-list-action-{}", agent.spec().key));
-        let button = widgets::button(SharedString::from(name.clone()), label, Kind::Secondary, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match step {
-            Step::SetUp(_) => this.agent_page_pick(agent, window, cx),
+        let mut button = widgets::button(SharedString::from(name.clone()), label, Kind::Secondary, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| match step {
+            Step::SetUp(_) => this.setup_change(agent, true, cx),
             Step::SignIn => this.catalogue_sign_in(&id, cx),
             Step::OpenInTab => this.catalogue_start(&id, cx),
             // The first line of how to get it is typed into a new tab and not run: Return is the person's.
@@ -74,6 +91,9 @@ impl SettingsView {
             Step::Check => this.catalogue_check(&id, cx),
             Step::Update(line) => cx.emit(SettingsEvent::TypeInNewTab(line.to_string())),
         }));
+        if matches!(step, Step::SetUp(_)) {
+            button.interactivity().tooltip(widgets::tip(tr!("Set up"), Some(rows::set_up_tip(agents_page::can_of(agent))), None, self.theme));
+        }
         Some(named(button, move || name).into_any_element())
     }
 
@@ -84,12 +104,17 @@ impl SettingsView {
         let theme = self.theme;
         let agent = row.agent;
         let key = agent.spec().key;
-        let stand = self.row_stand(row.entry, &row.state, &row.line);
-        let working = self.row_working(row.entry, &row.line);
-        let step = self.row_step(row.entry, &row.line, stand, working.is_some());
-        let word = self.agent_page_word(row, stand, working);
-        let tone = if working.is_none() && stand == Stand::Ready { theme.text_dim } else { rows::tone_of(stand, working.is_some(), &theme) };
-        let action = step.and_then(|step| self.agent_list_action(row, step, cx));
+        let (listed, stand, working, step) = self.agent_list_facts(row);
+        let failed = self.agent_list_set_up_failed(row, stand, working);
+        let word = self.agent_list_word(row, &listed, stand, working);
+        let tone = if failed {
+            theme.danger
+        } else if working.is_none() && stand == Stand::Ready {
+            theme.text_dim
+        } else {
+            rows::tone_of(stand, working.is_some(), &theme)
+        };
+        let action = step.and_then(|step| self.agent_list_action(row, step, failed, cx));
         // The line stands `room` in from the edge of the card, and its own padding is that much less, so the mark and the button stay where the card's padding put them.
         let room = Lit::Row.room();
         let about = div()
@@ -191,4 +216,19 @@ impl SettingsView {
         let body = div().w_full().flex_none().child(named(card, || "agent-page-list".to_string())).into_any_element();
         Item::Block { label: AGENT_LIST, #[cfg(test)] words: AGENT_LIST_WORDS, body }
     }
+}
+
+/// What a line of the list says of an agent, as a function of facts so that a table can test it without a window: the word of how it stands (`rows::word_of`), except for an agent that the list asks
+/// one step of (`agents_page::listed_setup`), which says in a person's words how much of it Cursio hears (the head of its page says the same, `head_word`), or that the Set up of this line failed.
+/// While a press is at work its own word stands alone.
+pub(in crate::settings_ui) fn list_word(stand: Stand, working: Option<&'static str>, hears: Hears, set_up_failed: bool) -> SharedString {
+    if working.is_some() || stand != Stand::OneStep {
+        return SharedString::from(rows::word_of(stand, working));
+    }
+    SharedString::from(match (set_up_failed, hears) {
+        (true, _) => tr!("Set up failed"),
+        (false, Hears::Not) => tr!("Cursio cannot hear it yet"),
+        (false, Hears::Part) => tr!("Cursio hears only part of it"),
+        (false, Hears::Other) => rows::word_of(stand, None),
+    })
 }

@@ -2,7 +2,7 @@
 //! is left for it, if any. The rows of the old list that used these are gone (the page's own list at the left has the mark of each agent with its dot), and so is the open card
 //! under a row; what is left here is what both of them knew and the page still asks: the catalogue's look, what Check learned, and how far Cursio is set up in the agent.
 
-use super::agents_page::Setup;
+use super::agents_page::{Can, Setup};
 use super::*;
 use crate::welcome::stand::Stand;
 
@@ -14,6 +14,16 @@ pub(in crate::settings_ui) const SET_UP_TIP: &str = tr_const!("Lets the agent te
 pub(in crate::settings_ui) const TAKE_OUT: &str = tr_const!("Take Cursio out of it");
 pub(in crate::settings_ui) const TAKE_OUT_SAYS: &str = tr_const!("Removes only what Cursio added.");
 pub(in crate::settings_ui) const COMPUTERS_SAY: &str = tr_const!("Agents on another computer are set up from Computers.");
+
+/// What `Set up` does in this agent, for the tooltip of its button: only what Cursio can put into THAT agent is said. An agent with hooks and no skill gets no teaching, and one with a skill and no hooks
+/// (omp tells Cursio how it is by itself) does not tell Cursio anything new.
+pub(in crate::settings_ui) fn set_up_tip(can: Can) -> &'static str {
+    match (can.hooks, can.skill) {
+        (true, false) => tr!("Lets the agent tell Cursio when it works or waits. Applies to new sessions"),
+        (false, true) => tr!("Teaches the agent about Cursio. Applies to new sessions"),
+        _ => tr!(SET_UP_TIP),
+    }
+}
 
 /// Whether there is anything of Cursio's in the agent to take out again: the button for it and the sentence that says what it removes go
 /// together, and an agent that has nothing of Cursio's in it shows neither.

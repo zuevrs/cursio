@@ -1331,6 +1331,8 @@ Account {from} is now called {to}.	Аккаунт {from} теперь назыв
 Account {name} is removed.	Аккаунт {name} удалён.
 {agent} signs in as it does by itself again.	{agent} снова входит так, как делает это сам.
 Lets the agent tell Cursio when it works or waits, and teaches it about Cursio. Applies to new sessions	Позволяет агенту сообщать Cursio, когда он работает или ждёт, и учит его пользоваться Cursio. Применяется к новым сессиям
+Lets the agent tell Cursio when it works or waits. Applies to new sessions	Позволяет агенту сообщать Cursio, когда он работает или ждёт. Применяется к новым сессиям
+Teaches the agent about Cursio. Applies to new sessions	Учит агента пользоваться Cursio. Применяется к новым сессиям
 Take Cursio out of it	Убрать Cursio из него
 Removes only what Cursio added.	Удаляет только то, что добавил Cursio.
 Agents on another computer are set up from Computers.	Агенты на другом компьютере настраиваются на странице «Компьютеры».
@@ -9296,6 +9298,8 @@ Under their project	Под своим проектом
 Dimmed in the list	Приглушены в списке
 Cursio cannot hear it yet	Cursio пока его не слышит
 Cursio hears only part of it	Cursio слышит его только частично
+Set up failed	Настройка не удалась
+Fix that, then press Set up again	Исправьте это и нажмите «Настроить» ещё раз
 # the steps and the outcome of putting Cursio on a Computer (`remote_update::Step`, `Outcome`): each a sentence of its own, put one after the other
 Asking what is there…	Спрашиваем, что там…
 Sending Cursio… {sent} of {of}	Отправляем Cursio… {sent} из {of}
@@ -9746,7 +9750,7 @@ Keep checkpoints	Хранить контрольные точки
 Lets Undo take back a whole turn; skips projects over {files} or {size}	Отмена может вернуть целый ход; проекты больше {files} или {size} пропускаются
 Limits under tabs	Лимиты под вкладками
 Messages	Сообщения
-Newer than we tested	Новее, чем мы проверяли
+Cursio has not seen this version yet	Cursio ещё не видел эту версию
 Codex tells in a session; Claude Code with limits on in Tools.	Codex сообщает в сессии; Claude Code — при включённых лимитах в Инструментах.
 Not installed: {count}	Не установлено: {count}
 Offer to compact	Предлагать сжать

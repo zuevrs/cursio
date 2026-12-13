@@ -113,3 +113,5 @@ mod server_log_card;
 mod plugin_authors_row;
 // What the page says of a program that was found: `Found` until it has run, then `Installed`, `Ready` where Check passed, and why where it could not be run or did not answer.
 mod agent_runs;
+// What the list of agents asks of an agent that is not all set up: a step only where it is used in a Terminal tab and its hooks are not all in place, and the words and tips that go with it.
+mod agent_list_stand;

@@ -15,6 +15,7 @@ use super::teach_page::{SKILL, teach_apply};
 use super::*;
 use crate::catalogue::{Entry, State};
 use crate::library::{Agent as Who, Folders, Library, State as Has};
+use crate::agent_page::Hears;
 use crate::agent_page::hearing::{self, Hearing};
 use crate::vendors::VendorId;
 use crate::welcome::Standing as Hooks;
@@ -164,6 +165,38 @@ pub(super) struct Line {
     pub setup: Setup,
     /// How it opens, where it can open both ways: `Some(true)` is a Thread.
     pub opens: Option<bool>,
+    /// How much of what tells Cursio the state of the agent in a Terminal tab is still to be put in (`hears_of`).
+    pub hears: Hears,
+}
+
+/// How much of the agent's hooks is still to be put in, from how its files stand: none of it (`Not`), some of it (`Part`), or nothing that a person could put in (`Other`, also for an
+/// agent that has no hooks). It reads the files as `setup_of` does, and says what the page of the agent says of it (`agent_page::Data`).
+pub(super) fn hears_of(look: &Look) -> Hears {
+    match &look.hooks {
+        Some(Hooks::Open) if look.beside.is_some_and(Hearing::is_beside) => Hears::Other,
+        Some(Hooks::Open | Hooks::Untrusted) => Hears::Not,
+        Some(Hooks::Some(..)) => Hears::Part,
+        _ => Hears::Other,
+    }
+}
+
+/// Whether the person uses this agent in a Terminal tab, which is the one place where its hooks show: they tell Cursio when the agent works, waits or asks, and a Thread has that from the
+/// agent's own protocol. An agent that can open both ways is in a Terminal where the choice says so; one that opens one way only is where its card puts it.
+fn used_in_terminal(entry: &Entry, line: &Line) -> bool {
+    line.opens.map_or(entry.kind == crate::catalogue::Kind::TerminalOnly, |thread| !thread)
+}
+
+/// How far the agent is set up as the LIST of agents tells it. The list says a step is left only where the agent is used in a Terminal tab and the hooks that show its state there are
+/// not all in place: an agent that works in a Thread, or whose hooks are in place and only its skill is not, works fully as it is, and its row says how it stands (the page of the agent
+/// has the step). What is left alone (`Left`) is not a step and is kept.
+pub(super) fn listed_setup(entry: &Entry, line: &Line) -> Setup {
+    let hooks_wanted = matches!(line.hears, Hears::Not | Hears::Part) && used_in_terminal(entry, line);
+    if matches!(line.setup, Setup::Off | Setup::Part(_)) && !hooks_wanted { Setup::On } else { line.setup.clone() }
+}
+
+/// The row of an agent as the list of agents tells it: its line with the step that the list asks (`listed_setup`).
+pub(super) fn listed_line(entry: &Entry, line: &Line) -> Line {
+    Line { setup: listed_setup(entry, line), ..line.clone() }
 }
 
 /// The word that tells how an agent stands: what Check learned, or that it is being asked now.
@@ -175,12 +208,13 @@ pub(super) fn status_of(state: &State, busy: bool) -> &'static str {
 /// ways, and `look` how an agent of the first run stands, which is asked only for an agent that is here and can be set up.
 pub(super) fn line_of(entry: &Entry, state: &State, busy: bool, thread: bool, both: bool, look: &dyn Fn(welcome::Agent) -> Look) -> Line {
     let follows = follows(entry).filter(|_| *state != State::NotFound);
-    let setup = follows.map_or(Setup::Nothing, |agent| setup_of(&look(agent)));
+    let looked = follows.map(look);
     Line {
         status: status_of(state, busy),
         follows,
-        setup,
+        setup: looked.as_ref().map_or(Setup::Nothing, setup_of),
         opens: both.then_some(thread),
+        hears: looked.as_ref().map_or(Hears::Other, hears_of),
     }
 }
 
@@ -934,6 +968,11 @@ impl SettingsView {
     /// for each cause, for its panel: kept for ten minutes after it came, across a visit to another page, and let go when the agent is tried again.
     pub(super) fn setup_said(&self, agent: welcome::Agent) -> &[String] {
         self.setup.presses.said(agent, self.setup.presses.now())
+    }
+
+    /// Whether the last Set up of this agent failed and that is still kept: a row that offers Set up says so, and offers it again.
+    pub(super) fn setup_set_up_failed(&self, agent: welcome::Agent) -> bool {
+        self.setup.presses.set_up_failed(agent, self.setup.presses.now())
     }
 
     /// What the line under this agent's row tells of the press of its own buttons: the hooks or the extension that are being put in or were put in, or the move of the

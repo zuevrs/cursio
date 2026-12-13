@@ -587,6 +587,7 @@ impl SettingsView {
                 // The door of the sign-in is a row of the page only where the agent needs one; where it has an account it is one quiet row behind the fold, and an agent that takes the person's
                 // own provider keys has none. The frame stands in the table of the search either way, as one with no height.
                 items.extend(self.agent_page_failed_says(row, stand));
+                items.extend(self.agent_page_untried_says(row, stand));
                 items.push(self.agent_page_sign_in_says(row, stand, cx).unwrap_or_else(|| self.agent_page_no_lines(FRAME_SIGN_IN)));
                 items.extend(self.agent_page_update_says(row, stand, cx));
                 if let Some(data) = data {
@@ -717,6 +718,20 @@ impl SettingsView {
         let body = named(
             div().w_full().max_w(px(COLUMN_MOST)).flex_none().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(said)),
             || "agent-page-says-failed".to_string(),
+        );
+        Some(Item::Block { label: "", #[cfg(test)] words: "", body: body.into_any_element() })
+    }
+
+    /// The one quiet line under the head of an agent that runs a version above the newest that its card was seen to work on (`NEWER_THAN_TESTED`): no fault, and no word of the list, for a person who meets
+    /// an odd behaviour. None for any agent whose card has no range, whose version was not read, or that stands any way but here and in order (it is not signed in, it did not answer, it needs an update).
+    fn agent_page_untried_says(&self, row: &Listed<'_>, stand: Stand) -> Option<Item> {
+        if !matches!(stand, Stand::Ready | Stand::Found | Stand::OneStep) || !self.agent_newer_than_tested(row) {
+            return None;
+        }
+        let theme = self.theme;
+        let body = named(
+            div().w_full().max_w(px(COLUMN_MOST)).flex_none().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(tr!(list::NEWER_THAN_TESTED))),
+            || "agent-page-says-untried".to_string(),
         );
         Some(Item::Block { label: "", #[cfg(test)] words: "", body: body.into_any_element() })
     }

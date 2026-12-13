@@ -180,6 +180,11 @@ impl Presses {
             .map_or(&[], |(_, lines)| lines)
     }
 
+    /// Whether the last press that changes this agent's files was its Set up and it failed, while that is kept: what a row that offers Set up says after it.
+    pub(in crate::settings_ui) fn set_up_failed(&self, agent: Agent, now: Instant) -> bool {
+        self.records.get(&(agent, Lane::Files)).is_some_and(|record| record.press == Press::SetUp && matches!(record.course, Course::Failed(_)) && kept(record, now))
+    }
+
     /// The press that the line under the agent's row tells of (its hooks or its adapter): one that goes on first, else the one that ended last, while it is kept.
     pub(in crate::settings_ui) fn told(&self, agent: Agent, now: Instant) -> Option<&Record> {
         self.of(agent, now)
