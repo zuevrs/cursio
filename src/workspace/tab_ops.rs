@@ -1726,8 +1726,9 @@ mod tests {
                 window,
                 cx,
             );
-            // Tab 3: pinned idle tab
-            attach_tab(&mut ws, 4, true, &[], window, cx);
+            // Tab 3: pinned idle tab: a shell at its prompt, which holds nothing, so the pin is the only reason to ask (mended to the new fact: a program in front, which `cursio` is,
+            // asks with the card that names it, and the pin's line is said only where no card opens)
+            attach_tab_running(&mut ws, 4, "zsh", true, &[], window, cx);
             // Tab 4: anchor tab so closing all others does not empty the window; its shell is at the prompt (mended to the new fact of build288: a program in front is
             // a session that Opt-Cmd-Q ends, so the anchor that is to be "an idle shell" says zsh and not `cursio`)
             attach_tab_running(&mut ws, 5, "zsh", false, &[], window, cx);
@@ -1911,9 +1912,9 @@ mod tests {
                 window,
                 cx,
             );
-            // Tab 4 (pane 30): third idle parent with only an idle child (pane 31)
-            attach_tab(&mut ws, 30, false, &[], window, cx);
-            attach_tab(&mut ws, 31, false, &[], window, cx);
+            // Tab 4 (pane 30): third idle parent with only an idle child (pane 31): shells at their prompt (mended to the new fact: a program in front asks with the card that names it)
+            attach_tab_running(&mut ws, 30, "zsh", false, &[], window, cx);
+            attach_tab_running(&mut ws, 31, "zsh", false, &[], window, cx);
             ws.session.set_parent_for_test(11, Some(10));
             ws.session.set_parent_for_test(12, Some(10));
             ws.session.set_parent_for_test(31, Some(30));
