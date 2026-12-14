@@ -150,7 +150,7 @@ fn a_frame_that_only_looks_like_a_call_that_runs_python_is_left_as_it_came() {
 fn printed(rig: &Rig, id: &str) -> Vec<String> {
     let rows = rows_of(&rig.log);
     let row = row_for(&rows, id).unwrap_or_else(|| panic!("the recording has no row {id}"));
-    row.details.iter().filter_map(|detail| if let chat::Detail::Output(line) = detail { Some(line.clone()) } else { None }).collect()
+    row.details.iter().chain(row.whole.iter()).filter_map(|detail| if let chat::Detail::Output(line) = detail { Some(line.clone()) } else { None }).collect()
 }
 
 #[test]

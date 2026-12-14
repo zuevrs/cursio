@@ -203,6 +203,8 @@ const CASES: &[Case] = &[
     Case { name: "hermes-0.23.2-execute-code-and-read", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-failed-commands", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-search-run-read-write", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
+        // Mended to the new fact (`search_answer`): a search that found nothing had its row print the agent's JSON, `{"total_count": 0}`.
+        ("T2", "output", "by design: the only words of the call are the agent's own `{\"total_count\": 0}`, which says that nothing was found; the row says `No results` itself and prints no line"),
         ("T6", "history", "the question about the write of the protected file: its row, with the change, is the live Thread's own; a session that is loaded is told only the bare end of the call"),
         ("T7", "history", "the same for the question that the agent words about the protected file"),
     ] },
