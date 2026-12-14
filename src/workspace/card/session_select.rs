@@ -3,8 +3,8 @@
 //! the list shows them, and a bar between the head and the list does one thing to all of the chosen rows together: Archive or Unarchive for the sessions that are over, Mark as read for the
 //! agents that finished or asked while nobody was looking. Escape, or a click with no key held, lets them go.
 //!
-//! What is chosen is of the window and is not saved. A row that the list does not show now (put away, left out by the filter) is not counted and is not touched by the bar. The list has no
-//! groups, so there is nothing to move a row to, and what other lists call moving is not here.
+//! What is chosen is of the window and is not saved. A row that the list does not show now (put away, left out by the filter) is let go of at the next frame (`forget_gone_rows`), so that Escape is
+//! not spent on it, and until then it is not counted and is not touched by the bar. The list has no groups, so there is nothing to move a row to, and what other lists call moving is not here.
 
 use super::read_marks::Mark;
 use super::session_marks::Edit;
@@ -100,6 +100,24 @@ impl Workspace {
     /// Whether any row of the list is chosen (`rows_let_go` lets them go).
     pub(in crate::workspace) fn rows_are_chosen(&self) -> bool {
         !self.files.card.chosen_rows.is_empty()
+    }
+
+    /// The rows that the list shows no more (put away, left out by the filter, ended, or the card that is the list shut) are let go of, so that Escape is the window's only while a row that is
+    /// chosen can be seen. Where the list is not read yet there is nothing to look at, and the choice stays as it is.
+    pub(in crate::workspace) fn forget_gone_rows(&mut self, cx: &gpui_kit::App) {
+        if self.files.card.chosen_rows.is_empty() {
+            return;
+        }
+        let card_is_down = !self.sessions_are_rows() && !self.sessions_card_open();
+        let Some(root) = self.sessions_root().filter(|_| !card_is_down) else {
+            self.files.card.chosen_rows.clear();
+            return;
+        };
+        if self.cached_sessions(&root, cx).is_none() {
+            return;
+        }
+        let shown = self.choosable_rows(&root, cx);
+        self.files.card.chosen_rows.keep_shown(&shown);
     }
 
     /// The rows of the list that can be chosen, in the order it shows them: the agents at work, and under them the sessions that are over.

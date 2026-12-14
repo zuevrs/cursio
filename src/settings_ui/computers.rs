@@ -897,6 +897,20 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The row of a computer stands as it does the moment after `Reconnect now` was pressed, for a test of the shell that must not start a connection.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn wait_for_reconnect(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.computers.reconnects += 1;
+        self.computers.updates.insert(name.to_string(), Updating::Reconnecting(self.computers.reconnects));
+        cx.notify();
+    }
+
+    /// Whether the row of a computer still waits for a `Reconnect now` to end.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn waits_for_reconnect(&self, name: &str) -> bool {
+        matches!(self.computers.updates.get(name), Some(Updating::Reconnecting(_)))
+    }
+
     // ---- the ports ---------------------------------------------------------------------------------------------
 
     /// Forward: the ports that were typed are checked, and written in the file as a forward of the computer.

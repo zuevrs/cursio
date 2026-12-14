@@ -121,6 +121,9 @@ mod disconnect_tests;
 // A start that names a Computer happens there (`start_on`, the owner's A979i).
 #[cfg(all(test, feature = "offscreen"))]
 mod start_on_tests;
+// What the settings are told when a computer is closed, and when it is only let go of to be opened again.
+#[cfg(all(test, feature = "offscreen"))]
+mod computer_closed_tests;
 // The sheet that edits a colour scheme, and the window as its preview (`build185_rex_theme_editor`).
 mod theme_editor;
 pub(crate) mod settings_window;
@@ -1032,7 +1035,7 @@ impl Shell {
             return;
         };
         let was_front = self.active == ix;
-        self.close_machine(ix, window, cx);
+        self.drop_machine(ix, window, cx);
         self.open_machine(name, was_front, window, cx);
         // A computer that is not in the list again was not opened (it left the file while it was open): no connection will end for the row to wait for.
         if !self.list.iter().any(|machine| machine.name == name) {
@@ -1051,7 +1054,7 @@ impl Shell {
         let open = self.list.iter().position(|machine| machine.name == from);
         let was_front = open.is_some_and(|ix| self.active == ix);
         if let Some(ix) = open {
-            self.close_machine(ix, window, cx);
+            self.drop_machine(ix, window, cx);
         }
         if let Err(problem) = crate::config::rename_state_file(from, to) {
             eprintln!("cursio: the layout of {from} could not be kept for {to}: {}", crate::io_words::why(&problem));
@@ -1122,8 +1125,20 @@ impl Shell {
 
     /// Lets go of a machine: the window stops showing it, and what runs there
     /// carries on. Files that were being sent to it are not: the one on its way is
-    /// ended and the others are not started (`transfer::upload_dropped`).
+    /// ended and the others are not started (`transfer::upload_dropped`). The row of the settings that waits for
+    /// a connection to it is told so at once, and does not keep waiting out the minute that it was given.
     pub fn close_machine(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix == 0 {
+            return;
+        }
+        let Some(name) = self.list.get(ix).map(|machine| machine.name.clone()) else { return };
+        self.drop_machine(ix, window, cx);
+        self.tell_reconnect(&name, Reconnect::Closed, cx);
+    }
+
+    /// What `close_machine` does to the window, without telling the settings: for a computer that is opened again at once (`reconnect_machine`, `machine_renamed`), whose end is
+    /// told by the connection that comes.
+    fn drop_machine(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix == 0 || ix >= self.list.len() {
             return;
         }

@@ -2,7 +2,7 @@
 //! chooses the rows from the one clicked last to this one, and the bar over the list does one thing to all the chosen rows: archives them, brings them back from the fold, or marks the
 //! agents among them as read. Real clicks and keys, in a window of GPUI's test platform with stand-in panes.
 
-use super::session_archive_tests::{described, panel, past, settle};
+use super::session_archive_tests::{described, panel, past, read_again, settle};
 use super::session_keys_tests::{focus_the_list, press_key};
 use super::*;
 use crate::workspace::popover_kit::{drawn, spots};
@@ -75,6 +75,50 @@ fn a_click_with_the_secondary_key_chooses_a_row_and_one_with_shift_the_rows_betw
     assert_eq!(chosen_line(cx, &view), "", "Escape lets them go");
     assert!(drawn(cx, handle, "sessions-chosen").is_empty(), "and the bar goes");
     assert_eq!(drawn(cx, handle, "session-earlier-").len(), 5, "no row went anywhere");
+}
+
+/// Whether the window says that Escape is its own first, as the field of a Thread reads it (`escape_is_the_windows`).
+fn escape_is_the_windows(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
+    cx.update(|cx| view.read(cx).escape_is_the_windows())
+}
+
+#[gpui_kit::test]
+fn a_chosen_row_that_the_list_no_longer_shows_is_let_go_of_and_takes_no_escape(cx: &mut TestAppContext) {
+    let list = vec![
+        past("chosen-gone-1", "Fix the loader", 60),
+        past("chosen-gone-2", "Write the changelog", 120),
+        past("chosen-gone-3", "Tune the build", 180),
+    ];
+    let (_guard, handle, view) = panel(cx, 244.0, list.clone());
+    settle(cx, handle);
+    assert!(!escape_is_the_windows(cx, &view), "nothing is chosen: Escape is the pane's");
+    click_with(cx, handle, "session-earlier-0", secondary_key());
+    click_with(cx, handle, "session-earlier-1", secondary_key());
+    assert_eq!(chosen_line(cx, &view), "sessions chosen: 2: Fix the loader, Write the changelog");
+    assert!(escape_is_the_windows(cx, &view), "with rows chosen Escape is the window's first");
+
+    // One of them is gone from the list (it was put away, the filter left it out, an agent wrote to it): the row that is still there stays chosen.
+    read_again(cx, &view, vec![list[0].clone(), list[2].clone()]);
+    settle(cx, handle);
+    assert_eq!(chosen_line(cx, &view), "sessions chosen: 1: Fix the loader");
+    assert!(escape_is_the_windows(cx, &view), "a row that can be seen is chosen: Escape is the window's");
+    // The other goes too: nothing that is chosen can be seen, and the first Escape is not spent on it.
+    read_again(cx, &view, vec![list[2].clone()]);
+    settle(cx, handle);
+    assert_eq!(chosen_line(cx, &view), "");
+    assert!(!escape_is_the_windows(cx, &view), "no chosen row is in the list: Escape is the pane's again");
+}
+
+#[gpui_kit::test]
+fn rows_chosen_in_the_card_are_let_go_of_when_the_card_is_shut(cx: &mut TestAppContext) {
+    let list = vec![past("chosen-card-1", "Fix the loader", 60), past("chosen-card-2", "Write the changelog", 120)];
+    let (_guard, handle, view) = panel(cx, 244.0, list);
+    settle(cx, handle);
+    click_with(cx, handle, "session-earlier-0", secondary_key());
+    assert!(escape_is_the_windows(cx, &view), "a row of the card is chosen");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |workspace, cx| workspace.hide_sessions(window, cx))).expect("the window is open");
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    assert!(!escape_is_the_windows(cx, &view), "the card is shut and its rows are not there to be chosen: Escape is the pane's");
 }
 
 // DELETED (his A1089a, rule 8): panel-only behaviour: the paging of the panel's list with `More sessions` and `Show fewer`, its fold at the foot, the click on the room under its rows, and its rows' own sizes. The list's group `Earlier` shows its rows whole and keeps archived ones behind the funnel's switch.

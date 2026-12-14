@@ -4104,8 +4104,9 @@ impl Render for Workspace {
         self.note_head_row(!one_row && self.heads_in_the_bar(f32::from(viewport.width)), over, &self.layout.panes, cards.files, top);
         // The rows that the tips of the bar's buttons and of the heads' tools stand clear of, on the panes' side (`opens_from.rs`).
         self.note_bar_rows(window);
-        // A tab that went by a way that does not know of the choice (parked, moved into another tab) is let go of.
+        // A tab that went by a way that does not know of the choice (parked, moved into another tab) is let go of, and so is a row that the Sessions list does not show now.
         self.forget_gone_chosen();
+        self.forget_gone_rows(cx);
         // Where the plate of a pane that landed on the strip is in this frame, before the strip is drawn (`strip_landing.rs`).
         self.landing_frame(window);
         // A header that was carried is let go of when the drag is over, whichever way it ended.
