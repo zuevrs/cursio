@@ -6230,6 +6230,7 @@ Cursio restarts when you have answered your agents’ questions.	Cursio пере
 Cursio restarts when the agents at work have stopped.	Cursio перезапустится, когда агенты закончат работу.
 Cursio restarts when nothing is running and you have been away for a few minutes.	Cursio перезапустится, когда ничего не работает, а вы отошли на несколько минут.
 Cursio restarts in a moment.	Cursio сейчас перезапустится.
+The quick terminal is running a program that restarting ends, so the update waits. Press again to restart anyway.	В быстром терминале работает программа, которую завершит перезапуск, поэтому обновление ждёт. Нажмите ещё раз, чтобы всё равно перезапустить.
 The update stopped: {why}	Обновление остановлено: {why}
 Press Update to try again	Нажмите «Обновить», чтобы повторить
 Opening the download	Открываем загрузку

@@ -1278,6 +1278,9 @@ impl Shell {
                 self.config_seen = config_stamp();
                 self.apply_config(config, window, cx);
             }
+            // The quit of a restart for an update was asked about on the card before the new build was put in place (`Workspace::update_is_leaving`). By now the new app is in its place and its
+            // helper is started, so a question here that is refused would leave the card on `Starting the new build` for good.
+            WorkspaceEvent::Quit if source.read(cx).update_is_leaving() => self.quit_now(window, cx),
             WorkspaceEvent::Quit => self.quit(window, cx),
             WorkspaceEvent::QuitAndEnd => self.quit_and_end(window, cx),
             WorkspaceEvent::Notify(note) => {
@@ -2264,6 +2267,11 @@ impl Shell {
         if self.quit_waits_for_the_panel(cx) {
             return;
         }
+        self.quit_now(window, cx);
+    }
+
+    /// The end of the app, with no question put: what `quit` does once nothing holds it back, and what the quit of an update does, whose card asked about the panel's program before it moved anything.
+    fn quit_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.note_window(window, cx);
         self.note_settings_frame_for_quit(cx);
         self.local().update(cx, |workspace, cx| workspace.save_now(cx));

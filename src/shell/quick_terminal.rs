@@ -272,6 +272,9 @@ impl Shell {
             })
             .detach();
         }
+        // The window's update asks about a program of this shell before it restarts the app, which hangs the shell up (`Workspace::update_ends_a_program`); a shell that is gone is no program.
+        let watched = terminal.downgrade();
+        self.local().update(cx, |workspace, _| workspace.set_panel_shell(watched));
         self.quick_terminal.lives = Some(Lives { session, terminal: terminal.clone(), _ended: ended });
         Some(terminal)
     }

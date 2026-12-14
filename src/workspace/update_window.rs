@@ -14,6 +14,10 @@
 //! so that it does not meet the old server. The launcher and the small program at the root of the install are never written here: a release that has to change them says to run the
 //! setup again, and the card says so too.
 //!
+//! Where a program of the quick terminal would end with the restart (its shell is the app's own, where the panes stay in the session server), the card asks first and moves nothing: its line
+//! (`HELD_WORDS`) takes the place of its sentence, the card stays at its button, and the press after the time to read it goes on (`leave_step`). The question comes before the new build is put in
+//! place and its helper started, which a quit that is refused afterwards could not take back. The start that goes by itself waits for such a program, as it waits for a command of an agent (`Busy`).
+//!
 //! Only a window that runs from one of the folders of `win_install` (`Notice::install`) or from an app that can be replaced (`Notice::mac`, `mac_install`) has any of this; every other window keeps the button that
 //! opens the page of the release. The steps that differ (the file is a zip opened into a folder, or a dmg opened and its app copied out; the pointer is written, or the app is exchanged; the small program of the
 //! setup is started, or a helper opens the app once this window has ended) are in `win_install::beside` and `mac_install`; the card, the phases and the language of the panes are one.
@@ -21,6 +25,8 @@
 mod mac;
 #[cfg(test)]
 mod mac_tests;
+#[cfg(test)]
+mod leave_tests;
 
 use super::asleep_watch::{FromLog, from_log};
 use super::update_notice::{Action, Newer, Notice};
@@ -47,6 +53,9 @@ pub(super) const ANOTHER_WINDOW_WORDS: &str = tr_const!("another window of Cursi
 
 /// What the update says when the file is there but the release's signed checksums could not be looked at again (they did not come, or could not be kept): nothing is opened that was not.
 pub(super) const UNCHECKED_AGAIN_WORDS: &str = tr_const!("the signed checksums could not be looked at again, so try again in a minute");
+
+/// What the card says in place of its sentence while a program of the quick terminal would end with the restart and the person has not said yes: the update waits for the next press.
+pub(super) const HELD_WORDS: &str = tr_const!("The quick terminal is running a program that restarting ends, so the update waits. Press again to restart anyway.");
 
 /// What the card adds of the release's signature once the new build is there, in so many words: nothing where this build asks for no signature (it has no key to check one with).
 pub(super) fn trust_words(trust: Trust) -> Option<&'static str> {
@@ -176,11 +185,13 @@ pub(super) struct Inside {
     look: Option<Task<()>>,
     /// The stop was a failure of the way to the file that the page of the release is a way round (`Failure::by_hand_helps`): the card offers that page beside `Update`. It is read only while the update has stopped.
     by_hand: bool,
+    /// When the card asked whether a program that the restart ends may end (`Leave::Ask`), on the window's clock (`widgets::clock_elapsed`): none while nothing asks. The press after `READ_FOR` answers it.
+    pub(super) asked: Option<Duration>,
 }
 
 impl Inside {
     pub(super) fn new(version: &str, phase: Phase) -> Inside {
-        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false }
+        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false, asked: None }
     }
 
     /// Whether the card offers the page of the release as a second way: the update has stopped, and on a failure that a download by hand can help.
@@ -207,6 +218,8 @@ impl Workspace {
     pub(super) fn update_inside_detail(&self, row: &Newer) -> Option<String> {
         let inside = self.update.inside_of(row)?;
         Some(match inside.phase {
+            // The one line that says why the restart waits takes the place of the sentence of the step.
+            Phase::Ready(_) if inside.asked.is_some() => tr!(HELD_WORDS).to_string(),
             Phase::Ready(_) => match trust_words(self.update.download_trust(&inside.version)) {
                 Some(more) => format!("{} {more}", inside.phase.sentence()),
                 None => inside.phase.sentence(),
@@ -368,10 +381,66 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The shell of the quick terminal's panel, as the shell tells it when it makes one: what the restart asks about before it moves anything (`update_ends_a_program`).
+    pub fn set_panel_shell(&mut self, panel: gpui_kit::WeakEntity<Terminal>) {
+        self.update.panel = Some(panel);
+    }
+
+    /// Whether the restart is on its way: the new build is being put in place and this window quits to let it start. The card put the question about a program of the quick terminal before that
+    /// (`update_inside_may_leave`), so the shell does not put it a second time with the quit that comes of this.
+    pub fn update_is_leaving(&self) -> bool {
+        self.update.inside.as_ref().is_some_and(|inside| inside.phase == Phase::Leaving)
+    }
+
+    /// Whether a program still runs where the restart ends it. The shell of the quick terminal is the app's own and hangs up with it, where the panes of the window stay in the session server and go on
+    /// (`Shell::quick_terminal_runs_a_program` asks the same of a quit that a person made).
+    pub(super) fn update_ends_a_program(&self, cx: &gpui_kit::App) -> bool {
+        self.update.panel.as_ref().and_then(|panel| panel.upgrade()).is_some_and(|terminal| {
+            let terminal = terminal.read(cx);
+            terminal.exited.is_none() && !terminal.lost && terminal.running_for().is_some()
+        })
+    }
+
+    /// Whether the restart may begin now (`leave_step`). Where a program of the quick terminal would end with it and the person was not asked, the card asks (`HELD_WORDS`, in place of its sentence) and the
+    /// update waits for the next press, which answers it. This comes before anything is moved: the new app is put in place of this one and the helper that opens it is started in ways that a quit that is
+    /// refused afterwards cannot take back.
+    fn update_inside_may_leave(&mut self, cx: &mut Context<Self>) -> bool {
+        let runs = self.update_ends_a_program(cx);
+        let now = crate::widgets::clock_elapsed();
+        let Some(inside) = self.update.inside.as_mut() else { return false };
+        let (step, asked) = leave_step(Some(&inside.phase), inside.asked, now, runs);
+        inside.asked = asked;
+        match step {
+            Leave::Go => true,
+            Leave::Ask => {
+                // What `Restart when idle` waited for is over: the person's own press is what goes on from here.
+                self.update.when_idle = None;
+                self.update_inside_show();
+                cx.notify();
+                false
+            }
+            Leave::Keep | Leave::Nothing => false,
+        }
+    }
+
+    /// The question of the card goes when the program that it was about has ended: the card says its sentence of the step again, and the next press goes on. Called as the card is drawn, which is
+    /// where the person sees it.
+    pub(super) fn update_question_refresh(&mut self, cx: &gpui_kit::App) {
+        if self.update.inside.as_ref().is_some_and(|inside| inside.asked.is_some())
+            && !self.update_ends_a_program(cx)
+            && let Some(inside) = self.update.inside.as_mut()
+        {
+            inside.asked = None;
+        }
+    }
+
     /// `Restart to update` (and `Update and end the panes`, which is the same with `end_panes`): the build is made current in the background, and then, here, the new build is
     /// started and this window ends. Where the panes are to end they end first, so that the new build does not meet the old server; where they stay, the layout is saved first,
     /// so that the new window reads what this one leaves.
     pub(super) fn update_inside_leave(&mut self, end_panes: bool, cx: &mut Context<Self>) {
+        if !self.update_inside_may_leave(cx) {
+            return;
+        }
         let Some(install) = self.update.install.clone() else { return self.update_inside_leave_mac(end_panes, cx) };
         let Some(inside) = self.update.inside.as_mut().filter(|inside| matches!(inside.phase, Phase::Ready(_))) else { return };
         let version = inside.version.clone();
@@ -416,6 +485,37 @@ impl Workspace {
                 self.update_inside_failed(words, cx);
             }
         }
+    }
+}
+
+/// How long after the card asked a press is taken for the answer: the time to read the line. A double press comes sooner. (The question that Quit puts of the quick terminal's own shell waits the same: `shell/quick_terminal.rs`.)
+pub(super) const READ_FOR: Duration = Duration::from_millis(600);
+
+/// What a press that begins the restart does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Leave {
+    /// The restart begins.
+    Go,
+    /// A program runs where the restart ends it and the person was not asked: the card says so, stays at its button, and the update waits for the next press.
+    Ask,
+    /// The card asked a moment ago and the line has not had the time to be read: a double press answers nothing.
+    Keep,
+    /// The update is not at the step that restarts (one is under way, it stopped, or it is leaving already): the press does nothing here.
+    Nothing,
+}
+
+/// What a press that begins the restart does, and what the card holds of the question after it. It comes from how far the update has got (`phase`), when the card asked about a program that the restart
+/// ends (`asked`: none while it has not), the window's clock now, and whether one runs now (`runs`). A program that ended since the card asked is no question: the press goes on. The quit that comes of
+/// `Go` is not asked about a second time (`Workspace::update_is_leaving`), and nothing here changes the phase: a restart that is on its way stays as the card says it.
+pub(super) fn leave_step(phase: Option<&Phase>, asked: Option<Duration>, now: Duration, runs: bool) -> (Leave, Option<Duration>) {
+    if !matches!(phase, Some(Phase::Ready(_))) {
+        return (Leave::Nothing, asked);
+    }
+    match (runs, asked) {
+        (false, _) => (Leave::Go, None),
+        (true, None) => (Leave::Ask, Some(now)),
+        (true, Some(at)) if now.saturating_sub(at) < READ_FOR => (Leave::Keep, asked),
+        (true, Some(_)) => (Leave::Go, None),
     }
 }
 
@@ -645,7 +745,8 @@ impl Workspace {
     /// What holds the update back now (`Busy`): the person's last key or click, and every pane that is not over (a Thread through its log, a terminal through what its agent said). What runs in a Thread's
     /// processes is looked at last, and only where nothing cheaper has held the update back already, because that look costs; it is the one that sees a server or a build that an agent left running.
     pub(super) fn update_busy(&self, cx: &gpui_kit::App) -> Busy {
-        let mut busy = Busy { touched: touched_lately(since_touch()), ..Busy::default() };
+        // A program of the quick terminal ends with the restart, as a command of an agent does: the start that goes by itself waits for it, and never asks.
+        let mut busy = Busy { touched: touched_lately(since_touch()), running: self.update_ends_a_program(cx), ..Busy::default() };
         for (id, pane) in &self.panes {
             let terminal = pane.terminal.read(cx);
             if terminal.exited.is_some() || terminal.lost {

@@ -513,6 +513,8 @@ pub(super) struct Notice {
     pub(super) stopped: Option<(String, String)>,
     /// The update from the window that a press of `Update` began, and how far it has got (`update_window.rs`).
     pub(super) inside: Option<super::update_window::Inside>,
+    /// The shell of the quick terminal's panel, once the shell has made one: a program that runs in it ends with the restart, so the card asks about it first (`Workspace::set_panel_shell`).
+    pub(super) panel: Option<gpui_kit::WeakEntity<crate::terminal::Terminal>>,
     /// Whether the window can be seen, as the window last said it (`update_window.rs`): true until it says that it cannot, which the update that goes by itself (`install_updates`) waits for.
     pub(super) in_sight: bool,
     /// The look at the window's visibility that keeps `in_sight` true to the facts: made with the first frame, and let go of with the window.
@@ -566,6 +568,7 @@ impl Default for Notice {
             programs: crate::mac_install::Programs::system(),
             stopped: None,
             inside: None,
+            panel: None,
             in_sight: true,
             sight: None,
             when_idle: None,
@@ -1044,6 +1047,10 @@ impl Workspace {
     pub(super) fn update_card_done(&mut self) {
         let card = std::mem::take(&mut self.update.card);
         self.update.mark_shown(&card);
+        // A question that was put on the card goes with it: the person is asked again by the next press, and a line that was not read is no answer.
+        if let Some(inside) = self.update.inside.as_mut() {
+            inside.asked = None;
+        }
     }
 
     /// `Later`: the card goes, the mark stays. On a card that speaks of Cursio's own update from the window it also holds back the start that the switch would make by itself, until the next launch
@@ -1241,6 +1248,7 @@ impl Workspace {
     /// anywhere else shuts the list, and so does Escape.
     pub(super) fn render_update_overlay(&mut self, size: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let theme = self.theme;
+        self.update_question_refresh(cx);
         // A list that was open when the switch went off is gone; the keyboard it held goes back to the pane.
         if !self.update.list && self.update.focus.as_ref().is_some_and(|focus| focus.is_focused(window)) {
             self.focus_current(window, cx);

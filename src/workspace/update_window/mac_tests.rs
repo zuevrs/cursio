@@ -573,3 +573,112 @@ fn the_card_says_of_the_signature_only_what_the_record_kept_for_the_file_of_that
     assert!(trust_words(Trust::Signed).is_some() && trust_words(Trust::Unsigned).is_some());
     assert_ne!(trust_words(Trust::Signed), trust_words(Trust::Unsigned), "a signed release and one with no signature are told apart");
 }
+
+// ---- a program of the quick terminal holds the restart ----------------------------------------------------------------------------
+
+/// A terminal that stands for the shell of the quick terminal's panel, told to the window as the shell tells it, with `program` in front of it. It is a plain terminal of a session that is closed: no
+/// shell runs, and what is in front is said by hand.
+fn a_shell_of_the_panel(cx: &mut TestAppContext, view: &Entity<Workspace>, program: &str) -> Entity<Terminal> {
+    let session = cx.update(|cx| view.read(cx).session.clone());
+    let id = session.new_pane_id();
+    let palette = crate::theme::Theme::new(crate::theme::Appearance::Dark).term;
+    let terminal = cx.update(|cx| cx.new(|cx| Terminal::spawn(&session, id, None, None, 100, palette, cx)));
+    session.unregister(id);
+    cx.update(|cx| view.update(cx, |ws, _| ws.set_panel_shell(terminal.downgrade())));
+    runs(cx, &terminal, program);
+    terminal
+}
+
+/// What the shell of the panel is told is in front of it: a program, or its own prompt.
+fn runs(cx: &mut TestAppContext, terminal: &Entity<Terminal>, program: &str) {
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.process_is(program, cx)));
+}
+
+/// A press on the button of the card (`Restart to update`), and what follows it.
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+    handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.update_press(0, window, cx))).expect("the window is open");
+    settle(cx, handle);
+}
+
+/// Whether the app of the window was replaced, the helper started, or anything of the stage used: what a restart that was not begun leaves untouched.
+fn nothing_moved(kit: &Kit) -> bool {
+    kit.version_of(&kit.app) == INSTALLED && kit.stage().is_dir() && helper_words(kit, false).is_empty() && !mac_install::pending_file(&kit.root).exists()
+}
+
+/// A program of the quick terminal's shell ends with the restart (the app hangs the shell up as it quits), where the panes of the window stay in the session server. The card says so on its own line and
+/// moves nothing: the app that runs is as it was and no helper is started. A double press answers nothing; the press after the line could be read goes on, and the window quits once.
+#[gpui_kit::test]
+fn a_program_of_the_quick_terminal_makes_the_card_ask_before_anything_is_moved_and_the_press_after_the_reading_goes_on(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let kit = kit("mac-window-held", Image::Good(crate::wire::VERSION));
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let quits = count_quits(cx, &view);
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    let _shell = a_shell_of_the_panel(cx, &view, "sleep");
+    // The press asks: the card is back at its button with the one line, and nothing is moved.
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the card stays at its button");
+    assert_eq!(detail(cx, &view), tr!(HELD_WORDS));
+    assert!(nothing_moved(&kit), "the app is where it was, the stage is whole and no helper was started");
+    assert_eq!(quits.get(), 0);
+    assert!(!cx.update(|cx| view.read(cx).update_is_leaving()));
+    // A double press answers nothing: the line stands.
+    crate::widgets::advance_clock(READ_FOR / 2);
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)));
+    assert_eq!(detail(cx, &view), tr!(HELD_WORDS));
+    assert!(nothing_moved(&kit) && quits.get() == 0);
+    // The press after the line could be read is the answer: the new app is put in place, the helper is started and the window quits, once.
+    crate::widgets::advance_clock(READ_FOR);
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving));
+    assert!(cx.update(|cx| view.read(cx).update_is_leaving()), "the shell is told, by this, that the question was put and answered");
+    assert_eq!(kit.version_of(&kit.app), NEWEST);
+    assert_eq!(quits.get(), 1);
+    assert!(!helper_words(&kit, true).is_empty(), "the helper that opens the new app was started");
+    // Pressed again while it leaves, nothing starts twice.
+    press(cx, handle, &view);
+    assert_eq!(quits.get(), 1);
+}
+
+/// The question is for a program that runs: one that ended since the card asked takes the line away as the card is drawn, and the press goes on at once.
+#[gpui_kit::test]
+fn a_program_that_ended_since_the_card_asked_takes_the_line_away_and_the_next_press_goes_on(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let kit = kit("mac-window-held-over", Image::Good(crate::wire::VERSION));
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let quits = count_quits(cx, &view);
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    let shell = a_shell_of_the_panel(cx, &view, "sleep");
+    press(cx, handle, &view);
+    assert_eq!(detail(cx, &view), tr!(HELD_WORDS));
+    // The shell is at its prompt again; the card is drawn.
+    runs(cx, &shell, "zsh");
+    cx.update(|cx| view.update(cx, |ws, cx| ws.update_question_refresh(cx)));
+    assert_eq!(detail(cx, &view), Phase::Ready(Language::Same).sentence(), "the card says its sentence of the step again");
+    // Not even the time to read is needed: nothing runs, so nothing is asked.
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving));
+    assert_eq!(quits.get(), 1);
+    assert_eq!(kit.version_of(&kit.app), NEWEST);
+}
+
+/// The start that goes by itself waits for a program of the quick terminal as it waits for a command of an agent, and never asks: the person is not at the window to answer.
+#[gpui_kit::test]
+fn the_start_that_goes_by_itself_waits_for_a_program_of_the_quick_terminal_and_goes_when_it_has_ended(cx: &mut TestAppContext) {
+    let kit = kit("mac-window-held-by-itself", Image::Good(crate::wire::VERSION));
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let quits = count_quits(cx, &view);
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    let shell = a_shell_of_the_panel(cx, &view, "sleep");
+    seen(cx, &view, false);
+    settle(cx, handle);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the window cannot be seen, and still the start waits");
+    assert_eq!(detail(cx, &view), Phase::Ready(Language::Same).sentence(), "nothing asked: nobody is there to answer");
+    assert!(nothing_moved(&kit) && quits.get() == 0);
+    runs(cx, &shell, "zsh");
+    cx.update(|cx| view.update(cx, |ws, cx| ws.update_auto(cx)));
+    settle(cx, handle);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving), "the program ended, and the start goes");
+    assert_eq!(quits.get(), 1);
+}
