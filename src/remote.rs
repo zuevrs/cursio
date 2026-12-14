@@ -49,6 +49,16 @@ static NEVER: AtomicBool = AtomicBool::new(false);
 /// is no place, and `Command::new("ssh")` would look there, in the folder of a project), or what `CURSIO_SSH` says (tests use a stand-in
 /// for it).
 pub fn program() -> String {
+    program_found_by(crate::agents::on_path)
+}
+
+/// `program` for the thread that draws the window: the `ssh` of the folders that answered in a moment (`agents::on_path_within`), where a plain look in a folder or a home on a share that is
+/// gone would hold the window for half a minute. Where no folder that answered has it the name stays bare, as it does where no folder has it, and starting it fails in the words that it always did.
+pub fn program_within() -> String {
+    program_found_by(crate::agents::on_path_within)
+}
+
+fn program_found_by(on_path: fn(&str) -> PathBuf) -> String {
     #[cfg(test)]
     if let Some(program) = PROGRAM_IN_TEST.with(|program| program.borrow().clone()) {
         return program;
@@ -56,7 +66,7 @@ pub fn program() -> String {
     std::env::var("CURSIO_SSH")
         .ok()
         .filter(|program| !program.trim().is_empty())
-        .unwrap_or_else(|| crate::agents::on_path("ssh").to_string_lossy().into_owned())
+        .unwrap_or_else(|| on_path("ssh").to_string_lossy().into_owned())
 }
 
 #[cfg(test)]

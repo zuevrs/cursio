@@ -396,8 +396,92 @@ pub fn on(machine: Option<&str>, machines: &[MachineConfig]) -> ProgramKind {
 
 // ---- the two names of one program --------------------------------------------------------------
 
-/// What `is_grok_here` found, and when.
-static TWINS: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
+/// What `is_grok_here` found, and when: read from memory by whoever asks, and asked of the disk on a thread of its own, one question at a time, about once a minute.
+pub(crate) struct Twins {
+    /// What was found last, and when.
+    found: Mutex<Option<(Instant, bool)>>,
+    /// How old what was found may be before the next look is asked for.
+    kept_for: Duration,
+    /// A thread is asking the disk now.
+    asking: AtomicBool,
+    /// The first read has been made: the one wait for a first look is paid once, and no read after it waits.
+    looked: AtomicBool,
+    /// Called, off the window's thread, when what was found is not what the readers had.
+    changed: fn(),
+}
+
+impl Twins {
+    pub(crate) const fn new(changed: fn()) -> Twins {
+        Twins { found: Mutex::new(None), kept_for: MEMO_FOR, asking: AtomicBool::new(false), looked: AtomicBool::new(false), changed }
+    }
+
+    /// The memory that keeps what it found for `kept_for`: a test that counts the questions says a time that no stall of a loaded machine reaches.
+    #[cfg(test)]
+    pub(crate) const fn remembering(mut self, kept_for: Duration) -> Twins {
+        self.kept_for = kept_for;
+        self
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<(Instant, bool)>> {
+        self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Whether the two names are one file, as far as it is known now and without waiting for a disk: what was found last, however old (the next look is asked for at once when it is older than
+    /// `kept_for`), and where nothing was found yet, no: the two names are two programs until a look says that they are one. The first read of all asks now and waits for the answer for `first_within`
+    /// at the most, once, so that a window that draws before it has heard of its programs says what the computer says where the disk is well; a disk that is not answering is waited for that once only.
+    pub(crate) fn read(&'static self, ask: fn() -> bool, first_within: Duration) -> bool {
+        let found = *self.lock();
+        match found {
+            Some((at, same)) => {
+                if at.elapsed() >= self.kept_for {
+                    self.ask_in_the_background(ask, None);
+                }
+                same
+            }
+            None => {
+                if self.looked.swap(true, Ordering::AcqRel) {
+                    self.ask_in_the_background(ask, None);
+                } else {
+                    let (tell, hear) = std::sync::mpsc::channel::<()>();
+                    if self.ask_in_the_background(ask, Some(tell)) {
+                        let _ = hear.recv_timeout(first_within);
+                    }
+                }
+                self.lock().is_some_and(|(_, same)| same)
+            }
+        }
+    }
+
+    /// Asks the disk on a thread of its own and keeps what it said, one question at a time however often this is called while it runs. Whether a thread was started. `first` is told when the answer is in.
+    fn ask_in_the_background(&'static self, ask: fn() -> bool, first: Option<std::sync::mpsc::Sender<()>>) -> bool {
+        if self.asking.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        let started = std::thread::Builder::new().name("cursor-twins".into()).spawn(move || {
+            let same = ask();
+            let had = {
+                let mut found = self.lock();
+                let had = found.map(|(_, same)| same);
+                *found = Some((Instant::now(), same));
+                had
+            };
+            self.asking.store(false, Ordering::Release);
+            if let Some(tell) = first {
+                let _ = tell.send(());
+            }
+            // A reader that had nothing took it for no: it is told only when it is yes.
+            if same != had.unwrap_or(false) {
+                (self.changed)();
+            }
+        });
+        if started.is_err() {
+            self.asking.store(false, Ordering::Release);
+        }
+        started.is_ok()
+    }
+}
+
+static TWINS: Twins = Twins::new(crate::os_exec::tell_windows);
 
 thread_local! {
     /// What a test says of the two names, for its own thread (`forced_twins`); nothing outside a test ever sets it.
@@ -412,27 +496,23 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
 /// Whether the program that `cursor-agent` names on this computer is the file that `grok` names too. Cursor is Grok Build since 2026-11-30, and the updater that brings the new program makes the old name
 /// and the new one links to the same file (`~/.local/bin/cursor-agent` and `grok` both lead to `~/.grok/bin/agent-host`), so what a person runs under either name is one agent. Where it is so, the window
 /// lists that one agent once, under the name Grok (`catalogue::is_folded`); where the two names lead to two files (an old Grok next to Cursor's own program), or one of them is not here, nothing is folded.
-/// Asked of the disk at most once a minute, with nothing run; in a test it is what the test said (`forced_twins`).
+/// Read from memory, with nothing run and no disk waited for: it is asked of the disk on a thread of its own, one question at a time, about once a minute (`Twins`), and the windows are told to draw again
+/// when the answer is not what was read. The window asks this when it draws a list of agents, and a folder or a program on a share that is gone holds a look for half a minute and more. In a test it
+/// is what the test said (`forced_twins`).
 pub fn is_grok_here() -> bool {
     if cfg!(test) {
         return FORCED_TWINS.with(|forced| forced.get()).unwrap_or(false);
     }
-    if let Ok(memo) = TWINS.lock()
-        && let Some((at, same)) = *memo
-        && at.elapsed() < MEMO_FOR
-    {
-        return same;
-    }
-    // The window asks this when it draws a list of agents, and a folder of the PATH that does not answer must not hold it: it is left out for this look (`search_dirs_within`) and the next look is in a minute.
-    let dirs = crate::agents::search_dirs_within();
-    let same = match (crate::agents::find(SPEC.tui_binary, &dirs), crate::agents::find(VendorId::Grok.spec().tui_binary, &dirs)) {
+    TWINS.read(twins_on_the_disk, crate::os_exec::dirs_within())
+}
+
+/// What the disk says of the two names: where `cursor-agent` and `grok` lead to. It is asked on the thread of `Twins`, which may wait for a disk as long as it likes: the window never does.
+fn twins_on_the_disk() -> bool {
+    let dirs = crate::agents::search_dirs();
+    match (crate::agents::find(SPEC.tui_binary, &dirs), crate::agents::find(VendorId::Grok.spec().tui_binary, &dirs)) {
         (Some(cursor), Some(grok)) => same_file(&cursor, &grok),
         _ => false,
-    };
-    if let Ok(mut memo) = TWINS.lock() {
-        *memo = Some((Instant::now(), same));
     }
-    same
 }
 
 /// What a test says of the two names, on its own thread, until the guard is dropped (`forced_twins`).
@@ -504,3 +584,7 @@ mod fork_frame_tests;
 #[cfg(test)]
 #[path = "kind_there_tests.rs"]
 mod there_tests;
+
+#[cfg(test)]
+#[path = "bounded_presses_tests.rs"]
+mod bounded_presses_tests;

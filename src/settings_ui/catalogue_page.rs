@@ -588,16 +588,23 @@ impl SettingsView {
 
     fn catalogue_spawn_check(&mut self, entry: Entry, cx: &mut Context<Self>) {
         let id = entry.id.clone();
-        let (dirs, by_shell) = (agents::search_dirs(), self.catalogue.by_shell.clone());
-        // A sign of it on this Mac (a file, a variable), or the agent's own command having said so: Check then takes an agent that lists its ways to sign in for one that is signed in.
-        let signed_here = catalogue::signed_in_evidence(&entry, crate::procinfo::home().as_deref()) || self.catalogue.statuses.get(&id).copied().flatten() == Some(true);
+        let by_shell = self.catalogue.by_shell.clone();
+        // The agent's own command having said so, and the person's home: what the window knows without a look at a disk.
+        let (said_so, home) = (self.catalogue.statuses.get(&id).copied().flatten() == Some(true), crate::procinfo::home());
         let own = id.clone();
         let task = cx.spawn(async move |this, cx| {
             let checked = cx
                 .background_executor()
                 .spawn({
                     let entry = entry.clone();
-                    async move { catalogue::check(&entry, &dirs, &by_shell, signed_here, &catalogue::talk) }
+                    async move {
+                        // The folders that programs are looked for in are named, and a sign of the agent on this Mac is looked for, here and not on the thread that draws the window: a home or a folder
+                        // on a share that is gone holds each look for half a minute and more, and the press that began this check must not wait for it.
+                        let dirs = agents::search_dirs();
+                        // A sign of it on this Mac (a file, a variable), or the agent's own command having said so: Check then takes an agent that lists its ways to sign in for one that is signed in.
+                        let signed_here = said_so || catalogue::signed_in_evidence(&entry, home.as_deref());
+                        catalogue::check(&entry, &dirs, &by_shell, signed_here, &catalogue::talk)
+                    }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {

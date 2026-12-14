@@ -820,7 +820,7 @@ pub fn on_path_within(name: &str) -> PathBuf {
 /// Where a program may be: the PATH of this process (its folders named from the root only: `path_dirs`), which for an app opened
 /// from the Dock is bare, and the places tools of this kind install to.
 pub fn search_dirs() -> Vec<PathBuf> {
-    let dirs = search_dirs_of_the_process();
+    let dirs = search_dirs_of_the_process_by(true);
     // A test that is about a page and not about the computer puts stand-ins of its own first, for its own thread (`testkit::programs_first`).
     #[cfg(test)]
     let dirs = crate::testkit::programs_first::put_first(dirs);
@@ -830,17 +830,63 @@ pub fn search_dirs() -> Vec<PathBuf> {
 /// `search_dirs` for what the thread that draws the window asks, and for its timers: the folders of it that answered when they were all asked at once, for a moment at most in all
 /// (`os_exec::asked_of_dirs`), in their order. A folder on a share that is gone holds each `stat` that is made in it for half a minute and more, and a window that looked for the programs of its
 /// agents in it stood still; here it is left out for this answer, like a folder with no program in it, and asked again the next time. The look that each folder is asked to make is the one that a lookup
-/// of a program makes there: a name that is not in it. Where every folder is well the list is `search_dirs`, as it always was. What runs off the window's thread asks `search_dirs` and waits.
+/// of a program makes there: a name that is not in it. What is read from the person's home to name the folders (`search_dirs_asked`) is asked in the same way. Where every folder is well the list is
+/// `search_dirs`, as it always was. What runs off the window's thread asks `search_dirs` and waits.
 pub fn search_dirs_within() -> Vec<PathBuf> {
-    crate::os_exec::dirs_that_answer(&search_dirs(), crate::os_exec::dirs_within(), |dir| {
+    let within = crate::os_exec::dirs_within();
+    crate::os_exec::dirs_that_answer(&search_dirs_asked(within), within, |dir| {
         let _ = std::fs::metadata(dir.join(".cursio-asks-nothing"));
     })
 }
 
+/// `search_dirs` where what it reads from the person's home (`~/.npmrc`, the folders of the versions that a manager of Node keeps) is asked on a thread of its own and waited for for `within` at the
+/// most: a home on a share that is gone holds each of those reads for half a minute and more, and every look at the programs of the agents began with them. A home that has not answered is
+/// left unread for this answer, the folders that are named without a look are all that is added from it (`node_dirs::node_tool_dirs`), and it is not asked a second time while the first question
+/// is out (`os_exec::asked_of_dirs`), so that nothing waits twice and no thread is added for each look. A home that answers gives the list that `search_dirs` gives.
+fn search_dirs_asked(within: Duration) -> Vec<PathBuf> {
+    let dirs = search_dirs_asked_of(home_that_is_read(), within, |_| search_dirs_of_the_process_by(true));
+    // A test that is about a page and not about the computer puts stand-ins of its own first, for its own thread (`testkit::programs_first`): this thread's, not the one that asked the home.
+    #[cfg(test)]
+    let dirs = crate::testkit::programs_first::put_first(dirs);
+    dirs
+}
+
+/// `search_dirs_asked` for a `home` (none: nothing is read from one) and the full read of the folders, `read`, which is what waits for the disk.
+fn search_dirs_asked_of(home: Option<PathBuf>, within: Duration, read: impl Fn(&Path) -> Vec<PathBuf> + Send + Sync + 'static) -> Vec<PathBuf> {
+    let Some(home) = home else {
+        // Nothing here reads a disk: the PATH, the folders of the system and what a shell said.
+        return search_dirs_of_the_process_by(true);
+    };
+    // The question is named by a place under the home, which is no folder that a program is looked for in, so that it is its own and the folders' questions never stand in its way.
+    let place = home.join(".cursio-asks-the-home");
+    let answered = crate::os_exec::asked_of_dirs(&[place], within, read).into_iter().next().flatten();
+    answered.unwrap_or_else(|| search_dirs_of_the_process_by(false))
+}
+
+/// The person's home where `search_dirs` reads something from it to name folders: none where the process has none, or a run is told that only its own PATH counts (`CURSIO_PATH_ONLY`).
+fn home_that_is_read() -> Option<PathBuf> {
+    if path_only() {
+        return None;
+    }
+    crate::os_paths::home_var().map(PathBuf::from).filter(|home| home.is_absolute())
+}
+
+/// Whether a scripted run says that only its own PATH counts, so that a test finds (and runs) the stand-ins it made, and never an agent that the Mac under it happens to have.
+fn path_only() -> bool {
+    std::env::var_os("CURSIO_PATH_ONLY").is_some_and(|value| !value.is_empty())
+}
+
+/// `home_dirs_by` as a test asks it: the disk is read.
+#[cfg(test)]
+fn home_dirs(home: &Path, var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Vec<PathBuf> {
+    home_dirs_by(home, var, true)
+}
+
 /// The places under a person's home that programs of this kind install to, which a window from the Dock has not on its PATH: the folders of the installers of the agents and of
 /// the tools they need, and where `npm install -g` and the managers of Node put a program (`node_dirs`). Where a variable moved bun or cargo to another folder it comes before the usual ones, and
-/// the profiles of nix come after them (`manager_dirs`). `var` says what a variable is, so that a test can hand in its own.
-fn home_dirs(home: &Path, var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Vec<PathBuf> {
+/// the profiles of nix come after them (`manager_dirs`). `var` says what a variable is, so that a test can hand in its own. `from_disk` says whether the disk is asked to find more of them
+/// (`node_dirs::node_tool_dirs`): the folders that are named without a look are the same either way.
+fn home_dirs_by(home: &Path, var: &dyn Fn(&str) -> Option<std::ffi::OsString>, from_disk: bool) -> Vec<PathBuf> {
     let usual = [
         ".local/bin",
         ".cargo/bin",
@@ -861,7 +907,7 @@ fn home_dirs(home: &Path, var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> V
     .map(|sub| sub.split('/').fold(home.to_path_buf(), |path, part| path.join(part)));
     let mut dirs: Vec<PathBuf> = Vec::new();
     add_new(&mut dirs, manager_dirs::moved_dirs(var).into_iter().chain(usual));
-    add_new(&mut dirs, node_dirs::node_tool_dirs(home, var));
+    add_new(&mut dirs, node_dirs::node_tool_dirs(home, var, from_disk));
     #[cfg(unix)]
     add_new(&mut dirs, manager_dirs::nix_dirs(home, var));
     dirs
@@ -890,13 +936,19 @@ const SYSTEM_DIRS: [&str; 7] = [
     "/bin",
 ];
 
-/// Where a program may be for a process whose PATH is `path`, whose home folder is `home` and whose variables are what `var` says: its PATH, the places under the home (`home_dirs`), on a Mac or
-/// Linux the folders of the system (`SYSTEM_DIRS`), and last the folders that the person's own shell said programs are in (`shell`: `shell_dirs`), in that order. `search_dirs` is this for the
-/// process that asks; a test hands in the PATH of an app from the Dock.
+/// `places_by` as a test asks it: the disk is read.
+#[cfg(test)]
 fn places_for(path: Option<&std::ffi::OsStr>, home: Option<&Path>, var: &dyn Fn(&str) -> Option<std::ffi::OsString>, shell: &[PathBuf]) -> Vec<PathBuf> {
+    places_by(path, home, var, shell, true)
+}
+
+/// Where a program may be for a process whose PATH is `path`, whose home folder is `home` and whose variables are what `var` says: its PATH, the places under the home (`home_dirs_by`), on a Mac or
+/// Linux the folders of the system (`SYSTEM_DIRS`), and last the folders that the person's own shell said programs are in (`shell`: `shell_dirs`), in that order. `search_dirs` is this for the
+/// process that asks; a test hands in the PATH of an app from the Dock. `from_disk` says whether the disk is asked of the person's home to find more folders.
+fn places_by(path: Option<&std::ffi::OsStr>, home: Option<&Path>, var: &dyn Fn(&str) -> Option<std::ffi::OsString>, shell: &[PathBuf], from_disk: bool) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = path.map(path_dirs).unwrap_or_default();
     if let Some(home) = home {
-        dirs.extend(home_dirs(home, var));
+        dirs.extend(home_dirs_by(home, var, from_disk));
     }
     #[cfg(unix)]
     dirs.extend(SYSTEM_DIRS.iter().map(PathBuf::from));
@@ -908,16 +960,22 @@ fn places_for(path: Option<&std::ffi::OsStr>, home: Option<&Path>, var: &dyn Fn(
     dirs
 }
 
+#[cfg(test)]
 fn search_dirs_of_the_process() -> Vec<PathBuf> {
+    search_dirs_of_the_process_by(true)
+}
+
+/// The places of this process (`places_by`), where `from_disk` says whether what the person's home holds is read to find more of them.
+fn search_dirs_of_the_process_by(from_disk: bool) -> Vec<PathBuf> {
     let path = std::env::var_os("PATH");
     // A scripted run says that only its own PATH counts, so that a test finds (and runs) the stand-ins it made, and never an
     // agent that the Mac under it happens to have.
-    if std::env::var_os("CURSIO_PATH_ONLY").is_some_and(|value| !value.is_empty()) {
+    if path_only() {
         return path.map(|path| path_dirs(&path)).unwrap_or_default();
     }
     let home = crate::os_paths::home_var().map(PathBuf::from).filter(|home| home.is_absolute());
     #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut dirs = places_for(path.as_deref(), home.as_deref(), &|name| std::env::var_os(name), &shell_dirs());
+    let mut dirs = places_by(path.as_deref(), home.as_deref(), &|name| std::env::var_os(name), &shell_dirs(), from_disk);
     // The folders of a Mac and of Linux are in `places_for`; on Windows `windows_dirs` adds the rest.
     #[cfg(windows)]
     {
@@ -1463,6 +1521,9 @@ mod manager_places_tests;
 // The door of every card on a PC, read in four cells: where its program is found, what is typed for it in each shell, where its folder is, and what a person is shown to get it.
 #[cfg(test)]
 mod doors_windows_tests;
+// A press is not held by a home or a program that is on a disk that does not answer: what it asks is bounded, and a question that is out is not asked again.
+#[cfg(test)]
+mod bounded_presses_tests;
 
 #[cfg(test)]
 mod tests {

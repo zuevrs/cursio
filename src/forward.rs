@@ -453,7 +453,11 @@ fn held_closed(machine: &str, wanted: &[&ForwardConfig]) -> Vec<u16> {
 /// are running and are off or not written any more are ended, and one whose port there was changed is made again. A
 /// forward that failed stays as it is until `retry`.
 pub fn sync(machine: &MachineConfig, forwards: &[ForwardConfig]) {
-    sync_with(&remote::program(), UNIT, machine, forwards);
+    // The window asks this when a computer opens. The program that makes a tunnel is looked for only where a forward is to be made, and then in a moment at the most
+    // (`remote::program_within`): a plain look in a folder of the PATH that does not answer would hold the thread that draws the window for half a minute.
+    let wants_one = forwards.iter().any(|forward| forward.on && same(&forward.machine, &machine.name));
+    let program = if wants_one { remote::program_within() } else { String::new() };
+    sync_with(&program, UNIT, machine, forwards);
 }
 
 fn sync_with(program: &str, unit: Duration, machine: &MachineConfig, forwards: &[ForwardConfig]) {
@@ -692,7 +696,11 @@ pub fn route_browser_url(
     forwards: &[ForwardConfig],
     input: &str,
 ) -> Result<String, String> {
-    route_browser_url_with(&remote::program(), UNIT, machine, forwards, input)
+    // Typed at every Enter of the address field: the program that makes a tunnel is looked for only where a tunnel may be made (a computer, and a port in what was typed), and then in a moment
+    // at the most (`remote::program_within`), never in the folders of a PATH with a plain look that a share that is gone would hold for half a minute.
+    let tunnel_may_be_made = machine.is_some() && remote_port_in_url(input.trim()).is_some();
+    let program = if tunnel_may_be_made { remote::program_within() } else { String::new() };
+    route_browser_url_with(&program, UNIT, machine, forwards, input)
 }
 
 #[cfg(any(feature = "gui", test))]

@@ -11,6 +11,7 @@
 //! Time is the window's own clock (`widgets::clock_elapsed`), as in `asleep_watch`, and the look is made by the timer that looks for quiet agents
 //! (`look_for_quiet`, at most once a second), so a test that moves the clock never waits for the seconds of the rule.
 
+use super::kept_stamp::kept_stamp;
 use super::warm::{self, Action, First, Front, Held, Last, Pane as Shown, Shows, State, Why, World};
 use super::*;
 use crate::acp::warm as hold;
@@ -250,6 +251,14 @@ pub(super) fn stamp_of(product: Product, agent: &[String], tools: &str, folder: 
     hasher.finish()
 }
 
+/// What the holder of `product` in `folder` would be started against now, as the timer of the window reads it: the number that `kept_stamp` last heard of it, and where none has come in yet, the
+/// number that the holder was started against. Nobody having looked is no change: a holder is let go of when its number is another, and a number that is not known is none. A product that no
+/// holder is kept for and no number is known of has none.
+pub(super) fn stamp_now_of(stamps: &[(Product, PathBuf, Option<u64>)], held: &[Held], product: Product, folder: &Path) -> u64 {
+    let known = stamps.iter().find(|(p, f, _)| *p == product && f == folder).and_then(|(_, _, stamp)| *stamp);
+    known.or_else(|| held.iter().find(|one| one.product == product && one.folder == folder).map(|one| one.stamp)).unwrap_or(0)
+}
+
 /// Starts the program that holds the adapter: the person's login shell runs `cursio` with `args` in `folder` (on Windows `cursio` itself is run, as a pane's program is run
 /// there, with no console window of its own, `acp::warm::login_command`). A test starts nothing (`Ok(None)`): a slot that it
 /// seeds has no process, and no test starts a program of its own making. It runs at the priority of the window and not at a lower one (`adapters::lower_priority`, which an
@@ -370,14 +379,15 @@ impl Workspace {
         let machine = if on { self.warm.machine_at(now, read_machine) } else { warm::Machine::default() };
         let seen = if on { self.warm_panes(cx) } else { Vec::new() };
         let panes: Vec<Shown> = seen.iter().map(|(pane, _)| pane.clone()).collect();
-        // What each holder would be started against now, as it stands.
-        let stamps: Vec<(Product, PathBuf, u64)> = self
+        // What each holder would be started against now, as the window last heard of it (`kept_stamp`): a look at the program and the sign-in files is made off this thread, and a number that has not
+        // come yet is none.
+        let stamps: Vec<(Product, PathBuf, Option<u64>)> = self
             .warm
             .slots
             .iter()
             .map(|slot| {
                 let tools = self.tools_for_line(Some(&slot.folder), &slot.line);
-                (slot.product, slot.folder.clone(), stamp_of(slot.product, &agent_words(&slot.line), tools.word(), &slot.folder))
+                (slot.product, slot.folder.clone(), kept_stamp(slot.product, &agent_words(&slot.line), tools.word(), &slot.folder))
             })
             .collect();
         let held: Vec<Held> = self
@@ -404,7 +414,7 @@ impl Workspace {
             .collect();
         let card = |product: Product| product.spec().acp_quirks.warm_initialize();
         let on_screen = |product: Product| product.spec().acp_quirks.warm_on_screen();
-        let stamp_now = |product: Product, folder: &Path| stamps.iter().find(|(p, f, _)| *p == product && f == folder).map_or(0, |(_, _, stamp)| *stamp);
+        let stamp_now = |product: Product, folder: &Path| stamp_now_of(&stamps, &held, product, folder);
         let front = match self.warm.away {
             Some(since) => Front::Away { since },
             None => Front::Here,
@@ -512,7 +522,9 @@ impl Workspace {
             self.warm.cool(product, now);
             return;
         };
-        let stamp = stamp_of(product, &agent, tools.word(), &folder);
+        // What it is started against is read as the timer reads it (`kept_stamp`), never from the disk here. A number that has not come yet is no reason to cool the agent: nothing is started
+        // now, and the next look (a second on) finds the number, or asks again.
+        let Some(stamp) = kept_stamp(product, &agent, tools.word(), &folder) else { return };
         let Ok(child) = spawn_holder(&args, &folder) else {
             self.warm.cool(product, now);
             return;

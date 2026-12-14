@@ -518,6 +518,8 @@ mod block_command_words_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_margin_press_tests;
 mod warm_watch;
+// What a held adapter would be started against, as the timer of the window reads it: kept, never asked of the disk by the window's own thread.
+mod kept_stamp;
 #[cfg(all(test, feature = "offscreen"))]
 mod warm_watch_tests;
 // The same, one account for a project: what a holder was started against is the account that its folder's project works on.
@@ -2119,6 +2121,9 @@ mod pane_return_window_tests;
 // What a floating pane never loses, for every room and arrangement: its place in the tab, its chip, its way back and its pane when the tiled ones are closed.
 #[cfg(all(test, feature = "offscreen"))]
 mod float_law_tests;
+// What the window's timers ask of the disk is read from memory: a disk that does not answer holds no timer, and what has not come in yet is "no change" and "not missing".
+#[cfg(test)]
+mod bounded_presses_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

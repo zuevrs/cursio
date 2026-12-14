@@ -20,8 +20,10 @@ const MOST_NPMRC: u64 = 64 * 1024;
 
 /// The folders that a global install of npm, yarn or pnpm, or a manager of Node, puts programs in, under `home`. `var` says what a variable is (the environment of the process, or what a
 /// test hands in). Folders that are not there are named too (a lookup that stats them finds nothing), except under a manager's folder of versions, where only the versions that are
-/// there are.
-pub(super) fn node_tool_dirs(home: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
+/// there are. `from_disk` says whether the disk is asked at all: where it is not, the person's `~/.npmrc` is not read and the versions that a manager keeps are not listed, so that the
+/// answer is every folder that is named without a look and nothing waits for a home that does not answer (`agents::search_dirs_within`).
+pub(super) fn node_tool_dirs(home: &Path, var: &dyn Fn(&str) -> Option<OsString>, from_disk: bool) -> Vec<PathBuf> {
+    let versions = |root: &Path, tail: &str| if from_disk { versions_in(root, tail) } else { Vec::new() };
     let mut dirs: Vec<PathBuf> = Vec::new();
     // The prefix that npm is told, by the environment first and then by the person's own file; a program is in its `bin` (on Windows in the prefix itself).
     for name in ["NPM_CONFIG_PREFIX", "npm_config_prefix"] {
@@ -29,7 +31,7 @@ pub(super) fn node_tool_dirs(home: &Path, var: &dyn Fn(&str) -> Option<OsString>
             dirs.extend(programs_of_prefix(prefix));
         }
     }
-    if let Some(prefix) = npmrc_prefix(home) {
+    if let Some(prefix) = from_disk.then(|| npmrc_prefix(home)).flatten() {
         dirs.extend(programs_of_prefix(prefix));
     }
     // pnpm's home is the folder that holds its global programs, and the default places of yarn, pnpm and the manual's `~/.npm-packages`.
@@ -45,16 +47,16 @@ pub(super) fn node_tool_dirs(home: &Path, var: &dyn Fn(&str) -> Option<OsString>
         None => vec![home.join(".nvm"), below(&config, "nvm")],
     };
     for nvm in nvm_roots {
-        dirs.extend(versions_in(&below(&nvm, "versions/node"), "bin"));
+        dirs.extend(versions(&below(&nvm, "versions/node"), "bin"));
     }
     for fnm in [".local/share/fnm/node-versions", ".fnm/node-versions", "Library/Application Support/fnm/node-versions"] {
-        dirs.extend(versions_in(&below(home, fnm), "installation/bin"));
+        dirs.extend(versions(&below(home, fnm), "installation/bin"));
     }
     dirs.push(below(home, ".asdf/shims"));
-    dirs.extend(versions_in(&below(home, ".asdf/installs/nodejs"), "bin"));
+    dirs.extend(versions(&below(home, ".asdf/installs/nodejs"), "bin"));
     // mise too: a person who runs `mise activate` has the folder of the Node it chose on the PATH and no folder of shims, so what `npm install -g` put there is in no shim folder
     // (`agents::home_dirs` names the shims for the one who uses them).
-    dirs.extend(versions_in(&below(home, ".local/share/mise/installs/node"), "bin"));
+    dirs.extend(versions(&below(home, ".local/share/mise/installs/node"), "bin"));
     // Only what is named from the root, each once.
     let mut seen: Vec<PathBuf> = Vec::new();
     dirs.retain(|dir| {

@@ -978,7 +978,9 @@ impl Workspace {
         agents
     }
 
-    /// Checks whether a binary is installed on `PATH` or in `self.found`.
+    /// Checks whether a binary is installed on `PATH` or in `self.found`, as a timer asks it (the look at a screen that sleeps, about once a second): from what the window last heard of its
+    /// programs (`agents::kept_find`), never from the folders, which a share that is gone would hold for half a minute. A program that the folders have not said anything of yet is not
+    /// missing: it is `NotKnownYet`, and nobody takes that for "not installed".
     pub(super) fn binary_available(&self, binary: &str) -> bool {
         if binary.is_empty() {
             return false;
@@ -986,7 +988,19 @@ impl Workspace {
         if self.found.contains(binary) {
             return true;
         }
-        agents::installed(&[binary], &agents::search_dirs_within()).contains(binary)
+        !agents::kept_find(binary).is_missing()
+    }
+
+    /// `binary_available` for the layout that is put back and the agents that were in it, which is judged for good: a program that nobody has asked about is asked for now, and waited for for a moment
+    /// at the most, once (`kept_programs::kept_find_or_first`), so that the first look is not "not yet" where the folders are well.
+    pub(super) fn binary_available_for_good(&self, binary: &str) -> bool {
+        if binary.is_empty() {
+            return false;
+        }
+        if self.found.contains(binary) {
+            return true;
+        }
+        !agents::kept_programs::kept_find_or_first(binary).is_missing()
     }
 
     /// Applies `carry_on` decisions to the panes that were restored across tabs when the session server is new (`!same_server`).
@@ -1113,7 +1127,7 @@ impl Workspace {
             let action = decide_with_rows_under(
                 &saved,
                 self.resume_rule_for(&saved),
-                |bin| self.binary_available(bin),
+                |bin| self.binary_available_for_good(bin),
                 session_exists_on_disk,
                 pointer_waits_in_kept_rows,
             );

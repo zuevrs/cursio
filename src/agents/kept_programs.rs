@@ -168,6 +168,26 @@ pub fn kept_find(name: &str) -> Seen {
     kept(Wanted::Name(name.to_string()))
 }
 
+/// `kept_find` for a place that judges from the answer for good (a layout that is put back, with the agents that were in it): a program that nobody has asked about is asked for now, with the folders
+/// asked together, and waited for for a moment at the most (`os_exec::Kept::read_or_first`), once, so that the first look is not "not yet" where the folders are well. One that is still not known
+/// after that is `NotKnownYet`, which nobody takes for "not installed". What has an answer is read from memory.
+pub fn kept_find_or_first(name: &str) -> Seen {
+    kept_find_or_first_within(name, crate::os_exec::dirs_within())
+}
+
+/// `kept_find_or_first` where the wait for the first answer is `within`.
+pub(super) fn kept_find_or_first_within(name: &str, within: Duration) -> Seen {
+    if name.is_empty() || crate::os_exec::has_separator(name) {
+        return Seen::Missing;
+    }
+    let wanted = Wanted::Name(name.to_string());
+    #[cfg(test)]
+    let Some(table) = table() else { return look_now(&wanted) };
+    #[cfg(not(test))]
+    let table = &PROGRAMS;
+    table.read_or_first(&group(), std::slice::from_ref(&wanted), within).into_iter().next().flatten().unwrap_or(Seen::NotKnownYet)
+}
+
 /// Whether the file at `way` (a name with a place in it) can be run, as the window last heard of it. `endings` is as `os_exec::way_is_no_program` takes a way that a PC runs by an ending.
 pub fn kept_way(way: &str, endings: bool) -> Seen {
     kept(Wanted::Way { way: way.to_string(), endings })

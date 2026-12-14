@@ -537,7 +537,7 @@ impl Workspace {
                             let action = carry_on::decide_with_rows_under(
                                 saved,
                                 rule,
-                                |bin| self.binary_available(bin),
+                                |bin| self.binary_available_for_good(bin),
                                 carry_on::session_exists_on_disk,
                                 carry_on::pointer_waits_in_kept_rows,
                             );

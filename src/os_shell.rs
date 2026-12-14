@@ -79,11 +79,24 @@ fn first_shell_there(environment: Option<std::ffi::OsString>, password_file: imp
         .unwrap_or_else(|| PathBuf::from(if cfg!(target_os = "macos") { "/bin/zsh" } else { "/bin/sh" }))
 }
 
-/// Whether a shell can be started: a name with no folder in it (`zsh`) is looked for on the PATH by whoever starts it, as it always was, and a path is a file that something may run.
+/// Whether a shell can be started: a name with no folder in it (`zsh`) is looked for on the PATH by whoever starts it, as it always was, and a path is a file that something may run. The file is
+/// asked about for a moment at the most (`os_exec::asked_of_dirs`, one question out at a time): this is asked by the window (the shell's name, for a line that is typed) as well as by the thread that
+/// starts a pane, and a shell on a share that is gone holds a plain look for half a minute. A shell that has not answered is the person's own word and is started as it says, as it was before there was a check.
 #[cfg(unix)]
 fn can_be_started(shell: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt as _;
-    shell.components().count() < 2 || std::fs::metadata(shell).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    can_be_started_by(shell, crate::os_exec::dirs_within(), |shell| {
+        std::fs::metadata(shell).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    })
+}
+
+/// `can_be_started` where `runs` is the look at the file, and `within` how long it is waited for.
+#[cfg(unix)]
+fn can_be_started_by(shell: &Path, within: std::time::Duration, runs: impl Fn(&Path) -> bool + Send + Sync + 'static) -> bool {
+    if shell.components().count() < 2 {
+        return true;
+    }
+    crate::os_exec::asked_of_dirs(&[shell.to_path_buf()], within, runs).into_iter().next().flatten().unwrap_or(true)
 }
 
 /// The system folder of this Windows (`C:\Windows\System32`), where `SystemRoot` says it is.
@@ -856,6 +869,10 @@ mod shell_there_tests;
 /// A name or a prompt typed into a shell is one word that the shell reads as that text (`Posix`, fish, PowerShell).
 #[cfg(test)]
 mod quote_tests;
+
+// The look at a shell that a pane is started with is bounded: a shell on a disk that does not answer is started as it was said.
+#[cfg(all(test, unix))]
+mod bounded_presses_tests;
 
 #[cfg(test)]
 mod tests {

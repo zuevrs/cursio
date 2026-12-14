@@ -719,7 +719,8 @@ impl Workspace {
         self.update.install = crate::win_install::beside::this_install();
         self.update.see_mac();
         let repo = update_check::release_repo();
-        let places = if update_check::agents_half_runs(repo.is_some(), update_check::own_run()) { crate::agents::search_dirs() } else { Vec::new() };
+        // Asked in a moment at the most: this runs on the thread that draws the window, as the window starts, and a folder or a home that does not answer holds each plain look for half a minute.
+        let places = if update_check::agents_half_runs(repo.is_some(), update_check::own_run()) { crate::agents::search_dirs_within() } else { Vec::new() };
         self.update_check_with(repo, crate::agents::on_path_within("curl").into_os_string(), Record::path(), places, cx);
     }
 
