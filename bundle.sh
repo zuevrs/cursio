@@ -92,7 +92,7 @@ fi
 # its dark look: the app sets it itself (src/dock_icon.rs), so it is only here.
 cp icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp icon/AppIconDark.icns "$app/Contents/Resources/AppIconDark.icns"
-# The programs "Install there" (Settings, Other computers) puts on a Linux
+# The programs "Install Cursio" (Settings, Computers) puts on a Linux
 # server: the part of Cursio that has no window, built for musl so that it
 # needs nothing of the system and runs on any Linux. Linking is done by the
 # linker that comes with Rust, so the only things needed are the two targets:
@@ -122,7 +122,7 @@ if [ "${CURSIO_LINUX:-1}" != "0" ]; then
         fi
     done
 fi
-# The program "Install there" puts on a Windows PC, in the same folder: the part of Cursio that has no window, built for Windows. A Mac cannot link it (the
+# The program "Install Cursio" puts on a Windows PC, in the same folder: the part of Cursio that has no window, built for Windows. A Mac cannot link it (the
 # linker of Windows is part of Visual Studio), so it is the file that a Windows computer made of this very commit,
 #
 #   cargo build --locked --release --no-default-features        (target\release\cursio.exe)

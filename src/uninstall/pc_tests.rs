@@ -155,7 +155,7 @@ fn the_helper_waits_until_the_program_has_ended_and_then_moves_the_folder_once()
         looks.set(looks.get() + 1);
         looks.get() < 4
     };
-    let mover = |what: &Path| -> Result<(), String> {
+    let mover = |what: &Path| -> Result<(), Refused> {
         assert_eq!(looks.get(), 4, "the folder is not moved while the window is there");
         moved.borrow_mut().push(what.to_path_buf());
         Ok(())
@@ -169,7 +169,7 @@ fn the_helper_moves_nothing_that_is_not_the_folder_of_an_install_and_does_not_wa
     let scratch = Scratch::new("pc-helper-shared");
     let folder = zip_folder(&scratch);
     std::fs::write(folder.join("holiday.jpg"), "x").unwrap();
-    let never_moves = |_: &Path| -> Result<(), String> { panic!("a folder with a file of someone's own in it was moved") };
+    let never_moves = |_: &Path| -> Result<(), Refused> { panic!("a folder with a file of someone's own in it was moved") };
     let never_waits = |_: Pid| -> bool { panic!("the helper waited for a folder that it will not move") };
     assert_eq!(recycle_with(&asked("1", &folder), &never_waits, &never_moves, quick()), 3);
     // The folder of the person, and one that is not there, are not installs either.
@@ -191,7 +191,7 @@ fn a_file_that_comes_into_the_folder_while_the_helper_waits_keeps_the_folder_whe
         }
         looks.get() < 4
     };
-    let never_moves = |_: &Path| -> Result<(), String> { panic!("a folder that a file of someone's own came into was moved") };
+    let never_moves = |_: &Path| -> Result<(), Refused> { panic!("a folder that a file of someone's own came into was moved") };
     assert_eq!(recycle_with(&asked("1", &folder), &alive, &never_moves, quick()), 3);
     assert!(folder.join("holiday.jpg").is_file() && folder.is_dir());
 }
@@ -200,7 +200,7 @@ fn a_file_that_comes_into_the_folder_while_the_helper_waits_keeps_the_folder_whe
 fn the_helper_that_is_asked_in_another_way_does_nothing() {
     let scratch = Scratch::new("pc-helper-asked");
     let folder = zip_folder(&scratch);
-    let never_moves = |_: &Path| -> Result<(), String> { panic!("a helper that was asked wrongly moved a folder") };
+    let never_moves = |_: &Path| -> Result<(), Refused> { panic!("a helper that was asked wrongly moved a folder") };
     let never_waits = |_: Pid| -> bool { panic!("a helper that was asked wrongly waited") };
     let folder_only = vec![folder.display().to_string()];
     let not_a_number = asked("soon", &folder);
@@ -214,7 +214,7 @@ fn the_helper_that_is_asked_in_another_way_does_nothing() {
 fn the_helper_leaves_the_folder_when_the_program_does_not_end() {
     let scratch = Scratch::new("pc-helper-stays");
     let folder = zip_folder(&scratch);
-    let never_moves = |_: &Path| -> Result<(), String> { panic!("the folder was moved with the window still there") };
+    let never_moves = |_: &Path| -> Result<(), Refused> { panic!("the folder was moved with the window still there") };
     assert_eq!(recycle_with(&asked("7", &folder), &|_: Pid| true, &never_moves, quick()), 4);
     assert!(folder.is_dir());
 }
@@ -224,20 +224,36 @@ fn a_move_that_fails_is_tried_again_and_a_folder_that_cannot_be_moved_is_left_wh
     let scratch = Scratch::new("pc-helper-tries");
     let folder = zip_folder(&scratch);
     let tries = Cell::new(0);
-    let held_once = |_: &Path| -> Result<(), String> {
+    let held_once = |_: &Path| -> Result<(), Refused> {
         tries.set(tries.get() + 1);
-        if tries.get() < 2 { Err("held by another program".to_string()) } else { Ok(()) }
+        if tries.get() < 2 { Err(Refused::Stopped("held by another program".to_string())) } else { Ok(()) }
     };
     assert_eq!(recycle_with(&asked("1", &folder), &|_: Pid| false, &held_once, quick()), 0);
     assert_eq!(tries.get(), 2);
     tries.set(0);
-    let held = |_: &Path| -> Result<(), String> {
+    let held = |_: &Path| -> Result<(), Refused> {
         tries.set(tries.get() + 1);
-        Err("held by another program".to_string())
+        Err(Refused::Stopped("held by another program".to_string()))
     };
     assert_eq!(recycle_with(&asked("1", &folder), &|_: Pid| false, &held, quick()), 1);
     assert_eq!(tries.get(), quick().tries, "as many tries as the pace says, and no more");
     assert!(folder.is_dir(), "a folder that could not be moved stays where it was");
+}
+
+#[test]
+fn a_no_to_the_question_of_the_shell_is_not_asked_again() {
+    // The shell asks before it deletes for good a folder that is too big for the bin; the person says No. The helper that asked again would put the same question to them, as often as it has tries.
+    let scratch = Scratch::new("pc-helper-declined");
+    let folder = zip_folder(&scratch);
+    let tries = Cell::new(0);
+    let said_no = |_: &Path| -> Result<(), Refused> {
+        tries.set(tries.get() + 1);
+        Err(Refused::Declined("could not put the folder in the Recycle Bin: it was canceled".to_string()))
+    };
+    assert!(quick().tries > 1, "a pace that tries again, or the test says nothing");
+    assert_eq!(recycle_with(&asked("1", &folder), &|_: Pid| false, &said_no, quick()), 1, "nothing was moved");
+    assert_eq!(tries.get(), 1, "the shell was asked once, and the answer of the person was taken for the answer");
+    assert!(folder.is_dir(), "a folder that the person kept out of the bin stays where it was");
 }
 
 #[test]

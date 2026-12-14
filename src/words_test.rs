@@ -2073,6 +2073,8 @@ mod tests { fn t() { let _ = "A text in a test."; } }
     mod ru_table_fields_tests;
     // The words that the Russian window dropped (a chat, a working copy, a schedule, a workspace) and the spelling of the glossary's names.
     mod ru_ban_tests;
+    // A Russian sentence that sends a person to a button says the label that the button has in Russian.
+    mod ru_button_names_tests;
 }
 
 // The rule that an `io::Error` is not put bare into a line, and the scanner that holds it.

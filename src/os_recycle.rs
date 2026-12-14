@@ -66,22 +66,22 @@ fn request(file: &str) -> Result<Request, String> {
 fn names(path: &str) -> Result<Vec<u16>, String> {
     let path = path.replace('/', "\\");
     if path.starts_with("\\\\?\\") || path.starts_with("\\\\.\\") {
-        return Err("its path is one of the long kind, which the bin does not take".to_string());
+        return Err(tr!("its path is one of the long kind, which the bin does not take").to_string());
     }
     // A share is `\\server\share\...`: the two at the front and one after each of the two names make four.
     let on_a_share_with_no_name = path.starts_with("\\\\") && path.matches('\\').count() < 4;
     if !crate::marks::is_a_whole_place(&path) || on_a_share_with_no_name {
-        return Err("its path does not begin with a drive or a share, and the bin needs the whole path".to_string());
+        return Err(tr!("its path does not begin with a drive or a share, and the bin needs the whole path").to_string());
     }
     if path.ends_with('\\') {
-        return Err("it is a folder, and the bin is only asked for files".to_string());
+        return Err(tr!("it is a folder, and the bin is only asked for files").to_string());
     }
     if path.chars().any(|letter| matches!(letter, '*' | '?') || letter.is_control()) {
-        return Err("its path has a letter in it that no file name has".to_string());
+        return Err(tr!("its path has a letter in it that no file name has").to_string());
     }
     let mut units: Vec<u16> = path.encode_utf16().collect();
     if units.len() > LONGEST {
-        return Err("its path is too long for the bin".to_string());
+        return Err(tr!("its path is too long for the bin").to_string());
     }
     units.extend([0, 0]);
     Ok(units)
@@ -93,13 +93,31 @@ fn names(path: &str) -> Result<Vec<u16>, String> {
 #[cfg(any(windows, test))]
 fn failure_words(code: i32) -> String {
     match code {
-        0x75 => "it was canceled".to_string(),
-        0x78 => "the system does not let the file be changed, or another program has it open".to_string(),
-        0x79 | 0x81 => "its path is too long for the bin".to_string(),
-        0x85 => "the file is too big for the bin".to_string(),
-        0x2 | 0x3 | 0x7c | 0x402 => "the file is not there, or its path is not a good one".to_string(),
+        0x75 => tr!("it was canceled").to_string(),
+        0x78 => tr!("the system does not let the file be changed, or another program has it open").to_string(),
+        0x79 | 0x81 => tr!("its path is too long for the bin").to_string(),
+        0x85 => tr!("the file is too big for the bin").to_string(),
+        0x2 | 0x3 | 0x7c | 0x402 => tr!("the file is not there, or its path is not a good one").to_string(),
         0x20 | 0x21 => tr!("another program has the file open").to_string(),
-        other => format!("the system answered with the code {other:#x}"),
+        other => tr_f!("the system answered with the code {code}", code = format!("{other:#x}")),
+    }
+}
+
+/// Why the shell did not put a file in the bin, for a caller that tries again after a stop and must not after a No.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The person answered No to the question that the shell asks before it deletes a file for good (a file that is too big for the bin, or on a drive that has none): asking again puts the same question to them again.
+    Declined(String),
+    /// The shell could not do it, in these words: another program may have the file open for a moment, so it may work a little later.
+    Stopped(String),
+}
+
+impl Refused {
+    /// The words of the refusal, whichever it was.
+    pub fn words(self) -> String {
+        match self {
+            Refused::Declined(words) | Refused::Stopped(words) => words,
+        }
     }
 }
 
@@ -107,6 +125,12 @@ fn failure_words(code: i32) -> String {
 /// waited for; a file that is gone by then is the caller's to see (`theme::custom::delete`). A build of the tests has it for `real_bin_tests` alone.
 #[cfg(windows)]
 pub fn recycle(file: &std::path::Path) -> Result<(), String> {
+    recycle_or_decline(file).map_err(Refused::words)
+}
+
+/// `recycle`, saying whether the shell stopped or the person answered No to its question (`Refused`).
+#[cfg(windows)]
+pub fn recycle_or_decline(file: &std::path::Path) -> Result<(), Refused> {
     use std::ffi::c_void;
 
     // The record of `shellapi.h` that the call takes. A 32-bit program has it packed to one byte (the header says `pshpack1.h`), a 64-bit one has the
@@ -133,9 +157,9 @@ pub fn recycle(file: &std::path::Path) -> Result<(), String> {
         fn SHFileOperationW(operation: *mut Operation) -> i32;
     }
 
-    let said = |why: String| format!("could not put {} in the Recycle Bin: {why}", file.display());
-    let text = file.to_str().ok_or_else(|| said("its name is not text".to_string()))?;
-    let asked = request(text).map_err(said)?;
+    let said = |why: String| tr_f!("could not put {} in the Recycle Bin: {}", file.display(), why);
+    let text = file.to_str().ok_or_else(|| Refused::Stopped(said(tr!("its name is not text").to_string())))?;
+    let asked = request(text).map_err(|why| Refused::Stopped(said(why)))?;
     let mut operation = Operation {
         window: std::ptr::null_mut(),
         function: asked.function,
@@ -152,8 +176,8 @@ pub fn recycle(file: &std::path::Path) -> Result<(), String> {
     let aborted = operation.any_aborted != 0;
     match (code, aborted) {
         (0, false) => Ok(()),
-        (_, true) => Err(said(failure_words(0x75))),
-        (code, false) => Err(said(failure_words(code))),
+        (_, true) => Err(Refused::Declined(said(failure_words(0x75)))),
+        (code, false) => Err(Refused::Stopped(said(failure_words(code)))),
     }
 }
 
@@ -233,6 +257,21 @@ mod tests {
         assert_eq!(failure_words(0x1234), "the system answered with the code 0x1234");
         for code in [0x75, 0x78, 0x79, 0x81, 0x85, 0x7c, 0x402, 0x2, 0x3, 0x20, 0x21, 5] {
             assert!(!failure_words(code).contains(": "), "{code:#x}");
+        }
+    }
+
+    #[test]
+    fn the_words_that_a_refusal_gives_the_person_are_in_the_language_of_the_window() {
+        // The window shows what follows the last colon of these (`workspace::look_delete`): a Russian window that read `it was canceled` there would say half of its sentence in English.
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let in_russian = |text: &str| text.chars().any(|letter| ('\u{430}'..='\u{44f}').contains(&letter));
+        let mut said: Vec<String> = [0x75, 0x78, 0x79, 0x81, 0x85, 0x7c, 0x402, 0x2, 0x3, 0x20, 0x21, 0x1234].map(failure_words).to_vec();
+        for path in [r"schemes\midnight.toml", r"\\?\C:\x.toml", r"C:\Users\me\schemes\", r"C:\Users\me\*.toml", &format!("C:\\{}", "a".repeat(300))] {
+            said.push(request(path).unwrap_err());
+        }
+        for words in said {
+            assert!(in_russian(&words), "no Russian in: {words}");
+            assert!(!words.contains(": "), "{words}");
         }
     }
 }

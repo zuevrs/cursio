@@ -16,7 +16,7 @@ into the copy that goes in the tree, and reads it back), and writes under <OutDi
   stage\                                    the tree that was zipped (release\windows\cursio.iss makes the installer from it)
   cursio.exe.manifest                       the manifest that is in the cursio.exe of the tree, as mt.exe reads it back
 
-The two programs for Linux computers (cursio-linux-x86_64 and cursio-linux-aarch64: what "Install there", in the settings of Other computers, puts on a
+The two programs for Linux computers (cursio-linux-x86_64 and cursio-linux-aarch64: what "Install Cursio", in Settings, Computers, puts on a
 Linux server) are not built here. The Mac release builds them from the same commit (bundle.sh, release.yml), and -LinuxPrograms names the folder that holds
 them. Before cargo starts each one is read: an ELF file of 64 bits for the CPU of its name, that asks for no loader of the system and says that it is this
 version. They are put in <version>\remote\ of the tree, where the app looks for them (src/remote.rs, helper_dirs). A zip is not made without them unless
@@ -43,7 +43,7 @@ The folder that holds cursio-linux-x86_64 and cursio-linux-aarch64, the programs
 Cursio.app\Contents\Resources\remote). Take the two of the same commit as this tree: the version they say must be this one, and a build that is another is shown.
 
 .PARAMETER NoLinuxPrograms
-Leave the programs for Linux computers out of the zip, on purpose (as CURSIO_LINUX=0 does for bundle.sh). Install there then finds none to put on a Linux
+Leave the programs for Linux computers out of the zip, on purpose (as CURSIO_LINUX=0 does for bundle.sh). Install Cursio then finds none to put on a Linux
 computer, and the app says so.
 
 .PARAMETER AllowDirty
@@ -103,7 +103,7 @@ if ($changes.Count -gt 0) {
 $when = [DateTimeOffset]::Parse("$(Run { & git -C $Root show -s --format=%cI HEAD })".Trim(), [Globalization.CultureInfo]::InvariantCulture)
 Say "version $Version, build $Build"
 
-# The two programs for Linux computers, which "Install there" (the settings of Other computers) puts on a Linux server. The Mac release builds them (bundle.sh, for musl, so
+# The two programs for Linux computers, which "Install Cursio" (Settings, Computers) puts on a Linux server. The Mac release builds them (bundle.sh, for musl, so
 # that they need nothing of the system) and the app looks for them in the folder remote next to its program (helper_dirs in src/remote.rs). They are not built here: they are
 # the ones of the folder that -LinuxPrograms names, and a zip is made without them only when -NoLinuxPrograms says on purpose that it is to be (release.yml makes no draft
 # without them unless CURSIO_LINUX is 0). They are read before the build, so that a long build is not spent on a zip that would be refused at its end.
@@ -129,13 +129,13 @@ function Read-LinuxProgram([string]$Path, [string]$Arch) {
         if ([BitConverter]::ToUInt32($bytes, [int]([int64]$at + [int64]$i * $size)) -eq 3) { Fail "$name asks the system for a loader (it has an interpreter): it is not linked for musl, and would not run on every Linux ($Path)" }
     }
     $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
-    if (-not $text.Contains($Version)) { Fail "$name does not say that it is version ${Version}: it is a program of another version, which Install there would refuse ($Path)" }
+    if (-not $text.Contains($Version)) { Fail "$name does not say that it is version ${Version}: it is a program of another version, which Install Cursio would refuse ($Path)" }
     return @{ Size = $bytes.Length; OfBuild = $text.Contains($Build) }
 }
 $LinuxFiles = [ordered]@{}
 if ($LinuxPrograms -and $NoLinuxPrograms) { Fail '-LinuxPrograms and -NoLinuxPrograms ask for opposite things: give one of them' }
 if ($NoLinuxPrograms) {
-    Say 'no programs for Linux computers (-NoLinuxPrograms): Install there will find none in this zip'
+    Say 'no programs for Linux computers (-NoLinuxPrograms): Install Cursio will find none in this zip'
 } elseif (-not $LinuxPrograms) {
     Fail ('no programs for Linux computers. The zip carries cursio-linux-x86_64 and cursio-linux-aarch64 in <version>\remote, which the Mac release builds (bundle.sh) from the same commit: ' +
           'give -LinuxPrograms FOLDER, the folder that holds the two, or -NoLinuxPrograms for a zip that is made without them on purpose')

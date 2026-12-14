@@ -2489,7 +2489,7 @@ Undo import puts the settings file back as it was.	«Отменить импор
 Undone	Отменено
 It did not work	Не получилось
 No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).	На этом Mac не найдено настроек другого терминала (Ghostty, WezTerm, iTerm2, Alacritty, «Терминал»).
-These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import.	Эти терминалы оставили настройки на этом Mac. «Прочитать» покажет, что будет перенесено; пока вы не нажмёте «Импортировать», ничего не меняется.
+These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import.	Эти терминалы оставили настройки на этом Mac. «Прочитать» покажет, что будет перенесено; пока вы не нажмёте «Импорт», ничего не меняется.
 SETTINGS · APPEARANCE	НАСТРОЙКИ · ВНЕШНИЙ ВИД
 The settings file is copied first	Сначала копируется файл настроек
 Undo import	Отменить импорт
@@ -8217,7 +8217,7 @@ the session server said something that is not a welcome	сервер сесси�
 the server that holds your panes did not end in time	сервер, который держит ваши панели, не завершился вовремя
 {words}, so the panes still run	{words}, поэтому панели продолжают работать
 This Thread is not heard: the session server here is from an older Cursio and gives Threads no key. End it with `cursio --kill-server` (the programs it runs end with it), and start the Thread again.	Этот Тред не прослушивается: сервер сессий здесь от более старой версии Cursio и не выдаёт Тредам ключ. Завершите его командой `cursio --kill-server` (запущенные им программы завершатся вместе с ним) и запустите Тред заново.
-This Thread is not heard: the session server on {host} is from an older Cursio and gives Threads no key. Update Cursio on {host} (Settings, Computers, Update Cursio), and end the old server with `ssh {host} cursio --kill-server`: the programs it runs end with it.	Этот Тред не прослушивается: сервер сессий на {host} от более старой версии Cursio и не выдаёт Тредам ключ. Обновите Cursio на {host} (Настройки, Компьютеры, «Обновить там») и завершите старый сервер командой `ssh {host} cursio --kill-server`: запущенные им программы завершатся вместе с ним.
+This Thread is not heard: the session server on {host} is from an older Cursio and gives Threads no key. Update Cursio on {host} (Settings, Computers, Update Cursio), and end the old server with `ssh {host} cursio --kill-server`: the programs it runs end with it.	Этот Тред не прослушивается: сервер сессий на {host} от более старой версии Cursio и не выдаёт Тредам ключ. Обновите Cursio на {host} (Настройки, Компьютеры, «Обновить Cursio») и завершите старый сервер командой `ssh {host} cursio --kill-server`: запущенные им программы завершатся вместе с ним.
 # src/size_note.rs
 Another window resized this pane to {columns} × {rows}. Use this window's size	Другое окно изменило размер этой панели до {columns} × {rows}. Использовать размер этого окна
 Another window set {columns} × {rows}. Use mine	Другое окно задало {columns} × {rows}. Взять мой размер
@@ -10111,7 +10111,7 @@ On this PC	На этом ПК
 A Thread on another computer cannot open an editor of this PC	Тред на другом компьютере не может открыть редактор этого ПК
 Check the date and time of this PC in Settings, Time & language, Date & time	Проверьте дату и время на этом ПК: Параметры, Время и язык, Дата и время
 No settings of another terminal were found on this PC (Windows Terminal, WezTerm, Alacritty, Ghostty).	На этом ПК не найдено настроек другого терминала (Терминал Windows, WezTerm, Alacritty, Ghostty).
-These terminals left settings on this PC. Read shows what would come along; nothing changes until you press Import.	Эти терминалы оставили настройки на этом ПК. «Прочитать» покажет, что будет перенесено; пока вы не нажмёте «Импортировать», ничего не меняется.
+These terminals left settings on this PC. Read shows what would come along; nothing changes until you press Import.	Эти терминалы оставили настройки на этом ПК. «Прочитать» покажет, что будет перенесено; пока вы не нажмёте «Импорт», ничего не меняется.
 No keys of another terminal were found on this PC (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty).	На этом ПК не найдено клавиш другого терминала (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty).
 This window keeps its data in a folder of its own, so it leaves the folders of your agents and this PC as they are. Nothing is taken out here.	Это окно хранит данные в собственной папке, поэтому не трогает папки ваших агентов и этот ПК. Здесь ничего не убирается.
 {program} is not found on this PC	{program} не найден на этом ПК
@@ -10155,3 +10155,14 @@ The plugin was not removed: {why}	Плагин не удалён: {why}
 The server did not answer.	Сервер не ответил.
 # src/workspace/helper_notice.rs: the one notice of a Manager's helpers that finished together, in the Manager's name
 {count} finished	Завершено: {count}
+its path is one of the long kind, which the bin does not take	путь записан в длинной форме, которую Корзина не принимает
+its path does not begin with a drive or a share, and the bin needs the whole path	путь не начинается с диска или сетевой папки, а Корзине нужен полный путь
+it is a folder, and the bin is only asked for files	это папка, а Корзину просят принимать только файлы
+its path has a letter in it that no file name has	в пути есть символ, которого не бывает в имени файла
+its path is too long for the bin	путь слишком длинный для Корзины
+it was canceled	операция отменена
+the system does not let the file be changed, or another program has it open	система не даёт изменить файл, или он открыт в другой программе
+the file is too big for the bin	файл слишком большой для Корзины
+the file is not there, or its path is not a good one	файла нет, или путь к нему неверный
+the system answered with the code {code}	система ответила кодом {code}
+could not put {} in the Recycle Bin: {}	не удалось поместить {} в Корзину: {}

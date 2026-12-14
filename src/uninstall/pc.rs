@@ -7,6 +7,7 @@
 //! for nothing else, looks at the folder again, moves it through `os_recycle` and says nothing, whatever comes of it: nobody is there to read what it would say, and a folder that could not be
 //! moved stays where it was. The helper is no script: no file is written for it.
 
+use crate::os_recycle::Refused;
 use crate::win_install as install;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -168,7 +169,7 @@ pub fn recycle_after(args: &[String]) -> i32 {
     recycle_with(args, &crate::os_process::exists, &move_to_bin, REAL)
 }
 
-fn recycle_with(args: &[String], alive: &dyn Fn(crate::os_process::Pid) -> bool, mover: &dyn Fn(&Path) -> Result<(), String>, pace: Pace) -> i32 {
+fn recycle_with(args: &[String], alive: &dyn Fn(crate::os_process::Pid) -> bool, mover: &dyn Fn(&Path) -> Result<(), Refused>, pace: Pace) -> i32 {
     let [pid, folder] = args else { return 2 };
     let Ok(pid) = pid.parse::<crate::os_process::Pid>() else { return 2 };
     let folder = PathBuf::from(folder);
@@ -188,8 +189,12 @@ fn recycle_with(args: &[String], alive: &dyn Fn(crate::os_process::Pid) -> bool,
         return 3;
     }
     for attempt in 0..pace.tries {
-        if mover(&folder).is_ok() {
-            return 0;
+        match mover(&folder) {
+            Ok(()) => return 0,
+            // The person answered No to the question that the shell asks: it is not put to them again as often as there are tries.
+            Err(Refused::Declined(_)) => return 1,
+            // Another program may hold something of the folder for a moment: it is tried again.
+            Err(Refused::Stopped(_)) => {}
         }
         if attempt + 1 < pace.tries {
             std::thread::sleep(pace.pause);
@@ -200,13 +205,13 @@ fn recycle_with(args: &[String], alive: &dyn Fn(crate::os_process::Pid) -> bool,
 
 /// The move itself. No build of the tests has it (`os_recycle::recycle` is no part of one): no test puts a folder in the real bin of the person who runs it.
 #[cfg(all(windows, not(test)))]
-fn move_to_bin(folder: &Path) -> Result<(), String> {
-    crate::os_recycle::recycle(folder)
+fn move_to_bin(folder: &Path) -> Result<(), Refused> {
+    crate::os_recycle::recycle_or_decline(folder)
 }
 
 #[cfg(not(all(windows, not(test))))]
-fn move_to_bin(_folder: &Path) -> Result<(), String> {
-    Err("there is no Recycle Bin to ask here".to_string())
+fn move_to_bin(_folder: &Path) -> Result<(), Refused> {
+    Err(Refused::Stopped("there is no Recycle Bin to ask here".to_string()))
 }
 
 #[cfg(test)]

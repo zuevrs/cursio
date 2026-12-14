@@ -574,3 +574,74 @@ fn the_pages_that_are_read_are_there_and_say_something() {
     let count: usize = blocks(&readme).iter().map(|(_, block)| sentences(&plain(block)).len()).sum();
     assert!(count > 30, "{count} sentences in the README");
 }
+
+// ---- the names of buttons ----------------------------------------------------------------------------------------------------------------
+
+/// The buttons of Settings, Computers that were given other words, and the way to them that was written with the old name of the page, each with the words that stand now. A page that says the
+/// old words sends a person to a button, or a page, that is not there.
+const RETIRED_NAMES: [(&str, &str); 4] = [
+    ("Install there", "Install Cursio"),
+    ("Update there", "Update Cursio"),
+    ("Settings, Other computers", "Settings, Computers"),
+    ("settings of Other computers", "Settings, Computers"),
+];
+
+/// The files that say where a button is, for a person who uses Cursio and for the one who makes a release: the README, every page of `docs/`, the notes and the script of the Windows zip, the
+/// script of the Mac app and the workflows that make a release. The record of what changed in each release is no such file: it says what a button was called then.
+fn files_that_name_buttons() -> Vec<String> {
+    let root = crate::testkit::tree::root();
+    let mut files = vec!["README.md".to_string(), "bundle.sh".to_string()];
+    for (folder, kinds) in [("docs", &["md"][..]), ("release/windows", &["md", "ps1"][..]), (".github/workflows", &["yml"][..])] {
+        let mut names: Vec<String> = std::fs::read_dir(root.join(folder))
+            .unwrap_or_else(|error| panic!("{folder}: {error}"))
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.path().extension().and_then(|kind| kind.to_str()).is_some_and(|kind| kinds.contains(&kind)))
+            .map(|entry| format!("{folder}/{}", entry.file_name().to_string_lossy()))
+            .collect();
+        names.sort();
+        files.extend(names);
+    }
+    files
+}
+
+/// The lines of `text` that say one of `retired` as it was: `(line, the old words, the words now)`.
+fn stale_names<'a>(text: &str, retired: &[(&'a str, &'a str)]) -> Vec<(usize, &'a str, &'a str)> {
+    let mut found = Vec::new();
+    for (at, line) in text.lines().enumerate() {
+        for (old, now) in retired {
+            if line.contains(old) {
+                found.push((at + 1, *old, *now));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_line_that_names_a_button_by_the_words_that_it_had_is_found_and_the_others_are_not() {
+    let text = "Put Cursio there: **Install there**.\nThe button **Install Cursio** copies it.\n**Install there** then goes the way of **Update there**.\nIt is in (Settings, Other computers) or in the settings of Other computers.\n";
+    assert_eq!(
+        stale_names(text, &RETIRED_NAMES),
+        [
+            (1, "Install there", "Install Cursio"),
+            (3, "Install there", "Install Cursio"),
+            (3, "Update there", "Update Cursio"),
+            (4, "Settings, Other computers", "Settings, Computers"),
+            (4, "settings of Other computers", "Settings, Computers"),
+        ]
+    );
+    assert!(stale_names("Install Cursio and Update Cursio in Settings, Computers, where the other computers are.\nOther computers, over ssh.", &RETIRED_NAMES).is_empty());
+}
+
+#[test]
+fn no_page_names_a_button_of_a_computer_by_the_words_that_it_had() {
+    let files = files_that_name_buttons();
+    assert!(files.len() > 8, "{files:?}: the folders were read for too few files to say anything");
+    let mut stale = Vec::new();
+    for file in &files {
+        for (line, old, now) in stale_names(&page(file), &RETIRED_NAMES) {
+            stale.push(format!("{file}:{line} says `{old}`; it is `{now}` now"));
+        }
+    }
+    assert!(stale.is_empty(), "A page that names a button, or the page of it, says the words that stand now: {stale:#?}");
+}

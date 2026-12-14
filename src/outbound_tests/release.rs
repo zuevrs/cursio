@@ -339,7 +339,7 @@ fn the_app_is_made_of_named_files_alone() {
         r#"cp icon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns""#,
         r#"cp icon/AppIconDark.icns "$app/Contents/Resources/AppIconDark.icns""#,
         r#"cp "$target/linux/$triple/release/cursio" "$app/Contents/Resources/remote/cursio-linux-$arch""#,
-        // The program for Windows computers is one more named file, since the app carries it for "Install there" (b2450): the pin is mended to that fact.
+        // The program for Windows computers is one more named file, since the app carries it for "Install Cursio" (b2450): the pin is mended to that fact.
         r#"cp "$CURSIO_WINDOWS_EXE" "$app/Contents/Resources/remote/cursio-windows-x86_64.exe""#,
         // The plugins that come with the app (`plugins/SHIPPED` names the folders of `plugins/`): of each its manifest, and the files that the one `find` below names, which are its Luau code and
         // the pictures under its `img` (never its `tools` folder, never a file that begins with a dot). No folder and no pattern is copied.

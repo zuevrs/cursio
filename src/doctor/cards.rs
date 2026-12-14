@@ -209,6 +209,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "failure_in_answer",
             // Mended to the new fact: `replayed_change` gives the end of a write that a loaded session tells with words only the text that its database keeps for the call, so the loaded row has the lines of the live one.
             "replayed_change",
+            // Mended to the new fact: `replayed_record_missing` says once, where this computer cannot read the database that keeps what a write put in, why the writes and the patches of a loaded session are a file's name and no lines.
+            "replayed_record_missing",
             // Mended to the new fact (the real runs of 2026-12-06 to 2026-12-12): `command_result` says that the result of its terminal tool (`terminal result`, then a bullet for the output, the code and its own notes) and of its tool that runs a program (`Exit code: N`, `Output:`) is what the command printed and its code, so the row says those and a command that failed says so.
             "command_result",
             // Mended to the new fact (the starts of real windows, 2026-12-09 to 2026-12-12): Hermes Agent's card now gives `warm_initialize` (1.40 s, the median of eight starts), the time that makes holding its adapter for its next Thread worth it.

@@ -616,6 +616,6 @@ mod fork_frame_tests;
 #[path = "kind_there_tests.rs"]
 mod there_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gui"))]
 #[path = "bounded_presses_tests.rs"]
 mod bounded_presses_tests;

@@ -698,7 +698,7 @@ fn a_long_text_of_an_entry_is_one_line_cut_with_an_ellipsis_and_the_prompt_of_an
     assert!(prompt.ends_with('\u{2026}') && prompt.chars().count() <= ROW * 3 + 2, "one line, cut at three rows' worth: {} characters", prompt.chars().count());
     assert!(facts.iter().all(|line| !line.contains('\n')), "each fact is one line that the window wraps to its own width");
     // What an ask may say is held to what the card has room for (`MOST_PROMPT`), so the cut is only for what the person's own entry already says: a prompt of an ask that is as long as a few lines is on the card as it was written.
-    let text = vec!["check the build and tell me"; 5].join(" ");
+    let text = ["check the build and tell me"; 5].join(" ");
     let short = AutomationFields { prompt: Some(text.clone()), ..starting("daily 09:00", PLAN) };
     let desk = Desk::new();
     let (_, _, spec) = desk.drawn(add("whole", short), Some(MAKER));

@@ -88,7 +88,7 @@ jobs:
       CURSIO_RELEASE_REPO: ${{ github.repository }}
       # CURSIO_LINUX: "0" # take the first # away to make the app without the programs for Linux computers (see "Look at what was made")
       # CURSIO_WINDOWS_EXE: the cursio.exe that a Windows computer built of this commit (`cargo build --locked --release --no-default-features`); bundle.sh puts it
-      # in the app as the program that "Install there" sends to a Windows PC, and "Look at what was made" asks for it when this is set (docs/RELEASE.md).
+      # in the app as the program that "Install Cursio" sends to a Windows PC, and "Look at what was made" asks for it when this is set (docs/RELEASE.md).
       # Which of the six exist, as the words true and false in the order of the list at the top: a secret itself is never put where a log could show it.
       SECRETS_SET: ${{ format('{0} {1} {2} {3} {4} {5}', secrets.MACOS_CERT_P12_BASE64 != '', secrets.MACOS_CERT_PASSWORD != '', secrets.MACOS_SIGN_IDENTITY != '', secrets.NOTARY_KEY_P8_BASE64 != '', secrets.NOTARY_KEY_ID != '', secrets.NOTARY_ISSUER_ID != '') }}
       # Sign and notarize: all six exist, this is not a pull request, and CI_RUNS_ON is not set (a run on our own Mac never signs, whatever its
@@ -136,7 +136,7 @@ jobs:
         if: runner.environment == 'github-hosted'
         with:
           toolchain: ${{ env.RUST_VERSION }}
-          # The two programs that "Install there" puts on a Linux computer: bundle.sh builds them when these targets exist. The Intel build is cargo's
+          # The two programs that "Install Cursio" puts on a Linux computer: bundle.sh builds them when these targets exist. The Intel build is cargo's
           # cross build and needs its own target besides.
           targets: ${{ env.CURSIO_MAC_ARCH == 'x86_64' && 'x86_64-apple-darwin,x86_64-unknown-linux-musl,aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl,aarch64-unknown-linux-musl' }}
       # Not on our own Mac: a release is built there from a clean tree with plain cargo, the way it is built there by hand, never from a cache.
