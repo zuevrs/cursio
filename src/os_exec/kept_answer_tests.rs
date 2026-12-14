@@ -265,3 +265,27 @@ fn a_table_keeps_no_more_keys_than_its_most_and_forgets_the_one_read_longest_ago
     TABLE.read(&path, &format!("program-{}", MOST + 39));
     assert_eq!(TABLE.keys_kept(), MOST);
 }
+
+stand_in!(read_first);
+
+#[test]
+fn keys_that_were_never_asked_are_waited_for_once_together_and_after_that_read_from_memory() {
+    use read_first::{STAND, TABLE};
+    let path = named("path");
+    let both = vec![named("claude"), named("codex")];
+    // The first read of keys waits for their answer: a place that judges from it for good is not given "not yet".
+    assert_eq!(TABLE.read_or_first(&path, &both, slack_for(Duration::from_secs(10))), vec![Some(1), Some(1)]);
+    assert_eq!(STAND.keys_of_questions(), vec![both.clone()], "both keys were asked in one question");
+    assert_eq!(TABLE.read_or_first(&path, &both, slack_for(Duration::from_secs(10))), vec![Some(1), Some(1)]);
+    assert_eq!(STAND.asked(), 1, "what was asked about is read from memory");
+    // Keys whose question is held are waited for a moment, once; the reads after it do not wait again.
+    STAND.hold();
+    let more = vec![named("pi"), named("gemini")];
+    let began = Instant::now();
+    let heard: Vec<_> = (0..20).map(|_| TABLE.read_or_first(&path, &more, Duration::from_millis(50))).collect();
+    let took = began.elapsed();
+    assert!(heard.iter().all(|each| each.iter().all(Option::is_none)), "a held question has no answer yet: {heard:?}");
+    assert!(took < slack_for(Duration::from_secs(1)), "twenty reads waited {took:?} for a held question");
+    STAND.let_go();
+    until_true("the late answers come in", || more.iter().all(|key| TABLE.read(&path, key) == Some(1)));
+}

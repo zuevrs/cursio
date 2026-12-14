@@ -97,6 +97,27 @@ where
         answer
     }
 
+    /// `read` of each of `keys`, and the keys that have never been asked about are asked for now, together in one question, and waited for for `within` at the most in all (`first`): a place that judges from
+    /// the answers for good (which account a Thread starts on) must not take "not yet" for an answer. The wait is paid once for a key; what has been asked about, or has an answer, is read from memory.
+    pub fn read_or_first(&'static self, group: &G, keys: &[K], within: Duration) -> Vec<Option<V>> {
+        let never_asked: Vec<K> = {
+            let mut held = self.lock();
+            held.enter(group);
+            let now = Instant::now();
+            keys.iter()
+                .filter(|key| {
+                    let at = held.slot_of(key, now);
+                    held.slots[at].asked.is_none() && held.slots[at].answer.is_none()
+                })
+                .cloned()
+                .collect()
+        };
+        if !never_asked.is_empty() {
+            self.first(group, &never_asked, within);
+        }
+        keys.iter().map(|key| self.read(group, key)).collect()
+    }
+
     /// Asks now for `keys` of `group`, on the thread that asks for the table, and waits for the first answer for `within` at the most: the first look of a window, made before its first frame, so that what
     /// is read in the first frame is what the computer says and not "not yet". A look that is late is swapped in when it comes, and no second question is made meanwhile. Where a question is out already,
     /// there is nothing to wait for and the keys are asked in their turn.

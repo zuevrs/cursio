@@ -246,7 +246,7 @@ pub(super) fn stamp_of(product: Product, agent: &[String], tools: &str, folder: 
     for name in signed_in.vars {
         std::env::var_os(name).is_some_and(|value| !value.is_empty()).hash(&mut hasher);
     }
-    crate::accounts::active_env_within(&crate::accounts::accounts_dir(), product, Some(folder)).hash(&mut hasher);
+    crate::accounts::active_env_kept(&crate::accounts::accounts_dir(), product, Some(folder)).hash(&mut hasher);
     hasher.finish()
 }
 

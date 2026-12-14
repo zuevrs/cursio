@@ -20,6 +20,9 @@ pub(crate) mod reset_clock;
 // Where each account of an agent stands in the order the rotation tries them, for the Accounts page (b2756): only the window has a page to say it on.
 pub(crate) mod standing;
 
+// Whether a folder is in a project that has an account of its own, as the window reads it: from memory.
+mod kept_belongs;
+
 const STATE_FILE: &str = "accounts.json";
 
 /// The agents that the store lists: the Accounts page (where each account has `Sign in again` and `Sign out`), the chips of the Sessions list, the report and `cursio account list` read these six.
@@ -1104,9 +1107,10 @@ fn project_account_of(base: &Path, store: &Store, product: Product, folder: &Pat
     project_account_among(base, store, product, |projects| projects.iter().map(|project| crate::projects::belongs_to(project, folder)).collect())
 }
 
-/// `project_account_of` for the thread that draws the window and for its timers: whether `folder` belongs to each project that has an account of its own is asked of all of them at once, for `within`
-/// at most in all (`os_exec::asked_of_dirs`), because reading a project's repository for its copies (`belongs`, which is `projects::belongs_to`) holds whoever asks it for as long as its disk does not
-/// answer. A project that had not answered counts as not holding the folder for this answer, and is asked again the next time.
+/// `project_account_of` with a bound: whether `folder` belongs to each project that has an account of its own is asked of all of them at once, for `within` at most in all (`os_exec::asked_of_dirs`),
+/// because reading a project's repository for its copies (`belongs`, which is `projects::belongs_to`) holds whoever asks it for as long as its disk does not answer. A project that had not answered counts
+/// as not holding the folder for this answer, and is asked again the next time. The window reads `active_env_kept` and not this; the tests pin how a bound read goes.
+#[cfg(test)]
 fn project_account_within(
     base: &Path,
     store: &Store,
@@ -1141,12 +1145,19 @@ pub fn active_env_for_in(base: &Path, product: Product, folder: Option<&Path>, _
     active_env_choosing(base, product, |store| folder.and_then(|folder| project_account_of(base, store, product, folder)))
 }
 
-/// `active_env_for_in` for the thread that draws the window and for its timers (the look at a holder, the plan of a Thread that goes on by itself): the projects' repositories are asked together and
-/// waited for a moment at most (`project_account_within`), so that a project on a disk that does not answer holds no frame and no tick. What runs off the window's thread asks `active_env_for_in`.
+/// `active_env_for_in` with a bound: the projects' repositories are asked together and waited for a moment at most (`project_account_within`). The window reads `active_env_kept` instead, which waits for
+/// nothing; what runs off the window's thread asks `active_env_for_in`.
+#[cfg(test)]
 pub fn active_env_within(base: &Path, product: Product, folder: Option<&Path>) -> Option<(&'static str, PathBuf)> {
     active_env_choosing(base, product, |store| {
         folder.and_then(|folder| project_account_within(base, store, product, folder, crate::os_exec::dirs_within(), crate::projects::belongs_to))
     })
+}
+
+/// `active_env_within` for what the window reads again and again (the tick that looks at a held adapter, the plan of a Thread that goes on by itself): whether the folder is in a project with an account of
+/// its own is what the window last heard (`kept_belongs`), so a tick waits for no project's disk, not even for a moment; the account in use is the answer until a project's disk has said otherwise.
+pub fn active_env_kept(base: &Path, product: Product, folder: Option<&Path>) -> Option<(&'static str, PathBuf)> {
+    active_env_choosing(base, product, |store| folder.and_then(|folder| project_account_among(base, store, product, |projects| kept_belongs::kept_belongs(projects, folder))))
 }
 
 /// The `(ENV_VAR, dir)` of the account that `own` names for the folder, or else of the one in use.
@@ -1874,6 +1885,9 @@ mod relative_reset_tests;
 // The account of a project is read for the thread that draws the window in a moment, whatever a project's disk does.
 #[cfg(test)]
 mod within_tests;
+// And from memory, with no moment at all: a project's disk that holds its question holds no tick.
+#[cfg(test)]
+mod kept_answer_tests;
 
 #[cfg(test)]
 mod tests {
