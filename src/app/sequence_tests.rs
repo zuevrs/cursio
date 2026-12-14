@@ -174,6 +174,24 @@ fn a_sequence_that_begins_with_a_letter_is_still_heard_in_a_terminal_pane(cx: &m
     assert!(one.program().is_empty(), "{:?}", one.program());
 }
 
+/// A wait that ran out before the next key, and a letter typed into a field after it: the chord goes back to the window first, and the letter is typed at once and begins no wait of its own. The same
+/// letter in a pane would begin one and be held back (`a_sequence_that_begins_with_a_letter_is_still_heard_in_a_terminal_pane`).
+#[gpui_kit::test]
+fn a_letter_typed_into_a_field_after_a_wait_ran_out_gives_the_chord_back_and_begins_no_wait(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let _clock = widgets::step_clock_in_test();
+    let one = open(cx, &lettered(), "Field");
+    one.press(cx, "ctrl-a");
+    assert!(listen::hint(one.handle).is_some(), "the chord that begins a sequence waits for the next key, in a field too");
+    widgets::advance_clock(Duration::from_millis(1500));
+    one.press(cx, "g");
+    assert_eq!(one.program(), ["ctrl-a", "g"], "the chord that was held goes back first, and the letter is typed at once");
+    assert!(listen::hint(one.handle).is_none(), "the letter began no wait: it was typed into a field");
+    one.press(cx, "h");
+    assert_eq!(one.program(), ["ctrl-a", "g", "h"], "and so is the letter after it");
+    assert!(one.ran().is_empty(), "the sequence did not run: {:?}", one.ran());
+}
+
 #[gpui_kit::test]
 fn with_no_sequence_set_every_key_is_the_programs(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
