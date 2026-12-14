@@ -915,8 +915,8 @@ impl Wire {
         CANCEL
     }
 
-    /// A page did not load: the window is told which address it was and why, and says it in the page's place (`native_failure`). The reason is in the words of `io_words` where the
-    /// failure has them (refused, timed out, no such host: `failure_words`). The address is told here because the web view does not know it: after a first load that failed its own
+    /// A page did not load: the window is told which address it was and why, and says it in the page's place (`native_failure`). The reason is one plain sentence (`failure_words`: refused,
+    /// timed out, the server's name not found, a certificate, an answer that makes no sense). The address is told here because the web view does not know it: after a first load that failed its own
     /// page is blank, which is how a refused `127.0.0.1:8939` once emptied the field and left `Open a page` behind.
     fn failed(&self, error: &AnyObject) {
         // SAFETY: the object is an `NSError`.
@@ -946,27 +946,51 @@ impl Wire {
     }
 }
 
-/// What a load that failed says to the person: the words of `io_words` for the failures of the system's network (`NSURLErrorDomain` has a number for each), else what the system said,
-/// cut to a line. The number of another domain is not a network failure whatever its value.
+/// What a load that failed says to the person, as ONE plain sentence in the window's language: the words of `io_words` for the failures of the system's network and the same sentences that the
+/// PC's browser says for the rest of what the system has a number for (`NSURLErrorDomain`: a name that no server answers for, the secure connection and the site's certificate, the server's
+/// answer, a sign-in), so that a failure reads the same on both. What has no words of its own is the FIRST sentence of what the system said (its texts run on, a certificate's goes on to say who
+/// the person may be talking to), and where the system said nothing, that the page could not be loaded: a failed page is never left with no words. The number of another domain is not a network
+/// failure whatever its value.
 fn failure_words(domain: &str, code: isize, said: &str) -> String {
+    let own = if domain == "NSURLErrorDomain" { system_words(code) } else { None };
+    own.or_else(|| first_sentence(said)).unwrap_or_else(|| tr!("The page could not be loaded").to_string())
+}
+
+/// The words for one number of `NSURLErrorDomain` that has some, or none for the rest.
+fn system_words(code: isize) -> Option<String> {
     use std::io::{Error, ErrorKind};
-    let error = if domain == "NSURLErrorDomain" {
-        match code {
-            -1004 => Some(Error::from(ErrorKind::ConnectionRefused)),
-            -1001 => Some(Error::from(ErrorKind::TimedOut)),
-            // A name that no server answers for: `NSURLErrorCannotFindHost` and `NSURLErrorDNSLookupFailed`.
-            -1003 | -1006 => Some(Error::new(ErrorKind::NotFound, "no such host")),
-            -1005 => Some(Error::from(ErrorKind::ConnectionReset)),
-            -1009 => Some(Error::from(ErrorKind::NetworkUnreachable)),
-            _ => None,
-        }
-    } else {
-        None
-    };
-    match error {
-        Some(error) => crate::io_words::why(&error),
-        None => crate::graphemes::head(said.trim(), 200).to_string(),
-    }
+    let network = |kind: ErrorKind| crate::io_words::why(&Error::from(kind));
+    Some(match code {
+        -1004 => network(ErrorKind::ConnectionRefused),
+        -1001 => network(ErrorKind::TimedOut),
+        -1005 => network(ErrorKind::ConnectionReset),
+        -1009 => network(ErrorKind::NetworkUnreachable),
+        // A name that no server answers for: `NSURLErrorCannotFindHost` and `NSURLErrorDNSLookupFailed`.
+        -1003 | -1006 => tr!("The server's name could not be found").to_string(),
+        // `NSURLErrorHTTPTooManyRedirects`.
+        -1007 => tr!("The page sent the browser to an address that could not be followed").to_string(),
+        // `NSURLErrorBadServerResponse` and the answers that cannot be decoded or parsed.
+        -1011 | -1015 | -1016 | -1017 => tr!("The server's answer could not be understood").to_string(),
+        // `NSURLErrorUserCancelledAuthentication` and `NSURLErrorUserAuthenticationRequired`.
+        -1012 | -1013 => tr!("The server asks for a sign-in that was not given").to_string(),
+        // `NSURLErrorAppTransportSecurityRequiresSecureConnection`: a page that is not on https and is not on this computer or its network.
+        -1022 => tr!("The page is not on a secure connection").to_string(),
+        -1200 => tr!("The secure connection could not be made").to_string(),
+        -1201 => tr!("The site's certificate has expired").to_string(),
+        // `NSURLErrorServerCertificateUntrusted`, `...HasUnknownRoot` and `...NotYetValid`.
+        -1202 | -1203 | -1204 => tr!("The site's certificate is not valid").to_string(),
+        -1205 => tr!("The certificate that was sent to the site has errors").to_string(),
+        _ => return None,
+    })
+}
+
+/// The first sentence of what the system said, with no full stop at its end and no more than a line of it: None where it said nothing.
+fn first_sentence(said: &str) -> Option<String> {
+    let said = said.trim();
+    let ends = |(at, mark): &(usize, char)| matches!(mark, '.' | '!' | '?') && said[at + 1..].starts_with(char::is_whitespace);
+    let end = said.char_indices().find(ends).map_or(said.len(), |(at, _)| at);
+    let line = crate::graphemes::head(said[..end].trim().trim_end_matches(['.', '!', '?']).trim_end(), 200);
+    (!line.is_empty()).then(|| line.to_string())
 }
 
 /// The name of a file that an address ends in (nothing when it does not name one).
@@ -1772,20 +1796,64 @@ mod tests {
         let said = "Could not connect to the server.";
         assert_eq!(failure_words("NSURLErrorDomain", -1004, said), "the connection was refused");
         assert_eq!(failure_words("NSURLErrorDomain", -1001, said), "it took too long");
-        assert_eq!(failure_words("NSURLErrorDomain", -1003, said), "no such host");
-        assert_eq!(failure_words("NSURLErrorDomain", -1006, said), "no such host");
+        // Mended to the new fact (a failed page says one plain sentence in the window's language): a name that no server answers for was said `no such host`, a text that no table of the window
+        // translates; it says what the PC's browser says for it.
+        assert_eq!(failure_words("NSURLErrorDomain", -1003, said), "The server's name could not be found");
+        assert_eq!(failure_words("NSURLErrorDomain", -1006, said), "The server's name could not be found");
         assert_eq!(failure_words("NSURLErrorDomain", -1005, said), "the connection was lost");
         assert_eq!(failure_words("NSURLErrorDomain", -1009, said), "the network cannot be reached");
     }
 
-    /// What has no words of its own is what the system said, cut to a line, and a number of another domain is not a network failure.
+    /// What has no words of its own is the first sentence of what the system said, cut to a line, and a number of another domain is not a network failure.
     #[test]
     fn a_load_that_has_no_words_of_its_own_is_told_as_the_system_told_it() {
-        let tls = "A TLS error caused the secure connection to fail.";
-        assert_eq!(failure_words("NSURLErrorDomain", -1200, tls), tls, "a failure that io_words has no word for");
+        // Mended to the new fact (a failed page says one plain sentence in the window's language): -1200, the secure connection, was told as the system told it and has words of its own now, so the
+        // failure that has none here is a rare one (`NSURLErrorCannotLoadFromNetwork`), and the text that the system adds after its first sentence is not said.
+        let said = "It was not possible to load the page from the network. Try again later.";
+        assert_eq!(failure_words("NSURLErrorDomain", -2000, said), "It was not possible to load the page from the network", "a failure that has no word here");
         assert_eq!(failure_words("WebKitErrorDomain", -1004, "Cannot show URL"), "Cannot show URL", "-1004 of another domain is not a refused connection");
         assert_eq!(failure_words("NSURLErrorDomain", -1004, ""), "the connection was refused", "the system's own words are not needed where we have ours");
-        assert!(failure_words("NSURLErrorDomain", -1200, &"x".repeat(900)).chars().count() <= 200, "and a long text is cut");
+        assert!(failure_words("NSURLErrorDomain", -2000, &"x".repeat(900)).chars().count() <= 200, "and a long text is cut");
+    }
+
+    /// A failed page is never left with no words, whatever the number and whatever the system said: one sentence, no number in it, no full stop at its end, and it is the first of the system's.
+    #[test]
+    fn a_failed_page_always_says_one_plain_sentence() {
+        let long = "x".repeat(900);
+        for code in (-3100..=-990).chain([0, 1, 100, 102, 204, 500]) {
+            for domain in ["NSURLErrorDomain", "WebKitErrorDomain", "kCFErrorDomainCFNetwork", ""] {
+                for said in ["", "  ", "The certificate for this server is invalid. You might be connecting to a server that is pretending to be an other one.", "Something failed!  Then it failed again?", long.as_str()] {
+                    let words = failure_words(domain, code, said);
+                    let first = words.chars().next().expect("a failed page says something");
+                    assert!(!words.ends_with('.') && words.chars().count() <= 200, "{domain} {code} {said:?}: {words:?}");
+                    assert!(!words.contains(". ") && !words.contains("! ") && !words.contains("? "), "one sentence: {domain} {code} {said:?}: {words:?}");
+                    if said.trim().is_empty() {
+                        assert!(first.is_alphabetic() && !words.contains(|mark: char| mark.is_ascii_digit()), "no number stands for the words: {domain} {code}: {words:?}");
+                    }
+                }
+            }
+        }
+        assert_eq!(failure_words("NSURLErrorDomain", 0, ""), "The page could not be loaded", "the system said nothing and has no number for it");
+    }
+
+    /// The failures of the secure connection and the site's certificate, the server's answer and a sign-in say what the PC's browser says for them, and the name that nobody answers for too.
+    #[test]
+    fn the_failures_that_both_hosts_know_are_said_in_the_same_words() {
+        let said = "Anything the system said.";
+        for (code, words) in [
+            (-1007, "The page sent the browser to an address that could not be followed"),
+            (-1011, "The server's answer could not be understood"),
+            (-1012, "The server asks for a sign-in that was not given"),
+            (-1013, "The server asks for a sign-in that was not given"),
+            (-1022, "The page is not on a secure connection"),
+            (-1200, "The secure connection could not be made"),
+            (-1201, "The site's certificate has expired"),
+            (-1202, "The site's certificate is not valid"),
+            (-1203, "The site's certificate is not valid"),
+            (-1205, "The certificate that was sent to the site has errors"),
+        ] {
+            assert_eq!(failure_words("NSURLErrorDomain", code, said), words, "{code}");
+        }
     }
 
     /// The watch of the mouse counts the three buttons apart, and a lift apart from a press; a move and the wheel are no button.

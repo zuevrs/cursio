@@ -1792,6 +1792,7 @@ Check that the address is right, or your connection to the network	Провер�
 The server may not be running, or not at that port	Сервер может быть не запущен или слушать другой порт
 The server may be down or busy. Try again in a moment	Сервер может быть недоступен или занят. Попробуйте ещё раз чуть позже
 Check your connection to the network	Проверьте связь с сетью
+Try the address with https instead of http	Попробуйте адрес с https вместо http
 # src/workspace/browser_view.rs
 Works with Chrome, Chromium, Brave and Edge	Работает с Chrome, Chromium, Brave и Edge
 CURSIO_BROWSER names it: change that, or choose another browser here	Браузер задан переменной CURSIO_BROWSER: измените её или выберите другой браузер здесь
@@ -3099,6 +3100,9 @@ The page stopped on an error that the system does not name	Страница ос
 The server asks for a sign-in that was not given	Сервер требует вход, который не был выполнен
 The proxy asks for a sign-in that was not given	Прокси требует вход, который не был выполнен
 The page could not be loaded	Не удалось загрузить страницу
+# src/browser/native/macos.rs
+The page is not on a secure connection	Страница открыта не по защищённому соединению
+The secure connection could not be made	Не удалось установить защищённое соединение
 # src/browser/standing.rs
 The Browser is not on Windows yet: it comes in a later build	Браузера в Windows пока нет: он появится в одной из следующих сборок
 {name} is used: {}	Используется {name}: {}

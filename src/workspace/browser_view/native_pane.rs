@@ -88,6 +88,9 @@ mod failed_next_step_tests;
 // A restart keeps the person's open pages.
 #[cfg(all(test, feature = "offscreen"))]
 mod restart_pages_tests;
+// What the pane never does whatever a page says: lose what was typed in the address, or leave a failed page with no card, no reason or no way out.
+#[cfg(all(test, feature = "offscreen"))]
+mod page_law_tests;
 
 /// Whose pages the pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -333,7 +336,7 @@ pub(super) fn next_step(why: &str) -> Option<&'static str> {
     let why = capital(why);
     let said = |error: Error| crate::io_words::why(&error);
     let is = |words: &str| why == capital(words);
-    if is(tr!("The server's name could not be found")) || is(&said(Error::new(ErrorKind::NotFound, "no such host"))) {
+    if is(tr!("The server's name could not be found")) {
         return Some(tr!("Check that the address is right, or your connection to the network"));
     }
     if is(&said(Error::from(ErrorKind::ConnectionRefused))) || is(tr!("The connection to the server could not be made")) {
@@ -349,6 +352,10 @@ pub(super) fn next_step(why: &str) -> Option<&'static str> {
     }
     if is(&said(Error::from(ErrorKind::NetworkUnreachable))) || is(tr!("The computer is not connected to a network")) {
         return Some(tr!("Check your connection to the network"));
+    }
+    // A page that is not on https, which the Mac's web view opens only on this computer and its network: the same address with https is what may open.
+    if is(tr!("The page is not on a secure connection")) {
+        return Some(tr!("Try the address with https instead of http"));
     }
     None
 }
@@ -1718,7 +1725,7 @@ impl Workspace {
     }
 
     /// The page's place when its address did not load: `Can't reach 127.0.0.1:8939`, the reason in the words of the system's failures (`io_words`: the connection was refused, it took too
-    /// long, no such host) as one line under it, `Try again`, which asks for the same address (a reload of a page that never was would do nothing: `native_send`), and `Ask agent`, which puts the
+    /// long; the table of the host: the server's name could not be found) as one line under it, `Try again`, which asks for the same address (a reload of a page that never was would do nothing: `native_send`), and `Ask agent`, which puts the
     /// question of what is wrong on the prompt of an agent.
     fn native_failure(&self, url: &str, why: &str, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -1731,6 +1738,8 @@ impl Workspace {
         let ask = cx.listener(move |this, _: &ClickEvent, window, cx| {
             this.browser_deliver_to_agent(question.clone(), tr!(annotating::FAILURE_ADDED), Some(window), cx);
         });
+        // A failure that was told with no words (a stand-in's, or a host that had none) still says that the page did not load.
+        let why = if why.trim().is_empty() { tr!("The page could not be loaded") } else { why };
         let block = StateBlock::failed(Room::Page, unreachable_title(url), Why::plain(capital(why)), again, &theme);
         let block = match next_step(why) {
             Some(step) => block.hint(step),
