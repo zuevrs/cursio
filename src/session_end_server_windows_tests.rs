@@ -24,7 +24,7 @@ fn a_child_is_the_stand_in_server_when_the_test_that_started_it_asks() {
         return;
     }
     let socket = std::env::var_os(SOCKET).expect("the key file to write");
-    let listener = crate::os_socket::Listener::bind(socket).expect("the stand-in listens");
+    let listener = crate::testkit::os_socket::Listener::bind(socket).expect("the stand-in listens");
     let mut held = Vec::new();
     for stream in listener.incoming().flatten() {
         held.push(stream);

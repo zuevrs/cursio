@@ -37,16 +37,9 @@ impl EventEmitter<AskEvent> for AskView {}
 
 const WIDTH: f32 = 440.0;
 
-/// What the card says of Escape and the close button, which put it away and do not answer: ssh goes on waiting, for as long as one attempt may take. None for a note, whose one button says so, and
-/// for a Windows, where ssh asks nothing.
-#[cfg(unix)]
+/// What the card says of Escape and the close button, which put it away and do not answer: ssh goes on waiting, for as long as one attempt may take. None for a note, whose one button says so.
 pub fn away_words(kind: Kind) -> Option<String> {
     (kind != Kind::Note).then(|| tr_f!("Esc puts this away. ssh waits up to {span} for an answer", span = crate::elapsed::span(crate::ssh_ask::ANSWERS_WITHIN.as_secs())))
-}
-
-#[cfg(not(unix))]
-pub fn away_words(_: Kind) -> Option<String> {
-    None
 }
 
 /// The quiet line under the buttons that says what Escape does.
@@ -458,7 +451,7 @@ impl Render for AskView {
 
 #[cfg(test)]
 mod host_key_tests;
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod away_tests;
 #[cfg(all(test, unix, feature = "offscreen"))]
 mod keys_tests;

@@ -1,5 +1,5 @@
-//! How Hermes Agent's card says the calls of its tools that write a file, patch one and search for files (`reword_call`). The titles are the real ones of 0.23.2 and 1.0.0
-//! (`captures/hermes-0.23.2-search-run-read-write`: `write_file: /tmp/work/AGENTS.md` and `search_files: *`; `captures/hermes-1.0.0-edit`: `patch: big.txt`), each with the kind that the agent gave it.
+//! How Hermes Agent's card says the calls of its tools that write a file, patch one and search for files (`reword_call`). The titles are the shapes of the real ones of 0.23.2 and 1.0.0
+//! (`captures/hermes-0.23.2-search-run-read-write`: `write_file: PATH` and `search_files: *`; `captures/hermes-1.0.0-edit`: `patch: big.txt`), each with the kind that the agent gave it.
 //! The rest are the shapes that only look like those, which must be left as they came.
 
 use super::{CallWords, Reworded, VendorId};
@@ -12,8 +12,8 @@ fn said(kind: &str, title: &str, places: Option<&Value>) -> Option<Reworded> {
 
 #[test]
 fn a_write_a_patch_and_a_search_are_said_without_the_agents_name_for_the_tool() {
-    let written = json!({"locations": [{"path": "/tmp/work/AGENTS.md"}]});
-    assert_eq!(said("edit", "write_file: /tmp/work/AGENTS.md", Some(&written)), Some(Reworded::titled("Write /tmp/work/AGENTS.md")));
+    let written = json!({"locations": [{"path": "/tmp/work/NOTES.md"}]});
+    assert_eq!(said("edit", "write_file: /tmp/work/NOTES.md", Some(&written)), Some(Reworded::titled("Write /tmp/work/NOTES.md")));
     // The file is the one that the call named, which is the whole path where the title gave a short one, and the name after the colon where the call named none.
     let patched = json!({"locations": [{"path": "/tmp/work/big.txt"}]});
     assert_eq!(said("edit", "patch: big.txt", Some(&patched)), Some(Reworded::titled("Edit /tmp/work/big.txt")));

@@ -225,7 +225,7 @@ fn what_windows_would_run_is_given_to_the_program_for_text_and_never_run() {
     ] {
         std::fs::write(files.join(name), body).unwrap();
     }
-    crate::os_exec::with_text_editor(stand_in.join("notepad.cmd"), || {
+    crate::testkit::os_exec::with_text_editor(stand_in.join("notepad.cmd"), || {
         for name in ["go.cmd", "setup.bat", "run.ps1", "tool.lnk", "tool.exe", "a b & \u{44f}.vbs", "SETUP.EXE"] {
             let path = files.join(name);
             for how in [Open::Default, Open::Text] {

@@ -280,7 +280,7 @@ impl VendorAcpQuirks for HermesQuirks {
         {
             return Reworded::read(call.file().unwrap_or(name));
         }
-        // The tools that write a file, patch one and search for files are titled the same way (SEEN on 0.23.2 and 1.0.0: `write_file: /tmp/work/AGENTS.md` and `patch: big.txt`, kind `edit`, the file in `locations`;
+        // The tools that write a file, patch one and search for files are titled the same way (SEEN on 0.23.2 and 1.0.0: `write_file: PATH` for a file written, whole path and all, and `patch: big.txt`, kind `edit`, the file in `locations`;
         // `search_files: *`, kind `search`): the name of the agent's own tool and a colon before what it was given, so a row said `Editing write_file: ...` and `Searched search_files: ...` where the person reads
         // the file and the pattern. They are said as the plain verb and the file that the call named (or what it was searched for), as the read is.
         if let Some(said) = file_tool_words(call) {

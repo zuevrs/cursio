@@ -117,10 +117,10 @@ fn a_command_in_brackets_is_no_name_for_a_thread_and_the_name_that_comes_after_i
         assert!(titles_told(&talk.heard()).is_empty(), "{label:?} names no work");
     }
     assert!(titles_of(&talk.screen).is_empty(), "nor does the pane take it for its name: {:?}", titles_of(&talk.screen));
-    talk.update(titled(json!("Generate AGENTS.md for project")));
-    assert_eq!(titles_told(&talk.heard()), [Some("Generate AGENTS.md for project".to_string())], "the name of the work is told");
+    talk.update(titled(json!("Generate notes for project")));
+    assert_eq!(titles_told(&talk.heard()), [Some("Generate notes for project".to_string())], "the name of the work is told");
     // A name that is said again is told once.
-    talk.update(titled(json!("Generate AGENTS.md for project")));
+    talk.update(titled(json!("Generate notes for project")));
     assert!(titles_told(&talk.heard()).is_empty());
 }
 
@@ -131,7 +131,7 @@ fn only_a_command_that_stands_alone_in_brackets_is_a_label_and_only_for_the_agen
         assert!(hermes.is_wakeup_label(label), "{label:?} names no work");
     }
     // Hostile: a path, a bracket that holds no command, a command that is not at the start, and what is not text at all are names, or no names.
-    for name in ["[/tmp/x] fix the parser", "[/etc/hosts] check", "[WIP] fix the parser", "[/] odd", "[/ init] odd", "[ /init] x", "Fix [/init] handling", "[", "[/", "", "Generate AGENTS.md for project"] {
+    for name in ["[/tmp/x] fix the parser", "[/etc/hosts] check", "[WIP] fix the parser", "[/] odd", "[/ init] odd", "[ /init] x", "Fix [/init] handling", "[", "[/", "", "Generate notes for project"] {
         assert!(!hermes.is_wakeup_label(name), "{name:?} is a name");
     }
     for other in [VendorId::Grok, VendorId::Claude, VendorId::Devin] {

@@ -188,7 +188,8 @@ const MAC_COMPUTER_WORDS: Table = Table {
         ("src/settings_ui.rs", 1, "`SettingsView::describe` is the dump of the settings that the tests of the window read, and a person is shown none of it"),
         ("src/settings_ui/catalogue_page/more.rs", 1, "`SEARCH_THREADS_ABOUT` is the Mac's words of the row `Search Threads`, and `search_threads_about_as` says `this computer` where the window is a PC's"),
         ("src/settings_ui/dictation_page.rs", 1, "`DEVICE_TITLE` is a row of the page `Dictation`, which a PC has not (`mac_only::MacOnly::Dictation`)"),
-        ("src/settings_ui/leave.rs", 4, "the sheet that takes Cursio off a Mac: its row `Remove Cursio` is in `mac_only::ABSENT`, so a PC is given the sheet of the agents, which says none of these"),
+        // Lowered to the new fact: the title of the row `Remove Cursio from this Mac` is said once, by the constant that the sheet and the About page both ask (`mac_only::ABSENT` asks it too), and the line under it no longer says `off this Mac`.
+        ("src/settings_ui/leave.rs", 3, "the sheet that takes Cursio off a Mac: its row `Remove Cursio from this Mac` is in `mac_only::ABSENT`, so a PC is given the sheet of the agents, which says none of these"),
         ("src/settings_ui/login_item.rs", 1, "`login_item_row` is the Mac's row of `Open at login`, which waits for an approval in System Settings; `pc_row` is the row that a PC is given, and names the Settings of Windows"),
         ("src/settings_ui/page_words.rs", 1, "the arm of `if windows` that says `Auto follows your Mac`, with the words of a PC beside it on the line"),
         ("src/settings_ui/pane_rows.rs", 1, "`BORDER_ANIMATION` holds the Mac's words of the row `Highlight movement`, and `border_animation_about` says the system's own"),

@@ -26,7 +26,7 @@
 //! the row of the icon (`Menu bar icon` on a Mac, `Tray icon` on a PC) is the icon of the program in the notification area (`tray.rs`); and `Open Cursio at login`
 //! is a value of the person's own `Run` key (`login_item/run.rs`), written only from the switch of that row.
 //!
-//! This file takes nothing from the window but the names of the pages and the items of one, so that what it says is tested wherever the program is
+//! This file takes nothing from the window but the names of the pages and the items of one (and the title of the sheet that takes Cursio off a Mac, which `leave.rs` keeps), so that what it says is tested wherever the program is
 //! built. The rows that Windows does not have at all (`ABSENT`) are in it too: a row whose whole point is a Mac's own thing, which a Windows page does
 //! not draw and its search is not given.
 
@@ -131,7 +131,8 @@ const ABSENT: [(Page, &str); 20] = [
     (Page::Shortcuts, tr_const!("Hide when unfocused")),
     (Page::Shortcuts, tr_const!("Hide from sharing")),
     // The sheet ends with the app moved to the Trash, which is the Mac's own act (`macos::trash_item`); a PC takes the folder of the program away by hand, as `cursio uninstall` says.
-    (Page::About, tr_const!("Remove Cursio from this Mac")),
+    // The title is the row's own (`leave::MAC_TITLE`) and not a second copy of it, so a row that is renamed stays hidden.
+    (Page::About, super::leave::MAC_TITLE),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through. A title that the page asks for through `tr!` is

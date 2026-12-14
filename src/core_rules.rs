@@ -32,7 +32,9 @@ mod test_edges_tests;
 
 /// The modules that are the engine. A module that a test is built with (`#[cfg(test)]`) is on neither side. `small_jobs`, `chat_kept`, `thread_scratch`,
 /// `ssh_ask` and `git_pace` are plain data and files that the engine itself reads and that name nothing of a window, so they are on this side. `watch` is
-/// still declared under `feature = "gui"` in `main.rs` (the libraries that listen to a folder are the window's), and the engine reaches it through `host`.
+/// still declared under `feature = "gui"` in `main.rs` (the libraries that listen to a folder are the window's), and the engine reaches it through `host`. `os_query` (what Windows says of a
+/// thread, a file, a socket and a program) is asked for by the engine (`config`, `os_socket`) as much as by the window, so it is on this side; the one gate that it had, which lets a build with no
+/// window leave unused the calls that only the window asks for, stands on its line in `main.rs`.
 /// Some modules stand here that only the window asks for, because they are plain text and files with no window in them: the chores of an agent's page and of the
 /// library (`agent_sheet`, `customize`, `library_*`, `omp_config`, `suggest`, `schedule_*`), the prices (`pricing`), the tools of a chat (`chat_tools`), the finder of a
 /// file (`file_find`), the names of a tab (`tab_names`), the words of a refusal (`refusal_words`), the words of the Thread's states (`thread_states`), the offers of the field (`chat_offer`), the keys of the system-wide
@@ -52,7 +54,7 @@ const CORE: &[&str] = &[
     "library_mcp", "library_skills", "limits", "lineage", "loadmeter", "log_tidy", "lone_halves", "luau_host", "machine_order",
     "manager", "manager_notes", "marks", "mcp", "mcp_http", "mcp_setup", "memory", "menu", "models_probe",
     "motion_flags", "moved_homes", "notify_verb", "omp_config", "open_door", "os_conpty", "os_console", "os_exec", "os_fonts", "os_fs",
-    "os_paths", "os_process", "os_pty", "os_shell", "os_socket", "os_time", "os_token", "os_words", "osc", "outside",
+    "os_paths", "os_process", "os_pty", "os_query", "os_shell", "os_socket", "os_time", "os_token", "os_words", "osc", "outside",
     "pane_arrange", "pane_tape", "peer", "pipe_drain", "plugin_build", "plugin_check", "plugin_cmd", "plugin_host", "plugin_included",
     "plugin_install", "plugin_proto", "plugin_scaffold", "plugin_scenes", "plugin_toast", "plugins", "pricing",
     "procinfo", "profiles", "program_status", "progress", "project", "projects", "pty", "refusal_words", "remarks",
@@ -132,6 +134,7 @@ const ACP_FOR_THE_WINDOW: &str = "strict mode is built into the test builds and 
 const WINDOW_ASKS: &str = "only the window asks for it, so a build with no window leaves it out and holds no function that nothing calls: it moves to the window's side when the engine is cut out";
 const CLOCK: &str = "the scripted app has a fixed clock (`widgets::deterministic_clock`), which is read where a time is said";
 const MEMORY: &str = "the verdict of the Mac's memory (`memory::pressure`) is read by the window and by the tests only, so it is built for them";
+const SCRIPTED_HOME: &str = "the layout of the folders of the agents in a home of its own (`Folders::under`) is asked for by the tests and by the scripted app (built with `offscreen`), which gives Settings, Agents such a home, and never by the app that is shipped";
 
 /// What the engine still says about the window: the file, the kind, how many times, and what takes it out. The table only gets shorter.
 const ALLOWED: &[(&str, Kind, usize, &str)] = &[
@@ -154,6 +157,8 @@ const ALLOWED: &[(&str, Kind, usize, &str)] = &[
     ("src/chat.rs",                    Kind::Gate,       1, WINDOW_ASKS), // lowered to the new fact: the second gate left with the window's read of the tree of the calls, which moved out of this file
     ("src/chat/filed_rows.rs",         Kind::Gate,       3, WINDOW_ASKS),
     ("src/gitops.rs",                  Kind::Gate,       1, WINDOW_ASKS),
+    // A NEW row, the fact of a deliberate change: the scripted app points Settings, Agents at the home of its run, so `Folders::under` is built for it as well as for the tests.
+    ("src/library.rs",                 Kind::Gate,       1, SCRIPTED_HOME),
     // A NEW row, the fact of a deliberate change: the press of a switch for a server in an agent's own list is Settings', so the re-export of `switch_server` carries one `allow` that only the build with no window needs.
     ("src/library_mcp.rs",             Kind::Gate,       1, WINDOW_ASKS),
     ("src/limits.rs",                  Kind::Window,     1, CLOCK),

@@ -9,10 +9,10 @@ use super::agents_calm::{open_panel, press_into};
 use super::agents_health::{fine, told};
 use super::agents_health_fix_buttons::the_row;
 use super::*;
-use crate::adapters::ahead::{asked, stand_in_failed, stand_in_going};
 use crate::adapters::{Failed, OnDisk, Reason};
 use crate::agents_health::{AdapterFound, Found, adapter_of};
 use crate::catalogue::State;
+use crate::testkit::adapters::ahead::{asked, stand_in_failed, stand_in_going};
 use crate::vendors::VendorId;
 
 fn nothing() -> Vec<&'static str> {

@@ -24,6 +24,11 @@ pub(crate) mod acp {
 pub(crate) mod activity {
     pub(crate) use crate::activity::fold_line;
 }
+pub(crate) mod adapters {
+    pub(crate) mod ahead {
+        pub(crate) use crate::adapters::ahead::{asked, stand_in_failed, stand_in_going};
+    }
+}
 pub(crate) mod agent_sheet {
     pub(crate) use crate::agent_sheet::test_home;
 }
@@ -139,9 +144,12 @@ pub(crate) mod models_probe {
 pub(crate) mod motion_flags {
     pub(crate) use crate::motion_flags::{asked_for_less_in_test, forget_the_ask_for_less_in_test};
 }
-#[cfg(any(unix, feature = "gui"))]
+#[cfg(all(windows, feature = "gui"))]
+pub(crate) mod os_exec {
+    pub(crate) use crate::os_exec::with_text_editor;
+}
+#[cfg(any(unix, windows))]
 pub(crate) mod os_socket {
-    #[cfg(any(unix, feature = "gui"))]
     pub(crate) use crate::os_socket::Listener;
 }
 pub(crate) mod plugin_scaffold {

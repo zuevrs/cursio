@@ -501,7 +501,9 @@ mod os_socket;
 // The zone of the clock and the CPU time of a thread, asked of each system its own way (a Windows `tm` has no offset from UTC).
 mod os_time;
 // What Windows says of a thread, a file, a socket and a program, by calls that are declared by hand: the Windows side of what a Unix's libc says in one call.
+// The window asks for some of these and the session server for the rest: a build of one leaves the re-exports of the other unused (the calls themselves are covered by the allow of dead code that opens this file).
 #[cfg(windows)]
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 mod os_query;
 #[cfg(feature = "gui")]
 mod settings_search;

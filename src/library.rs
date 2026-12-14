@@ -118,7 +118,7 @@ impl Agent {
 }
 
 /// Where each agent keeps its things. `under` is the usual layout in a home folder, and looks at nothing else: it is
-/// what a test is given. `current` is where this person's agents are, which the environment may move (the
+/// what a test is given, and the scripted app for the home of its run. `current` is where this person's agents are, which the environment may move (the
 /// `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the like that the agents themselves obey).
 #[derive(Clone, Debug)]
 pub struct Folders {
