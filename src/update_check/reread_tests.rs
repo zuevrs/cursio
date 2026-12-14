@@ -47,17 +47,17 @@ fn a_version_kept_for_a_file_that_is_no_more_the_one_that_runs_is_read_again_and
     let program = claude(&dir, "2.1.2");
     let record = kept("2.1.2", "2.1.10", Some(&program));
     assert_eq!(offers(&record), 1, "2.1.2 runs and 2.1.10 is out");
-    assert!(reread(&record, &[dir.clone()], &[]).is_empty(), "the file is the one that the version was read from: nothing is started");
+    assert!(reread(&record, std::slice::from_ref(&dir), &[]).is_empty(), "the file is the one that the version was read from: nothing is started");
     // The program is changed under the kept version (the person updated it in a Terminal, or Homebrew put a new file in its place).
     let program = claude(&dir, "2.1.10");
-    let found = reread(&record, &[dir.clone()], &[]);
+    let found = reread(&record, std::slice::from_ref(&dir), &[]);
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!((found[0].vendor, found[0].installed.as_str(), &found[0].program), (VendorId::Claude, "2.1.10", &program));
     let after = apply(record.clone(), &found);
     assert_eq!(after.agents[0].installed, "2.1.10");
     assert_eq!(offers(&after), 0, "a program that is on the newest is offered nothing");
     assert_eq!(after.file_of("claude"), Some(found[0].file.as_str()), "and the version is kept for the file that it was read from");
-    assert!(reread(&after, &[dir.clone()], &[]).is_empty(), "so it is not read again until the file changes");
+    assert!(reread(&after, std::slice::from_ref(&dir), &[]).is_empty(), "so it is not read again until the file changes");
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn a_record_that_kept_no_file_is_read_once_and_then_keeps_one_and_what_was_tried
     let mut record = kept("2.1.2", "2.1.9", None);
     record.agents_by_hand.push("claude 2.1.9".into());
     record.agents_ways.push("claude brew".into());
-    let found = reread(&record, &[dir.clone()], &[]);
+    let found = reread(&record, std::slice::from_ref(&dir), &[]);
     assert_eq!(found.len(), 1, "no file is kept for the version of an older build: it is read");
     let after = apply(record, &found);
     assert_eq!(after.agents[0].installed, "2.1.2");
@@ -85,16 +85,16 @@ fn which_agents_are_read_is_the_files_that_moved_and_not_the_ones_left_alone() {
         asked.set(asked.get() + 1);
         Ok("2.1.2".to_string())
     };
-    assert!(reread_by(&record, &[dir.clone()], &[], Duration::ZERO, &says).is_empty());
+    assert!(reread_by(&record, std::slice::from_ref(&dir), &[], Duration::ZERO, says).is_empty());
     assert_eq!(asked.get(), 0, "a file that is the kept one is not asked");
     let moved = kept("2.1.2", "2.1.9", None);
-    assert_eq!(reread_by(&moved, &[dir.clone()], &[], Duration::ZERO, &says).len(), 1);
+    assert_eq!(reread_by(&moved, std::slice::from_ref(&dir), &[], Duration::ZERO, says).len(), 1);
     assert_eq!(asked.get(), 1, "a file that is not the kept one is asked");
-    assert!(reread_by(&moved, &[dir.clone()], &["claude"], Duration::ZERO, &says).is_empty());
+    assert!(reread_by(&moved, std::slice::from_ref(&dir), &["claude"], Duration::ZERO, says).is_empty());
     assert_eq!(asked.get(), 1, "an agent whose update goes is left to the end of it");
-    assert!(reread_by(&moved, &[], &[], Duration::ZERO, &says).is_empty(), "a program that no folder has is not read");
+    assert!(reread_by(&moved, &[], &[], Duration::ZERO, says).is_empty(), "a program that no folder has is not read");
     let fails = |_: VendorId, _: &Path| Err("it printed no version".to_string());
-    assert!(reread_by(&moved, &[dir.clone()], &[], Duration::ZERO, &fails).is_empty(), "a program that says no version is left out, and read again at the next look");
+    assert!(reread_by(&moved, std::slice::from_ref(&dir), &[], Duration::ZERO, fails).is_empty(), "a program that says no version is left out, and read again at the next look");
 }
 
 #[test]

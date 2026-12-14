@@ -98,7 +98,7 @@ fn the_version_is_read_of_the_program_that_was_asked_for_and_not_of_the_first_co
     let (ahead, launched) = (dir.join("ahead"), dir.join("bin"));
     std::fs::create_dir_all(&ahead).unwrap();
     updatable(&dir, "claude", "2.1.2 (Claude Code)\n");
-    let other = stage::executable(&ahead.join("claude"), "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '9.9.9 (Claude Code)'; fi\n".to_string());
+    let other = stage::executable(&ahead.join("claude"), "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '9.9.9 (Claude Code)'; fi\n");
     stage::first_run(&other);
     let (places, program) = (vec![ahead, launched.clone()], launched.join("claude"));
     assert_eq!(read_at_within(VendorId::Claude, &program, &places, LOADED_GATE), Ok("2.1.2".to_string()), "the program that was given says what it says");

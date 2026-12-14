@@ -153,7 +153,7 @@ fn every_name_is_one_word_that_each_posix_shell_of_this_computer_reads_as_the_na
         // One of them is wrong, and a line that does not parse stops the script: each is run by itself to say which.
         for (name, word) in &words {
             let alone = read_by(shell, std::slice::from_ref(word)).unwrap_or_default();
-            assert_eq!(alone, [name.clone()], "{shell} read {word} for {name:?}");
+            assert_eq!(alone, std::slice::from_ref(name), "{shell} read {word} for {name:?}");
         }
     }
     assert!(shells_run > 0, "no shell to run the words in");

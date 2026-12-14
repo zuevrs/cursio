@@ -117,7 +117,7 @@ fn the_title_of_a_script_is_cut_where_no_cluster_is_torn() {
         let script = format!("{}\nls", unit.repeat(MOST_SCRIPT_TITLE));
         let title = script_title(&script);
         assert!(title.chars().count() <= MOST_SCRIPT_TITLE, "{unit:?}");
-        assert!(title.len() % unit.len() == 0 && !title.is_empty(), "{unit:?}: a whole number of clusters");
+        assert!(title.len().is_multiple_of(unit.len()) && !title.is_empty(), "{unit:?}: a whole number of clusters");
     }
     let short = "cargo test --release";
     assert_eq!(script_title(short), short);
