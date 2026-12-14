@@ -16,7 +16,7 @@ say() { echo "check_readme: $*"; fail=1; }
 # The first screen: the mark, the title, then the headline of the website. The title is the first heading; it is no longer line 1, the mark stands above it.
 title=$(grep -n '^# ' "$readme" | head -n 1)
 [ "${title#*:}" = "# Cursio" ] || say "the first heading is not '# Cursio'"
-sed -n "$(( ${title%%:*} + 1 )),$(( ${title%%:*} + 4 ))p" "$readme" | grep -qF 'Run every coding agent side by side.' || say "the headline 'Run every coding agent side by side.' is not under the title"
+sed -n "$(( ${title%%:*} + 1 )),$(( ${title%%:*} + 4 ))p" "$readme" | grep -qF 'From the first message to the merged pull request, in one window.' || say "the headline 'From the first message to the merged pull request, in one window.' is not under the title"
 
 # No GIF and no table. Badges are allowed now (the release, the Mac, Windows, the licence), and they name this repository only.
 grep -qiE '\.gif' "$readme" && say "README.md names a GIF: the first page shows stills, and the GIFs stay in docs/img/gif"
@@ -49,13 +49,14 @@ for door in 'docs/GUIDE.md' 'docs/REFERENCE.md' 'https://cursio.dev)'; do
   grep -qF "$door" "$readme" || say "README.md does not link $door"
 done
 
-# The first screen (before the first section) has the mark and one picture of the window, and nothing else. The parts below it are not counted: a part shows as many
+# The first screen (before the first section) has the mark, the two download buttons (pictures of their own) and one picture of the window, and nothing else. Mended to the new fact: the
+# buttons were added after the script said two. The parts below it are not counted: a part shows as many
 # of the window's own pictures as it has things to show, and a limit on them would pin how the page looks and not what it says.
 awk '
   /^## / { part = $0 }
   { n = gsub(/<img /, "&"); if (n) count[part] += n }
   END {
-    if (count[""] != 2) { print "check_readme: the first screen has " count[""] + 0 " pictures (two wanted: the mark and the window)"; bad = 1 }
+    if (count[""] != 4) { print "check_readme: the first screen has " count[""] + 0 " pictures (four wanted: the mark, the two download buttons and the window)"; bad = 1 }
     exit bad
   }' "$readme" || fail=1
 
@@ -85,7 +86,7 @@ grep -qF 'docs/WINDOWS.md' "$readme" && say "README.md links docs/WINDOWS.md, wh
 # line after the headline), and GitHub takes at most 350 characters.
 settings=launch/GITHUB_SETTINGS.md
 if [ -f "$settings" ]; then
-  sentence=$(awk 'found && NF { print; exit } /^\*\*Run every coding agent side by side\.\*\*$/ { found = 1 }' "$readme")
+  sentence=$(awk 'found && NF { print; exit } /^\*\*From the first message to the merged pull request, in one window\.\*\*$/ { found = 1 }' "$readme")
   description=$(awk '/^\*\*Description\*\*/ { want = 1; next } want && /^```/ { if (inside) exit; inside = 1; next } want && inside { print }' "$settings")
   [ -n "$description" ] || say "$settings has no description block under '**Description**'"
   [ "$description" = "$sentence" ] || say "$settings: the description is not the README's sentence"

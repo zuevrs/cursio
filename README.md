@@ -9,9 +9,9 @@
 
 # Cursio
 
-**The agentic development environment for the agents you already use.**
+**From the first message to the merged pull request, in one window.**
 
-Cursio is a native app where Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity and eight more coding agents do their work: a Thread for each task, your files and changes beside it, a git Worktree for every job up to the pull request, and any turn one click from undone. Each agent's own terminal is one key away. It is an app for the Mac, and there is a first build for Windows 11.
+Cursio is an agentic development environment for the agents you already use: Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity and eight more coding agents, with a Thread and a git Worktree for each task, and review and undo for every turn. It is an app for the Mac, and there is a first build for Windows 11.
 
 [![Release](https://img.shields.io/github/v/release/zuevrs/cursio?include_prereleases&style=flat-square&labelColor=0e1b2b&color=c0561f)](https://github.com/zuevrs/cursio/releases/latest) ![Mac, macOS 15+, Apple silicon](https://img.shields.io/badge/Mac-macOS_15%2B_%C2%B7_Apple_silicon-0e1b2b?style=flat-square) ![Windows 11, first build](https://img.shields.io/badge/Windows-11_%C2%B7_first_build-0e1b2b?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-0e1b2b?style=flat-square)](LICENSE)
 

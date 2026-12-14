@@ -27,11 +27,11 @@ At most 60 characters. The first row is the one to use.
 
 | Text | Characters |
 | --- | --- |
-| `A Mac terminal for coding agents` | 32 |
-| `Run every coding agent side by side.` | 36 |
-| `A Mac terminal that tells you when an agent needs you` | 53 |
+| `An agentic development environment` | 34 |
+| `Every coding agent, one development environment.` | 48 |
+| `Threads, worktrees and undo for every coding agent` | 50 |
 
-Product Hunt shows `Cursio` and the tagline together, so the first row makes the listing read "Cursio, a Mac terminal for coding agents": the name with the words that tell it from the unrelated services that use the same word. The second row is the headline of the README and of the landing page.
+Product Hunt shows `Cursio` and the tagline together, so the first row makes the listing read "Cursio, an agentic development environment": the name with the words that tell it from the unrelated services that use the same word. The second row is the landing page's headline once it says so.
 
 ## Description
 
@@ -39,8 +39,8 @@ At most 260 characters. The first row is the one to use.
 
 | Text | Characters |
 | --- | --- |
-| `Cursio is a Mac terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer. Free and open source (Apache-2.0); macOS 15 or newer, Apple silicon.` | 245 |
-| `Cursio is a Mac terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer.` | 176 |
+| `Cursio is an agentic development environment for Claude Code, Codex, Gemini CLI and other coding agents you already use: a Thread and a Worktree for each task, review and undo for every turn. Free, open source (Apache-2.0); macOS 15 or newer, Apple silicon.` | 257 |
+| `Cursio is an agentic development environment for Claude Code, Codex, Gemini CLI and other coding agents you already use: a Thread and a Worktree for each task, review and undo for every turn.` | 191 |
 
 The first sentence is the README's own. "Open source" is true once the repository is public, which the plan has happen before this launch.
 
@@ -79,7 +79,7 @@ Product Hunt's own rule is "Never ask for upvotes", and it asks for "feedback, c
 A draft of the facts, to be rewritten:
 
 ```text
-Cursio is a Mac terminal for Claude Code, Codex, Gemini CLI and the other coding agents you already use: it puts them in tabs and panes, and tells you when one needs an answer.
+Cursio is an agentic development environment for Claude Code, Codex, Gemini CLI and other coding agents you already use: a Thread and a Worktree for each task, review and undo for every turn.
 
 It is an alpha, free and open source (Apache-2.0), for Macs with Apple silicon and macOS 15 or newer; there is a first build for Windows 11.
 

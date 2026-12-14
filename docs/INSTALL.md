@@ -1,6 +1,6 @@
 # Install Cursio
 
-Cursio is a Mac terminal for coding agents. This page is for the app you download. To build it from the source yourself, see the README.
+Cursio is an agentic development environment for coding agents. This page is for the app you download. To build it from the source yourself, see the README.
 
 **You need** a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. On macOS 15 the tests of a release run with the window drawn offscreen. Intel Macs and older macOS are not supported.
 
