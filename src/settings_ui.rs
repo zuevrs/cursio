@@ -6021,6 +6021,8 @@ impl Render for SettingsView {
         probe::forget();
         let theme = self.theme;
         self.note_keyboard(window, cx);
+        // What holds the panes, and how that server stands with turning into this build, as the window's session says it now (`About::read_server_again`).
+        self.about.read_server_again();
         if !self.sheet {
             self.dress_the_window(window);
         }

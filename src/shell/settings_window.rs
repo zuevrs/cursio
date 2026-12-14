@@ -211,9 +211,9 @@ impl Shell {
         cx: &mut App,
     ) -> Entity<SettingsView> {
         let local = self.local();
-        let (theme, choice, standing, updates, last_editor, server, turn, running) = {
+        let (theme, choice, standing, updates, last_editor, server, running) = {
             let workspace = local.read(cx);
-            (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said(), workspace.last_editor(), workspace.server_holder(), workspace.server_turn(), workspace.panes_running(cx))
+            (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said(), workspace.last_editor(), workspace.server_reader(), workspace.panes_running(cx))
         };
         // How the update from this window stands (`workspace/update_told.rs`), for the row of Cursio on the Updates page.
         let inside = local.read(cx).update_told();
@@ -250,10 +250,9 @@ impl Shell {
                 view.set_subscriptions(source, month, cx);
             }
             view.set_last_editor(last_editor, cx);
-            // What holds this Mac's panes: the row `Session server` of the Updates page is there where it is older than the window, or of another build, and offers to end it.
-            view.set_server(server, cx);
-            // And whether that server is turning into this build in place, did, or would not: the row says it, and has no button while the server is on its way.
-            view.set_server_turn(turn.0, turn.1, cx);
+            // What holds this Mac's panes: the row `Session server` of the Updates page is there where it is older than the window, or of another build, and offers to end it. And whether that server is turning into
+            // this build in place, did, or would not: the row says it, and has no button while the server is on its way. The page reads both again each time it is drawn, for the wait for a server that says nothing runs out.
+            view.follow_server(server, cx);
             // How many panes run: where a server outlives the window the same row says that `Quit` leaves them and what `Quit and End All Panes` does (b2275).
             view.set_panes_running(running, cx);
             view.update_inside(inside, cx);

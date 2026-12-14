@@ -597,7 +597,7 @@ const ASK_AGAIN_LISTENS: Duration = Duration::from_secs(5);
 /// How long a window keeps what is typed while the server turns into another build: the turn takes a moment, and a key that is said after this long would be said to a screen that has moved on.
 /// It is also how long the row of About waits for a server that was asked to turn, or said that it begins, and has said nothing since (`turn_unanswered`): a server answers an ask within the 5 seconds
 /// that it gives the new program to say what it reads, and a turn that begins takes under 4 seconds more with its own waits (`server_swap.rs`), so this is more than twice what a turn takes.
-const TURN_LASTS: Duration = Duration::from_secs(20);
+pub(crate) const TURN_LASTS: Duration = Duration::from_secs(20);
 /// How many words a window keeps for a turn of the server (what is typed is a word for each piece, and the rest that waits as it does for a link that is mended).
 const TURN_KEEPS: usize = 1024;
 /// How long the window waits before it asks the server again, after the first refusal, the second and the third: what a server refuses for (a program that is being started, a pane that is being replaced) ends in seconds.
@@ -1397,6 +1397,14 @@ impl Session {
         *lock(&self.shared.machine) = Some(name.to_string());
     }
 
+    /// A server of another build that this window asked to turn into its own at `at` and that has said nothing since: what a test of the page gives the wait of a turn to run out (`turn_at`).
+    #[cfg(test)]
+    pub fn asked_to_turn_for_test(&self, at: Instant) {
+        *lock(&self.shared.build) = Some("a build before this one".to_string());
+        self.shared.turning.asked.store(1, Ordering::Release);
+        *lock(&self.shared.turning.asked_at) = Some(at);
+    }
+
     /// The panes the server was already running when we connected.
     pub fn panes(&self) -> &[PaneInfo] {
         &self.shared.panes
@@ -1925,7 +1933,7 @@ impl Session {
 
     /// `turn` as it stands at the moment `now`, which a test gives.
     #[cfg(any(feature = "gui", test))]
-    fn turn_at(&self, now: Instant) -> Turn {
+    pub(crate) fn turn_at(&self, now: Instant) -> Turn {
         let turning = &self.shared.turning;
         let build = self.server_build_against(crate::BUILD);
         if turning.on.load(Ordering::Acquire) {

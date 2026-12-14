@@ -1116,13 +1116,11 @@ impl Workspace {
         ended
     }
 
-    /// What holds this window's panes, which the `Server` row of Settings, About tells (`Session::holder`).
-    pub fn server_holder(&self) -> crate::session::Holder {
-        self.session.holder()
-    }
-
-    /// How the server that holds this window's panes stands with turning into this window's build in place, and whether it says that it can: what the `Server` row of About says beside the holder.
-    pub fn server_turn(&self) -> (crate::session::Turn, bool) {
-        (self.session.turn(), self.session.server_turns())
+    /// What the rows `Server` and `Session server` of Settings say of the server that holds this window's panes, as a read that is made again each time it is asked: what holds them (`Session::holder`), how that
+    /// server stands with turning into this window's build in place (`Session::turn`), and whether it says that it can (`Session::server_turns`). A copy that was made when the Settings window was would say `turning`
+    /// for as long as the window lives, for the wait for a server that said nothing runs out while the page is open.
+    pub fn server_reader(&self) -> impl Fn() -> (crate::session::Holder, crate::session::Turn, bool) + 'static {
+        let session = self.session.clone();
+        move || (session.holder(), session.turn(), session.server_turns())
     }
 }

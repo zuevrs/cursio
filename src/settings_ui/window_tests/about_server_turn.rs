@@ -138,3 +138,37 @@ fn the_button_stands_for_a_server_of_another_build_unless_it_is_on_its_way() {
     about.turns = false;
     assert!(about.offers_to_end());
 }
+
+#[gpui_kit::test]
+fn a_page_that_said_turning_says_that_nobody_answered_when_the_wait_runs_out_without_being_told_again(cx: &mut TestAppContext) {
+    use std::{cell::Cell, rc::Rc, time::{Duration, Instant}};
+    let (_guard, handle, view) = settings_window(cx, Page::Updates, &Config::default());
+    // The window's session has a server of another build that it asked to turn into this one, and that has said nothing since.
+    let session = crate::session::Session::from_panes_for_test(1, Vec::new());
+    let asked = Instant::now();
+    session.asked_to_turn_for_test(asked);
+    // The page is given the way to read it, once; the test moves the clock that it is read at.
+    let waited = Rc::new(Cell::new(Duration::ZERO));
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            let (session, waited) = (session.clone(), waited.clone());
+            view.follow_server(move || (Holder::Server(session.server_build_against(crate::BUILD)), session.turn_at(asked + waited.get()), true), cx);
+        })
+    });
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("updates-state-server") && !boxes.has("about-server-end"), "the answer is on its way: the row, and nothing to press");
+    assert_eq!(hint(cx, &view).as_deref(), Some(about_page::SERVER_TURNING));
+    // The wait for it runs out and nobody tells the page: the next draw says what the row says of an ask that nobody answered, and the button is the way left.
+    waited.set(crate::session::TURN_LASTS + Duration::from_secs(1));
+    let boxes = drawn(cx, handle);
+    let unanswered = session.turn_at(asked + waited.get());
+    assert!(matches!(unanswered, Turn::Refused(_)), "{unanswered:?}");
+    assert_eq!(hint(cx, &view), server_turn_line(Apart::Other, &unanswered, true));
+    assert_ne!(hint(cx, &view).as_deref(), Some(about_page::SERVER_TURNING));
+    assert!(boxes.has("about-server-end"), "a server that did not answer has the button: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    // A page that is read again (a press of `Check now`) goes on reading it, and says what it says then.
+    cx.update(|cx| view.update(cx, |view, _| view.about = view.about.read_again(&view.config)));
+    waited.set(Duration::ZERO);
+    drawn(cx, handle);
+    assert_eq!(hint(cx, &view).as_deref(), Some(about_page::SERVER_TURNING), "the page that was read again still follows the server");
+}

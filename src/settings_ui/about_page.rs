@@ -2,7 +2,8 @@
 //! the last page of the list and is short on purpose: at most six rows, and behind `Advanced` the list of the settings and the way to take Cursio off this Mac. What can be brought up to date is the page
 //! `Updates` (`updates_page.rs`); the settings file, the logs and the resets are `Diagnostics`. What the page says of a newer version is what the window's check found and kept in `update.json`
 //! (`update_check.rs`); the page reads that file when the window opens and when General, About, Agents or Updates is opened, and never while it is drawn. The Agents page is told what that file says of
-//! the agents the same way (`About::agents`).
+//! the agents the same way (`About::agents`). What the window's session says of the server that holds the panes is in memory and is read as the page is drawn (`About::read_server_again`): a wait for a
+//! server that said nothing runs out while the page is open.
 
 use super::*;
 use super::about_server_log::ServerLog;
@@ -331,6 +332,10 @@ pub(super) fn quit_line(panes: usize, quit: &str, end: &str) -> Option<String> {
     })
 }
 
+/// What the page reads of the server that holds the window's panes, whenever it is asked (`Workspace::server_reader`): what holds them, how that server stands with turning into this build in place, and
+/// whether it says that it can.
+pub(super) type ServerRead = Rc<dyn Fn() -> (Holder, Turn, bool)>;
+
 /// What the page knows of the versions.
 pub(super) struct About {
     /// The version that runs: the one of this build.
@@ -390,6 +395,9 @@ pub(super) struct About {
     /// What the window last told the page of the update that it brings in beside itself (`SettingsView::update_inside`): the stage of it and whether a start by itself waits, so that the row of Cursio says
     /// what the card of the window says and carries `Restart` and `Later` where the new build is in place. The page keeps it when it is read again.
     pub(super) inside: Told,
+    /// Where the page reads `server`, `turn` and `turns` again each time it is drawn (`SettingsView::follow_server`). A server that was asked to turn and said nothing is waited for a while and no longer, and
+    /// what a window told the page once would say `turning` for as long as the window lives. None where nothing follows the server (a page that was only told). The page keeps it when it is read again.
+    pub(super) follows: Option<ServerRead>,
 }
 
 impl About {
@@ -425,6 +433,7 @@ impl About {
             end_failed: None,
             log: ServerLog::default(),
             inside: Told::default(),
+            follows: None,
         };
         if !on || !update_check::agents_half_runs(repo.is_some(), update_check::own_run()) {
             return none(installed);
@@ -443,7 +452,7 @@ impl About {
         let stamp = std::env::current_exe().ok().and_then(|exe| official::stamp(&installed, &exe));
         // A build that is told no repository (a build of the source) has no release to be checked against, as one that holds no key has none.
         let official = official::standing(&record, &installed, stamp.as_deref(), on, repo.is_some() && signed::this_build_key().is_some());
-        About { installed, newer, agents, looks, newest_bad, stuck, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, ending: false, end_failed: None, log: ServerLog::default(), inside: Told::default() }
+        About { installed, newer, agents, looks, newest_bad, stuck, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, ending: false, end_failed: None, log: ServerLog::default(), inside: Told::default(), follows: None }
     }
 
     /// `5 minutes ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
@@ -472,6 +481,7 @@ impl About {
             end_failed: self.end_failed.clone(),
             log: self.log.clone(),
             inside: self.inside.clone(),
+            follows: self.follows.clone(),
             ..About::read(config)
         }
     }
@@ -494,6 +504,18 @@ impl About {
     pub(super) fn offers_to_end(&self) -> bool {
         let apart = server_row(self.server.as_ref(), crate::BUILD).apart;
         apart != Apart::Not && !(self.turns && matches!(self.turn, Turn::Rest | Turn::Turning))
+    }
+
+    /// Reads what holds the panes and how that server stands with turning into this build where the page follows it (`follows`), as the window's session says it now. Made as the page is drawn, and no
+    /// more than a few locks of the session: where the window told the page once, what it told stands.
+    pub(super) fn read_server_again(&mut self) {
+        let Some(read) = self.follows.clone() else {
+            return;
+        };
+        let (holder, turn, turns) = read();
+        self.server = Some(holder);
+        self.turn = turn;
+        self.turns = turns;
     }
 }
 
@@ -604,6 +626,16 @@ impl SettingsView {
         self.about.turn = turn;
         self.about.turns = turns;
         cx.notify();
+    }
+
+    /// The window gives the page the way to read what holds its panes and how that server stands with turning into this build in place (`Workspace::server_reader`): the page reads it now, and again each time
+    /// it is drawn, so that a wait that runs out while the page is open is said (the rows `Server` and `Session server`). It stands in place of `set_server` and `set_server_turn`, which tell it once.
+    pub fn follow_server(&mut self, read: impl Fn() -> (Holder, Turn, bool) + 'static, cx: &mut Context<Self>) {
+        let read: ServerRead = Rc::new(read);
+        let (holder, turn, turns) = read();
+        self.about.follows = Some(read);
+        self.set_server(holder, cx);
+        self.set_server_turn(turn, turns, cx);
     }
 
     /// The window tells the page how many of its panes run (`Workspace::panes_running`, b2275): where a server outlives the window the row `Server` says that `Quit` leaves them and what
