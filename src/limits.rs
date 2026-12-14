@@ -35,7 +35,7 @@ pub const STALE: i64 = 600;
 pub const EVERY: Duration = Duration::from_secs(60);
 /// How far a window may be ahead of its time before it is "over pace", and behind before it is "under", in points of
 /// a hundred.
-const SLACK: f32 = 5.0;
+pub(crate) const SLACK: f32 = 5.0;
 /// Of a Codex rollout, the last bytes that are read: a session can run for days and be many megabytes.
 const TAIL: u64 = 256 * 1024;
 /// How many of the newest rollouts are looked in, and how many are listed to find them (the days are folders that are

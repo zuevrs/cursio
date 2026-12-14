@@ -225,3 +225,53 @@ fn the_card_of_codex_has_a_sign_that_asks_again_and_the_numbers_it_brings_are_on
         assert!(failed.contains_key("chat-plan-left-head-note") && failed.contains_key("chat-plan-left-2"), "the head says why, and what was told is still there: {:?}", names_with(&failed, "chat-plan-left"));
     });
 }
+
+/// What an agent told, for the pace line: the five hours nearly gone (the chip of the bar is there and opens the card), and the week `week` per cent used with `resets_in` to go, marked as going
+/// faster than its time where `over` is (as `limits::pace` marks it).
+fn told_with_a_week(week: u32, resets_in: &str, over: bool) -> crate::limits::Said {
+    let part = |percent: u32, pace: crate::limits::Pace, resets_in: &str| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace, resets_in: resets_in.into(), at: "17:00".into() };
+    let pace = if over { crate::limits::Pace::Over } else { crate::limits::Pace::On };
+    crate::limits::Said { five: Some(part(95, crate::limits::Pace::On, "1h")), week: Some(part(week, pace, resets_in)), month: None, resets: Some("17:00".into()), old: None }
+}
+
+/// The boxes of the card that the chip of the bar opens for an agent that told `said`, and how tall the window told the menu to be before it opened.
+fn open_card_of(cx: &mut TestAppContext, said: crate::limits::Said) -> (Boxes, f32) {
+    let _told = crate::testkit::limits::told_in_test("Claude Code", said);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }]);
+    step(cx, handle, |window, cx| {
+        drawn_at(window, cx, 860.0);
+        click_on(window, cx, "chat-plan-left");
+    });
+    step(cx, handle, |window, cx| {
+        let open = drawn_again(window, cx);
+        let (_, tall) = view.read(cx).open_menu().expect("the chip told the window how tall its menu is");
+        (open, tall)
+    })
+}
+
+#[gpui_kit::test]
+fn a_window_that_goes_faster_than_its_time_has_a_line_of_when_it_is_full_in_its_block_and_the_height_the_window_was_told_holds_it(cx: &mut TestAppContext) {
+    // The week is half gone (3d 12h are left) and 80% of it is used: it is full in 21 hours. The five hours are not marked as going faster than their time and have no such line.
+    let (open, tall) = open_card_of(cx, told_with_a_week(80, "3d 12h", true));
+    assert!(is_open(&open), "the card of the plan is open: {:?}", names_with(&open, "chat-plan-left"));
+    assert!(open.contains_key("chat-plan-left-1-pace"), "the week's block has the line: {:?}", names_with(&open, "chat-plan-left-1"));
+    assert!(!open.contains_key("chat-plan-left-0-pace"), "and the block of the five hours has none: {:?}", names_with(&open, "chat-plan-left-0"));
+    // The line stands inside its own block, under the line of what is left and when it resets.
+    let (block, resets, line) = (open["chat-plan-left-1"], open["chat-plan-left-1-resets"], open["chat-plan-left-1-pace"]);
+    assert!(line.1 >= resets.1 + resets.3 - 0.5, "the line is under when it resets: {line:?} {resets:?}");
+    assert!(line.1 + line.3 <= block.1 + block.3 + 0.5, "and inside the block: {line:?} {block:?}");
+    // The height that the window was told before the menu opened still holds the card that is drawn, the line of the block with it.
+    let head = open["chat-plan-left-head-title"];
+    let drawn = block.1 + block.3 - head.1;
+    assert!(drawn <= tall - 10.0 + 0.5, "the plan says {tall} points with the air of the menu, the card is {drawn} tall");
+}
+
+#[gpui_kit::test]
+fn the_block_has_no_pace_line_where_the_numbers_do_not_say_when_the_window_is_full_or_it_is_not_marked_as_going_faster(cx: &mut TestAppContext) {
+    // Marked as going faster than its time, but a tenth used with half of the week gone is no pace that says when: the block has no line (the card says what it always said, once, under the blocks).
+    let (marked, _) = open_card_of(cx, told_with_a_week(10, "3d 12h", true));
+    assert!(marked.contains_key("chat-plan-left-1") && !marked.contains_key("chat-plan-left-1-pace"), "no line in the block: {:?}", names_with(&marked, "chat-plan-left-1"));
+    // The numbers of the first test in a window that is not marked: the line follows the dot beside the figure, and says nothing where the dot is not.
+    let (plain, _) = open_card_of(cx, told_with_a_week(80, "3d 12h", false));
+    assert!(plain.contains_key("chat-plan-left-1") && !plain.contains_key("chat-plan-left-1-pace"), "no line in the block: {:?}", names_with(&plain, "chat-plan-left-1"));
+}

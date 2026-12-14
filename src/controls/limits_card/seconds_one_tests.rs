@@ -1,5 +1,5 @@
-//! The words of a time that a limit resets in (`3d 4h`, `2h 10m`, `35m`, `42s`, as `elapsed::span_fine` writes them) are counted into seconds by one function (b3839). The card of the limits needs them for the forecast of
-//! a window that runs out, and the line over the field of a new Thread needs them to find the plan's last window to reset; each had a copy of the function, and a later change to one of them would have left the two reading
+//! The words of a time that a limit resets in (`3d 4h`, `2h 10m`, `35m`, `42s`, as `elapsed::span_fine` writes them) are counted into seconds by one function (b3839). The card of the limits needs them for the pace line of
+//! a window that is used faster than its time passes, and the line over the field of a new Thread needs them to find the plan's last window to reset; each had a copy of the function, and a later change to one of them would have left the two reading
 //! the same words as two lengths of time.
 
 use super::*;

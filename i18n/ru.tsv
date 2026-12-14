@@ -7767,7 +7767,10 @@ Refresh	Перезапросить
 Resets in {time}	Сброс через {time}
 Resets now	Сбрасывается сейчас
 {name} usage	Использование {name}
-{window} runs out in {time} at this pace	{window} закончится через {time} при таком темпе
+At this pace it is full {when}	При таком темпе закончится {when}
+in {n} minute	через {n} минуту	через {n} минуты	через {n} минут
+in {n} hour	через {n} час	через {n} часа	через {n} часов
+in {n} day	через {n} день	через {n} дня	через {n} дней
 Used up faster than the time passes	Расходуется быстрее, чем идёт время
 Press the sign to read what is left.	Нажмите на знак, чтобы прочитать остаток.
 Press to read	Нажмите, чтобы прочитать
