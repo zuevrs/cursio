@@ -208,7 +208,7 @@ impl ChatView {
             if any_exists {
                 if !force_overwrite {
                     if let Err(err) = chat_tools::revert_turn_hunks(&cwd, &patch_hunks) {
-                        self.revert_confirm = Some((ix, keep, vec![tr_f!("{err} (Go back in the Thread only)", err = err)]));
+                        self.revert_confirm = Some((ix, keep, vec![crate::chat_checkpoint::thread_back_note(&err)]));
                         cx.notify();
                         return;
                     }
@@ -763,7 +763,7 @@ fn put_back_turns(turns: &[crate::chat_checkpoint::Turn], force_overwrite: bool)
     }
     if !force_overwrite && !readings.left.is_empty() {
         // One line, so that the pill counts the dirty files by their names and does not count the words about the turns as one more; going on goes back in the Thread only for those turns.
-        let left = tr_f!("{err} (Go back in the Thread only)", err = crate::chat_checkpoint::left_words(readings.left.len()));
+        let left = crate::chat_checkpoint::thread_back_note(&crate::chat_checkpoint::left_words(readings.left.len()));
         return Err(Stopped::Changed(vec![if changed.is_empty() { left } else { format!("{}; {left}", changed.join(", ")) }]));
     }
     if !changed.is_empty() && !force_overwrite {

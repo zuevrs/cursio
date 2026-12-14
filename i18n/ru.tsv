@@ -7500,7 +7500,7 @@ Open the Thread first	Сначала откройте Тред
 The account did not switch: {error}	Не удалось сменить аккаунт: {error}
 Force stop	Остановить принудительно
 # src/chat_ui/view_edit.rs
-{err} (Go back in the Thread only)	{err} (вернуться можно только в Треде)
+going on takes the Thread back and puts back the files that it can	продолжение вернёт Тред назад и те файлы, которые можно вернуть
 # src/chat_ui/view_format.rs
 Paste or type a link…	Вставьте или введите ссылку…
 Apply link	Применить ссылку

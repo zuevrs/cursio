@@ -625,7 +625,8 @@ fn going_back_over_turns_whose_checkpoints_cannot_be_read_asks_before_the_list_i
     cx.update_window(handle, |_, window, cx| {
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), 12, "the list is whole until he says to go on");
         let said = the_pill_that_says_how_many_turns_are_left(&view, cx, 4);
-        assert!(said.contains('2') && said.contains("Go back in the Thread only"), "how many turns, and that only the Thread goes back: {said}");
+        // Mended to the new fact: the line ends with what going on does (`going_on_words`), no longer with the parenthesis `(Go back in the Thread only)`.
+        assert!(said.contains('2') && said.ends_with(crate::chat_checkpoint::going_on_words()), "how many turns, and what going on does: {said}");
         // Going on goes back in the Thread only: the turns are not put back, and the list is cut.
         view.update(cx, |view, cx| view.revert_to_here(4, true, window, cx));
     })

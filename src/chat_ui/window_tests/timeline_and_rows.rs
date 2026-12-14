@@ -272,8 +272,9 @@ fn revert_to_here_rolls_back_transcript_and_checkpoints_with_dirty_conflict_pill
         view.update(cx, |view, cx| {
             view.revert_to_here(3, false, window, cx);
             let (_, _, conflicts) = view.revert_confirm.as_ref().expect("dirty file should trigger confirmation pill");
-            // Mended for T3-10: the note said "(Revert transcript only)"; going back in a Thread is no longer called Revert.
-            assert!(conflicts[0].contains("Go back in the Thread only"), "expected transcript-only note in conflict: {conflicts:?}");
+            // Mended for T3-10: the note said "(Revert transcript only)"; going back in a Thread is no longer called Revert. Mended again to the new fact: the note ends with what going on does
+            // (`going_on_words`), and no longer with the parenthesis `(Go back in the Thread only)`, which read as one more fault of the file.
+            assert!(conflicts[0].ends_with(crate::chat_checkpoint::going_on_words()), "expected the note of what going on does in the conflict: {conflicts:?}");
         });
         window.render_frame(cx);
         crate::probe::forget();

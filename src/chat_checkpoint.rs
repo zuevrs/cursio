@@ -101,6 +101,18 @@ pub fn left_words(turns: usize) -> String {
     )
 }
 
+/// What going on does where something could not be put back (a file that changed or cannot be read, the turns whose checkpoints cannot be read): the Thread goes back, and the files that can be put
+/// back are. It ends the note of the pill of a revert (`thread_back_note`).
+pub fn going_on_words() -> &'static str {
+    tr!("going on takes the Thread back and puts back the files that it can")
+}
+
+/// The line that the pill of a revert says of something that could not be put back (`why`, as it was told, with or without a full stop) and of what going on does about it. It is one line, so that the pill
+/// counts the dirty files by their names and does not count the words about the others as one more.
+pub fn thread_back_note(why: &str) -> String {
+    format!("{}; {}", why.trim_end_matches('.'), going_on_words())
+}
+
 /// `read_many` with what it asks of git given: `read_one` reads the checkpoints of a turn and what an undo of it would do (`read`), and `diff` tells the files that
 /// differ between two trees of the project at `root` (`checkpoint::turn_diff`), or that it could not. What a newer turn did to a file (renamed it, changed it, made it
 /// again) is the rules of this, and they are tested with a stand-in for git (`read_many_tests`): git is a start of a program for each of the commands that make a checkpoint.
@@ -580,3 +592,5 @@ mod tests {
 mod made_gone_tests;
 #[cfg(test)]
 mod read_many_asks_tests;
+#[cfg(test)]
+mod going_on_tests;
