@@ -23,7 +23,6 @@ use crate::design::{Form, Shaped};
 use crate::limits::at_hand::{self, Kind, Outcome, Tells};
 use crate::limits::{self, Ask, Part, Said};
 use crate::rail::Level;
-use gpui_kit::component::menu::PopupMenu;
 
 /// How many windows a line names: the two that press most. The card that a press opens has all of them.
 const NAMED: usize = 2;
@@ -298,7 +297,7 @@ impl Workspace {
         let door: limits_card::Door = std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui_kit::App| {
             this.update(cx, |this, cx| this.sign_in_to(who, window, cx)).ok();
         });
-        let popup = PopupMenu::build(window, cx, move |menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |menu, _, _| {
             menu.min_w(px(limits_card::MENU_MIN)).max_w(px(limits_card::MENU_MAX)).item(limits_card::card_item(who.to_string(), None, Some(door.clone()), live.clone(), CARD))
         });
         self.show_tab_menu("limits-menu", None, at, popup, window, cx);

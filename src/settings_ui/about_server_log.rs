@@ -123,7 +123,7 @@ impl SettingsView {
             ));
         if !log.lines.is_empty() {
             foot = foot.child(named(
-                widgets::button("about-server-log-copy", if log.copied { tr!("Copied") } else { tr!("Copy") }, Kind::Secondary, theme)
+                widgets::button_of("about-server-log-copy", &[tr!("Copy"), tr!("Copied")], usize::from(log.copied), Kind::Secondary, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_server_log(cx))),
                 || "about-server-log-copy".to_string(),
             ));

@@ -124,7 +124,7 @@ impl Workspace {
         let locked = self.is_project_locked(&root);
         let colour = self.project_colour(&root);
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let popup = PopupMenu::build(window, cx, move |menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |menu, _, _| {
             let (this, root) = (this.clone(), root.clone());
             let (colour_this, colour_root) = (this.clone(), root.clone());
             let (row_this, row_root) = (this.clone(), root.clone());

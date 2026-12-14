@@ -1456,7 +1456,7 @@ impl Workspace {
         let at_force = lines.iter().position(|line| line.act == ShipDo::Force).unwrap_or(lines.len());
         lines.splice(at_force..at_force, depth_lines(ship.busy.is_none(), !read.status.files.is_empty(), ship.depth.tags.open));
         let menu_has_review = lines.first().is_some_and(|line| matches!(line.act, ShipDo::MarkAllViewed | ShipDo::ClearViewed));
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(232.0));
             for line in lines {
                 let this = this.clone();

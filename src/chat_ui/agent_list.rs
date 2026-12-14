@@ -374,9 +374,8 @@ pub(crate) fn fill_menu(menu: PopupMenu, list: &AgentList, pick: PickAgent, them
 
 /// The same, `width` points wide: `WIDTH`, or the room of a pane under 300 points (`model_menu::room_of`), where the rows cut their words to it.
 pub(crate) fn fill_menu_in(menu: PopupMenu, list: &AgentList, pick: PickAgent, theme: Theme, width: f32) -> PopupMenu {
-    // Fixed, so that a long line wraps and does not widen the list; and it scrolls where the window cannot hold it (the library's own height is half of the
-    // window, 450 points at most).
-    let menu = menu.min_w(px(width)).max_w(px(width)).scrollable(true);
+    // Fixed, so that a long line wraps and does not widen the list; it scrolls where the window cannot hold it (`controls::build_menu`).
+    let menu = menu.min_w(px(width)).max_w(px(width));
     items(menu, list, &pick, theme, width)
 }
 

@@ -83,7 +83,7 @@ impl ChatView {
             None => window.focused(cx),
         };
         let (theme, view) = (self.theme, cx.entity().downgrade());
-        let popup = PopupMenu::build(window, cx, move |menu, _, _| fill(menu, view, theme));
+        let popup = crate::controls::build_menu(window, cx, None, move |menu, _, _| fill(menu, view, theme));
         let let_go = cx.subscribe_in(&popup, window, |this, _, _: &gpui_kit::DismissEvent, window, cx| {
             this.close_small_menu(window, cx);
         });

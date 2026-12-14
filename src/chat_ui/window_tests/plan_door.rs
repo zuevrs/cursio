@@ -6,6 +6,7 @@
 use super::*;
 
 mod edge;
+mod steady;
 
 const PLAN: &str = "# Tidy the parser\n\n1. Read `src/parse.rs`\n2. Split `parse` in two\n";
 const APPROVE: &str = "Yes, and manually approve edits";

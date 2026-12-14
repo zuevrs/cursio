@@ -110,7 +110,7 @@ pub(super) fn door_menu(
     cx: &mut gpui_kit::App,
 ) -> Entity<PopupMenu> {
     let Spec { targets, chat, local, default, theme } = spec;
-    PopupMenu::build(window, cx, move |mut menu, _, _| {
+    crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
         // Fixed, so that a note that is long wraps and does not widen the door.
         menu = menu.min_w(px(WIDTH)).max_w(px(WIDTH));
         // `handoff-door` is the head of the door: the scripts know the door by it.

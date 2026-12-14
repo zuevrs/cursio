@@ -233,7 +233,7 @@ impl Workspace {
     fn more_popup(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Entity<PopupMenu> {
         let lines = more_lines(&self.more_facts(cx));
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        PopupMenu::build(window, cx, move |mut menu, _, _| {
+        crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(260.0));
             for line in lines.iter().cloned() {
                 let (what, enabled, key) = (line.what, line.enabled, line.key);

@@ -1041,7 +1041,7 @@ impl ModelMenu {
             }
         };
         if self.side.as_ref().is_none_or(|side| side.at != at) {
-            let menu = PopupMenu::build(window, cx, move |menu, window, cx| build(menu, window, cx));
+            let menu = crate::controls::build_menu(window, cx, None, move |menu, window, cx| build(menu, window, cx));
             let dismissed = cx.subscribe_in(&menu, window, |this: &mut Self, _, _: &DismissEvent, window, cx| this.side_dismissed(window, cx));
             self.side = Some(Side { at, menu, _dismissed: dismissed });
             self.side_bounds = Bounds::default();

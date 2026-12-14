@@ -214,7 +214,7 @@ impl Workspace {
         let why = self.computer_why(ix, cx);
         let height = why.as_ref().map(|why| popover_height(&why.body, rows.len()));
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = if why.is_some() { menu.min_w(px(WHY_WIDTH)).max_w(px(WHY_WIDTH)) } else { menu.min_w(px(236.0)) };
             if let Some(why) = why.clone() {
                 menu = menu.item(crate::controls::menu_item(move |_, _| why_block(&why, theme)).disabled(true)).separator();

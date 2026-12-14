@@ -16,7 +16,7 @@ use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Bounds, ClickEvent, Context, Div, Element,
     ElementId, FocusHandle, FontWeight, GlobalElementId, Hsla, InspectorElementId, InteractiveElement, Interactivity,
     IntoElement, KeyDownEvent, LayoutId, MouseButton, ParentElement, Pixels, Point, Render, RenderOnce, ScrollHandle,
-    SharedString, Stateful, StyleRefinement, Styled, Window, canvas, div, point,
+    SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, canvas, div, point,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -78,11 +78,15 @@ pub(crate) fn buttons_drawn() -> std::collections::BTreeMap<String, Kind> {
 /// the button's box is asked, so the 12.5 that stood here was never the size of any word that a button drew. Measured in `button_text_tests`: the
 /// label is the same width whether the box asks 12.5 or 14, and it is the width of 14, so asking 14 moves nothing in any picture.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: Kind, theme: Theme) -> Button {
+    base_button(id, kind, theme).label(label)
+}
+
+/// What a button is before it has a word: the box, the size and the weight of its words, and its colours.
+fn base_button(id: impl Into<ElementId>, kind: Kind, theme: Theme) -> Button {
     let id: ElementId = id.into();
     #[cfg(test)]
     BUTTONS_DRAWN.with(|drawn| drawn.borrow_mut().insert(id.to_string(), kind));
     let button = Button::new(id)
-        .label(label)
         .with_size(Size::Small)
         .h(px(28.0))
         .px(px(14.0))
@@ -95,6 +99,23 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: Ki
         // The same with nothing under it at rest: the tone comes when it is pointed at.
         Kind::Quiet => button.secondary().bg(gpui_kit::transparent_black()).text_color(theme.text),
     }
+}
+
+/// The words of a control whose word changes with what it is doing (`Copy` and then `Copied`): `words` are all the words it can have and `shown` is the one it has now, which is returned for the
+/// label that a reader of the screen is told. The words that are not shown are laid out in the same box as the one that is, unseen and no taller than a line of nothing, so that the box is as wide
+/// as the widest of them whichever is shown.
+pub fn room_for_words(words: &[&str], shown: usize) -> (String, Div) {
+    let now = words.get(shown).copied().unwrap_or_default().to_string();
+    let unseen = words.iter().map(|word| div().h_0().overflow_hidden().whitespace_nowrap().invisible().child(SharedString::from(word.to_string())));
+    let stack = div().flex().flex_col().items_center().child(div().whitespace_nowrap().child(SharedString::from(now.clone()))).children(unseen);
+    (now, stack)
+}
+
+/// A button whose word changes with what it is doing (`Copy` and then `Copied`, `Check now` and then `Checking…`): `words` are all the words it can have and `shown` is the one it has now. The
+/// button is as wide as the widest of them (`room_for_words`): it stays in its box when the word changes, and what stands beside it does not move, nor does the edge that the person's hand is on.
+pub fn button_of(id: impl Into<ElementId>, words: &[&str], shown: usize, kind: Kind, theme: Theme) -> Button {
+    let (now, stack) = room_for_words(words, shown);
+    base_button(id, kind, theme).accessibility_label(now).child(stack)
 }
 
 /// A button of `button`, for a thing that is picked (a card of the Board with the keys on it): the Secondary one is filled with the very colour that such a thing is lit to and would
@@ -692,7 +713,7 @@ pub type MenuDismiss = Rc<dyn Fn(&mut Window, &mut App)>;
 /// asked for and kept inside the window, that takes the keyboard (`focus`) and
 /// lets it go when `dismiss` is told: by Esc, or by a click anywhere else.
 /// `keys` hears the other keys first. `foot` is a row that is laid under the rows across the whole of the card, not in the room that the rows keep round themselves: the line of keys
-/// that the lists have at their foot (`design::keys_line::foot`).
+/// that the lists have at their foot (`design::keys_line::foot`). The card is no taller than the window has room for, and its rows scroll where they are more.
 #[allow(clippy::too_many_arguments)]
 pub fn menu_overlay(
     id: &'static str,
@@ -707,9 +728,28 @@ pub fn menu_overlay(
     dismiss: MenuDismiss,
     theme: Theme,
 ) -> AnyElement {
+    menu_overlay_lit(id, focus, at, window_size, width, height, rows, foot, keys, None, dismiss, theme)
+}
+
+/// `menu_overlay` for a list that has a row that the keys are on (`lit`, the place of that row among `rows`): the rows scroll to keep it in view as the keys walk.
+#[allow(clippy::too_many_arguments)]
+pub fn menu_overlay_lit(
+    id: &'static str,
+    focus: &FocusHandle,
+    at: (f32, f32),
+    window_size: (f32, f32),
+    width: f32,
+    height: f32,
+    rows: Vec<AnyElement>,
+    foot: Option<AnyElement>,
+    keys: Option<MenuKeys>,
+    lit: Option<usize>,
+    dismiss: MenuDismiss,
+    theme: Theme,
+) -> AnyElement {
     let left = at.0.min(window_size.0 - width - 8.0).max(8.0);
     let top = at.1.min(window_size.1 - height - 8.0).max(8.0);
-    menu_overlay_at(id, focus, left, MenuPlace::Top(top), width, rows, foot, keys, dismiss, theme)
+    MenuOverlay { id, focus: focus.clone(), left, place: MenuPlace::Top(top), high: Some(window_size.1), width, rows, foot, keys, lit, dismiss, theme }.into_any_element()
 }
 
 /// Where the card of a menu stands in its layer.
@@ -722,7 +762,7 @@ pub enum MenuPlace {
 }
 
 /// `menu_overlay` with the place of the card given as it is: `left` from the window's left edge and `place` at the top or at the foot. For a caller that knows where the card stands and not how tall it
-/// will be, which `menu_overlay` needs to keep it inside the window.
+/// will be, which `menu_overlay` needs to keep it inside the window. Its height is the caller's own to hold (it does not know the window's).
 #[allow(clippy::too_many_arguments)]
 pub fn menu_overlay_at(
     id: &'static str,
@@ -736,53 +776,116 @@ pub fn menu_overlay_at(
     dismiss: MenuDismiss,
     theme: Theme,
 ) -> AnyElement {
-    let (away_left, away_right, escape) = (dismiss.clone(), dismiss.clone(), dismiss);
-    div()
-        .id(id)
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full()
-        .occlude()
-        .track_focus(focus)
-        .on_key_down(move |event: &KeyDownEvent, window, cx| {
-            if event.keystroke.key == "escape" {
-                cx.stop_propagation();
-                escape(window, cx);
-            } else if let Some(keys) = &keys {
-                keys(event, window, cx);
+    MenuOverlay { id, focus: focus.clone(), left, place, high: None, width, rows, foot, keys, lit: None, dismiss, theme }.into_any_element()
+}
+
+/// What a menu over the window keeps from one frame to the next: how far its rows are scrolled, and the row that the keys were on when the scroll last followed them.
+#[derive(Default)]
+struct Walk {
+    scroll: ScrollHandle,
+    lit: Option<usize>,
+}
+
+/// The room that a menu over the window keeps between its card and the window's edge.
+const OVERLAY_EDGE: f32 = 8.0;
+
+/// The card of `menu_overlay`: it asks the window for the scroll of its rows, which it keeps between frames.
+#[derive(IntoElement)]
+struct MenuOverlay {
+    id: &'static str,
+    focus: FocusHandle,
+    left: f32,
+    place: MenuPlace,
+    /// How high the window is, where the card is held to it; none where the caller holds the card's height.
+    high: Option<f32>,
+    width: f32,
+    rows: Vec<AnyElement>,
+    foot: Option<AnyElement>,
+    keys: Option<MenuKeys>,
+    lit: Option<usize>,
+    dismiss: MenuDismiss,
+    theme: Theme,
+}
+
+impl RenderOnce for MenuOverlay {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Self { id, focus, left, place, high, width, rows, foot, keys, lit, dismiss, theme } = self;
+        let walk = window.use_keyed_state(SharedString::from(format!("{id}-walk")), cx, |_, _| Walk::default());
+        let scroll = walk.read(cx).scroll.clone();
+        if walk.read(cx).lit != lit {
+            walk.update(cx, |walk, _| walk.lit = lit);
+            if let Some(row) = lit {
+                scroll.scroll_to_item(row);
             }
-        })
-        // Anywhere else closes it.
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
-        .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
-        .child(
+        }
+        // What the rows may be as tall as: the card's room in the window, less the room round its rows and the line of keys under them.
+        let rows_room = high.map(|high| {
+            let room = match place {
+                MenuPlace::Top(top) => high - top,
+                MenuPlace::Rise(rise) => high - rise,
+            };
+            let foot_room = if foot.is_some() { crate::design::keys_line::HEIGHT } else { 0.0 };
+            (room - OVERLAY_EDGE - 12.0 - foot_room).max(MENU_ROW)
+        });
+        let (away_left, away_right, escape) = (dismiss.clone(), dismiss.clone(), dismiss);
+        let list = crate::probe::named(
             div()
-                .absolute()
-                .map(|this| match place {
-                    MenuPlace::Top(top) => this.top(px(top)),
-                    MenuPlace::Rise(rise) => this.bottom(px(rise)),
-                })
-                .left(px(left))
-                .child(crate::controls::mount(
-                crate::probe::named(
-                    card(theme)
-                        .w(px(width))
-                        // A menu is a `Popup`, and its rows are controls: they are 6 points in from its edge, concentric with it, and the
-                        // edge of the design (one point inside the outline) is in that room.
-                        .shaped(Form::Popup)
-                        .edge(&theme, Tone::Floating)
-                        // What is inside is not "anywhere else".
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                        .child(div().flex().flex_col().p(px(6.0)).children(rows))
-                        .children(foot),
-                    move || id.to_string(),
-                ),
-                id,
-            )),
-        )
-        .into_any_element()
+                .id(SharedString::from(format!("{id}-rows")))
+                .flex()
+                .flex_col()
+                .p(px(6.0))
+                .when_some(rows_room, |list, room| list.max_h(px(room + 12.0)))
+                .overflow_y_scroll()
+                .track_scroll(&scroll)
+                .children(rows),
+            move || format!("{id}-rows"),
+        );
+        div()
+            .id(id)
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .occlude()
+            .track_focus(&focus)
+            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    escape(window, cx);
+                } else if let Some(keys) = &keys {
+                    keys(event, window, cx);
+                }
+            })
+            // Anywhere else closes it.
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
+            .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
+            .child(
+                div()
+                    .absolute()
+                    .map(|this| match place {
+                        MenuPlace::Top(top) => this.top(px(top)),
+                        MenuPlace::Rise(rise) => this.bottom(px(rise)),
+                    })
+                    .left(px(left))
+                    .child(crate::controls::mount(
+                        crate::probe::named(
+                            card(theme)
+                                .w(px(width))
+                                // A menu is a `Popup`, and its rows are controls: they are 6 points in from its edge, concentric with it, and the
+                                // edge of the design (one point inside the outline) is in that room.
+                                .shaped(Form::Popup)
+                                .edge(&theme, Tone::Floating)
+                                // What is inside is not "anywhere else".
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                                .child(div().relative().child(list).vertical_scrollbar(&scroll))
+                                .children(foot),
+                            move || id.to_string(),
+                        ),
+                        id,
+                    )),
+            )
+    }
 }
 
 /// What GPUI waits on its own before it builds a tooltip (its `DEFAULT_TOOLTIP_SHOW_DELAY`).

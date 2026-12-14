@@ -686,8 +686,8 @@ impl Workspace {
         // The field is made here, so that the window can hold it while the menu is up: a script's `type` is given to it (`Workspace::type_text`).
         let field = cx.new(|cx| Field::new(tr!("Filter or create\u{2026}"), theme, 12.5, window, cx));
         let held = field.clone();
-        let popup = PopupMenu::build(window, cx, move |menu, window, cx| {
-            let menu = menu.min_w(px(least)).max_h(px(MENU_MOST)).scrollable(true);
+        let popup = crate::controls::build_menu(window, cx, Some(MENU_MOST), move |menu, window, cx| {
+            let menu = menu.min_w(px(least));
             let focus = field.read(cx).focus.clone();
             // The field is given to what makes the rows each time, not kept by it: what the field's listener holds lives as long as the field, and a field that held itself would
             // never be let go of when its menu is shut.

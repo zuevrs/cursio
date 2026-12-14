@@ -250,7 +250,7 @@ impl Workspace {
             move |window, cx| this.update(cx, |this, cx| this.close_recent_agents(window, cx))
         });
         let keys: widgets::MenuKeys = Rc::new(move |event, window, cx| this.update(cx, |this, cx| this.recent_agents_key(event, window, cx)));
-        popover_kit::overlay("recent-agents", &self.recent_focus, open.place, window_size, 320.0, height, rows, None, Some(keys), dismiss, theme)
+        popover_kit::overlay_lit("recent-agents", &self.recent_focus, open.place, window_size, 320.0, height, rows, None, Some(keys), Some(open.at), dismiss, theme)
     }
 }
 

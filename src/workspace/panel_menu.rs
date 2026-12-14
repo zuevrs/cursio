@@ -75,7 +75,7 @@ impl Workspace {
         let lines = panel_lines(self.files.card.view == card::View::Files, self.can_make(), self.files.fills);
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let at = gpui_kit::point(px(rect.x + rect.w - design::SM), px(rect.y + super::files_view::DOCK_HEAD));
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(220.0));
             for line in lines.iter().cloned() {
                 let (what, key) = (line.what, line.key);

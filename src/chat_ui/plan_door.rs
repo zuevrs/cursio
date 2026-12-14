@@ -9,7 +9,7 @@
 use super::*;
 use crate::chat::ChatLog;
 use gpui_kit::component::Disableable as _;
-use super::undo::quiet;
+use super::undo::{quiet, quiet_of};
 
 /// Where else a plan goes from its door: the arrow of agents and `Save to file…` (b2078).
 pub(super) mod leaves;
@@ -252,7 +252,7 @@ pub(super) fn under(key: String, ix: usize, inset: f32, theme: Theme, view: &Wea
     let (copy, implement, save) = (view.clone(), view.clone(), view.clone());
     let copy_key = key.clone();
     let copy_button = named(
-        quiet(("plan-copy", ix), if copied { tr!("Copied") } else { tr!("Copy plan") }, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
+        quiet_of(("plan-copy", ix), &[tr!("Copy plan"), tr!("Copied")], usize::from(copied), dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
             copy.update(cx, |this, cx| this.copy_plan(ix, cx)).ok();
         }),
         move || format!("chat-plan-copy-{copy_key}"),
@@ -261,7 +261,7 @@ pub(super) fn under(key: String, ix: usize, inset: f32, theme: Theme, view: &Wea
     let save_key = key.clone();
     let save_button = folder.as_ref().map(|_| {
         named(
-            quiet(("plan-save", ix), if saved { tr!("Saved") } else { tr!("Save to file\u{2026}") }, dim(theme)).on_click(move |_: &ClickEvent, window, cx| {
+            quiet_of(("plan-save", ix), &[tr!("Save to file\u{2026}"), tr!("Saved")], usize::from(saved), dim(theme)).on_click(move |_: &ClickEvent, window, cx| {
                 save.update(cx, |this, cx| this.save_plan_open(ix, window, cx)).ok();
             }),
             move || format!("chat-plan-save-{save_key}"),

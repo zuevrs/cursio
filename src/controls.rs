@@ -2374,6 +2374,9 @@ pub use hover_fade::{
 // The line between two groups of a menu of the library, and the row that says where it stands so that the line can be drawn (`PopupCorner`).
 mod menu_rules;
 pub use menu_rules::{MOST_IN_A_GROUP, balanced, grouped, menu_item, menu_rule_line};
+// How tall a menu of the library may be: the room of its window, and what does not fit scrolls. Every menu of a control is built by `build_menu`.
+mod menu_room;
+pub use menu_room::build_menu;
 // The fill of a pressed button or chip, painted a little smaller than the control by hand, as GPUI lays no box on a fraction of a point (b3417).
 mod press_face;
 // Which control a choice is drawn with (a track, a select, or chips in a flow), decided in one place from how many words it has and how wide they are, and the flow of chips itself.
@@ -2456,6 +2459,10 @@ mod fade_turn_tests;
 #[cfg(test)]
 #[path = "controls/step_tests.rs"]
 mod step_tests;
+// The one rule for how tall a menu of the library may be: its builder is the only one, and the room is what the window leaves.
+#[cfg(test)]
+#[path = "controls/menu_room_tests.rs"]
+mod menu_room_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with
@@ -3020,7 +3027,7 @@ impl RenderOnce for StateBlock {
             let key = hasher.finish() as usize;
             let copied = window.use_keyed_state(("state-block-copied", key), cx, |_, _| None::<Instant>);
             let done = copied.read(cx).is_some_and(|since| widgets::now().saturating_duration_since(since) < widgets::Dur::CONFIRM);
-            let button = widgets::button(("state-block-copy", key), if done { tr!("Copied") } else { tr!("Copy") }, widgets::Kind::Quiet, theme)
+            let button = widgets::button_of(("state-block-copy", key), &[tr!("Copy"), tr!("Copied")], usize::from(done), widgets::Kind::Quiet, theme)
                 .h(px(ICON_BUTTON))
                 .px(px(SM))
                 .text_size(px(STATE_QUIET))

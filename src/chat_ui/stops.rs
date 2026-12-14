@@ -114,7 +114,7 @@ impl ChatView {
             self.msg_menu_return_focus = window.focused(cx);
         }
         let (theme, view) = (self.theme, cx.entity().downgrade());
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(196.0));
             // The lines go in the group they belong to (`msg_menu_group`); `controls::grouped` draws the one line between two groups.
             let mut lines: Vec<(u8, gpui_kit::component::menu::PopupMenuItem)> = Vec::new();

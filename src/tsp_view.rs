@@ -2005,7 +2005,7 @@ impl TspView {
             return;
         }
         let (theme, this, target) = (self.theme, cx.entity().downgrade(), select.to_string());
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(180.0));
             for choice in chosen.choices.iter().cloned() {
                 let (this, target) = (this.clone(), target.clone());

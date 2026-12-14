@@ -635,7 +635,7 @@ impl SettingsView {
             )
             .into_any_element(),
             Control::SettingsFile => named(
-                widgets::button("about-copy-settings-path", if self.about.path_copied { tr!("Copied") } else { tr!("Copy path") }, Kind::Secondary, theme)
+                widgets::button_of("about-copy-settings-path", &[tr!("Copy path"), tr!("Copied")], usize::from(self.about.path_copied), Kind::Secondary, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_settings_path(cx))),
                 || "about-copy-settings-path".to_string(),
             )
@@ -653,14 +653,14 @@ impl SettingsView {
                 div().flex().items_center().gap(px(controls::SM)).child(size).children(button).into_any_element()
             }
             Control::Again => named(
-                widgets::button("diagnostics-check-again", if self.diagnostics.reading.is_some() { tr!("Looking\u{2026}") } else { tr!("Check again") }, Kind::Secondary, theme)
+                widgets::button_of("diagnostics-check-again", &[tr!("Check again"), tr!("Looking\u{2026}")], usize::from(self.diagnostics.reading.is_some()), Kind::Secondary, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.diagnostics_look(cx))),
                 || "diagnostics-check-again".to_string(),
             )
             .into_any_element(),
             Control::Copy { ready: false } => div().into_any_element(),
             Control::Copy { ready: true } => named(
-                widgets::button("diagnostics-copy-report", if self.diagnostics.copied { tr!("Copied") } else { tr!("Copy diagnostics") }, Kind::Secondary, theme)
+                widgets::button_of("diagnostics-copy-report", &[tr!("Copy diagnostics"), tr!("Copied")], usize::from(self.diagnostics.copied), Kind::Secondary, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.diagnostics_copy(cx))),
                 || "diagnostics-copy-report".to_string(),
             )

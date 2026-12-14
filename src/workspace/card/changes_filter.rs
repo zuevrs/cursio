@@ -534,7 +534,7 @@ impl Workspace {
         let chosen = self.files.card.changes_filter.owners.clone();
         let mut owners = self.changes_owners().map(|owners| owners.counted(self.changes_scope_rows().iter().map(|row| row.file.path.as_str()))).unwrap_or_default();
         owners.truncate(MOST_OWNERS);
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(176.0));
             menu = menu.item(crate::controls::menu_item(move |_, _| probe::named(funnel_caption(tr!("Show"), theme), || "changes-filter-show".to_string())).disabled(true));
             for (ix, kind) in Hideable::ALL.into_iter().enumerate() {

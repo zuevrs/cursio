@@ -293,7 +293,7 @@ impl Workspace {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let behind = behind.to_vec();
         let current = self.plugin_current().map(|(plugin, panel)| (plugin.to_string(), panel.to_string()));
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(200.0));
             for tab in behind.iter().cloned() {
                 let this = this.clone();

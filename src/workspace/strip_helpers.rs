@@ -292,9 +292,9 @@ impl Workspace {
         let lines = self.helper_lines(&nest, cx);
         let front = self.tabs.get(self.active).map(|tab| tab.id);
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, Some(MENU_MOST), move |mut menu, _, _| {
             // As wide as its widest line and no wider: the library's own least width (8 rem) is the room of a line that has a name and a word, and a line of the strip's list has little more.
-            menu = menu.min_w(px(0.0)).max_h(px(MENU_MOST)).scrollable(true);
+            menu = menu.min_w(px(0.0));
             for line in &lines {
                 let (tab, at, line_this) = (line.tab, line.ix, this.clone());
                 let (name, status, look) = (line.name.clone(), line.status, line.look);

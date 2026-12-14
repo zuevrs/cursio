@@ -116,8 +116,19 @@ fn may_undo(this: &ChatView, by_card: bool, cx: &App) -> bool {
 
 /// A word that does something, with no outline: a tone under it while the pointer is on it.
 pub(super) fn quiet(id: (&'static str, usize), label: impl Into<SharedString>, ink: gpui_kit::Hsla) -> Button {
+    quiet_base(id, ink).label(label)
+}
+
+/// `quiet` for a word that changes with what it is doing (`Copy plan` and then `Copied`): `words` are all the words it can have and `shown` the one it has now. The button is as wide as the widest
+/// of them, so that what stands beside it does not slide when the word changes (`widgets::room_for_words`).
+pub(super) fn quiet_of(id: (&'static str, usize), words: &[&str], shown: usize, ink: gpui_kit::Hsla) -> Button {
+    let (now, stack) = crate::widgets::room_for_words(words, shown);
+    quiet_base(id, ink).accessibility_label(now).child(stack)
+}
+
+/// What a quiet button is before it has its word.
+fn quiet_base(id: (&'static str, usize), ink: gpui_kit::Hsla) -> Button {
     Button::new(id)
-        .label(label)
         .ghost()
         .compact()
         .with_size(Size::XSmall)

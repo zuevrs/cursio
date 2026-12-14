@@ -163,7 +163,7 @@ impl Workspace {
         };
         let lines = group_lines(&group, by_list);
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0));
             for (label, key, what, enabled) in lines.clone() {
                 if what == TabDo::Close {

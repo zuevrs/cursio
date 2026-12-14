@@ -167,8 +167,8 @@ impl Workspace {
             return false;
         }
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(236.0)).max_h(px(340.0)).scrollable(true);
+        let popup = crate::controls::build_menu(window, cx, Some(340.0), move |mut menu, _, _| {
+            menu = menu.min_w(px(236.0));
             for (position, (index, title, detail)) in rows.iter().cloned().enumerate() {
                 let this = this.clone();
                 menu = menu.item(

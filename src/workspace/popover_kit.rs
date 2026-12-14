@@ -31,6 +31,9 @@ pub(in crate::workspace) use crate::controls::popup_layer as layer;
 /// A menu of rows of our own over the whole window, kept inside it, that takes the keyboard and lets it go when it is dismissed.
 pub(in crate::workspace) use crate::widgets::menu_overlay as overlay;
 
+/// The same for a list with a row that the keys are on: its rows scroll to keep that row in view.
+pub(in crate::workspace) use crate::widgets::menu_overlay_lit as overlay_lit;
+
 /// The same with the place of the card given as it is, at the top or rising from the foot (`MenuPlace`).
 pub(in crate::workspace) use crate::widgets::{MenuPlace, menu_overlay_at as overlay_at};
 

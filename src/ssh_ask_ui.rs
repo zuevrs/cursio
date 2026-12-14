@@ -321,7 +321,7 @@ impl AskView {
             .justify_end()
             .gap(px(8.0))
             .child(named(
-                widgets::button("ssh-ask-copy", if self.copied { tr!("Copied") } else { tr!("Copy fingerprint") }, Weight::Secondary, theme).on_click(
+                widgets::button_of("ssh-ask-copy", &[tr!("Copy fingerprint"), tr!("Copied")], usize::from(self.copied), Weight::Secondary, theme).on_click(
                     cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.copy_fingerprint(cx);
                     }),

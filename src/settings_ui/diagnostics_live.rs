@@ -368,7 +368,7 @@ impl SettingsView {
                         .child(SharedString::from(if all.len() > shown { tr_f!("The newest {shown} of {total}, newest first", shown = shown, total = all.len()) } else { tr!("Newest first").to_string() })),
                 )
                 .child(named(
-                    widgets::button("diagnostics-events-copy", if copied { tr!("Copied") } else { tr!("Copy") }, Kind::Secondary, theme)
+                    widgets::button_of("diagnostics-events-copy", &[tr!("Copy"), tr!("Copied")], usize::from(copied), Kind::Secondary, theme)
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.live_events_copy(cx))),
                     || "diagnostics-events-copy".to_string(),
                 ))
@@ -706,7 +706,7 @@ impl SettingsView {
                     .gap(px(controls::SM))
                     .when(ready, |row| {
                         row.child(named(
-                            widgets::button("diagnostics-console-copy", if copied { tr!("Copied") } else { tr!("Copy reply") }, Kind::Secondary, theme)
+                            widgets::button_of("diagnostics-console-copy", &[tr!("Copy reply"), tr!("Copied")], usize::from(copied), Kind::Secondary, theme)
                                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.console_copy(id, cx))),
                             || "diagnostics-console-copy".to_string(),
                         ))

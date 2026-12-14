@@ -217,7 +217,7 @@ impl Workspace {
             (tr!("Delete section"), "delete", SectionDo::Delete, true),
         ];
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(200.0));
             for (label, key, what, enabled) in lines {
                 if what == SectionDo::Delete {

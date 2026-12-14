@@ -632,7 +632,7 @@ impl Workspace {
         let kept = listing.kept.clone();
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let now = sessions::wall_now();
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(MENU_W + 24.0));
             for one in kept {
                 let this = this.clone();

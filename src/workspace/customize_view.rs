@@ -385,7 +385,7 @@ impl Workspace {
     fn open_hide_menu(&mut self, id: String, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let place = chrome_buttons::button(&id).map_or(Place::Pane, |button| button.place);
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(200.0));
             let this = this.clone();
             let id = id.clone();
@@ -433,8 +433,8 @@ impl Workspace {
         let (placed, rises) = self.menu_stands(at, window);
         let room = if rises.is_some() { crate::scale::design(f32::from(placed.y)) } else { f32::from(crate::scale::viewport(window).height) - f32::from(at.y) };
         let most = (room - 24.0).clamp(160.0, 520.0);
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(300.0)).max_h(px(most)).scrollable(true);
+        let popup = crate::controls::build_menu(window, cx, Some(most), move |mut menu, _, _| {
+            menu = menu.min_w(px(300.0));
             for line in rows.iter().cloned() {
                 if line.rule {
                     menu = menu.separator();

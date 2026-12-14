@@ -1412,7 +1412,7 @@ impl Workspace {
         let (archive_all, mark_read) = self.bulk_counts(cx);
         let had_lines = !lines.is_empty();
         let (by, by_hand, show) = (self.files.card.groups.by, self.files.card.groups.by_hand, self.files.card.groups.show);
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(176.0));
             for (n, line) in lines.into_iter().enumerate() {
                 let this = this.clone();
@@ -2449,7 +2449,7 @@ impl Workspace {
         if reach.delete && self.session_can_be_asked(product) {
             lines.push((session_agent::delete_words().to_string(), "delete".to_string(), SessionDo::Delete));
         }
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(216.0));
             let mut rows: Vec<(u8, gpui_kit::component::menu::PopupMenuItem)> = Vec::new();
             for (label, key, what) in lines {

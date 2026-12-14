@@ -785,11 +785,10 @@ impl Workspace {
         let says = menu.says();
         let PaneMenuLines { groups, .. } = menu;
         let aligned = groups.iter().flatten().any(|line| line.icon.is_some());
-        // A menu that is taller than the window would be cut at its foot, where the lines that are the last ones to reach are (`Close pane`): it is as tall as the window lets it be, less the margin that the layer keeps it
-        // from the window's edge at each side (`controls::popup_layer`) and the line round it on Windows, and its lines scroll.
-        let most = (f32::from(crate::scale::viewport(window).height) - 2.0 * (crate::controls::SM + 1.0)).max(160.0);
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(268.0)).max_h(px(most)).scrollable(true);
+        // A menu that is taller than the window would be cut at its foot, where the lines that are the last ones to reach are (`Close pane`): it is as tall as the window lets it be and its lines
+        // scroll (`controls::build_menu`).
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
+            menu = menu.min_w(px(268.0));
             for (ix, group) in groups.into_iter().enumerate() {
                 if ix > 0 {
                     menu = menu.separator();
@@ -909,11 +908,9 @@ impl Workspace {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let says = format!("Move to: {}", places.iter().flatten().map(MenuLine::said).collect::<Vec<_>>().join(", "));
         let aligned = places.iter().flatten().any(|line| line.icon.is_some());
-        // As tall as the window lets it be and no more, as the menu of the pane is (`open_menu_lines`): the tabs are as many as the window has, and a list that is taller than the window
-        // would be cut at its foot, where the tabs that are the last ones to reach are. Its lines scroll in its own box.
-        let most = (f32::from(crate::scale::viewport(window).height) - 2.0 * (crate::controls::SM + 1.0)).max(160.0);
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(268.0)).max_h(px(most)).scrollable(true);
+        // The tabs are as many as the window has, and the list is as tall as the window lets it be and its lines scroll (`controls::build_menu`).
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
+            menu = menu.min_w(px(268.0));
             // The caption is a quiet label and not a row: its words are small and faint, start where the lines under it start
             // (the menu pads every line already) and stand on the bottom of their box, next to the lines they name. The library never makes
             // an element lower than 26 points, which is as low as the caption gets (a row is 30 and the pitch 32).
@@ -1115,7 +1112,7 @@ impl Workspace {
         items.extend(self.files_more_items(dir, far));
         // What running plugins offer to open the file with: a line each, `Open with NAME`, before the ones that copy its path.
         let openers = if dir { Vec::new() } else { plugins::openers_for(&self.plugins, &path.to_string_lossy()) };
-        let popup = PopupMenu::build(window, cx, {
+        let popup = crate::controls::build_menu(window, cx, None, {
             let path = path.clone();
             move |mut menu, _, _| {
                 menu = menu.min_w(px(252.0));
@@ -1525,6 +1522,14 @@ fn changes_line(inside: &str, untracked: bool) -> Option<String> {
 // What the words selected in a Thread do in the menu of its pane: Copy and Ask agent first, and Paste into its field (his A998f, `fix480`).
 #[cfg(all(test, feature = "offscreen"))]
 mod thread_words_tests;
+
+// The law of a menu that opens from a control: inside the window, scrolling what does not fit, away on Escape and on a press outside.
+#[cfg(all(test, feature = "offscreen"))]
+mod law_tests;
+
+// The same law read on lists that are made up (a few lines, a screenful, four hundred), with the arrow keys walking them.
+#[cfg(all(test, feature = "offscreen"))]
+mod law_lists_tests;
 
 #[cfg(test)]
 mod tests {

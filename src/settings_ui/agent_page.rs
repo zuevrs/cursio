@@ -897,7 +897,7 @@ impl SettingsView {
                             .map(|note| named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(tr!(note))), || "agent-page-install-note".to_string())),
                     )
                     .child(div().flex().child(named(
-                        widgets::button(SharedString::from(name.clone()), if copied { tr!("Copied") } else { tr!("Copy") }, Kind::Secondary, theme)
+                        widgets::button_of(SharedString::from(name.clone()), &[tr!("Copy"), tr!("Copied")], usize::from(copied), Kind::Secondary, theme)
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_copy(&id, at, cx))),
                         move || name,
                     )))

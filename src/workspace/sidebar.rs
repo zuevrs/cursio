@@ -3568,7 +3568,7 @@ impl Workspace {
         // What pressing `Close tab` does to what runs in this tab, in a word or two at the end of its line (`close_words.rs`): nothing where nothing runs.
         let close_note = self.close_note_of_tab(ix, cx);
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0));
             let mut lines: Vec<(u8, gpui_kit::component::menu::PopupMenuItem)> = Vec::new();
             if let Some(label) = beside.clone() {
@@ -3647,8 +3647,8 @@ impl Workspace {
             })
             .collect();
         let joinable = self.machine.is_none();
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(236.0)).max_h(px(340.0)).scrollable(true);
+        let popup = crate::controls::build_menu(window, cx, Some(340.0), move |mut menu, _, _| {
+            menu = menu.min_w(px(236.0));
             if lines.is_empty() {
                 let none = crate::controls::menu_item(move |_, _| {
                     probe::named(controls::menu_line(tr!(NONE_CLOSED), controls::MenuLook::default(), false, theme), || "closed-menu-none".to_string())
@@ -3746,7 +3746,7 @@ impl Workspace {
         let board_keys = crate::keymap::live::hint("show-all-tabs");
         // The block `Computers` is there once a computer over ssh is open: This Mac alone has nothing to filter.
         let computers = computers::computer_lines(&self.remote_computer_names(cx), &self.config.computers_shown, self.config.computers_only_online);
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(200.0));
             // The Board first, with its picture and its keys: the funnel carries its count while something waits, and the way to it is a line here at all times.
             menu = menu.item({

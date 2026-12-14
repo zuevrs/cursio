@@ -1017,3 +1017,7 @@ mod kept_answer_tests;
 mod updates_copy_details;
 // A removal of a plugin that was said yes to: the card's own Remove waits where it stands, says why the plugin stayed, and is not asked twice.
 mod plugin_remove_waits;
+// The Updates page keeps its controls and its rows where they were while a look or an update goes from one state to the next.
+mod updates_steady;
+// A button that changes its own word keeps its box, and what stands beside it keeps its place.
+mod label_swaps_steady;

@@ -2239,8 +2239,8 @@ pub(super) fn table_cells(table: &gpui_kit::component::text::TableData) -> Strin
 /// as the buttons that copy do. Named among the copies (`chat-copy-`), as the sign is.
 fn copy_as_cells(ix: usize, at: usize, cells: String, theme: Theme, window: &mut Window, cx: &mut App) -> AnyElement {
     let copied = window.use_keyed_state(SharedString::from(format!("chat-cells-copied-{ix}-{at}")), cx, |_, _| None::<std::time::Instant>);
-    let label = if copy_is_up(&copied, cx) { tr!("Copied") } else { tr!("Copy as cells") };
-    let button = super::undo::quiet(("chat-copy-cells", at), label, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
+    let shown = usize::from(copy_is_up(&copied, cx));
+    let button = super::undo::quiet_of(("chat-copy-cells", at), &[tr!("Copy as cells"), tr!("Copied")], shown, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
         cx.write_to_clipboard(ClipboardItem::new_string(cells.clone()));
         copied.update(cx, |since, cx| {
             *since = Some(widgets::now());

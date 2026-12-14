@@ -3739,7 +3739,8 @@ impl Workspace {
             || "pick-keys".to_string(),
         )
         .into_any_element();
-        popover_kit::overlay("pick", &self.pick_focus, pick.at, window_size, 280.0, height, rows, Some(foot), Some(keys), dismiss, theme)
+        // The question is the first row, so the choice that the keys are on is one further.
+        popover_kit::overlay_lit("pick", &self.pick_focus, pick.at, window_size, 280.0, height, rows, Some(foot), Some(keys), Some(pick.cursor + 1), dismiss, theme)
     }
 
     /// A divider: the pill in the middle of its gap and the place that takes hold of it (`pane_divider::hit_rect`: the gap and a little of each pane beside it). It lies UNDER
@@ -4630,6 +4631,10 @@ fn start_directory_given(current: Option<PathBuf>, home: Option<PathBuf>) -> Opt
 
 #[cfg(test)]
 mod start_directory_tests;
+
+// What the list of tabs and the Changes panel keep where they were while what they list goes from one state to the next.
+#[cfg(all(test, feature = "offscreen"))]
+mod steady_states_tests;
 
 #[cfg(test)]
 mod tests {

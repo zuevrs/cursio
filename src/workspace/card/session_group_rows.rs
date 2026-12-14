@@ -259,7 +259,7 @@ impl Workspace {
     /// Opens the menu of the head of a group where it was asked for.
     pub(super) fn open_group_menu(&mut self, id: String, kind: Kind, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(176.0));
             for &what in GroupDo::lines_of(kind) {
                 // What takes a group away stands apart from what only puts it somewhere else.

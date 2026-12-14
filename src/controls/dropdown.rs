@@ -89,7 +89,7 @@ impl<T: Selectable + IntoElement + 'static> RenderOnce for FramedDropdown<T> {
                     Some(menu) => menu,
                     None => {
                         let build = build.clone();
-                        let menu = PopupMenu::build(window, cx, move |menu, window, cx| build(menu, window, cx));
+                        let menu = crate::controls::build_menu(window, cx, None, move |menu, window, cx| build(menu, window, cx));
                         state.update(cx, |state, _| state.menu = Some(menu.clone()));
                         menu.focus_handle(cx).focus(window, cx);
                         // Weak handles: the listener lives as long as the menu, which the state owns, and a strong one would close a cycle.

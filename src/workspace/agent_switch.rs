@@ -771,7 +771,7 @@ impl Workspace {
             .ok();
         });
         let theme = self.theme;
-        Some(PopupMenu::build(window, cx, move |menu, _, _| agent_list::fill_menu(menu, &list, pick, theme)))
+        Some(crate::controls::build_menu(window, cx, None, move |menu, _, _| agent_list::fill_menu(menu, &list, pick, theme)))
     }
 
     /// Notes that `agent` is the one used last in the project of `dir` (or in `dir` itself where it is in none, `memory_key_of`): a new Thread there

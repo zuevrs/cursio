@@ -439,7 +439,7 @@ impl Workspace {
             lines.extend(WAKE_LINES.iter().map(|(label, key, mode)| (tr!(*label).to_string(), *key, FamilyDo::Wake(*mode))));
         }
         lines.push((family::end_words(started), "end", FamilyDo::End));
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             // The line `Tell the Manager: only when stuck` and its `now` need more room than the others.
             menu = menu.min_w(px(if says_wake { 264.0 } else { 216.0 }));
             for (label, key, what) in lines {

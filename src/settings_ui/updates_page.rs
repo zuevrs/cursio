@@ -239,6 +239,8 @@ pub(super) struct AgentRow {
     pub(super) hint: String,
     /// The button at the end of the row: none while the line goes, and none for an agent whose card has no line.
     pub(super) press: Option<Press>,
+    /// The line goes: the button that was pressed stays in its place, held, and cannot be pressed again, so that what the person pressed does not leave while what it started is on.
+    pub(super) going: bool,
     /// What `Copy details` copies, for a line that failed.
     pub(super) copy: Option<String>,
 }
@@ -261,6 +263,13 @@ impl SettingsView {
         let id: String = id.into();
         let probe = id.clone();
         named(widgets::button(id, label, kind, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| press(this, window, cx))), move || probe).into_any_element()
+    }
+
+    /// A button that was pressed and whose press is still going: it stays in its box, held, and does nothing when it is pressed again.
+    fn updates_held_button(&self, id: impl Into<String>, label: &'static str) -> AnyElement {
+        let id: String = id.into();
+        let probe = id.clone();
+        named(widgets::button(id, label, Kind::Secondary, self.theme).disabled(true), move || probe).into_any_element()
     }
 
     /// `Copy details` on a row that failed: the record's own words of the fault go on the clipboard, for a person who tells it to someone (the line under the name says it in plain words). The button says
@@ -454,26 +463,27 @@ impl SettingsView {
         match (said, newer) {
             (Some(said), _) => {
                 let says = said_says(said);
+                let going = says == Says::Updating;
                 let press = (said.button && (newer.is_some_and(|newer| newer.line.is_some()) || said.terminal)).then_some(if said.terminal { Press::Terminal } else { Press::Update });
-                AgentRow { says, hint: said.words.clone(), press, copy: (says == Says::Failed).then(|| said.words.clone()) }
+                AgentRow { says, hint: said.words.clone(), press, going, copy: (says == Says::Failed).then(|| said.words.clone()) }
             }
             (None, Some(newer)) => {
                 let press = newer.line.is_some().then_some(if newer.major().is_some() || newer.give.is_terminal() { Press::Terminal } else { Press::Update });
-                AgentRow { says: Says::Available, hint: newer_hint(newer), press, copy: None }
+                AgentRow { says: Says::Available, hint: newer_hint(newer), press, going: false, copy: None }
             }
             (None, None) => {
                 if let Some((_, still)) = self.about.stuck.iter().find(|(one, _)| *one == vendor) {
                     let press = vendor.spec().update_line.is_some().then_some(Press::Terminal);
-                    return AgentRow { says: Says::NeedsYou, hint: crate::agent_update_run::still_on(version_word(still)), press, copy: None };
+                    return AgentRow { says: Says::NeedsYou, hint: crate::agent_update_run::still_on(version_word(still)), press, going: false, copy: None };
                 }
                 if let Some((_, words)) = self.about.held.iter().find(|(one, _)| *one == vendor) {
-                    return AgentRow { says: Says::Waiting, hint: words.clone(), press: None, copy: None };
+                    return AgentRow { says: Says::Waiting, hint: words.clone(), press: None, going: false, copy: None };
                 }
                 match self.about.newest_bad.iter().find(|(one, _)| *one == vendor) {
-                    Some((_, newest)) => AgentRow { says: Says::Waiting, hint: tr_f!("The newest, {newest}, is known not to work yet", newest = version_word(newest)), press: None, copy: None },
+                    Some((_, newest)) => AgentRow { says: Says::Waiting, hint: tr_f!("The newest, {newest}, is known not to work yet", newest = version_word(newest)), press: None, going: false, copy: None },
                     None => {
                         let installed = self.about.looks.iter().find(|look| look.key == key).map(|look| look.installed.clone()).unwrap_or_default();
-                        AgentRow { says: Says::UpToDate, hint: version_word(&installed).to_string(), press: None, copy: None }
+                        AgentRow { says: Says::UpToDate, hint: version_word(&installed).to_string(), press: None, going: false, copy: None }
                     }
                 }
             }
@@ -487,7 +497,10 @@ impl SettingsView {
         let key = spec.key;
         let row = self.agent_row(vendor, newer);
         let mut buttons = Vec::new();
-        if let Some(press) = row.press {
+        if row.going {
+            // The press that goes stays where the hand put it, held and named for what it is now, so that it cannot be asked twice and the word beside it does not slide into its place.
+            buttons.push(self.updates_held_button(format!("updates-going-{key}"), tr!("Update")));
+        } else if let Some(press) = row.press {
             let label = if press == Press::Terminal { tr!("Open in Terminal") } else { tr!("Update") };
             buttons.push(self.updates_button(format!("updates-update-{key}"), label, Kind::Secondary, cx, move |_, _, cx| cx.emit(SettingsEvent::UpdateAgent(key))));
         }
@@ -556,14 +569,20 @@ impl SettingsView {
         // `Check now` asks the window and keeps its state in `About`. The button is one box under two names: its own, and `about-check-now`, which the scripts of the page that was its first home still press.
         let check = named(
             named(
-                widgets::button("general-check-now", if self.about.checking { tr!(CHECKING_LABEL) } else { tr!(CHECK_LABEL) }, Kind::Secondary, theme)
+                widgets::button_of("general-check-now", &[tr!(CHECK_LABEL), tr!(CHECKING_LABEL)], usize::from(self.about.checking), Kind::Secondary, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.check_now(cx))),
                 || "general-check-now".to_string(),
             ),
             || "about-check-now".to_string(),
         );
-        let all = (self.updates_runnable() >= 2)
-            .then(|| self.updates_button("update-all", tr!("Update all"), Kind::Secondary, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateAll)));
+        let all = if self.updates_runnable() >= 2 {
+            Some(self.updates_button("update-all", tr!("Update all"), Kind::Secondary, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateAll)))
+        } else if self.updates_all_goes() {
+            // The run that the press asked for goes: its button stays where the hand put it, held, and the words beside it stay where they were.
+            Some(self.updates_held_button("updates-going-all", tr!("Update all")))
+        } else {
+            None
+        };
         let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(when).children(all).child(check);
         match self.calm_told(CHECKED_NAME, Some((self.updates_checked_told(), theme.text_dim)), UPDATE_WORDS, control) {
             Item::Row(row) => Item::Row(Row { detail_name: Some("general-update-line"), ..row }),
@@ -584,6 +603,13 @@ impl SettingsView {
                 && self.about.said.iter().find(|said| said.key == newer.vendor.spec().key).is_none_or(|said| said.button && !said.terminal)
         };
         self.about.agents.iter().filter(runnable).count()
+    }
+
+    /// Whether a run of `Update all` goes: two agents or more are at work or wait for their turn, which only that run brings about. One agent that is left of it is a single update, and its own row
+    /// holds its button.
+    pub(super) fn updates_all_goes(&self) -> bool {
+        let at_it = |said: &&Said| !said.button && (said.words == tr!(crate::update_check::follow::UPDATING) || said.words == tr!(crate::update_check::follow::WAITS));
+        self.about.said.iter().filter(at_it).count() >= 2
     }
 
     /// The words that find the row `Update automatically`: its own and those of the three switches that it took the place of, so that a search that found one of them finds the row. Kept once, as a

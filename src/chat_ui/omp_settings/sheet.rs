@@ -631,8 +631,8 @@ impl Sheet {
         let below = bottom + height + controls::SM <= f32::from(scale::viewport(window).height);
         let at = (left, if below { bottom } else { (top - height).max(controls::SM) });
         let (view, key, id_owned) = (cx.entity().downgrade(), slug(id, || "setting".to_string()), id.to_string());
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(200.0)).max_h(px(MENU_MOST)).scrollable(true);
+        let popup = crate::controls::build_menu(window, cx, Some(MENU_MOST), move |mut menu, _, _| {
+            menu = menu.min_w(px(200.0));
             for choice in &choices {
                 let (view, id, value) = (view.clone(), id_owned.clone(), choice.clone());
                 let name = format!("omp-set-{key}-{}", slug(choice, || "value".to_string()));

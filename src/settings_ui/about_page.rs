@@ -672,7 +672,7 @@ impl SettingsView {
         // The version, and the button that puts the line that a person tells someone ("Cursio 0.1.0, build 4c2f9a1") on the clipboard. The words under the name are the line that says how to update
         // by hand, named for the tests and scripts that look for it (`Row::detail_name`).
         let copy = named(
-            widgets::button("about-copy-version", if self.about.version_copied { tr!("Copied") } else { tr!("Copy version") }, Kind::Secondary, theme)
+            widgets::button_of("about-copy-version", &[tr!("Copy version"), tr!("Copied")], usize::from(self.about.version_copied), Kind::Secondary, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_version(cx))),
             || "about-copy-version".to_string(),
         );

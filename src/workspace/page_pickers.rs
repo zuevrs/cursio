@@ -222,7 +222,7 @@ fn add_row(theme: Theme, inner: f32) -> AnyElement {
 /// (`me`) for `pane`'s tab to go on in that folder, and `Choose folder…` asks for the chooser.
 fn folder_menu(menu: PopupMenu, lines: &[FolderLine], me: &WeakEntity<Workspace>, pane: Option<PaneId>, theme: Theme, width: f32) -> PopupMenu {
     let inner = width - AROUND;
-    let mut menu = menu.min_w(px(width)).max_w(px(width)).scrollable(true);
+    let mut menu = menu.min_w(px(width)).max_w(px(width));
     if lines.iter().all(|line| !matches!(line, FolderLine::Folder { .. })) && !lines.contains(&FolderLine::Choose) {
         return menu.item(crate::controls::menu_item(move |_, _| nothing_row(tr!("No folder yet"), theme, inner)).disabled(true));
     }
@@ -253,7 +253,7 @@ fn folder_menu(menu: PopupMenu, lines: &[FolderLine], me: &WeakEntity<Workspace>
 /// The list of places as the items of a menu of the library, `width` wide: a Computer or This Mac is gone to, `Add a computer` opens the page of Settings that adds one.
 fn place_menu(menu: PopupMenu, lines: &[PlaceLine], me: &WeakEntity<Workspace>, pane: Option<PaneId>, theme: Theme, width: f32) -> PopupMenu {
     let inner = width - AROUND;
-    let mut menu = menu.min_w(px(width)).max_w(px(width)).scrollable(true);
+    let mut menu = menu.min_w(px(width)).max_w(px(width));
     let mut ix = 0;
     for line in lines {
         match line {
@@ -290,11 +290,11 @@ impl Workspace {
         let (layer, popup) = match which {
             Picker::Folder => {
                 let lines = self.folder_plan(pane, cx);
-                ("chat-new-folder-menu", PopupMenu::build(window, cx, move |menu, _, _| folder_menu(menu, &lines, &me, pane, theme, width)))
+                ("chat-new-folder-menu", crate::controls::build_menu(window, cx, None, move |menu, _, _| folder_menu(menu, &lines, &me, pane, theme, width)))
             }
             Picker::Place => {
                 let lines = self.place_plan(cx);
-                ("chat-new-where-menu", PopupMenu::build(window, cx, move |menu, _, _| place_menu(menu, &lines, &me, pane, theme, width)))
+                ("chat-new-where-menu", crate::controls::build_menu(window, cx, None, move |menu, _, _| place_menu(menu, &lines, &me, pane, theme, width)))
             }
         };
         self.show_tab_menu(layer, tab, at, popup, window, cx);

@@ -166,7 +166,7 @@ impl Workspace {
     /// row again, the panel's one popup, closed by a click beside it or by Esc.
     pub(in crate::workspace) fn open_base_menu(&mut self, root: PathBuf, lines: Vec<commit_page::BaseLine>, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = crate::controls::build_menu(window, cx, None, move |mut menu, _, _| {
             menu = menu.min_w(px(180.0));
             for (ix, line) in lines.into_iter().enumerate() {
                 let commit_page::BaseLine { words: label, pick, enabled } = line;
