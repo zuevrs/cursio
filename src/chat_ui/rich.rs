@@ -271,6 +271,18 @@ pub(super) fn verb_instead(kind: &str, state: ToolState, unknown: bool, waiting:
     tools::attempted_words(kind, state)
 }
 
+/// Whether the verb of a row is to say `Outcome unknown`: the call was stopped because nobody told how it ended (`unknown_of`), and it is not a deed. A deed says what it tried (`state_in_words`),
+/// since `Outcome unknown` before the words of one (`a worker pane 3: ...`) is a label with no sentence after it.
+pub(super) fn outcome_unknown(title: &str, unknown: bool) -> bool {
+    unknown && !tools::is_deed(title)
+}
+
+/// The state that the words of a row are said in. A deed whose end nobody told says what it tried (`Attempted to tell a worker`), as one that failed does: `Told a worker` would say what is not
+/// known, and a person's own Stop is how the call ended and keeps its own words (`Tell a worker`).
+pub(super) fn state_in_words(title: &str, state: ToolState, unknown: bool) -> ToolState {
+    if unknown && state == ToolState::Stopped && tools::is_deed(title) { ToolState::Failed } else { state }
+}
+
 /// A name: the tool and the server of a call of a tool of a server, as words in the font of code (the tool, `strong`, in the
 /// medium weight and the server in the regular one; both in the ink of what follows the verb, which they take from the line they stand in, `frame`). It was a
 /// pill with a frame and a tint of the accent; the words say it as well. It is a point under the verb before it (`CODE` is 14 and `THREAD_ROW` 15, the
@@ -615,7 +627,7 @@ fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyEl
     // (`verb_instead`, `shimmers`).
     let waiting = look.state == ToolState::Running && took.is_some_and(|took| took.asking.is_some());
     if !parts.verb.is_empty()
-        && let Some(words) = verb_instead(&look.tool.kind, look.state, look.unknown, waiting)
+        && let Some(words) = verb_instead(&look.tool.kind, look.state, outcome_unknown(&look.tool.title, look.unknown), waiting)
     {
         parts.verb = words.to_string();
     }
@@ -791,7 +803,7 @@ fn inks_of(look: &Look, cx: &App) -> Vec<Inked> {
 }
 
 /// What a tool printed without the escapes of the terminal.
-fn plain(lines: &[Detail]) -> Vec<Detail> {
+pub(super) fn plain(lines: &[Detail]) -> Vec<Detail> {
     lines.iter().map(|line| match line {
         Detail::Output(text) => Detail::Output(tools::strip_ansi(text)),
         other => other.clone(),
@@ -905,9 +917,11 @@ fn command(look: &Look, cx: &App) -> AnyElement {
         chips.extend(command_background::offer(look.ix, look.theme, look.view, cx));
     }
     // A command that the row says in fewer words than it was worded in (its shell and its folder taken away, or what it looks at) opens, even
-    // if it printed nothing: the card keeps what ran.
+    // if it printed nothing: the card keeps what ran. So does a command at work that has printed lines: they are under its shut row (`tail_under`), and the box that holds
+    // more of them is one press away, whether or not its title is the line that ran.
     let raw = said.raw;
-    let parts = Parts { verb: said.verb, object, chips, usual: (turn::opens(&tool.details) || code.is_some() || raw.is_some()).then_some(false), line: None };
+    let printing = !live_lines(look).is_empty();
+    let parts = Parts { verb: said.verb, object, chips, usual: (turn::opens(&tool.details) || code.is_some() || raw.is_some() || printing).then_some(false), line: None };
     let ix = look.ix;
     frame_with(
         look,
@@ -921,11 +935,13 @@ fn command(look: &Look, cx: &App) -> AnyElement {
             let live = if source.is_empty() { live_box(look) } else { Vec::new() };
             let source = if live.is_empty() { source } else { &live };
             let following = !live.is_empty();
+            // How many lines of what it printed the box does not hold: its first lines go as new ones come, and the reader's place goes with them (`scrolled`).
+            let left_out = following.then(|| chat::live_left_out(&tool.whole));
             // What the command printed in colour, read only for a card that is open.
             let ink = inks_of(look, cx);
             let output = (!source.is_empty()).then(|| match &binary {
                 Some(words) => binary_line(words.clone(), look),
-                None => scrolled(printed(source, if all_open || following { usize::MAX } else { MOST_DETAIL }, look, &ink), ix, all_open, box_ground(look.theme), look.view, following, cx),
+                None => scrolled(printed(source, if all_open || following { usize::MAX } else { MOST_DETAIL }, look, &ink), ix, all_open, box_ground(look.theme), look.view, left_out, cx),
             });
             // The code is under the box that scrolls and not the last of its lines: a print of more than the 200 points that the box shows would keep it behind its scroll.
             let foot = code.map(|code| {
@@ -1114,7 +1130,7 @@ fn live_end(look: &Look, end: fn(&[Detail]) -> Vec<Detail>) -> Vec<Detail> {
 /// The lines that go on past the box's top or its bottom give way to its `ground` over the last 16 points on that side (`open_box::edges`), so that a box that holds back what wrapped lines pushed out of
 /// its height is seen to scroll and not to end there. The box of a command at work (`following`) is read as its lines come: it stays on its last line while the reader is at it, lets go of it when he
 /// scrolls up and keeps his place as lines come in, takes it up again when he is back at the end (`nested_scroll::let_go_after`), and has the wheel before the Thread so that it can be read upwards.
-fn scrolled(well: AnyElement, ix: usize, all_open: bool, ground: gpui_kit::Hsla, view: &WeakEntity<ChatView>, following: bool, cx: &App) -> AnyElement {
+fn scrolled(well: AnyElement, ix: usize, all_open: bool, ground: gpui_kit::Hsla, view: &WeakEntity<ChatView>, following: Option<usize>, cx: &App) -> AnyElement {
     let card = div().id(("tool-out", ix)).w_full().shaped(Form::Card).child(well);
     if all_open {
         return card.into_any_element();
@@ -1122,13 +1138,15 @@ fn scrolled(well: AnyElement, ix: usize, all_open: bool, ground: gpui_kit::Hsla,
     let card = card.max_h(px(SHELL_MOST)).overflow_y_scroll();
     let boxes = view.read_with(cx, |this, _| {
         // A box that was read as its lines came and is not now (its call is over) begins at its first line.
-        if !following {
+        if following.is_none() {
             this.nested.over(ix);
         }
-        (this.nested.handle(ix), following.then(|| this.nested.let_go(ix)))
+        (this.nested.handle(ix), following.map(|left_out| (this.nested.let_go(ix), this.nested.went_since(ix, left_out))))
     });
     match boxes {
-        Ok((handle, Some(let_go))) => {
+        Ok((handle, Some((let_go, went)))) => {
+            // The box holds the last lines that were printed: where the first have gone, a reader who scrolled up keeps the lines he is at, and one at the end is carried to it.
+            nested_scroll::keep_place(&handle, &let_go, went, f32::from(px(well::line())));
             nested_scroll::follow(&handle, &let_go);
             let scroller = nested_scroll::listen_live(card.track_scroll(&handle).into_any_element(), handle.clone(), view.clone(), format!("chat-tool-out-{ix}"), let_go);
             div().relative().w_full().child(scroller).child(open_box::edges(ix, handle, ground, None)).into_any_element()
@@ -1154,7 +1172,7 @@ fn slash(look: &Look, cx: &App) -> AnyElement {
     let parts = Parts { verb: String::new(), object: shell_el(look.tool.title.trim(), look.mono), chips: Vec::new(), usual: Some(true), line: None };
     let ix = look.ix;
     // A reply is `SHELL_MOST` tall at most, as it was (b1813); the box that scrolls it is what stands at the header's edges.
-    frame(look, parts, |all_open| Some(hung(ix, scrolled(well_of_lines(&lines, MOST_CARD, look, None, &ink), ix, all_open, well_ground(look.theme), look.view, false, cx))), None, cx)
+    frame(look, parts, |all_open| Some(hung(ix, scrolled(well_of_lines(&lines, MOST_CARD, look, None, &ink), ix, all_open, well_ground(look.theme), look.view, None, cx))), None, cx)
 }
 
 // ---- a file read --------------------------------------------------------------------------------------------------------------
@@ -1718,6 +1736,9 @@ fn deed_el(look: &Look, object: &'static str, shows_input: bool, cx: &App) -> An
     // A pane that is only a number is said as the Thread says a pane that has no name, and as every other place says it (`deed_voice::who_words`).
     let who = deed.who.as_deref().map(tools::who_words);
     let open = deed.pane.filter(|pane| look.view.read_with(cx, |this, cx| this.pane_is_there(*pane, cx)).unwrap_or(false));
+    let work = deed.work.filter(|_| shows_input);
+    // The work that the agent was given is set off from what comes before it by a colon (`Started a worker Ada: Fix the parser`), so that a name does not run into the first words of it.
+    let (colon, has_who) = (work.is_some(), who.is_some());
     let who = who.map(|who| {
         let name = div().flex_none().max_w(px(220.0)).truncate().text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).child(SharedString::from(who.clone()));
         let probe = move || format!("chat-line-who-{ix}");
@@ -1742,14 +1763,17 @@ fn deed_el(look: &Look, object: &'static str, shows_input: bool, cx: &App) -> An
             None => named(name, probe).into_any_element(),
         }
     });
-    let work = deed.work.filter(|_| shows_input);
+    // Where the agent has no name to say, the colon stands after the words of the deed.
+    let object = if colon && !has_who && !object.is_empty() { format!("{object}:") } else { object.to_string() };
     div()
         .min_w_0()
         .flex()
         .items_center()
         .gap(px(S1))
-        .when(!object.is_empty(), |this| this.child(div().flex_none().text_size(px(THREAD_ROW)).child(object)))
+        .when(!object.is_empty(), |this| this.child(div().flex_none().text_size(px(THREAD_ROW)).child(SharedString::from(object))))
         .children(who)
+        // The colon stands at the name's end, where the gap of the row would put a space before it.
+        .when(colon && has_who, |this| this.child(div().flex_none().ml(px(-S1)).text_size(px(THREAD_ROW)).child(":")))
         .when_some(work, |this, work| this.child(named(div().min_w_0().truncate().text_size(px(THREAD_ROW)).child(SharedString::from(work)), move || format!("chat-line-work-{ix}"))))
         .into_any_element()
 }
@@ -1767,7 +1791,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     // The words of what it was given are off the row when the person took them off in the row's menu (`row_menu`: `Hide input`).
     let given = if look.view.read_with(cx, |this, _| this.is_open(&row_menu::input_key(ix), false)).unwrap_or(false) { None } else { tool.args.clone() };
     let shows_input = given.is_some();
-    let row = server_row(&tool.title, tool.args.as_deref(), look.state);
+    let row = server_row(&tool.title, tool.args.as_deref(), state_in_words(&tool.title, look.state, look.unknown));
     let names = if let ServerRow::Question { names, .. } = &row { Some(names.clone()) } else { None };
     let computer = matches!(row, ServerRow::Computer { .. });
     let (verb, object) = match row {
@@ -2019,25 +2043,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
 pub(super) fn steps_body(steps: &[usize], cut: Option<usize>, lines: &[Detail], family: &tools::Family, state: ToolState, root: usize, depth: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
     let dim = dim(theme);
     // The calls of the child, as they came, each as its row, in a little under the call.
-    let mut drawn_calls = 0usize;
-    let mut rows: Vec<AnyElement> = steps
-        .iter()
-        .filter_map(|at| {
-            let child = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| match log.items.get(*at) {
-                Some(Item::Tool(child)) => Some(child.clone()),
-                _ => None,
-            })).ok().flatten()?;
-            // What the helper itself said is a row of words, and no call of it.
-            if tools::is_words(&child.kind) {
-                return helper_words(&child, *at, theme);
-            }
-            drawn_calls += 1;
-            Some(match depth < tools::DEPTH {
-                true => row(&child, (*at, root, depth + 1), theme, mono, view, cx).unwrap_or_else(|| super::tool_row(&child, *at, root, theme, mono, view, cx)),
-                false => super::tool_row(&child, *at, root, theme, mono, view, cx),
-            })
-        })
-        .collect();
+    let (mut rows, drawn_calls) = step_rows(steps, depth, root, theme, mono, view, cx);
     let more = family.calls.saturating_sub(drawn_calls);
     let waiting = rows.is_empty() && state == ToolState::Running;
     // The line that counts the calls that are left out stands where the first of them would have: the last words of a helper that made many
@@ -2066,6 +2072,31 @@ pub(super) fn steps_body(steps: &[usize], cut: Option<usize>, lines: &[Detail], 
             .children((!lines.is_empty()).then(|| div().w_full().child(details_lit(&plain(lines), MOST_DETAIL, theme, mono, None)).into_any_element()))
             .into_any_element(),
     )
+}
+
+/// The rows of the calls of a helper as they came, each in a little under the call, and what the helper said where it came (`helper_words`); with them, how many of the rows are calls. The body
+/// of its card (`steps_body`) and the strip that it opens to in the Thread (`subagent_card::strip_body`) are made of them.
+pub(super) fn step_rows(steps: &[usize], depth: usize, root: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> (Vec<AnyElement>, usize) {
+    let mut drawn_calls = 0usize;
+    let rows: Vec<AnyElement> = steps
+        .iter()
+        .filter_map(|at| {
+            let child = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| match log.items.get(*at) {
+                Some(Item::Tool(child)) => Some(child.clone()),
+                _ => None,
+            })).ok().flatten()?;
+            // What the helper itself said is a row of words, and no call of it.
+            if tools::is_words(&child.kind) {
+                return helper_words(&child, *at, theme);
+            }
+            drawn_calls += 1;
+            Some(match depth < tools::DEPTH {
+                true => row(&child, (*at, root, depth + 1), theme, mono, view, cx).unwrap_or_else(|| super::tool_row(&child, *at, root, theme, mono, view, cx)),
+                false => super::tool_row(&child, *at, root, theme, mono, view, cx),
+            })
+        })
+        .collect();
+    (rows, drawn_calls)
 }
 
 /// The steps of the card of a helper that are drawn, and where the line that counts the calls left out stands among them: the first `MOST_STEPS` calls as

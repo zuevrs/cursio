@@ -261,6 +261,8 @@ mod prompt_walk;
 mod page_keys;
 pub(crate) use prompt_walk::Toward;
 pub(crate) mod reading_place;
+// The rows that the person opened in a Thread, kept in a file of its session so that the Thread opened again after a restart has them open as he left it (his study of eleven apps).
+pub(crate) mod open_rows;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
@@ -1499,6 +1501,8 @@ pub struct ChatView {
     told: u64,
     /// The steps whose details are shown against what is usual for them, and the thoughts that are open.
     flipped: HashSet<String>,
+    /// The session whose kept open rows were last read for this Thread (`open_rows`), so that they are read once and the person's later presses are not undone.
+    open_rows_read: Option<String>,
     /// What opens and shuts, as each was when it was last looked at: a change that is seen as it comes is a move, and moves for a moment
     /// (see `motion::Disclosures`). A cell, as the rows look at it while they are built and have the view by `&`.
     moves: RefCell<motion::Disclosures>,
@@ -2400,6 +2404,7 @@ impl ChatView {
             unread: 0,
             told,
             flipped: HashSet::new(),
+            open_rows_read: None,
             moves: RefCell::default(),
             queue_moves: RefCell::default(),
             queue_over: None,

@@ -521,7 +521,7 @@ impl Tool {
         if details_of(&shown.content, false).is_empty() && !self.streamed_output.trim().is_empty() {
             shown.content.push(json!({"type": "content", "content": {"type": "text", "text": self.streamed_output.trim_matches(['\r', '\n'])}}));
         }
-        let tail = chat::live_of(&details_of(&shown.content, true));
+        let tail = chat::live_told(&details_of(&shown.content, true));
         (!tail.is_empty() && tail != self.tail_told).then(|| {
             self.tail_told = tail.clone();
             tail

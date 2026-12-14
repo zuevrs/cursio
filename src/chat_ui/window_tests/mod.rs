@@ -783,6 +783,8 @@ mod edit_box_chip;
 mod command_card;
 // The code that a command ended with is a line under what its box scrolls and no word of its row; a command that printed nothing but a code opens to that line.
 mod command_exit;
+// A command at work that has printed something opens to its box whether or not its agent said what it is for (the row of a command that said nothing was the one that did not open).
+mod command_opens;
 // The composer's numbers: the one row of 40, the model's chip, the four round buttons as one disc of 24, the 8 over the first line, a field that grows to three quarters of its pane (420 at most) and the line under it at 20 (his A933e, A964e, A1028, A1037g, A959).
 mod zone_s13_numbers;
 // Where a sign-in goes when the page that the agent opens ends in a code: the line under `Sign in` of an agent that signs in at the terminal, the pill that offers the terminal while another agent signs itself in, and the pane that is the sign-in's while the line runs (the owner's words of 2026-11-21).
@@ -1031,3 +1033,5 @@ mod long_thread_tests;
 mod long_thread_counts;
 // What one more row or one more word costs the Thread, as a law of counts: the same in a Thread of any length.
 mod long_thread_laws;
+// A row that the person opened is open again when the Thread is told again in a new window, once the conversation is there, and shut again when he shuts it.
+mod open_rows_restart;

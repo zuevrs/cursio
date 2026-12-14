@@ -1842,6 +1842,23 @@ pub fn live_of(printed: &[Detail]) -> Vec<Detail> {
     end_of(printed, LIVE_LINES, LIVE_CHARS)
 }
 
+/// What the engine tells of a command that is at work: the lines of `live_of`, and before them, where more were printed than the box holds, how many were left out
+/// (`Detail::Left`), so that the box can say what it holds of what was printed (`Show 100 of 135 lines`) and can keep a reader's place while the end moves on and the first lines go.
+/// Every reader of `Tool::whole` that wants the lines asks for `Output` and passes the mark by (`live_of`, `end_of`).
+pub fn live_told(printed: &[Detail]) -> Vec<Detail> {
+    let mut told = live_of(printed);
+    let lines = printed.iter().filter(|detail| matches!(detail, Detail::Output(line) if picture_address(line).is_none())).count();
+    if lines > told.len() {
+        told.insert(0, Detail::Left(lines - told.len()));
+    }
+    told
+}
+
+/// How many lines of what a command at work printed are not in what its box holds, as `live_told` said: none for one that said nothing of it.
+pub fn live_left_out(whole: &[Detail]) -> usize {
+    whole.iter().map(|detail| if let Detail::Left(count) = detail { *count } else { 0 }).sum()
+}
+
 /// The end of what was printed, `lines` of them and `letters` at most: the end is kept, and a line that does not fit is left out whole where others are kept (a line that
 /// stands alone is kept: the card cuts it). What is not a line of the print (a gap, a file's name, a code) is not among them, and neither is a line that is only a
 /// picture (`picture_address`): a picture is drawn by a card (the permission's, or the call's own when it ends), and in the tail it was the link as text, a line of the

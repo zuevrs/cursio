@@ -35,7 +35,8 @@ fn goes_on(talk: &mut Talk, content: Value) {
 }
 
 // MENDED to the new fact: what the window is told of a command at work is the last `chat::LIVE_LINES` lines of what it printed, which its open box follows and is read back through, and no longer
-// the last five: the five are what the shut row shows of them (`chat::tail_of`, `window_tests/command_tail.rs`).
+// the last five: the five are what the shut row shows of them (`chat::tail_of`, `window_tests/command_tail.rs`). MENDED again: where more were printed than that, the telling begins with how many
+// lines are left out (`chat::live_told`), so that the box does not say that it holds all of what was printed.
 #[test]
 fn a_command_at_work_tells_the_last_hundred_lines_it_has_printed_each_time_they_change_and_not_the_words_it_began_with() {
     let mut talk = at_work();
@@ -55,8 +56,8 @@ fn a_command_at_work_tells_the_last_hundred_lines_it_has_printed_each_time_they_
     goes_on(&mut talk, printed(&many.iter().map(String::as_str).collect::<Vec<_>>()));
     let told = tails(&talk.heard());
     assert_eq!(told.len(), 1, "{told:?}");
-    assert_eq!(told[0].len(), chat::LIVE_LINES, "the last hundred of a hundred and thirty");
-    assert_eq!((told[0].first().map(String::as_str), told[0].last().map(String::as_str)), (Some("   Compiling crate31"), Some("   Compiling crate130")));
+    assert_eq!(told[0].len(), chat::LIVE_LINES + 1, "the last hundred of a hundred and thirty, and the count of the thirty before them");
+    assert_eq!((told[0].first().map(String::as_str), told[0].get(1).map(String::as_str), told[0].last().map(String::as_str)), (Some("Left(30)"), Some("   Compiling crate31"), Some("   Compiling crate130")));
     // It ends: the window is told how it ended, and no tail comes after the end.
     talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed", "content": printed(&eight_lines)}));
     let told = talk.heard();

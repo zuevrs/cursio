@@ -128,6 +128,7 @@ impl ChatView {
         subagent_card::note_words(&mut self.helper_spoke, &log.items, &self.tree, &self.took, std::time::Instant::now());
         // What was opened, kept or marked on the rows that went is of those rows.
         self.flipped.clear();
+        self.began_again();
         self.folds.clear();
         self.stamps.clear();
         // What the person said and the end of each turn are stamped with the time that they came, and what was told again from the session's own

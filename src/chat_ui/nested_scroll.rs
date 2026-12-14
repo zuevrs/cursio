@@ -32,6 +32,8 @@ pub(super) struct Boxes {
     /// The boxes that are read as their lines come (the output of a command at work), by item: whether the reader has let go of the end of each (`let_go_after`). A box that
     /// is not here follows its end, as one that was never scrolled does.
     live: RefCell<HashMap<usize, Rc<Cell<bool>>>>,
+    /// For the same boxes: how many lines of what the command printed were not in the box when it was last drawn (`chat::live_left_out`), to tell how many went off its top since.
+    gone: RefCell<HashMap<usize, usize>>,
 }
 
 impl Boxes {
@@ -48,9 +50,17 @@ impl Boxes {
     /// The box of the item `ix` is no longer read as its lines come (its call is over, and what it holds is the card of what was printed): it begins at its first line, as the box of a call that
     /// was never at work does, and what the reader let go of is forgotten. A box that never was one that is followed is left as it is.
     pub(super) fn over(&self, ix: usize) {
+        self.gone.borrow_mut().remove(&ix);
         if self.live.borrow_mut().remove(&ix).is_some() {
             self.rest(ix);
         }
+    }
+
+    /// How many lines went off the top of the box of the item `ix` since it was last drawn, where `left_out` is how many lines of what its command printed are not in it now: the box holds the
+    /// last lines of what was printed, so with each line that comes the first goes, and what a reader scrolled to moves up by it (`keep_place`). Nothing the first time a box is drawn.
+    pub(super) fn went_since(&self, ix: usize, left_out: usize) -> usize {
+        let before = self.gone.borrow_mut().insert(ix, left_out);
+        before.map_or(0, |before| left_out.saturating_sub(before))
     }
 
     /// The box of the item `ix` taken back to its first line, if it has been made: a box that was shut and is opened again begins at its top, as a box that was
@@ -151,6 +161,22 @@ pub(super) fn follow(handle: &ScrollHandle, let_go: &Cell<bool>) {
     if !let_go.get() {
         handle.scroll_to_bottom();
     }
+}
+
+/// Where a box that is scrolled to `offset` (0 at its top, down to its end) is put when `went` lines of `line` points have gone off its top: the lines that the reader is at are as many lines nearer the top,
+/// and the box moves up by as much so that they stay where he is looking, and not past its top (where the lines that he was at are gone themselves).
+pub(super) fn kept_place(offset: f32, went: usize, line: f32) -> f32 {
+    (offset + went as f32 * line).min(0.0)
+}
+
+/// A reader who has let go of the end of a box that is read as its lines come keeps his place while its first lines go: the box moves up by the lines that went (`kept_place`). A box that follows its end has
+/// no place to keep.
+pub(super) fn keep_place(handle: &ScrollHandle, let_go: &Cell<bool>, went: usize, line: f32) {
+    if went == 0 || !let_go.get() {
+        return;
+    }
+    let offset = handle.offset();
+    handle.set_offset(gpui_kit::point(offset.x, px(kept_place(f32::from(offset.y), went, line))));
 }
 
 fn ear(inner: AnyElement, handle: ScrollHandle, view: WeakEntity<ChatView>, name: String, wheel: Wheel, let_go: Option<Rc<Cell<bool>>>) -> AnyElement {

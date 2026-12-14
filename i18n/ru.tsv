@@ -2479,7 +2479,7 @@ Written to {}.	Записано в {}.
 There was no settings file before this one, so there is no copy to keep.	Раньше файла настроек не было, поэтому копии для хранения нет.
 The colors are a look of their own, “{}”, and it is chosen.	Цвета вынесены в отдельную схему «{}», и она выбрана.
 Read again	Прочитать снова
-Read	Прочитать
+Read settings	Прочитать настройки
 From {}	Из {}
 Nothing in it comes along: the file has none of what Cursio can take.	Ничего из него не переносится: в файле нет того, что может взять Cursio.
 Look first: {warning}	Сначала посмотрите: {warning}
@@ -6479,6 +6479,7 @@ Recommended effort: {level}	Рекомендуемое усилие: {level}
 binary output, {shown} byte	двоичный вывод, {shown} байт	двоичный вывод, {shown} байта	двоичный вывод, {shown} байт
 # src/chat_tools.rs
 Reading	Чтение
+Read	Прочитано
 Listing	Просмотр
 Searching	Идёт поиск
 List	Список
@@ -7359,6 +7360,10 @@ Call attempted	Попытка вызова
 Computer use attempted	Попытка работы с компьютером
 Run attempted	Попытка выполнения
 Outcome unknown	Исход неизвестен
+Attempted to start a worker	Попытка запустить воркера
+Attempted to tell a worker	Попытка поручить воркеру
+Attempted to stop a worker	Попытка остановить воркера
+Attempted to check workers	Попытка проверить воркеров
 L{from}	стр. {from}
 L{from}–{to}	стр. {from}–{to}
 Show all {}	Показать все: {}
@@ -7369,6 +7374,8 @@ Asking	Спрашивает
 you	вы
 Transcript	Стенограмма
 … and {count} more call	… и ещё {count} вызов	… и ещё {count} вызова	… и ещё {count} вызовов
+{count} earlier call	Ранее: {count} вызов	Ранее: {count} вызова	Ранее: {count} вызовов
+Showing the last {n} line; open the helper's pane for the rest	Показана последняя строка; остальное — в панели помощника	Показаны последние {n} строки; остальное — в панели помощника	Показаны последние {n} строк; остальное — в панели помощника
 Messaging	Сообщает
 Messaged	Сообщил
 Interrupting	Прерывает

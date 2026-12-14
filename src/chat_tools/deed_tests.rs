@@ -1,7 +1,7 @@
 //! A call of one agent to another through Cursio's own server (`agent_start`, `agent_prompt`, `agent_stop`, `agent_list`) is said as the deed that it is, and says which agent it is for. The words of the four
 //! are the data here (the verb in its three ends, in either agent's way of wording a tool of a server); the code that words the row (`deed_words`, which the row of the Thread and the live line both
-//! ask) and the code that reads the agent out of what the call was given (`deed_of`, `given_for`) are held to it. A call that failed, a tool of another server that has the same name and a tool
-//! of Cursio's server that is none of the four have no deed, and keep the row of a tool of a server.
+//! ask) and the code that reads the agent out of what the call was given (`deed_of`, `given_for`) are held to it. A call that failed says that the deed was attempted (`Attempted to start a worker`),
+//! and a tool of another server that has the same name and a tool of Cursio's server that is none of the four have no deed, and keep the row of a tool of a server.
 
 use super::*;
 
@@ -49,13 +49,33 @@ fn the_four_tools_that_deal_with_agents_are_said_as_the_deed_while_it_goes_when_
     }
 }
 
+/// What each of the four says when the call did not come to anything: that it was attempted, and what was tried.
+const ATTEMPTED: &[(&str, &str)] = &[
+    ("agent_start", "Attempted to start a worker"),
+    ("agent_prompt", "Attempted to tell a worker"),
+    ("agent_stop", "Attempted to stop a worker"),
+    ("agent_list", "Attempted to check workers"),
+];
+
+// MENDED to the new fact: a call that failed was left to the row of a tool of a server (`Run attempted agent_start in cursio`), the names of a tool and a server that a person has no word for; it says
+// the deed that was attempted now, and the row keeps the agent and the work (`rich::deed_el`).
 #[test]
-fn a_call_that_failed_a_tool_of_another_server_and_another_tool_of_cursios_have_no_deed() {
-    for (tool, _) in DEEDS {
-        // A call that failed did not do what the deed says: its row is the one of a tool of a server, which says that it was attempted.
+fn a_call_that_failed_says_that_the_deed_was_attempted_and_does_not_say_that_it_was_done() {
+    for (tool, said) in ATTEMPTED {
         for title in wordings(tool) {
-            assert_eq!(deed_words(&title, ToolState::Failed), None, "{title}");
+            let (verb, object) = deed_words(&title, ToolState::Failed).unwrap_or_else(|| panic!("{title} (failed) has no words"));
+            assert_eq!(format!("{verb} {object}"), *said, "{title}");
+            assert!(!verb.is_empty() && !object.is_empty() && !format!("{verb} {object}").contains(*tool), "{title}: a verb, what was tried, and no name of a tool");
+            for state in [ToolState::Running, ToolState::Done, ToolState::Stopped] {
+                assert_ne!(deed_words(&title, state).map(|(verb, _)| verb), Some(verb), "{title} ({state:?}): the attempt is not the deed");
+            }
         }
+    }
+}
+
+#[test]
+fn a_tool_of_another_server_and_another_tool_of_cursios_have_no_deed() {
+    for (tool, _) in DEEDS {
         // The same name on another server is that server's, and a name with no server is the one of the device (`named_call`).
         for title in [format!("mcp__github__{tool}"), format!("Tool: github/{tool}"), tool.to_string()] {
             for state in [ToolState::Running, ToolState::Done, ToolState::Failed, ToolState::Stopped] {

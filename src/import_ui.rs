@@ -345,7 +345,7 @@ impl ImportView {
         } else if read {
             tr!("Read again")
         } else {
-            tr!("Read")
+            tr!("Read settings")
         };
         div()
             .flex_none()

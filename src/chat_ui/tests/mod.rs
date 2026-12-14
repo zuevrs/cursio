@@ -363,15 +363,21 @@ mod list_cut;
 mod devin_plan_card;
 // What a reader hears for the header of a helper's card: its title, its kind and how the helper stands, in every state.
 mod helper_header_name;
+// What the card of a helper opens to in the Thread as one strip: its last calls and its answer, with how many calls came before and that the answer shows its last lines where it is cut.
+mod helper_strip;
 // A jump to the end of the Thread while the agent writes goes to the end where it is, as arithmetic: the list is put on it within half a line and not by all that was written meanwhile.
 mod jump_chase;
 // The open box of a command at work follows the end of what it prints while the reader is at the end, lets go when he scrolls up and keeps his place; it holds a hundred lines of which the shut row shows five.
 mod live_box_follows;
 // A call that waits for the person's yes says so on its row and its verb stands still; a question, a plan, an answered permission and a call that no ask holds up are not waited for.
 mod waiting_row;
+// What is told of the lines that the box of a command at work does not hold says how many they are, and a reader who scrolled up keeps the lines that he is at while the first go.
+mod live_box_place;
 // The row of a call of one agent to another through Cursio's own server says the deed (`Started` `a worker`) and not the names of a tool and a server, and a call that failed keeps the row of a tool of a server.
 mod agent_deed_row;
 // The model ids that a custom provider can have, through every place that holds one (ids down, places across): the row, the chip, the search, the pick read back, the lines of a screen and a helper.
 mod custom_model_ids;
 // A call of one agent to another is said by the Thread's row and live line, the rail, the Board, a tab, the card that asks, the banner and the queue from one table of words, for an agent in a Thread and for one in a Terminal.
 mod deed_one_voice;
+// The rows of a Thread that the person opened are kept for it in a file of its session, found again where the session tells the conversation again, and dropped with the Thread.
+mod open_rows_kept;

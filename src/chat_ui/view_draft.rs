@@ -878,6 +878,8 @@ impl ChatView {
         if self.states.read(cx).hides_the_list(cx) {
             return;
         }
+        // What the person had open in this Thread when the window last had it is opened again, once the conversation is told from its session (`open_rows`).
+        self.open_rows_restore(cx);
         // The links to issues and pull requests that came with the last answers are told to the window, once, when the Thread rests (`g5`).
         self.links_look(cx);
         let Some(log) = self.terminal.read(cx).chat() else {
@@ -1135,6 +1137,7 @@ impl ChatView {
             if shrank && !taken_back {
                 // It began again: all of it is to be told as new, and what was opened is shut.
                 self.flipped.clear();
+                self.began_again();
                 self.folds.clear();
                 self.stamps.clear();
                 self.moments.whens.restart(log.items.len(), widgets::now());

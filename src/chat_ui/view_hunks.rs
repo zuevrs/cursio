@@ -670,6 +670,10 @@ impl ChatView {
             });
         }
         self.keep_the_end(near, cx);
+        // A call, a helper's strip or a thought that was opened or shut is kept for the Thread (`open_rows`).
+        if open_rows::is_kept_key(key) {
+            self.keep_open_rows(cx);
+        }
         cx.notify();
     }
 

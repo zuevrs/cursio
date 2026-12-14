@@ -166,6 +166,11 @@ pub(super) fn status_of(phase: Phase, says: Option<&str>, doing: Option<&str>, w
     Status { words, ink: if phase == Phase::Waiting { Ink::Warn } else { Ink::Quiet }, moving: phase == Phase::Working }
 }
 
+/// Whether the status line of a helper at work is no word of the agent's own (`says`): it is the call that is at work, or that there is none yet (`status_of`), which is what the strip of an open card shows.
+pub(super) fn says_nothing(phase: Phase, says: Option<&str>) -> bool {
+    phase == Phase::Working && one_line(says).is_none()
+}
+
 /// How the subagents of one run stand, counted: at work (one that waits for an answer is at work), done, failed and stopped (what was never told to end is not at work either).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Standing {
@@ -451,6 +456,56 @@ pub(super) fn split_steps(items: &[Item], steps: &[usize]) -> (Vec<usize>, Vec<u
     steps.iter().copied().partition(|at| matches!(items.get(*at), Some(Item::Tool(tool)) if is_a_card_call(tool)))
 }
 
+// ---- the strip that the card opens to ---------------------------------------------------------------------------------------
+
+/// The most calls that the strip of a helper in the Thread shows: its last ones, which are what it came to. The side view of the helper (`subagent_view`) is where all of them are read.
+pub(super) const STRIP_CALLS: usize = 10;
+/// The most lines of its answer that the strip shows: its last ones.
+pub(super) const STRIP_LINES: usize = 12;
+
+/// What the card of a helper opens to in the Thread: ONE strip under its head, with the last of its calls (and what the helper said where it came), and its answer, which is what its call printed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Strip {
+    /// The rows that are drawn, as they came.
+    pub steps: Vec<usize>,
+    /// How many calls came before them and are not drawn.
+    pub earlier: usize,
+    /// The lines of the answer that are drawn.
+    pub answer: Vec<Detail>,
+    /// Where the answer was cut: how many of its last lines are drawn. The strip says so, plainly, and where the rest is.
+    pub answer_cut: Option<usize>,
+}
+
+/// What the strip of a helper shows, from its calls (`steps`, as `split_steps` left them) and its answer. A helper that failed says why in its head (`why`, the first line of its answer): an answer
+/// that is that one line is said already, and the strip does not say it again.
+pub(super) fn strip_of(items: &[Item], steps: &[usize], answer: &[Detail], why: Option<&str>) -> Strip {
+    let (all, _) = rich::shown_steps_to(items, steps, usize::MAX);
+    let is_call = |at: &usize| matches!(items.get(*at), Some(Item::Tool(tool)) if !tools::is_words(&tool.kind));
+    let earlier = all.iter().filter(|at| is_call(at)).count().saturating_sub(STRIP_CALLS);
+    // The strip begins at the first call that it shows: what came before it, the words of the helper too, is in its side view.
+    let from = if earlier == 0 { 0 } else { all.iter().enumerate().filter(|(_, at)| is_call(at)).nth(earlier).map_or(0, |(place, _)| place) };
+    let said = matches!(answer, [Detail::Output(text)] if why.is_some_and(|why| tools::strip_ansi(text).trim() == why));
+    // What was kept of a long answer is its first lines and its last, with a mark where the lines between them were left out (`Detail::Left`): the strip shows the last lines, so what stands
+    // before the mark is not drawn, and what it says is how many lines of the end it shows.
+    let marked = answer.iter().rposition(|line| matches!(line, Detail::Left(_)));
+    let end = marked.map_or(answer, |at| &answer[at + 1..]);
+    let lines: Vec<Detail> = if said { Vec::new() } else { end.iter().filter(|line| matches!(line, Detail::Output(_))).cloned().collect() };
+    let too_long = lines.len() > STRIP_LINES;
+    let lines = if too_long { lines[lines.len() - STRIP_LINES..].to_vec() } else { lines };
+    let answer_cut = (!lines.is_empty() && (marked.is_some() || too_long)).then_some(lines.len());
+    Strip { steps: all[from..].to_vec(), earlier, answer: lines, answer_cut }
+}
+
+/// What the strip says over its calls where some came before them: how many.
+pub(super) fn earlier_words(count: usize) -> String {
+    tr_n!(count, "{count} earlier call", "{count} earlier calls", count = crate::diff::thousands(count))
+}
+
+/// What the strip says under its answer where it shows only the last lines of it, and where to read the rest.
+pub(super) fn cut_words(lines: usize) -> String {
+    tr_n!(lines, "Showing the last {n} line; open the helper's pane for the rest", "Showing the last {n} lines; open the helper's pane for the rest", n = lines)
+}
+
 /// How a subagent stands when its call has ended. Codex's adapter ends the call `spawnAgent` as soon as the child is started, and tells the life of the child as calls of its
 /// stages, which are steps of that call (`Tree::of`): so a spawn that ended is at work while its child is. A completion ends it, as that call came to; a stage that is at work, or a
 /// start that no completion followed in a turn that is not over, says that it works still; an interruption stops it; and a call with no stages is as it was.
@@ -555,20 +610,22 @@ pub(super) struct Read {
     /// The id by which the agent knows the subagent where it takes a stop of each (`PARENT:SUBAGENT`), or the call's own id.
     pub(super) sub: String,
     pub(super) nested: Vec<usize>,
-    pub(super) steps: Vec<usize>,
-    pub(super) cut: Option<usize>,
+    /// What the card opens to in the Thread (`Strip`).
+    pub(super) strip: Strip,
     pub(super) family: tools::Family,
     pub(super) lines: Vec<Detail>,
     pub(super) stop: bool,
     pub(super) transcript: bool,
     /// Whether the helper has gone quiet (`QUIET_AFTER`): the status line says for how long, and the Stop, where there is one, is shown and not only on hover.
     pub(super) quiet: bool,
+    /// Whether the status line only says which call is at work, or that there is none yet: what the open strip shows as its last row, or as `Working\u{2026}`, so that the open card says it once.
+    pub(super) status_is_the_call: bool,
 }
 
 impl Read {
     /// Whether the card has anything to open to.
     fn opens(&self) -> bool {
-        !self.steps.is_empty() || !self.lines.is_empty() || self.family.calls > 0 || self.facts.is_some() || matches!(self.phase, Phase::Working | Phase::Waiting)
+        !self.strip.steps.is_empty() || !self.strip.answer.is_empty() || self.family.calls > 0 || self.facts.is_some() || matches!(self.phase, Phase::Working | Phase::Waiting)
     }
 }
 
@@ -595,13 +652,13 @@ pub(super) fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolStat
     let phase = Phase::of(state, ix < log.history, this.cancelled_subagents.contains(&sub), asking);
     let all_steps = this.tree.steps(ix);
     let (nested, rest) = split_steps(&log.items, all_steps);
-    let (steps, cut) = rich::shown_steps(&log.items, &rest);
     // omp's cards are `CALL:NAME` and its roster says `NAME`; Codex's card is the child's session and its roster says the same whole id.
     let glance = log.subagents.iter().find(|roster| roster.id == tool.id || roster.id == sub).and_then(|roster| roster.glance.as_ref());
     // What the agent says it is at is its own word for it: the step it names, else what it meant to do with its last tool. Only while it works.
     let says = (phase == Phase::Working).then(|| glance.and_then(|glance| glance.stage.clone().or_else(|| glance.intent.clone()))).flatten();
     let doing = matches!(phase, Phase::Working).then(|| doing_now(&log.items, &this.tree, ix, own)).flatten();
     let why = (phase == Phase::Failed).then(|| rich::why_of(&tool.details)).flatten();
+    let strip = strip_of(&log.items, &rest, lines_of(&tool.details), why.as_deref());
     let title = title_of(&tool.title, log.assigned.get(&tool.id).map(String::as_str));
     let model = model_line(tool.agent.as_deref(), glance.and_then(|glance| glance.model.as_deref()), own, &title)
         .filter(|line| line.hover.is_some() || shows_kind(&log.items, ix, tool.agent.as_deref()));
@@ -620,11 +677,13 @@ pub(super) fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolStat
         Some(quiet) => Status { words: quiet_words(quiet), ink: Ink::Warn, moving: false },
         None => status_of(phase, says.as_deref(), doing.as_deref(), why.as_deref()),
     };
+    let status_is_the_call = quiet.is_none() && says_nothing(phase, says.as_deref());
     Some(Read {
         phase,
         mark: Mark::of(phase, unread(phase, ix < log.history, seen)),
         status,
         quiet: quiet.is_some(),
+        status_is_the_call,
         model,
         title,
         facts: log.helper_facts(tool, phase.is_over()),
@@ -632,8 +691,7 @@ pub(super) fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolStat
         transcript,
         sub,
         nested,
-        steps,
-        cut,
+        strip,
         family: this.tree.family(&log.items, ix),
         lines: lines_of(&tool.details).to_vec(),
     })
@@ -705,7 +763,9 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
     let says_slug = crate::probe::slug(&read.status.words, || "says".to_string());
     let rolling = motion::Rolling::new(("subagent-says", ix), read.status.words.clone(), THREAD_ROW, status_ink).probe(format!("chat-subagent-says-{ix}-{says_slug}"));
     let rolling = if read.status.moving { rolling.shimmered(("subagent-shimmer", ix)) } else { rolling };
-    let status = (!read.status.words.is_empty()).then(|| div().w_full().min_w_0().h(px(line)).line_height(px(line)).child(rolling));
+    // An open card shows the call that is at work as the last row of its strip: the line under the title does not say it again.
+    let repeats = (open || moving.is_some()) && read.status_is_the_call;
+    let status = (!read.status.words.is_empty() && !repeats).then(|| div().w_full().min_w_0().h(px(line)).line_height(px(line)).child(rolling));
 
     // The actions of the card show when the pointer is on it or the keyboard is among them, as the ways of a row of the Thread's one card do.
     let group: SharedString = format!("subagent-{ix}-card").into();
@@ -821,7 +881,7 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
             let slug = crate::probe::slug(&facts, || ix.to_string());
             named(div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(facts)), move || format!("chat-subagent-facts-{ix}-{slug}")).into_any_element()
         });
-        let steps = rich::steps_body(&read.steps, read.cut, &read.lines, &read.family, state, root, depth, theme, mono, view, cx);
+        let steps = strip_body(&read.strip, read.status_is_the_call, (ix, root, depth), &tool.id, theme, mono, view, cx);
         let content = named(div().w_full().px(px(user_box::OUTDENT)).py(px(S1)).flex().flex_col().gap(px(S1)).children(facts).children(steps), move || format!("chat-tool-body-{ix}"));
         // What opens grows from its header and comes clear as it grows, and goes back the same way.
         body_card = body_card.child(motion::reveal(content, ("tool-body", ix), moving, widgets::Tempo::OPEN));
@@ -829,4 +889,71 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
         forget_named(&format!("chat-tool-body-{ix}"));
     }
     body_card.into_any_element()
+}
+
+/// The body of the card of a helper in the Thread, as one strip: the count of the calls before the last ones over them, the calls as rows and what the helper said where it came, its answer, and under
+/// the answer, where only its last lines are shown, the note that says so. The count and the note are presses that open the helper's side view, where the rest is (`open_subagent_view`).
+#[allow(clippy::too_many_arguments)]
+fn strip_body(strip: &Strip, says_work: bool, (ix, root, depth): (usize, usize, usize), card_id: &str, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
+    let dim = dim(theme);
+    let (rows, _) = rich::step_rows(&strip.steps, depth, root, theme, mono, view, cx);
+    // Where the line under the title does not say that the helper is at work (`Read::status_is_the_call`), the strip says it while it has nothing else to show.
+    let waiting = rows.is_empty() && strip.earlier == 0 && says_work;
+    // The rows stand where the words of the strip stand (the count, the answer, the note): at the title's text, and not a little before it.
+    let rows = (!rows.is_empty()).then(|| div().w_full().flex().flex_col().gap(px(S1)).pl(px(S2)).children(rows).into_any_element());
+    // A line that says that there is more, and that a press on it goes to the rest.
+    let to_pane = |slot: &'static str, words: String| -> AnyElement {
+        let (door, key) = (view.clone(), card_id.to_string());
+        let name = format!("chat-subagent-{slot}-{ix}");
+        named(
+            div()
+                .id((slot, ix))
+                .px(px(S2))
+                .text_size(px(THREAD_META))
+                .text_color(dim)
+                .cursor_pointer()
+                .hover(move |style| style.text_color(theme.text))
+                .child(SharedString::from(words))
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    door.update(cx, |this, cx| this.open_subagent_view(key.clone(), window, cx)).ok();
+                }),
+            move || name,
+        )
+        .into_any_element()
+    };
+    let earlier = (strip.earlier > 0).then(|| to_pane("subagent-earlier", earlier_words(strip.earlier)));
+    let note = strip.answer_cut.map(|lines| to_pane("subagent-cut", cut_words(lines)));
+    // What the helper answered is words, as what it said on the way is (`rich::helper_words`): a line of it wraps where the card ends, and is not cut short in a box of code.
+    let paragraphs: Vec<String> = tools::paragraphs(&rich::plain(&strip.answer)).into_iter().filter(|text| !text.trim().is_empty()).collect();
+    let answer = (!paragraphs.is_empty()).then(|| {
+        named(
+            div()
+                .w_full()
+                .px(px(S2))
+                .flex()
+                .flex_col()
+                .gap(px(S1))
+                .text_size(px(THREAD_ROW))
+                .line_height(px(rich::TOOL_LINE))
+                .children(paragraphs.into_iter().map(|text| div().w_full().child(SharedString::from(text)))),
+            move || format!("chat-subagent-answer-{ix}"),
+        )
+        .into_any_element()
+    });
+    Some(
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(S1))
+            .ml(px(S3))
+            .pl(px(S2))
+            .when(waiting, |this| this.child(div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child(tr!("Working\u{2026}"))))
+            .children(earlier)
+            .children(rows)
+            .children(answer)
+            .children(note)
+            .into_any_element(),
+    )
 }

@@ -249,14 +249,28 @@ fn own_deed(title: &str) -> Option<Named> {
 }
 
 /// The verb and the object of the row of a call of one of Cursio's own tools that start, tell, stop or list agents, said as the deed that it is (`Started` `a worker`) in the words that the calls
-/// of other agents that are named by a tool of their own say (`named_words`), and no name of a tool or of a server. A call that failed has none: the row of a tool of a server says that
-/// it was attempted (`server_call_verb`), where `Started a worker` would say what was not so.
+/// of other agents that are named by a tool of their own say (`named_words`), and no name of a tool or of a server. A call that failed says that it was attempted, in the words of the deed
+/// (`Attempted to start a worker`): `Started a worker` would say what was not so, and the names of a tool and a server (`Run attempted agent_start in cursio`) are what a person has no word for.
 pub fn deed_words(title: &str, state: ToolState) -> Option<(&'static str, &'static str)> {
-    if state == ToolState::Failed {
-        return None;
-    }
-    let words = named_words(own_deed(title)?, state);
+    let call = own_deed(title)?;
+    let words = if state == ToolState::Failed { attempted_deed(call) } else { named_words(call, state) };
     Some(words.split_once(' ').unwrap_or((words, "")))
+}
+
+/// Whether a tool is one of the calls that `deed_words` says as a deed (`agent_start`, `agent_prompt`, `agent_stop` and `agent_list` of Cursio's own server).
+pub fn is_deed(title: &str) -> bool {
+    own_deed(title).is_some()
+}
+
+/// What a deed says when the call did not come to anything: the attempt, and what was tried. The one verb is the first word, as the verbs of the other deeds are.
+fn attempted_deed(call: Named) -> &'static str {
+    match call {
+        Named::StartWorker => tr!("Attempted to start a worker"),
+        Named::TellWorker => tr!("Attempted to tell a worker"),
+        Named::StopWorker => tr!("Attempted to stop a worker"),
+        Named::CheckWorkers => tr!("Attempted to check workers"),
+        other => named_words(other, ToolState::Failed),
+    }
 }
 
 /// What a call of one of those tools says of the agent: who it is for (`who`: the name that it was started with, or the pane that it was told or stopped by), the number of the pane
