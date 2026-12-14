@@ -40,10 +40,13 @@ fn break_out_at(from: usize, pinned: usize) -> usize {
     (from + 1).max(pinned)
 }
 
-/// The pane that has the keyboard in a tab after `gone` left it: the one that was after it, else the one before it.
-pub(super) fn focus_after(order: &[PaneId], gone: PaneId, remaining: &[PaneId]) -> Option<PaneId> {
+/// The pane that has the keyboard in a tab after `gone` left it: the one the keyboard was in before `gone` (`trail`: the panes in the order they had it, the newest first, as
+/// `pane_trail` keeps them), so that a pane that was opened to look at something gives the keyboard back to the pane it was opened from; with no such pane in the tab, the one that was
+/// after it, else the one before it.
+pub(super) fn focus_after(order: &[PaneId], gone: PaneId, remaining: &[PaneId], trail: &[PaneId]) -> Option<PaneId> {
     let position = order.iter().position(|pane| *pane == gone)?;
-    order.iter().skip(position + 1).chain(order.iter().take(position).rev()).copied().find(|pane| remaining.contains(pane))
+    let came_from = trail.iter().copied().find(|pane| *pane != gone && remaining.contains(pane));
+    came_from.or_else(|| order.iter().skip(position + 1).chain(order.iter().take(position).rev()).copied().find(|pane| remaining.contains(pane)))
 }
 
 /// A tab's name as the menu says it: not longer than a line of it.
@@ -316,7 +319,7 @@ impl Workspace {
                 tab.root = root;
                 let remaining = tab.root.leaves();
                 if tab.focused == id {
-                    tab.focused = focus_after(&order, id, &remaining).unwrap_or(remaining[0]);
+                    tab.focused = focus_after(&order, id, &remaining, self.nav.trail.order()).unwrap_or(remaining[0]);
                 }
                 tab.zoomed = layout::keep_zoom(tab.zoomed, &tab.root);
             }
@@ -465,11 +468,22 @@ mod tests {
 
     #[test]
     fn the_keyboard_goes_to_the_pane_after_the_one_that_left_else_the_one_before() {
-        assert_eq!(focus_after(&[1, 2, 3], 2, &[1, 3]), Some(3));
-        assert_eq!(focus_after(&[1, 2, 3], 3, &[1, 2]), Some(2));
-        assert_eq!(focus_after(&[1, 2, 3], 1, &[2, 3]), Some(2));
+        assert_eq!(focus_after(&[1, 2, 3], 2, &[1, 3], &[]), Some(3));
+        assert_eq!(focus_after(&[1, 2, 3], 3, &[1, 2], &[]), Some(2));
+        assert_eq!(focus_after(&[1, 2, 3], 1, &[2, 3], &[]), Some(2));
         // A pane that was not there leaves nobody to go to.
-        assert_eq!(focus_after(&[1, 2], 9, &[1, 2]), None);
+        assert_eq!(focus_after(&[1, 2], 9, &[1, 2], &[]), None);
+    }
+
+    #[test]
+    fn the_keyboard_goes_back_to_the_pane_it_was_in_before_the_one_that_left() {
+        // Pane 2 was opened from pane 1, and pane 3 stands after it: closing 2 gives the keyboard back to 1, not to the neighbour.
+        assert_eq!(focus_after(&[1, 2, 3], 2, &[1, 3], &[2, 1, 3]), Some(1));
+        // The panes of other tabs, and the pane that left, are in the trail too and are passed over.
+        assert_eq!(focus_after(&[1, 2, 3], 2, &[1, 3], &[2, 9, 3, 1]), Some(3));
+        // A trail that has no pane of the tab left gives way to the neighbours.
+        assert_eq!(focus_after(&[1, 2, 3], 2, &[1, 3], &[2, 9]), Some(3));
+        assert_eq!(focus_after(&[1, 2, 3], 3, &[1, 2], &[3]), Some(2));
     }
 
     #[test]

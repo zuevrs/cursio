@@ -109,7 +109,7 @@ impl Workspace {
                     let remaining = tab.root.leaves();
                     tab.focused = floated_over
                         .filter(|owner| remaining.contains(owner))
-                        .or_else(|| move_pane::focus_after(&order, id, &remaining))
+                        .or_else(|| move_pane::focus_after(&order, id, &remaining, self.nav.trail.order()))
                         .unwrap_or(remaining[0]);
                 }
             }

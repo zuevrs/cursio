@@ -414,7 +414,7 @@ impl Workspace {
         let owner = home
             .map(|home| home.beside)
             .filter(|beside| remaining.contains(beside))
-            .or_else(|| move_pane::focus_after(&order, id, &remaining))
+            .or_else(|| move_pane::focus_after(&order, id, &remaining, &[]))
             .unwrap_or(remaining[0]);
         let had_the_keyboard = tab.focused == id;
         self.float.add(tab_id, Float { pane: id, corner, size, owner, home, minimized: false });

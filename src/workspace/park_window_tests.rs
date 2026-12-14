@@ -77,7 +77,8 @@ fn control_shift_down_parks_the_pane_with_the_keyboard_and_the_split_closes_up(c
     assert_eq!(leaves(cx, &view, 0), vec![1, 3], "the pane left its tab and the split closed up");
     cx.update(|cx| {
         let ws = view.read(cx);
-        assert_eq!(ws.tabs[0].focused, 3, "the keyboard went to the pane that came after it");
+        // Mended to the new fact: the keyboard goes back to the pane it was in before pane 2 (pane 1, the one the person came from), and no longer to the pane that stood after it.
+        assert_eq!(ws.tabs[0].focused, 1, "the keyboard went back to the pane it came from");
         assert!(ws.panes.contains_key(&2), "the pane is still the window's: its program runs on");
     });
     // One frame after the keys, the pile is drawn with the card of the pane (trap b: it is not a later frame that has it).

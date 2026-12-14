@@ -537,7 +537,6 @@ impl Workspace {
         } else {
             self.dock_beside_last(ix, id);
             let order = self.tabs[ix].root.leaves();
-            let position = order.iter().position(|pane| *pane == id).unwrap_or(0);
             let root = std::mem::replace(&mut self.tabs[ix].root, Node::Leaf(id));
             match root.remove(id) {
                 Some(rest) => {
@@ -546,13 +545,7 @@ impl Workspace {
                     tab.zoomed = layout::keep_zoom(tab.zoomed, &tab.root);
                     if tab.focused == id {
                         let remaining = tab.root.leaves();
-                        tab.focused = order
-                            .iter()
-                            .skip(position + 1)
-                            .chain(order.iter().take(position).rev())
-                            .copied()
-                            .find(|pane| remaining.contains(pane))
-                            .unwrap_or(remaining[0]);
+                        tab.focused = move_pane::focus_after(&order, id, &remaining, self.nav.trail.order()).unwrap_or(remaining[0]);
                     }
                 }
                 None => {

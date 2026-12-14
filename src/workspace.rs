@@ -2113,6 +2113,9 @@ mod set_up_follow_window_tests;
 // A window whose PATH holds a folder that does not answer draws an ended Thread at once and judges it again when the folders have answered.
 #[cfg(all(test, feature = "offscreen"))]
 mod kept_answer_tests;
+// The pane that closes or is parked gives the keyboard back to the pane the person came from (`move_pane::focus_after`).
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_return_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
