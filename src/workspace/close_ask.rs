@@ -338,7 +338,7 @@ impl Workspace {
     pub(super) fn answer_close_ask(&mut self, answer: Answer, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ask) = self.close_ask.open.take() else { return };
         probe::forget_named("close-ask");
-        self.closing_pinned.forget();
+        self.question_over(cx);
         if ask.never && matches!(answer, Answer::Close | Answer::Stop) {
             self.stop_asking_to_close(cx);
         }

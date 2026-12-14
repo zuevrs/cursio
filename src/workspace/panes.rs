@@ -217,6 +217,7 @@ impl Workspace {
             announcing: Default::default(),
             closed: if persist { state.closed_tabs.iter().take(tabs::CLOSED_KEPT).cloned().collect() } else { Vec::new() },
             closing_pinned: Default::default(),
+            asked_in: None,
             close_ask: Default::default(),
             closing_project: Default::default(),
             asking: Default::default(),

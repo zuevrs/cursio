@@ -173,16 +173,29 @@ impl Workspace {
     /// that runs in front of the shell), the first press asks for confirmation, with the count, and says no; the second press after the reading pause says yes. A window with
     /// only shells at their prompts, or panes that ended, quits at once.
     pub fn confirm_quit_and_end(&mut self, cx: &mut Context<Self>) -> bool {
-        let panes: Vec<PaneId> = self.tabs.iter().flat_map(|tab| self.float.panes(tab)).chain(self.parked_panes.iter().copied()).collect();
-        let alive = self.alive_in(&panes, cx);
+        let alive = self.alive_in(&self.panes_to_end(), cx);
         if let Some(words) = quit_and_end_asks(alive) {
             if !self.closing_pinned.press(QUIT_CONFIRM_KEY, Instant::now(), false) {
-                self.say_here(words, false, cx);
+                self.put_question(words, cx);
                 return false;
             }
-            self.closing_pinned.forget();
+            self.question_over(cx);
         }
         true
+    }
+
+    /// Every pane that `Quit and End All Panes` ends in this window: the panes of the tabs (the floating ones too) and the ones in the pile.
+    fn panes_to_end(&self) -> Vec<PaneId> {
+        self.tabs.iter().flat_map(|tab| self.float.panes(tab)).chain(self.parked_panes.iter().copied()).collect()
+    }
+
+    /// What `Quit and End All Panes` would end now, counted as its own question counts it (`alive_in`), with how many of those sessions have an agent working and whether a program runs in the shell of the
+    /// Quick Terminal, which the end of the app hangs up on (`update_ends_a_program`). The row `Session server` of the settings reads it as its question opens, so that the yes of the row is told what it ends.
+    pub fn at_stake_in_ending(&self, cx: &gpui_kit::App) -> crate::settings_ui::AtStake {
+        let panes = self.panes_to_end();
+        let sessions = self.alive_in(&panes, cx);
+        let working = self.busy_among(&self.agents(cx), &panes, cx).iter().filter(|(state, _)| *state == Busy::Working).count();
+        crate::settings_ui::AtStake { sessions, working: working.min(sessions), panel_program: self.update_ends_a_program(cx) }
     }
 
     #[cfg(all(test, feature = "offscreen"))]
@@ -417,11 +430,11 @@ impl Workspace {
                 // What runs is asked about with a card that names it (`close_ask`, b3322); a pinned tab asks with its line.
                 let target = if panes == 1 { close_ask::Target::Tab(tab_id) } else { close_ask::Target::Pane(id) };
                 if !self.ask_to_close(target, &[id], window, cx) {
-                    self.say_here(words, false, cx);
+                    self.put_question(words, cx);
                 }
                 return;
             }
-            self.closing_pinned.forget();
+            self.question_over(cx);
             self.close_ask.dismiss();
             if panes == 1 {
                 self.close_tab_telling(ix, window, cx);
@@ -548,10 +561,10 @@ impl Workspace {
         let borrowed: Vec<(Busy, &str)> = busy.iter().map(|(state, who)| (*state, who.as_str())).collect();
         if let Some(words) = closing_asks_with_children(Held::Free, doomed.len() + 1, &borrowed, &started_busy).or_else(|| self.running_asks(&doomed, cx)) {
             if !self.closing_pinned.press(others_confirm_key(keep), Instant::now(), false) {
-                self.say_here(words, false, cx);
+                self.put_question(words, cx);
                 return;
             }
-            self.closing_pinned.forget();
+            self.question_over(cx);
         }
         let told = self.told_before_closing_panes(&doomed, cx);
         let (floats, tiled): (Vec<PaneId>, Vec<PaneId>) = doomed.into_iter().partition(|pane| self.float.get(tab_id, *pane).is_some());
@@ -866,7 +879,7 @@ impl Workspace {
         if tabs::move_item(&mut self.tabs, from, to) {
             self.active = tabs::follow(self.active, from, to);
         }
-        self.closing_pinned.forget();
+        self.question_over(cx);
         self.scroll_to_tab(self.active);
         self.touch(cx);
         cx.notify();
@@ -1076,11 +1089,11 @@ impl Workspace {
         {
             // What runs is asked about with a card that names it (`close_ask`, b3322); a pinned tab asks with its line.
             if !self.ask_to_close(close_ask::Target::Tab(id), &leaves, window, cx) {
-                self.say_here(words, false, cx);
+                self.put_question(words, cx);
             }
             return;
         }
-        self.closing_pinned.forget();
+        self.question_over(cx);
         self.close_ask.dismiss();
         self.close_tab_telling(ix, window, cx);
     }
@@ -1115,11 +1128,11 @@ impl Workspace {
             if !self.closing_pinned.press(key, Instant::now(), false) {
                 // What runs is asked about with the card that names it, as for one tab (`close_ask`); a lock or a pin asks with its line.
                 if !self.ask_to_close(close_ask::Target::Others { keep, after_only }, &panes, window, cx) {
-                    self.say_here(words, false, cx);
+                    self.put_question(words, cx);
                 }
                 return;
             }
-            self.closing_pinned.forget();
+            self.question_over(cx);
             self.close_ask.dismiss();
         }
         let told = self.told_before_closing(&self.positions_of(&doomed), self.config.ask_before_close_running, cx);
@@ -1174,9 +1187,10 @@ impl Workspace {
         }
         if !self.closing_project.press(root.clone(), Instant::now(), false) {
             let words = project_lock::project_asks(doomed.len(), &name, self.is_project_locked(&root));
-            self.say_here(words, false, cx);
+            self.put_question(words, cx);
             return;
         }
+        self.question_words_away(cx);
         let told = self.told_before_closing(&self.positions_of(&doomed), false, cx);
         for id in doomed {
             if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
@@ -1216,10 +1230,10 @@ impl Workspace {
         if let Some(words) = words
             && !self.closing_pinned.press(tab_select::group_confirm_key(&ids), Instant::now(), repeated)
         {
-            self.say_here(words, false, cx);
+            self.put_question(words, cx);
             return;
         }
-        self.closing_pinned.forget();
+        self.question_over(cx);
         let front = self.tabs.get(self.active).map(|tab| tab.id);
         let mut order: Vec<u64> = ids.iter().copied().filter(|id| Some(*id) != front).collect();
         order.extend(ids.iter().copied().filter(|id| Some(*id) == front));
@@ -1833,6 +1847,49 @@ mod tests {
                 );
                 ws.age_quit_confirm_for_test(Duration::from_secs(1));
                 assert!(ws.confirm_quit_and_end(cx));
+            });
+        });
+    }
+
+    /// What the row `Session server` of the settings names as its question opens (`at_stake_in_ending`) is what `Opt-Cmd-Q` counts (`alive_in`): the sessions that hold something (an idle Thread too), and
+    /// how many of them have an agent working; a shell at its prompt is none of them, and an agent that waits for an answer is a session but is not working.
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn the_question_of_the_settings_counts_the_sessions_and_the_working_ones_as_the_command_does(cx: &mut gpui_kit::TestAppContext) {
+        use crate::workspace::popover_kit;
+
+        let (_guard, handle, workspace) = popover_kit::window(cx, |window, cx| {
+            let session = Session::connect(false).expect("test session");
+            session.close();
+            let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
+            let scheme = crate::theme::schemes::default_for(Appearance::Dark);
+            let mut ws = Workspace::new(scheme, Config::default(), session, State::default(), None, machines, window, cx);
+            ws._scan = None;
+            ws._quiet = None;
+            ws._news = None;
+            ws.files.watch = None;
+            ws.projects.watch = None;
+            let ids: Vec<PaneId> = ws.panes.keys().copied().collect();
+            for id in ids {
+                ws.session.unregister(id);
+            }
+            ws.tabs.clear();
+            ws.panes.clear();
+            ws.active = 0;
+            ws
+        });
+        let _ = handle.update(cx, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                let none = crate::settings_ui::AtStake::default();
+                attach_tab_running(ws, 1, "zsh", false, &[], window, cx);
+                assert_eq!(ws.at_stake_in_ending(cx), none, "a shell at its prompt holds nothing");
+                let hello = |who: &str| crate::chat::Event::Hello { who: who.into(), cwd: "/tmp".into(), ready: true, session: None };
+                attach_tab(ws, 2, false, &[crate::chat::Event::Reset, hello("Codex")], window, cx);
+                assert_eq!(ws.at_stake_in_ending(cx), crate::settings_ui::AtStake { sessions: 1, working: 0, panel_program: false }, "an idle Thread is a session that the end would stop");
+                attach_tab(ws, 3, false, &[crate::chat::Event::Reset, hello("Claude Code"), crate::chat::Event::Started], window, cx);
+                assert_eq!(ws.at_stake_in_ending(cx), crate::settings_ui::AtStake { sessions: 2, working: 1, panel_program: false }, "one of the two works");
+                let asks = quit_and_end_asks(ws.at_stake_in_ending(cx).sessions);
+                assert!(asks.is_some_and(|words| words.contains('2')), "the command counts the same two sessions");
             });
         });
     }

@@ -13,8 +13,8 @@
 //! (never dimmed).
 
 use super::about_page::{
-    AgentNewer, Apart, CHANNEL_WORDS, CHECKING_LABEL, CHECK_LABEL, DOWNLOAD_WORDS, INSTALL_DETAIL, INSTALL_WORDS, LOOK_DETAIL, LOOK_WORDS, SERVER_END, SERVER_NO, SERVER_WORDS,
-    SERVER_YES, UPDATE_WORDS, channel_detail, download_detail, installs_itself, server_line, server_row, server_turn_line, version_word,
+    AgentNewer, Apart, CHANNEL_WORDS, CHECKING_LABEL, CHECK_LABEL, DOWNLOAD_WORDS, End, INSTALL_DETAIL, INSTALL_WORDS, LOOK_DETAIL, LOOK_WORDS, SERVER_END, SERVER_END_QUIT, SERVER_ENDING,
+    SERVER_NO, SERVER_WORDS, SERVER_YES, UPDATE_WORDS, channel_detail, download_detail, end_question, installs_itself, server_line, server_row, server_turn_line, version_word,
 };
 use super::*;
 use crate::workspace::update_levels::Level;
@@ -339,32 +339,33 @@ impl SettingsView {
 
     /// The line under the name of the row of the session server, which is there where the window knows that the server is not of its own build, and once where the server has turned into it in place
     /// (`SERVER_TURNED`). Where the server is on its way to this build the line says so and that the panes keep running, and where it would not turn it says why (`server_turn_line`); otherwise it is
-    /// what is plain of the build, or the question while the row asks. Why the last ending did not take is said first, in the words of the window; the question comes after the next press. None where no row
-    /// is drawn.
+    /// what is plain of the build, or the question while the row asks (`end_question`), or what is happening once the person said yes (`SERVER_ENDING`). Why the last ending did not take is said first, in the words
+    /// of the window; the question comes after the next press. None where no row is drawn.
     pub(super) fn server_hint(&self) -> Option<String> {
         let says = server_row(self.about.server.as_ref(), crate::BUILD);
         if says.apart == Apart::Not && !matches!(self.about.turn, Turn::Done) {
             return None;
         }
-        let asking = self.about.ending;
-        Some(match (&self.about.end_failed, asking) {
-            (Some(words), false) => words.clone(),
-            (_, true) => server_line(says.apart, true).unwrap_or_default(),
-            _ => server_turn_line(says.apart, &self.about.turn, self.about.turns).or_else(|| server_line(says.apart, false)).unwrap_or_default(),
+        Some(match (&self.about.end, &self.about.end_failed) {
+            (End::Going, _) => tr!(SERVER_ENDING).to_string(),
+            (End::Asking(stake), _) => end_question(stake, self.about.opens_again),
+            (End::Rest, Some(words)) => words.clone(),
+            (End::Rest, None) => server_turn_line(says.apart, &self.about.turn, self.about.turns).or_else(|| server_line(says.apart)).unwrap_or_default(),
         })
     }
 
     /// The row of the session server, drawn where the window knows that the server is not of its own build and once where it has turned into it: the line says that the panes keep running, and the button
-    /// ends them all and restarts the server, after a question that the row asks where it stands and that nothing is ended before (`about.ending`). A server that is on its way to this build, or that
-    /// got there, has no button: nothing is asked of a person then (`About::offers_to_end`).
+    /// ends them all and restarts the server (or quits, where Cursio cannot open again by itself), after a question that the row asks where it stands and that nothing is ended before (`about.end`). A
+    /// server that is on its way to this build, or that got there, has no button: nothing is asked of a person then (`About::offers_to_end`). After the yes the row has no button either, so that the
+    /// end cannot be asked twice.
     fn updates_server(&self, cx: &mut Context<Self>) -> Option<Thing> {
         let hint = self.server_hint()?;
         let says = server_says(server_row(self.about.server.as_ref(), crate::BUILD).apart, &self.about.turn, self.about.turns);
-        // Nothing to press while the server turns into this build or once it did: the word and the line are the row.
-        if !self.about.offers_to_end() {
+        // Nothing to press while the server turns into this build or once it did, or while the panes end: the word and the line are the row.
+        if !self.about.offers_to_end() || self.about.end == End::Going {
             return Some(Thing { key: "server", name: tr!(SERVER_NAME), hint, says, buttons: Vec::new() });
         }
-        let asking = self.about.ending;
+        let asking = matches!(self.about.end, End::Asking(_));
         let mut buttons = Vec::new();
         let theme = self.theme;
         if asking {
@@ -379,8 +380,9 @@ impl SettingsView {
             buttons.push(yes.into_any_element());
             buttons.push(no.into_any_element());
         } else {
+            let label = if self.about.opens_again { SERVER_END } else { SERVER_END_QUIT };
             let end = named(
-                controls::destructive_button("about-server-end", tr!(SERVER_END), false, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_to_end_the_panes(cx))),
+                controls::destructive_button("about-server-end", tr!(label), false, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_to_end_the_panes(cx))),
                 || "about-server-end".to_string(),
             );
             buttons.push(end.into_any_element());

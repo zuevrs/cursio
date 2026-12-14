@@ -1090,11 +1090,41 @@ impl Workspace {
 
     /// `say_plain_for` in the pane in front, the way `say_here` speaks: a window with no tab has the line at its foot, which has no mark for words that are not a fault.
     pub(super) fn say_plain_here(&mut self, text: String, cx: &mut Context<Self>) {
+        self.say_plain_here_for(text, SETTLED, cx);
+    }
+
+    /// `say_plain_here` for words that stay for `lasts`.
+    fn say_plain_here_for(&mut self, text: String, lasts: Duration, cx: &mut Context<Self>) {
         let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
             self.notice(text, false, cx);
             return;
         };
-        self.say_plain_for(id, text, SETTLED, cx);
+        self.say_plain_for(id, text, lasts, cx);
+    }
+
+    /// The one voice of the questions that the same press answers (`confirm.rs`: closing a tab, a pane or the others, a project's tabs, the quit, a shell's restart, taking a pin off). The words are a question and no
+    /// result, so they have no mark of success, and they stay as long as the question is kept (`confirm::KEPT_FOR`): the press that answers it is taken for that long, and a note that went after
+    /// `SETTLED` left a question open that nobody could read. They are said in the pane in front of the window that was pressed, which is the window of this workspace.
+    pub fn put_question(&mut self, words: String, cx: &mut Context<Self>) {
+        self.say_plain_here_for(words, confirm::KEPT_FOR, cx);
+        self.asked_in = self.tabs.get(self.active).map(|tab| tab.focused).and_then(|id| Some((id, self.panes.get(&id)?.note.as_ref()?.id)));
+    }
+
+    /// A question that the same press answers is closed (answered, or void because what it asked about changed): the press that asks next asks anew (`Confirm::forget`), and its words go with it,
+    /// where they still stand, so that no pane keeps saying `again to confirm` for a thing that was done.
+    pub(super) fn question_over(&mut self, cx: &mut Context<Self>) {
+        self.closing_pinned.forget();
+        self.question_words_away(cx);
+    }
+
+    /// The words of the last question (`put_question`) are taken away, where they are still the pane's note: a note that came after them is not theirs.
+    pub(super) fn question_words_away(&mut self, cx: &mut Context<Self>) {
+        let Some((id, which)) = self.asked_in.take() else { return };
+        let Some(pane) = self.panes.get_mut(&id) else { return };
+        if pane.note.as_ref().is_some_and(|note| note.id == which) {
+            pane.note = None;
+            cx.notify();
+        }
     }
 
     /// What failed in a pane, and why: the note stays until the person puts it away, which a note of a few seconds never allowed (a failure that was gone before it was read).

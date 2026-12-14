@@ -34,7 +34,7 @@ fn the_row_says_that_the_server_turns_that_it_did_or_why_it_would_not_and_leaves
         }
         // One that cannot turn has the line that it always had, which is `server_line`'s.
         assert_eq!(server_turn_line(Apart::Other, &turn, false), None, "{turn:?}");
-        assert_eq!(server_line(Apart::Other, false), Some(about_page::server_other()));
+        assert_eq!(server_line(Apart::Other), Some(about_page::server_other()));
     }
     // One that did turn says it once; a server of this build that never turned says nothing.
     assert_eq!(server_turn_line(Apart::Not, &Turn::Done, true).as_deref(), Some(about_page::SERVER_TURNED));

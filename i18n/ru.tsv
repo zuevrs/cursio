@@ -4041,8 +4041,20 @@ The release's list could not be fetched; Cursio asks again tomorrow	Список
 Check now	Проверить сейчас
 This server is older than the window	Сервер старее окна
 End all panes and restart server	Завершить все панели и перезапустить сервер
-End all panes and quit? Open Cursio again for a new server.	Завершить все панели и выйти? Откройте Cursio снова, чтобы запустить новый сервер.
 Yes, end all panes	Да, завершить все панели
+End all panes and quit	Завершить все панели и выйти
+Ending the panes…	Завершаем панели…
+End all panes and restart Cursio?	Завершить все панели и перезапустить Cursio?
+End all panes and quit?	Завершить все панели и выйти?
+End {n} session and restart Cursio?	Завершить {n} сессию и перезапустить Cursio?	Завершить {n} сессии и перезапустить Cursio?	Завершить {n} сессий и перезапустить Cursio?
+End {n} session and quit?	Завершить {n} сессию и выйти?	Завершить {n} сессии и выйти?	Завершить {n} сессий и выйти?
+End {n} working session and restart Cursio?	Завершить {n} сессию, в которой идёт работа, и перезапустить Cursio?	Завершить {n} сессии, в которых идёт работа, и перезапустить Cursio?	Завершить {n} сессий, в которых идёт работа, и перезапустить Cursio?
+End {n} working session and quit?	Завершить {n} сессию, в которой идёт работа, и выйти?	Завершить {n} сессии, в которых идёт работа, и выйти?	Завершить {n} сессий, в которых идёт работа, и выйти?
+End {n} session, {working} of them working, and restart Cursio?	Завершить {n} сессию (в работе: {working}) и перезапустить Cursio?	Завершить {n} сессии (в работе: {working}) и перезапустить Cursio?	Завершить {n} сессий (в работе: {working}) и перезапустить Cursio?
+End {n} session, {working} of them working, and quit?	Завершить {n} сессию (в работе: {working}) и выйти?	Завершить {n} сессии (в работе: {working}) и выйти?	Завершить {n} сессий (в работе: {working}) и выйти?
+A program in the quick terminal ends too.	Программа в быстром терминале тоже завершится.
+Cursio opens again with a new server.	Cursio откроется снова с новым сервером.
+Open Cursio again for a new server.	Откройте Cursio снова, чтобы запустить новый сервер.
 {} is out, you have {}	Вышла версия {}, у вас {}
 This window	Это окно
 {ours} · this window {ours}	{ours} · это окно {ours}

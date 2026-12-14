@@ -625,6 +625,8 @@ mod rail_labels;
 mod about_server_row;
 // The same row while the server turns into this build in place, after it did, and when it would not.
 mod about_server_turn;
+// The question that the row asks before it ends the panes and what it says after the yes (one ask, counted as it opens).
+mod about_server_ends;
 // The General page, first in the list: its four rows and where scripts find them, and the rows that Appearance no longer has (`build242`, item 3).
 mod general_first;
 // The row `Bar when the list is away` is gone (his A1163d): the tests say that the page has none, and that a search for its title or its words lands on `Tab list`.

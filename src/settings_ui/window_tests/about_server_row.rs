@@ -31,13 +31,14 @@ fn other_build_line() -> String {
     about_page::server_other()
 }
 
-/// What the window is asked to do by the page, counted as it comes: the stand-in for `Shell::quit_and_end`.
+/// What the window is asked to do by the page, counted as it comes: the stand-in for `Shell::quit_and_end`. MENDED to the new fact: the Server row asks it as `EndAndOpenAgain` (the end that opens Cursio again where
+/// the window can), and `QuitAndEnd` stays the sheet `Leave`'s.
 fn count_quit_and_end(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Rc<RefCell<u32>> {
     let asked = Rc::new(RefCell::new(0));
     let heard = asked.clone();
     cx.update(|cx| {
         cx.subscribe(view, move |_, event: &SettingsEvent, _| {
-            if matches!(event, SettingsEvent::QuitAndEnd) {
+            if matches!(event, SettingsEvent::EndAndOpenAgain) {
                 *heard.borrow_mut() += 1;
             }
         })
@@ -109,7 +110,7 @@ fn asks_first_and_only_a_yes_ends(cx: &mut TestAppContext, build: Build, line: &
     assert_eq!(*asked.borrow(), 0, "the first press asks and ends nothing");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("about-server-end-yes") && boxes.has("about-server-end-no") && !boxes.has("about-server-end"), "the row asks: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert_eq!(hint(cx, &view).as_deref(), Some(about_page::SERVER_ASK));
+    assert_eq!(hint(cx, &view), Some(about_page::end_question(&about_page::AtStake::default(), false)));
     // No: the question goes away, the line is back, and nothing was ended.
     click(cx, handle, "about-server-end-no");
     assert_eq!(*asked.borrow(), 0, "no ends nothing");
@@ -124,7 +125,10 @@ fn asks_first_and_only_a_yes_ends(cx: &mut TestAppContext, build: Build, line: &
     click(cx, handle, "about-server-end");
     click(cx, handle, "about-server-end-yes");
     assert_eq!(*asked.borrow(), 1, "one yes, one call");
-    assert!(!drawn(cx, handle).has("about-server-end-yes"), "the question is gone once it is answered");
+    // MENDED to the new fact: the question is gone once it is answered, and so is the button: the row says what is happening, and there is nothing to press twice until the window goes or the end did not take.
+    let boxes = drawn(cx, handle);
+    assert!(!boxes.has("about-server-end-yes") && !boxes.has("about-server-end-no") && !boxes.has("about-server-end"), "nothing to press while the panes end: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert_eq!(hint(cx, &view).as_deref(), Some(about_page::SERVER_ENDING));
 }
 
 #[gpui_kit::test]
@@ -147,36 +151,45 @@ fn the_line_of_another_build_never_says_which_build_is_newer() {
 }
 
 #[test]
-fn the_words_under_the_row_are_chosen_by_how_the_server_stands_and_by_whether_the_row_asks() {
+fn the_words_under_the_row_are_chosen_by_how_the_server_stands() {
     use super::about_page::{Apart, server_line};
-    // A server that needs nothing said, and a window that runs its panes itself, have no line, asking or not.
-    assert_eq!(server_line(Apart::Not, false), None);
-    assert_eq!(server_line(Apart::Not, true), None);
+    // A server that needs nothing said, and a window that runs its panes itself, have no line.
+    assert_eq!(server_line(Apart::Not), None);
     // One line for each kind that is apart: older where the server names no build, and the line for another build where it names one.
-    assert_eq!(server_line(Apart::Older, false).as_deref(), Some(about_page::SERVER_OLDER));
-    assert_eq!(server_line(Apart::Other, false), Some(about_page::server_other()));
+    assert_eq!(server_line(Apart::Older).as_deref(), Some(about_page::SERVER_OLDER));
+    assert_eq!(server_line(Apart::Other), Some(about_page::server_other()));
     assert_ne!(about_page::SERVER_OLDER, about_page::server_other(), "the two kinds are told apart");
-    // While the row asks, the question is the one thing to read, whichever kind of server it is.
-    assert_eq!(server_line(Apart::Older, true).as_deref(), Some(about_page::SERVER_ASK));
-    assert_eq!(server_line(Apart::Other, true).as_deref(), Some(about_page::SERVER_ASK));
 }
 
+/// MENDED to the new fact (the yes of the Server row used to reach `Shell::quit_and_end` the way the command does, which asked its own question first, in another window, and ended nothing): the yes of
+/// the row is the ANSWER, so the window ends the panes by the one function with the answered mode and asks nothing more, a moment later so that the row draws what it says first. The one function is still
+/// the only place that ends the panes, and the command's own doors still go through it as the command (`EndAsked::ByCommand`), which asks first.
 #[test]
 fn the_window_answers_the_yes_with_the_one_function_of_the_command_and_writes_no_second_path() {
     let shell = include_str!("../../shell.rs");
-    let arm = shell
-        .split("SettingsEvent::QuitAndEnd =>")
-        .nth(1)
-        .and_then(|rest| rest.split("\n            }\n").next())
-        .expect("src/shell.rs has no arm for the event of the Server row");
-    assert!(arm.contains("self.quit_and_end(window, cx)"), "the yes of the Server row does not call `Shell::quit_and_end`: {arm}");
-    for second in ["end_panes", "shutdown", "cx.quit()", "confirm_quit_and_end"] {
-        assert!(!arm.contains(second), "the arm of the Server row writes a second path (`{second}`): {arm}");
+    for (event, how) in [("SettingsEvent::EndAndOpenAgain", "EndAsked::AnsweredToOpenAgain"), ("SettingsEvent::QuitAndEnd", "EndAsked::Answered")] {
+        let arm = shell.split(&format!("{event} =>")).nth(1).and_then(|rest| rest.split('\n').next()).unwrap_or_else(|| panic!("src/shell.rs has no arm for `{event}`"));
+        assert!(arm.contains(&format!("self.end_once_the_row_drew({how}, window, cx)")), "the yes of a row does not end in `end_once_the_row_drew` with `{how}`: {arm}");
+        for second in ["end_panes", "shutdown", "cx.quit()", "confirm_quit_and_end", "ByCommand"] {
+            assert!(!arm.contains(second), "the arm of `{event}` writes a second path or asks the command's question (`{second}`): {arm}");
+        }
     }
-    // The command's own doors, the menu action and the workspace's event, end in that same function, and it is defined once.
-    assert!(shell.contains("WorkspaceEvent::QuitAndEnd => self.quit_and_end(window, cx)"), "the command's event no longer ends in `quit_and_end`");
-    assert!(shell.contains("this.quit_and_end(window, cx)"), "the command's action no longer ends in `quit_and_end`");
+    // The wait that lets the row draw ends in the one function with the mode it was given, and ends nothing by itself.
+    let later = shell.split("fn end_once_the_row_drew(").nth(1).and_then(|rest| rest.split("\n    }\n").next()).expect("src/shell.rs has no `end_once_the_row_drew`");
+    assert!(later.contains("this.quit_and_end(asked, window, cx)"), "the wait does not end in `quit_and_end`: {later}");
+    for second in ["end_panes", "shutdown", "cx.quit()", "confirm_quit_and_end", "ByCommand"] {
+        assert!(!later.contains(second), "the wait writes a second path (`{second}`): {later}");
+    }
+    // The command's own doors, the menu action and the workspace's event, end in that same function as the command, and it is defined once.
+    assert!(shell.contains("WorkspaceEvent::QuitAndEnd => self.quit_and_end(EndAsked::ByCommand, window, cx)"), "the command's event no longer ends in `quit_and_end` as the command");
+    assert!(shell.contains("this.quit_and_end(EndAsked::ByCommand, window, cx)"), "the command's action no longer ends in `quit_and_end` as the command");
     assert_eq!(shell.matches("fn quit_and_end(").count(), 1, "`Shell::quit_and_end` is defined once");
+    // The one function asks only for the command, and ends the panes by the workspace's own one.
+    let one = shell.split("fn quit_and_end(").nth(1).and_then(|rest| rest.split("\n    }\n").next()).expect("src/shell.rs has no `quit_and_end`");
+    assert!(one.contains("self.asks_before_ending(asked, cx)") && one.contains("workspace.quit_and_end(cx)"), "{one}");
+    let asks = shell.split("fn asks_before_ending(").nth(1).and_then(|rest| rest.split("\n    }\n").next()).expect("src/shell.rs has no `asks_before_ending`");
+    assert!(asks.contains("if !asked.asks()") && asks.contains("return false"), "an end that was answered must ask nothing: {asks}");
+    assert_eq!(shell.matches("workspace.quit_and_end(cx)").count(), 1, "the panes are ended by one call");
 }
 
 /// The two keys as the window shows them now (`keymap::live::shown`), which a person may have changed.
@@ -273,9 +286,13 @@ fn a_server_that_did_not_end_is_said_first_in_the_row_with_the_line_that_was_the
     assert!(drawn(cx, handle).has("about-server-end"), "the button is still there to ask again");
     // Asked again, the question is the one thing to read, and the yes takes the failure away: the window says its own if the server stays again.
     click(cx, handle, "about-server-end");
-    assert_eq!(hint(cx, &view).as_deref(), Some(about_page::SERVER_ASK));
+    assert_eq!(hint(cx, &view), Some(about_page::end_question(&about_page::AtStake::default(), false)));
     click(cx, handle, "about-server-end-yes");
-    assert_eq!(hint(cx, &view).as_deref(), Some(about_page::SERVER_OLDER));
+    // MENDED to the new fact: the yes says what is happening (the line that was there comes back only if the end did not take).
+    assert_eq!(hint(cx, &view).as_deref(), Some(about_page::SERVER_ENDING));
+    // The end did not take: the row says why and has its button again.
+    cx.update(|cx| view.update(cx, |view, cx| view.end_failed(Some(words.clone()), cx)));
+    assert!(drawn(cx, handle).has("about-server-end"), "the button is back after a failure");
     // A page that is read again keeps what the window told it: the server is still there.
     cx.update(|cx| view.update(cx, |view, cx| view.end_failed(Some(words.clone()), cx)));
     cx.update(|cx| view.update(cx, |view, _| view.about = view.about.read_again(&view.config)));

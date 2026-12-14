@@ -103,6 +103,6 @@ fn quit_and_quit_and_end_both_wait_for_the_second_press_while_a_program_runs_in_
     o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.quit(window, cx))).expect("the window is open");
     assert_eq!(says(cx, &o, Instant::now() + Duration::from_secs(1)), None, "Quit asked, so a press after the reading time is the answer");
     // The same for the one that ends the panes' sessions as well: no pane is alive here, so only the panel's question is asked.
-    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.quit_and_end(window, cx))).expect("the window is open");
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.quit_and_end(EndAsked::ByCommand, window, cx))).expect("the window is open");
     assert_eq!(says(cx, &o, Instant::now() + Duration::from_secs(1)), None, "Quit and End All Panes asked as well");
 }

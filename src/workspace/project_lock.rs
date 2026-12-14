@@ -98,7 +98,7 @@ impl Workspace {
     pub(super) fn set_project_locked(&mut self, root: PathBuf, locked: bool, cx: &mut Context<Self>) -> bool {
         let changed = if locked { self.locked.insert(root) } else { self.locked.remove(&root) };
         if changed {
-            self.closing_pinned.forget();
+            self.question_over(cx);
             self.closing_project.forget();
             self.touch(cx);
             cx.notify();

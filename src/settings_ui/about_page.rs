@@ -153,17 +153,22 @@ pub(super) const CHECKING_LABEL: &str = tr_const!("Checking\u{2026}");
 /// server of the build before it (`docs/INSTALL.md`, section 7): the window asks that server to turn into its own build in place, with every pane running, and the row says that it is doing so
 /// (`SERVER_TURNING`), that it did (`SERVER_TURNED`) or why it would not (`server_not_turned`), and has no button while it is doing so. Where the window KNOWS that the server is not of its own build
 /// and cannot turn (a server from before the turn in place says nothing of it) the row says so in one plain line (`SERVER_OLDER` for a server that names no build, `server_other` for one of another
-/// build) and has `SERVER_END`: one end and one start of the server, the last that an update will ask. The press asks first, in the row (`SERVER_ASK`, then `SERVER_YES` or `SERVER_NO`), and ends
-/// nothing until the yes: then the window does what `Quit and End All Panes` does, which quits the app too (the app does not start itself again), so the question says it. What the two Quits do
+/// build) and has `SERVER_END`: one end and one start of the server, the last that an update will ask. The press asks first, in the row (`end_question`, then `SERVER_YES` or `SERVER_NO`), and ends
+/// nothing until the yes. The question names what the yes ends (the sessions, and how many of them work, counted as the question opens) and what comes after: where the window can open Cursio again it
+/// does (`opens_again`, and the button says `restart`), and where it cannot the question says that the person does and the button says `quit`. The yes is the answer: the window does what `Quit and End All
+/// Panes` does (`SettingsEvent::EndAndOpenAgain`) and asks nothing more, and the row says `SERVER_ENDING` with no button until the window goes or the end did not take. What the two Quits do
 /// with panes that run is said in Diagnostics (`quit_line`); nothing is asked at `Quit`. The row `Server` of About says how the server stands in one word and, where it is not of this build, has
 /// `Open`, which comes to this row (`about_server_row`): a person who has just updated reads the word where the page says what runs, and has somewhere to go from it.
 pub(super) const SERVER_TURNING: &str = tr_const!("Updating the server to this version");
 pub(super) const SERVER_TURNED: &str = tr_const!("The server was updated to this version");
 pub(super) const SERVER_OLDER: &str = tr_const!("This server is older than the window");
 pub(super) const SERVER_END: &str = tr_const!("End all panes and restart server");
-pub(super) const SERVER_ASK: &str = tr_const!("End all panes and quit? Open Cursio again for a new server.");
+/// The button where the window cannot open Cursio again once the panes ended: it quits, and the question says that the person opens Cursio.
+pub(super) const SERVER_END_QUIT: &str = tr_const!("End all panes and quit");
 pub(super) const SERVER_YES: &str = tr_const!("Yes, end all panes");
 pub(super) const SERVER_NO: &str = tr_const!("No");
+/// What the row says after the yes, while the window ends the panes (nothing else is on the row until the window goes or the end did not take): what is happening, with no button to press twice.
+pub(super) const SERVER_ENDING: &str = tr_const!("Ending the panes\u{2026}");
 pub(super) const SERVER_WORDS: &str = "server session panes end quit restart older build version update window running keep abilities";
 
 /// An agent that has a newer version out, as the Agents page tells it under the agent's row.
@@ -312,15 +317,71 @@ pub(super) fn server_not_turned(why: &str) -> String {
     tr_f!("The server could not update itself: {why}", why = why.trim().trim_end_matches('.'))
 }
 
-/// The words under the title of the row `Session server` about its build: the one line that says the server is older or of another build, or the question while the row asks; none where there is
-/// nothing to say.
-pub(super) fn server_line(apart: Apart, asking: bool) -> Option<String> {
-    match (apart, asking) {
-        (Apart::Not, _) => None,
-        (_, true) => Some(tr!(SERVER_ASK).to_string()),
-        (Apart::Older, false) => Some(tr!(SERVER_OLDER).to_string()),
-        (Apart::Other, false) => Some(server_other()),
+/// The words under the title of the row `Session server` about its build: the one line that says the server is older or of another build; none where there is nothing to say. The question and what
+/// is said while the panes end are the row's own (`SettingsView::server_hint`).
+pub(super) fn server_line(apart: Apart) -> Option<String> {
+    match apart {
+        Apart::Not => None,
+        Apart::Older => Some(tr!(SERVER_OLDER).to_string()),
+        Apart::Other => Some(server_other()),
     }
+}
+
+/// What ending all panes would end, as the window counts it at the moment the question of the row `Session server` opens (`Workspace::at_stake_in_ending`): the same count that `Quit and End All Panes`
+/// asks about at its own doors, so the two questions never name different things.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AtStake {
+    /// The sessions that hold something that ending them would stop.
+    pub sessions: usize,
+    /// How many of them have an agent working.
+    pub working: usize,
+    /// Whether a program runs in the shell of the quick terminal, which ends with the app.
+    pub panel_program: bool,
+}
+
+/// Where the page reads what ending the panes would end, each time the question opens (`SettingsView::count_what_ends`).
+pub(super) type StakeRead = Rc<dyn Fn(&gpui_kit::App) -> AtStake>;
+
+/// How the row `Session server` stands with ending the panes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum End {
+    /// Nothing is asked.
+    #[default]
+    Rest,
+    /// The row asks and waits for the yes or the no. What the question names was counted as it opened and stays what it said for as long as it is open, so the yes answers the question that was read.
+    Asking(AtStake),
+    /// The yes was pressed and the window is ending the panes: the row says so and has no button until the window goes or the end did not take (`SettingsView::end_failed`).
+    Going,
+}
+
+/// What the row `Session server` asks while it waits for the yes: what would end, as it was counted when the question opened (the sessions, how many of them work, and a program of the quick terminal), and
+/// what comes after the end: where the window opens Cursio again by itself (`opens_again`) the question says that, and where it cannot it says that the person opens Cursio. The yes is the answer to this
+/// question alone, and the window asks nothing more after it.
+pub(super) fn end_question(stake: &AtStake, opens_again: bool) -> String {
+    let AtStake { sessions: n, working: w, panel_program } = *stake;
+    let head = match (opens_again, n, w) {
+        (true, 0, _) => tr!("End all panes and restart Cursio?").to_string(),
+        (false, 0, _) => tr!("End all panes and quit?").to_string(),
+        (true, _, 0) => tr_n!(n, "End {n} session and restart Cursio?", "End {n} sessions and restart Cursio?"),
+        (false, _, 0) => tr_n!(n, "End {n} session and quit?", "End {n} sessions and quit?"),
+        (true, _, _) if w >= n => tr_n!(n, "End {n} working session and restart Cursio?", "End {n} working sessions and restart Cursio?"),
+        (false, _, _) if w >= n => tr_n!(n, "End {n} working session and quit?", "End {n} working sessions and quit?"),
+        (true, _, _) => tr_n!(
+            n,
+            "End {n} session, {working} of them working, and restart Cursio?",
+            "End {n} sessions, {working} of them working, and restart Cursio?",
+            working = w
+        ),
+        (false, _, _) => tr_n!(
+            n,
+            "End {n} session, {working} of them working, and quit?",
+            "End {n} sessions, {working} of them working, and quit?",
+            working = w
+        ),
+    };
+    let panel = panel_program.then(|| tr!("A program in the quick terminal ends too."));
+    let tail = if opens_again { tr!("Cursio opens again with a new server.") } else { tr!("Open Cursio again for a new server.") };
+    [Some(head.as_str()), panel, Some(tail)].into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
 /// What the two Quits do with the panes that run, in one line (b2275): `Quit (⌘Q) leaves 3 panes running; Quit and End All Panes (⌥⌘Q) ends them`. `quit` and `end` are the keys
@@ -397,8 +458,14 @@ pub(super) struct About {
     /// How many panes the window last told the page that run (`SettingsView::set_panes_running`, b2275): the row `Server` says what the two Quits do with them while a server outlives the window.
     /// None until it is told. The page keeps it when it is read again.
     pub(super) panes: usize,
-    /// Whether the row `Server` has asked "End all panes and quit Cursio?" and waits for the yes or the no. `read` starts it again, so a page that is opened again does not ask.
-    pub(super) ending: bool,
+    /// How the row `Session server` stands with ending the panes: at rest, asking and waiting for the yes or the no (`read` starts it again, so a page that is opened again does not ask), or ending after the yes.
+    pub(super) end: End,
+    /// Where the page counts what ending the panes would end, each time the question opens (`SettingsView::count_what_ends`): a count that the window told once would be old by the time it is asked. None where
+    /// the window counts nothing (a page that was only told): the question is then asked without a count. The page keeps it when it is read again.
+    pub(super) counts: Option<StakeRead>,
+    /// Whether the window can open Cursio again once the panes ended (`SettingsView::set_opens_again`): the row says `restart` and the question says that Cursio opens again where it can, and says that the person
+    /// opens it again where it cannot. The page keeps it when it is read again.
+    pub(super) opens_again: bool,
     /// What the window said when the server did not end (`SettingsView::end_failed`): the row `Server` says it first, in its own words, until the next yes. None until the window says it. The page
     /// keeps it when it is read again, for the server is still there.
     pub(super) end_failed: Option<String>,
@@ -446,7 +513,9 @@ impl About {
             turn: Turn::Rest,
             turns: false,
             panes: 0,
-            ending: false,
+            end: End::Rest,
+            counts: None,
+            opens_again: false,
             end_failed: None,
             log: ServerLog::default(),
             inside: Told::default(),
@@ -471,7 +540,7 @@ impl About {
         let stamp = std::env::current_exe().ok().and_then(|exe| official::stamp(&installed, &exe));
         // A build that is told no repository (a build of the source) has no release to be checked against, as one that holds no key has none.
         let official = official::standing(&record, &installed, stamp.as_deref(), on, repo.is_some() && signed::this_build_key().is_some());
-        About { installed, newer, agents, looks, newest_bad, stuck, held, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, ending: false, end_failed: None, log: ServerLog::default(), inside: Told::default(), follows: None, wait_timer: None }
+        About { installed, newer, agents, looks, newest_bad, stuck, held, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, end: End::Rest, counts: None, opens_again: false, end_failed: None, log: ServerLog::default(), inside: Told::default(), follows: None, wait_timer: None }
     }
 
     /// `5 minutes ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
@@ -497,6 +566,10 @@ impl About {
             turn: self.turn.clone(),
             turns: self.turns,
             panes: self.panes,
+            // A page that is opened again does not ask, but the panes that are being ended are still being ended.
+            end: if self.end == End::Going { End::Going } else { End::Rest },
+            counts: self.counts.clone(),
+            opens_again: self.opens_again,
             end_failed: self.end_failed.clone(),
             log: self.log.clone(),
             inside: self.inside.clone(),
@@ -703,31 +776,55 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// `End all panes and restart server` was pressed: the row asks first, where it stands, and ends nothing.
+    /// The window gives the page the way to count what ending the panes would end (`Workspace::at_stake_in_ending`): the page reads it each time the question opens, so what the question names is what is
+    /// there at that moment and never what the page was told when it was made.
+    pub fn count_what_ends(&mut self, read: impl Fn(&gpui_kit::App) -> AtStake + 'static) {
+        self.about.counts = Some(Rc::new(read));
+    }
+
+    /// The window tells the page whether it can open Cursio again once the panes ended (`Shell::reopen`): the button says `restart` and the question says that Cursio opens again where it
+    /// can, and `quit` and that the person opens Cursio where it cannot.
+    pub fn set_opens_again(&mut self, opens_again: bool, cx: &mut Context<Self>) {
+        if self.about.opens_again != opens_again {
+            self.about.opens_again = opens_again;
+            cx.notify();
+        }
+    }
+
+    /// What the page was told of the way back, for the tests of the window that tells it (`Shell::make_settings`).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn opens_again_for_test(&self) -> bool {
+        self.about.opens_again
+    }
+
+    /// `End all panes and restart server` was pressed: the row asks first, where it stands, and ends nothing. What the question names is counted now.
     pub(super) fn ask_to_end_the_panes(&mut self, cx: &mut Context<Self>) {
-        self.about.ending = true;
+        let stake = self.about.counts.clone().map(|count| count(&*cx)).unwrap_or_default();
+        self.about.end = End::Asking(stake);
         cx.notify();
     }
 
     /// The window tells the page that the server did not end when it was asked (`Shell::quit_and_end`): the row `Server` says it first, with the words that the window said. `None` takes the line away.
+    /// The row has its button again, so that the person can try once more.
     pub fn end_failed(&mut self, words: Option<String>, cx: &mut Context<Self>) {
         self.about.end_failed = words;
-        self.about.ending = false;
+        self.about.end = End::Rest;
         cx.notify();
     }
 
     /// `No`: the question goes away and nothing is ended.
     pub(super) fn keep_the_panes(&mut self, cx: &mut Context<Self>) {
-        self.about.ending = false;
+        self.about.end = End::Rest;
         cx.notify();
     }
 
-    /// `Yes`: the window is asked to do what `Quit and End All Panes` does (`SettingsEvent::QuitAndEnd`), the one way that ends the server and its panes.
+    /// `Yes`: the window is asked to do what `Quit and End All Panes` does (`SettingsEvent::EndAndOpenAgain`), the one way that ends the server and its panes, and to open Cursio again where it can. The yes
+    /// answers the question of this row, so the window asks nothing more; the row says what is happening and has no button until the window goes or the end did not take (`end_failed`).
     pub(super) fn end_the_panes(&mut self, cx: &mut Context<Self>) {
-        self.about.ending = false;
+        self.about.end = End::Going;
         // The new try says its own words if it fails again.
         self.about.end_failed = None;
-        cx.emit(SettingsEvent::QuitAndEnd);
+        cx.emit(SettingsEvent::EndAndOpenAgain);
         cx.notify();
     }
 

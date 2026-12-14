@@ -99,6 +99,49 @@ pub(super) fn spawn(programs: &Programs, pid: u32, root: &Path, app: &Path, vers
     })
 }
 
+/// The helper of `open_again`: the same wait for this window's process to end as the helper of an update makes (at most two minutes, and then it does nothing), and then `open -n APP`. Parameters: this
+/// window's process, the program that opens an app, and the app.
+const REOPEN_SCRIPT: &str = r#"pid=$1; open=$2; app=$3
+n=0
+while kill -0 "$pid" 2>/dev/null; do
+  n=$((n + 1))
+  if [ "$n" -gt 600 ]; then exit 0; fi
+  sleep 0.2
+done
+"$open" -n "$app" >/dev/null 2>&1
+exit 0
+"#;
+
+/// Opens the app at `app` again once this window has ended, for the person who asked to end all panes and restart: a small detached `sh` waits for this process to end and runs `open -n APP`, the way the
+/// helper of an update does it (the reason is the same: a second Cursio that started while this one runs would meet its door). Nothing is moved or kept: the app is the one that runs. Words where the
+/// helper could not be started, and then nothing was opened.
+pub fn open_again(programs: &Programs, app: &Path) -> Result<(), String> {
+    reopen(programs, std::process::id(), app)
+}
+
+/// `open_again` for another process than this one to wait for.
+pub(super) fn reopen(programs: &Programs, pid: u32, app: &Path) -> Result<(), String> {
+    let mut command = crate::os_exec::command(&programs.sh);
+    command
+        .arg("-c")
+        .arg(REOPEN_SCRIPT)
+        .arg("cursio-reopen")
+        .arg(pid.to_string())
+        .arg(&programs.open)
+        .arg(app)
+        .env("PATH", "/usr/bin:/bin")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    {
+        // A group of its own, so that what ends this process (a signal to its group) does not end the helper with it.
+        use std::os::unix::process::CommandExt as _;
+        command.process_group(0);
+    }
+    command.spawn().map(drop).map_err(|error| io_words::not_started("sh", &error))
+}
+
 /// The new build says it came up: where the marker names this build's own version, it is taken away, which is what the helper waits for. True where it was there. A marker that names another version is
 /// none of this build's and is left.
 pub fn came_up(root: &Path, own: &str) -> bool {

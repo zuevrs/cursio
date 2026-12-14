@@ -992,6 +992,9 @@ mod lost_server_kept_tests;
 mod window_restart_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod quit_truth_tests;
+// The questions that the same press answers are said by one function, in plain words, for as long as they are kept.
+#[cfg(all(test, feature = "offscreen"))]
+mod question_voice_tests;
 
 // The title that a Thread carried, and the one that an agent keeps for its session (`fix179`, t2, b700).
 #[cfg(all(test, feature = "offscreen"))]
@@ -3283,6 +3286,8 @@ pub struct Workspace {
     closed: Vec<crate::config::ClosedTab>,
     /// A pinned tab that was asked to be closed, and when: asking again soon enough closes it.
     closing_pinned: confirm::Confirm<u64>,
+    /// The pane and the note (`PaneNote::id`) where `put_question` said the last question that the same press answers, so that the answer can take its words away (`question_over`).
+    asked_in: Option<(PaneId, u64)>,
     /// The card that asks about closing a tab or a pane whose agent is busy, while it is up (`close_ask.rs`).
     close_ask: close_ask::State,
     /// The project whose tabs were asked to be closed all at once, and when: the same ask again closes them.

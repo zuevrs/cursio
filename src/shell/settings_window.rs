@@ -211,6 +211,8 @@ impl Shell {
         cx: &mut App,
     ) -> Entity<SettingsView> {
         let local = self.local();
+        // What the question of the row `Session server` names is counted as the question opens, from this Mac's window, and whether Cursio opens again by itself decides what the row says it does.
+        let (counted, opens_again) = (local.clone(), self.reopen.is_some());
         let (theme, choice, standing, updates, last_editor, server, running) = {
             let workspace = local.read(cx);
             (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said(), workspace.last_editor(), workspace.server_reader(), workspace.panes_running(cx))
@@ -255,6 +257,8 @@ impl Shell {
             view.follow_server(server, cx);
             // How many panes run: where a server outlives the window the same row says that `Quit` leaves them and what `Quit and End All Panes` does (b2275).
             view.set_panes_running(running, cx);
+            view.count_what_ends(move |cx| counted.read(cx).at_stake_in_ending(cx));
+            view.set_opens_again(opens_again, cx);
             view.update_inside(inside, cx);
             // The place on the page, the words of the search, the folds and `This project` as they were left: after the project in front is known, before the view is drawn.
             if let Some(kept) = &kept {

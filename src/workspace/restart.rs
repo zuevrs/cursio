@@ -89,10 +89,10 @@ impl Workspace {
         }
         if let Some(program) = self.program_in_front(id, cx) {
             if !self.closing_pinned.press(restart_key(id), Instant::now(), repeated) {
-                self.say_here(restart_asks(&program), false, cx);
+                self.put_question(restart_asks(&program), cx);
                 return false;
             }
-            self.closing_pinned.forget();
+            self.question_over(cx);
         }
         self.session.restart_shell(id)
     }

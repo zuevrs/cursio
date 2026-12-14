@@ -38,6 +38,8 @@ mod plist_tests;
 #[cfg(test)]
 mod relaunch_tests;
 #[cfg(test)]
+mod reopen_tests;
+#[cfg(test)]
 mod running_tests;
 #[cfg(test)]
 mod swap_tests;
@@ -46,7 +48,7 @@ mod swap_tests;
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use image::{Programs, stage};
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
-pub use relaunch::{came_up, start, take_note};
+pub use relaunch::{came_up, open_again, start, take_note};
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use running::{Running, here, running};
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]

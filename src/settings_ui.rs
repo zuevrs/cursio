@@ -75,6 +75,7 @@ pub(crate) mod agents_page;
 mod catalogue_page;
 mod rail_page;
 mod about_page;
+pub(crate) use about_page::AtStake;
 // The page of everything that can be updated: Cursio, each agent and the session server, in one shape, with the settings of the look behind `More` (`updates_page.rs`).
 mod updates_page;
 // The two sheets that take Cursio out: of every agent (Agents, the foot of More) and off this Mac (About), each on the steps of `cursio uninstall` (`leave.rs`).
@@ -309,8 +310,8 @@ pub enum SettingsEvent {
     TrustedLinksChanged,
     /// The switch of the days of the Used block of the Subscriptions page was pressed: the window keeps the choice with its layout (`true` is the last 30 days).
     UsageMonth(bool),
-    /// The `Server` row of About was asked to end all panes and was told yes: the window does what `Quit and End All Panes` does (`Shell::quit_and_end`, which asks again
-    /// where an agent is working); the settings window stays open, and the first window, where the question is asked, comes to the front.
+    /// The sheet `Leave` asked its own question and was told yes: the window does what `Quit and End All Panes` does (`Shell::quit_and_end`), and asks nothing more, because the yes was the answer.
+    /// The window ends the panes a moment later, so that what the page says is drawn first.
     QuitAndEnd,
     /// The pointer or the keys are on a look in the rows of the theme (`Some`), or have left them all (`None`): the window wears the look while they are there and
     /// is put back when they leave, as the picker of looks does. Nothing is written; a press on the look is a `Pick`.
@@ -357,6 +358,9 @@ pub enum SettingsEvent {
     /// The page of the updates was opened (or the window with it came to the front): the window reads again the versions of the agents whose program is another file than the one that their kept
     /// version was read from, whatever the page says of the last look at the feed (`SettingsView::look_again_on_open`, `Workspace::read_versions_again`).
     ReadVersionsAgain,
+    /// The row `Session server` of the page `Updates` asked its own question and was told yes: the same end as `QuitAndEnd`, and where the window can open Cursio again it does, once the panes ended
+    /// (`Shell::reopen`; the question and the button say whether it can, `SettingsView::set_opens_again`).
+    EndAndOpenAgain,
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).

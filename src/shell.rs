@@ -201,6 +201,9 @@ mod quick_terminal_secure_tests;
 // Quit asks once while a program runs in the Quick Terminal's shell, which the end of the app hangs up on.
 #[cfg(all(test, feature = "offscreen"))]
 mod quick_terminal_quit_tests;
+// A yes that was given in a row of the settings is an answer: the window does not ask it again, and it opens the app again only where it has the way.
+#[cfg(all(test, feature = "offscreen"))]
+mod end_asked_tests;
 
 /// How often the config file is looked at, to take up what was changed in it
 /// by hand.
@@ -276,6 +279,44 @@ pub(crate) fn for_next_time(old: &Config, new: &Config) -> Vec<&'static str> {
         later.push(tr!("showing over full-screen apps"));
     }
     later
+}
+
+/// How `Shell::quit_and_end`, the one function that does what `Quit and End All Panes` does, was asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EndAsked {
+    /// By the command itself (its key, the menu, the palette): where the end would stop something the first press asks and the same press again answers (`Shell::asks_before_ending`). The app quits after the end.
+    ByCommand,
+    /// After the yes to a question that a row of Settings put (`SettingsEvent::QuitAndEnd`, the sheet `Leave`): that yes was the answer, so the window asks nothing more. The app quits after the end.
+    Answered,
+    /// After the yes of the row `Session server` (`SettingsEvent::EndAndOpenAgain`): `Answered`, and where the window can open Cursio again it does, once the panes ended (`Shell::reopen`).
+    AnsweredToOpenAgain,
+}
+
+impl EndAsked {
+    /// Whether the window puts its own question first.
+    fn asks(self) -> bool {
+        self == EndAsked::ByCommand
+    }
+
+    /// Whether Cursio is opened again once the panes ended and the app quit.
+    fn opens_again(self) -> bool {
+        self == EndAsked::AnsweredToOpenAgain
+    }
+}
+
+/// How long the row that was answered has to draw what it says before the panes end: the end waits for the server, up to ten seconds, and draws nothing while it does.
+const ROW_DRAWS_FIRST: Duration = Duration::from_millis(100);
+
+/// What the window does to open Cursio again once its panes ended and it quit: it hands the opening to a helper that outlives the app (`mac_install::open_again`). A function, so that a test puts its own and
+/// nothing ever starts an app.
+type Reopen = std::rc::Rc<dyn Fn() -> Result<(), String>>;
+
+/// The way back where this app can open itself again: on a Mac, in an app that can be replaced (`mac_install::here`), which is where an update starts the new build the same way. A build run from `target/`
+/// and every other system have none, and then the row `Session server` says that the person opens Cursio.
+fn way_back() -> Option<Reopen> {
+    let app = crate::mac_install::here().app()?.to_path_buf();
+    let programs = crate::mac_install::Programs::system();
+    Some(std::rc::Rc::new(move || crate::mac_install::open_again(&programs, &app)))
 }
 
 /// What one machine is doing.
@@ -513,6 +554,8 @@ pub struct Shell {
     ask_watch: Option<Task<()>>,
     /// The sheet of the remark key, while it is up and for the moment after it (`remark.rs`): only a trial window has one.
     remark: Option<remark::OpenRemark>,
+    /// How Cursio is opened again once the panes ended at the yes of the row `Session server` (`way_back`); none where it cannot be, and then the row says that the person opens it.
+    reopen: Option<Reopen>,
 }
 
 impl Shell {
@@ -743,6 +786,7 @@ impl Shell {
             put_away: Vec::new(),
             ask_watch: None,
             remark: None,
+            reopen: way_back(),
         };
         shell.style = state.style.unwrap_or(shell.config.hotkey.style);
         // What the microphone and the recognizer say comes here, from any thread.
@@ -1282,7 +1326,7 @@ impl Shell {
             // helper is started, so a question here that is refused would leave the card on `Starting the new build` for good.
             WorkspaceEvent::Quit if source.read(cx).update_is_leaving() => self.quit_now(window, cx),
             WorkspaceEvent::Quit => self.quit(window, cx),
-            WorkspaceEvent::QuitAndEnd => self.quit_and_end(window, cx),
+            WorkspaceEvent::QuitAndEnd => self.quit_and_end(EndAsked::ByCommand, window, cx),
             WorkspaceEvent::Notify(note) => {
                 // What an agent in a pane waits for is told from the queue, once for each ask (see `asking`); what is not a pane's (an
                 // agent that runs outside Cursio) and everything else is told as it always was.
@@ -1727,12 +1771,10 @@ impl Shell {
                 let what = what.clone();
                 self.local().update(cx, |workspace, cx| workspace.plugin_do(what, window, cx));
             }
-            SettingsEvent::QuitAndEnd => {
-                // What `Quit and End All Panes` does, by the one function that does it. The first window comes forward first, so that what it says (it asks again where an agent
-                // is working) is in the window to be read.
-                self.show_in_main(from_sheet, window, cx);
-                self.quit_and_end(window, cx);
-            }
+            // The yes of a question that a row of Settings put: what `Quit and End All Panes` does, by the one function that does it, and asked no more (`EndAsked`). Nothing is said in the first window, so it
+            // does not come forward; the row says what is happening where the person is looking.
+            SettingsEvent::QuitAndEnd => self.end_once_the_row_drew(EndAsked::Answered, window, cx),
+            SettingsEvent::EndAndOpenAgain => self.end_once_the_row_drew(EndAsked::AnsweredToOpenAgain, window, cx),
             SettingsEvent::TryLook(choice) => self.try_looks(*choice, window, cx),
             SettingsEvent::TestNotification => self.test_notification(cx),
             // The Play button beside the sound of a state (b3507): the sound is heard at once, whatever the cells of the grid say.
@@ -2254,14 +2296,14 @@ impl Shell {
             .update(cx, |workspace, cx| workspace.set_window_state(now, cx));
     }
 
-    /// Quit asks first when the Quick Terminal's shell runs a program, which the app's end hangs up on (`quick_terminal_quit_says`): the question is a line in the window in front, and the same
-    /// press again, after the time to read it, answers it. True when it asked, and the quit waits.
+    /// Quit asks first when the Quick Terminal's shell runs a program, which the app's end hangs up on (`quick_terminal_quit_says`): the question is a line in the window in front, said as every such
+    /// question is (`Workspace::put_question`), and the same press again, after the time to read it, answers it. True when it asked, and the quit waits.
     fn quit_waits_for_the_panel(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(words) = self.quick_terminal_quit_says(Instant::now(), cx) else {
             return false;
         };
         let front = self.workspace().unwrap_or_else(|| self.local());
-        front.update(cx, |workspace, cx| workspace.say_here(words.to_string(), false, cx));
+        front.update(cx, |workspace, cx| workspace.put_question(words.to_string(), cx));
         true
     }
 
@@ -2283,20 +2325,53 @@ impl Shell {
         cx.quit();
     }
 
-    fn quit_and_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let confirmed = self
-            .local()
-            .update(cx, |workspace, cx| workspace.confirm_quit_and_end(cx));
-        if !confirmed || self.quit_waits_for_the_panel(cx) {
+    /// `Quit and End All Panes`, the one function that does it: the command's own doors (its key, the menu, the palette) and the yes of a question that a row of Settings put all end here. The command asks
+    /// first where the end would stop something (`asks_before_ending`), and a yes that a person has just said to a question of its own is the answer (`EndAsked::Answered`), so one yes ends the panes
+    /// and the window asks nothing more.
+    fn quit_and_end(&mut self, asked: EndAsked, window: &mut Window, cx: &mut Context<Self>) {
+        if self.asks_before_ending(asked, cx) {
             return;
         }
         self.note_window(window, cx);
         self.note_settings_frame_for_quit(cx);
         self.notifier.retract(cx);
         match self.local().update(cx, |workspace, cx| workspace.quit_and_end(cx)) {
-            Ok(()) => crate::forward::stop_all(),
+            Ok(()) => {
+                crate::forward::stop_all();
+                if asked.opens_again() {
+                    self.open_cursio_again();
+                }
+            }
             // The server did not end, so the app stays with the panes it still holds: the window says so where it is read, and the row `Server` of About says it and can be pressed again.
             Err(words) => self.end_did_not_happen(words, cx),
+        }
+    }
+
+    /// Whether the command put its question and the end waits for the press that answers it: first the sessions that the end would stop (`Workspace::confirm_quit_and_end`), then the program of the Quick
+    /// Terminal's shell (`quit_waits_for_the_panel`). An end that was answered puts none: the question that the person said yes to named what it ends.
+    fn asks_before_ending(&mut self, asked: EndAsked, cx: &mut Context<Self>) -> bool {
+        if !asked.asks() {
+            return false;
+        }
+        let confirmed = self.local().update(cx, |workspace, cx| workspace.confirm_quit_and_end(cx));
+        !confirmed || self.quit_waits_for_the_panel(cx)
+    }
+
+    /// The yes of a row of Settings: the panes end a moment later, so that the row draws what it says (`Ending the panes...`) first, for the end waits for the server and draws nothing while it does.
+    fn end_once_the_row_drew(&mut self, asked: EndAsked, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(ROW_DRAWS_FIRST).await;
+            let _ = this.update_in(cx, |this, window, cx| this.quit_and_end(asked, window, cx));
+        })
+        .detach();
+    }
+
+    /// Hands the opening of Cursio to the way back (`reopen`), after the panes ended and the app was told to quit: a helper that outlives the app opens it again. Where there is none the app only quits, and
+    /// the question that was answered said so.
+    fn open_cursio_again(&self) {
+        if let Some(reopen) = &self.reopen {
+            // A helper that could not start leaves the app quit all the same; there is no window left to say it to.
+            let _ = reopen();
         }
     }
 
@@ -2305,7 +2380,7 @@ impl Shell {
         let line = tr_f!("{words}, so the panes still run", words = words);
         let front = self.workspace().unwrap_or_else(|| self.local());
         let said = line.clone();
-        front.update(cx, |workspace, cx| workspace.say_here(said, false, cx));
+        front.update(cx, |workspace, cx| workspace.say_here(said, true, cx));
         self.in_settings_window(cx, |settings, _, cx| settings.end_failed(Some(line), cx));
     }
 
@@ -5118,7 +5193,7 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.quit(window, cx)))
             .on_action(cx.listener(|this, _: &QuitAndEndSessions, window, cx| {
-                this.quit_and_end(window, cx)
+                this.quit_and_end(EndAsked::ByCommand, window, cx)
             }))
             .on_action(cx.listener(|this, _: &NextMachine, window, cx| {
                 this.step_machine(1, window, cx)

@@ -59,7 +59,7 @@ impl Workspace {
         if !self.config.ask_before_unpin || self.press_answers(Ask::Unpin(id)) {
             return true;
         }
-        self.say_here(tr!(UNPIN_ASKS).to_string(), false, cx);
+        self.put_question(tr!(UNPIN_ASKS).to_string(), cx);
         false
     }
 

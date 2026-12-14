@@ -3,8 +3,10 @@
 //! window, it puts the sheet away first. Where each of the twelve is tried:
 //! - `CustomizeButtons`, `OpenMachine`, `StartChat`, `TypeInNewTab`, `SetUpComputer` and `OpenAgentSheet`: here, in the windows, with stand-ins that start nothing;
 //! - `OpenCustomize` and `OpenCustomizeFor`: `workspace::customize_doors_tests`; `ChooseScene`: `shell::scene_tests`; `EditLook` and `NewLook`: `shell::theme_editor_tests`;
-//! - `PointAtScreen`, `OpenPath`, `Plugin(New)`, `QuitAndEnd` and `Import` would frame the screen, open a file, start a chat, quit the program or read
-//!   the files of other terminals: they are tried by the source of their arms (`the_arms_that_show_something_in_the_first_window_bring_it_forward_first`);
+//! - `PointAtScreen`, `OpenPath`, `Plugin(New)` and `Import` would frame the screen, open a file, start a chat or read the files of other terminals: they are tried by the source of their arms
+//!   (`the_arms_that_show_something_in_the_first_window_bring_it_forward_first`);
+//! - `QuitAndEnd` and `EndAndOpenAgain` would quit the program. They are the yes of a question that a row of the settings put, so nothing is said in the first window and it does not come forward
+//!   (MENDED to the new fact: `QuitAndEnd` used to bring it forward for the window's own second question): the source of their arms says so (`the_arms_that_answer_a_row_leave_the_front_with_the_settings_window`);
 //! - `UpdateAgent` runs the update in place, so the first window comes forward only where the row sends the person to a Terminal (`the_update_arm_brings_the_first_window_forward_only_for_the_terminal_way`).
 //!
 //! The shell is GPUI's test platform over a session that is closed; no agent runs.
@@ -176,10 +178,22 @@ fn the_arms_that_show_something_in_the_first_window_bring_it_forward_first() {
         "EditLook",
         "NewLook",
         "Plugin",
-        "QuitAndEnd",
     ] {
         let arm = arm_of(source, name);
         assert!(arm.contains("show_in_main(from_sheet"), "`{name}` shows its result in the first window, so it brings it forward and puts the sheet away: {arm}");
+    }
+}
+
+/// MENDED to the new fact: `QuitAndEnd` used to be in the list above, because the first window said its own second question (`Do it again to confirm`) and had to be where it could be read. The yes of
+/// a row of the settings is the answer, the window asks nothing more (`EndAsked`), and what is happening is said by the row, where the person is looking: so the first window stays as it is, and the
+/// two arms end in the one function, once the row has drawn.
+#[test]
+fn the_arms_that_answer_a_row_leave_the_front_with_the_settings_window() {
+    let source = include_str!("../shell.rs");
+    for (name, how) in [("QuitAndEnd", "EndAsked::Answered"), ("EndAndOpenAgain", "EndAsked::AnsweredToOpenAgain")] {
+        let arm = arm_of(source, name);
+        assert!(!arm.contains("show_in_main") && !arm.contains("activate_window"), "`{name}` is answered where the row is: the settings window keeps the front: {arm}");
+        assert!(arm.contains(&format!("end_once_the_row_drew({how}, window, cx)")), "`{name}` does not end in the one function with its answered mode: {arm}");
     }
 }
 
