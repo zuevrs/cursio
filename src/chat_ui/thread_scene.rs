@@ -5,6 +5,9 @@
 //! The file is `thread-scenes.json` in the state folder, written whole or not at all (`atomic_file`). What a Thread asks in every frame is a table held in memory, and a person who never chose
 //! one has an empty table, which `backdrops::worn_in` tests before it asks any Thread for its id. A choice reads the file again before it writes, so a second Cursio on the same folder does not
 //! lose what the first one kept.
+//!
+//! The thread that draws the window never asks the file anything itself: the first look and each choice go to a thread of the disk's own (`stuck_disk`) and are waited for a blink at the most. Where
+//! the file does not answer in that time, a choice is worn at once on what the window knew, and is done to the file when it answers.
 
 use crate::atomic_file;
 use crate::chat_ui::process_slot::Slot;
@@ -76,17 +79,26 @@ impl Kept {
     }
 }
 
-/// The table that every Thread reads, and the folder it is kept in (None: the state folder). None for the table: the file has not been read yet.
+/// What the window wears.
+#[derive(Clone)]
+struct Held {
+    kept: Arc<Kept>,
+    /// What was chosen while the file did not answer, in the order it was chosen: already done to `kept`, and done to the file by the next look that it answers (`asked`). None waits where `kept` is
+    /// what the file said.
+    unwritten: Vec<Edit>,
+}
+
+/// The table that every Thread reads, and the folder it is kept in (None: the state folder). None for the table: nothing has been read or chosen yet.
 #[cfg(not(test))]
-static HELD: Slot<Option<Arc<Kept>>> = Slot::new(None);
+static HELD: Slot<Option<Held>> = Slot::new(None);
 
 #[cfg(test)]
 std::thread_local! {
-    static HELD: Slot<Option<Arc<Kept>>> = const { Slot::new(None) };
+    static HELD: Slot<Option<Held>> = const { Slot::new(None) };
     static FOLDER: Slot<Option<PathBuf>> = const { Slot::new(None) };
 }
 
-fn held() -> Option<Arc<Kept>> {
+fn held() -> Option<Held> {
     #[cfg(not(test))]
     let held = HELD.get();
     #[cfg(test)]
@@ -94,11 +106,11 @@ fn held() -> Option<Arc<Kept>> {
     held
 }
 
-fn hold(kept: Arc<Kept>) {
+fn hold(held: Held) {
     #[cfg(not(test))]
-    HELD.set(Some(kept));
+    HELD.set(Some(held));
     #[cfg(test)]
-    HELD.with(|slot| slot.set(Some(kept)));
+    HELD.with(|slot| slot.set(Some(held)));
 }
 
 /// A test keeps its Threads' choices in a folder of its own and reads them afresh.
@@ -122,18 +134,31 @@ fn read(path: &Path) -> Kept {
 }
 
 /// The table, read from the file the first time it is asked for. It is asked in every frame (`any`), so the first look at the file is made on a thread of its own and waited for a blink at the most
-/// (`stuck_disk::looked_in`): a state folder on a disk that does not answer would hold the first frame of a Thread for half a minute. Until the file has answered nobody has chosen a scene, and nothing is held,
-/// so the next frame asks again; a choice that is made reads the file for itself (`change`), so what was not read is never written over.
+/// (`stuck_disk::looked_in`): a state folder on a disk that does not answer would hold the first frame of a Thread for half a minute. Until the file has answered nobody has chosen a scene (but for the
+/// Threads that chose meanwhile, `change`), and what the file says is not held, so the next frame asks again; the look that it answers also does to the file what was chosen meanwhile.
 fn table() -> Arc<Kept> {
-    if let Some(kept) = held() {
-        return kept;
+    let worn = match held() {
+        Some(Held { kept, unwritten }) if unwritten.is_empty() => return kept,
+        worn => worn,
+    };
+    let unwritten = worn.as_ref().map(|worn| worn.unwritten.clone()).unwrap_or_default();
+    let Some(Pressed { kept, written }) = asked(unwritten, None) else {
+        return worn.map_or_else(|| Arc::new(Kept::default()), |worn| worn.kept);
+    };
+    if let Err(error) = written {
+        eprintln!("cursio: could not keep the scene of a Thread: {}", crate::io_words::why(&error));
     }
-    let path = file();
-    let asked = path.clone();
-    let Some(kept) = crate::stuck_disk::looked_in("thread_scene", &path, move || read(&asked)) else { return Arc::new(Kept::default()) };
     let kept = Arc::new(kept);
-    hold(kept.clone());
+    hold(Held { kept: kept.clone(), unwritten: Vec::new() });
     kept
+}
+
+/// One look at the file, on a thread of the disk's own and waited for a blink (`stuck_disk::looked_in`): it is read, `unwritten` (what was chosen while it did not answer) and `edit` are done to what it
+/// says, and it is written where that changed it. None where the folder did not answer in that time; a look that went out and is only late carries on, and does it all when the folder answers.
+fn asked(unwritten: Vec<Edit>, edit: Option<Edit>) -> Option<Pressed> {
+    let path = file();
+    let (at, edits) = (path.clone(), unwritten.into_iter().chain(edit).collect::<Vec<_>>());
+    crate::stuck_disk::looked_in("thread_scene", &path, move || press(&at, &edits))
 }
 
 /// Whether any Thread chose a scene for itself: what `backdrops::worn_in` asks before it asks a Thread for its id, so that a person who never chose one spends nothing in a frame.
@@ -149,28 +174,73 @@ pub fn of(thread: &str) -> Option<ThreadBackground> {
 /// The Thread chooses `setting` for itself. The table in memory has it at once, and the file is written whole or not at all; a file that cannot be written leaves the choice worn until the window
 /// is closed, and says why.
 pub fn choose(thread: &str, setting: &ThreadBackground) -> std::io::Result<()> {
-    change(|kept| kept.choose(thread, setting))
+    change(Edit::Choose(thread.to_string(), setting.clone()))
 }
 
 /// The Thread follows its project again.
 pub fn forget(thread: &str) -> std::io::Result<()> {
-    change(|kept| kept.forget(thread))
+    change(Edit::Forget(thread.to_string()))
 }
 
-/// What the file says now, with `edit` done to it (a second Cursio may have kept a choice since this one read it), held and written. `edit` says whether it changed anything: a table that did not
-/// change is not written.
-fn change(edit: impl FnOnce(&mut Kept) -> bool) -> std::io::Result<()> {
-    let path = file();
-    let mut kept = read(&path);
-    let changed = edit(&mut kept);
-    let bytes = serde_json::to_vec(&kept).map_err(std::io::Error::other)?;
-    hold(Arc::new(kept));
-    if !changed {
-        return Ok(());
+/// What a choice does to a table: it is done to the one in the file and, where the file does not answer, to the one the window has.
+#[derive(Clone)]
+enum Edit {
+    Choose(String, ThreadBackground),
+    Forget(String),
+}
+
+impl Edit {
+    /// Whether it changed anything.
+    fn apply(&self, kept: &mut Kept) -> bool {
+        match self {
+            Edit::Choose(thread, setting) => kept.choose(thread, setting),
+            Edit::Forget(thread) => kept.forget(thread),
+        }
     }
+}
+
+/// What a choice left in the file: the table it says now, and whether it could be written.
+struct Pressed {
+    kept: Kept,
+    written: std::io::Result<()>,
+}
+
+/// All that a choice does to the file, on the thread that asks the folder for it: reads what it says now (a second Cursio may have kept a choice since this one read it), does `edits` to that, in
+/// order, and writes it. A table that did not change is not written.
+fn press(path: &Path, edits: &[Edit]) -> Pressed {
+    let mut kept = read(path);
+    let mut changed = false;
+    for edit in edits {
+        changed |= edit.apply(&mut kept);
+    }
+    let written = if changed { write(path, &kept) } else { Ok(()) };
+    Pressed { kept, written }
+}
+
+fn write(path: &Path, kept: &Kept) -> std::io::Result<()> {
+    let bytes = serde_json::to_vec(kept).map_err(std::io::Error::other)?;
     // A file that is there and is not what a write leaves (a crash cut it, a hand edit) is the whole of what was kept; it is set aside as `.bad` before this one takes its place.
-    atomic_file::keep_what_cannot_be_read::<Kept>(&path);
-    atomic_file::write_quick(&path, &bytes, atomic_file::Mode::Usual)
+    atomic_file::keep_what_cannot_be_read::<Kept>(path);
+    atomic_file::write_quick(path, &bytes, atomic_file::Mode::Usual)
+}
+
+/// A choice. The file is read, changed and written on a thread of the disk's own and waited for a blink (`asked`), and what it says then is what the window wears. Where the file does not answer in that
+/// time (a folder on a disk that is gone holds a read for half a minute, and the press was held with it), the choice is done to the table that the window has and worn at once; nothing is written by the
+/// press, and the choice waits, with the others that were made meanwhile, until a look at the file is answered (`table`).
+fn change(edit: Edit) -> std::io::Result<()> {
+    let waiting = held().map(|held| held.unwritten).unwrap_or_default();
+    match asked(waiting.clone(), Some(edit.clone())) {
+        Some(Pressed { kept, written }) => {
+            hold(Held { kept: Arc::new(kept), unwritten: Vec::new() });
+            written
+        }
+        None => {
+            let mut worn = held().map_or_else(Kept::default, |held| (*held.kept).clone());
+            edit.apply(&mut worn);
+            hold(Held { kept: Arc::new(worn), unwritten: [waiting, vec![edit]].concat() });
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]

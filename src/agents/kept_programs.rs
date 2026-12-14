@@ -172,6 +172,12 @@ pub fn kept_find(name: &str) -> Seen {
     kept(Wanted::Name(name.to_string()))
 }
 
+/// Whether the program called `name` is known to be on this computer, as the window last heard of it (`kept_find`): for a place that is drawn, or that asks an agent by itself, and walks no folder.
+/// A program that nobody has answered for yet, or whose folders that could say did not answer, is not known to be there: what is drawn for a program waits until it is.
+pub fn kept_there(name: &str) -> bool {
+    matches!(kept_find(name), Seen::At(_))
+}
+
 /// `kept_find` for a place that judges from the answer for good (a layout that is put back, with the agents that were in it): a program that nobody has asked about is asked for now, with the folders
 /// asked together, and waited for for a moment at the most (`os_exec::Kept::read_or_first`), once, so that the first look is not "not yet" where the folders are well. One that is still not known
 /// after that is `NotKnownYet`, which nobody takes for "not installed". What has an answer is read from memory.

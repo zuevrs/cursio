@@ -59,11 +59,11 @@ pub fn of(vendor: VendorId) -> Option<OwnUsage> {
     installed().into_iter().find(|own| own.vendor == vendor)
 }
 
-/// Whether the program of an agent is on this computer: one look at the folders for all of them.
+/// Whether the program of an agent is on this computer, as the window last heard of it (`agents::kept_there`): the pages that ask are drawn, and the folders of the PATH are not walked on the
+/// thread that draws them.
 #[cfg(not(test))]
 fn here() -> impl Fn(VendorId) -> bool {
-    let dirs = crate::agents::search_dirs();
-    move |id| crate::profiles::is_installed(id, &dirs)
+    |id| crate::agents::kept_there(id.spec().tui_binary)
 }
 
 /// A build for a test is told by the test (`present_in_test`), so that a page that is drawn is the same on a computer that has these agents and on one that has not.

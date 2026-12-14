@@ -1,5 +1,5 @@
-//! The list of the shells that a new tab can open: the shell a pane starts with stands first and its row says so, none is in the list twice, and the finder reads a PATH and the
-//! folders of Windows (a table of a PC that a test makes) and starts nothing.
+//! The list of the shells that a new tab can open: the shell a pane starts with stands first and its row says so, none is in the list twice, and the finder is told where
+//! PowerShell 7 is, reads the folders of Windows (a table of a PC that a test makes) and starts nothing.
 use super::list::{ListedShell, with_default_first};
 use std::path::PathBuf;
 
@@ -51,7 +51,7 @@ fn the_shell_a_new_pane_starts_with_stands_first_and_says_so_and_no_shell_is_the
 
 #[cfg(windows)]
 #[test]
-fn the_finder_reads_a_path_and_the_folders_of_windows_and_offers_only_the_shells_that_are_files_there() {
+fn the_finder_is_told_where_powershell_7_is_and_reads_the_folders_of_windows_and_offers_only_the_shells_that_are_files_there() {
     use super::list::found_in;
     use crate::testkit::scratch::Scratch;
     use std::ffi::OsString;
@@ -69,7 +69,6 @@ fn the_finder_reads_a_path_and_the_folders_of_windows_and_offers_only_the_shells
         std::fs::write(&file, b"").expect("a file for a shell");
         file
     };
-    let on_path = pc.join("tools");
     let pwsh = make(&["tools"], "pwsh.exe");
     make(&["windows", "System32", "WindowsPowerShell", "v1.0"], "powershell.exe");
     make(&["windows", "System32"], "cmd.exe");
@@ -79,16 +78,20 @@ fn the_finder_reads_a_path_and_the_folders_of_windows_and_offers_only_the_shells
         "ProgramFiles" => Some(OsString::from(pc.join("files"))),
         _ => None,
     };
-    let found = found_in(std::slice::from_ref(&on_path), var, None, None);
+    // Mended to the new fact: the list no longer walks the folders of the PATH (it is made on the thread that draws the window), it is told where PowerShell 7 is as the window last heard of it
+    // (`list::kept_program`), and the shell that a new pane starts with is worked out in the list itself (`pane_shell`), from the files that it has just asked about: with no `SHELL` it is the first.
+    let found = found_in(Some(pwsh.clone()), None, None, var);
     assert_eq!(names(&found), ["PowerShell", "Windows PowerShell", "Command Prompt", "Git Bash"]);
-    assert!(found.iter().all(|shell| shell.program.is_file() && !shell.default), "{found:?}");
+    assert!(found.iter().all(|shell| shell.program.is_file()), "{found:?}");
     assert_eq!(found[0].program, pwsh);
-    // The shell a pane starts with stands first, once.
-    let by_default = found_in(std::slice::from_ref(&on_path), var, None, Some("Command Prompt"));
+    assert!(found[0].default && found[1..].iter().all(|shell| !shell.default), "{found:?}");
+    // The shell that `SHELL` names stands first, once.
+    let cmd = pc.join("windows").join("System32").join("cmd.exe");
+    let by_default = found_in(Some(pwsh.clone()), None, Some(OsString::from(&cmd)), var);
     assert_eq!(names(&by_default), ["Command Prompt", "PowerShell", "Windows PowerShell", "Git Bash"]);
     assert!(by_default[0].default && by_default[1..].iter().all(|shell| !shell.default), "{by_default:?}");
-    // A shell that was taken away is not offered, and one the PATH does not reach is not either.
-    assert_eq!(names(&found_in(&[], var, None, None)), ["Windows PowerShell", "Command Prompt", "Git Bash"]);
-    std::fs::remove_file(&pwsh).expect("take PowerShell 7 away");
-    assert_eq!(names(&found_in(&[on_path], var, None, None)), ["Windows PowerShell", "Command Prompt", "Git Bash"]);
+    // PowerShell 7 that the window does not know of is not offered, and the others stand where they were.
+    let without = found_in(None, None, None, var);
+    assert_eq!(names(&without), ["Windows PowerShell", "Command Prompt", "Git Bash"]);
+    assert!(without[0].default, "{without:?}");
 }

@@ -86,7 +86,14 @@ pub(crate) fn user_shell() -> String {
 /// Windows PowerShell and `cmd` that is there (`os_shell::default_shell`).
 #[cfg(windows)]
 pub(crate) fn user_shell() -> String {
-    crate::os_shell::pane_shell(std::env::var_os("SHELL"), crate::os_shell::default_shell).to_string_lossy().into_owned()
+    crate::os_shell::pane_shell(shell_set(), crate::os_shell::default_shell).to_string_lossy().into_owned()
+}
+
+/// What `SHELL` says on Windows, where something set it (Git Bash and MSYS do): the shell of a pane before any is looked for. The list of shells reads it here (`os_shell::list::installed`) and works out
+/// the rest from the files it asks about, so that it walks no folder of the PATH.
+#[cfg(windows)]
+pub(crate) fn shell_set() -> Option<std::ffi::OsString> {
+    std::env::var_os("SHELL")
 }
 
 /// What the shell is called: `zsh`, `fish`.

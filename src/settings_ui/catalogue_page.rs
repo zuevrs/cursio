@@ -885,14 +885,14 @@ impl SettingsView {
         }
     }
 
-    /// Where `Move now` puts an adapter: the places of this window (`adapters::Where::of_window`, with the folders that a program is looked for in widened as the
-    /// window's own start widens them), or, in a test, the home that the test made and the stand-in npm in its `bin`.
+    /// Where `Move now` puts an adapter: the places of this window (`adapters::Where::of_window_within`, with the folders that a program is looked for in widened as the
+    /// window's own start widens them, and asked for a moment at the most: this is a press), or, in a test, the home that the test made and the stand-in npm in its `bin`.
     pub(super) fn adapter_place(&self) -> crate::adapters::Where {
         #[cfg(all(test, feature = "offscreen"))]
         if let Some(place) = &self.catalogue.health_place {
             return place.for_adapters();
         }
-        crate::adapters::Where::of_window()
+        crate::adapters::Where::of_window_within()
     }
 
     /// The folder of the adapters whose fetches this page looks at (`adapters::ahead`): this computer's, or, in a test, the home that the test made.

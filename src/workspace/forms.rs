@@ -950,7 +950,7 @@ impl Workspace {
             return;
         }
         if let Some(command) = terminal.chat_command() {
-            crate::adapters::forget_failure_of_pane(&crate::adapters::Where::of_window(), command);
+            crate::adapters::forget_failure_of_pane(&crate::adapters::Where::of_window_within(), command);
         }
     }
 

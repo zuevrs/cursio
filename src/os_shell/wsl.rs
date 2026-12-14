@@ -129,13 +129,13 @@ impl Known {
     }
 }
 
-/// The distributions of this PC as rows, for a list that is opened now. Nothing where `wsl.exe` is not on the PATH (it is not started, and nothing is asked); else what was
-/// asked of it before, and the ask itself where `Known::opened` says one is due: the first waits a little for the answer, the later ones are made while the list shows
-/// what it has.
+/// The distributions of this PC as rows, for a list that is opened now. Nothing where `wsl.exe` is not on the PATH (it is not started, and nothing is asked), as the window last heard of it
+/// (`list::kept_program`: the folders of the PATH are not walked here, on the thread that draws the window); else what was asked of it before, and the ask itself where `Known::opened` says one
+/// is due: the first waits a little for the answer, the later ones are made while the list shows what it has.
 #[cfg(all(windows, not(test)))]
 pub(super) fn listed() -> Vec<ListedShell> {
     static KNOWN: std::sync::Mutex<Known> = std::sync::Mutex::new(Known::new());
-    let Some(program) = crate::agents::find("wsl.exe", &crate::agents::search_dirs()) else {
+    let Some(program) = super::list::kept_program("wsl.exe") else {
         return Vec::new();
     };
     let lock = || KNOWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

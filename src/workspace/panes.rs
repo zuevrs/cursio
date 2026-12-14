@@ -146,7 +146,9 @@ impl Workspace {
         // answered by then is read as not known yet and comes in when it does (`agents::first_look`).
         // What the lists of agents read when they draw (`catalogue::standing_kept`) is asked in the same look, so that none of them says "not installed" for the moment that nobody has looked.
         let listed = crate::catalogue::programs_asked(&crate::catalogue::merged(&config).entries);
-        let looked = agents::kept_programs::first_look(&binaries.iter().copied().chain(listed.iter().map(String::as_str)).collect::<Vec<_>>());
+        // The programs that the list of shells of a PC reads where they are (`os_shell::list::kept_program`) are asked in the same look, so that the first list that the palette makes has them.
+        let shells = crate::os_shell::list::programs_asked().iter().copied();
+        let looked = agents::kept_programs::first_look(&binaries.iter().copied().chain(listed.iter().map(String::as_str)).chain(shells).collect::<Vec<_>>());
         let found: HashSet<String> = binaries.iter().filter(|name| looked.contains(**name)).map(|name| (*name).to_string()).collect();
 
         let extras = Extras {

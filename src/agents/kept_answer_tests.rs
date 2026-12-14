@@ -140,6 +140,19 @@ fn a_reader_of_programs_is_not_held_by_a_folder_that_holds_its_question_and_the_
 }
 
 #[test]
+fn a_card_that_asks_if_a_program_is_there_reads_what_is_kept_and_walks_no_folder_on_its_own_thread() {
+    use crate::testkit::programs_first::asked_by_this_thread;
+    let _dead = DeadFolder::in_path();
+    let before = asked_by_this_thread();
+    let began = Instant::now();
+    let there: Vec<bool> = (0..20).map(|_| super::kept_there("kept-there-dead-folder-agent")).collect();
+    let took = began.elapsed();
+    assert!(took < slack_below(Duration::from_secs(1), HELD_FOR), "twenty reads waited {took:?} for a folder that holds its question for {HELD_FOR:?}");
+    assert_eq!(asked_by_this_thread(), before, "the folders of the PATH were walked on the thread that reads");
+    assert!(there.iter().all(|there| !there), "a program that is not known yet is not there: {there:?}");
+}
+
+#[test]
 fn a_name_with_a_place_in_it_is_nobodys_to_look_for_and_is_missing_without_a_question() {
     let _dead = DeadFolder::in_path();
     assert_eq!(kept_find("/usr/bin/anything"), Seen::Missing);

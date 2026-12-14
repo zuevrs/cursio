@@ -139,10 +139,11 @@ pub fn can_ask(name: &str) -> bool {
 }
 
 /// Whether the `agy` that the sign starts is on this computer: only then has the card of Antigravity anything to press. A build for a test is told by the test (`present_in_test`), so that a page that is
-/// drawn is the same on a computer that has Antigravity and on one that has not.
+/// drawn is the same on a computer that has Antigravity and on one that has not. The program is where the window last heard of it (`agents::kept_there`): the sign is drawn, and the folders of the PATH
+/// are not walked on the thread that draws it.
 #[cfg(not(test))]
 pub fn installed() -> bool {
-    crate::agents::find("agy", &crate::agents::search_dirs()).is_some()
+    crate::agents::kept_there("agy")
 }
 
 #[cfg(test)]

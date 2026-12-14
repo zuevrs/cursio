@@ -96,9 +96,10 @@ pub fn installed() -> bool {
     here() && kind::here().is_unified()
 }
 
+/// The program is where the window last heard of it (`agents::kept_there`): the sign is drawn, and the folders of the PATH are not walked on the thread that draws it.
 #[cfg(not(test))]
 fn here() -> bool {
-    crate::agents::find(VendorId::Cursor.spec().tui_binary, &crate::agents::search_dirs()).is_some()
+    crate::agents::kept_there(VendorId::Cursor.spec().tui_binary)
 }
 
 #[cfg(test)]

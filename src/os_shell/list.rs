@@ -112,49 +112,94 @@ pub(crate) fn with_default_first(mut shells: Vec<ListedShell>, default: Option<&
     shells
 }
 
-/// The `bash.exe` of Git for Windows, where one stands. Looked for in the folders where its setup puts it (`win_git::folders`, whose `cmd` is below the
-/// root), in the three folders above the `git.exe` that was found (a setup in a place of the person's own, with `cmd` on the PATH) and in Scoop's
-/// (`%SCOOP%`, else `%USERPROFILE%\scoop`, `apps\git\current`). In each root `bin\bash.exe` comes first, which is the one that Git's own `Git Bash Here` and VS Code
-/// start, and then `usr\bin\bash.exe`, which is the one Windows Terminal starts. A file is the bash of Git only where `profile_name` says so (a folder named
-/// `git` is above it), so the `bash.exe` of WSL or of an MSYS2 that stands beside a `git.exe` is passed.
+/// The files where the `bash.exe` of Git for Windows may stand, in the order that one is looked for. In the folders where its setup puts it (`win_git::folders`, whose `cmd` is below the
+/// root), in the three folders above the `git.exe` that was found (a setup in a place of the person's own, with `cmd` on the PATH) and in Scoop's (`%SCOOP%`, else `%USERPROFILE%\scoop`,
+/// `apps\git\current`). In each root `bin\bash.exe` comes first, which is the one that Git's own `Git Bash Here` and VS Code start, and then `usr\bin\bash.exe`, which is the one Windows Terminal starts.
 #[cfg(any(windows, test))]
-fn git_bash(var: impl Fn(&str) -> Option<std::ffi::OsString>, git: Option<&std::path::Path>) -> Option<PathBuf> {
-    let mut roots: Vec<PathBuf> = crate::win_git::folders(&var).iter().filter_map(|cmd| cmd.parent().map(std::path::Path::to_path_buf)).collect();
+fn git_bash_files(var: &impl Fn(&str) -> Option<std::ffi::OsString>, git: Option<&std::path::Path>) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = crate::win_git::folders(var).iter().filter_map(|cmd| cmd.parent().map(std::path::Path::to_path_buf)).collect();
     roots.extend(git.into_iter().flat_map(|git| git.ancestors().skip(1).take(3)).map(std::path::Path::to_path_buf));
     let scoop = var("SCOOP")
         .filter(|folder| !folder.is_empty())
         .map(PathBuf::from)
         .or_else(|| var("USERPROFILE").filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join("scoop")));
     roots.extend(scoop.map(|scoop| scoop.join("apps").join("git").join("current")));
-    roots
-        .iter()
-        .flat_map(|root| [root.join("bin").join("bash.exe"), root.join("usr").join("bin").join("bash.exe")])
-        .find(|file| file.is_file() && profile_name(&file.to_string_lossy()).as_deref() == Some("Git Bash"))
+    roots.iter().flat_map(|root| [root.join("bin").join("bash.exe"), root.join("usr").join("bin").join("bash.exe")]).collect()
 }
 
-/// The shells of a PC that is given as values: the folders of its PATH (where `pwsh` is looked for, with the endings that Windows runs), what its environment says (`SystemRoot` and `ComSpec`
-/// for the two shells of Windows, and the folders of the setups of Git), the `git.exe` that was found and the name of its default shell. Nothing is started: each shell is a file that is
-/// there or is not, so one that was taken away is not offered, and none is run to ask its version. The default shell stands first (`with_default_first`).
-#[cfg(windows)]
-pub(super) fn found_in(dirs: &[PathBuf], var: impl Fn(&str) -> Option<std::ffi::OsString>, git: Option<&std::path::Path>, default: Option<&str>) -> Vec<ListedShell> {
+/// The first of `files` that is there (`there` says for each) and is the bash of Git: a file is that only where `profile_name` says so (a folder named `git` is above it), so the `bash.exe` of WSL or of an MSYS2
+/// that stands beside a `git.exe` is passed.
+#[cfg(any(windows, test))]
+fn first_git_bash(files: Vec<PathBuf>, there: &[bool]) -> Option<PathBuf> {
+    files.into_iter().zip(there).find(|(file, there)| **there && profile_name(&file.to_string_lossy()).as_deref() == Some("Git Bash")).map(|(file, _)| file)
+}
+
+/// The `bash.exe` of Git for Windows, where one stands (`git_bash_files`). The files are asked of the disk together (`stuck_disk::among`): a file in a folder on a share that is gone holds a plain look for
+/// half a minute, and the list is made on the thread that draws the window. Where the disk does not answer in a blink there is none for now.
+#[cfg(test)]
+fn git_bash(var: impl Fn(&str) -> Option<std::ffi::OsString>, git: Option<&std::path::Path>) -> Option<PathBuf> {
+    let files = git_bash_files(&var, git);
+    let there = crate::stuck_disk::among("shell_list", &files, |file| file.is_file())?;
+    first_git_bash(files, &there)
+}
+
+/// The shells of a PC that is given as values: where `pwsh` and `git.exe` are (as the window knows them, `kept_program`), and what its environment says (`SystemRoot` and `ComSpec` for the two shells of
+/// Windows and the folders of the setups of Git) and the `shell` that was set (the `SHELL` that Git Bash and MSYS set, which names the default shell: `pty::shell_set`). Nothing is started and no folder of the PATH
+/// is walked: each other shell is a file that is there or is not, asked of the disk together (`stuck_disk::among`: where it does not answer in a blink none of them is there for now, and the list that is opened
+/// next asks again), so one that was taken away is not offered, and none is run to ask its version. The default shell stands first (`with_default_first`).
+#[cfg(any(windows, test))]
+pub(super) fn found_in(
+    pwsh: Option<PathBuf>,
+    git: Option<&std::path::Path>,
+    shell: Option<std::ffi::OsString>,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Vec<ListedShell> {
     let powershell = super::system_dir_in(&var).join("WindowsPowerShell").join("v1.0").join("powershell.exe");
     let cmd = super::cmd_program_in(&var);
-    let shells = listed(
-        crate::agents::find("pwsh", dirs),
-        powershell.is_file().then_some(powershell),
-        cmd.is_file().then_some(cmd),
-        git_bash(&var, git),
-    );
-    with_default_first(shells, default)
+    let bashes = git_bash_files(&var, git);
+    let files: Vec<PathBuf> = [powershell.clone(), cmd.clone()].into_iter().chain(bashes.iter().cloned()).collect();
+    let there = crate::stuck_disk::among("shell_list", &files, |file| file.is_file()).unwrap_or_else(|| vec![false; files.len()]);
+    let (powershell_there, cmd_there) = (there[0], there[1]);
+    let git_bash = first_git_bash(bashes, &there[2..]);
+    // The shell that a new pane starts with is what `default_shell` says (`pty::user_shell`), from the files that were just asked about and not from the disk again.
+    let default = super::pane_shell(shell, || super::choose_shell(pwsh.clone(), powershell_there.then(|| powershell.clone()), cmd.clone()));
+    let shells = listed(pwsh, powershell_there.then_some(powershell), cmd_there.then_some(cmd), git_bash);
+    with_default_first(shells, profile_name(&default.to_string_lossy()).as_deref())
+}
+
+/// Where the program called `name` is, as the window last heard of it (`agents::kept_find`): the list of shells is made on the thread that draws the window, which must not walk the folders of the PATH
+/// (one on a share that is gone holds a walk for half a minute, and the list is made at every open of the palette and of the menu of the plus). An answer that has not come in yet is what the last one
+/// said, or none the first time: it is not "missing", and the list that is made after it comes in has the program (the window is drawn again when it does, `os_exec::tell_windows`).
+#[cfg(any(windows, test))]
+pub(super) fn kept_program(name: &'static str) -> Option<PathBuf> {
+    static LAST: std::sync::Mutex<Vec<(&'static str, Option<PathBuf>)>> = std::sync::Mutex::new(Vec::new());
+    let mut last = LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let before = last.iter().find(|(known, _)| *known == name).and_then(|(_, path)| path.clone());
+    let now = match crate::agents::kept_find(name) {
+        crate::agents::Seen::At(path) => Some(path),
+        crate::agents::Seen::Missing => None,
+        crate::agents::Seen::NotKnownYet => before,
+    };
+    match last.iter_mut().find(|(known, _)| *known == name) {
+        Some(known) => known.1 = now.clone(),
+        None => last.push((name, now.clone())),
+    }
+    now
+}
+
+/// The programs that the list of shells reads where they are (`kept_program`), for the window's first look at its programs (`agents::kept_programs::first_look`): asked there, the first list that is made
+/// already has them. None on a Mac and a Linux, whose list is empty.
+pub(crate) fn programs_asked() -> &'static [&'static str] {
+    if cfg!(windows) { &["pwsh", "git", "wsl.exe"] } else { &[] }
 }
 
 /// The shells that this PC has: PowerShell 7 where the PATH has `pwsh` (as `default_shell` asks), the Windows PowerShell and the `cmd` of Windows where they are
-/// files, and Git Bash where `git_bash` finds one. Each call looks at the disk again, so a shell that was installed since the last one is in the list.
+/// files, and Git Bash where `found_in` finds one. Each call asks the disk again for the files (a shell that was installed since the last one is in the list) and the window for where the programs are
+/// (`kept_program`): the folders of the PATH are not walked on the thread that makes the list.
 pub(crate) fn installed() -> Vec<ListedShell> {
     #[cfg(windows)]
     {
-        let default = profile_name(&crate::pty::user_shell());
-        let shells = found_in(&crate::agents::search_dirs(), |name| std::env::var_os(name), crate::disk::git().as_deref(), default.as_deref());
+        let shells = found_in(kept_program("pwsh"), kept_program("git").as_deref(), crate::pty::shell_set(), |name| std::env::var_os(name));
         // The distributions of WSL stand after the shells of Windows: `wsl.exe` is asked for them once, and not at all where it is not on the PATH. A test never asks it.
         #[cfg(not(test))]
         let shells = [shells, super::wsl::listed()].concat();
@@ -260,6 +305,56 @@ mod tests {
         make_bash(&root.join("msys64"), &["usr", "bin"]);
         let git = root.join("msys64").join("usr").join("bin").join("git.exe");
         assert_eq!(git_bash(|_| None, Some(&git)), None);
+    }
+
+    #[test]
+    fn the_list_is_the_files_that_the_disk_says_are_there_with_the_shell_that_a_new_pane_starts_with_first() {
+        let root = Scratch::new("os-shell-list-found");
+        root.create();
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        let windows = root.join("Windows");
+        let system = windows.join("System32");
+        let (powershell, cmd) = (system.join("WindowsPowerShell").join("v1.0").join("powershell.exe"), system.join("cmd.exe"));
+        std::fs::create_dir_all(powershell.parent().unwrap()).unwrap();
+        std::fs::write(&powershell, b"").unwrap();
+        std::fs::write(&cmd, b"").unwrap();
+        let environment = [("SystemRoot", text(&windows))];
+        let pwsh = PathBuf::from(r"C:\Program Files\PowerShell\7\pwsh.exe");
+        // PowerShell 7 where the window knows of it, then the two of Windows; the one that a new pane starts with is the first, and says so.
+        let all = found_in(Some(pwsh.clone()), None, None, vars(&environment));
+        assert_eq!(names(&all), ["PowerShell", "Windows PowerShell", "Command Prompt"]);
+        assert_eq!((all[0].program.clone(), all.iter().map(|shell| shell.default).collect::<Vec<_>>()), (pwsh.clone(), vec![true, false, false]));
+        // With no PowerShell 7 the first of the two of Windows is that shell.
+        let two = found_in(None, None, None, vars(&environment));
+        assert_eq!(names(&two), ["Windows PowerShell", "Command Prompt"]);
+        assert!(two[0].default && !two[1].default);
+        // The `SHELL` that Git Bash or MSYS set names the shell of a new pane over all of these, and its row stands first.
+        let named = found_in(Some(pwsh), None, Some(OsString::from(text(&cmd))), vars(&environment));
+        assert_eq!(names(&named), ["Command Prompt", "PowerShell", "Windows PowerShell"]);
+        assert!(named[0].default && named[1..].iter().all(|shell| !shell.default));
+        // A file that was taken away is not offered: the disk is asked each time.
+        std::fs::remove_file(&cmd).unwrap();
+        assert_eq!(names(&found_in(None, None, None, vars(&environment))), ["Windows PowerShell"]);
+    }
+
+    /// The list is made on the thread that draws the window (the palette, the menu of the plus) and it walks no folder of the PATH there: a share that is gone holds a walk for as long as it is gone. Where
+    /// a program is comes from the kept answer of the folders (`agents::kept_find`), which the thread reads from memory and is told nothing of while the folders hold their question.
+    #[test]
+    fn the_list_of_shells_reads_where_its_programs_are_from_memory_and_walks_no_folder_of_the_path_on_its_own_thread() {
+        use crate::testkit::agents::kept_programs::stand_in::{DeadFolder, HELD_FOR};
+        use crate::testkit::programs_first::asked_by_this_thread;
+        // The folders of the PATH hold their question for seconds, as a share that is gone does.
+        let _dead = DeadFolder::in_path();
+        let before = asked_by_this_thread();
+        let began = std::time::Instant::now();
+        for _ in 0..20 {
+            for name in ["pwsh", "git", "wsl.exe"] {
+                let _ = kept_program(name);
+            }
+        }
+        let took = began.elapsed();
+        assert!(took < crate::testkit::slack_below(std::time::Duration::from_secs(2), HELD_FOR), "sixty looks waited {took:?} for folders that hold their question for {HELD_FOR:?}");
+        assert_eq!(asked_by_this_thread(), before, "the folders of the PATH were walked on the thread that makes the list");
     }
 
     #[test]

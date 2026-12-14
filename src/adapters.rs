@@ -135,6 +135,13 @@ impl Where {
         let path = std::env::join_paths(crate::agents::search_dirs()).unwrap_or_else(|_| std::env::var_os("PATH").unwrap_or_default());
         Where { home: home(), path }
     }
+
+    /// `of_window` for a press on the thread that draws the window: the folders are asked together for a moment at the most (`agents::search_dirs_within`), for a share that is gone holds a plain
+    /// walk of them for half a minute, and the press must not wait for it. A folder that did not answer is left out.
+    pub fn of_window_within() -> Where {
+        let path = std::env::join_paths(crate::agents::search_dirs_within()).unwrap_or_else(|_| std::env::var_os("PATH").unwrap_or_default());
+        Where { home: home(), path }
+    }
 }
 
 /// Whether the person (or a script) turned the direct start off: `CURSIO_ADAPTERS=npx`.

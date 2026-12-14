@@ -4,7 +4,9 @@
 
 use super::*;
 use crate::chat::{LIVE_LINES, live_of, tail_of};
-use nested_scroll::{let_go_after, taken};
+use gpui_kit::ScrollHandle;
+use nested_scroll::{follow, let_go_after, taken};
+use std::cell::Cell;
 
 #[test]
 fn a_reader_lets_go_of_the_end_when_he_scrolls_up_and_takes_it_up_again_when_he_is_back() {
@@ -37,11 +39,28 @@ fn wheel(let_go: &mut bool, offset: &mut f32, most: f32, dy: f32) {
     }
 }
 
-/// One frame of the box: it is put on its end unless the reader has let go of it (`nested_scroll::follow`).
+/// Whether the handle of a box was told to take its end at its next layout (`ScrollHandle::scroll_to_bottom`): the only thing that `follow` does to it. The handle keeps that as a flag of its own,
+/// which its `Debug` prints, and which the layout takes and clears; `the_handle_says_that_it_was_told_to_take_the_end` checks that it still says so.
+fn is_told_to_take_the_end(handle: &ScrollHandle) -> bool {
+    format!("{handle:?}").contains("scroll_to_bottom: true")
+}
+
+/// One frame of the box, made by the real `nested_scroll::follow`: it is told to take its end unless the reader has let go of it, and the layout does as it was told (it puts the offset at `-most`).
+/// A frame that took its end whether or not the reader had let go (`follow` without its `if !let_go.get()`) fails `a_box_follows_its_lines...` where it says that his place is kept.
 fn frame(let_go: bool, offset: &mut f32, most: f32) {
-    if !let_go {
+    let handle = ScrollHandle::new();
+    follow(&handle, &Cell::new(let_go));
+    if is_told_to_take_the_end(&handle) {
         *offset = -most;
     }
+}
+
+#[test]
+fn the_handle_says_that_it_was_told_to_take_the_end() {
+    let handle = ScrollHandle::new();
+    assert!(!is_told_to_take_the_end(&handle), "a handle that was told nothing");
+    handle.scroll_to_bottom();
+    assert!(is_told_to_take_the_end(&handle), "a handle that was told: if this fails the handle no longer says it, and `frame` below cannot tell a frame that follows from one that does not");
 }
 
 #[test]

@@ -128,6 +128,39 @@ fn file_unsaid(kind: &str, title: &str, details: &[Detail], file: Option<String>
     Some(crate::graphemes::middle(file.trim_end(), MOST_LINE))
 }
 
+/// The lines of `more` that are not a line of the command that was told already (`told`): the content of a call that says the command again (Devin) loses those, and the words that the agent adds
+/// to it stay. The lines of the command are read once, into a set, and each line of `more` once against it: a command of thousands of lines costs thousands of looks, where a line of `more` that
+/// was compared with every line of the command cost thousands of times thousands, on the thread that tells the question.
+fn left_unsaid(more: Vec<Detail>, told: &[String]) -> Vec<Detail> {
+    let said: std::collections::HashSet<&str> = told
+        .iter()
+        .map(|line| {
+            looked_at();
+            line.trim()
+        })
+        .collect();
+    more.into_iter()
+        .filter(|detail| match detail {
+            Detail::Output(line) => {
+                looked_at();
+                !said.contains(line.trim())
+            }
+            _ => true,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// How many lines `left_unsaid` has looked at on this thread: a test counts the steps that a long command takes by it, and never the time.
+    pub(super) static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn looked_at() {
+    #[cfg(test)]
+    LOOKED_AT.with(|looks| looks.set(looks.get() + 1));
+}
+
 /// Whether a title has the file as one of its words: the whole path or its name, as `Read src/main.rs` and `Edit `main.rs`:10-20` have it. A
 /// quote or a bracket round the word, a mark that ends a sentence after it and the lines that follow it are not part of it. A name of one letter
 /// is not found in the letters of `Read File`: it is a word or it is not there.
@@ -191,7 +224,7 @@ impl Ask {
                 let (more, pictures) = ask_details_of(&tool.content);
                 // Devin gives its command twice: in the input, and as the preview of a shell command in the content of the call (SEEN on 3000.14, `cognition.ai/preview_is_shell_command`). The block
                 // under the question has a command once, so a line of the content that is a line of the command is left out; the words that the agent adds to it stay.
-                details.extend(more.into_iter().filter(|detail| !matches!(detail, Detail::Output(line) if told.iter().any(|said| said.trim() == line.trim()))));
+                details.extend(left_unsaid(more, &told));
                 let path = file_unsaid(&tool.kind, &tool.title, &details, tool.named_file());
                 (tool.title.clone(), tool.kind.clone(), cap(details), pictures, path, plan_of(tool))
             }

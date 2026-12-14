@@ -1483,7 +1483,7 @@ mod node_dirs;
 mod remembered;
 pub(crate) mod copies;
 pub(crate) mod kept_programs;
-pub use kept_programs::{Seen, kept_find, kept_way};
+pub use kept_programs::{Seen, kept_find, kept_there, kept_way};
 #[cfg(test)]
 mod kept_answer_tests;
 #[cfg(all(test, feature = "offscreen"))]

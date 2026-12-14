@@ -166,9 +166,10 @@ pub(super) fn installed(name: &str) -> bool {
     Which::of(name).is_some_and(here)
 }
 
+/// The program is where the window last heard of it (`agents::kept_there`): the sign is drawn, and the folders of the PATH are not walked on the thread that draws it.
 #[cfg(not(test))]
 fn here(which: Which) -> bool {
-    crate::agents::find(which.binary(), &crate::agents::search_dirs()).is_some() && (which != Which::Grok || service_is_up(&grok_home()))
+    crate::agents::kept_there(which.binary()) && (which != Which::Grok || service_is_up(&grok_home()))
 }
 
 #[cfg(not(test))]

@@ -668,20 +668,62 @@ enum Asks {
 
 /// Whether the ssh at `program` runs the program of `SSH_ASKPASS` where there is no terminal and no display: OpenSSH 8.4 and later, which have
 /// `SSH_ASKPASS_REQUIRE`. An older one would not ask at all, and a connection that waits for a question that comes never would only be late. What
-/// `-V` says of the ssh is looked at once for each program; one that does not say OpenSSH (a stand-in, another ssh) is not asked through.
+/// `-V` says of the ssh is looked at once for each program; one that does not say OpenSSH (a stand-in, another ssh) is not asked through. A program that said nothing at all in time is asked again
+/// after a while (`Known`), for a first start that is slow would otherwise leave every connection of the run asking nothing of the window.
 fn asks_of(program: &str) -> Asks {
-    static KNOWN: std::sync::OnceLock<Mutex<std::collections::HashMap<String, Asks>>> = std::sync::OnceLock::new();
-    let known = KNOWN.get_or_init(Default::default);
-    if let Some(found) = lock(known).get(program) {
-        return *found;
+    static KNOWN: std::sync::OnceLock<Mutex<Known>> = std::sync::OnceLock::new();
+    asks_in(KNOWN.get_or_init(Default::default), program, std::time::Instant::now, || version_of(program))
+}
+
+/// `asks_of` for a memory, a clock and a way to ask `-V` that are given. The memory is not held while the program is asked, so a program that is slow holds only the connection that asked.
+fn asks_in(known: &Mutex<Known>, program: &str, now: impl Fn() -> std::time::Instant, ask: impl FnOnce() -> Said) -> Asks {
+    if let Some(found) = lock(known).of(program, now()) {
+        return found;
     }
-    let found = match version_of(program) {
-        Some(version) if version >= FIRST_WITH_REQUIRE => Asks::Yes,
-        Some((major, minor)) => Asks::Older(major, minor),
-        None => Asks::Unknown,
-    };
-    lock(known).insert(program.to_string(), found);
-    found
+    let said = ask();
+    lock(known).keep(program, said, now())
+}
+
+/// How long a program that said nothing is taken for one that does not say (`Asks::Unknown`) before `-V` is asked of it again: the connections of that moment are made as they always were, with no
+/// second wait of five seconds for each of them.
+const ASK_AGAIN_AFTER: Duration = Duration::from_secs(30);
+
+/// What `program -V` came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Said {
+    /// The version of OpenSSH that it said.
+    Version(u32, u32),
+    /// It answered, and what it said is no OpenSSH's (a stand-in, another ssh): that is what the program is, and it is not asked again.
+    Another,
+    /// It could not be started or said nothing in `SAY_WITHIN`. A program that is slow to wake (the first start after an update, a scanner that looks at the file first) says nothing once and well the
+    /// next time, so this is no answer to keep for good.
+    Nothing,
+}
+
+/// What is known of the ssh programs that were asked, by the name they are run by: what each came to (`Asks`) and, for one that said nothing, when that was.
+#[derive(Default)]
+struct Known(std::collections::HashMap<String, (Asks, Option<std::time::Instant>)>);
+
+impl Known {
+    /// What is known of `program` at `now`: nothing where it is not known, and nothing where it said nothing and that was `ASK_AGAIN_AFTER` ago or longer.
+    fn of(&self, program: &str, now: std::time::Instant) -> Option<Asks> {
+        match self.0.get(program)? {
+            (_, Some(silent_at)) if now.saturating_duration_since(*silent_at) >= ASK_AGAIN_AFTER => None,
+            (asks, _) => Some(*asks),
+        }
+    }
+
+    /// Keeps what `-V` of `program` came to at `now`, and says what it makes of the program.
+    fn keep(&mut self, program: &str, said: Said, now: std::time::Instant) -> Asks {
+        let (asks, silent_at) = match said {
+            Said::Version(major, minor) if (major, minor) >= FIRST_WITH_REQUIRE => (Asks::Yes, None),
+            Said::Version(major, minor) => (Asks::Older(major, minor), None),
+            Said::Another => (Asks::Unknown, None),
+            Said::Nothing => (Asks::Unknown, Some(now)),
+        };
+        self.0.insert(program.to_string(), (asks, silent_at));
+        asks
+    }
 }
 
 /// `asks_of` as a yes or a no.
@@ -702,34 +744,36 @@ fn too_old_words(major: u32, minor: u32) -> String {
 /// The first OpenSSH that has `SSH_ASKPASS_REQUIRE` (8.4, September 2020).
 const FIRST_WITH_REQUIRE: (u32, u32) = (8, 4);
 
-/// The version that `program -V` says, with five seconds to say it.
-fn version_of(program: &str) -> Option<(u32, u32)> {
-    let mut child = crate::os_exec::command(program)
+/// What `program -V` says, with five seconds to say it.
+fn version_of(program: &str) -> Said {
+    let Ok(mut child) = crate::os_exec::command(program)
         .arg("-V")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .ok()?;
-    let mut said = child.stderr.take()?;
+    else {
+        return Said::Nothing;
+    };
+    let Some(mut said) = child.stderr.take() else { return Said::Nothing };
     let (told, heard) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("ssh version".into())
-        .spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = (&mut said).take(1024).read_to_end(&mut bytes);
-            let _ = told.send(String::from_utf8_lossy(&bytes).into_owned());
-        })
-        .ok()?;
+    let reader = std::thread::Builder::new().name("ssh version".into()).spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = (&mut said).take(1024).read_to_end(&mut bytes);
+        let _ = told.send(String::from_utf8_lossy(&bytes).into_owned());
+    });
+    if reader.is_err() {
+        return Said::Nothing;
+    }
     match heard.recv_timeout(SAY_WITHIN) {
         Ok(text) => {
             let _ = child.wait();
-            version_in(&text)
+            version_in(&text).map_or(Said::Another, |(major, minor)| Said::Version(major, minor))
         }
         Err(_) => {
             let _ = child.kill();
             let _ = child.wait();
-            None
+            Said::Nothing
         }
     }
 }

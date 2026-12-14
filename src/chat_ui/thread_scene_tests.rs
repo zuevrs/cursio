@@ -140,6 +140,32 @@ fn a_second_window_that_chose_meanwhile_is_not_lost() {
     assert_eq!((of("mine"), of("theirs"), of("again")), (Some(scene("open-scenes/dots")), Some(scene("open-scenes/aurora")), Some(scene("open-scenes/dusk"))));
 }
 
+/// The folder that does not answer is a question that is out for it (`stuck_disk::hold_out`), and the file in it is a real one that could be read at once: a press that reads it all the same is the one
+/// that fails, by the table it shows and by the file it writes over. What is chosen meanwhile is worn at once and is done to the file, whole, when the folder answers.
+#[test]
+fn a_choice_while_the_state_folder_does_not_answer_comes_back_at_once_and_is_done_to_the_file_when_it_answers() {
+    let (_scratch, file) = in_folder("thread-scene-held-out");
+    let before = r#"{"rows":[{"thread":"older","scene":"open-scenes/dusk"},{"thread":"other","scene":"open-scenes/dots"}]}"#;
+    fs::write(&file, before).expect("a file that holds two choices");
+    let place = crate::stuck_disk::place_of("thread_scene", file.parent().expect("its folder"));
+    let release = crate::testkit::stuck_disk::hold_out(&place);
+    let began = std::time::Instant::now();
+    let chosen = choose("mine", &scene("open-scenes/aurora"));
+    let took = began.elapsed();
+    assert!(took < crate::testkit::slack_for(std::time::Duration::from_secs(2)), "the press waited {took:?} for a folder that does not answer");
+    assert!(chosen.is_ok(), "{chosen:?}");
+    assert_eq!(of("mine"), Some(scene("open-scenes/aurora")), "the Thread wears it at once");
+    assert_eq!(of("other"), None, "what the file says is not known while it has not answered");
+    forget("older").expect("worn");
+    assert_eq!(fs::read_to_string(&file).expect("the file"), before, "nothing is written over a file that was not read");
+    release.send(()).expect("the question ends");
+    crate::testkit::stuck_disk::until_back(&place);
+    let worn = (of("mine"), of("older"), of("other"));
+    assert_eq!(worn, (Some(scene("open-scenes/aurora")), None, Some(scene("open-scenes/dots"))), "the file's table is worn once it answers, with what was chosen meanwhile done to it");
+    let kept = read(&file);
+    assert_eq!((kept.of("mine"), kept.of("older"), kept.of("other")), worn, "and the file has it too");
+}
+
 #[test]
 fn a_choice_that_cannot_be_written_is_worn_until_the_window_is_closed_and_says_why() {
     let (scratch, file) = in_folder("thread-scene-blocked");
