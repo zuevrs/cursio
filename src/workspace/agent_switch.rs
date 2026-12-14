@@ -1206,11 +1206,12 @@ impl Workspace {
 
 /// Whether `model`, the value of a row of the first menu's tab of the agent `entry`, goes along with the switch to it: the card of the agent names a flag that starts it
 /// with a model, and the window saw the agent list that very value in this run (`chat_ui::agent_tabs::carries`). A value that is not carried is never put on the line,
-/// and the agent starts at its own default.
+/// and the agent starts at its own default. The line is a Thread's, which asks for the model by `cursio acp --model` and never by a flag of the agent's own program, so the
+/// card's flag is read as it stands: which line of OpenCode is on the computer changes what its own screen takes (`screen_words_on`) and nothing of this.
 pub(super) fn model_goes_along(entry: &catalogue::Entry, model: &str) -> bool {
     let Some(vendor) = crate::vendors::by_name(&entry.name) else { return false };
     let spec = vendor.spec();
-    crate::chat_ui::agent_tabs::carries(spec.terminal_model_flag_here().is_some(), crate::small_jobs::is_listed(spec.key, model))
+    crate::chat_ui::agent_tabs::carries(spec.terminal_model_flag.is_some(), crate::small_jobs::is_listed(spec.key, model))
 }
 
 // What a test says is on (`on_in_test`), for the window of its own thread: a build for a test has none on until it is said, so that what is installed on the computer that runs the test does not change what it draws.

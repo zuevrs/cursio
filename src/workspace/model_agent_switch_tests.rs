@@ -68,6 +68,26 @@ fn the_model_goes_along_only_where_the_agent_listed_that_very_value(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn the_model_of_opencodes_tab_goes_along_whichever_line_its_program_is_of(cx: &mut TestAppContext) {
+    use crate::testkit::vendors::opencode::forced;
+    use crate::vendors::opencode::Line;
+    let _store = no_accounts("model-tabs-opencode-lines");
+    let scene = at_its_limit(cx, "model-tabs-opencode-lines", "Claude Code", &THREE, false, true);
+    let opencode = entry_of(cx, &scene, "OpenCode");
+    let custom = "llm-platform/tensorzero::function_name::frontier";
+    crate::small_jobs::seen(key_of("OpenCode"), vec![(custom.to_string(), "llm-platform/Frontier".to_string()), ("anthropic/claude-sonnet-4-5".to_string(), "Claude Sonnet 4.5".to_string())]);
+    // The line is a Thread's, which asks for the model by `cursio acp --model`: that OpenCode 2's own screen has no `--model` is no business of it.
+    for line in [Line::One, Line::Two] {
+        let _line = forced(line);
+        assert!(model_goes_along(&opencode, custom), "{line:?}: a model that OpenCode listed goes along to its Thread");
+        assert!(model_goes_along(&opencode, "anthropic/claude-sonnet-4-5"), "{line:?}");
+        assert!(!model_goes_along(&opencode, "llm-platform/not-listed"), "{line:?}: one that it did not list never goes on a line");
+    }
+    let line = opencode.start_line_with_model(custom);
+    assert!(line.contains(&format!(" --model {custom} -- ")), "the Thread's line asks for the id whole: {line}");
+}
+
+#[gpui_kit::test]
 fn a_model_with_a_space_or_a_quote_is_one_word_on_the_line(cx: &mut TestAppContext) {
     let _store = no_accounts("model-tabs-quote");
     let scene = at_its_limit(cx, "model-tabs-quote", "Claude Code", &THREE, false, true);

@@ -198,8 +198,10 @@ fn a_long_name_is_cut_whole_at_the_length_of_a_chip() {
     let model = &row(&rows, Part::Model).controls[0];
     let shown: Vec<&str> = model.choices.iter().map(|choice| choice.shown.as_str()).collect();
     assert_eq!(shown[2], "Short");
+    // Mended to the new fact: the name was cut at its end; it is cut in its middle now, so that models whose ids share their start are told apart by their end.
     assert_eq!(shown[1].chars().count(), super::starts::MOST_NAME);
-    assert!(shown[1].ends_with('\u{2026}') && long.starts_with(shown[1].trim_end_matches('\u{2026}')), "{:?}", shown[1]);
+    let (start, end) = shown[1].split_once('\u{2026}').expect("a cut in the middle");
+    assert!(!start.is_empty() && !end.is_empty() && long.starts_with(start) && long.ends_with(end), "{:?}", shown[1]);
     assert_eq!(model.choices[1].value.as_deref(), Some(long), "the value that is written is never cut");
 }
 

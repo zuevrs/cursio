@@ -25,7 +25,7 @@ use crate::vendors::settings_sheet::{KeyKind, SettingKey, Word};
 /// someday marks a key as written does not make a row of a start write the agent's file by itself.
 pub const WRITES_FILE_OF: VendorId = VendorId::Codex;
 
-/// The longest a model's name is shown in a menu, in characters (`graphemes::head` cuts it whole): as long as a chip of the row of small jobs (`small_jobs::CHIP_CHARS`, which only a
+/// The longest a model's name is shown in a menu, in characters (`graphemes::middle` cuts it between whole clusters): as long as a chip of the row of small jobs (`small_jobs::CHIP_CHARS`, which only a
 /// window has, so the number is said here and `settings_ui` pins the two to one another).
 pub const MOST_NAME: usize = 28;
 
@@ -168,12 +168,9 @@ fn first_capital(words: &str) -> String {
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }
 
-/// The model's name for a menu, cut whole.
+/// The model's name for a menu, cut in its middle between whole clusters (`graphemes::middle`, as a chip cuts it): the ids of one provider share their start, and the end is what tells them apart.
 fn cut(words: &str) -> String {
-    if words.chars().count() <= MOST_NAME {
-        return words.to_string();
-    }
-    format!("{}\u{2026}", crate::graphemes::head(words, MOST_NAME - 1))
+    crate::graphemes::middle(words, MOST_NAME)
 }
 
 /// The entry that is the agent's own default.

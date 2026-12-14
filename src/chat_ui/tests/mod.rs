@@ -370,3 +370,5 @@ mod live_box_follows;
 mod waiting_row;
 // The row of a call of one agent to another through Cursio's own server says the deed (`Started` `a worker`) and not the names of a tool and a server, and a call that failed keeps the row of a tool of a server.
 mod agent_deed_row;
+// The model ids that a custom provider can have, through every place that holds one (ids down, places across): the row, the chip, the search, the pick read back, the lines of a screen and a helper.
+mod custom_model_ids;

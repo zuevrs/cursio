@@ -257,6 +257,9 @@ pub(crate) mod vendors {
     pub(crate) mod grok {
         pub(crate) use crate::vendors::grok::RUN_GROK;
     }
+    pub(crate) mod opencode {
+        pub(crate) use crate::vendors::opencode::forced;
+    }
 }
 pub(crate) mod welcome {
     pub(crate) mod plan {

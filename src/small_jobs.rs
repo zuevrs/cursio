@@ -420,13 +420,11 @@ pub(crate) fn not_used_words(agent: &str, name: &str, set: &str) -> Option<Strin
 }
 
 /// What a chip says for the model `value` of the agent with this key: the name that the agent gave it where a Thread of it said, else the value,
-/// cut whole at `CHIP_CHARS`.
+/// cut at `CHIP_CHARS` in its middle between whole clusters, as the chip over a Thread's field cuts a name (`chat_options::chip_name`): the models of one provider share the start of
+/// their ids (`llm-platform/tensorzero::function_name::`) and the end is what tells one from another, so a cut at the end would give every one of them the same chip.
 pub(crate) fn chip_words(agent: &str, value: &str) -> String {
     let words = title_of(agent, value).unwrap_or_else(|| value.to_string());
-    if words.chars().count() <= CHIP_CHARS {
-        return words;
-    }
-    format!("{}\u{2026}", crate::graphemes::head(&words, CHIP_CHARS - 1))
+    crate::graphemes::middle(&words, CHIP_CHARS)
 }
 
 #[cfg(test)]
@@ -587,6 +585,7 @@ mod tests {
         assert_eq!(chip_words("small-jobs-test-default-unseen", "default"), "default");
     }
 
+    // Mended to the new fact: a long value was cut at its end (`a-model-with-a-very-long-ident...`), which gave the models of one provider the same chip; it is cut in its middle now.
     #[test]
     fn a_chip_says_the_name_that_the_agent_gave_and_cuts_a_long_one_whole() {
         seen("small-jobs-test-chip", vec![("claude-haiku-4-5-20251001".to_string(), "Haiku 4.5".to_string())]);
@@ -595,13 +594,24 @@ mod tests {
         let long = "a-model-with-a-very-long-identifier-that-goes-on";
         let said = chip_words("small-jobs-test-chip", long);
         assert_eq!(said.chars().count(), CHIP_CHARS);
-        assert!(said.ends_with('\u{2026}'));
+        assert!(said.starts_with("a-model-with") && said.ends_with("that-goes-on") && said.contains('\u{2026}'), "the start and the end stay: {said}");
         // A cluster is never cut in the middle.
         let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}".repeat(CHIP_CHARS);
         let said = chip_words("small-jobs-test-chip", &family);
-        assert!(said.trim_end_matches('\u{2026}').chars().count() < CHIP_CHARS);
-        assert!(said.ends_with('\u{2026}'));
-        assert!(said.trim_end_matches('\u{2026}').chars().count().is_multiple_of(5), "whole families only: {said}");
+        let (start, end) = said.split_once('\u{2026}').expect("a cut in the middle");
+        assert!(said.chars().count() <= CHIP_CHARS);
+        assert!(!start.is_empty() && !end.is_empty() && start.chars().count().is_multiple_of(5) && end.chars().count().is_multiple_of(5), "whole families only: {said}");
+    }
+
+    #[test]
+    fn the_models_of_one_provider_that_share_a_long_start_have_chips_that_tell_them_apart() {
+        let start = "llm-platform/tensorzero::function_name::";
+        let lasts = ["frontier", "fast", "cheap"];
+        let chips: Vec<String> = lasts.iter().map(|last| chip_words("small-jobs-test-share", &format!("{start}{last}"))).collect();
+        for (chip, last) in chips.iter().zip(lasts) {
+            assert!(chip.chars().count() <= CHIP_CHARS && chip.ends_with(last), "{chip}");
+        }
+        assert_eq!(chips.iter().collect::<std::collections::BTreeSet<_>>().len(), chips.len(), "no two of them are the same words: {chips:?}");
     }
 }
 

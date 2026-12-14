@@ -67,15 +67,9 @@ impl VendorSpec {
         self.id == VendorId::OpenCode && !flags_go_on_the_line(if here { Line::known_here() } else { None })
     }
 
-    /// The flag that starts this agent's own screen with a model, as far as the window knows or takes the program to be: the card's, but none for OpenCode's 2 line, whose screen has no
-    /// `--model` (it is a flag of `opencode run`). It answers whether a model can be carried into a start at all; the words of a screen's line are `screen_words_on`'s, and a helper's
-    /// line is `terminal_model_flag_read`'s.
-    pub fn terminal_model_flag_here(&self) -> Option<&'static str> {
-        if self.on_the_two_line() { None } else { self.terminal_model_flag }
-    }
-
     /// The flag that puts a model on the line of this agent's own screen: the card's, but none for OpenCode wherever the program that will run is not READ as the 1 line
-    /// (`flags_go_on_the_line`). A helper started in a Terminal pane with a model is then told the card has no flag for it, and its line is the program alone.
+    /// (`flags_go_on_the_line`). A helper started in a Terminal pane with a model is then told the card has no flag for it, and its line is the program alone. The words of a screen's line
+    /// are `screen_words_on`'s.
     pub fn terminal_model_flag_read(&self) -> Option<&'static str> {
         if self.keeps_the_flags_of_the_1_line_off(true) { None } else { self.terminal_model_flag }
     }

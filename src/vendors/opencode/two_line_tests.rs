@@ -69,17 +69,14 @@ fn only_opencode_is_changed_by_its_line_and_the_model_flag_a_helper_is_started_w
         if *id == VendorId::OpenCode {
             continue;
         }
-        assert_eq!(card.terminal_model_flag_here(), card.terminal_model_flag, "{id:?}");
         assert_eq!(card.terminal_model_flag_read(), card.terminal_model_flag, "{id:?}");
         assert_eq!(card.join_here(), card.join, "{id:?}");
     }
-    assert_eq!(SPEC.terminal_model_flag_here(), None);
     assert_eq!(SPEC.terminal_model_flag_read(), None);
     assert_eq!(crate::catalogue::terminal_model_flag(VendorId::OpenCode), None, "a helper started in a Terminal pane with a model is told that the card has no flag for it");
     drop(_two);
-    // Mended to the new fact: with nothing read the helper's flag was the card's `--model`, the 1 line's, and is none now. The question of whether a model can be carried into a start at all
-    // (`terminal_model_flag_here`) still answers with the card's flag, as it takes the program for the 1 line.
-    assert_eq!(SPEC.terminal_model_flag_here(), Some("--model"));
+    // Mended to the new fact: with nothing read the helper's flag was the card's `--model`, the 1 line's, and is none now. Whether a model can be carried into a Thread's start
+    // (`model_goes_along`) no longer asks the line at all, so the card's second question about the 2 line (`terminal_model_flag_here`) is gone with its pins.
     assert_eq!(SPEC.terminal_model_flag_read(), None);
     assert_eq!(crate::catalogue::terminal_model_flag(VendorId::OpenCode), None, "a program that is not read is told no flag");
     let _one = forced(Line::One);
