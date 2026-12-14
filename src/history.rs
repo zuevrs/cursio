@@ -597,6 +597,9 @@ fn find_here(kind: Kind, named: &str) -> Option<PathBuf> {
 pub struct Past {
     pub commands: Arc<Vec<String>>,
     pub counts: Arc<Counts>,
+    /// Whether a look at the shell's file has come to its end (it was read, or it was found not to be there). Before that the list is empty because nothing was read yet, and says nothing of
+    /// the shell.
+    pub read: bool,
 }
 
 #[derive(Default)]
@@ -607,6 +610,8 @@ struct Slot {
     stamp: Option<(SystemTime, u64)>,
     checked: Option<Instant>,
     loading: bool,
+    /// A look at the file has come to its end at least once (`Past::read`).
+    read: bool,
     /// Where the file was found to be, and when: the startup files that say so
     /// are not read again on every look.
     path: Option<PathBuf>,
@@ -744,7 +749,10 @@ impl Cache {
         }
         match read {
             Some((commands, counts)) => slot.kept(commands, counts, stamp),
-            None => slot.loading = false,
+            None => {
+                slot.loading = false;
+                slot.read = true;
+            }
         }
     }
 }
@@ -753,6 +761,7 @@ impl Slot {
     /// A reading is over: what it found is kept, unless it found nothing where something was kept before.
     fn kept(&mut self, commands: Vec<String>, counts: Counts, stamp: Option<(SystemTime, u64)>) {
         self.loading = false;
+        self.read = true;
         self.stamp = stamp;
         if !commands.is_empty() || self.commands.is_empty() {
             self.commands = Arc::new(commands);
@@ -761,7 +770,7 @@ impl Slot {
     }
 
     fn past(&self) -> Past {
-        Past { commands: self.commands.clone(), counts: self.counts.clone() }
+        Past { commands: self.commands.clone(), counts: self.counts.clone(), read: self.read }
     }
 }
 
@@ -801,6 +810,8 @@ pub fn of_machine_counted(machine: &crate::config::MachineConfig) -> Result<(Str
     Ok((shell, commands, counts))
 }
 
+#[cfg(test)]
+mod read_once_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

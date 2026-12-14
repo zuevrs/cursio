@@ -278,7 +278,8 @@ impl Workspace {
     fn fill_tool(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let filling = self.files.fills;
-        let escape = filling.then(|| tr!("Escape does it too"));
+        // Escape puts the panel back only where the keyboard is in it: a plugin's page keeps its own keys.
+        let escape = self.escape_puts_the_fill_back().then(|| tr!("Escape does it too"));
         let button = probe::named(
             controls::icon_button("files-fill", super::files_fill::fill_glyph(filling), theme)
                 .tooltip(widgets::tip(super::files_fill::fill_words(filling), escape, tip_keys("toggle-files-fill", "\u{21e7}\u{2318}M"), theme))

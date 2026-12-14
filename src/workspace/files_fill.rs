@@ -151,12 +151,7 @@ impl Workspace {
             return false;
         }
         let view = self.files.card.view;
-        let held = match view {
-            card::View::Changes => true,
-            card::View::Files => self.files.tree.is_some(),
-            _ => false,
-        };
-        if !held || !self.fill_stands(window) {
+        if !holds_the_keyboard(view, self.files.tree.is_some()) || !self.fill_stands(window) {
             return false;
         }
         self.files.fill_keeps = true;
@@ -166,6 +161,12 @@ impl Workspace {
         }
         self.files.fill_keeps = false;
         true
+    }
+
+    /// Whether the keyboard is in the panel that fills the window, so that an Escape reaches `escape_from_the_panel` (`holds_the_keyboard`): the Fill tool's tip says that Escape puts the panel back
+    /// only where it does.
+    pub(super) fn escape_puts_the_fill_back(&self) -> bool {
+        self.files.fills && holds_the_keyboard(self.files.card.view, self.files.tree.is_some())
     }
 
     /// The key and the palette's row: the panel fills the window, or is put back where it fills it. With no panel open the key opens it first; a window with no room for it says so, as
@@ -217,6 +218,16 @@ impl Workspace {
     }
 }
 
+/// Whether the panel that fills the window has a stop that holds the keyboard on `view`: the Changes list does, and the tree of a folder (`has_tree`); the files of no folder and a plugin's page, which
+/// keeps its own keys, have none. Where none holds it the keys never reach `escape_from_the_panel`.
+pub(super) fn holds_the_keyboard(view: card::View, has_tree: bool) -> bool {
+    match view {
+        card::View::Changes => true,
+        card::View::Files => has_tree,
+        _ => false,
+    }
+}
+
 /// What stands between an Escape that the panel did not keep for itself and the way out of the fill: it puts the panel back only while the panel fills the window and nothing else has the key.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct EscapeAt {
@@ -255,6 +266,23 @@ mod tests {
         let files_at_the_left = Some(Rect::new(210.0, 8.0, 300.0, 700.0));
         let panes_after = Rect::new(518.0, 8.0, 500.0, 700.0);
         assert_eq!(fill_room(&room(panes_after, files_at_the_left)), Some(Rect::new(210.0, 8.0, 808.0, 700.0)));
+    }
+
+    #[test]
+    fn the_keyboard_is_held_by_the_changes_list_and_the_tree_of_a_folder_and_by_no_other_view() {
+        // (what the card shows, whether the files have the tree of a folder, whether a stop of the panel holds the keyboard)
+        let table = [
+            (card::View::Files, true, true),
+            (card::View::Files, false, false),
+            (card::View::Changes, true, true),
+            (card::View::Changes, false, true),
+            (card::View::Plugin, true, false),
+            (card::View::Plugin, false, false),
+            (card::View::Sessions, true, false),
+        ];
+        for (view, tree, held) in table {
+            assert_eq!(holds_the_keyboard(view, tree), held, "{view:?}, with the tree of a folder: {tree}");
+        }
     }
 
     #[test]

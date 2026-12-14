@@ -384,9 +384,9 @@ impl Workspace {
         let Some(kind) = history::Kind::of(&name) else {
             return (none, tr_f!("{name} is not read: only zsh, bash, fish and PowerShell are.", name = name));
         };
-        let commands = self.history.commands(kind);
-        if !commands.is_empty() {
-            return (commands, String::new());
+        let past = self.history.past(kind);
+        if !past.commands.is_empty() {
+            return (past.commands, String::new());
         }
         if self.goto.again.is_none() {
             self.goto.again = Some(cx.spawn(async move |this, cx| {
@@ -399,7 +399,7 @@ impl Workspace {
                 let _ = this.update(cx, |this, _| this.goto.again = None);
             }));
         }
-        (none, tr_f!("No {} commands yet.", kind.name()))
+        (none, history_nothing_words(kind.name(), past.read))
     }
 
     /// Begins to read the sessions of the project in front and of the latest others, when they were never read or are old. Those of
@@ -762,9 +762,19 @@ mod tests {
     }
 }
 
+/// What the history door says while it lists nothing: that the file of the shell is being read, until a look at it has come to its end, and then that the shell has kept no command. The first look is
+/// answered at once and the file is read on a thread, so an empty list before that says nothing of the shell.
+fn history_nothing_words(shell: &str, read: bool) -> String {
+    if read { tr_f!("No {} commands yet.", shell) } else { tr!("Reading the list\u{2026}").to_string() }
+}
+
 #[cfg(test)]
 #[path = "goto_asked_tests.rs"]
 mod goto_asked_tests;
+
+#[cfg(test)]
+#[path = "goto_history_tests.rs"]
+mod goto_history_tests;
 
 #[cfg(test)]
 #[path = "goto_words_tests.rs"]
