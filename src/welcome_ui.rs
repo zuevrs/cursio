@@ -173,6 +173,34 @@ fn looking_least() -> Duration {
     if cfg!(test) || !widgets::fades() { Duration::ZERO } else { LOOKING_LEAST }
 }
 
+/// How long the card leaves between one look at the Mac and the next, so that a window that is switched to and from again and again does not ask the person's shell each time.
+const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(5);
+
+/// Whether coming back to the window is a reason to look at the Mac again: an agent that is not here may have been put in meanwhile (one that is here cannot have come), the programs are not being asked
+/// now, and the last look was not a moment ago.
+fn worth_another_look(rows: &[Row], asking: bool, since: Duration) -> bool {
+    !asking && since >= LOOK_AGAIN_AFTER && rows.iter().any(|row| !row.here)
+}
+
+/// What a look at the Mac made now (`now`) changes in the rows: an agent that was not here and is takes its whole row from the look, where it stands. No other row changes (an agent that was here stays, and the
+/// order stays, as it does when the person's shell finds one).
+fn come_in(rows: &mut [Row], now: Vec<Row>) {
+    for fresh in now.into_iter().filter(|fresh| fresh.here) {
+        if let Some(row) = rows.iter_mut().find(|row| row.agent == fresh.agent && !row.here) {
+            *row = fresh;
+        }
+    }
+}
+
+/// The quick look at the programs of this Mac (`firstrun::rows`), or the agents that a test said it has.
+fn quick_look() -> Vec<Row> {
+    #[cfg(all(test, feature = "offscreen"))]
+    if let Some(rows) = STAND_INS.with(|stand_ins| stand_ins.borrow().clone()) {
+        return rows;
+    }
+    firstrun::rows()
+}
+
 /// What a mark shows of an agent: its logo, or its two letters where it has none.
 fn face_of(title: &str) -> widgets::Face {
     match crate::mark::auto_logo(title) {
@@ -361,6 +389,8 @@ pub struct WelcomeView {
     looking_least: Duration,
     /// The wait that keeps the line after the programs have answered, until it is time to take it away.
     _holding: Option<Task<()>>,
+    /// The look at the Mac that was begun when the window came to the front again (`back_in_front`).
+    _again: Option<Task<()>>,
     /// Where the agents' folders are, for what Continue writes (none: this Mac as it is).
     places: Option<Places>,
     scroll: ScrollHandle,
@@ -425,6 +455,13 @@ impl WelcomeView {
         }
         let mut view = Self::with(theme, Facts::here(), window, cx);
         view.ask(cx);
+        // Back from a terminal or a browser, where an agent may have been put in from the link of its row, the Mac is looked at again.
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.back_in_front(cx);
+            }
+        })
+        .detach();
         view
     }
 
@@ -449,6 +486,7 @@ impl WelcomeView {
             asked_at: Instant::now(),
             looking_least: looking_least(),
             _holding: None,
+            _again: None,
             places: facts.places,
             scroll: ScrollHandle::new(),
             edges_seen: Rc::new(Cell::new(None)),
@@ -524,6 +562,23 @@ impl WelcomeView {
             self.continue_now(cx);
         }
         cx.notify();
+    }
+
+    /// The window is in front again. The person may have gone to a terminal or a browser to put an agent in from the link of its row, and the rows say what the Mac had when the card opened: the Mac
+    /// is looked at again, off the thread that draws, and the programs are asked again, so that an agent that came is found and the card does not go on saying that it is not here.
+    fn back_in_front(&mut self, cx: &mut Context<Self>) {
+        if !worth_another_look(&self.rows, self.asking, self.asked_at.elapsed()) {
+            return;
+        }
+        // The look begins now: a window that is switched to again while it goes on does not begin another.
+        self.asked_at = Instant::now();
+        self._again = Some(cx.spawn(async move |this, cx| {
+            let now = cx.background_executor().spawn(async { quick_look() }).await;
+            let _ = this.update(cx, |this, cx| {
+                come_in(&mut this.rows, now);
+                this.ask(cx);
+            });
+        }));
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
