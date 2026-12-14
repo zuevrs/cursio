@@ -1224,6 +1224,8 @@ impl Workspace {
                     Command::PreviousPrompt | Command::NextPrompt | Command::SelectLastOutput | Command::CopyLastOutput | Command::SelectBlockOutput => {
                         command.listed_when(crate::os_words::windows_words()) && front.is_some_and(|tab| self.pane_is_a_terminal(tab.focused))
                     }
+                    // The menu of the model's chip, over a Thread whose chip opens it (the key Command-/ opens nothing over any other).
+                    Command::ChangeModel => command.listed_when(crate::os_words::windows_words()) && self.thread_with_a_model_menu(cx).is_some(),
                     // The next pane that wants a look: where there is none the press goes nowhere.
                     Command::NextAttention => command.listed_when(crate::os_words::windows_words()) && self.next_wanted(cx).is_some(),
                     // What acts on the tab or the pane in front does nothing in a window with no tab, which does not hear the keys of these either (`palette/needs_a_tab.rs`).

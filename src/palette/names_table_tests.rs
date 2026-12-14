@@ -45,6 +45,13 @@ const THINGS: &[Thing] = &[
         older: &["subscriptions", "plan", "billing"],
         russian: &["лимиты", "тариф", "аккаунт", "аккаунты", "логин", "вход"],
     },
+    Thing {
+        name: "the model of a Thread",
+        door: Command::ChangeModel,
+        english: &["model", "effort", "mode"],
+        older: &["thinking", "reasoning"],
+        russian: &["модель", "усилие", "режим"],
+    },
     Thing { name: "Plugins", door: Command::OpenPlugins, english: &["plugins", "plugin"], older: &["extensions"], russian: &["плагины", "расширения"] },
     Thing { name: "Diagnostics", door: Command::OpenDiagnostics, english: &["diagnostics"], older: &["doctor"], russian: &["диагностика"] },
     Thing { name: "Permissions", door: Command::OpenPermissions, english: &["permissions"], older: &["privacy"], russian: &["разрешения"] },

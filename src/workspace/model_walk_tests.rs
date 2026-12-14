@@ -194,6 +194,7 @@ const A_PAGE_OF_PROJECTS: &str = "opens a page of the palette that lists the win
 const A_PAGE_OF_TABS: &str = "opens a page of the palette that lists the window's other tabs to pick one for the pane in front, or a name for a new tab: the page is no part of the model, and a pick runs what the line `Move to...` of the pane's menu and `Break pane out to a tab` run";
 const A_FORWARD: &str = "closes or keeps a port forward of the Computer that the window is on, which is an ssh of this program; the walk's window is on no Computer, so the commands are not even listed there";
 const A_MUTE: &str = "mutes the tab in front or lets it speak again: what a muted tab holds back is told to the system (a banner, a sound, the Dock's number), which the walk has no ears for, and no check of it reads the arrangement";
+const NEEDS_A_CHIP: &str = "needs a Thread whose agent is up and has said what it can change, so that the chip at its foot has a menu to open; a stand-in pane is no Thread, so the command only says so (its own window test is in `palette_goes_somewhere_tests`)";
 const A_BAR_UNDER_A_PANE: &str = "opens the bar under the Terminal pane in front that goes back through the tape of the session server: the bar is the pane view's own state, and the walk's stand-in session serves no tape to ask for";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
@@ -392,6 +393,8 @@ fn part_of(command: Command) -> Part {
         | CopyLastOutput | SelectBlockOutput | ThreadPreviousPrompt | ThreadNextPrompt => Part::Out(NEEDS_A_TURN),
         // Stop the agent by name: the stop of the button at the field, which a stand-in pane has nothing running to be stopped by.
         StopAgent => Part::Out(NEEDS_A_RUNNING_TURN),
+        // The first menu of the model's chip, which the palette lists over a Thread that has one: a stand-in pane is none, so the command only says so.
+        ChangeModel => Part::Out(NEEDS_A_CHIP),
     }
 }
 

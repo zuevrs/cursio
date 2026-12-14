@@ -1,5 +1,5 @@
 //! The rows of the palette that are listed only where a press goes somewhere: Next and Previous tab, Answer the waiting agent, Go to the waiting agent, Fold other projects and Unfold the projects' tabs,
-//! and the commands of the blocks of a shell. Each was listed in every window, and pressed where there was nothing to go to it did nothing, or only said so in the corner or on the pill.
+//! the commands of the blocks of a shell, and the door to the menu of a Thread's model chip. Each was listed in every window, and pressed where there was nothing to go to it did nothing, or only said so in the corner or on the pill.
 //!
 //! The answers are what the handler of each command would find, asked without a window (the lines of the palette are made without one) and from the same functions where the handler has them
 //! (`projects_to_fold`). The one place that lists a command is the `match` of `Workspace::palette_entries`: it has an arm for each question here, and none for each command. A row is left out only
@@ -102,5 +102,22 @@ impl Workspace {
     /// Whether the pane `id` is a Terminal: not a Thread, not a Browser and not the page of a new tab. The blocks of a shell (its prompts and what its commands printed) are a Terminal's.
     pub(in crate::workspace) fn pane_is_a_terminal(&self, id: PaneId) -> bool {
         self.can_reset_terminal(id)
+    }
+
+    /// The Thread in the pane with the keyboard, where the chip of its model opens the first menu (the model, how much it thinks and the mode): what Command-/ asks for from the field. None over a
+    /// Terminal, a Browser or no pane, over a Thread whose agent is not up or has nothing to change (its foot has no chip), and over one whose chip opens a single list or none.
+    pub(in crate::workspace) fn thread_with_a_model_menu(&self, cx: &gpui_kit::App) -> Option<Entity<crate::chat_ui::ChatView>> {
+        let pane = self.panes.get(&self.tabs.get(self.active)?.focused)?;
+        let chat = pane.chat.clone().filter(|_| pane.shows_chat())?;
+        chat.read(cx).foot_opens_a_menu(cx).then_some(chat)
+    }
+
+    /// The press of `Change model, effort or mode`: the chip of the Thread opens its first menu at the next draw, as the key does. Where there is no such Thread (a key that the person gave
+    /// to the row, pressed over a Terminal) the pane says so, and nothing else happens.
+    pub(in crate::workspace) fn open_the_model_menu(&mut self, cx: &mut Context<Self>) {
+        match self.thread_with_a_model_menu(cx) {
+            Some(chat) => chat.update(cx, |chat, cx| chat.ask_model_menu_by_key(cx)),
+            None => self.say_plain_here(tr!("There is no model menu to open here").to_string(), cx),
+        }
     }
 }

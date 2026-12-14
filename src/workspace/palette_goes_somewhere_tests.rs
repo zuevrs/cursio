@@ -1,5 +1,5 @@
 //! The rows of the palette that are listed only where a press goes somewhere (`palette_goes_somewhere.rs`), state by state: Next and Previous tab, Answer the waiting agent, Go to the waiting
-//! agent, Fold other projects, Unfold the projects' tabs, and the commands of the blocks of a shell. Each table is one line for each state: what stands in the palette, and why. Where a
+//! agent, Fold other projects, Unfold the projects' tabs, the commands of the blocks of a shell, and the door to the menu of a Thread's model chip. Each table is one line for each state: what stands in the palette, and why. Where a
 //! press can be made without a shell around the window (the tab keys, the folds), the table is held to the press as well: a row is listed exactly where its press changes something, so that
 //! a row is never left out where it does something and never listed where it does nothing.
 
@@ -7,6 +7,7 @@ use super::palette_goes_somewhere::Waits;
 use super::*;
 use crate::palette::Choice;
 use crate::wire::{AgentState, PaneStatus};
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 use super::super::door_tests::{quiet_workspace, tab_of};
@@ -229,4 +230,81 @@ fn the_commands_of_the_blocks_of_a_shell_stand_over_a_terminal_and_not_over_a_th
     assert_eq!(listed(cx, &view, &BLOCKS), Vec::<Command>::new(), "a Thread is in front: it has no shell prompts and no command output");
     cx.update(|cx| view.update(cx, |ws, _| ws.active = 0));
     assert_eq!(listed(cx, &view, &BLOCKS), BLOCKS.to_vec(), "the Terminal is in front again: they are back");
+}
+
+const THREAD: PaneId = 93;
+const SHELL: PaneId = 94;
+
+fn setting(id: &str, name: &str, category: &str, current: &str, choices: &[(&str, &str)]) -> crate::chat::Setting {
+    crate::chat::Setting {
+        id: id.into(),
+        name: name.into(),
+        category: category.into(),
+        current: current.into(),
+        choices: choices.iter().map(|(value, name)| crate::chat::Choose { value: (*value).into(), name: (*name).into(), note: String::new(), group: String::new() }).collect(),
+        note: String::new(),
+    }
+}
+
+/// What a Claude Thread says it can change: the model, how much it thinks and the mode. The chip of such a Thread opens the first menu.
+fn three_things() -> crate::chat::Event {
+    crate::chat::Event::Settings {
+        items: vec![
+            setting("model", "Model", "model", "sonnet", &[("sonnet", "Claude Sonnet 4.5"), ("opus", "Claude Opus 4.1"), ("haiku", "Claude Haiku 4.5")]),
+            setting("effort", "Thinking", "thought_level", "high", &[("low", "Low"), ("medium", "Medium"), ("high", "High")]),
+            setting("mode", "Mode", "mode", "default", &[("default", "Default"), ("acceptEdits", "Accept Edits"), ("plan", "Plan")]),
+        ],
+    }
+}
+
+/// The Thread in `pane` hears what its agent said.
+fn tell(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId, said: &[crate::chat::Event]) {
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&pane].terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.hears(said, cx));
+    });
+    cx.run_until_parked();
+}
+
+/// Whether the palette lists the row for the menu of the model's chip, once a frame is drawn: the foot of a Thread is asked what it is made of at each of the window's frames.
+fn lists_the_models_row(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> bool {
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    listed(cx, view, &[Command::ChangeModel]) == [Command::ChangeModel]
+}
+
+/// What the pane with the keyboard says after a press of the row, if it says anything.
+fn after_a_press(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) -> Option<String> {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.run_command(Command::ChangeModel, window, cx))).expect("the window is open");
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        let id = ws.tabs.get(ws.active)?.focused;
+        ws.panes.get(&id)?.note.as_ref().map(|note| note.text.clone())
+    })
+}
+
+// The menu of the model's chip (the model, how much it thinks and the mode) is what Command-/ opens from the field of a Thread whose chip has one. The row of the palette is the same door, so
+// it stands exactly where that chip opens the menu: not over a Thread that has said nothing of what it can change, or whose agent has nothing to change or is gone, and not over a Terminal.
+#[gpui_kit::test]
+fn the_row_for_the_models_menu_stands_over_a_thread_whose_chip_opens_it_and_nowhere_else(cx: &mut TestAppContext) {
+    let home = crate::testkit::agent_sheet::test_home::TestHome::new("palette-chip");
+    let (_guard, handle, view) = super::super::agent_door_tests::window_of(cx, &home, &[(THREAD, "cursio"), (SHELL, "zsh")], false);
+    super::super::agent_door_tests::begins_a_thread(&view, THREAD, "Claude Code", &home, cx);
+    assert!(!lists_the_models_row(cx, handle, &view), "a Thread that has said nothing of what it can change has no chip");
+    tell(cx, &view, THREAD, &[three_things()]);
+    assert!(lists_the_models_row(cx, handle, &view), "three things to change: the chip opens the first menu, and the row is its door");
+    assert_eq!(after_a_press(cx, handle, &view), None, "the press goes to the chip of the Thread: nothing is said in the pane");
+    // The keyboard is in the Terminal beside the Thread: Command-/ opens nothing there, and the press says so.
+    cx.update(|cx| view.update(cx, |ws, _| ws.tabs[0].focused = SHELL));
+    assert!(!lists_the_models_row(cx, handle, &view), "a Terminal has no such chip");
+    assert_eq!(after_a_press(cx, handle, &view).as_deref(), Some("There is no model menu to open here"), "a key that a person gave the row says so over a Terminal");
+    cx.update(|cx| view.update(cx, |ws, _| ws.tabs[0].focused = THREAD));
+    assert!(lists_the_models_row(cx, handle, &view), "the Thread has the keyboard again: the row is back");
+    // The agent says it has nothing to change: no chip, no row. It says three things again: both are back.
+    tell(cx, &view, THREAD, &[crate::chat::Event::Settings { items: Vec::new() }]);
+    assert!(!lists_the_models_row(cx, handle, &view), "an agent that is up and has nothing to change has no chip");
+    tell(cx, &view, THREAD, &[three_things()]);
+    assert!(lists_the_models_row(cx, handle, &view), "it has three things to change again");
+    // The agent is gone: its foot has no chip.
+    tell(cx, &view, THREAD, &[crate::chat::Event::Over]);
+    assert!(!lists_the_models_row(cx, handle, &view), "a Thread whose agent is over has no chip to open");
 }

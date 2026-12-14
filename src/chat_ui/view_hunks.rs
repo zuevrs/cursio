@@ -451,8 +451,9 @@ impl ChatView {
     }
 
     /// The first menu of the model, asked for by its key from where the words are written (`opens_the_models`): the chip opens it at its next draw, as a press on it does, and it is
-    /// not taken back for what is written in the field. A Thread whose chip does not open that menu (a label, or one list where one agent only is ready) has nothing to open.
-    pub(super) fn ask_model_menu_by_key(&mut self, cx: &mut Context<Self>) {
+    /// not taken back for what is written in the field. A Thread whose chip does not open that menu (a label, or one list where one agent only is ready) has nothing to open. The palette's
+    /// row `Change model, effort or mode` asks it the same way, and only over a Thread whose chip does (`foot_opens_a_menu`).
+    pub fn ask_model_menu_by_key(&mut self, cx: &mut Context<Self>) {
         self.row.model_by_key.set(true);
         self.want_model_menu();
         cx.notify();

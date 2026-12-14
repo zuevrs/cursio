@@ -1038,6 +1038,9 @@ pub enum Command {
     /// window whose list of tabs has an edge while nothing waits (`one_row::window_door_is_drawn`), so this row is the door to the list that is always there. It is listed over a window that has
     /// a tab, as the list of notices is: the window with none draws no popover. It has no key of its own.
     ShowAutomations,
+    /// The first menu of the model's chip, over the field of the Thread with the keyboard: the model, how much it thinks and the mode, as Command-/ opens it from the field
+    /// (`ChatView::ask_model_menu_by_key`). It is listed where that chip opens the first menu and nowhere else (`Workspace::thread_with_a_model_menu`), and has no key of its own.
+    ChangeModel,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1393,6 +1396,7 @@ impl Command {
         Command::MovePaneUp,
         Command::MovePaneDown,
         Command::StopAgent,
+        Command::ChangeModel,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1748,6 +1752,7 @@ impl Command {
             Command::MovePaneDown => tr_const!("Move pane down"),
             Command::StopAgent => tr_const!("Stop the agent"),
             Command::ShowAutomations => tr_const!("Show automations"),
+            Command::ChangeModel => tr_const!("Change model, effort or mode"),
         }
     }
 
@@ -2171,7 +2176,8 @@ impl Command {
             | Command::NavButtons
             | Command::RestartShell
             | Command::StopAgent
-            | Command::ShowAutomations => return None,
+            | Command::ShowAutomations
+            | Command::ChangeModel => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
@@ -2756,6 +2762,7 @@ impl Command {
             Command::MovePaneDown => tr_const!("move pane down south swap shift side place arrange reorder pass beside split window"),
             Command::StopAgent => tr_const!("stop cancel interrupt halt abort end kill escape esc agent thread turn running working answer reply generating"),
             Command::ShowAutomations => tr_const!("automation automations schedule schedules scheduled list cron timer job jobs coming up recent runs standing agents window menu popover"),
+            Command::ChangeModel => tr_const!("model models effort thinking reasoning level mode access permissions switch pick choose composer"),
         }
     }
 }
@@ -6065,6 +6072,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Command(Command::StopAgent) => return "palette-stop-agent".to_string(),
         // `ctl palette-show-automations`: the row that opens the list of the automations; not counted among the commands either, so that the names of the rows after it do not move.
         Choice::Command(Command::ShowAutomations) => return "palette-show-automations".to_string(),
+        // `ctl palette-change-model`: the row that opens the menu of the model's chip over a Thread; not counted among the commands either, so that the names of the rows after it do not move.
+        Choice::Command(Command::ChangeModel) => return "palette-change-model".to_string(),
         Choice::Scheme(_) => "scheme",
         Choice::Style(_) => "style",
         Choice::Pick { .. } => "value",

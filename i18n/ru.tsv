@@ -9748,6 +9748,9 @@ move pane down south swap shift side place arrange reorder pass beside split win
 Stop the agent	Остановить агента
 Nothing is running	Ничего не выполняется
 stop cancel interrupt halt abort end kill escape esc agent thread turn running working answer reply generating	остановить стоп отмена отменить прервать прекратить завершить убить эскейп агент тред ход работает выполняется ответ генерация
+Change model, effort or mode	Сменить модель, усилие или режим
+model models effort thinking reasoning level mode access permissions switch pick choose composer	модель модели усилие размышления рассуждение уровень режим доступ разрешения сменить выбрать переключить композер
+There is no model menu to open here	Здесь нет меню модели
 Focus Pane	Фокус на панель
 Resize Pane	Изменить размер панели
 Move Pane	Переместить панель

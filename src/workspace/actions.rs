@@ -492,6 +492,7 @@ impl Workspace {
             }
             Command::UndoLastTurn => self.undo_last_turn(window, cx),
             Command::StopAgent => self.stop_the_agent(cx),
+            Command::ChangeModel => self.open_the_model_menu(cx),
             // The keys between the person's messages are the Thread's own (with the keyboard on it); these are their doors in the palette, for the Thread in front.
             Command::ThreadPreviousPrompt | Command::ThreadNextPrompt => {
                 let way = if command == Command::ThreadNextPrompt { crate::chat_ui::Toward::Next } else { crate::chat_ui::Toward::Previous };
