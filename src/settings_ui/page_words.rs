@@ -16,8 +16,8 @@ pub(super) const TOOLS_FOR_THREADS_ABOUT: &str =
 /// pages that happen to have it: the name is what was found first when the row stood alone.
 pub(super) const AGENTS_WITH_THE_TOOLS: &str = tr_const!("Tools per agent");
 
-/// The words that find that card, the row of the Threads at the head of it (its name, and the words of what it is: "cockpit" is what the
-/// Welcome still calls the tools, "Cockpit tools", so a person who read it there finds the switch by the word) and the note under it.
+/// The words that find that card, the row of the Threads at the head of it (its name, and the words of what it is: "cockpit" is what an
+/// older Welcome called the tools, "Cockpit tools", so a person who read it there finds the switch by the word) and the note under it.
 pub(super) const AGENTS_WITH_THE_TOOLS_WORDS: &str = "mcp tools claude codex cursor omp pi opencode threads in cursio thread chat chats acp cockpit give agents panes browser screen update take away restart start running finds knows learns";
 
 /// The note under that card: when the tools and MCP servers apply, which is what a person who gave them and sees nothing is looking for.

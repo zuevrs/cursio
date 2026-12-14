@@ -215,7 +215,7 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
 pub const SKILL_MARKDOWN: &str = "\
 # Cursio CLI Skill (`cursio --skill`)
 
-Cursio is a terminal cockpit and session server for coding agents. Any outer coding agent can inspect, drive, wait on, and coordinate panes, workers, browsers, git workflows, worktrees, and checkpoints via the `cursio` CLI.
+Cursio is an agentic development environment with a session server, and its `cursio` CLI lets an outer coding agent inspect, drive, wait on, and coordinate panes, workers, browsers, git workflows, worktrees, and checkpoints.
 
 ## Rules for Multi-Agent Orchestration
 1. **Only start or message other agents when the user asks you to** (for example, to hand work to another agent or review with another agent). **Use your own helpers for a short job inside one turn**; a Cursio worker is for work that should show in the person's window, outlive your turn, or need another agent's strength.

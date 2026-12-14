@@ -340,7 +340,7 @@ fn manual_words() -> String {
 /// The description of the built-in skill, which an agent's list of skills shows from its start on: the only thing that reaches an agent that has no start note. It says what Cursio is
 /// to the agent that may be in it (true on every machine: `$CURSIO_PANE` is set only inside) and when to read the skill, so that the agent is sent to the manual by what the
 /// user asks and not by a list of cases. At most 1024 characters, which the agents that read it cap it at.
-pub const SKILL_DESCRIPTION: &str = "Manual for working inside Cursio, the terminal app that runs coding agents in panes and Threads (you are inside it when $CURSIO_PANE is set). \
+pub const SKILL_DESCRIPTION: &str = "Manual for working inside Cursio, an agentic development environment for coding agents (you are inside it when $CURSIO_PANE is set). \
 Use it when the user asks for something about Cursio itself (its window, tabs, panes, sessions or other agents), or to start, message, wait for or answer other agents.";
 
 /// The lines that the person keeps, as the config says them now. In a test build it is the note as it was before the switches (`Kept::TODAY`) unless a test says otherwise

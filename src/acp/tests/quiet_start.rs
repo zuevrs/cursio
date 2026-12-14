@@ -1,5 +1,5 @@
 //! The start of a Thread asks nothing about the folder it works in (fix138). The card that held the session until a person had allowed the
-//! programs that a folder's own files name (`.mcp.json`, `.cursor/mcp.json`) is gone, as it is in no other cockpit that was looked at: the
+//! programs that a folder's own files name (`.mcp.json`, `.cursor/mcp.json`) is gone, as it is in no other app that was looked at: the
 //! agent reads those files itself, and what Cursio hands it is its own server and the Library's. So the session is asked for as soon as the
 //! agent has said hello, nobody is asked anything, and the Thread says nothing of a folder's programs.
 

@@ -1066,7 +1066,7 @@ fn complete_commands(
     }
     // 3. Always include `cursio` and `git` if matching.
     if "cursio".starts_with(word) {
-        found.push(Candidate::with_group("cursio", "Cursio terminal workspace CLI", "commands", false));
+        found.push(Candidate::with_group("cursio", "Cursio, an agentic development environment", "commands", false));
     }
     if "git".starts_with(word) {
         found.push(Candidate::with_group("git", "the stupid content tracker", "commands", false));

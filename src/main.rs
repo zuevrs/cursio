@@ -1,4 +1,4 @@
-//! Cursio: a terminal workspace in Rust, on GPUI.
+//! Cursio: an agentic development environment in Rust, on GPUI.
 //!
 //! This file is the command line. The window is `app`. Everything the session
 //! server needs works without it, so that a computer with no screen can run
@@ -685,7 +685,7 @@ use wire::Request;
 pub const BUILD: &str = env!("CURSIO_BUILD");
 
 const HELP_HEAD: &str = "\
-cursio: a terminal workspace
+cursio: an agentic development environment for coding agents
 
 usage: cursio                 open the window
        cursio open [PATH] [--machine NAME] [--focus]
@@ -1653,6 +1653,7 @@ mod tests {
         assert!(!blocks_of(&usage).contains_key("manager"), "{usage}");
         // The main dispatch prints `cursio: unknown option <word>\n\n<help>` and exits 2 for any unknown command.
         let out = format!("cursio: unknown option rig\n\n{usage}");
-        assert!(out.starts_with("cursio: unknown option rig\n\ncursio: a terminal workspace\n\nusage: cursio"), "{out}");
+        // Mended to the new fact: the about line of the help says what Cursio is as the package does, and no longer "a terminal workspace".
+        assert!(out.starts_with("cursio: unknown option rig\n\ncursio: an agentic development environment for coding agents\n\nusage: cursio"), "{out}");
     }
 }

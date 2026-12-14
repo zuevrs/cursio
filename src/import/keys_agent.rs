@@ -29,8 +29,8 @@ fn plain(text: &str) -> String {
 pub fn brief(blocks: &[Block], config_file: &Path, prefix: Option<&str>) -> String {
     let mut out = String::new();
     out.push_str(
-        "I moved to Cursio, a terminal for coding agents, and I want the keys I used in my old terminal to work there. Cursio read the key \
-         files that my old terminals left and made the lists below. Please finish this in Cursio's settings file.\n\n",
+        "I moved to Cursio, an agentic development environment for coding agents, and I want the keys I used in my old terminal to work there. \
+         Cursio read the key files that my old terminals left and made the lists below. Please finish this in Cursio's settings file.\n\n",
     );
     out.push_str(&format!("Cursio's settings file: {}\n", plain(&config_file.display().to_string())));
     out.push_str("Cursio reads it again when it is saved. If the file is not there yet, create it with only the lines you add.\n");
