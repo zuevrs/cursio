@@ -484,6 +484,8 @@ impl SettingsView {
         self.library.details = false;
         self.library.preview = None;
         self.library.picks = None;
+        // The read below takes the place of a look or a change that was still on its way: its answer will not come, so the wait for it goes too.
+        self.library.working = None;
         self.library_refresh(cx);
     }
 

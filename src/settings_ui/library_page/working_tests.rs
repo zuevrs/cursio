@@ -42,3 +42,22 @@ fn a_press_of_the_library_says_that_it_works_until_the_lines_are_in(cx: &mut Tes
     assert!(!stand.home().join("library/skills/hollow").exists());
     assert!(stand.home().join("library/skills/fine/SKILL.md").is_file(), "what can be read is not touched");
 }
+
+#[gpui_kit::test]
+fn a_page_opened_again_lets_go_of_a_wait_whose_answer_will_not_come(cx: &mut TestAppContext) {
+    let stand = Stand::new("library-working-let-go");
+    stand.file("library/skills/hollow/notes.txt", "kept in the library by hand\n");
+    let (_guard, handle, view) = settings_window(cx, Page::Customize, &Config::default());
+    cx.background_executor.run_until_parked();
+    drawn(cx, handle);
+    click(cx, handle, "library-remove-skill-hollow");
+    assert!(said(cx, &view).contains("library working"), "the press waits for the look");
+    // The page is opened again before the look is in: the read that follows takes the place of the look, so the page must not go on waiting for it.
+    cx.update(|cx| view.update(cx, |view, cx| view.library_open(cx)));
+    let seen = said(cx, &view);
+    assert!(!seen.contains("library working"), "{seen}");
+    cx.background_executor.run_until_parked();
+    drawn(cx, handle);
+    let seen = said(cx, &view);
+    assert!(!seen.contains("library working") && !seen.contains("library preview: "), "nothing waits and no look appears from a press that was let go: {seen}");
+}
