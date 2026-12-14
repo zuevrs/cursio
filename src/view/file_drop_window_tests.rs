@@ -85,3 +85,39 @@ fn a_file_let_go_on_a_pane_right_after_a_key_is_typed_there_as_well(cx: &mut Tes
     assert!(new.contains("plain.txt"), "the name of the file is typed where it was let go, the key before it or not: {new:?}");
     assert!(!pane.keyboard_was_last(cx), "files carried over the window are a pointer at work: the window is out of keyboard mode");
 }
+
+/// The pane is asked to run `words` in place of the login shell, as a shell of the menu of a new tab asks (`Terminal::program`), or none.
+fn run_in_place_of_the_shell(pane: &Pane, cx: &mut TestAppContext, words: Option<&[&str]>) {
+    cx.update(|cx| pane.terminal.update(cx, |terminal, _| terminal.program = words.map(|words| words.iter().map(|word| word.to_string()).collect())));
+}
+
+#[gpui_kit::test]
+fn a_file_let_go_on_a_pane_is_typed_in_the_words_of_the_shell_the_pane_runs(cx: &mut TestAppContext) {
+    // A name with a blank and a quote in it is where the shells' words differ: `'it'\''s mine.txt'` for the POSIX shells (fish among them), `'it''s mine.txt'` for PowerShell and `"it's mine.txt"` for `cmd`.
+    let file = std::env::temp_dir().join("cursio-drop-on-a-pane").join("it's mine.txt");
+    let pane = Pane::open(cx, 123, false);
+    let at = pane.middle(cx);
+    pane.move_to(cx, at);
+    let typed_after_a_drop = |cx: &mut TestAppContext, program: Option<&[&str]>| {
+        run_in_place_of_the_shell(&pane, cx, program);
+        let before = pane.sent(cx);
+        pane.let_go(cx, at, &file);
+        let typed = pane.sent(cx);
+        typed.strip_prefix(&before).unwrap_or(&typed).to_string()
+    };
+    let programs: [(&[&str], &str); 5] = [
+        (&["fish"], r"it'\''s mine.txt'"),
+        (&["/bin/zsh", "-l"], r"it'\''s mine.txt'"),
+        (&[r"C:\Program Files\Git\bin\bash.exe", "--login", "-i"], r"it'\''s mine.txt'"),
+        (&["pwsh", "-NoLogo"], "it''s mine.txt'"),
+        (&[r"C:\Windows\System32\cmd.exe"], "it's mine.txt\""),
+    ];
+    for (program, spelling) in programs {
+        let new = typed_after_a_drop(cx, Some(program));
+        assert!(new.contains(spelling), "{program:?}: the name is spelt for the shell the pane runs: {new:?}");
+    }
+    // The login shell names no program: the name is spelt for the shell that a new pane starts with.
+    let default = crate::os_shell::typed_form().quote(&file.to_string_lossy()).expect("a name with no control character");
+    let new = typed_after_a_drop(cx, None);
+    assert!(new.contains(&default), "a pane that runs no program of its own is typed to as the default shell is: {new:?}");
+}

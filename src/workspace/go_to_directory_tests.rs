@@ -106,6 +106,12 @@ fn shift_command_g_with_no_find_open_at_a_prompt_lists_the_folders_to_go_to_and_
     );
 }
 
+/// The pane `id` was asked to run `words` in place of the login shell (a shell of the menu of a new tab, `terminal_command`).
+fn run_in_place_of_the_shell(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId, words: &[&str]) {
+    let terminal = cx.update(|cx| workspace.read(cx).panes[&id].terminal.clone());
+    cx.update(|cx| terminal.update(cx, |terminal, _| terminal.program = Some(words.iter().map(|word| word.to_string()).collect())));
+}
+
 #[gpui_kit::test]
 fn the_folder_that_is_picked_is_gone_to_by_a_cd_that_the_pane_is_given_and_runs(cx: &mut TestAppContext) {
     let place = place("go-to-folder-pick");
@@ -115,7 +121,7 @@ fn the_folder_that_is_picked_is_gone_to_by_a_cd_that_the_pane_is_given_and_runs(
     press(cx, handle, "enter");
     // The line that takes a shell into the folder is of the shell's own kind (`os_shell::typed_form`): `cd` and the name quoted for a Unix shell, `Set-Location -LiteralPath` for the PowerShell that a pane has on Windows.
     let line = if cfg!(windows) {
-        super::go_to_directory::cd_command(&place.plain).expect("a name with no control character")
+        super::go_to_directory::cd_command(&place.plain, None).expect("a name with no control character")
     } else {
         format!("cd {}", crate::view::shell_quote(&place.plain.to_string_lossy()).expect("a name with no control character"))
     };
@@ -155,4 +161,18 @@ fn the_palette_has_go_to_folder_while_a_shell_is_at_its_prompt_and_not_while_a_p
     run_program_in(cx, &workspace, 1, "claude");
     run(cx, handle, &workspace, |_, _, _| {});
     assert!(!listed(cx), "an agent in the pane is not given a line to run");
+}
+
+#[gpui_kit::test]
+fn the_folder_that_is_picked_is_gone_to_in_the_words_of_the_shell_that_the_pane_runs(cx: &mut TestAppContext) {
+    let place = place("go-to-folder-program");
+    let (_guard, handle, workspace) = fresh(cx);
+    teach(cx, &workspace, &place);
+    // The pane was asked to run PowerShell, so the line is the one that PowerShell reads, whichever shell a new pane starts with (on a Unix, a POSIX one).
+    run_in_place_of_the_shell(cx, &workspace, 1, &["pwsh", "-NoLogo"]);
+    press(cx, handle, "cmd-shift-g");
+    press(cx, handle, "enter");
+    let sent = String::from_utf8(sent_to(cx, &workspace, 1)).expect("text");
+    let folder = place.plain.to_string_lossy().into_owned();
+    assert!(sent.starts_with("\u{15}Set-Location -LiteralPath ") && sent.contains(&folder) && sent.ends_with('\r'), "the line is PowerShell's `Set-Location`: {sent:?}");
 }

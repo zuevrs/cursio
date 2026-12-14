@@ -775,9 +775,8 @@ impl Typed for Cmd {
     }
 }
 
-/// The spelling of the shell that `shell` is. Only the window of a Windows asks (`typed_form`) and the tests, which try every shell on every system: a Unix
-/// types into the POSIX shell always, so this stands behind that `cfg` and not behind `allow(dead_code)` (`dead_rules`).
-#[cfg(any(windows, test))]
+/// The spelling of the shell that `shell` is: that of the shell a Windows starts a new pane with (`typed_form`), and of the program that a pane was asked to run in place of
+/// the login shell (`typed_form_in`).
 pub(crate) fn form_of(shell: &Path) -> &'static dyn Typed {
     match dialect_of(shell) {
         Dialect::Posix => &Posix,
@@ -786,9 +785,20 @@ pub(crate) fn form_of(shell: &Path) -> &'static dyn Typed {
     }
 }
 
+/// The spelling of what is typed into a pane that runs `program` (`Terminal::program`: the program and its words that the pane was asked to run in place of the login shell): that of
+/// the shell the program is (a Git Bash pane is spelt for Git Bash where PowerShell is the default, a PowerShell pane for PowerShell where the login shell is another), and where the
+/// pane runs the login shell and so names no program, that of the shell a new pane starts with (`typed_form`). A program that is no shell has the spelling of POSIX, as `dialect_of` says.
+pub(crate) fn typed_form_in(program: Option<&[String]>) -> &'static dyn Typed {
+    match program.and_then(<[String]>::first).filter(|first| !first.trim().is_empty()) {
+        Some(first) => form_of(Path::new(first)),
+        None => typed_form(),
+    }
+}
+
 /// The spelling of what is typed into the shell that a new pane starts: on a Unix always the POSIX one, as every line was written before; on
 /// Windows that of the shell the pane is started with (`pty::user_shell`: the `SHELL` that Git Bash or MSYS set, else the first of PowerShell 7,
-/// Windows PowerShell and `cmd` that is there), so that a line typed into a Git Bash pane is not spelt for PowerShell.
+/// Windows PowerShell and `cmd` that is there), so that a line typed into a Git Bash pane is not spelt for PowerShell. A pane that runs another
+/// program in place of that shell is spelt for that program (`typed_form_in`).
 pub(crate) fn typed_form() -> &'static dyn Typed {
     #[cfg(unix)]
     {
@@ -869,6 +879,10 @@ mod shell_there_tests;
 /// A name or a prompt typed into a shell is one word that the shell reads as that text (`Posix`, fish, PowerShell).
 #[cfg(test)]
 mod quote_tests;
+
+/// A pane that runs a program of its own is typed to in that program's spelling, and one that runs the login shell in the default shell's.
+#[cfg(test)]
+mod typed_in_tests;
 
 // The look at a shell that a pane is started with is bounded: a shell on a disk that does not answer is started as it was said.
 #[cfg(all(test, unix))]

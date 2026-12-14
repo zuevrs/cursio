@@ -2474,7 +2474,8 @@ impl TerminalView {
             cx.emit(TerminalViewEvent::Dropped(paths.paths().to_vec()));
             return;
         }
-        let Some(mut text) = quoted_paths(paths.paths()) else {
+        let program = self.terminal.read(cx).program.clone();
+        let Some(mut text) = quoted_paths(paths.paths(), program.as_deref()) else {
             cx.emit(TerminalViewEvent::NotTyped);
             return;
         };
@@ -3797,13 +3798,19 @@ pub(crate) const NOT_TYPED: &str = tr_const!("That name holds a control characte
 /// safe for every shell, for the line editor of a shell sees such a byte as a key (a line break sends the line, Ctrl-C or Esc cuts it)
 /// whatever is round it. Whoever was to type the name types nothing, and says why (`NOT_TYPED`).
 pub(crate) fn shell_quote(text: &str) -> Option<String> {
-    crate::os_shell::typed_form().quote(text)
+    shell_quote_in(None, text)
 }
 
-/// What a drop of files types: their paths quoted for the shell, one after the other. None when the name of one holds a control
+/// `shell_quote` for a pane that runs `program` (`Terminal::program`): in the quotes of that shell where the pane was asked to run one, and in those of a new pane's shell where it runs the login
+/// shell (`os_shell::typed_form_in`).
+pub(crate) fn shell_quote_in(program: Option<&[String]>, text: &str) -> Option<String> {
+    crate::os_shell::typed_form_in(program).quote(text)
+}
+
+/// What a drop of files types into a pane that runs `program`: their paths quoted for its shell (`shell_quote_in`), one after the other. None when the name of one holds a control
 /// character (see `shell_quote`): nothing of the drop is typed then.
-fn quoted_paths(paths: &[PathBuf]) -> Option<String> {
-    let quoted: Option<Vec<String>> = paths.iter().map(|path| shell_quote(&path.to_string_lossy())).collect();
+fn quoted_paths(paths: &[PathBuf], program: Option<&[String]>) -> Option<String> {
+    let quoted: Option<Vec<String>> = paths.iter().map(|path| shell_quote_in(program, &path.to_string_lossy())).collect();
     Some(quoted?.join(" "))
 }
 
@@ -3953,7 +3960,7 @@ mod tests {
 
     #[test]
     fn a_drop_types_the_paths_quoted_one_after_the_other_and_nothing_when_a_name_holds_a_control_character() {
-        let drop = |names: &[&str]| quoted_paths(&names.iter().map(PathBuf::from).collect::<Vec<_>>());
+        let drop = |names: &[&str]| quoted_paths(&names.iter().map(PathBuf::from).collect::<Vec<_>>(), None);
         // A Unix types to a POSIX shell, whose words are written out here; Windows types to the shell of the pane (PowerShell, `cmd`, or the one `SHELL` names), each with its own quotes
         // (`os_shell` holds them), so there the drop is what each name is as that shell says it, one after the other.
         let (plain, spaced) = (shell_quote("/tmp/a.txt").unwrap_or_default(), shell_quote("/tmp/My Files/b.txt").unwrap_or_default());

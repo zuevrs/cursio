@@ -18,10 +18,10 @@ fn not_here() -> String {
     tr_f!("The folders to go to are {}'s: a window of another computer lists none.", crate::this_computer::in_a_sentence())
 }
 
-/// The line that takes a shell into `folder`: `cd` with the name quoted for the shell (`os_shell::Typed`), without the line break that runs it. None when the name of the
-/// folder holds a control character, which nothing is typed for.
-pub(super) fn cd_command(folder: &Path) -> Option<String> {
-    let form = crate::os_shell::typed_form();
+/// The line that takes the shell of a pane that runs `program` (`Terminal::program`; none for the login shell) into `folder`: `cd` with the name quoted for that shell
+/// (`os_shell::typed_form_in`), without the line break that runs it. None when the name of the folder holds a control character, which nothing is typed for.
+pub(super) fn cd_command(folder: &Path, program: Option<&[String]>) -> Option<String> {
+    let form = crate::os_shell::typed_form_in(program);
     Some(form.enter(&form.quote(&folder.to_string_lossy())?))
 }
 
@@ -121,7 +121,8 @@ impl Workspace {
             self.say_here(tr!("Go to folder types a cd, so it needs a shell at its prompt: this pane has a program in it").to_string(), true, cx);
             return;
         }
-        let Some(line) = cd_command(folder) else {
+        let program = self.panes.get(&front).and_then(|pane| pane.terminal.read(cx).program.clone());
+        let Some(line) = cd_command(folder, program.as_deref()) else {
             self.say_here(tr!(crate::view::NOT_TYPED).to_string(), true, cx);
             return;
         };
@@ -138,9 +139,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_line_is_a_cd_into_the_folder_quoted_for_the_shell_and_none_for_a_name_with_a_control_character() {
-        assert_eq!(cd_command(Path::new("/p/app")).as_deref(), Some("cd /p/app"));
-        assert_eq!(cd_command(Path::new("/p/my app")).as_deref(), Some("cd '/p/my app'"));
-        assert_eq!(cd_command(Path::new("/p/it's")).as_deref(), Some("cd '/p/it'\\''s'"));
-        assert_eq!(cd_command(Path::new("/p/two\nlines")), None, "a line break would end the line: nothing is typed for it");
+        assert_eq!(cd_command(Path::new("/p/app"), None).as_deref(), Some("cd /p/app"));
+        assert_eq!(cd_command(Path::new("/p/my app"), None).as_deref(), Some("cd '/p/my app'"));
+        assert_eq!(cd_command(Path::new("/p/it's"), None).as_deref(), Some("cd '/p/it'\\''s'"));
+        assert_eq!(cd_command(Path::new("/p/two\nlines"), None), None, "a line break would end the line: nothing is typed for it");
     }
 }
