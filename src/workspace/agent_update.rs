@@ -736,6 +736,11 @@ impl Workspace {
             let words = run.state.sentence()?;
             Some(follow::Said { key: run.key, words, button: run.state.needs_the_person(), terminal: run.state.needs_the_person() })
         }));
+        // A row that `Update all` has not come to yet says what the list says of it, `Waiting`, and has no `Update`: the page offered the press that the list does not, beside the same row.
+        if let Some(batch) = &self.update.batch {
+            let queued: Vec<&'static str> = batch.waiting().filter(|key| !said.iter().any(|said| said.key == *key)).collect();
+            said.extend(queued.into_iter().map(|key| follow::Said { key, words: tr!(follow::WAITS).to_string(), button: false, terminal: false }));
+        }
         said
     }
 

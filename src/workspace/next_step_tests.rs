@@ -20,21 +20,22 @@ fn an_agent_that_is_not_installed_says_the_line_to_paste_or_where_to_look() {
 }
 
 #[test]
-fn an_update_that_stopped_says_that_update_tries_again_unless_the_reason_says_it() {
-    assert_eq!(update_failed_words("the download could not be started"), "The update stopped: the download could not be started. Press Update to try again.");
-    assert_eq!(update_failed_words("Bad checksum, so the file was removed."), "The update stopped: Bad checksum, so the file was removed. Press Update to try again.", "one full stop, the reason's own taken off");
+fn an_update_that_stopped_says_that_retry_tries_again_unless_the_reason_says_it() {
+    // MENDED to the new fact: after a stop the card's one button is `Retry` (`Choice::Retry`), and the sentence names it instead of `Update`, which the card does not show then.
+    assert_eq!(update_failed_words("the download could not be started"), "The update stopped: the download could not be started. Press Retry to try again.");
+    assert_eq!(update_failed_words("Bad checksum, so the file was removed."), "The update stopped: Bad checksum, so the file was removed. Press Retry to try again.", "one full stop, the reason's own taken off");
     assert_eq!(update_failed_words("the download did not come, so try again in a minute"), "The update stopped: the download did not come, so try again in a minute.", "a reason with its own step is not told twice");
     assert_eq!(update_failed_words("Cursio.exe is not beside the builds, so run the setup again"), "The update stopped: Cursio.exe is not beside the builds, so run the setup again.");
 }
 
 #[test]
-fn an_update_that_stopped_on_a_certificate_sends_a_mac_to_its_clock_and_any_other_road_failure_to_update() {
+fn an_update_that_stopped_on_a_certificate_sends_a_mac_to_its_clock_and_any_other_road_failure_to_retry() {
     // MENDED to the new fact: the card is given the reason of a failure of the road without its own "The download did not finish:" (`download::stopped_shown`), which the stop says already.
     let road = |why: &str| update_failed_words(why);
-    let step = if cfg!(target_os = "macos") { "Check the date and time of this Mac" } else { "Press Update to try again" };
+    let step = if cfg!(target_os = "macos") { "Check the date and time of this Mac" } else { "Press Retry to try again" };
     assert_eq!(road("the certificate was not accepted (direct)"), format!("The update stopped: the certificate was not accepted (direct). {step}."));
-    assert_eq!(road("no answer in time (direct)"), "The update stopped: no answer in time (direct). Press Update to try again.");
-    assert_eq!(road("the secure connection failed (direct)"), "The update stopped: the secure connection failed (direct). Press Update to try again.");
+    assert_eq!(road("no answer in time (direct)"), "The update stopped: no answer in time (direct). Press Retry to try again.");
+    assert_eq!(road("the secure connection failed (direct)"), "The update stopped: the secure connection failed (direct). Press Retry to try again.");
 }
 
 #[test]

@@ -528,14 +528,16 @@ fn a_whole_file_that_the_signed_list_does_not_stand_behind_is_removed_and_nothin
     std::fs::write(kit.serve.join("SHA256SUMS.sig"), DL_LIST_WRONG_SUM_SIG).unwrap();
     let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
     let words = download::Failure::NotTheSigned.words();
+    // MENDED to the new fact: the card says the stop in the words of the window (`Failure::shown`); the record keeps the English sentence as its key, and the page's standing is told that one.
+    let shown = download::Failure::NotTheSigned.shown();
     let stopped = to_ready(cx, handle, &view);
-    assert!(matches!(&stopped, Some(Phase::Failed(said)) if said == &words), "{stopped:?}");
+    assert!(matches!(&stopped, Some(Phase::Failed(said)) if said == &shown), "{stopped:?}");
     assert!(!kit.dmg.exists() && !sum_file_of(&kit).exists(), "the file that the signed list does not stand behind is not kept");
     let lines = kit.lines();
     assert!(!lines.iter().any(|line| line.starts_with("hdiutil ")), "nothing was opened: {lines:?}");
     assert!(!kit.stage().exists());
     assert_eq!(kit.version_of(&kit.app), INSTALLED);
-    assert!(detail(cx, &view).contains(&words), "the card says why: {}", detail(cx, &view));
+    assert!(detail(cx, &view).contains(&shown), "the card says why: {}", detail(cx, &view));
     assert_eq!(cx.update(|cx| view.read(cx).update_standing()), Standing::Failed(words), "and so does the page");
     // A stop is the person's to press again: looked at again, nothing is begun.
     cx.update(|cx| view.update(cx, |ws, cx| ws.update_auto(cx)));

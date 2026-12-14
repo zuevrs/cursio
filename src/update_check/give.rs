@@ -13,7 +13,7 @@ use crate::update_version::{is_newer, is_newer_major, is_version};
 use crate::vendors::VendorSpec;
 
 /// What the card of an agent says of a copy whose way has no line of the card: the words of the row that the Terminal's press stands under, and of the run that found it out (`Needs::Way`).
-pub const NO_LINE: &str = tr_const!("Update has no line for the way it was installed");
+pub const NO_LINE: &str = tr_const!("Update does not know how this copy was installed");
 
 /// What an update can be given to one copy.
 #[derive(Clone, Debug, PartialEq, Eq)]

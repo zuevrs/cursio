@@ -373,6 +373,10 @@ fn update_all_runs_the_rows_one_after_the_other_in_the_order_of_the_list_and_a_f
     // The first goes and the second waits for it, and the head says where it has got to.
     assert_eq!(runs_of(cx, &scene), [("claude", State::Running)]);
     assert!(scene.2.read_with(cx, |ws, _| ws.agent_update_waits("codex") && !ws.agent_update_waits("claude")));
+    // The page is told the same of the one that waits: the list's own word and no button, so that the page does not offer the press that the list does not.
+    let said = scene.2.read_with(cx, |ws, _| ws.agent_update_said());
+    assert!(said.iter().any(|said| said.key == "codex" && said.words == tr!(crate::update_check::follow::WAITS) && !said.button && !said.terminal), "{said:?}");
+    assert!(said.iter().all(|said| said.key != "claude" || said.words != tr!(crate::update_check::follow::WAITS)), "the one that goes is not told as waiting: {said:?}");
     let described = scene.2.read_with(cx, |ws, cx| ws.describe_update(cx)).expect("the notice has rows");
     assert!(described.contains("update all: 1 of 2\n"), "{described}");
     assert!(described.contains("Codex 0.162.0 -> 0.164.0 [Waiting]"), "{described}");

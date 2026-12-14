@@ -241,10 +241,12 @@ fn cursio_has_one_word_for_how_it_stands_and_the_line_under_its_name_says_where_
     assert_eq!(detail(cx, &view, "Cursio"), versions, "the search is given the line that the row says");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("about-update") && !boxes.has("about-update-show") && !boxes.has("updates-retry-cursio"), "`Update` is the button until the file is whole");
+    // MENDED to the new fact: a download that failed says it in plain words of the window's language under the name (`Standing::said`), the same sentence that the card says; the record's own words
+    // are what `Copy details` takes (below).
     for (standing, says, line) in [
         (Standing::Waiting, Says::Waiting, "Waits until no agent is at work"),
         (Standing::Going, Says::Updating, "Downloading 0.1.0-alpha.99"),
-        (Standing::Failed("Bad checksum, so the file was removed".to_string()), Says::Failed, "Bad checksum, so the file was removed"),
+        (Standing::Failed("Bad checksum, so the file was removed".to_string()), Says::Failed, "The download was damaged and removed"),
     ] {
         tell(cx, &view, standing.clone());
         assert_eq!(cursio(cx, &view), (says, line.to_string()), "{standing:?}");
@@ -276,7 +278,7 @@ fn a_download_that_failed_has_retry_and_copy_details_and_retry_asks_the_window_f
     assert!(!boxes.has("about-update"), "`Retry` is the one way to try again: no second button that opens the page of the release");
     click(cx, handle, "updates-copy-cursio");
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
-    assert_eq!(copied.as_deref(), Some("Bad checksum, so the file was removed"), "the words under the name are what goes on the clipboard");
+    assert_eq!(copied.as_deref(), Some("Bad checksum, so the file was removed"), "the record's own words go on the clipboard, for a person who tells the fault to someone");
     let asked = Rc::new(RefCell::new((0, Vec::new())));
     let heard = asked.clone();
     cx.update(|cx| {

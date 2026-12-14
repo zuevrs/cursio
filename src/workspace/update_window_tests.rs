@@ -61,6 +61,7 @@ fn open(cx: &mut TestAppContext, width: f32, name: &str, phase: Phase) -> (crate
 struct Seen {
     boxes: BTreeMap<String, [f32; 4]>,
     choice: Option<Choice>,
+    head: String,
     detail: String,
     note: Option<&'static str>,
     said: String,
@@ -76,6 +77,7 @@ fn look(cx: &mut TestAppContext, width: f32, name: &str, phase: Phase) -> Seen {
         Seen {
             boxes: all,
             choice: card.first().and_then(|row| ws.update_choice(row)),
+            head: ws.update_card_headline(&card),
             detail: ws.update_card_detail(&card),
             note: ws.update_inside_note(&card),
             said: ws.describe(cx),
@@ -156,7 +158,7 @@ fn the_card_of_the_update_from_the_window_says_downloading_ready_and_another_lan
         });
         assert!(matches!(phase, Some(Phase::Failed(_))), "the update stopped, and said why: {phase:?}");
         assert!(said.contains("[update stopped] (card up)\n") && panes, "nothing was ended: {said}");
-        assert!(drawn(&all, "update-card-update") && drawn(&all, "update-mark"), "the card is back with Update: {:?}", all.keys().collect::<Vec<_>>());
+        assert!(drawn(&all, "update-card-update") && drawn(&all, "update-mark"), "the card is back with its one button: {:?}", all.keys().collect::<Vec<_>>());
     }
 
     // `Not now` is what puts a card away that asked about the panes: the update stays where it was, and the mark, which says so, stays.
@@ -168,4 +170,42 @@ fn the_card_of_the_update_from_the_window_says_downloading_ready_and_another_lan
     let (phase, said) = cx.update(|cx| (workspace.read(cx).update.inside.as_ref().map(|inside| inside.phase.clone()), workspace.read(cx).describe(cx)));
     assert_eq!(phase, Some(another()), "Not now leaves the update as it was");
     assert!(said.contains("[ready, panes must end] (mark only)\n"), "{said}");
+}
+
+#[gpui_kit::test]
+fn the_headline_and_the_button_of_the_card_follow_the_step_and_a_stop_offers_retry(cx: &mut TestAppContext) {
+    let steps = [
+        (Phase::File, Choice::Nothing),
+        (Phase::Ready(Language::Same), Choice::Restart),
+        (Phase::Failed("stand-in".to_string()), Choice::Retry),
+    ];
+    let mut heads = Vec::new();
+    for (at, (phase, choice)) in steps.into_iter().enumerate() {
+        let seen = look(cx, 520.0, &format!("follows-{at}"), phase.clone());
+        assert_eq!(seen.choice, Some(choice), "{phase:?}");
+        assert!(seen.head.contains(NEWEST), "{phase:?}: the headline says which version: {}", seen.head);
+        heads.push(seen.head);
+    }
+    // It said the same at every step before; each step has its own words now, and the card of a stop is the one a person met before it began.
+    assert!(heads[0] != heads[1] && heads[1] != heads[2] && heads[0] != heads[2], "one headline for every step: {heads:?}");
+    // A stop has a button, and it is the one that asks again.
+    assert!(Choice::Retry.label().is_some() && Choice::Retry != Choice::Update);
+}
+
+#[gpui_kit::test]
+fn a_card_that_asked_about_a_program_offers_restart_anyway_and_the_page_is_told_why_it_waits(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = open(cx, 520.0, "held", Phase::Ready(Language::Same));
+    let now = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            (ws.update.card.first().and_then(|row| ws.update_choice(row)), ws.update_told().held)
+        })
+    };
+    assert_eq!(now(cx), (Some(Choice::Restart), false), "nothing was asked: the plain button, and the page has nothing to say");
+    // The card asked about a program of the quick terminal that the restart would end: the next press is the person's yes, and the button and the page say so.
+    cx.update(|cx| workspace.update(cx, |ws, _| ws.update.inside.as_mut().expect("the update").asked = Some(std::time::Duration::from_secs(1))));
+    assert_eq!(now(cx), (Some(Choice::Anyway), true));
+    // Only a restart is held: a stop is a stop, whatever was asked before it.
+    cx.update(|cx| workspace.update(cx, |ws, _| ws.update.inside.as_mut().expect("the update").phase = Phase::Failed("stand-in".to_string())));
+    assert_eq!(now(cx), (Some(Choice::Retry), false));
 }

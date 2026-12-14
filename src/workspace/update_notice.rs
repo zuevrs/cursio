@@ -1256,15 +1256,19 @@ impl Workspace {
         // Before a step is begun the card says what the button does, and where the window starts the new build by itself that says when (`Newer::detail_when`). A card that is up belongs to a window
         // whose look is on and that is this computer's (`update_rows` has nothing for any other), so the switch alone tells whether it does.
         let text = match card {
+            // The file came by itself and stands whole: the button has nothing left to download, and the card does not promise it.
+            [one] if one.action == Action::InWindow && !self.update_goes_by_itself() && matches!(self.update_standing(), update_check::download::Standing::Whole(_)) => {
+                tr!("Update gets it ready. You restart when you choose.").to_string()
+            }
             [one] => one.detail_when(self.update_goes_by_itself()),
             _ => detail_drawn(card),
         };
-        match (card, self.update_download_word()) {
-            ([one], Some(word)) if one.action.agent().is_none() => {
-                let mut letters = word.chars();
-                let first = letters.next().map(|letter| letter.to_uppercase().collect::<String>()).unwrap_or_default();
-                format!("{text} {first}{}.", letters.as_str())
-            }
+        // How the download of Cursio stands is said in the words that the page of the updates says it in (`Standing::said`): the download that went, came or failed, and why.
+        match card {
+            [one] if one.action.agent().is_none() => match self.update_standing().said(self.update.download_trust(&one.newest), &one.newest) {
+                Some(said) => format!("{text} {said}."),
+                None => text,
+            },
             _ => text,
         }
     }
@@ -1537,7 +1541,7 @@ impl Workspace {
         // `Restart when idle`: where the new build is there and the panes can stay, the person may ask for the start to wait until no agent is at work or asks them something. While it waits the card says
         // what for, and `Cancel` takes the place of `Later`, as a card that was put away would leave a wait that nothing shows. With no agent at work or asking there is nothing to wait for (`Restart
         // to update` is the same thing then), so the button is offered only where one is.
-        let restart = choice == Some(super::update_window::Choice::Restart);
+        let restart = matches!(choice, Some(super::update_window::Choice::Restart | super::update_window::Choice::Anyway));
         let waiting = restart && self.update.when_idle.is_some();
         let agents = if restart { self.update_agents_busy(cx) } else { super::update_window::Busy::default() };
         let idle_button = (restart && !waiting && !agents.idle()).then(|| {
@@ -1634,7 +1638,7 @@ impl Workspace {
                     .gap(px(anatomy::GAP))
                     // A press on the card is not a press on the pane under it.
                     .occlude()
-                    .child(anatomy::head(&theme, headline(&card), lines))
+                    .child(anatomy::head(&theme, self.update_card_headline(&card), lines))
                     .child(foot),
                 || "update-card".to_string(),
             ),

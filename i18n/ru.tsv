@@ -6202,6 +6202,7 @@ Thread copied as Markdown	Тред скопирован как Markdown
 {} {} is out	{} {}: вышла новая версия
 Update opens the download page.	«Обновить» откроет страницу загрузки.
 Update downloads it. You restart when you choose.	«Обновить» скачает новую версию. Перезапуск — когда вы решите.
+Update gets it ready. You restart when you choose.	«Обновить» подготовит новую версию. Перезапуск — когда вы решите.
 Cursio starts it by itself when you are away and nothing is running or waiting for you.	Cursio запустит её сам, когда вас нет на месте и ничего не работает и не ждёт вас.
 Update runs `{line}`.	«Обновить» запускает `{line}`.
 `{line}` will {words}.	`{line}` по словам самого агента: «{words}».
@@ -6225,7 +6226,7 @@ Update asks you a question	Обновление задаёт вопрос
 Update is not allowed to write where it is installed	Обновлению нельзя записывать туда, где установлен агент
 Update took more than {}	Обновление шло дольше, чем {}
 Update could not find the agent in your shell	Обновление не нашло агента в вашей оболочке
-Update has no line for the way it was installed	У обновления нет строки для того способа, которым он установлен
+Update does not know how this copy was installed	Обновление не знает, как установлена эта копия
 its version could not be read: {}	не удалось прочитать версию: {}
 it is still on {}	он по-прежнему на {}
 The update of {name} failed	Не удалось обновить {name}
@@ -6241,23 +6242,29 @@ Update and end the panes	Обновить и завершить панели
 # src/workspace/update_window.rs
 The launcher and the small program that starts Cursio stay as they are. When a release says so, run the setup again.	Лаунчер и небольшая программа, запускающая Cursio, остаются как есть. Когда релиз об этом сообщит, запустите установку снова.
 The old Cursio stays in Cursio's own folder until the next update, for a way back.	Старый Cursio остаётся в собственной папке Cursio до следующего обновления — на случай, если понадобится вернуться.
-Restart to update	Перезапустить для обновления
+Restart to update	Перезапустить
 Restart when idle	Перезапустить при простое
 Open download page	Открыть страницу загрузки
 Cursio restarts when you have answered your agents’ questions.	Cursio перезапустится, когда вы ответите на вопросы агентов.
 Cursio restarts when the agents at work have stopped.	Cursio перезапустится, когда агенты закончат работу.
 Cursio restarts when nothing is running and you have been away for a few minutes.	Cursio перезапустится, когда ничего не работает, а вы отошли на несколько минут.
 Cursio restarts in a moment.	Cursio сейчас перезапустится.
-The quick terminal is running a program that restarting ends, so the update waits. Press again to restart anyway.	В быстром терминале работает программа, которую завершит перезапуск, поэтому обновление ждёт. Нажмите ещё раз, чтобы всё равно перезапустить.
+The quick terminal is running a program that the restart would end.	В быстром терминале работает программа, которую завершит перезапуск.
+Restart anyway	Всё равно перезапустить
 The update stopped: {why}	Обновление остановлено: {why}
-Press Update to try again	Нажмите «Обновить», чтобы повторить
+Press Retry to try again	Нажмите «Повторить попытку»
 Opening the download	Открываем загрузку
 Checking the new build	Проверяем новую сборку
-Downloaded and checked. Your panes cannot go on in this build; Update and end the panes closes them.	Скачано и проверено. Панели не смогут продолжить в этой сборке; «Обновить и завершить панели» закроет их.
-Downloaded and checked. Restart to update opens the new build; your panes and agents keep running.	Скачано и проверено. «Перезапустить для обновления» откроет новую сборку; ваши панели и агенты продолжат работать.
+Downloaded and checked. Your panes cannot go on in this build, so the restart ends them.	Скачано и проверено. Панели не смогут продолжить в этой сборке, поэтому перезапуск их завершит.
+Downloaded and checked. Your panes and agents keep running while the new build opens.	Скачано и проверено. Ваши панели и агенты продолжат работать, пока открывается новая сборка.
+Updating {name} to {version}	Обновление {name} до {version}
+{name} {version} is ready	{name} {version} готов
 The download matches the checksums that this release signed.	Скачанный файл совпадает с контрольными суммами, которые подписал этот релиз.
 This release is not signed, so only its own checksum was checked.	Этот релиз не подписан, поэтому проверена только его собственная контрольная сумма.
 downloading	скачивание
+waiting to download	ждёт загрузки
+downloaded	скачано
+download failed	загрузка не удалась
 opening	открытие
 checking	проверка
 ready to restart	готово к перезапуску
@@ -7809,11 +7816,11 @@ the request was stopped	запрос был остановлен
 the address is not valid	некорректный адрес
 the address of GitHub could not be found	адрес GitHub не найден
 the address of the proxy could not be found	адрес прокси не найден
-it answered with an error	сервер ответил ошибкой
+the server answered with an error	сервер ответил ошибкой
 the file could not be written	файл не удалось записать
 the secure connection failed	не удалось установить защищённое соединение
 the certificate was not accepted	сертификат не принят
-it was redirected too many times	слишком много перенаправлений
+the request was redirected too many times	запрос слишком много раз перенаправлялся
 the answer from GitHub could not be read	не удалось прочитать ответ GitHub
 GitHub sent it somewhere else	GitHub отправил запрос по другому адресу
 GitHub has no such page for it	у GitHub нет такой страницы
@@ -9732,8 +9739,8 @@ Started by a review being asked on pull request #{number}	Запущено из-
 Started by the checks of pull request #{number} failing	Запущено из-за упавших проверок пулл-реквеста #{number}
 It last printed: {line}	Последнее, что он напечатал: {line}
 open the page it shows and confirm the code it prints	откройте страницу, которую он показывает, и подтвердите код, который он печатает
-it came with Homebrew, which an npm line would not update: run `brew upgrade {}`	он установлен через Homebrew, а команда npm его не обновит: выполните `brew upgrade {}`
-it came with Homebrew, which an npm line would not update: update it with brew	он установлен через Homebrew, а команда npm его не обновит: обновите его через brew
+it came with Homebrew, so update it there: run `brew upgrade {}`	он установлен через Homebrew, поэтому обновите его там: выполните `brew upgrade {}`
+it came with Homebrew, so update it there with brew	он установлен через Homebrew, поэтому обновите его там через brew
 Focus pane left	Фокус на левую панель
 Focus pane right	Фокус на правую панель
 Focus pane up	Фокус на верхнюю панель
@@ -9866,6 +9873,19 @@ Downloading	Скачиваем
 Downloaded and checked	Скачано и проверено
 Downloaded, checked and signed	Скачано, проверено и подписано
 Downloaded and checked, not signed	Скачано и проверено, без подписи
+This version cannot be downloaded	Эту версию нельзя скачать
+No download for this {computer}	Для этого {computer} нет загрузки
+The download came from another place	Загрузка пришла с другого адреса
+The download could not be checked	Загрузку не удалось проверить
+The download was damaged and removed	Загрузка повреждена и удалена
+The file was too big and was removed	Файл слишком большой и удалён
+The file was empty and was removed	Файл пустой и удалён
+The download could not be saved: {why}	Загрузку не удалось сохранить: {why}
+The download could not be checked, so it was removed: {why}	Загрузку не удалось проверить, поэтому она удалена: {why}
+The release could not be verified	Релиз не удалось проверить
+The release does not list this file	Релиз не содержит этот файл
+The file does not match the release	Файл не совпадает с релизом
+The release is not signed	Релиз не подписан
 Last checked	Последняя проверка
 Not yet	Ещё нет
 Nothing is checked, so nothing is listed	Ничего не проверяется, поэтому список пуст

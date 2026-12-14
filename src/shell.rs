@@ -1386,6 +1386,10 @@ impl Shell {
             }
             // A window of a Computer was asked for the look: the app is on this Mac, so this Mac's window makes it.
             WorkspaceEvent::CheckForUpdates => self.check_for_updates(cx),
+            // A look began: the About page, when it is open, says that it looks until the answer comes.
+            WorkspaceEvent::UpdateLooking => {
+                self.in_settings_window(cx, |settings, _, cx| settings.update_looking(cx));
+            }
             // The look ended in a sentence: the About page, when it is open, shows it where the press was.
             WorkspaceEvent::UpdateChecked(sentence) => {
                 let sentence = sentence.clone();

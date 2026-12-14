@@ -21,7 +21,7 @@ fn a_newer(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
 
 /// The window tells the page how the update from the window stands: the version and stage, or none, and whether a start by itself still waits.
 fn told(cx: &mut TestAppContext, view: &Entity<SettingsView>, version: &str, stage: Option<Stage>, by_itself: bool) {
-    let told = Told { stage: stage.map(|stage| (version.to_string(), stage)), by_itself };
+    let told = Told { stage: stage.map(|stage| (version.to_string(), stage)), by_itself, held: false };
     cx.update(|cx| view.update(cx, |view, cx| view.update_inside(told, cx)));
 }
 

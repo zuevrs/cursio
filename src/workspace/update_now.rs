@@ -52,6 +52,9 @@ impl Workspace {
                 let (Some(repo), Some(program)) = (repo, program) else { return };
                 self.update.pressed = Some(now);
                 self.update.said = None;
+                // The page of the updates says that a look is out, whoever asked for it (a press, or the page's own look as it opens), until the answer comes: a press on its button while the look is out
+                // is the same look and not a press that does nothing.
+                cx.emit(WorkspaceEvent::UpdateLooking);
                 // A press is where a person has just changed something (a proxy, a VPN): the way to GitHub is read again. So is a look after a failure: the network may be another one.
                 update_check::transport::forget();
                 let channel = self.config.update_channel();
@@ -70,9 +73,8 @@ impl Workspace {
         // Turned off while the look was out: what it found is not shown, and the sentence says why.
         if !self.config.check_updates() {
             self.update.retry = None;
-            if loud {
-                self.update_say(words::OFF.to_string(), true, cx);
-            }
+            // The page is told whether it was a press or not: it was told that a look is out.
+            self.update_say(words::OFF.to_string(), loud, cx);
             return;
         }
         let found = answer != Answer::Nothing;

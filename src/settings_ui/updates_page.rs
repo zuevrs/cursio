@@ -59,6 +59,12 @@ const FAILED_REASON_ROOM: f32 = 220.0;
 const WAITING_HINT: &str = tr_const!("Waits until no agent is at work");
 const NOT_CHECKED_HINT: &str = tr_const!("Press Check now");
 
+/// Whether a row stays in the card: the first rows always do, and past them only a thing that has something to say (a newer version, a line that changed nothing, an update that goes, or one that took
+/// and says so under its name for the moments that the window holds the words, `Updated to 2.1.9`). One that is on the newest with nothing to say is folded into the count under `Up to date`.
+pub(super) fn stays_in_the_card(rows_so_far: usize, says: Says, has_words: bool) -> bool {
+    rows_so_far < calm::ROWS_BEFORE_MORE || says != Says::UpToDate || has_words
+}
+
 /// How one thing stands, in the one word at the end of its row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Says {
@@ -136,11 +142,17 @@ pub(super) fn newer_hint(newer: &AgentNewer) -> String {
     }
 }
 
-/// What the window says of an update of an agent that it follows, as the one word of the page: a line that runs is `Updating`, one that took has nothing left to say (the words say which
-/// version it is on), one that stopped where the person must go on is `Needs you`, and one that ended and left its button is `Failed`.
+/// What the window says of an update of an agent that it follows, as the one word of the page: a line that runs is `Updating`, one that `Update all` has not come to yet is `Waiting`, one that took has
+/// nothing left to say (the words say which version it is on), one that stopped where the person must go on is `Needs you`, and one that ended and left its button is `Failed`.
 pub(super) fn said_says(said: &Said) -> Says {
     if !said.button {
-        if said.words == tr!(crate::update_check::follow::UPDATING) { Says::Updating } else { Says::UpToDate }
+        if said.words == tr!(crate::update_check::follow::UPDATING) {
+            Says::Updating
+        } else if said.words == tr!(crate::update_check::follow::WAITS) {
+            Says::Waiting
+        } else {
+            Says::UpToDate
+        }
     } else if said.terminal {
         Says::NeedsYou
     } else {
@@ -177,10 +189,25 @@ pub(super) fn server_says(apart: Apart, turn: &Turn, turns: bool) -> Says {
     }
 }
 
+/// What `Update` on the row of Cursio goes to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Go {
+    /// The window does it, as the button of its card does: the file, its check, and then `Restart`. Where this build brings a newer one in beside itself.
+    InWindow,
+    /// The page of the release opens in the browser: the way for a build that cannot put a new one in place.
+    Page(String),
+}
+
+/// Where `Update` of Cursio's row goes, for a build that does or does not bring a newer one in beside itself (`installs_itself`), with the page of the release for the build that does not. It was
+/// the page for every build, so a press here changed nothing on the page while the card of the same update downloaded it.
+pub(super) fn update_go(installs_itself: bool, release_page: &str) -> Go {
+    if installs_itself { Go::InWindow } else { Go::Page(release_page.to_string()) }
+}
+
 /// One thing that can be updated, before it is drawn.
-struct Thing {
+pub(super) struct Thing {
     /// What the names of its controls end in: `cursio`, `server`, or the key of the agent's card.
-    key: &'static str,
+    pub(super) key: &'static str,
     name: &'static str,
     /// The one line under the name.
     hint: String,
@@ -227,7 +254,7 @@ impl SettingsView {
         named(widgets::button(id, label, kind, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| press(this, window, cx))), move || probe).into_any_element()
     }
 
-    /// `Copy details` on a row that failed: the words under its name go on the clipboard, for a person who tells the fault to someone.
+    /// `Copy details` on a row that failed: the record's own words of the fault go on the clipboard, for a person who tells it to someone (the line under the name says it in plain words).
     fn updates_copy_button(&self, key: &str, words: String, cx: &mut Context<Self>) -> AnyElement {
         self.updates_button(format!("updates-copy-{key}"), tr!("Copy details"), Kind::Quiet, cx, move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(words.clone())))
     }
@@ -247,7 +274,9 @@ impl SettingsView {
                 if *stage == Stage::Ready && self.about.inside.by_itself {
                     buttons.push(self.updates_button("updates-later-cursio", tr!("Later"), Kind::Quiet, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateFromWindow(Act::Later))));
                 }
-                buttons.push(self.updates_button("updates-restart-cursio", tr!("Restart"), Kind::Secondary, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateFromWindow(Act::Restart))));
+                // The card asked about a program that the restart ends: the same press is the person's yes, and the button says so, as the card's does.
+                let label = if *stage == Stage::Ready && self.about.inside.held { tr!("Restart anyway") } else { tr!("Restart") };
+                buttons.push(self.updates_button("updates-restart-cursio", label, Kind::Secondary, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateFromWindow(Act::Restart))));
             }
             Stage::Stopped(words) => {
                 buttons.push(self.updates_button("updates-retry-cursio", tr!("Retry"), Kind::Secondary, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateFromWindow(Act::Update))));
@@ -271,6 +300,8 @@ impl SettingsView {
                     return match stage {
                         Stage::Downloading => (Says::Updating, tr_f!("Downloading {version}", version = newest)),
                         Stage::Installing => (Says::Updating, tr_f!("Installing {version}", version = newest)),
+                        // Why the restart waits for the person's word is the card's own sentence, without its full stop.
+                        Stage::Ready if self.about.inside.held => (Says::Ready, tr!(crate::workspace::update_told::HELD_WORDS).trim_end_matches('.').to_string()),
                         Stage::Ready => (Says::Ready, tr!(READY_HINT).to_string()),
                         Stage::Asks => (Says::Ready, tr!(ASKS_HINT).to_string()),
                         Stage::Starting => (Says::Updating, tr!(STARTING_HINT).to_string()),
@@ -278,12 +309,13 @@ impl SettingsView {
                     };
                 }
                 let standing = self.about.download().clone();
+                let said = standing.said(self.about.trust, &newest).unwrap_or_default();
                 match &standing {
                     Standing::Nothing => (Says::Available, format!("{installed} \u{2192} {newest}")),
                     Standing::Waiting => (Says::Waiting, tr!(WAITING_HINT).to_string()),
-                    Standing::Going => (Says::Updating, tr_f!("Downloading {version}", version = newest)),
-                    Standing::Whole(_) => (Says::Downloaded, standing.sentence_with(self.about.trust).unwrap_or_default()),
-                    Standing::Failed(words) => (Says::Failed, crate::update_check::download::words_shown(words)),
+                    Standing::Going => (Says::Updating, said),
+                    Standing::Whole(_) => (Says::Downloaded, said),
+                    Standing::Failed(_) => (Says::Failed, said),
                 }
             }
             None => match self.about.checked.as_deref() {
@@ -298,8 +330,9 @@ impl SettingsView {
         }
     }
 
-    /// Cursio's own row: what runs, the newest where it is another, how the download of it stands and the one act that goes with that: `Update` (which opens the page of the release, as it
-    /// always did) until the file is whole, and then the file's `Show in Finder`; a download that failed has `Retry` (the window fetches the file again at once, whatever the pause after a failure says: `Act::Download`) and `Copy details`.
+    /// Cursio's own row: what runs, the newest where it is another, how the download of it stands and the one act that goes with that: `Update`, which does what the button of the card does where
+    /// this build brings a newer one in beside itself (`update_go`) and opens the page of the release where it does not. A download that failed has `Retry` (the window fetches the file again at once,
+    /// whatever the pause after a failure says: `Act::Download`) and `Copy details`. Where the page of the release is the way, the file that came is shown in the folder (`Show in Finder`).
     fn updates_cursio(&self, cx: &mut Context<Self>) -> Thing {
         let (says, hint) = self.cursio_state();
         let mut buttons = Vec::new();
@@ -309,17 +342,23 @@ impl SettingsView {
         } else if let Some((_, url)) = self.about_newer().cloned() {
             let standing = self.about.download().clone();
             let whole = standing.file().map(Path::to_path_buf);
-            // The page has ONE filled button, its own act: `Update` until the file is whole, and then the file's `Show in Finder` (the lines are
-            // written one to a place so that `settings_kit_rules::PRIMARY_SITES` counts both). A download that failed has `Retry` and `Copy details` and no `Update` beside them: both would have
-            // been a way to try again, one that downloads and one that opens the page of the release, and nothing said which was which. The page of the release is `Update` again once the download is
-            // switched off (the row `Download updates`) or has not failed.
+            let go = update_go(installs_itself(), &url);
+            // The page has ONE filled button, its own act. Where the window does the update, that is `Update` in every state, and the file is only shown (`Show in Finder` is the quiet one); where the
+            // page of the release is the way, it is `Update` until the file is whole and then the file's `Show in Finder`. A download that failed has `Retry` and `Copy details` and no `Update` beside
+            // them: both would have been a way to try again, and nothing said which was which. `Update` is back once the download is switched off (the row `Download updates`) or has not failed.
             let failed = matches!(standing, Standing::Failed(_));
-            let update_kind = if whole.is_some() { Kind::Quiet } else { Kind::Primary };
+            let by_window = go == Go::InWindow;
+            let filled = Kind::Primary;
+            let update_kind = if whole.is_none() || by_window { filled } else { Kind::Quiet };
+            let show_kind = if by_window { Kind::Quiet } else { filled };
             if failed {
                 buttons.push(self.updates_button("updates-retry-cursio", tr!("Retry"), Kind::Secondary, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateFromWindow(Act::Download))));
             }
             if !matches!(standing, Standing::Going) && !failed {
-                buttons.push(self.updates_button("about-update", tr!("Update"), update_kind, cx, move |_, _, cx| crate::links::open(&url, cx)));
+                buttons.push(self.updates_button("about-update", tr!("Update"), update_kind, cx, move |_, _, cx| match &go {
+                    Go::InWindow => cx.emit(SettingsEvent::UpdateFromWindow(Act::Update)),
+                    Go::Page(url) => crate::links::open(url, cx),
+                }));
             }
             if let Standing::Failed(words) = &standing {
                 buttons.push(self.updates_copy_button("cursio", words.clone(), cx));
@@ -328,7 +367,7 @@ impl SettingsView {
                 buttons.push(self.updates_button(
                     "about-update-show",
                     tr!(crate::os_words::file_words(tr_const!("Show in Finder"))),
-                    Kind::Primary,
+                    show_kind,
                     cx,
                     move |_, _, _| crate::files::open(&path, crate::files::Open::Show),
                 ));
@@ -442,26 +481,24 @@ impl SettingsView {
         Thing { key, name: spec.display_name, hint: row.hint, says: row.says, buttons }
     }
 
-    /// The agents that the look found on this computer, the ones with something to say first (a newer version, an update that goes or ended), then the ones that are on the newest.
-    fn updates_agents(&self, cx: &mut Context<Self>) -> Vec<Thing> {
-        let mut seen: Vec<crate::vendors::VendorId> = Vec::new();
-        let mut things = Vec::new();
-        for newer in &self.about.agents {
-            seen.push(newer.vendor);
-            things.push(self.updates_agent(newer.vendor, Some(newer), cx));
-        }
-        for (vendor, _) in self.about.stuck.iter().chain(&self.about.held) {
-            if !seen.contains(vendor) {
-                seen.push(*vendor);
-                things.push(self.updates_agent(*vendor, None, cx));
+    /// The agents that the look found on this computer: the ones with something to say first (a newer version, a line that changed nothing, an update that goes or took), each in its place in the
+    /// order of the Agents page, so that a row stays where it was when its state changes (it jumped below the others when its line changed nothing); then the ones that are on the newest.
+    pub(super) fn updates_agents(&self, cx: &mut Context<Self>) -> Vec<Thing> {
+        use crate::vendors::VendorId;
+        let mut speaking: Vec<(VendorId, Option<&AgentNewer>)> = self.about.agents.iter().map(|newer| (newer.vendor, Some(newer))).collect();
+        let told = self.about.said.iter().filter_map(|said| crate::vendors::by_key(said.key));
+        for vendor in self.about.stuck.iter().chain(&self.about.held).map(|(vendor, _)| *vendor).chain(told) {
+            if !speaking.iter().any(|(one, _)| *one == vendor) {
+                speaking.push((vendor, None));
             }
         }
-        let told = self.about.said.iter().map(|said| said.key);
-        let looked = self.about.looks.iter().filter(|look| !look.installed.is_empty()).map(|look| look.key.as_str());
-        for key in told.chain(looked) {
-            let Some(vendor) = crate::vendors::by_key(key) else { continue };
-            if !seen.contains(&vendor) {
-                seen.push(vendor);
+        let order: Vec<VendorId> = crate::welcome::Agent::all().iter().copied().map(VendorId::from).collect();
+        speaking.sort_by_key(|(vendor, _)| order.iter().position(|one| one == vendor).unwrap_or(usize::MAX));
+        let mut things: Vec<Thing> = speaking.iter().map(|(vendor, newer)| self.updates_agent(*vendor, *newer, cx)).collect();
+        let looked = self.about.looks.iter().filter(|look| !look.installed.is_empty()).filter_map(|look| crate::vendors::by_key(&look.key));
+        for vendor in looked {
+            if !speaking.iter().any(|(one, _)| *one == vendor) {
+                speaking.push((vendor, None));
                 things.push(self.updates_agent(vendor, None, cx));
             }
         }
@@ -585,7 +622,8 @@ impl SettingsView {
         let mut rows = vec![self.updates_checked_row(cx)];
         let mut quiet = Vec::new();
         for thing in self.updates_things(cx) {
-            let stays = rows.len() < calm::ROWS_BEFORE_MORE || thing.says != Says::UpToDate;
+            let said = self.about.said.iter().any(|said| said.key == thing.key);
+            let stays = stays_in_the_card(rows.len(), thing.says, said);
             let row = self.updates_thing_row(thing);
             if stays { rows.push(row) } else { quiet.push(row) }
         }

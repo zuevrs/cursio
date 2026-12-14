@@ -219,6 +219,8 @@ pub fn prompt_is_back(tail: &str, line: &str) -> bool {
 /// The row while the line runs. The real ellipsis, as the other words of the window that say something goes on. This and the three rows below are the English
 /// keys of their words, which `Stage::sentence` asks for.
 pub const UPDATING: &str = tr_const!("Updating\u{2026}");
+/// The row of an agent that `Update all` has not come to yet: the word that the list says at its end (`Tail::Waiting`), which the page says in its own place too.
+pub const WAITS: &str = tr_const!("Waiting");
 /// The row when ten minutes went by (`BOUND`).
 pub const NOT_ENDED: &str = tr_const!("Update did not end: look at the tab");
 /// The row when the tab is gone.

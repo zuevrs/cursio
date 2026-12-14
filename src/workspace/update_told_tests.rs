@@ -32,15 +32,16 @@ fn every_phase_of_the_card_is_one_stage_of_the_page() {
 fn the_page_is_told_the_stage_and_the_version_of_the_update_and_whether_a_start_by_itself_waits(cx: &mut TestAppContext) {
     // One window holds the window lock at a time: each is let go of before the next one is opened.
     let (guard, _handle, view) = open(cx, "told-none", "install_updates = true\n", None, false);
-    assert_eq!(cx.update(|cx| view.read(cx).update_told()), Told { stage: None, by_itself: true }, "nothing was begun, and the switch is on");
+    // MENDED to the new fact: the page is also told whether the card waits for a yes about a program of the quick terminal (`held`); none of these asks.
+    assert_eq!(cx.update(|cx| view.read(cx).update_told()), Told { stage: None, by_itself: true, held: false }, "nothing was begun, and the switch is on");
     drop(guard);
     let (guard, _handle, view) = open(cx, "told-ready", "install_updates = true\n", Some(Phase::Ready(Language::Same)), true);
-    assert_eq!(cx.update(|cx| view.read(cx).update_told()), Told { stage: Some((NEWEST.to_string(), Stage::Ready)), by_itself: true });
+    assert_eq!(cx.update(|cx| view.read(cx).update_told()), Told { stage: Some((NEWEST.to_string(), Stage::Ready)), by_itself: true, held: false });
     drop(guard);
     let (_guard, _handle, view) = open(cx, "told-off", "install_updates = false\n", Some(another()), true);
     assert_eq!(
         cx.update(|cx| view.read(cx).update_told()),
-        Told { stage: Some((NEWEST.to_string(), Stage::Asks)), by_itself: false },
+        Told { stage: Some((NEWEST.to_string(), Stage::Asks)), by_itself: false, held: false },
         "a switch that is off starts nothing by itself, so there is nothing for Later to hold back"
     );
 }

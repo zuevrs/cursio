@@ -76,3 +76,23 @@ fn the_page_asks_nothing_when_the_switch_is_off(cx: &mut TestAppContext) {
     opened(cx, &view, true);
     assert_eq!(*asked.borrow(), 0, "updates are off: there is nothing to look for");
 }
+
+#[gpui_kit::test]
+fn a_look_that_is_out_keeps_the_page_looking_through_a_press_until_its_answer_comes(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = settings_window(cx, Page::Updates, &Config::default());
+    let tell = |cx: &mut TestAppContext, sentence: &str| cx.update(|cx| view.update(cx, |view, cx| view.update_checked(sentence.to_string(), cx)));
+    let now = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).about.checking);
+    // The window began a look of its own as the page opened: the page says that it looks, though nothing was pressed.
+    knows(cx, &view, 0, None, false);
+    cx.update(|cx| view.update(cx, |view, cx| view.update_looking(cx)));
+    assert!(now(cx), "a look is out");
+    // A press meanwhile is the same look: the window says again that it is out, and the page does not fall back to what it said before the look.
+    cx.update(|cx| view.update(cx, |view, cx| view.check_now(cx)));
+    tell(cx, now::CHECKING);
+    assert!(now(cx), "the press did not end the wait");
+    assert!(cx.update(|cx| view.read(cx).about.checked.is_none()), "and it kept no sentence of a look that has not answered");
+    // The answer ends the wait and is what the page says.
+    tell(cx, NO_NETWORK);
+    assert!(!now(cx));
+    assert_eq!(cx.update(|cx| view.read(cx).about.checked.clone()).as_deref(), Some(NO_NETWORK));
+}

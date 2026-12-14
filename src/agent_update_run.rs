@@ -459,8 +459,8 @@ pub fn is_from_brew(program: &Path) -> bool {
 /// is told the line that updates what that put there.
 pub fn brewed_words(brew: &str) -> String {
     match brew.strip_prefix("brew install ") {
-        Some(rest) => tr_f!("it came with Homebrew, which an npm line would not update: run `brew upgrade {}`", rest),
-        None => tr!("it came with Homebrew, which an npm line would not update: update it with brew").to_string(),
+        Some(rest) => tr_f!("it came with Homebrew, so update it there: run `brew upgrade {}`", rest),
+        None => tr!("it came with Homebrew, so update it there with brew").to_string(),
     }
 }
 
@@ -637,9 +637,14 @@ impl Batch {
         (self.at + 1, self.keys.len())
     }
 
+    /// The agents that the batch has not come to yet, in the order that it will.
+    pub fn waiting(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.keys.iter().skip(self.at + 1).copied()
+    }
+
     /// Whether this agent is one that the batch has not come to yet.
     pub fn is_waiting(&self, key: &str) -> bool {
-        self.keys.iter().skip(self.at + 1).any(|waiting| *waiting == key)
+        self.waiting().any(|waiting| waiting == key)
     }
 
     /// Goes on to the next agent: its key, or none where the batch is over.

@@ -2808,6 +2808,9 @@ pub enum WorkspaceEvent {
     /// The command that was typed into the Terminal tab that sets the Computer of this name up ended (`set_up_follow.rs`): told once to the Settings window, whose Computers page asks that
     /// Computer again, as its `Check` does, and shows what comes back.
     SetUpEnded(String),
+    /// A look for a newer Cursio began, asked for by a press or made by the window on its own (`update_now.rs`): told to the About page so that its row says that it looks until the
+    /// sentence of `UpdateChecked` comes, and a press on its button meanwhile is the same look.
+    UpdateLooking,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

@@ -122,14 +122,14 @@ const NO_ADDRESS: &str = tr_const!("the address of GitHub could not be found");
 pub(super) const NO_PROXY_ADDRESS: &str = tr_const!("the address of the proxy could not be found");
 const REFUSED: &str = tr_const!("the connection was refused");
 const LOST: &str = tr_const!("the connection was lost");
-const AN_ERROR: &str = tr_const!("it answered with an error");
+const AN_ERROR: &str = tr_const!("the server answered with an error");
 const NOT_WRITTEN: &str = tr_const!("the file could not be written");
 const TOO_SLOW: &str = tr_const!("no answer in time");
 const NOT_SECURE: &str = tr_const!("the secure connection failed");
 /// What curl says when the certificate that GitHub's address showed was not taken (`curl_words`): it ran out, it has not begun, nobody it trusts signed it. Its exit code cannot tell which, and the
 /// first of them is the one that a wrong clock of this computer makes of every certificate there is, so this reason is the one that `look_trouble` ends with the step of the clock.
 const NOT_ACCEPTED: &str = tr_const!("the certificate was not accepted");
-const TOO_MANY_TURNS: &str = tr_const!("it was redirected too many times");
+const TOO_MANY_TURNS: &str = tr_const!("the request was redirected too many times");
 const TOO_BIG: &str = tr_const!("the file is too big");
 pub(super) const NO_ANSWER: &str = tr_const!("the answer from GitHub could not be read");
 const MOVED: &str = tr_const!("GitHub sent it somewhere else");

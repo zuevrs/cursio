@@ -562,6 +562,8 @@ mod agents_update_said;
 mod updates_truth;
 // What the Updates page offers for a copy that its card's lines cannot reach, and says for one whose way has not got the newest yet.
 mod updates_reach;
+// Where `Update` of Cursio's row goes: the window's own update where the build installs itself, the page of the release where it cannot.
+mod updates_go;
 // The page of a newer Droid, Devin CLI, Hermes Agent and dsh, one test for each kind of feed.
 mod agents_update_feeds;
 // The step of a script that types into a field of the form of an Automation (b893): the field is replaced, no text empties it, a field the form has not is refused.

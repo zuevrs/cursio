@@ -74,6 +74,64 @@ fn an_update_that_took_leaves_nothing_to_press_when_the_words_that_said_so_are_l
 }
 
 #[gpui_kit::test]
+fn an_agent_that_update_all_has_not_come_to_waits_and_has_nothing_to_press(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Updates, &Config::default());
+    let behind = record("2.1.2", "2.1.9", false);
+    told(cx, &view, Vec::new(), &behind);
+    // `Update all` has another agent at work and this one is next in the line: the window says what its list says of the row (`Waiting`), and the page, which offered `Update` for it, does not.
+    let queued = Said { key: "claude", words: crate::update_check::follow::WAITS.to_string(), button: false, terminal: false };
+    told(cx, &view, vec![queued], &behind);
+    let (says, press, hint) = row(cx, &view);
+    assert_eq!((says, press), (Says::Waiting, None));
+    // The line under its name would only say the word again, so none is drawn: the rows keep one height while the batch goes from one to the next.
+    assert_eq!(hint, Says::Waiting.word());
+    assert!(!drawn(cx, handle).has("updates-update-claude"), "no button on a row that waits for its turn");
+    assert_eq!(runnable(cx, &view), 0, "and it is not counted for a second `Update all`");
+    // Its turn came and went: the batch says nothing of it, and the row has its press again.
+    told(cx, &view, Vec::new(), &behind);
+    let (says, press, _) = row(cx, &view);
+    assert_eq!((says, press), (Says::Available, Some(Press::Update)));
+}
+
+/// The keys of the agents' rows of the page, top to bottom.
+fn keys(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<&'static str> {
+    cx.update(|cx| view.update(cx, |view, cx| view.updates_agents(cx).iter().map(|thing| thing.key).collect()))
+}
+
+/// Where the page lists an agent: its place among the agents, in the order of the Agents page.
+fn place_of(key: &str) -> usize {
+    crate::welcome::Agent::all().iter().copied().map(VendorId::from).position(|vendor| vendor.spec().key == key).expect("an agent of the page")
+}
+
+#[gpui_kit::test]
+fn a_row_keeps_its_place_among_the_others_when_its_line_changed_nothing(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = settings_window(cx, Page::Updates, &Config::default());
+    let mut behind = record("2.1.2", "2.1.9", false);
+    behind.agents.push(AgentLook { key: "codex".into(), installed: "0.30.0".into(), newest: "0.31.0".into() });
+    told(cx, &view, Vec::new(), &behind);
+    let before = keys(cx, &view);
+    assert_eq!(before.len(), 2, "both agents are behind: {before:?}");
+    let mut in_order = before.clone();
+    in_order.sort_by_key(|key| place_of(key));
+    assert_eq!(before, in_order, "the rows stand in the order of the Agents page");
+    // The line of the agent that stands first ran to its end and changed nothing: it leaves the list of those with an `Update`, and its row has to stay where it was, not drop below the others.
+    let newest = behind.agents.iter().find(|look| look.key == before[0]).expect("its look").newest.clone();
+    behind.stick(before[0], &newest);
+    told(cx, &view, Vec::new(), &behind);
+    assert_eq!(keys(cx, &view), before);
+}
+
+#[test]
+fn a_thing_with_something_to_say_is_not_folded_away_past_the_rows_of_the_card() {
+    use crate::settings_ui::updates_page::stays_in_the_card;
+    let many = crate::settings_ui::calm::ROWS_BEFORE_MORE + 3;
+    assert!(stays_in_the_card(0, Says::UpToDate, false), "the first rows stay whatever they say");
+    assert!(!stays_in_the_card(many, Says::UpToDate, false), "an agent on the newest with nothing to say is folded into the count");
+    assert!(stays_in_the_card(many, Says::UpToDate, true), "one that took says so for the moments that the window holds the words");
+    assert!(stays_in_the_card(many, Says::Available, false) && stays_in_the_card(many, Says::Failed, false));
+}
+
+#[gpui_kit::test]
 fn an_update_that_took_only_part_of_the_way_offers_the_rest_from_the_version_it_reached(cx: &mut TestAppContext) {
     let (_guard, _handle, view) = settings_window(cx, Page::Updates, &Config::default());
     told(cx, &view, Vec::new(), &record("2.1.2", "2.1.9", false));

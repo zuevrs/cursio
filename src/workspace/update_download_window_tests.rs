@@ -11,6 +11,8 @@ use super::popover_kit::window;
 #[cfg(unix)]
 use super::update_now_window_tests::{REPO, at_work, cursio_row, folder, press, rows, runs, start, start_downloading};
 #[cfg(unix)]
+use super::update_notice::{Action, Newer};
+#[cfg(unix)]
 use super::*;
 #[cfg(unix)]
 use crate::testkit::stage;
@@ -294,6 +296,15 @@ fn a_download_that_did_not_match_says_so_once_in_words_and_the_next_day_asks_aga
     let words = "Bad checksum, so the file was removed";
     assert_eq!(standing(cx, &workspace), Standing::Failed(words.to_string()));
     assert_eq!(told.borrow().last(), Some(&Standing::Failed(words.to_string())));
+    // The card says the failure as the page does under the row of Cursio: the one sentence of `Standing::said`, so that a person who looks at both reads one thing.
+    let (said, card) = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        let rows = ws.update.rows.clone();
+        (ws.update_standing().said(ws.update.download_trust(NEWEST), NEWEST), ws.update_card_detail(&rows))
+    });
+    let said = said.expect("a download that failed has its sentence");
+    assert!(card.ends_with(&format!("{said}.")), "the card ends with what the page says: {card:?} / {said:?}");
+    assert!(!card.contains(words), "and not with the record's own English: {card:?}");
     assert!(!the_file(&dir).exists() && !dir.join("updates").join(TAG).join(format!("{NAME}.part")).exists(), "nothing of it is left");
     assert_eq!(cx.update(|cx| workspace.read(cx).update_download_word()), Some("download failed"));
     let kept = Record::load(&dir.join("update.json"));
@@ -366,7 +377,18 @@ fn the_list_and_the_card_say_one_word_on_cursios_row_and_a_script_is_told_it(cx:
         (ws.update_versions_line(&card[0]), ws.update_card_detail(&card))
     });
     assert_eq!(sentence.0, "0.1.0-alpha.3 \u{2192} 0.1.0-alpha.4 \u{b7} downloaded");
-    assert_eq!(sentence.1, "Update opens the download page. Downloaded.");
+    // MENDED to the new fact: after its own sentence the card says what the page says under the row of Cursio (`Standing::said`), not a lowercase fragment made into a sentence.
+    assert_eq!(sentence.1, "Update opens the download page. Downloaded and checked.");
+    // The file came by itself and stands whole: a card whose button runs the update in the window does not open with the sentence for a file that is still to come.
+    let (whole, to_come) = cx.update(|cx| {
+        workspace.update(cx, |ws, _| {
+            ws.update.later = true;
+            let row = Newer { action: Action::InWindow, ..ws.update.rows[0].clone() };
+            (ws.update_card_detail(std::slice::from_ref(&row)), row.detail())
+        })
+    });
+    assert!(!whole.starts_with(&to_come), "{whole:?} / {to_come:?}");
+    assert!(whole.ends_with("Downloaded and checked."), "{whole:?}");
 }
 
 #[cfg(unix)]

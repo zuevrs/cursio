@@ -54,8 +54,7 @@ pub(super) const ANOTHER_WINDOW_WORDS: &str = tr_const!("another window of Cursi
 /// What the update says when the file is there but the release's signed checksums could not be looked at again (they did not come, or could not be kept): nothing is opened that was not.
 pub(super) const UNCHECKED_AGAIN_WORDS: &str = tr_const!("the signed checksums could not be looked at again, so try again in a minute");
 
-/// What the card says in place of its sentence while a program of the quick terminal would end with the restart and the person has not said yes: the update waits for the next press.
-pub(super) const HELD_WORDS: &str = tr_const!("The quick terminal is running a program that restarting ends, so the update waits. Press again to restart anyway.");
+use super::update_told::HELD_WORDS;
 
 /// What the card adds of the release's signature once the new build is there, in so many words: nothing where this build asks for no signature (it has no key to check one with).
 pub(super) fn trust_words(trust: Trust) -> Option<&'static str> {
@@ -94,6 +93,10 @@ pub(super) enum Choice {
     EndPanes,
     /// Nothing to press: a step is under way.
     Nothing,
+    /// `Retry`: the last try stopped, and the same press goes again.
+    Retry,
+    /// `Restart anyway`: the card asked about a program of the quick terminal that the restart ends, and the next press is the person's yes.
+    Anyway,
 }
 
 impl Choice {
@@ -104,6 +107,8 @@ impl Choice {
             Choice::Restart => Some(tr!("Restart to update")),
             Choice::EndPanes => Some(tr!("Update and end the panes")),
             Choice::Nothing => None,
+            Choice::Retry => Some(tr!("Retry")),
+            Choice::Anyway => Some(tr!("Restart anyway")),
         }
     }
 
@@ -124,14 +129,15 @@ impl Choice {
 /// What is offered while the update is in `phase` (none: it was not begun).
 pub(super) fn choice(phase: Option<&Phase>) -> Choice {
     match phase {
-        None | Some(Phase::Failed(_)) => Choice::Update,
+        None => Choice::Update,
+        Some(Phase::Failed(_)) => Choice::Retry,
         Some(Phase::Ready(Language::Same)) => Choice::Restart,
         Some(Phase::Ready(Language::Another { .. })) => Choice::EndPanes,
         Some(Phase::File | Phase::Open | Phase::Check | Phase::Leaving) => Choice::Nothing,
     }
 }
 
-/// What the card says when the update stopped: why, and that its button is `Update` again, which is the way on. A reason that already names its own step
+/// What the card says when the update stopped: why, and that its button is `Retry`, which is the way on (the page's button says the same word). A reason that already names its own step
 /// (`so try again in a minute`, `so run the setup again`) is not told a second time.
 pub(super) fn update_failed_words(why: &str) -> String {
     let why = why.trim().trim_end_matches('.');
@@ -139,8 +145,8 @@ pub(super) fn update_failed_words(why: &str) -> String {
     if why.contains("try again") || why.contains("run the setup") {
         return format!("{said}.");
     }
-    // A certificate that was not accepted is mended at the clock of this Mac, so that is the step: pressing `Update` again first would stop in the same place.
-    let next = crate::update_check::now::clock_step(why).unwrap_or(tr!("Press Update to try again"));
+    // A certificate that was not accepted is mended at the clock of this Mac, so that is the step: pressing `Retry` first would stop in the same place.
+    let next = crate::update_check::now::clock_step(why).unwrap_or(tr!("Press Retry to try again"));
     format!("{}.", crate::io_words::with_next(&said, next))
 }
 
@@ -151,11 +157,8 @@ impl Phase {
             Phase::File => tr!("Downloading").to_string(),
             Phase::Open => tr!("Opening the download").to_string(),
             Phase::Check => tr!("Checking the new build").to_string(),
-            Phase::Ready(Language::Same) => tr!("Downloaded and checked. Restart to update opens the new build; your panes and agents keep running.").to_string(),
-            Phase::Ready(Language::Another { .. }) => {
-                tr!("Downloaded and checked. Your panes cannot go on in this build; Update and end the panes closes them.")
-                    .to_string()
-            }
+            Phase::Ready(Language::Same) => tr!("Downloaded and checked. Your panes and agents keep running while the new build opens.").to_string(),
+            Phase::Ready(Language::Another { .. }) => tr!("Downloaded and checked. Your panes cannot go on in this build, so the restart ends them.").to_string(),
             Phase::Leaving => tr!("Starting the new build").to_string(),
             Phase::Failed(words) => update_failed_words(words),
         }
@@ -210,7 +213,29 @@ impl Notice {
 impl Workspace {
     /// What the card offers for this row: none where the row is not the update from the window.
     pub(super) fn update_choice(&self, row: &Newer) -> Option<Choice> {
-        (row.action == Action::InWindow).then(|| choice(self.update.inside_of(row).map(|inside| &inside.phase)))
+        (row.action == Action::InWindow).then(|| {
+            let inside = self.update.inside_of(row);
+            match choice(inside.map(|inside| &inside.phase)) {
+                // The card has asked about a program that the restart ends: the same press is the person's yes now, and says so.
+                Choice::Restart if inside.is_some_and(|inside| inside.asked.is_some()) => Choice::Anyway,
+                other => other,
+            }
+        })
+    }
+
+    /// What the card says first for the update from the window: where it goes, the step it is at (`Updating Cursio to 0.1.0-alpha.3`, and the line under it says which), and once the new build is there that
+    /// it is ready. Where nothing was begun, or the update stopped, the version is still out and the card says so, as it does for every other row. It said `is out` at every step.
+    pub(super) fn update_card_headline(&self, card: &[Newer]) -> String {
+        if let [one] = card
+            && let Some(inside) = self.update.inside_of(one)
+        {
+            match inside.phase {
+                Phase::File | Phase::Open | Phase::Check | Phase::Leaving => return tr_f!("Updating {name} to {version}", name = one.name, version = one.newest),
+                Phase::Ready(_) => return tr_f!("{name} {version} is ready", name = one.name, version = one.newest),
+                Phase::Failed(_) => {}
+            }
+        }
+        super::update_notice::headline(card)
     }
 
     /// What the card says under its first line for the update from the window, once it was begun: where it stands, and where it is ready, what the launcher is. None while it

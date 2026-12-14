@@ -7,6 +7,10 @@ use super::update_window::Phase;
 use super::*;
 use crate::win_install::says::Language;
 
+/// What the card says in place of its sentence while a program of the quick terminal would end with the restart and the person has not said yes, and what the page says under the row of Cursio then (without
+/// its full stop): why the restart waits for the person's word. The button says what the next press does (`Restart anyway`).
+pub(crate) const HELD_WORDS: &str = tr_const!("The quick terminal is running a program that the restart would end.");
+
 /// How far the update that this window brings in beside itself has got, in a person's words and without the machinery of `Phase`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Stage {
@@ -46,6 +50,8 @@ pub(crate) struct Told {
     pub(crate) stage: Option<(String, Stage)>,
     /// Whether the new build is started by itself at a quiet moment (`Workspace::update_goes_by_itself`): the one case where `Later` has something to hold back.
     pub(crate) by_itself: bool,
+    /// Whether the card has asked about a program of the quick terminal that the restart would end (`HELD_WORDS`) and waits for the person's yes: the row says why, and its button says what the next press does.
+    pub(crate) held: bool,
 }
 
 /// What the page asks the window to do, as the buttons of its row of Cursio say it.
@@ -65,7 +71,8 @@ impl Workspace {
     /// What the Updates page of Settings is told of the update from this window.
     pub(crate) fn update_told(&self) -> Told {
         let stage = self.update.inside.as_ref().map(|inside| (inside.version.clone(), Stage::of(&inside.phase)));
-        Told { stage, by_itself: self.update_goes_by_itself() }
+        let held = self.update.inside.as_ref().is_some_and(|inside| inside.asked.is_some() && matches!(inside.phase, Phase::Ready(Language::Same)));
+        Told { stage, by_itself: self.update_goes_by_itself(), held }
     }
 
     /// A press on the row of Cursio on the Updates page: what the buttons of the card do. `Later` holds the start by itself back whether the card is up or not (the page has the button where the new

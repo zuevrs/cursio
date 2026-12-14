@@ -193,6 +193,27 @@ impl Failure {
         }
     }
 
+    /// The sentence in the words of the window, for the places that show it (`words` is the record's, in English, and stays its key). Cursio's own say what happened in plain words; the three that carry the
+    /// system's own words put them after ours, and the failure of the road says what went wrong and which way it went (`now::reason_shown`).
+    pub fn shown(&self) -> String {
+        match self {
+            Failure::Refused => tr!("This version cannot be downloaded").to_string(),
+            Failure::Gone => tr_f!("No download for this {computer}", computer = System::this().unwrap_or(System::Mac).computer()),
+            Failure::Foreign => tr!("The download came from another place").to_string(),
+            Failure::BadSum => tr!("The download could not be checked").to_string(),
+            Failure::Sum => tr!("The download was damaged and removed").to_string(),
+            Failure::TooBig => tr!("The file was too big and was removed").to_string(),
+            Failure::Short => tr!("The file was empty and was removed").to_string(),
+            Failure::Net(why) => tr_f!("The download did not finish: {why}", why = now::reason_shown(why)),
+            Failure::Disk(why) => tr_f!("The download could not be saved: {why}", why = why),
+            Failure::Unchecked(why) => tr_f!("The download could not be checked, so it was removed: {why}", why = why),
+            Failure::Signature => tr!("The release could not be verified").to_string(),
+            Failure::NotListed => tr!("The release does not list this file").to_string(),
+            Failure::NotTheSigned => tr!("The file does not match the release").to_string(),
+            Failure::NoSignature => tr!("The release is not signed").to_string(),
+        }
+    }
+
     /// The failure that `words` is the sentence of (`words`, in English, as the record keeps it): none for a sentence that is not one of these.
     pub fn of_words(words: &str) -> Option<Failure> {
         let fixed = [
@@ -233,13 +254,9 @@ const NET_WORDS: &str = "The download did not finish: ";
 const DISK_WORDS: &str = "The download could not be saved: ";
 const UNCHECKED_WORDS: &str = "The download could not be checked, so it was removed: ";
 
-/// The sentence of a failure (`Failure::words`, English as it is kept in the record) in the words of the window, where it has them: the failure of the road is said part by part (`now::reason_shown`: what
-/// went wrong, which way it went), every other sentence is given back as it is.
+/// The sentence of a failure (`Failure::words`, English as it is kept in the record) in the words of the window (`Failure::shown`); a sentence that is none of the failures is given back as it is.
 pub fn words_shown(words: &str) -> String {
-    match words.strip_prefix(NET_WORDS) {
-        Some(why) => tr_f!("The download did not finish: {why}", why = now::reason_shown(why)),
-        None => words.to_string(),
-    }
+    Failure::of_words(words).map_or_else(|| words.to_string(), |failure| failure.shown())
 }
 
 /// The sentence of a failure to put after "The update stopped:", in the words of the window: the failure of the road leaves out its own "The download did not finish:", which the stop has said
@@ -858,10 +875,21 @@ impl Standing {
     pub fn word(&self) -> Option<&'static str> {
         match self {
             Standing::Nothing => None,
-            Standing::Waiting => Some("waiting to download"),
-            Standing::Going => Some("downloading"),
-            Standing::Whole(_) => Some("downloaded"),
-            Standing::Failed(_) => Some("download failed"),
+            Standing::Waiting => Some(tr!("waiting to download")),
+            Standing::Going => Some(tr!("downloading")),
+            Standing::Whole(_) => Some(tr!("downloaded")),
+            Standing::Failed(_) => Some(tr!("download failed")),
+        }
+    }
+
+    /// What the row of Cursio on the Updates page says under its name, and the card says after its own sentence, of a download that goes, is whole or failed: ONE text for both, in the words of the window
+    /// (`version` is the newest, `trust` what the signature said of a file that is whole). None where there is nothing to say, and for a download that waits (the page says that in its own place).
+    pub fn said(&self, trust: Trust, version: &str) -> Option<String> {
+        match self {
+            Standing::Nothing | Standing::Waiting => None,
+            Standing::Going => Some(tr_f!("Downloading {version}", version = version)),
+            Standing::Whole(_) => self.sentence_with(trust),
+            Standing::Failed(words) => Some(words_shown(words)),
         }
     }
 

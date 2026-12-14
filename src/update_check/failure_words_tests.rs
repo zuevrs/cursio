@@ -1,8 +1,10 @@
 //! What a download that failed says and whether the page of the release is a second way after it: each failure has its own sentence, which reads back as that failure, and only a failure of the way to
 //! the file leaves a download by hand something to get round.
 
-use super::download::{Failure, by_hand_page, stopped_shown, words_by_hand_helps, words_shown};
+use super::download::{Failure, Standing, by_hand_page, stopped_shown, words_by_hand_helps, words_shown};
 use super::now;
+use super::signed::Trust;
+use std::path::PathBuf;
 
 /// Every failure of a download, once, with the words of the system where it carries them, and whether the page of the release helps after it.
 fn every_failure() -> Vec<(Failure, bool)> {
@@ -75,4 +77,29 @@ fn a_failure_of_the_road_is_said_once_after_the_update_stopped_and_every_other_f
         }
         assert!(!after_the_stop.starts_with("The download did not finish"), "{after_the_stop:?} says again what the stop said");
     }
+}
+
+#[test]
+fn what_a_person_is_shown_of_each_failure_is_one_plain_sentence_that_the_records_words_lead_to() {
+    for (failure, _) in every_failure() {
+        let shown = failure.shown();
+        assert!(!shown.is_empty() && !shown.ends_with('.'), "{failure:?}: {shown:?} has no full stop, as the lines of the page have none");
+        // The record keeps the English sentence as its key; every place that shows it goes through `words_shown` and arrives at what the failure itself shows.
+        assert_eq!(words_shown(&failure.words()), shown, "{failure:?}");
+    }
+    assert_eq!(words_shown("a sentence that is no failure's"), "a sentence that is no failure's", "words that are none of the failures are shown as they are");
+}
+
+#[test]
+fn the_card_and_the_page_are_given_one_sentence_of_how_a_download_stands() {
+    let version = "0.1.0-alpha.9";
+    assert_eq!(Standing::Nothing.said(Trust::Unchecked, version), None);
+    assert_eq!(Standing::Waiting.said(Trust::Unchecked, version), None, "a download that waits is said by the page in its own place");
+    let whole = Standing::Whole(PathBuf::from("/stand-in/updates/file.dmg"));
+    for standing in [Standing::Going, whole.clone(), Standing::Failed(Failure::Sum.words())] {
+        assert!(standing.said(Trust::Unchecked, version).is_some_and(|said| !said.is_empty()), "{standing:?}");
+    }
+    assert!(Standing::Going.said(Trust::Unchecked, version).is_some_and(|said| said.contains(version)), "a download that goes says which version");
+    assert_eq!(Standing::Failed(Failure::Sum.words()).said(Trust::Unchecked, version), Some(Failure::Sum.shown()), "a failure is said as the failure shows itself");
+    assert_ne!(whole.said(Trust::Signed, version), whole.said(Trust::Unsigned, version), "what the signature said is part of what a whole file says");
 }

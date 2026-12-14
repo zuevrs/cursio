@@ -855,9 +855,21 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// A look is out and has no answer yet: the button and the row say that it looks, and what the row said before stays until the answer comes.
+    pub fn update_looking(&mut self, cx: &mut Context<Self>) {
+        self.about.checking = true;
+        cx.notify();
+    }
+
     /// The look that `Check now` (or the palette, or the menu) asked for ended in this sentence: the page shows it under the words of its row,
     /// and tells what the file says now (a newer version that the look found has its row at once).
     pub fn update_checked(&mut self, sentence: String, cx: &mut Context<Self>) {
+        // A press on `Check now` while a look is out is told as `now::CHECKING`: the same look still, with no answer yet, which the page drew as the answer of the look before and so fell back to
+        // `Not checked / Press Check now`.
+        if sentence == update_check::now::CHECKING {
+            self.update_looking(cx);
+            return;
+        }
         self.about = About { checked: Some(sentence), checking: false, ..self.about.read_again(&self.config) };
         cx.notify();
     }
