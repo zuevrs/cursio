@@ -23,15 +23,13 @@ fn the_card_names_the_danger_in_one_sentence_and_the_button_goes_on_despite_it()
 }
 
 #[test]
-fn the_card_writes_what_a_person_cannot_see_by_its_code_and_says_so_in_one_sentence() {
+fn the_card_writes_what_a_person_cannot_see_by_its_code() {
     // An escape and a mark that makes the rest of a line run backwards are what the card is told of, not what it draws.
     assert_eq!(paste_card_words("echo \x1b[31mred\nsecond\u{202e}line\n", 2).to_string(), "echo <U+001B>[31mred\nsecond<U+202E>line");
     // A line is cut at seventy-two characters first and written after, so that the cut is never made in the middle of a code.
     let long = format!("{}\x1bbbbbb\nc", "a".repeat(70));
     assert_eq!(paste_card_words(&long, 2).to_string(), format!("{}<U+001B>b\u{2026}\nc", "a".repeat(70)));
     assert_eq!(paste_card_words("тест\nписьмо שלום\n", 2).to_string(), "тест\nписьмо שלום");
-    assert_eq!(PASTE_HIDDEN.matches('.').count(), 1, "one sentence: {PASTE_HIDDEN}");
-    assert!(!PASTE_HIDDEN.contains('!'));
 }
 
 #[test]

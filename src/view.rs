@@ -3862,9 +3862,9 @@ fn preview_line(line: &str) -> String {
 /// newline in it is an Enter and each line runs at once.
 pub(crate) const PASTE_DANGER: &str = tr_const!("Bracketed paste is off in this pane, so each line will run as it arrives.");
 
-/// What the card of a paste that holds control characters, or marks that turn the direction of the text, says of them in one line: it writes them by their code, and the
+/// What the card of a paste that holds control characters, or marks that turn the direction of the text, says of them in one line: it shows them by their code, and the
 /// control ones are not typed (`paste_safe`).
-pub(crate) const PASTE_HIDDEN: &str = tr_const!("Hidden characters are written by their code; control characters are not typed.");
+pub(crate) const PASTE_HIDDEN: &str = tr_const!("Hidden characters are shown by their code; control ones are not typed");
 
 /// The button of that card that goes on despite what the sentence above says (`build134_rex_small_words`, row 9 of Rex's 40 small things: its
 /// card asks `Paste it anyway?`): it says so, where a bare `Paste` read as if nothing was in the way.
