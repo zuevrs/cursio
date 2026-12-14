@@ -1025,3 +1025,9 @@ mod agent_deed;
 mod key_says_why;
 // The Thread keeps the reader's place while an agent works, for every change of height that can come while he reads and every place he can be in.
 mod stays_put;
+// Stand-in Threads of a hundred to six thousand four hundred turns, told as a session that is loaded tells them: what each holds, and the same history each time.
+mod long_thread_tests;
+// What each step of the window costs in work, counted at each size of stand-in Thread: the allocator, the rows the list is asked for, its changes and the notices given.
+mod long_thread_counts;
+// What one more row or one more word costs the Thread, as a law of counts: the same in a Thread of any length.
+mod long_thread_laws;

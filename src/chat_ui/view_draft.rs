@@ -1,6 +1,8 @@
 use super::*;
 use crate::reasons::{Reason, Spot};
 use crate::design::{Form, Shaped};
+#[cfg(test)]
+use crate::testkit::alloc::{self as counted, Phase};
 
 /// The key that the draft of the Thread in the pane `pane` of `machine` (`""` is this computer) is kept under, whatever session it is in.
 fn pane_draft_key(machine: &str, pane: u32) -> String {
@@ -827,6 +829,8 @@ impl ChatView {
     /// What the list is told when the conversation changes: rows that came, and rows that are not as they
     /// were.
     pub(super) fn sync(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        let _in = counted::phase(Phase::Sync);
         // A stop that the person asked for is kept for as long as its subagent is in the roster: the id of one that left it and comes again is another job's, and is not shown stopped.
         if !self.cancelled_subagents.is_empty() {
             let roster: HashSet<String> = self.terminal.read(cx).chat().map(|log| log.subagents.iter().map(|sub| sub.id.clone()).collect()).unwrap_or_default();
@@ -949,11 +953,19 @@ impl ChatView {
         } else {
             0
         };
-        self.tree = chat_tools::Tree::of_from(&log.items, turn_cut, &self.tree);
+        #[cfg(test)]
+        counted::switch(Phase::Tree);
+        // The turns before the last are as they were: what was made of them is kept where it stands and is not copied for each word that comes (`of_from_taking`, `slots_hiding_in`).
+        self.tree = chat_tools::Tree::of_from_taking(&log.items, turn_cut, std::mem::take(&mut self.tree));
         // What goes on after the turn that began it is at work in a turn that is over (`ChatLog::going_on`).
         self.tree.carry(&log.items, &log.going_on);
-        let mut slots = slots_hiding(self.hide_calls, self.thought_rows, self.calls, log.history, &log.items, &self.heads, &self.tree, turn_cut, &self.slots, self.read_mark);
+        #[cfg(test)]
+        counted::switch(Phase::Slots);
+        let mut slots = std::mem::take(&mut self.slots);
+        let was = slots_hiding_in(self.hide_calls, self.thought_rows, self.calls, log.history, &log.items, &self.heads, &self.tree, turn_cut, &mut slots, self.read_mark);
         self.history = log.history;
+        #[cfg(test)]
+        counted::switch(Phase::Signs);
         let prev_last_plan = self.render_summary.last_plan;
         let prev_last_footer = self.render_summary.last_footer;
         self.render_summary = RenderSummary::compute_from(log, &self.tree, turn_cut, &self.render_summary);
@@ -969,6 +981,8 @@ impl ChatView {
         } else {
             signatures_from_with_tree(log, &slots, from, &self.tree)
         };
+        #[cfg(test)]
+        counted::switch(Phase::Sync);
         let waiting = std::mem::replace(&mut self.waiting, waiting_at_end(log));
         let before = std::mem::replace(&mut self.sigs, sigs.clone());
         // The rows are those of the items from `from` on, so that the ones that came are the items from here.
@@ -976,7 +990,7 @@ impl ChatView {
             let now = widgets::now();
             note_arrivals(&mut self.arrived, before.len(), &sigs, now);
             // A message that waited and was taken has a row now, where it has no more than the line over the field before.
-            note_taken(&mut self.arrived, &log.items, &self.slots, &slots, from, &sigs, now);
+            note_taken_from(&mut self.arrived, &log.items, &was.slots, was.at, &slots, from, &sigs, now);
         }
         // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay; so is what the
         // user says (the time of day in the pill that shows over it while it is pointed at). The moment is the one that the row reads as now
@@ -1099,10 +1113,11 @@ impl ChatView {
                 }
             }
         }
-        let cut_fresh_same = self
-            .slots
-            .get(..turn_cut)
-            .is_some_and(|old| old.iter().zip(&slots[..turn_cut]).all(|(a, b)| a.fresh == b.fresh));
+        // The fresh line is the same in the turns before the cut as it was: the slots then were as many as the cut, and the same of them were fresh.
+        let cut_fresh_same = turn_cut <= was.at + was.slots.len()
+            && slots.get(..turn_cut).is_some_and(|new| was.fresh_before.iter().copied().eq(new.iter().enumerate().filter(|(_, slot)| slot.fresh).map(|(at, _)| at)));
+        #[cfg(test)]
+        counted::switch(Phase::Rows);
         let rebuilt = target.filter(|_| began || moves_on).map(|target| {
             let rows = if target == from && self.sigs.len() == log.items.len().saturating_sub(from) {
                 std::mem::take(&mut self.sigs)

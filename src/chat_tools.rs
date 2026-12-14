@@ -996,26 +996,26 @@ impl Tree {
     /// Rebuilds the tree from `from` onward when earlier turns are unchanged.
     /// `from` must be the start of a turn (e.g. a non-queued `Item::User` or `0`).
     pub fn of_from(items: &[Item], from: usize, prev: &Tree) -> Tree {
+        Self::of_from_taking(items, from, prev.clone())
+    }
+
+    /// `of_from` for a caller that has no more use for the tree it hands over: what stands before `from` is kept where it stands and not copied, so that one more item of a Thread
+    /// costs the turn it is in and not every item that came before it (a word that streams into the last answer of a Thread of ten thousand rows copied them all).
+    pub fn of_from_taking(items: &[Item], from: usize, prev: Tree) -> Tree {
         if from == 0 || from > prev.parent.len() || from > items.len() {
             return Self::of(items);
         }
-        let mut tree = Tree {
-            parent: Vec::with_capacity(items.len()),
-            steps: HashMap::new(),
-            over: Vec::with_capacity(items.len()),
-        };
-        tree.parent.extend_from_slice(&prev.parent[..from]);
-        tree.parent.resize(items.len(), None);
-        tree.over.extend_from_slice(&prev.over[..from]);
-        tree.over.resize(items.len(), false);
-        for (&parent, steps) in &prev.steps {
-            if parent < from {
-                let kept: Vec<usize> = steps.iter().copied().filter(|&step| step < from).collect();
-                if !kept.is_empty() {
-                    tree.steps.insert(parent, kept);
-                }
-            }
-        }
+        let Tree { mut parent, mut steps, mut over } = prev;
+        parent.truncate(from);
+        parent.resize(items.len(), None);
+        over.truncate(from);
+        over.resize(items.len(), false);
+        // The steps of the turns before `from` are as they were; those of the turn from `from` on are found again below.
+        steps.retain(|&call, list| {
+            list.retain(|&step| step < from);
+            call < from && !list.is_empty()
+        });
+        let mut tree = Tree { parent, steps, over };
         let mut starts: HashMap<(usize, &str), usize> = HashMap::new();
         let mut turn_of = vec![0usize; items.len() - from];
         let mut turn = from;

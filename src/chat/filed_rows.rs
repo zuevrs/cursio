@@ -526,32 +526,21 @@ impl Rows {
                     let _ = std::fs::remove_file(&old.path);
                 }
                 let rows = self.live.get().map(Vec::as_slice).unwrap_or_default();
-                let mut text: Vec<u8> = Vec::with_capacity(rows.len().saturating_mul(512));
-                let mut kept_at = Vec::new();
-                for (at, item) in rows.iter().enumerate() {
-                    match line_of(item) {
-                        Some(line) => {
-                            serde_json::to_writer(&mut text, &line)?;
-                            text.push(b'\n');
-                        }
-                        None => kept_at.push(at),
-                    }
-                }
+                let (text, kept_at) = written(rows)?;
                 let path = folder.join(format!("{}.rows", NEXT_FILE.fetch_add(1, Ordering::Relaxed)));
                 atomic_file::write_quick(&path, &text, atomic_file::PRIVATE)?;
                 (path, kept_at, facts_of(rows), last_said_of(rows))
             }
         };
-        let rows = self.live.take().unwrap_or_default();
+        let mut rows = self.live.take().unwrap_or_default();
         let len = rows.len();
         let mut kept = Vec::with_capacity(kept_at.len());
-        let mut next = kept_at.iter().copied().peekable();
-        for (at, item) in rows.into_iter().enumerate() {
-            if next.peek() == Some(&at) {
-                next.next();
-                kept.push(item);
+        for &at in &kept_at {
+            if let Some(row) = rows.get_mut(at) {
+                kept.push(std::mem::replace(row, Item::Said(String::new())));
             }
         }
+        let_go_of(rows);
         self.changed.store(false, Ordering::Relaxed);
         self.kept = kept;
         *self.file() = Some(Filed { path, len, kept_at, facts, last_said });
@@ -567,7 +556,8 @@ impl Rows {
         let mut guard = self.file();
         let Some(filed) = guard.as_mut() else { return Vec::new() };
         let bytes = std::fs::read(&filed.path);
-        let mut lines = bytes.as_ref().ok().map(|bytes| bytes.split(|byte| *byte == b'\n'));
+        let wanted = filed.len.saturating_sub(filed.kept_at.len());
+        let mut lines = bytes.as_ref().ok().map(|bytes| lines_read(bytes, threads_for(wanted)).into_iter());
         let mut kept = self.kept.iter();
         let mut next_kept = filed.kept_at.iter().copied().peekable();
         let mut rows = Vec::with_capacity(filed.len);
@@ -578,14 +568,11 @@ impl Rows {
                 rows.push(kept.next().cloned().unwrap_or_else(unreadable));
                 continue;
             }
-            let read = lines.as_mut().and_then(|lines| lines.next()).and_then(|line| serde_json::from_slice::<Line<'_>>(line).ok());
-            rows.push(read.map_or_else(
-                || {
-                    lost += 1;
-                    unreadable()
-                },
-                Line::into_item,
-            ));
+            let read = lines.as_mut().and_then(Iterator::next).flatten();
+            rows.push(read.unwrap_or_else(|| {
+                lost += 1;
+                unreadable()
+            }));
         }
         if lost > 0 {
             crate::window_log::note(&format!("{lost} rows of a Thread could not be read back from {}", filed.path.display()));
@@ -764,6 +751,129 @@ fn sweep_dead_folders(root: &Path) {
 
 fn unreadable() -> Item {
     Item::Note { text: tr!(UNREADABLE).to_string(), bad: true }
+}
+
+/// How many rows are worth a thread of their own when they are written to a file or read back from it. A long Thread is cut into stretches of about this many, a stretch to each thread, so
+/// that the window's own thread waits for the longest stretch and not for all of them.
+pub(super) const STRETCH: usize = 2_000;
+
+/// The most threads that write or read the rows of one Thread at once.
+const MOST_THREADS: usize = 8;
+
+/// How many threads write or read `rows` rows: the window's own, alone, until there are two stretches of them.
+pub(super) fn threads_for(rows: usize) -> usize {
+    (rows / STRETCH).clamp(1, MOST_THREADS)
+}
+
+/// The lines that say `rows` as a file says them, and the numbers of the rows that no line can say. `first` is the number of the first of `rows` in its Thread.
+pub(super) fn lines_of(rows: &[Item], first: usize) -> std::io::Result<(Vec<u8>, Vec<usize>)> {
+    let mut text: Vec<u8> = Vec::with_capacity(rows.len().saturating_mul(512));
+    let mut kept_at = Vec::new();
+    for (at, item) in rows.iter().enumerate() {
+        match line_of(item) {
+            Some(line) => {
+                serde_json::to_writer(&mut text, &line)?;
+                text.push(b'\n');
+            }
+            None => kept_at.push(first + at),
+        }
+    }
+    Ok((text, kept_at))
+}
+
+/// The lines of a whole Thread's rows, one after another as the rows are: a long Thread's stretches are written by threads at the same time.
+pub(super) fn written(rows: &[Item]) -> std::io::Result<(Vec<u8>, Vec<usize>)> {
+    let threads = threads_for(rows.len());
+    if threads <= 1 {
+        return lines_of(rows, 0);
+    }
+    let size = rows.len().div_ceil(threads);
+    let stretches: Vec<std::io::Result<(Vec<u8>, Vec<usize>)>> = std::thread::scope(|scope| {
+        let started: Vec<_> = rows
+            .chunks(size)
+            .enumerate()
+            .map(|(part, stretch)| {
+                let write = move || lines_of(stretch, part * size);
+                // A thread that the system cannot give is no reason to leave a stretch unwritten: it is written here.
+                std::thread::Builder::new().name("rows-write".into()).spawn_scoped(scope, write).map_err(|_| write)
+            })
+            .collect();
+        started
+            .into_iter()
+            .map(|started| match started {
+                Ok(thread) => thread.join().unwrap_or_else(|_| Err(std::io::Error::other("a thread that wrote rows ended early"))),
+                Err(write) => write(),
+            })
+            .collect()
+    });
+    let mut stretches = stretches.into_iter().collect::<std::io::Result<Vec<_>>>()?;
+    let total: usize = stretches.iter().map(|(text, _)| text.len()).sum();
+    let (mut text, mut kept_at) = stretches.remove(0);
+    text.reserve(total - text.len());
+    for (more, kept) in stretches {
+        text.extend_from_slice(&more);
+        kept_at.extend(kept);
+    }
+    Ok((text, kept_at))
+}
+
+/// What each line of `bytes` says, in order: none for a line that cannot be read, and one more none for what follows the last newline. A long file is cut at newlines into `parts` stretches
+/// that threads read at the same time.
+pub(super) fn lines_read(bytes: &[u8], parts: usize) -> Vec<Option<Item>> {
+    if parts <= 1 {
+        return stretch_read(bytes);
+    }
+    // Every cut falls just after a newline, and a stretch that is cut off ends there: the newline is the end of its last line and not a line of its own. The last stretch is read to the very
+    // end, as a whole file is, so that the lines come out as they do when the file is read in one piece. A line longer than a stretch swallows the cuts that fall inside it.
+    let mut cuts = vec![0_usize];
+    for part in 1..parts {
+        let from = (bytes.len() / parts * part).max(cuts[cuts.len() - 1]);
+        let Some(at) = bytes[from..].iter().position(|byte| *byte == b'\n') else { break };
+        if from + at + 1 > cuts[cuts.len() - 1] {
+            cuts.push(from + at + 1);
+        }
+    }
+    cuts.push(bytes.len());
+    let last = cuts.len() - 2;
+    let stretches: Vec<&[u8]> = cuts
+        .windows(2)
+        .enumerate()
+        .map(|(part, ends)| {
+            let stretch = &bytes[ends[0]..ends[1]];
+            if part == last { stretch } else { &stretch[..stretch.len() - 1] }
+        })
+        .collect();
+    std::thread::scope(|scope| {
+        let started: Vec<_> = stretches
+            .iter()
+            .map(|&stretch| {
+                let read = move || stretch_read(stretch);
+                // A thread that the system cannot give is no reason to leave a stretch unread: it is read here.
+                std::thread::Builder::new().name("rows-read".into()).spawn_scoped(scope, read).map_err(|_| read)
+            })
+            .collect();
+        started
+            .into_iter()
+            .zip(&stretches)
+            .flat_map(|(started, stretch)| match started {
+                Ok(thread) => thread.join().unwrap_or_else(|_| vec![None; stretch.iter().filter(|byte| **byte == b'\n').count() + 1]),
+                Err(read) => read(),
+            })
+            .collect()
+    })
+}
+
+/// What each line of one stretch of a file says, in order.
+fn stretch_read(stretch: &[u8]) -> Vec<Option<Item>> {
+    stretch.split(|byte| *byte == b'\n').map(|line| serde_json::from_slice::<Line<'_>>(line).ok().map(Line::into_item)).collect()
+}
+
+/// Lets go of the rows of a Thread that went to its file. A long Thread's rows are very many small texts, and freeing them one by one takes as long as writing them did, so a thread of its own
+/// frees them where there are many. Where none can be had, the closure that holds the rows is dropped on the spot and they are freed here, as they always were.
+fn let_go_of(rows: Vec<Item>) {
+    if rows.len() >= STRETCH * 2 {
+        let _ = std::thread::Builder::new().name("rows-let-go".into()).spawn(move || drop(rows));
+    }
 }
 
 /// One row as a line of a file. It borrows the row's words, so that filing a long Thread does not hold a second copy of it for as long as the writing takes.

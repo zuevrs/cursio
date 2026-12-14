@@ -872,7 +872,23 @@ pub(super) fn note_arrivals(arrived: &mut HashMap<usize, (u64, Instant)>, before
 /// have one now (`was` are the slots as they were, `slots` as they are). Each comes as a row that came, in its place among the rows that
 /// are built, which begin at `from` (`sigs` are of those), as the line of it in the queue goes.
 pub(super) fn note_taken(arrived: &mut HashMap<usize, (u64, Instant)>, items: &[Item], was: &[Slot], slots: &[Slot], from: usize, sigs: &[u64], now: Instant) {
-    for (at, (old, new)) in was.iter().zip(slots).enumerate().skip(from) {
+    note_taken_from(arrived, items, was, 0, slots, from, sigs, now)
+}
+
+/// `note_taken`, where `was` are the slots as they were from the place `was_at` on: the ones before it were not set again, and are as they are.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn note_taken_from(
+    arrived: &mut HashMap<usize, (u64, Instant)>,
+    items: &[Item],
+    was: &[Slot],
+    was_at: usize,
+    slots: &[Slot],
+    from: usize,
+    sigs: &[u64],
+    now: Instant,
+) {
+    for (offset, (old, new)) in was.iter().zip(slots.iter().skip(was_at)).enumerate().skip(from.saturating_sub(was_at)) {
+        let at = was_at + offset;
         let taken = matches!(old.shown, Shown::Hidden) && !matches!(new.shown, Shown::Hidden) && matches!(items.get(at), Some(Item::User { queued: false, .. }));
         if let Some(sig) = sigs.get(at - from).filter(|_| taken) {
             arrived.insert(at - from, (*sig, now));

@@ -2311,6 +2311,8 @@ impl ChatView {
             // What the program tells, and what the pane does, change what is shown.
             cx.observe_in(&terminal, window, |this, _, window, cx| {
                 this.sync(cx);
+                #[cfg(test)]
+                let _in = crate::testkit::alloc::phase(crate::testkit::alloc::Phase::Follows);
                 this.note_preview(cx);
                 this.come_back_now(cx);
                 this.find_refresh(cx);

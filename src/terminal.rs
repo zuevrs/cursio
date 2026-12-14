@@ -1196,6 +1196,8 @@ impl Terminal {
             }
             cx.emit(TerminalEvent::Aside(aside));
         } else if let Some(log) = self.chat.as_mut() {
+            #[cfg(test)]
+            let _in = crate::testkit::alloc::phase(crate::testkit::alloc::Phase::Apply);
             log.apply(event);
         }
         // A start that begins again (a sign-in that was gone through, a switch of the agent, a Thread begun anew in the pane) is a start with a quiet of its own.

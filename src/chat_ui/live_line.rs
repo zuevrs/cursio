@@ -461,7 +461,7 @@ fn engine_speaks(told: Option<&str>) -> bool {
 /// it has them (`chat_tools::purposed`), and the line and the pill over the field say them too (b3194; the pill was the one place that still said the command line): the line is quiet while that row
 /// is in sight (`Facts::carried`), and where the row is not in sight these are the words of the line. Without the log there is no purpose to say (`doing_of`, for the tests of the items).
 fn call_words_in(items: &[Item], log: Option<&crate::chat::ChatLog>) -> Option<String> {
-    let doing = crate::activity::of_items(items, true);
+    let doing = doing_at_work(items, log);
     let Some(crate::activity::Now::At { same, .. }) = doing.now else { return None };
     if same == 1
         && let Some(tool) = running_call(items)
@@ -478,6 +478,21 @@ fn call_words_in(items: &[Item], log: Option<&crate::chat::ChatLog>) -> Option<S
         return Some(if said.is_empty() { verb } else { format!("{verb} {}", on_one_line(&said)) });
     }
     doing.act_words()
+}
+
+/// Where the rows keep what the turn is doing with the agent at work (`doing_at_work`) and the kinds of tools it has run (`facts`).
+const DOING_AT_WORK: &str = "doing_at_work";
+const TURN_KINDS: &str = "turn_kinds";
+
+/// What the last turn is doing with the agent at work (`activity::of_items`): a walk over the whole turn, and the line, the pill over the field and the chips each ask it in every frame. Where `items`
+/// are the rows of `log` the rows keep the answer until one of them changes, so a long turn is read once for each change and not once for each ask; the items of a test, which no log holds, are read each time.
+fn doing_at_work(items: &[Item], log: Option<&crate::chat::ChatLog>) -> std::sync::Arc<crate::activity::Doing> {
+    match log {
+        Some(log) if std::ptr::eq(items.as_ptr(), log.items.as_ptr()) && items.len() == log.items.len() => {
+            log.items.memo_for(DOING_AT_WORK, (), |rows| crate::activity::of_items(rows, true))
+        }
+        _ => std::sync::Arc::new(crate::activity::of_items(items, true)),
+    }
 }
 
 /// What a command says in the line, on ONE line, as its row says it (`Ran python3 - <<'EOF' \u{2026}`): its first line and a mark that more follow. A script that goes on is many lines, and
@@ -554,7 +569,7 @@ pub(super) fn pill_words(log: &crate::chat::ChatLog) -> Option<String> {
 /// running`) would say the number a second time (b3983). A stop that is on its way is said in the place of the call, so no helpers are counted then.
 pub(super) fn pill_counts_helpers(log: &crate::chat::ChatLog) -> bool {
     let stopping = log.working.as_ref().is_some_and(|working| working.doing.as_deref() == Some(crate::chat::CANCELLING));
-    !stopping && matches!(crate::activity::of_items(&log.items, true).now, Some(crate::activity::Now::At { ref act, same }) if same > 1 && act.verb == crate::activity::Verb::Agent)
+    !stopping && matches!(doing_at_work(&log.items, Some(log)).now, Some(crate::activity::Now::At { ref act, same }) if same > 1 && act.verb == crate::activity::Verb::Agent)
 }
 
 /// What a frame knows when the line may stand: what the agent does and for how long.
@@ -792,7 +807,7 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         }),
         reconnects: reconnecting.is_some(),
         call_open,
-        kinds: crate::activity::turn_kinds(&log.items),
+        kinds: log.items.memo(TURN_KINDS, crate::activity::turn_kinds),
         agent: agent_of(log, command),
         said: log.turn_message().is_some(),
     })

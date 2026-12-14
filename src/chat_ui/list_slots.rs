@@ -425,19 +425,74 @@ pub(super) fn slots_hiding(
     prev: &[Slot],
     read_mark: Option<usize>,
 ) -> Vec<Slot> {
+    let mut slots = prev.to_vec();
+    slots_hiding_in(hide, thoughts, calls, history, items, heads, tree, from, &mut slots, read_mark);
+    slots
+}
+
+/// Whether the slots before `from` can stand as they are when the ones from `from` on are set again: `from` is the start of a turn that no head or earlier try of a question reaches
+/// back over, and the slots that were set before cover it (`prev_len` of them).
+fn prefix_stays(items: &[Item], history: usize, heads: &[usize], from: usize, prev_len: usize) -> bool {
+    from > 0
+        && from <= prev_len
+        && from <= items.len()
+        && matches!(items.get(from), Some(Item::User { queued: false, .. }))
+        && turn_opening(items, history, from) == from
+        && heads.iter().all(|&h| h <= from)
+        && chat::first_try(items, from) == from
+}
+
+/// What `slots_hiding_in` found where it set the slots again: the places it did not touch end where `at` begins, `slots` are the ones that stood from there on, and `fresh_before` the
+/// places before `from` that were the fresh one (the first unread row's line) before.
+pub(super) struct WasFrom {
+    pub at: usize,
+    pub slots: Vec<Slot>,
+    pub fresh_before: Vec<usize>,
+}
+
+/// `slots_hiding`, which sets `slots` where they stand: the slots before `from` are not copied, so that a word that streams into the last answer of a Thread costs its turn and not every
+/// row that came before it. What stood from the place it began at is given back (`WasFrom`) for the readers that look at what changed.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn slots_hiding_in(
+    hide: HideCalls,
+    thoughts: Thoughts,
+    calls: Calls,
+    history: usize,
+    items: &[Item],
+    heads: &[usize],
+    tree: &chat_tools::Tree,
+    from: usize,
+    slots: &mut Vec<Slot>,
+    read_mark: Option<usize>,
+) -> WasFrom {
+    let fresh_before = slots[..from.min(slots.len())].iter().enumerate().filter(|(_, slot)| slot.fresh).map(|(at, _)| at).collect();
+    let at = if prefix_stays(items, history, heads, from, slots.len()) { from } else { 0 };
+    let was = slots.split_off(at);
+    let prefix = std::mem::take(slots);
+    *slots = slots_over(hide, thoughts, calls, history, items, heads, tree, from, prefix, read_mark);
+    WasFrom { at, slots: was, fresh_before }
+}
+
+/// The slots of `items`: those from `from` on are set again, and `prev` are the ones before them, which are as they were when `prefix_stays` (otherwise it is all set again).
+#[allow(clippy::too_many_arguments)]
+fn slots_over(
+    hide: HideCalls,
+    thoughts: Thoughts,
+    calls: Calls,
+    history: usize,
+    items: &[Item],
+    heads: &[usize],
+    tree: &chat_tools::Tree,
+    from: usize,
+    prev: Vec<Slot>,
+    read_mark: Option<usize>,
+) -> Vec<Slot> {
     // Grouped: a run of work is one line from its second row on, shut from the first, and nothing that the agent says is taken into one.
     let grouped = calls == Calls::Grouped;
     let count = items.len();
     // `answers` is the thoughts that have no row, as the switch `Show thinking` makes them.
     let thoughts = if hides_thoughts(hide) { Thoughts::Off } else { thoughts };
-    if from > 0
-        && from <= prev.len()
-        && from <= count
-        && matches!(items.get(from), Some(Item::User { queued: false, .. }))
-        && turn_opening(items, history, from) == from
-        && heads.iter().all(|&h| h <= from)
-        && chat::first_try(items, from) == from
-    {
+    if prefix_stays(items, history, heads, from, prev.len()) {
         let tail_len = count - from;
         let mut shown = vec![Shown::Plain; tail_len];
         let mut shut = vec![false; tail_len];
@@ -530,17 +585,19 @@ pub(super) fn slots_hiding(
                 worked[first] = over.secs().filter(|_| alone && !grouped);
             }
         }
-        let mut out = Vec::with_capacity(count);
-        out.extend_from_slice(&prev[..from]);
+        // The slots before `from` stand where they are, and the rest are set after them.
+        let mut out = prev;
+        out.truncate(from);
+        out.reserve(count - from);
         let before_in_prefix = items[..from]
             .iter()
-            .zip(&prev[..from])
+            .zip(&out[..from])
             .rev()
             .find_map(|(item, slot)| (!matches!(slot.shown, Shown::Hidden | Shown::Inside(_))).then(|| kind_of(item)));
         // A head takes every start that is wanted from its row or before it: an agent that was never spoken to has no turn to stand over, so its start and the next
         // agent's go to the ONE head over that agent's first turn. What the rows above used up is therefore every start up to the row of the last head there, and
         // not as many starts as there are heads (which left the third start wanted, and a second head over the next turn of the same agent).
-        let last_head = prev[..from].iter().rposition(|slot| slot.head);
+        let last_head = out[..from].iter().rposition(|slot| slot.head);
         let mut before = before_in_prefix;
         let mut wanted = heads.iter().copied().filter(|start| last_head.is_none_or(|row| *start > row)).peekable();
         for (offset, (item, shown)) in items[from..].iter().zip(shown).enumerate() {

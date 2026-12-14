@@ -121,6 +121,8 @@ pub(super) fn guard_row(view: &WeakEntity<ChatView>, cx: &mut App, make: impl Fn
 
 impl Render for ChatView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        let _in = crate::testkit::alloc::phase(crate::testkit::alloc::Phase::Frame);
         crate::frame_log::count("thread");
         if self.undrawn.is_none() {
             let drawn = caught(|| {
