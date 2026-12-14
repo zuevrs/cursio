@@ -590,11 +590,17 @@ impl ChatView {
             if !waking_pill && (!log.items.is_empty() || !chat_states::pill_says_start(covered, wants_middle) || !line_up) {
                 return None;
             }
-            return Some(
-                pill.child(widgets::spinner(12.0, theme.working(), "chat-start"))
-                    .child(SharedString::from(starting_words_for(&log.who, log.preparing.as_ref().map(|(_, secs)| *secs))))
-                    .into_any_element(),
-            );
+            // The pill is the line of the start where that line cannot stand, so it says what the line says on the same clock: the seconds from the second where the count of this agent's start
+            // begins, and `Stop waiting` where the line offers it (`offers_stop_waiting`). The words are cut where the pane is narrow, and the door is not: it is what the wait needs.
+            let (age, up, from) = {
+                let term = self.terminal.read(cx);
+                (term.start_age(), term.program_is_up(), count_from_for(&log.who, term.chat_command()))
+            };
+            let preparing = log.preparing.as_ref().map(|(_, secs)| *secs);
+            let words = div().min_w_0().truncate().child(SharedString::from(starting_words_from(&log.who, preparing, age, from)));
+            let pill = pill.child(widgets::spinner(12.0, theme.working(), "chat-start")).child(words);
+            let pill = if offers_stop_waiting(age, preparing.is_some(), up) { pill.child(self.pill_door("chat-start-pill-stop", chat::Input::StopWaiting, cx)) } else { pill };
+            return Some(pill.into_any_element());
         }
         // What waits for the user is said by the card over the field and by the dot of the tab, and by nothing else (see `ask_dock`).
         if log.asked().is_some() {

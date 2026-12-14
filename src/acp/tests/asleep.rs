@@ -186,6 +186,28 @@ fn an_agent_that_ends_while_it_wakes_leaves_the_thread_its_rows_and_the_card_of_
     assert_eq!(talk.exit, None, "the program stays for the card's two ways out");
 }
 
+/// The pill of a Thread that is woken has the door of a start (`chat::Input::StopWaiting`, from the tenth second): the press ends the wake in the person's words and leaves the Thread what an agent that ends
+/// while it wakes leaves it (the test above): its rows, and the card of a session that did not open, with the program kept for the card's ways.
+#[test]
+fn a_press_of_stop_waiting_while_the_agent_wakes_leaves_the_thread_its_rows_and_the_card_of_a_session_that_did_not_open() {
+    let mut talk = waiting_thread(claude(), comes_back());
+    let mut all = talk.heard();
+    talk.says(chat::Input::Sleep);
+    say(&mut talk, "again");
+    assert_eq!(talk.wakes, ["s1"], "the program is begun again");
+    talk.later(crate::wait_ladder::DOOR_AT);
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.exit, None, "the engine is still inside its own wait for the agent to say who it is");
+    talk.says(chat::Input::StopWaiting);
+    all.extend(talk.heard());
+    let said: Vec<String> = all.iter().filter_map(|event| if let chat::Event::Note { text, bad: true } = event { Some(text.clone()) } else { None }).collect();
+    assert!(said.iter().any(|words| words.starts_with("you stopped waiting for")), "the Thread says that it was the person's doing: {said:?}");
+    let log = log_of(all);
+    assert!(!log.ready && log.session.is_some() && !log.login && log.over, "the Thread is left with the card of a session that did not open");
+    assert_eq!(said_rows(&log), ["hello"], "its rows stay under the card");
+    assert_eq!(talk.exit, None, "the program stays for the card's two ways out");
+}
+
 #[test]
 fn what_comes_from_the_agent_that_was_let_go_of_is_not_heard() {
     let mut talk = waiting_thread(claude(), comes_back());

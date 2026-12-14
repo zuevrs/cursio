@@ -83,6 +83,30 @@ impl ChatView {
                 });
             parts.push(named(button, || "chat-sign-in-at-terminal".to_string()).into_any_element());
         }
+        // The way out of the wait itself, from the rung of the ladder that gives it (`Wait::SigningIn`), on the clock of the start that this is a part of: a page that nobody goes through is waited for
+        // by the engine for a quarter of an hour. The engine takes the press for the stop of a start (`Input::Cancel`), and the Thread is left over, for the card with its ways on.
+        let age = self.terminal.read(cx).start_age();
+        if crate::wait_ladder::wait_ladder(crate::wait_ladder::Wait::SigningIn, age).ways.contains(&crate::wait_ladder::Way::Stop) {
+            parts.push(self.pill_door("chat-sign-in-stop", chat::Input::Cancel, cx));
+        }
         parts
+    }
+
+    /// The way out of a wait that a pill on the field's top edge holds (`wait_ladder::Way::Stop`): the quiet button of the pill, of its size and the size of its words, which tells the engine `input`.
+    pub(super) fn pill_door(&self, name: &'static str, input: chat::Input, cx: &Context<Self>) -> AnyElement {
+        let view = cx.weak_entity();
+        let button = widgets::button(name, tr!("Stop waiting"), widgets::Kind::Quiet, self.theme)
+            .flex_none()
+            .h(px(CHIP))
+            .px(px(S2))
+            .text_size(px(META))
+            .on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.tell(&input, cx);
+                    cx.notify();
+                })
+                .ok();
+            });
+        named(button, || name.to_string()).into_any_element()
     }
 }

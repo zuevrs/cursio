@@ -203,6 +203,25 @@ fn a_thread_that_is_woken_keeps_the_pill_that_it_always_had_over_its_field(cx: &
     assert!(!boxes.keys().any(|name| name.starts_with("chat-live")), "and the line of the start is not there too: {:?}", names(&boxes));
 }
 
+#[gpui_kit::test]
+fn the_pill_of_a_thread_that_is_woken_has_the_door_of_a_start_at_the_second_that_the_line_of_a_start_has_it(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let mut told = vec![message("hi"), Event::Started, Event::Said { text: "hello".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }];
+    told.extend([Event::Asleep { on: true }, Event::Asleep { on: false }, Event::Hello { who: WHO.into(), cwd: "/w".into(), ready: false, session: Some("s-1".into()) }]);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, told);
+    let door = crate::wait_ladder::DOOR_AT.as_millis() as u64;
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(door - 1);
+    let before = drawn(cx, handle, &view, 860.0, 900.0);
+    assert!(before.contains_key("chat-edge") && !before.contains_key("chat-start-pill-stop"), "no way out a moment before the second: {:?}", names(&before));
+    pass(1);
+    let after = drawn(cx, handle, &view, 860.0, 900.0);
+    assert!(after.contains_key("chat-start-pill-stop"), "the way out stands from the second: {:?}", names(&after));
+    forget_told();
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-start-pill-stop")).unwrap();
+    assert_eq!(said_so(), [crate::chat::Input::StopWaiting], "the press tells the engine to stop waiting for the start");
+}
+
 /// The seconds that the line counts, from the name of the box that holds them (`chat-live-time-4s`).
 fn counted(boxes: &Boxes) -> Option<&str> {
     boxes.keys().find_map(|name| name.strip_prefix("chat-live-time-"))

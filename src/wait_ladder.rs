@@ -59,6 +59,8 @@ pub enum Wait {
     Reconnecting,
     /// The agent is at work and has said nothing for as long as it may (`Silence`). Its age is how long it has said nothing, so every rung is there when the engine says it.
     Silent,
+    /// The agent signs itself in, in the browser, and the Thread waits for the page to be gone through (`Event::SignInByAgent`). It is a part of the start, and its age is that of the start.
+    SigningIn,
 }
 
 /// What a person can do about a wait: the same words as the cards of the Thread that have them.
@@ -86,13 +88,13 @@ pub enum For {
 impl Wait {
     /// Every wait, so that a table can walk them and a new one cannot be left out of it.
     #[cfg(test)]
-    pub const ALL: [Wait; 4] = [Wait::Starting, Wait::Loading, Wait::Reconnecting, Wait::Silent];
+    pub const ALL: [Wait; 5] = [Wait::Starting, Wait::Loading, Wait::Reconnecting, Wait::Silent, Wait::SigningIn];
 
     /// What the second line says that it is still waited for.
     pub fn waits_for(self) -> For {
         match self {
             Wait::Reconnecting => For::Link,
-            Wait::Starting | Wait::Loading | Wait::Silent => For::Agent,
+            Wait::Starting | Wait::Loading | Wait::Silent | Wait::SigningIn => For::Agent,
         }
     }
 
@@ -106,6 +108,9 @@ impl Wait {
             Wait::Loading => &[Way::Stop],
             Wait::Reconnecting => &[Way::ReconnectNow],
             Wait::Silent => &[Way::Stop, Way::KeepWaiting, Way::OpenInTerminal],
+            // The page is the person's and the terminal is offered beside it by the card of the agent (`Input::SignInAtTerminal`); what the ladder adds is the end of the wait itself, which the engine
+            // takes for the stop of a start while it waits in the sign-in (`Input::Cancel`).
+            Wait::SigningIn => &[Way::Stop],
         }
     }
 
@@ -113,7 +118,7 @@ impl Wait {
     pub fn ways_at(self) -> Duration {
         match self {
             Wait::Loading => DOOR_AT,
-            Wait::Starting | Wait::Reconnecting | Wait::Silent => WAYS_AT,
+            Wait::Starting | Wait::Reconnecting | Wait::Silent | Wait::SigningIn => WAYS_AT,
         }
     }
 }

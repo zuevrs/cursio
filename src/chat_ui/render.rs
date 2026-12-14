@@ -1447,6 +1447,7 @@ impl ChatView {
                         already: terminal.start_age(),
                         slow_shell: terminal.slow_shell(),
                         awaiting: terminal.awaiting(),
+                        up: terminal.program_is_up(),
                         goes_back: terminal.thread_goes_back_to().is_some(),
                         beat: self.beat_draws_the_wait(cx),
                     },

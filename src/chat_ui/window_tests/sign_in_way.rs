@@ -185,6 +185,32 @@ fn the_button_of_the_pill_asks_the_engine_to_sign_in_at_the_terminal(cx: &mut Te
 }
 
 #[gpui_kit::test]
+fn the_pill_of_a_sign_in_in_the_browser_has_a_way_out_from_the_rung_of_the_ladder_and_its_press_stops_the_start(cx: &mut TestAppContext) {
+    use crate::wait_ladder::WAYS_AT;
+    let _clock = crate::widgets::step_clock_in_test();
+    let mut said = not_up("Codex");
+    said.push(Event::SignInByAgent { on: true, escape: true });
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    let told = handle
+        .update(cx, |_, window, cx| {
+            assert!(!drawn_at(window, cx, 700.0).contains_key("chat-sign-in-stop"), "no way out in the first frame");
+            crate::widgets::advance_clock(WAYS_AT - std::time::Duration::from_millis(1));
+            assert!(!drawn_at(window, cx, 700.0).contains_key("chat-sign-in-stop"), "nor a moment before the rung");
+            crate::widgets::advance_clock(std::time::Duration::from_millis(1));
+            let boxes = drawn_at(window, cx, 700.0);
+            assert!(boxes.contains_key("chat-sign-in-stop"), "the way out stands from the rung: {:?}", boxes.keys().collect::<Vec<_>>());
+            assert!(boxes.contains_key("chat-sign-in-at-terminal"), "beside the terminal's: {:?}", boxes.keys().collect::<Vec<_>>());
+            forget_told();
+            click_named(window, cx, "chat-sign-in-stop");
+            let told = said_so();
+            forget_told();
+            told
+        })
+        .unwrap();
+    assert_eq!(told, [chat::Input::Cancel], "the one press says it once, as the stop of a start");
+}
+
+#[gpui_kit::test]
 fn an_agent_with_no_line_of_its_own_to_sign_in_by_has_the_pill_without_the_question_and_the_button(cx: &mut TestAppContext) {
     let mut said = not_up("Some other agent");
     said.push(Event::SignInByAgent { on: true, escape: false });

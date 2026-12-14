@@ -94,6 +94,7 @@ pub(super) fn starting_view(
         already: so_far.already,
         slow_shell: so_far.slow_shell,
         awaiting: so_far.awaiting,
+        up: so_far.up,
         goes_back: so_far.goes_back,
         beat: so_far.beat,
         printed,
@@ -110,6 +111,12 @@ pub(super) type OnStopWaiting = std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mu
 /// session that opens too (`wait_ladder::DOOR_AT`): one start has one clock.
 pub(super) const STOP_WAITING_FROM: Duration = crate::wait_ladder::DOOR_AT;
 
+/// Whether the line of a start that has gone on for `waited` offers `Stop waiting`: from `STOP_WAITING_FROM`, where no fetch card has its own Stop (`preparing`) and the program that the press is told to is up (`up`,
+/// `Terminal::program_is_up`: known by its own first word as well as by the notes of this computer, so that a Computer far away has the door too). A start that waits for the shell has none, and a press would be typed into it.
+pub(super) fn offers_stop_waiting(waited: Duration, preparing: bool, up: bool) -> bool {
+    waited >= STOP_WAITING_FROM && !preparing && up
+}
+
 /// What the start has gone through before this frame: how long it has gone on (`Terminal::start_age`) and whether the shell that starts the agent was slow
 /// (`Terminal::slow_shell`), which the line under `Starting` says (`SLOW_SHELL`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -118,6 +125,8 @@ pub(super) struct SoFar {
     pub(super) slow_shell: bool,
     /// What the start waits for now, by the notes of the pane (`Terminal::awaiting`): none where they are not on this computer.
     pub(super) awaiting: Option<crate::switch_timeline::Awaiting>,
+    /// The program that a press is told to is up (`Terminal::program_is_up`).
+    pub(super) up: bool,
     /// The Thread goes back to a session (`Terminal::thread_goes_back_to`): what it waits for at the session is to open that one and not to begin one.
     pub(super) goes_back: bool,
     /// The beat of the Thread draws the view each second while this wait goes on (`ChatView::beat_draws_the_wait`), which is each change of a count of seconds: the line asks for no look of its own then, as one
@@ -514,10 +523,12 @@ struct Starting {
     printed: Option<String>,
     /// What the start waits for now (`SoFar::awaiting`), said under the count once it begins.
     awaiting: Option<crate::switch_timeline::Awaiting>,
+    /// The program that a press is told to is up (`SoFar::up`).
+    up: bool,
     goes_back: bool,
     /// The beat of the Thread draws the view each second (`SoFar::beat`): the line asks for no look of its own.
     beat: bool,
-    /// The way out of a start that goes on (`STOP_WAITING_FROM`): none where the program that would be told is not up (the shell has not started it) or is not known to be.
+    /// The way out of a start that goes on (`STOP_WAITING_FROM`): none where the program that would be told is not up (`offers_stop_waiting`).
     stop: Option<OnStopWaiting>,
 }
 
@@ -595,12 +606,12 @@ impl RenderOnce for Starting {
         }
         let waited = now.saturating_duration_since(state.read(cx).since);
         let after = silent_after(&self.who, self.command.as_deref());
-        // `Stop waiting`, at the end of the line, once the start has gone on past `STOP_WAITING_FROM`: where the program that is waited for is up (the notes say the shell has started it, and the
-        // press is told to it) and no fetch card has its own Stop. The line is drawn again each second, so the door comes in the frame after the tenth.
+        // `Stop waiting`, at the end of the line, once the start has gone on past `STOP_WAITING_FROM`, where `offers_stop_waiting` says (the program that the press is told to is up, and no fetch card
+        // has its own Stop). The line is drawn again each second, so the door comes in the frame after the tenth.
         let door = self
             .stop
             .clone()
-            .filter(|_| waited >= STOP_WAITING_FROM && self.preparing.is_none() && self.awaiting.is_some_and(|awaiting| awaiting != crate::switch_timeline::Awaiting::Shell))
+            .filter(|_| offers_stop_waiting(waited, self.preparing.is_some(), self.up))
             .map(|stop| stop_waiting_button(theme, stop, cx));
         let line = first(starting_words_from(&self.who, self.preparing, waited, from), door);
         // What the start waits for, from the moment its count begins: a slow shell is the fact that says it already, and a silent agent's own line begins by saying that it has not answered.

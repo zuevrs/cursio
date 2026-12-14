@@ -279,6 +279,24 @@ fn an_agent_with_no_card_has_no_way_out_and_is_told_so() {
     assert!(talk.logins.is_empty() && talk.sent_methods() == before, "the press is ignored: {:?}", talk.logins);
 }
 
+/// The pill that says that an agent signs itself in has the way out of the wait itself (`wait_ladder::Wait::SigningIn`): its `Stop waiting` is the stop of a start (`Input::Cancel`), which the engine takes for
+/// one while it waits in the sign-in. The wait for a page that nobody goes through ends at the press and not a quarter of an hour on, in the person's words, with the Thread over for the card with its ways on.
+#[test]
+fn a_stop_while_the_agent_signs_itself_in_ends_the_start_in_the_persons_words_and_leaves_the_thread_over() {
+    let mut talk = signed_out(thread_of(VendorId::Codex), &[("chat-gpt", "Log in with ChatGPT")]);
+    talk.engine.watches_waits();
+    picks_the_first_way(&mut talk);
+    assert_eq!(talk.sent.last().unwrap()["method"], "authenticate");
+    talk.later(crate::wait_ladder::WAYS_AT);
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.exit, None, "the agent's own sign-in is waited for far longer than the door's second");
+    talk.says(chat::Input::Cancel);
+    assert_eq!(talk.exit, Some(1), "the start is given up at the press");
+    let said: Vec<&str> = talk.chat.iter().filter_map(|event| if let chat::Event::Note { text, bad: true } = event { Some(text.as_str()) } else { None }).collect();
+    assert!(said.iter().any(|words| words.ends_with("you stopped it")), "the Thread says that it was the person's doing: {said:?}");
+    assert!(talk.chat.iter().any(|event| matches!(event, chat::Event::Over)), "{:?}", talk.chat);
+}
+
 #[test]
 fn the_way_out_gives_up_the_agents_attempt_and_takes_the_terminal_route_of_its_card() {
     let mut talk = signed_out(thread_of(VendorId::Codex), &[("chat-gpt", "Log in with ChatGPT")]);
