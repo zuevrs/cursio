@@ -16,7 +16,7 @@ use super::session_picks_read::{has_sqlite3, is_safe_id, sqlite_json};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// One reading is given this long, all told. A session is loaded while a person waits for it, and a call whose reading is late is left as the agent told it.
 const WITHIN: Duration = Duration::from_millis(1_500);
@@ -146,9 +146,31 @@ pub(crate) fn told_again(session: &str, update: &Value) -> Option<Value> {
     Some(with_change(update, &change))
 }
 
+/// How long it is kept that `sqlite3` and the database were both found here. A loaded session tells the end of every write it made, and an end that stays bare although both are here (a call that the database does not
+/// hold, or one past `MOST_READS`) asks the computer again each time: a walk of every folder of the PATH for `sqlite3` (about 8 ms on a Windows PC with 16 folders, and as long as a share that is gone holds a folder
+/// for) and a look for the database. Only this answer is kept, for any other gives its words once for the session and ends the asking there; a computer that gets either is seen at the next ask after this time.
+const BOTH_HERE_FOR: Duration = Duration::from_secs(30);
+
+/// When `sqlite3` and the database were last found here together (`here_by`).
+static BOTH_FOUND: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// What `ask` finds this computer to have, `sqlite3` and the database, except where both were found within `BOTH_HERE_FOR` before `now`: that is said again, and `ask` is not run. The lock is not held while `ask`
+/// runs, which may take as long as a folder that does not answer holds it.
+fn here_by(found: &Mutex<Option<Instant>>, now: Instant, ask: impl FnOnce() -> (bool, bool)) -> (bool, bool) {
+    let kept = found.lock().ok().and_then(|found| *found);
+    if kept.is_some_and(|at| now.saturating_duration_since(at) < BOTH_HERE_FOR) {
+        return (true, true);
+    }
+    let here = ask();
+    if let Ok(mut found) = found.lock() {
+        *found = (here == (true, true)).then_some(now);
+    }
+    here
+}
+
 /// The words that a Thread says once for the writes and the patches of a loaded session that stay a file's name and no lines (`VendorAcpQuirks::replayed_record_missing`), where this computer cannot read the database
 /// that holds what they put in: none for an update that is no such end, and none where the program that reads it and the database are both here (a row that is bare then is bare for another reason: a call that the
-/// database does not hold, a count of reads that is used up). Whether either is here is asked of the computer.
+/// database does not hold, a count of reads that is used up). Whether either is here is asked of the computer (`here_by`).
 pub(crate) fn record_missing(update: &Value) -> Option<&'static str> {
     // The computer is asked only for the end of a write: a loaded session tells the end of every call it made, and each ask walks the folders of the PATH for `sqlite3`.
     if !is_the_bare_end_of_a_write(update) {
@@ -161,7 +183,8 @@ pub(crate) fn record_missing(update: &Value) -> Option<&'static str> {
             return record_missing_where(update, sqlite3, database);
         }
     }
-    record_missing_where(update, has_sqlite3(), super::session_picks_newer::hermes_db().is_some())
+    let (sqlite3, database) = here_by(&BOTH_FOUND, Instant::now(), || (has_sqlite3(), super::session_picks_newer::hermes_db().is_some()));
+    record_missing_where(update, sqlite3, database)
 }
 
 /// `record_missing` for a computer that has `sqlite3` or has none, and has Hermes's database or has none.
@@ -182,7 +205,7 @@ pub(crate) fn record_missing_where(update: &Value, sqlite3: bool, database: bool
 thread_local! {
     /// What a test says this computer has, for `record_missing`: whether `sqlite3` is here and whether Hermes's database is. None is to ask the computer.
     static HERE_IN_TEST: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) };
-    /// How many times `record_missing` has asked what this computer has while a test said it (`HereInTest::asked`): a run that is not a test walks the PATH for `sqlite3` and looks for the database each time.
+    /// How many times `record_missing` has asked what this computer has while a test said it (`HereInTest::asked`): a run that is not a test walks the PATH for `sqlite3` and looks for the database each time, but for the `BOTH_HERE_FOR` that follows a finding of both (`here_by`).
     static ASKED_IN_TEST: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 

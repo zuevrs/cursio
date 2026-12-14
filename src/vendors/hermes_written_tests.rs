@@ -349,6 +349,37 @@ fn the_end_of_a_patch_that_a_loaded_session_tells_is_given_the_two_strings_that_
     assert_eq!(told["content"].as_array().map(Vec::len), Some(2), "the tick line stays, the diff comes after it");
 }
 
+/// What `here_by` asks of a computer that is said to have `here`, and how many times it was asked.
+fn asked_of(here: (bool, bool), asked: &std::cell::Cell<usize>) -> impl FnOnce() -> (bool, bool) + '_ {
+    move || {
+        asked.set(asked.get() + 1);
+        here
+    }
+}
+
+#[test]
+fn a_computer_that_has_both_is_asked_once_for_a_while_and_a_computer_that_lacks_one_is_asked_every_time() {
+    let (found, asked, start) = (Mutex::new(None), std::cell::Cell::new(0), Instant::now());
+    assert_eq!(here_by(&found, start, asked_of((true, true), &asked)), (true, true));
+    assert_eq!(here_by(&found, start + Duration::from_secs(1), asked_of((true, true), &asked)), (true, true));
+    assert_eq!(asked.get(), 1, "the second end of a loaded session is told what the first found: no second walk of the PATH");
+    assert_eq!(here_by(&found, start + BOTH_HERE_FOR, asked_of((true, true), &asked)), (true, true));
+    assert_eq!(asked.get(), 2, "after the time it is asked again");
+    // Any other answer ends the asking of the session by its words, and is not kept: a computer that gets `sqlite3` is seen by the next ask.
+    for lacks in [(false, true), (true, false), (false, false)] {
+        let (found, asked) = (Mutex::new(None), std::cell::Cell::new(0));
+        assert_eq!(here_by(&found, start, asked_of(lacks, &asked)), lacks);
+        assert_eq!(here_by(&found, start, asked_of((true, true), &asked)), (true, true), "{lacks:?}: what is found now is told, not what was found before");
+        assert_eq!(asked.get(), 2, "{lacks:?}: asked each time");
+    }
+    // Once the time has passed, a database that was taken away is not told to be there, and the answer that finds it gone is not kept either.
+    let (found, asked) = (Mutex::new(None), std::cell::Cell::new(0));
+    here_by(&found, start, asked_of((true, true), &asked));
+    assert_eq!(here_by(&found, start + BOTH_HERE_FOR, asked_of((true, false), &asked)), (true, false), "the database that was taken away is not told to be there");
+    assert_eq!(here_by(&found, start + BOTH_HERE_FOR, asked_of((true, true), &asked)), (true, true), "and the next ask finds what the computer has then");
+    assert_eq!(asked.get(), 3, "each of the three asked the computer");
+}
+
 #[test]
 fn a_session_is_read_for_at_most_so_many_of_its_writes_and_a_new_session_begins_the_count_again() {
     let mut reads = Reads::new();
