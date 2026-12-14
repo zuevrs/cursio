@@ -1260,6 +1260,8 @@ Without a line here Cursio starts {line}.	Без строки здесь Cursio 
 # Settings: Customize (the sheet of what the agents can use), the Teach rows and the plugins (src/settings_ui/customize.rs, teach_page.rs, plugins_page.rs, catalogue_page.rs)
 What your agents can use, in one place.	Всё, чем могут пользоваться ваши агенты, — в одном месте.
 Cursio changes an agent's files only when you ask; the rest is read, never changed	Cursio меняет файлы агента, только когда вы просите; остальное только читается
+What your agents can use, in one place.	Что доступно вашим агентам — в одном месте.
+Cursio changes an agent's own files only when you give a thing, take it back, switch one of an agent's servers on or off or tell Codex to trust a program. Everything else on this page is read, never changed.	Cursio меняет собственные файлы агента, только когда вы что-то выдаёте, забираете, включаете или выключаете один из серверов агента или говорите Codex доверять программе. Всё остальное на этой странице только читается и никогда не меняется.
 Add skill	Добавить навык
 Add server	Добавить сервер
 Open folder	Открыть папку
@@ -1269,7 +1271,6 @@ Set up agents	Настроить агентов
 Search skills, servers, rules…	Навыки, серверы…
 Add to the library	Добавить в библиотеку
 Reading what your agents have…	Читаем, что есть у ваших агентов…
-All places	Все места
 User	Пользователь
 Library	Библиотека
 No place	Без места
@@ -1295,14 +1296,34 @@ has Cursio's tools	есть инструменты Cursio
 does not have them	их нет
 set up	настроен
 not set up	не настроен
-a link Cursio made in its {}	ссылка, которую Cursio создал у него: {}
-Take	Забрать
 not given	не выдано
 Give	Выдать
+No agent here	Агентов здесь нет
+{n} agent here	{n} агент здесь	{n} агента здесь	{n} агентов здесь
+Everywhere	Везде
+reads {agent}'s folder	читает папку {agent}
+reads a shared folder	читает общую папку
+has its own	есть своё
+broken	сломано
+conflict	конфликт
+Press a row to see which agents have it	Нажмите на строку, чтобы увидеть, у каких агентов это есть
+The marks at the end of a row are the agents that read it.	Значки в конце строки — агенты, которые это читают.
+A thing of the library is given to an agent as a link, and taken back by removing only the link.	То, что лежит в библиотеке, выдаётся агенту ссылкой и забирается удалением одной только ссылки.
+What an agent made itself is only read: Cursio never changes it.	То, что агент сделал сам, только читается: Cursio этого не меняет.
+Kept in the library. An agent is given a link to it, and Take back removes only the link.	Хранится в библиотеке. Агенту выдаётся ссылка на это, а «Забрать» убирает одну только ссылку.
+Cursio's own. Cursio sets it up for the agents that have it.	Собственное в Cursio. Cursio настраивает его тем агентам, у которых оно есть.
+Came with a plugin that an agent installed.	Пришло с плагином, который установил агент.
+A file of an agent's own. Cursio only reads it.	Собственный файл агента. Cursio его только читает.
+Has it	Есть
+Could have it	Можно выдать
+Without it	Без этого
+Take back	Забрать
+Link it into {agent}'s own folder	Сделать ссылку в собственной папке: {agent}
+It then stays when the other folder changes	Она останется, даже если другая папка изменится
 has its own with that name, in its {}	есть своё с таким названием: {}
 its own, in its {}	своё: {}
 does not have it	у него этого нет
-{words}, but it {why}	{words}, но он {why}
+{words}, but {why}	{words}, но {why}
 Open Tools	Открыть инструменты
 Cursio's own plugins are in Settings	Собственные плагины Cursio — в Настройках
 These are {}'s files, not {name}'s.	Это файлы {}, а не {name}.
@@ -4261,9 +4282,7 @@ A server needs a program to start, or an address to reach	Серверу нуж�
 Take the {} {name} back from {}	Забрать {} {name} у агента {}
 Give the {} {name} to {}	Передать {} {name} агенту {}
 Remove the {} {name}	Убрать {} {name}
-A change to look at	Изменение для просмотра
 Look before it is done	Посмотреть до выполнения
-What was done	Что сделано
 It could not be done	Этого не удалось сделать
 Hide details	Скрыть подробности
 Prompt	Промпт

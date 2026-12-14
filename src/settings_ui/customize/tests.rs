@@ -51,6 +51,16 @@ impl Drop for Stand {
     }
 }
 
+/// The settings window made the sheet of Customize, as the window does it when a door of the app opens it: it has the room for the list and the open thing side by side, and a chip for each agent.
+/// The page of the settings window (`Page::Customize`) is one pane at a time, with the agents in one chip that opens a list.
+pub(super) fn the_sheet(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, gpui_kit::AnyWindowHandle, Entity<SettingsView>) {
+    let (guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_customize(None, None, window, cx))).expect("the window is open");
+    cx.background_executor.run_until_parked();
+    drawn(cx, handle);
+    (guard, handle, view)
+}
+
 pub(super) fn type_search(cx: &mut TestAppContext, handle: gpui_kit::AnyWindowHandle, view: &Entity<SettingsView>, text: &str) {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -83,7 +93,8 @@ fn the_pills_are_the_kinds_that_an_agent_here_has_and_a_row_wears_the_marks_of_t
     stand.skill(".claude", "review", "Reads a change before it is merged");
     stand.skill(".codex", "review", "Reads a change before it is merged");
     stand.skill(".claude", "pdf", "Fills in PDF forms");
-    let (_guard, handle, view) = settings_window(cx, Page::Customize, &Config::default());
+    // Mended to the new fact: the agents are chips of their own and a row opens beside the list in the sheet; the page of the settings window has one pane at a time, with the agents in one chip.
+    let (_guard, handle, view) = the_sheet(cx);
     cx.background_executor.run_until_parked();
     let boxes = drawn(cx, handle);
     for sort in ["skills", "servers", "rules", "commands", "hooks"] {
@@ -105,7 +116,8 @@ fn a_press_on_an_agent_narrows_the_list_to_what_it_reads_and_all_agents_widens_i
     stand.skill(".claude", "review", "Reads a change");
     stand.skill(".codex", "review", "Reads a change");
     stand.skill(".claude", "pdf", "Fills in PDF forms");
-    let (_guard, handle, view) = settings_window(cx, Page::Customize, &Config::default());
+    // Mended to the new fact: the agents are chips of their own and a row opens beside the list in the sheet; the page of the settings window has one pane at a time, with the agents in one chip.
+    let (_guard, handle, view) = the_sheet(cx);
     cx.background_executor.run_until_parked();
     drawn(cx, handle);
     click(cx, handle, "customize-agent-codex");
@@ -161,7 +173,8 @@ fn a_press_on_a_row_opens_the_line_of_each_agent_under_it_and_a_second_press_shu
     let stand = Stand::new("open");
     stand.skill(".claude", "review", "Reads a change");
     stand.skill(".codex", "other", "Something else");
-    let (_guard, handle, view) = settings_window(cx, Page::Customize, &Config::default());
+    // Mended to the new fact: the agents are chips of their own and a row opens beside the list in the sheet; the page of the settings window has one pane at a time, with the agents in one chip.
+    let (_guard, handle, view) = the_sheet(cx);
     cx.background_executor.run_until_parked();
     let boxes = drawn(cx, handle);
     assert!(!boxes.has("customize-detail"));
@@ -283,15 +296,4 @@ fn escape_puts_away_what_is_nearest_first(cx: &mut TestAppContext) {
     assert!(said(cx, &view).contains("customize menu: shut"), "then the menu of places");
     assert!(escape(cx));
     assert!(!said(cx, &view).contains("customize open:"), "then the open row");
-}
-
-#[test]
-fn under_600_points_a_line_of_an_agent_is_two_or_three_words() {
-    assert_eq!(short_words("a link Cursio made in its skills folder", true, true), "linked by Cursio");
-    assert_eq!(short_words("its own, in its skills folder", true, false), "its own");
-    assert_eq!(short_words("not given", false, true), "not given");
-    assert_eq!(short_words("does not have it", false, false), "");
-    // What a card says in words of its own is kept: it is already short.
-    assert_eq!(short_words("has no subagents", false, false), "has no subagents");
-    assert_eq!(short_words("Cursio does not read its plugins", false, false), "Cursio does not read its plugins");
 }

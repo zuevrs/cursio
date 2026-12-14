@@ -396,8 +396,6 @@ fn lines_shown(lines: usize) -> String {
     if lines >= 1000 && lines.is_multiple_of(1000) { format!("{}k", lines / 1000) } else { lines.to_string() }
 }
 
-/// The card of the sheet of Customize, which has no list of pages beside it: it keeps the width it had. (The settings are a window of their own: `window_shape`.)
-const WIDTH: f32 = 820.0;
 /// The card of the list of pages in the settings window: 216, inside the 200 to 240 that Rex Beta holds the divider of its settings window between (`settings_keys/001.c:243152`), so
 /// that the page keeps the 480 that Rex gives its detail at the narrowest layout beside a list (`NARROW`, 760: 760 less this card and the three margins is 520).
 const SIDEBAR: f32 = 216.0;
@@ -6301,8 +6299,7 @@ impl SettingsView {
                     .relative()
                     .shaped(Form::Panel)
                     .flex_row()
-                    .w(px(WIDTH))
-                    .max_w(gpui_kit::relative(SHARE_ACROSS))
+                    .w(px(shape.across))
                     .h(px(shape.card))
                     // A click inside is not a click on the scrim; it takes the
                     // keyboard back from the field.

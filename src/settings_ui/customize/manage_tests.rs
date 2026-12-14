@@ -129,7 +129,8 @@ fn the_open_rows_of_plugins_rules_and_hooks_have_the_link_on_the_line_of_an_agen
     stand.file(".cursor/plugins/cache/market/cursor-only/plugin.json", "{}");
     stand.file(".claude/CLAUDE.md", "Be brief.\n");
     stand.file(".claude/settings.json", r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/usr/local/bin/lint"}]}]}}"#);
-    let (_guard, handle, view) = settings_window(cx, Page::Customize, &Config::default());
+    // Mended to the new fact: the agents are chips of their own and a row opens beside the list in the sheet; the page of the settings window has one pane at a time, with the agents in one chip.
+    let (_guard, handle, view) = crate::settings_ui::customize::tests::the_sheet(cx);
     cx.background_executor.run_until_parked();
     drawn(cx, handle);
     let (typed, _listening) = typed_lines(cx, &view);
@@ -174,7 +175,8 @@ fn an_empty_list_of_one_agent_ends_in_the_link_to_its_own_screen_where_cursio_ha
     stand.skill(".claude", "review", "Reads a change");
     stand.skill(".codex", "other", "Something else");
     stand.skill(".cursor", "third", "A third thing");
-    let (_guard, handle, view) = settings_window(cx, Page::Customize, &Config::default());
+    // Mended to the new fact: the agents are chips of their own and a row opens beside the list in the sheet; the page of the settings window has one pane at a time, with the agents in one chip.
+    let (_guard, handle, view) = crate::settings_ui::customize::tests::the_sheet(cx);
     cx.background_executor.run_until_parked();
     drawn(cx, handle);
     let (typed, _listening) = typed_lines(cx, &view);

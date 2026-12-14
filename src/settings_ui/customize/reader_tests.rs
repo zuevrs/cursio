@@ -57,7 +57,8 @@ fn put_keyboard_on(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Enti
 fn the_rows_of_a_pill_are_the_items_of_a_list_that_it_names_and_the_press_of_a_row_says_what_it_is_and_whether_it_is_open(cx: &mut TestAppContext) {
     let _stand = three_skills("reader-rows");
     let _heard = reader::hear();
-    let (_guard, handle, _view) = settings_window(cx, Page::Customize, &Config::default());
+    // Mended to the new fact: the agents are chips of their own and a row opens beside the list in the sheet; the page of the settings window has one pane at a time, with the agents in one chip.
+    let (_guard, handle, _view) = crate::settings_ui::customize::tests::the_sheet(cx);
     cx.background_executor.run_until_parked();
     drawn(cx, handle);
     let nodes = |cx: &mut TestAppContext| {

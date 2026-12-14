@@ -669,7 +669,8 @@ impl SettingsView {
         }));
     }
 
-    fn library_let_go(&mut self, cx: &mut Context<Self>) {
+    /// The change that was looked at, and what the last one said, are put away: they were about a thing that is not in front of the person any more.
+    pub(super) fn library_let_go(&mut self, cx: &mut Context<Self>) {
         self.library.preview = None;
         self.library.said.clear();
         cx.notify();
@@ -792,8 +793,8 @@ impl SettingsView {
 
     // ---- what Customize takes from here ----------------------------------------------------------------------------------------
 
-    /// The card of the change that is being looked at, or of what the last one said: it stands at the top of the page that holds the library's
-    /// doors (`customize.rs`), over what it changes.
+    /// What stands over the page that holds the library's doors (`customize.rs`): the things that can be imported, the things of the library that did not load, and what went wrong.
+    /// The card of the change that is being looked at, or of what the last one said, is drawn beside the thing it changes (`customize_change_card`).
     pub(super) fn library_look_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
         if let (None, Some(picks)) = (&self.library.preview, &self.library.picks) {
@@ -802,24 +803,6 @@ impl SettingsView {
                 #[cfg(test)]
                 words: "library import pick take in agents have skills commands servers",
                 body: self.library_picks_card(picks, cx).into_any_element(),
-            });
-        }
-        if let Some(preview) = &self.library.preview {
-            items.push(Item::Block {
-                label: tr!("A change to look at"),
-                #[cfg(test)]
-                words: "library preview dry run apply cancel files change look",
-                body: self
-                    .library_card(tr!("Look before it is done"), &preview.title, &preview.lines, Some(preview.changes), preview.sentence.as_deref(), cx)
-                    .into_any_element(),
-            });
-        } else if !self.library.said.is_empty() {
-            let bad = self.library.said.iter().any(|(_, bad)| *bad);
-            items.push(Item::Block {
-                label: tr!("What was done"),
-                #[cfg(test)]
-                words: "library done said result",
-                body: self.library_card(if bad { tr!("It could not be done") } else { tr!("Done") }, "", &self.library.said, None, None, cx).into_any_element(),
             });
         }
         if !self.library.broken.is_empty() {
@@ -986,6 +969,18 @@ impl SettingsView {
     }
 
     /// The card that says what a change would do, or what was done.
+    /// The card of the change that is being looked at, or of what the last one said, for the page that draws the things it changes (`customize_change_card`).
+    pub(super) fn library_change_card(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if let Some(preview) = &self.library.preview {
+            return Some(self.library_card(tr!("Look before it is done"), &preview.title, &preview.lines, Some(preview.changes), preview.sentence.as_deref(), cx));
+        }
+        if self.library.said.is_empty() {
+            return None;
+        }
+        let bad = self.library.said.iter().any(|(_, bad)| *bad);
+        Some(self.library_card(if bad { tr!("It could not be done") } else { tr!("Done") }, "", &self.library.said, None, None, cx))
+    }
+
     /// The card of a change that is looked at, or of what a change said: a caption, what it is about, then either its lines or, for a
     /// change that has a sentence, the sentence with the lines (the exact paths) behind a Details press.
     pub(super) fn library_card(&self, caption: &str, title: &str, lines: &[(String, bool)], apply: Option<bool>, sentence: Option<&str>, cx: &mut Context<Self>) -> Div {

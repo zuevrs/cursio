@@ -107,7 +107,8 @@ fn a_list_that_is_empty_for_a_reason_of_the_persons_own_says_that_reason_and_has
     let stand = Stand::new("empty-reason");
     stand.skill(".claude", "review", "Reads a change");
     stand.skill(".codex", "other", "Something else");
-    let (_guard, handle, view) = settings_window(cx, Page::Customize, &Config::default());
+    // Mended to the new fact: the agents are chips of their own and a row opens beside the list in the sheet; the page of the settings window has one pane at a time, with the agents in one chip.
+    let (_guard, handle, view) = crate::settings_ui::customize::tests::the_sheet(cx);
     cx.background_executor.run_until_parked();
     drawn(cx, handle);
     // Words that match nothing: said, with the words, and the door stays in the row where it was.

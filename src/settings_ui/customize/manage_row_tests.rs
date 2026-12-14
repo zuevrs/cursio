@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::settings_ui::customize::tests::Stand;
-use crate::settings_ui::window_tests::{click, drawn, settings_window};
+use crate::settings_ui::window_tests::{click, drawn};
 use gpui_kit::TestAppContext;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -28,7 +28,8 @@ fn with_one_agent_picked_the_closed_row_of_its_own_server_ends_in_the_link_to_it
     let stand = Stand::new("manage-closed-row");
     stand.file(".cursor/mcp.json", r#"{"mcpServers":{"docs":{"url":"https://docs.example.com/mcp"}}}"#);
     stand.file(".claude.json", r#"{"mcpServers":{"other":{"url":"https://other.example.com/mcp"}}}"#);
-    let (_guard, handle, view) = settings_window(cx, Page::Customize, &Config::default());
+    // Mended to the new fact: the agents are chips of their own and a row opens beside the list in the sheet; the page of the settings window has one pane at a time, with the agents in one chip.
+    let (_guard, handle, view) = crate::settings_ui::customize::tests::the_sheet(cx);
     cx.background_executor.run_until_parked();
     drawn(cx, handle);
     click(cx, handle, "customize-pill-servers");
