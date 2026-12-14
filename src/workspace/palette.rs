@@ -1213,8 +1213,12 @@ impl Workspace {
                             elsewhere: self.machines.read(cx).chips.len() > 1,
                         },
                     ),
+                    // The next pane that wants a look: where there is none the press goes nowhere.
+                    Command::NextAttention => command.listed_when(crate::os_words::windows_words()) && self.next_wanted(cx).is_some(),
                     // What acts on the tab or the pane in front does nothing in a window with no tab, which does not hear the keys of these either (`palette/needs_a_tab.rs`).
                     command if command.needs_a_tab() => front.is_some() && command.listed_when(crate::os_words::windows_words()),
+                    // The sessions that were put away: the row stands where some are, or where the list is not read yet (`archived_door_is_listed`).
+                    Command::ArchivedSessions => command.listed_when(crate::os_words::windows_words()) && self.archived_door_is_listed(cx),
                     // A Terminal's screen is what it reads: a Thread and the Browser have none, and a Windows palette has no such panel (`Command::only_on_a_mac`).
                     Command::QuickLook => {
                         command.listed_when(crate::os_words::windows_words())

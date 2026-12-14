@@ -374,7 +374,18 @@ impl Workspace {
 
     /// How many sessions the project has put away that the rows would list, for the line `Show archived` of the funnel's menu. Zero while the sessions are not read.
     pub(in crate::workspace) fn archived_in_list(&self, cx: &gpui_kit::App) -> usize {
-        self.earlier_root().and_then(|root| self.cached_sessions(&root, cx)).map_or(0, |cached| cached.arranged.archived)
+        self.archived_read(cx).unwrap_or(0)
+    }
+
+    /// The same count, or None while the sessions are not read: a list that is not read is not an empty one.
+    fn archived_read(&self, cx: &gpui_kit::App) -> Option<usize> {
+        self.earlier_root().and_then(|root| self.cached_sessions(&root, cx)).map(|cached| cached.arranged.archived)
+    }
+
+    /// Whether the palette lists `Archived sessions`: not where the list has been read and none is put away, for the press would only turn on a filter with nothing behind it (the line
+    /// `Show archived` of the funnel's menu is left out there too). A list that is not read yet may have some, so the row stays until it is.
+    pub(in crate::workspace) fn archived_door_is_listed(&self, cx: &gpui_kit::App) -> bool {
+        self.archived_read(cx) != Some(0)
     }
 
     /// The line `Show archived` of the funnel's menu was picked: the sessions that were put away are listed among the others, dimmed where they were, or are left out again.

@@ -106,3 +106,31 @@ fn a_pane_that_a_person_named_is_found_by_its_name_in_the_group_of_panes_and_lis
     let said = cx.update(|cx| view.read(cx).palette.as_ref().map(|palette| palette.read(cx).describe(cx))).unwrap_or_default();
     assert!(said.contains("quokka  ["), "# lists the panes with the tabs: {said}");
 }
+
+// A press on `Next waiting pane` with no pane that waits goes nowhere, so the row stands only while one does.
+#[gpui_kit::test]
+fn the_row_for_the_next_waiting_pane_stands_only_where_a_pane_waits(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = open(cx, "", &[&[1], &[2, 3, 4]]);
+    let listed = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).palette_entries(cx).iter().any(|entry| entry.choice == Choice::Command(Command::NextAttention)));
+    assert!(!listed(cx), "no pane has anything to say");
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            let finished = ws.panes[&3].terminal.clone();
+            finished.update(cx, |terminal, _| {
+                terminal.status = Some(crate::wire::PaneStatus {
+                    state: crate::wire::AgentState::Done,
+                    message: None,
+                    serial: 1,
+                    task: None,
+                    activity: None,
+                    agent: Some("claude".to_string()),
+                    subagents: Vec::new(),
+                    session: None,
+                    doing: None,
+                });
+            });
+            ws.panes.get_mut(&3).expect("the pane is there").attention = true;
+        })
+    });
+    assert!(listed(cx), "a pane whose agent finished unseen is one to go to");
+}

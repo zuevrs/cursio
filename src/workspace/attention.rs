@@ -860,9 +860,22 @@ impl Workspace {
     /// front: the one place where the order of agents (`activity::rank`) gives way to where the person is, since a key that goes round has a front and a list has none. The pane it
     /// goes to keeps its ring until the person has had it in front for a second (`settle_seen`), so that a key pressed again at once goes on to the next and leaves this one to be looked at.
     pub fn next_attention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.next_wanted(cx) {
+            let rang = self.panes.get(&id).is_some_and(|pane| pane.attention);
+            self.reveal(id, window, cx);
+            if rang && let Some(pane) = self.panes.get_mut(&id) {
+                pane.attention = true;
+                pane.in_front_since = None;
+                self.report_attention(cx);
+            }
+        }
+    }
+
+    /// The pane that `next_attention` goes to, or None where no pane wants a look (and in a window with no tab): the palette lists the row only where there is one.
+    pub(super) fn next_wanted(&self, cx: &gpui_kit::App) -> Option<PaneId> {
         let count = self.tabs.len();
         if count == 0 {
-            return;
+            return None;
         }
         let mut best: Option<(needs_order::Want, PaneId)> = None;
         // Starting after this tab, round to this one, which comes last.
@@ -887,15 +900,7 @@ impl Workspace {
                     best = Some((want, id));
                 }
         }
-        if let Some((_, id)) = best {
-            let rang = self.panes.get(&id).is_some_and(|pane| pane.attention);
-            self.reveal(id, window, cx);
-            if rang && let Some(pane) = self.panes.get_mut(&id) {
-                pane.attention = true;
-                pane.in_front_since = None;
-                self.report_attention(cx);
-            }
-        }
+        best.map(|(_, id)| id)
     }
 
     /// What the person looks at counts as seen once the pane has been in front, in a window that is in front, for as long as `needs_order::seen_after` says: a pane that is only passed

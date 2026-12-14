@@ -133,3 +133,16 @@ fn the_line_that_follows_an_archive_in_the_list_names_the_funnels_switch_and_the
     settle(cx, handle);
     assert_eq!(rows(cx, handle), ["session-earlier-0", "session-earlier-1", "session-earlier-2"], "the switch of the funnel lists the archived one again");
 }
+
+// A press on the palette's row only turns on a filter, so the row stands where something is put away: not while the list has been read and has none, and yes before it is read.
+#[gpui_kit::test]
+fn the_palette_row_for_the_archived_sessions_stands_only_where_some_are_put_away(cx: &mut TestAppContext) {
+    let list = sessions_of("arc-door", 3);
+    let (_guard, handle, view) = column(cx, false, list.clone());
+    let listed = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).palette_entries(cx).iter().any(|entry| entry.choice == Choice::Command(Command::ArchivedSessions)));
+    settle(cx, handle);
+    assert!(!listed(cx), "the list is read and nothing is put away");
+    archive(cx, handle, &view, &list, &[1]);
+    settle(cx, handle);
+    assert!(listed(cx), "one is put away");
+}
