@@ -31,7 +31,7 @@ fn every_width_that_a_hand_gave_is_let_go_of_and_the_page_of_the_panel_stays(cx:
             assert_eq!((before.sidebar_width, before.sidebar_width_right, before.files_tree_width), (Some(420.0), Some(310.0), Some(333.0)));
             assert!(before.files_ratio.is_some(), "the panel was made wider than it begins");
 
-            ws.reset_panel_sizes(cx);
+            assert!(ws.reset_panel_sizes(cx), "a hand had given widths: the Settings say `Done`");
 
             let after = ws.state(cx);
             assert_eq!((after.sidebar_width, after.sidebar_width_right, after.files_tree_width), (None, None, None));
@@ -43,6 +43,7 @@ fn every_width_that_a_hand_gave_is_let_go_of_and_the_page_of_the_panel_stays(cx:
             assert_eq!(after.tabs.len(), before.tabs.len());
             assert_eq!(after.active, before.active);
             assert_eq!(after.files, before.files);
+            assert!(!ws.reset_panel_sizes(cx), "none is kept the second time: the Settings say that there was nothing to reset");
         })
     });
 }

@@ -124,6 +124,9 @@ mod start_on_tests;
 // What the settings are told when a computer is closed, and when it is only let go of to be opened again.
 #[cfg(all(test, feature = "offscreen"))]
 mod computer_closed_tests;
+// What the settings are told when the two resets of the Diagnostics page are done: whether the window had anything to take back.
+#[cfg(all(test, feature = "offscreen"))]
+mod resets_told_tests;
 // The sheet that edits a colour scheme, and the window as its preview (`build185_rex_theme_editor`).
 mod theme_editor;
 pub(crate) mod settings_window;

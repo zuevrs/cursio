@@ -64,3 +64,34 @@ fn nothing_moves_where_no_command_begins_with_the_words() {
         assert_eq!(commands(&rows).into_iter().take(3).collect::<Vec<_>>(), expected, "{query}");
     }
 }
+
+/// What `set ` lists where a row of a page is named by the words of a switch (`Done sound` is the line that picks the sound, `Enable done sound` the switch of its cell): the doors by their titles, and the one switch.
+fn set_entries(doors: &[&'static str]) -> Vec<Entry> {
+    let mut entries: Vec<Entry> = doors.iter().map(|title| Entry::setting_row(Page::Notifications, "Notifications", title, None)).collect();
+    let facts = crate::settings_ui::switches::facts(&crate::config::Config::default());
+    entries.extend(facts.iter().filter(|fact| fact.title == "Enable done sound").map(|fact| Entry::setting(&fact.id, &fact.title, fact.to, &fact.words, fact.page, fact.blocked)));
+    entries
+}
+
+#[test]
+fn in_set_the_switch_is_above_the_door_to_the_row_that_has_its_words() {
+    let entries = set_entries(&["Done sound"]);
+    assert_eq!(entries.len(), 2, "the door and the one switch");
+    let rows = search(&entries, &nothing_picked(), Narrow::Settings, "done sound");
+    assert_eq!(titles(&rows), ["Enable done sound", "Done sound"], "Return on the words of a setting sets it; the door to its page is the line under");
+}
+
+#[test]
+fn in_set_no_door_moves_and_nothing_typed_is_the_tables_own_order() {
+    let entries = set_entries(&["Sound check", "Sound volume", "Done sound"]);
+    let at: Vec<usize> = (0..entries.len()).collect();
+    let doors = |titles: Vec<&str>| -> Vec<String> { titles.into_iter().filter(|title| *title != "Enable done sound").map(str::to_string).collect() };
+    for query in ["sound", "check", "volume", "sound check", "done sound"] {
+        let ranked = goto::rank_table(query, at.iter().map(|&place| cand(&entries[place])), usize::MAX);
+        let by_the_ranker = doors(ranked.best.iter().map(|found| entries[found.at].title.as_str()).collect());
+        let rows = search(&entries, &nothing_picked(), Narrow::Settings, query);
+        assert_eq!(doors(titles(&rows)), by_the_ranker, "{query}: the switch may move above a door, and the doors keep the order the ranker gave them");
+    }
+    let rows = search(&entries, &nothing_picked(), Narrow::Settings, "");
+    assert_eq!(titles(&rows), ["Sound check", "Sound volume", "Done sound", "Enable done sound"], "nothing typed is the table's own order");
+}

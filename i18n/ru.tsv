@@ -1433,6 +1433,8 @@ Forget saved answers	Забыть сохранённые ответы
 Trusted links and keys that run a program ask again; settings stay	Доверенные ссылки и клавиши запуска программ снова спросят; настройки останутся
 Sure? Reset them	Уверены? Сбросить
 Sure? Forget them	Уверены? Забыть
+Nothing to reset	Нечего сбрасывать
+Nothing to forget	Нечего забывать
 Calculating total size…	Считаем общий размер…
 The copies of folders that Undo all goes back to	Копии папок, к которым возвращает отмена всех изменений
 Pictures that were pasted into a Thread, that an agent gave, or that a capture took	Картинки, вставленные в Тред, присланные агентом или снятые при захвате

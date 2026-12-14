@@ -95,6 +95,8 @@ pub(super) struct Diagnostics {
     pub(super) asked: Option<Reset>,
     /// The resets that were done since the page was last looked at: their buttons say `Done`.
     pub(super) done: Vec<Reset>,
+    /// The resets of `done` that the window answered with nothing to take back (`sizes_were_reset`, `answers_were_forgotten`): their buttons say that, and not `Done`.
+    pub(super) nothing: Vec<Reset>,
     /// Why the last `Remove old versions` left some of them where they were (the cause, in the words that go after a colon): the line of the adapters says so in place of its own until the button is pressed
     /// again or the page is looked at again.
     pub(super) removal_failed: Option<String>,
@@ -124,6 +126,15 @@ pub(super) enum Reset {
     Sizes,
     /// `Forget saved answers`: the yes that was kept for a kind of link and for a key that runs a program is asked for again.
     Answers,
+}
+
+/// What the button of a reset says once it was done: `Done` where the window took something back, and that there was nothing where it had none to take (`nothing`: what the window said).
+pub(super) fn done_word(which: Reset, nothing: &[Reset]) -> &'static str {
+    match (nothing.contains(&which), which) {
+        (false, _) => tr!("Done"),
+        (true, Reset::Sizes) => tr!("Nothing to reset"),
+        (true, Reset::Answers) => tr!("Nothing to forget"),
+    }
 }
 
 /// The control at the right of a row.
@@ -284,6 +295,7 @@ impl SettingsView {
         // A question that was left open, and what was done, belong to the page as it was: the page begins again.
         self.diagnostics.asked = None;
         self.diagnostics.done.clear();
+        self.diagnostics.nothing.clear();
         self.diagnostics.removal_failed = None;
         self.diagnostics_plugins_changed();
         if cfg!(test) {
@@ -370,11 +382,38 @@ impl SettingsView {
         if !self.diagnostics.done.contains(&which) {
             self.diagnostics.done.push(which);
         }
+        // What the window said of the last time is of the last time: the button says `Done` until it says it again.
+        self.diagnostics.nothing.retain(|one| *one != which);
         cx.emit(match which {
             Reset::Sizes => SettingsEvent::ResetWindowSizes,
             Reset::Answers => SettingsEvent::ForgetSavedAnswers,
         });
         cx.notify();
+    }
+
+    /// The window did what `Reset window sizes` asks and says whether a hand had kept any size (a width of a panel, a window that was not at the size it opens at): where none was, the button says that there was
+    /// nothing to reset, and not `Done`.
+    pub(crate) fn sizes_were_reset(&mut self, found: bool, cx: &mut Context<Self>) {
+        self.diagnostics_reset_told(Reset::Sizes, found, cx);
+    }
+
+    /// The window did what `Forget saved answers` asks and says whether it had one to forget (a kind of link or a key that runs a program that was said yes to): where it had none, the button says that, and not `Done`.
+    pub(crate) fn answers_were_forgotten(&mut self, found: bool, cx: &mut Context<Self>) {
+        self.diagnostics_reset_told(Reset::Answers, found, cx);
+    }
+
+    fn diagnostics_reset_told(&mut self, which: Reset, found: bool, cx: &mut Context<Self>) {
+        self.diagnostics.nothing.retain(|one| *one != which);
+        if !found {
+            self.diagnostics.nothing.push(which);
+        }
+        cx.notify();
+    }
+
+    /// Whether the button of `Reset window sizes` (`sizes`) or of `Forget saved answers` says that the window had nothing to take back.
+    #[cfg(test)]
+    pub(crate) fn reset_found_nothing(&self, sizes: bool) -> bool {
+        self.diagnostics.nothing.contains(&if sizes { Reset::Sizes } else { Reset::Answers })
     }
 
     /// `Remove old versions` on the adapters: the versions that no program runs from and that are not the newest of their agent are taken away on a thread of their own (a few hundred
@@ -634,7 +673,7 @@ impl SettingsView {
                 let asked = self.diagnostics.asked == Some(which);
                 // The button that asks is the one that is red, and it is filled in its second press (as the reset of the browser's profile is); once it was done it says so in a plain one.
                 let button = if !asked && self.diagnostics.done.contains(&which) {
-                    widgets::button(id, tr!("Done"), Kind::Secondary, theme)
+                    widgets::button(id, done_word(which, &self.diagnostics.nothing), Kind::Secondary, theme)
                 } else {
                     controls::destructive_button(id, if asked { second } else { first }, asked, theme)
                 };

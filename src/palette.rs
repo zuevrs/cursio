@@ -6064,11 +6064,10 @@ fn within(entries: &[Entry], one: &One, narrow: Narrow, query: &str) -> Vec<Row>
         // They are a table with the page's own order: the words decide, not the length of a name (`rank_table`, b596).
         Narrow::Settings => {
             let at: Vec<usize> = (0..entries.len()).filter(|&place| entries[place].choice.is_setting()).collect();
-            goto::rank_table(query, at.iter().map(|&place| cand(&entries[place])), most)
-                .best
-                .iter()
-                .map(|found| row_for(&entries[at[found.at]], found, query, ""))
-                .collect()
+            let mut ranked = goto::rank_table(query, at.iter().map(|&place| cand(&entries[place])), most);
+            // The switch that sets what was typed is above the door to the row of the same words (`set done sound`: Return turns the sound on).
+            door_order::switches_above_doors(&mut ranked.best, entries, &at, query);
+            ranked.best.iter().map(|found| row_for(&entries[at[found.at]], found, query, "")).collect()
         }
         _ => {
             let at = entries_where(entries, |kind| narrow.wants(kind));

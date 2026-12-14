@@ -44,3 +44,38 @@ fn commands_first(found: &mut Vec<goto::Match>, entries: &[Entry], at: &[usize],
     found.extend(begun);
     found.extend(rest);
 }
+
+/// In the list of `set ` the switch or the command whose own words say all the words of a door stands above that door: the switch `Enable done sound` above the door `Done sound` (the line that picks the sound) that the
+/// same words find, so that Return on what was typed sets it and does not only open the page that has the row. A row moves above the first door of the list that it says and no further; the doors that no row says, and the
+/// order of everything else, stay as the ranker gave them. With nothing typed the list is the table's own and nothing moves.
+pub(super) fn switches_above_doors(found: &mut Vec<goto::Match>, entries: &[Entry], at: &[usize], query: &str) {
+    if found.len() < 2 || goto::Wanted::new(query).is_empty() {
+        return;
+    }
+    // The whole words of each row's title, as it is shown and as the code wrote it in English.
+    let words: Vec<[Vec<String>; 2]> = found
+        .iter()
+        .map(|one| {
+            let entry = &entries[at[one.at]];
+            [whole_words(&entry.title), whole_words(english_title(entry))]
+        })
+        .collect();
+    let door: Vec<bool> = found.iter().map(|one| is_door(&entries[at[one.at]])).collect();
+    // `row` says the door `other`: every word of the door's title is a whole word of the row's.
+    let says = |row: usize, other: usize| words[other].iter().zip(&words[row]).any(|(of_door, of_row)| !of_door.is_empty() && of_door.iter().all(|word| of_row.contains(word)));
+    let mut order: Vec<usize> = Vec::with_capacity(found.len());
+    for row in 0..found.len() {
+        let above = if door[row] { None } else { order.iter().position(|&other| door[other] && says(row, other)) };
+        match above {
+            Some(place) => order.insert(place, row),
+            None => order.push(row),
+        }
+    }
+    let mut slots: Vec<Option<goto::Match>> = found.drain(..).map(Some).collect();
+    found.extend(order.into_iter().filter_map(|place| slots[place].take()));
+}
+
+/// The words of a title that are whole: what is between everything that is no letter or digit, in lower case.
+fn whole_words(title: &str) -> Vec<String> {
+    crate::fold::lower(title).split(|ch: char| !ch.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_string).collect()
+}

@@ -7,15 +7,20 @@
 use super::*;
 
 impl Workspace {
-    /// `Reset window sizes`, for the panels of this window: each goes back to the width it begins with, at once.
-    pub(crate) fn reset_panel_sizes(&mut self, cx: &mut Context<Self>) {
-        self.sidebar.width = None;
-        self.sidebar.width_right = None;
-        self.files.width = None;
-        self.files.tree_width = None;
-        self.files.memory.forget_widths();
+    /// `Reset window sizes`, for the panels of this window: each goes back to the width it begins with, at once. True when a hand had given one of them a width: where none was kept there is nothing to
+    /// take back, and the Settings say so (`Shell::reset_window_sizes`).
+    pub(crate) fn reset_panel_sizes(&mut self, cx: &mut Context<Self>) -> bool {
+        // Each is let go of, so that none is passed over once another had a width.
+        let had = [
+            self.sidebar.width.take().is_some(),
+            self.sidebar.width_right.take().is_some(),
+            self.files.width.take().is_some(),
+            self.files.tree_width.take().is_some(),
+            self.files.memory.forget_widths(),
+        ];
         self.touch(cx);
         cx.notify();
+        had.contains(&true)
     }
 
     /// `Forget saved answers`: every kept yes is taken back, and the layout is written with the lists as they are now. True when there was one to take back.

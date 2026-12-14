@@ -133,11 +133,13 @@ impl PanelMemory {
         if self.front == Some(tab) { Some(live().saved()) } else { self.kept.get(&tab).map(TabPanel::saved) }
     }
 
-    /// Every width that the Tabs put away is let go of, and the page of each stays: a Tab then has the panel as wide as it begins (`Reset window sizes`).
-    pub(super) fn forget_widths(&mut self) {
+    /// Every width that the Tabs put away is let go of, and the page of each stays: a Tab then has the panel as wide as it begins (`Reset window sizes`). True when a Tab had one.
+    pub(super) fn forget_widths(&mut self) -> bool {
+        let mut had = false;
         for panel in self.kept.values_mut() {
-            panel.width = None;
+            had |= panel.width.take().is_some();
         }
+        had
     }
 
     /// How many Tabs have put something away: a window with a Tab that was closed does not hold on to its panel.

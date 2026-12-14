@@ -3,7 +3,7 @@
 //! A press on the other row moves the question to it, and a look at the computer (the page opened, `Check again`) drops one that is open.
 
 use super::*;
-use crate::settings_ui::diagnostics_page::{MORE_ID, Reset};
+use crate::settings_ui::diagnostics_page::{MORE_ID, Reset, done_word};
 
 const SIZES: &str = "diagnostics-reset-sizes";
 const ANSWERS: &str = "diagnostics-forget-answers";
@@ -97,4 +97,46 @@ fn a_look_at_the_computer_drops_the_question_that_is_open(cx: &mut TestAppContex
     assert_eq!(asked(cx, &view), None);
     press(cx, handle, &view, ANSWERS);
     assert!(heard.borrow().is_empty(), "the press asks again and does nothing: {:?}", heard.borrow());
+}
+
+/// What the window answers once a reset is done, as the shell gives it (`Shell::reset_window_sizes`, `Shell::forget_saved_answers`): whether it had anything to take back.
+fn answer(cx: &mut TestAppContext, view: &Entity<SettingsView>, which: Reset, found: bool) {
+    cx.update(|cx| {
+        view.update(cx, |view, cx| match which {
+            Reset::Sizes => view.sizes_were_reset(found, cx),
+            Reset::Answers => view.answers_were_forgotten(found, cx),
+        })
+    });
+}
+
+fn said_nothing(cx: &mut TestAppContext, view: &Entity<SettingsView>, which: Reset) -> bool {
+    cx.update(|cx| view.read(cx).diagnostics.nothing.contains(&which))
+}
+
+#[gpui_kit::test]
+fn the_button_of_a_reset_says_what_the_window_found_to_take_back_and_it_is_the_answer_of_the_last_time_only(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    super::diagnostics::open_more(cx, handle, &view);
+    for (name, which) in [(SIZES, Reset::Sizes), (ANSWERS, Reset::Answers)] {
+        press(cx, handle, &view, name);
+        press(cx, handle, &view, name);
+        assert!(!said_nothing(cx, &view, which), "{name}: until the window answers, the button says what it said");
+        // The window had nothing to take back: the button says another word than `Done`.
+        answer(cx, &view, which, false);
+        assert!(said_nothing(cx, &view, which), "{name}");
+        assert_ne!(done_word(which, &[which]), done_word(which, &[]), "{name}: the word is not `Done`'s");
+        // It had something the next time: what the earlier answer said is gone.
+        answer(cx, &view, which, true);
+        assert!(!said_nothing(cx, &view, which), "{name}");
+        // An answer of nothing is dropped by the next press, whatever answer comes after it.
+        answer(cx, &view, which, false);
+        press(cx, handle, &view, name);
+        press(cx, handle, &view, name);
+        assert!(!said_nothing(cx, &view, which), "{name}: a press that is not answered yet says `Done`");
+        answer(cx, &view, which, false);
+    }
+    assert!(said_nothing(cx, &view, Reset::Sizes) && said_nothing(cx, &view, Reset::Answers), "each button has its own answer");
+    // A look at the computer begins the page again.
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.diagnostics_look(cx))).expect("the window is open");
+    assert!(!said_nothing(cx, &view, Reset::Sizes) && !said_nothing(cx, &view, Reset::Answers));
 }
