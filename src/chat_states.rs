@@ -1083,7 +1083,7 @@ impl Render for States {
             // stands for the wait, and the list is hidden as for it (`hides_the_list`): only the card is held back (`Terminal::preview_pending`).
             State::Loading { waiting: None } if widgets::moves() && self.terminal.read(cx).preview_pending() => div().into_any_element(),
             // The wait for a session says nothing for the first `quiet_start::LOADING_AFTER` (400 ms) of a start (build240, his A709): the room is the plain one, with
-            // the field ready, and the list is hidden as it was until the session is there. Past it the page comes whole (the bars and their line together), so that a quick
+            // the field ready, and the list is hidden as it was until the session is there. Past it the page begins with its spinner, and its words follow (`opening::page_at`), so that a quick
             // open shows nothing at all. A session that another program holds is a problem from the first moment and has its card at once (`waiting: Some`).
             State::Loading { waiting: None } if self.loading_is_young(cx) => div().into_any_element(),
             // The count of the rows that came is made only for the card that shows it: a Thread of a day that is drawn again for each key does not count its rows at each frame.

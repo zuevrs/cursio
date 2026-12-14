@@ -18,8 +18,9 @@
 //! - Words, files and `@` mentions are taken and held (a mention that is still being read keeps the words in the field until it is read, as it
 //!   always did). Which files the agent takes is the engine's to say when the message goes, with the note it always had.
 //! - A line that begins with `/` is the agent's, and is held, where the window has no command of that name (`chat_offer::said`). A command
-//!   of the window's own (`/model`, `/new`), `/settings` and the windows of an agent's screen cannot be run before there is an agent: the
-//!   Thread says `The Thread is not ready yet.` and the field is emptied, as for any command that was run (the arrow up brings it back).
+//!   of the window's own (`/model`, `/new`) cannot be run before there is an agent: the Thread says `The Thread is not ready yet.` once and
+//!   the words stay in the field, as for any command that cannot be run. `/settings` and the windows of an agent's screen say the same and
+//!   empty the field, as for a command that was run (the arrow up brings it back), unless files are attached: then the words stay with them.
 //! - The chips of the bar (the model, the effort, the mode) stay shut until the agent has told what it has.
 //! - A message that waits is saved with the draft of the pane (`draft_save_now`), so that a window that is closed between the press and the
 //!   agent's coming up finds the words in the field again, and a restart of the pane (`Try again`, a switch) carries them on (`carry_over`).
