@@ -5,7 +5,7 @@
 
 use super::door_tests::quiet_workspace;
 use super::float::model::Size;
-use super::float::{Corner, Float, Hand};
+use super::float::{Corner, Float, Hand, Refusal};
 use super::float_window_tests::{Scene, open, run, settle, with_a_float};
 use super::popover_kit::{click, drawn, spots, window};
 use super::*;
@@ -322,7 +322,7 @@ fn a_float_that_is_put_away_still_counts_among_the_three_a_tab_keeps(cx: &mut Te
             assert!(ws.pop_out(pane, window, cx));
         }
         assert_eq!(ws.minimize_all_floats(window, cx), 3);
-        assert_eq!(ws.float_hand(5), Hand::Cannot("A tab keeps three floating panes at most"), "the three chips are three floats");
+        assert_eq!(ws.float_hand(5), Hand::Cannot(Refusal::Cap), "the three chips are three floats");
         // Putting away what is put away already does nothing.
         assert!(!ws.minimize_float(2, window, cx));
         assert_eq!(ws.minimize_all_floats(window, cx), 0);

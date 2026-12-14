@@ -379,13 +379,11 @@ impl Workspace {
         if want == floats {
             return done(if floats { says::floats_already(pane) } else { says::is_tiled_already(pane) });
         }
-        if let float::Hand::Cannot(_) = hand {
-            return cannot(if self.is_browser_pane(pane) {
-                says::the_browser_stays_in_its_tab(pane)
-            } else if hand.is_for_want_of_room() {
-                says::too_narrow_to_float(pane)
-            } else {
-                says::cannot_float(pane)
+        if let float::Hand::Cannot(why) = hand {
+            return cannot(match why {
+                float::Refusal::Browser => says::the_browser_stays_in_its_tab(pane),
+                float::Refusal::Narrow => says::too_narrow_to_float(pane),
+                float::Refusal::Split | float::Refusal::Cap | float::Refusal::Pile => says::cannot_float(pane),
             });
         }
         let view = self.arrange_view();

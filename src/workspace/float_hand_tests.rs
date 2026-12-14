@@ -4,7 +4,7 @@
 
 use super::drop_preview::Zone;
 use super::float::model::{self, float_rect};
-use super::float::{Corner, Hand};
+use super::float::{Corner, Hand, Refusal};
 use super::float_window_tests::{open, run, settle, with_a_float};
 use super::popover_kit::{click, drawn, spots};
 use super::*;
@@ -62,10 +62,38 @@ fn a_tab_with_less_room_across_than_a_float_needs_takes_none_and_a_window_with_n
     assert!(!narrow.is_never() && narrow.why_not().is_some(), "the window can grow, so the line stays, greyed, and says why");
     let cap = Hand::Cannot(super::float::refusal(2, super::float::MAX_FLOATS).expect("the cap"));
     assert_ne!(narrow, cap, "and it is not the cap's reason");
-    assert!(narrow.is_for_want_of_room() && !cap.is_for_want_of_room() && !Hand::PopOut.is_for_want_of_room() && !Hand::Return.is_for_want_of_room());
+    // MENDED to the new fact: a refusal is a kind (`Refusal`) and the room is one of the kinds, where the hand used to ask whether its words were the room's.
+    assert_eq!((narrow, cap), (Hand::Cannot(Refusal::Narrow), Hand::Cannot(Refusal::Cap)));
     assert_eq!(narrow_refusal(model::NARROW), None, "the room that a float needs is enough");
     assert_eq!(narrow_refusal(1600.0), None);
     assert_eq!(narrow_refusal(0.0), None, "a window that has drawn no frame has not said that it is narrow");
+}
+
+/// What a refusal is decides what is done about it: the menu leaves a line out for a pane that no change of its tab lets float, and keeps it greyed for one that a closed float or a wider window lets float.
+/// The decision is the kind's, so it is the same in the language the window speaks and in any other; the words are only drawn from the kind.
+#[test]
+fn a_refusal_is_decided_by_its_kind_and_the_same_in_english_and_in_russian() {
+    use crate::i18n::Lang;
+    // Each kind, and whether nothing that a person does with the tab changes it.
+    let kinds = [(Refusal::Split, true), (Refusal::Cap, false), (Refusal::Narrow, false), (Refusal::Pile, true), (Refusal::Browser, true)];
+    let mut drawn_in: Vec<Vec<&'static str>> = Vec::new();
+    for lang in [Lang::En, Lang::Ru] {
+        let _speaking = crate::testkit::i18n::forced::speak(lang);
+        let mut words = Vec::new();
+        for (kind, never) in kinds {
+            let hand = Hand::Cannot(kind);
+            assert_eq!(hand.is_never(), never, "{kind:?} in {lang:?}: the menu leaves the line out for what no change of the tab mends");
+            assert_eq!(hand.why_not(), Some(kind.words()), "{kind:?} in {lang:?}: the greyed line says the words of its kind");
+            words.push(kind.words());
+        }
+        let mut each_once = words.clone();
+        each_once.sort_unstable();
+        each_once.dedup();
+        assert_eq!(each_once.len(), kinds.len(), "{lang:?}: no two kinds are said in the same words, or a person could not tell them apart either");
+        drawn_in.push(words);
+    }
+    assert_ne!(drawn_in[0], drawn_in[1], "the second pass drew the words of the other language, so the decision above was made over words that differ");
+    assert!(!Hand::PopOut.is_never() && !Hand::Return.is_never() && Hand::PopOut.why_not().is_none() && Hand::Return.why_not().is_none());
 }
 
 #[gpui_kit::test]
@@ -94,10 +122,12 @@ fn a_pane_stays_in_its_split_in_a_tab_too_narrow_for_a_float_and_the_hand_says_w
     cx.update(|cx| assert_eq!(view.read(cx).float_hand(2), Hand::PopOut, "the line is back with the room"));
 }
 
-#[gpui_kit::test]
-fn the_verb_names_the_room_and_not_the_split_or_the_cap_when_a_tab_is_too_narrow_for_a_float(cx: &mut TestAppContext) {
+/// The verb `pane float` on a pane of a tab that is too narrow for a float and then wide enough, in a window that speaks `lang`: the words of the command line are its own, so the answer does not move with the
+/// language, and what it is made of is the kind of the refusal.
+fn the_verb_names_the_room(cx: &mut TestAppContext, lang: crate::i18n::Lang) {
     use crate::pane_arrange::says;
     use crate::wire::{Arrange, Outcome};
+    let _speaking = crate::testkit::i18n::forced::speak(lang);
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
     let float = |cx: &mut TestAppContext| {
         run(cx, handle, &view, |ws, window, cx| ws.arrange_outcome(&Arrange::Float { pane: 2, on: Some(true) }, None, window, cx))
@@ -116,6 +146,16 @@ fn the_verb_names_the_room_and_not_the_split_or_the_cap_when_a_tab_is_too_narrow
         Outcome::Done { said } => assert_eq!(said.unwrap_or_default(), says::is_floating(2)),
         other => panic!("with the room, the verb floats the pane: {other:?}"),
     }
+}
+
+#[gpui_kit::test]
+fn the_verb_names_the_room_and_not_the_split_or_the_cap_when_a_tab_is_too_narrow_for_a_float(cx: &mut TestAppContext) {
+    the_verb_names_the_room(cx, crate::i18n::Lang::En);
+}
+
+#[gpui_kit::test]
+fn the_verb_names_the_room_in_a_window_that_speaks_russian_as_it_does_in_english(cx: &mut TestAppContext) {
+    the_verb_names_the_room(cx, crate::i18n::Lang::Ru);
 }
 
 #[gpui_kit::test]

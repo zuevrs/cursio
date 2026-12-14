@@ -3,7 +3,7 @@
 //! corner) is run by `pip_gui.sh` in the real window.
 
 use super::door_tests::{quiet_workspace, tab_of};
-use super::float::{Corner, Hand};
+use super::float::{Corner, Hand, Refusal};
 use super::popover_kit::window;
 use super::*;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -226,7 +226,7 @@ fn a_tab_keeps_three_floats_at_most_and_each_takes_the_next_free_corner(cx: &mut
         assert!(ws.pop_out(2, window, cx));
         assert!(ws.pop_out(3, window, cx));
         assert!(ws.pop_out(4, window, cx));
-        assert_eq!(ws.float_hand(5), Hand::Cannot("A tab keeps three floating panes at most"));
+        assert_eq!(ws.float_hand(5), Hand::Cannot(Refusal::Cap));
         assert!(!ws.pop_out(5, window, cx), "a fourth does not pop out");
         let corners: Vec<Corner> = ws.float.of(ws.tabs[0].id).iter().map(|float| float.corner).collect();
         assert_eq!(corners, vec![Corner::BottomRight, Corner::BottomLeft, Corner::TopRight], "each takes the next free corner");
@@ -238,7 +238,7 @@ fn the_last_tiled_pane_of_a_tab_cannot_float(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2]]);
     run(cx, handle, &view, |ws, window, cx| {
         assert!(ws.pop_out(2, window, cx));
-        assert_eq!(ws.float_hand(1), Hand::Cannot("A tab keeps one pane in its split"), "the last tiled pane cannot float");
+        assert_eq!(ws.float_hand(1), Hand::Cannot(Refusal::Split), "the last tiled pane cannot float");
         assert!(!ws.pop_out(1, window, cx));
         assert_eq!(ws.tabs[0].root.leaves(), vec![1]);
     });

@@ -4,7 +4,7 @@
 
 use super::float::model::{HEAD, INSET, MAX_H_SHARE, MAX_W_SHARE, MIN_H, MIN_W, Size, float_rect};
 use super::float::strip::{CHIP_GAP, CHIP_H, MORE_W, plan_at, row_at};
-use super::float::{Corner, MAX_FLOATS, refusal};
+use super::float::{Corner, MAX_FLOATS, Refusal, refusal};
 use super::float_minimize_tests::sized;
 use super::float_window_tests::{open, run};
 use super::popover_kit::spots;
@@ -218,18 +218,16 @@ fn every_float_docks_back_where_it_came_from(cx: &mut TestAppContext) {
 
 #[test]
 fn every_refusal_of_the_hand_is_a_plain_sentence() {
-    let mut told = Vec::new();
+    let mut told: Vec<Refusal> = Vec::new();
     for tiled in 0..=4 {
         for floats in 0..=MAX_FLOATS + 1 {
-            if let Some(why) = refusal(tiled, floats) {
+            if let Some(why) = refusal(tiled, floats).filter(|why| !told.contains(why)) {
                 told.push(why);
             }
         }
     }
-    told.sort();
-    told.dedup();
     assert_eq!(told.len(), 2, "one reason for the last tiled pane and one for a full tab, and no other: {told:?}");
-    for why in told {
+    for why in told.into_iter().map(Refusal::words) {
         let first = why.chars().next().expect("words");
         assert!(first.is_uppercase() && !why.ends_with('.') && !why.contains(['_', '{', '}', ':']), "a sentence with no code in it and no full stop: {why:?}");
     }
