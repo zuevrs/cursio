@@ -99,6 +99,10 @@ fn calls_given_a_name(text: &str) -> Vec<(usize, String)> {
                 }
             }
             let argument = &line[from..end];
+            // A field that is called `key` holds a card's own word whatever the thing that holds it is called (`said.key` of a line that an agent said).
+            if argument.trim().ends_with(".key") {
+                continue;
+            }
             if argument.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|word| NAMES.contains(&word)) {
                 found.push((at + 1, line.trim().to_string()));
             }
@@ -119,9 +123,10 @@ let sorted = rows.sort_by_key(|row| row.who.clone());
 let key = by_key(spec.key);
 // by_key(who) in a comment
 let word = by_key(&lower).or_else(|| by_key(first_word));
+let told = said.iter().filter_map(|said| crate::vendors::by_key(said.key));
 ";
     let lines: Vec<usize> = calls_given_a_name(text).iter().map(|found| found.0).collect();
-    assert_eq!(lines, [1, 2, 3, 4]);
+    assert_eq!(lines, [1, 2, 3, 4], "a field called `key` is a card's word and is no name, whatever it is a field of");
 }
 
 /// A file of the program that is not a test: a test may call `by_key` with a name on purpose, to show what it does not find.
