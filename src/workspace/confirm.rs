@@ -6,11 +6,16 @@
 use std::time::{Duration, Instant};
 
 /// How long after the question was asked a press is taken for its answer: the time to read it. A double click and a key
-/// that repeats arrive sooner than this.
-pub(super) const READ_FOR: Duration = Duration::from_millis(600);
+/// that repeats arrive sooner than this. Every question that the same press answers reads this one value and keeps no copy
+/// (a copy that drifts would give a person more time to read one question than another): the window's own (`Confirm`),
+/// the card that asks before an update restarts (`update_window::leave_step`) and Quit's question of the quick terminal's
+/// shell (`shell/quick_terminal.rs`).
+pub(crate) const READ_FOR: Duration = Duration::from_millis(600);
 
-/// How long a question waits for its answer: after this the same press asks again.
-pub(super) const KEPT_FOR: Duration = Duration::from_secs(6);
+/// How long a question waits for its answer: after this the same press asks again. The words that ask it stay as long
+/// (`Workspace::put_question`, and the ask of the switch of a pane that is at work), or a press would answer a question that
+/// is no longer on the screen.
+pub(crate) const KEPT_FOR: Duration = Duration::from_secs(6);
 
 /// A press that follows the one before it (answered or not) by less than this is part of the same gesture. A key that is
 /// bound to an action reaches the window as the action alone, without the key event and its `is_held`, so a held key is
@@ -201,6 +206,40 @@ mod tests {
         assert!(ask.expire(at(t, 6_000)), "left to itself, it lets go");
         assert_eq!(ask.asked(), None);
         assert!(!ask.expire(at(t, 7_000)), "once");
+    }
+
+    /// The window's questions and the card that asks before an update restarts wait the one pair of times, to the millisecond. Quit's question of the quick terminal's shell reads the same pair
+    /// (`quit_ask_tests` in `shell/quick_terminal.rs`), and none of the three has a number of its own.
+    #[test]
+    fn the_questions_of_the_window_and_the_update_card_wait_the_same_two_times() {
+        use crate::win_install::says::Language;
+        use crate::workspace::update_window::{Leave, Phase, leave_step};
+        let (t, ms) = (Instant::now(), Duration::from_millis(1));
+        // Whether the press that comes `after` the question was asked answers it, for a question of the window.
+        let window = |after: Duration| {
+            let mut ask = Confirm::default();
+            assert!(!ask.press("tab", t, false), "the first press asks");
+            ask.press("tab", t + after, false)
+        };
+        // The same for the card's: the press that begins the restart while a program runs (`Leave::Go`), after the card asked.
+        let card = |after: Duration| {
+            let (ready, asked) = (Phase::Ready(Language::Same), Duration::from_secs(100));
+            leave_step(Some(&ready), Some(asked), asked + after, true).0 == Leave::Go
+        };
+        for (said, after, answers) in [("a moment before the time to read it", READ_FOR - ms, false), ("at the time to read it", READ_FOR, true)] {
+            assert_eq!(window(after), answers, "a question of the window, {said}");
+            assert_eq!(card(after), answers, "the card of the update, {said}");
+        }
+        // The window's question is forgotten at the second time. The card's has none: the person may come back to it when he likes.
+        assert!(window(KEPT_FOR - ms), "a moment before it is forgotten the press still answers it");
+        assert!(!window(KEPT_FOR), "at that time it is gone and the press asks again");
+        assert!(card(KEPT_FOR * 10), "the card keeps its question");
+        let lets_go = |after: Duration| {
+            let mut ask = Confirm::default();
+            ask.press("tab", t, false);
+            ask.expire(t + after)
+        };
+        assert!(!lets_go(KEPT_FOR - ms) && lets_go(KEPT_FOR), "left to itself, a question lets go at the same time");
     }
 
     #[test]

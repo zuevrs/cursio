@@ -100,7 +100,8 @@ mod tasks;
 mod move_pane;
 pub(crate) mod name_and_rest;
 mod zoom;
-mod confirm;
+// The two times of a question that the same press answers: read by the shell's Quit question of the quick terminal too.
+pub(crate) mod confirm;
 mod turn_undo;
 mod files_choice;
 mod schedules_view;
@@ -2433,9 +2434,6 @@ struct Switch {
     working: bool,
     cwd: Option<PathBuf>,
 }
-
-/// How long a second click, which says that a turn may be broken off, is waited for.
-const SWITCH_CONFIRM: Duration = Duration::from_secs(6);
 
 struct Pane {
     view: Entity<TerminalView>,

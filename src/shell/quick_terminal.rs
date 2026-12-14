@@ -16,6 +16,8 @@ use crate::quick_terminal::host::{QuickEvent, QuickTerminalView};
 use crate::quick_terminal::{self, Display, Grip, Press};
 use crate::terminal::{Terminal, TerminalEvent};
 use crate::view::TerminalView;
+// The times of Quit's question are the window's own (a press after `READ_FOR` answers it, after `KEPT_FOR` it asks again), written once in `workspace/confirm.rs`.
+use crate::workspace::confirm::{KEPT_FOR, READ_FOR};
 use gpui_kit::EventEmitter;
 use std::rc::Rc;
 
@@ -59,12 +61,6 @@ struct Up {
     _events: Subscription,
     _look: Subscription,
 }
-
-/// How long after Quit asked its question a press is taken for the answer: the time to read it. A double press of the key comes sooner. (The questions of the panes wait the same.)
-const READ_FOR: Duration = Duration::from_millis(600);
-
-/// How long the question waits for its answer: after this the same press asks again.
-const KEPT_FOR: Duration = Duration::from_secs(6);
 
 /// What Quit says the first time it is pressed while the panel's shell runs a program: the program ends with the app, as the shell does, and nothing brings it back.
 const QUIT_ASKS: &str = tr_const!("The quick terminal is running a program that quitting ends. Quit again to confirm");
@@ -691,5 +687,22 @@ mod quit_ask_tests {
         assert!(!ask.press(start));
         assert!(!ask.press(start + KEPT_FOR), "it waited as long as it is kept: this press asks");
         assert!(ask.press(start + KEPT_FOR + READ_FOR), "and is answered by the one after the reading time");
+    }
+
+    /// Quit's question waits the two times that the window's questions wait (`workspace::confirm`), to the millisecond, so that a number of its own, a little more or a little less, would show here.
+    /// The window's questions and the update card's are tried on the same pair in `workspace/confirm.rs`.
+    #[test]
+    fn the_question_is_answered_from_the_time_to_read_it_until_it_is_forgotten_as_the_windows_questions_are() {
+        let ms = Duration::from_millis(1);
+        // Whether the press that comes `after` the question was asked answers it.
+        let answers = |after: Duration| {
+            let (mut ask, start) = (QuitAsk::default(), Instant::now());
+            assert!(!ask.press(start), "the first press asks");
+            ask.press(start + after)
+        };
+        assert!(!answers(READ_FOR - ms), "a moment before the time to read it, no");
+        assert!(answers(READ_FOR), "at it, yes");
+        assert!(answers(KEPT_FOR - ms), "a moment before it is forgotten, still yes");
+        assert!(!answers(KEPT_FOR), "at that time it is gone and the press asks again");
     }
 }

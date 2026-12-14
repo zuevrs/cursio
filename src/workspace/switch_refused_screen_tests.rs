@@ -1,7 +1,7 @@
 //! The screen of an agent whose turn was refused is not at work (his A1132b).
 //!
 //! Antigravity's hooks say it works when a turn begins (`PreInvocation`). A turn that its account was refused prints the program's own words on the screen and the program goes
-//! back to its prompt; whether a `Stop` hook comes after that was not seen. Where none does the pane stays at Work, and `Show Thread` asked first (`SWITCH_CONFIRM`: one quiet
+//! back to its prompt; whether a `Stop` hook comes after that was not seen. Where none does the pane stays at Work, and `Show Thread` asked first (`switch_form_with`: one quiet
 //! line in the foot corner of the pane, far from the head where the pointer is). The person did not see the ask, pressed again some time later and found the ask gone, and was left on a screen
 //! that said it was not eligible, with no way back that he could find.
 //!

@@ -29,6 +29,8 @@ mod mac_tests;
 mod leave_tests;
 
 use super::asleep_watch::{FromLog, from_log};
+// How long after the card asked a press is taken for the answer: the time to read the line, which every question that the same press answers has (`confirm.rs`).
+use super::confirm::READ_FOR;
 use super::update_notice::{Action, Newer, Notice};
 use super::*;
 use crate::update_check::download::Standing;
@@ -512,9 +514,6 @@ impl Workspace {
         }
     }
 }
-
-/// How long after the card asked a press is taken for the answer: the time to read the line. A double press comes sooner. (The question that Quit puts of the quick terminal's own shell waits the same: `shell/quick_terminal.rs`.)
-pub(super) const READ_FOR: Duration = Duration::from_millis(600);
 
 /// What a press that begins the restart does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

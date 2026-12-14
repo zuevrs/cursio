@@ -628,7 +628,8 @@ impl Workspace {
                     agent = switch.product.name(),
                     press = switch_button(switch.from == Form::Chat).tip,
                 ),
-                SWITCH_CONFIRM,
+                // The second click that says a turn may be broken off is waited for as long as the question is kept (`switching`).
+                confirm::KEPT_FOR,
                 cx,
             );
             return;
