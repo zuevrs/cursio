@@ -27,8 +27,9 @@ use std::time::{Duration, Instant};
 /// program does.
 const MEMO_FOR: Duration = Duration::from_secs(60);
 
-/// What `Line::here` found, and when: the line that the program is READ as, and none where it was not (no program, or one that said no version that reads).
-static MEMO: Mutex<Option<(Instant, Option<Line>)>> = Mutex::new(None);
+/// What `Line::here` found, when, and for which word of the person's shell about the copy (`agents::copies::generation`): the line that the program is READ as, and none where it was not (no program, or
+/// one that said no version that reads). A shell that names another copy since is another question, whatever the minute says.
+static MEMO: Mutex<Option<(Instant, u64, Option<Line>)>> = Mutex::new(None);
 
 /// Whether a thread is asking the program now: one at a time, however often `Line::here` is asked while it runs.
 static ASKING: AtomicBool = AtomicBool::new(false);
@@ -114,7 +115,7 @@ fn kept_in() -> PathBuf {
 }
 
 /// The program that `opencode` names on this computer, where it is.
-fn program() -> Option<PathBuf> {
+pub(crate) fn program() -> Option<PathBuf> {
     crate::agents::find(SPEC.tui_binary, &crate::agents::search_dirs())
 }
 
@@ -133,7 +134,7 @@ pub(super) fn learn(file: &Path, program: &Path, within: Duration) -> Option<Lin
 
 fn remember(line: Option<Line>) {
     if let Ok(mut memo) = MEMO.lock() {
-        *memo = Some((Instant::now(), line));
+        *memo = Some((Instant::now(), crate::agents::copies::generation(), line));
     }
 }
 
@@ -202,12 +203,13 @@ struct Look {
 /// put to the program in the background so that the next look has an answer.
 fn look() -> Look {
     let memo = MEMO.lock().ok().and_then(|memo| *memo);
-    if let Some((at, line)) = memo
+    if let Some((at, copy, line)) = memo
         && at.elapsed() < MEMO_FOR
+        && copy == crate::agents::copies::generation()
     {
         return Look { now: line, last: line };
     }
-    let last = memo.and_then(|(_, line)| line);
+    let last = memo.and_then(|(_, _, line)| line);
     let known = known_of(ASKING.load(Ordering::Acquire), program, |program| kept_with(&kept_in(), program, || None));
     let now = known.read();
     match known {

@@ -99,19 +99,23 @@ pub(super) fn asked_in(
         .iter()
         .enumerate()
         .map(|(at, word)| match word {
-            Wanted::Name(_) => {
-                let mut silent = false;
+            Wanted::Name(name) => {
+                let (mut silent, mut have) = (false, Vec::new());
                 for answer in &looked[..in_path.len()] {
                     match answer {
                         Some(found) => {
                             if let Some(Some(path)) = found.get(at) {
-                                return Some(Seen::At(path.clone()));
+                                have.push(path.clone());
                             }
                         }
                         None => silent = true,
                     }
                 }
-                (!silent).then_some(Seen::Missing)
+                // The first of the folders that has it, or the copy that the person's shell runs where it is one of these (`copies`).
+                match super::copies::prefer(name, &have) {
+                    Some(path) => Some(Seen::At(path)),
+                    None => (!silent).then_some(Seen::Missing),
+                }
             }
             Wanted::Way { .. } => {
                 let parent = word.way_parent()?;

@@ -1001,14 +1001,23 @@ fn windows_dirs(home: Option<&Path>, roaming: &Path, local: &Path, cards: &[&cra
 }
 
 /// Where a program is, in the first of the directories that has it. A directory that is not named from the root is no place (`path_dirs`):
-/// what a caller hands in is held to it too, so that the rule does not depend on every caller having kept it.
+/// what a caller hands in is held to it too, so that the rule does not depend on every caller having kept it. For the program of an agent's card the copy is the one that the person's login shell runs, where it
+/// has said which and the directories have it (`copies`); a copy that the shell's PATH lacks is still found, behind.
 pub fn find(binary: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    crate::os_exec::find_in(binary, dirs)
+    copies::pick(binary, dirs).or_else(|| crate::os_exec::find_in(binary, dirs))
 }
 
-/// Every copy of a program that the directories have, in their order, each file once: the first is what `find` says (`os_exec::find_all_in`).
+/// Every copy of a program that the directories have, each file once: the first is what `find` says (the copy that the shell runs, for the program of a card, where `copies` has it), the others follow in
+/// the order of the directories (`os_exec::find_all_in`).
 pub fn find_all(binary: &str, dirs: &[PathBuf]) -> Vec<PathBuf> {
-    crate::os_exec::find_all_in(binary, dirs)
+    let mut all = crate::os_exec::find_all_in(binary, dirs);
+    if let Some(runs) = copies::pick(binary, dirs)
+        && let Some(at) = all.iter().position(|copy| copies::same_file(copy, &runs))
+    {
+        let first = all.remove(at);
+        all.insert(0, first);
+    }
+    all
 }
 
 /// The program to run for `program`, as a way from the root, or none (fix114 q1). A name with a slash is the caller's own: a setting or a
@@ -1096,10 +1105,10 @@ pub fn ask_login_shell_patiently(binaries: &[String]) -> ShellHas {
         return ShellHas::default();
     };
     let has = ask_shell_patiently(&shell, binaries, FIRST_ASK, SECOND_ASK);
-    // What the person's own shell found by its way is kept, so that every lookup that follows finds the program by that way (`search_dirs`). Not in a test: its shell is the one of the
-    // computer that runs it, and what it says must not be found by the tests that run beside this one.
+    // What the person's own shell found by its way is kept, so that every lookup that follows finds the program by that way (`search_dirs`), and so that the program of a card is the copy that the shell
+    // runs (`copies`). Not in a test: its shell is the one of the computer that runs it, and what it says must not be found by the tests that run beside this one.
     #[cfg(not(test))]
-    keep_ways(&has.ways);
+    keep_ways(binaries, &has);
     has
 }
 
@@ -1122,17 +1131,30 @@ fn add_ways(kept: &mut Vec<PathBuf>, ways: &HashMap<String, PathBuf>) {
     }
 }
 
-/// Keeps the folders of what the shell found (`SHELL_DIRS`).
+/// Keeps what the shell said when it was asked about `asked`: the folders of what it found (`SHELL_DIRS`), and for each program of a card the copy that it runs (`copies::keep`).
 #[cfg(not(test))]
-fn keep_ways(ways: &HashMap<String, PathBuf>) {
+fn keep_ways(asked: &[String], has: &ShellHas) {
     if let Ok(mut kept) = SHELL_DIRS.lock() {
-        add_ways(&mut kept, ways);
+        add_ways(&mut kept, &has.ways);
     }
+    copies::keep(asked, has);
 }
 
 /// The folders that the shell has said programs are in so far.
 fn shell_dirs() -> Vec<PathBuf> {
     SHELL_DIRS.lock().map(|kept| kept.clone()).unwrap_or_default()
+}
+
+/// `dirs`, and after them the folders that the shell has said programs are in since `dirs` was made, each once: what a window that was given its places when it began takes to find the copy that the shell
+/// said afterwards (`copies`).
+pub fn with_shell_dirs(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut all = dirs.to_vec();
+    for dir in shell_dirs() {
+        if !all.contains(&dir) {
+            all.push(dir);
+        }
+    }
+    all
 }
 
 /// The ask of `ask_shell_once` with `first` to answer, and, when the shell was not done in that time, once more with `second`; what the first said before it was ended is kept with what the second says.
@@ -1459,6 +1481,7 @@ fn parse_answer(text: &str) -> HashSet<String> {
 mod manager_dirs;
 mod node_dirs;
 mod remembered;
+pub(crate) mod copies;
 pub(crate) mod kept_programs;
 pub use kept_programs::{Seen, kept_find, kept_way};
 #[cfg(test)]
@@ -1524,6 +1547,12 @@ mod doors_windows_tests;
 // A press is not held by a home or a program that is on a disk that does not answer: what it asks is bounded, and a question that is out is not asked again.
 #[cfg(test)]
 mod bounded_presses_tests;
+// Two copies of one agent's program in two folders: which of them each part of Cursio takes, beside the one that the person's own shell runs.
+#[cfg(test)]
+mod copies_tests;
+// The rule that picks the copy (`copies.rs`): the shell's where the folders have it, the order of the folders where not, and what is kept of the shell's word.
+#[cfg(test)]
+mod copy_rule_tests;
 
 #[cfg(test)]
 mod tests {
