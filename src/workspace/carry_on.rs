@@ -1332,31 +1332,35 @@ impl Workspace {
             return;
         }
         self.server_replaced = true;
-        let mut made: Vec<(u32, PaneId)> = Vec::new();
-        for id in lost {
-            // What was in a pane is read before the pane is let go of; a record that still waited for its turn (`pending_carry_on`) is the one the pane holds.
-            let record = self.pending_carry_on.remove(&id).or_else(|| self.saved_agent_held_in(id, cx));
-            let Some(new) = self.remake_lost_pane(id, window, cx) else {
-                continue;
-            };
-            if let Some(record) = record {
-                self.pending_carry_on.insert(new, record);
+        let gone = lost.clone();
+        // The Computer's news is nobody's asking: a person who is typing in the palette or in the filter of a panel keeps the keyboard there.
+        self.close_unasked(&gone, window, cx, |this, window, cx| {
+            let mut made: Vec<(u32, PaneId)> = Vec::new();
+            for id in lost {
+                // What was in a pane is read before the pane is let go of; a record that still waited for its turn (`pending_carry_on`) is the one the pane holds.
+                let record = this.pending_carry_on.remove(&id).or_else(|| this.saved_agent_held_in(id, cx));
+                let Some(new) = this.remake_lost_pane(id, window, cx) else {
+                    continue;
+                };
+                if let Some(record) = record {
+                    this.pending_carry_on.insert(new, record);
+                }
+                made.push((id, new));
             }
-            made.push((id, new));
-        }
-        // The words that Threads left in their fields are kept under the number their panes had, and the server that is there now numbers its panes again (`restore` does the same for a layout).
-        ChatView::carry_drafts_of_a_restart(self.machine.as_deref().unwrap_or(""), &made);
-        // A helper stands under its Manager's new pane, as a layout that is opened again puts it: the links of the window were made for the old numbers, which the new server has none of.
-        for &(old, new) in &made {
-            let parent = rail::parent_of(&(self.machine.clone(), old)).and_then(|(_, parent)| made.iter().find(|(was, _)| *was == parent).map(|(_, now)| *now));
-            rail::set_parent(&(self.machine.clone(), old), None);
-            if let Some(parent) = parent.filter(|parent| *parent != new) {
-                self.session.restore_parent(new, parent);
-                rail::set_parent(&(self.machine.clone(), new), Some((self.machine.clone(), parent)));
+            // The words that Threads left in their fields are kept under the number their panes had, and the server that is there now numbers its panes again (`restore` does the same for a layout).
+            ChatView::carry_drafts_of_a_restart(this.machine.as_deref().unwrap_or(""), &made);
+            // A helper stands under its Manager's new pane, as a layout that is opened again puts it: the links of the window were made for the old numbers, which the new server has none of.
+            for &(old, new) in &made {
+                let parent = rail::parent_of(&(this.machine.clone(), old)).and_then(|(_, parent)| made.iter().find(|(was, _)| *was == parent).map(|(_, now)| *now));
+                rail::set_parent(&(this.machine.clone(), old), None);
+                if let Some(parent) = parent.filter(|parent| *parent != new) {
+                    this.session.restore_parent(new, parent);
+                    rail::set_parent(&(this.machine.clone(), new), Some((this.machine.clone(), parent)));
+                }
             }
-        }
-        self.close_peek(window, cx);
-        self.focus_current(window, cx);
+            this.close_peek(window, cx);
+            this.focus_current(window, cx);
+        });
         self.touch(cx);
         cx.notify();
         self.carry_on_there(window, cx);

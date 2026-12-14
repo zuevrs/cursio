@@ -853,14 +853,17 @@ impl Workspace {
             Axis::Columns => Side::Right,
             Axis::Rows => Side::Down,
         };
-        self.move_pane_to(pane, Some(into), Place::Beside(target, side), alone, window, cx);
-        if let Some(ix) = self.tabs.iter().position(|tab| tab.id == lead_tab) {
-            let tab = &mut self.tabs[ix];
-            tab.focused = manager;
-            tab.zoomed = zoomed.filter(|zoomed| tab.root.contains(*zoomed));
-            self.active = in_front.and_then(|id| self.tabs.iter().position(|tab| tab.id == id)).unwrap_or(ix);
-        }
-        self.focus_current(window, cx);
+        // The server's news that a helper began is nobody's asking: a person who is typing in the palette or in the filter of a panel keeps the keyboard there.
+        self.close_unasked(&[pane], window, cx, |this, window, cx| {
+            this.move_pane_to(pane, Some(into), Place::Beside(target, side), alone, window, cx);
+            if let Some(ix) = this.tabs.iter().position(|tab| tab.id == lead_tab) {
+                let tab = &mut this.tabs[ix];
+                tab.focused = manager;
+                tab.zoomed = zoomed.filter(|zoomed| tab.root.contains(*zoomed));
+                this.active = in_front.and_then(|id| this.tabs.iter().position(|tab| tab.id == id)).unwrap_or(ix);
+            }
+            this.focus_current(window, cx);
+        });
         cx.notify();
     }
 

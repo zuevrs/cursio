@@ -25,6 +25,9 @@ mod no_folder;
 /// An agent comes back under the rule that the person chose for it.
 mod restart_rule;
 
+/// Where the keyboard is when the panes of a Computer are made again.
+mod keyboard;
+
 /// A far end in this process for the Computer `name`, which says that these are the programs on it.
 fn computer_that_has(name: &str, programs: &[String]) -> Arc<Far> {
     let found: HashSet<String> = programs.iter().cloned().collect();

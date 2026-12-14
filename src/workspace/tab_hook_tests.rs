@@ -695,6 +695,30 @@ fn the_answer_of_yes_puts_the_pane_beside_its_manager_and_the_manager_keeps_the_
     assert!(!is_manager(cx, &world, world.codex), "and the pane that was added is no Manager and has no mark of its own");
 }
 
+/// Whether the palette is open and its field has the keyboard.
+fn palette_has_the_keyboard(cx: &mut TestAppContext, world: &World) -> bool {
+    cx.update_window(world.handle(), |_, window, cx| {
+        world.workspace().read(cx).palette.as_ref().is_some_and(|palette| palette.read(cx).focus_handle(cx).is_focused(window))
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn the_answer_of_yes_leaves_the_keyboard_in_the_palette_that_a_person_is_typing_in(cx: &mut TestAppContext) {
+    let world = beside_world(cx, 9660);
+    drop_on(cx, &world, 1, 0, 0.5, true);
+    // The search is opened while the answer of the server is on its way.
+    cx.update_window(world.handle(), |_, window, cx| {
+        world.workspace().update(cx, |ws, cx| ws.toggle_palette(window, cx));
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert!(palette_has_the_keyboard(cx, &world), "the key does not open the palette with the keyboard in its field");
+    tell_parent(cx, &world, world.codex, world.lead);
+    assert_eq!(panes_of(cx, &world, 0), vec![world.lead, world.codex], "the pane stands beside its Manager all the same");
+    assert!(palette_has_the_keyboard(cx, &world), "the pane that came beside its Manager took the keyboard from the palette");
+}
+
 #[gpui_kit::test]
 fn a_second_agent_stands_under_the_first_that_stands_beside_the_manager(cx: &mut TestAppContext) {
     let world = beside_world(cx, 9470);

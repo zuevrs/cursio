@@ -823,8 +823,8 @@ impl Workspace {
         window.focused(cx).is_some() && !window.context_stack().is_empty() && !self.panes.values().any(|pane| pane.holds_keyboard(window, cx))
     }
 
-    /// Does `close`, which ends panes that nobody asked to close (the program in one ended, a timer let a helper go, another window closed their tab), and leaves the keyboard where it was
-    /// unless `gone` had it. A closing gives the keyboard to the pane in front: right for a person who was typing in the pane that goes, wrong for one who is typing in the palette, in the filter
+    /// Does `close`, which ends or moves panes that nobody asked to (the program in one ended, a timer let a helper go, another window closed their tab, the server put a helper beside its
+    /// Manager, a Computer's panes were made again), and leaves the keyboard where it was unless `gone` had it. A closing gives the keyboard to the pane in front: right for a person who was typing in the pane that goes, wrong for one who is typing in the palette, in the filter
     /// of a list or in the field of a card while the program in another pane ends, whose next letters would then be typed into a shell.
     pub(super) fn close_unasked(&mut self, gone: &[PaneId], window: &mut Window, cx: &mut Context<Self>, close: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>)) {
         let had_it = gone.iter().any(|id| self.panes.get(id).is_some_and(|pane| pane.holds_keyboard(window, cx)));
