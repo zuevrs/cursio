@@ -1396,6 +1396,8 @@ impl Workspace {
                 if after_the_shell_answered(&mut this.found, &mut this.scanned, has) {
                     this.refresh_palette(cx);
                 }
+                // The shell has said which copy of each agent it runs, and a version that was read before it said is of the copy that the folders list first.
+                this.update_reread(cx);
             });
         }));
     }
