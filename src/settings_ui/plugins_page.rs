@@ -10,6 +10,7 @@ use super::*;
 use crate::plugin_proto::{PluginSettingSummary, PluginStatus, PluginSummary, SettingKind};
 use crate::workspace::plugins as plugin_words;
 use serde_json::{Number, Value};
+use std::time::Duration;
 use crate::design::{Form, Shaped};
 
 /// What the page, the strip and the one search ask of the window about a plugin.
@@ -47,6 +48,10 @@ pub(super) enum Removal {
     Stayed(String),
 }
 
+/// How long the card of a plugin waits for the answer to its removal. The server answers within a few seconds, so a card that still waits after this has lost its answer (the
+/// connection went away with the request) and says so, as the row of a computer does for `Reconnect now`.
+pub(super) const REMOVAL_WITHIN: Duration = Duration::from_secs(30);
+
 /// What the Plugins page remembers between frames.
 #[derive(Default)]
 pub(super) struct PluginsPage {
@@ -62,6 +67,8 @@ pub(super) struct PluginsPage {
     pub(super) removing: Option<String>,
     /// The removals that were confirmed and have not ended, or ended with the plugin staying, by plugin: its card says so where `Remove` is.
     pub(super) removals: HashMap<String, Removal>,
+    /// The time given to each removal that waits (`REMOVAL_WITHIN`): a press that is made again takes the place of the one before it, which then never ends it.
+    pub(super) removal_waits: HashMap<String, gpui_kit::Task<()>>,
     /// The fields of the settings that are text, by plugin and key: what is typed is sent with Enter.
     pub(super) fields: HashMap<(String, String), Entity<Field>>,
     /// The plugins that have a log to show, as of the last list: a card offers Logs for a plugin that is off only when it has one.
@@ -193,6 +200,7 @@ impl SettingsView {
         self.plugins.open.retain(|id| list.iter().any(|plugin| &plugin.id == id));
         // A removal is over for a plugin that is not in the list any more.
         self.plugins.removals.retain(|id, _| list.iter().any(|plugin| &plugin.id == id));
+        self.plugins.removal_waits.retain(|id, _| self.plugins.removals.contains_key(id));
         // The same file that Logs shows (`Workspace::show_plugin_log`): a stat for each plugin when the list is another, not for each frame.
         let data = crate::config::data_dir();
         self.plugins.logged =
@@ -271,6 +279,18 @@ impl SettingsView {
         if let Some(id) = self.plugins.removing.take() {
             // The card that asked goes; the card of the plugin waits, and says how it ended.
             self.plugins.removals.insert(id.clone(), Removal::Working);
+            let waiting = id.clone();
+            let wait = cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(REMOVAL_WITHIN).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.plugins.removals.get(&waiting) == Some(&Removal::Working) {
+                        let said = plugin_words::removal_stayed(tr!("The server did not answer."));
+                        this.plugins.removals.insert(waiting, Removal::Stayed(said));
+                        cx.notify();
+                    }
+                });
+            });
+            self.plugins.removal_waits.insert(id.clone(), wait);
             self.plugin_do(PluginDo::Remove(id), cx);
         }
         cx.notify();

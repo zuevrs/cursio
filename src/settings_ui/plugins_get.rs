@@ -29,6 +29,7 @@ impl SettingsView {
             && let Some(removal) = self.plugins.removals.get_mut(id)
         {
             *removal = Removal::Stayed(said.text.clone());
+            self.plugins.removal_waits.remove(id);
         }
         self.plugins.progress = progress;
         cx.notify();

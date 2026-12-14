@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::plugin_proto::{PluginStatus, PluginSummary};
-use crate::settings_ui::plugins_page::PluginDo;
+use crate::settings_ui::plugins_page::{PluginDo, REMOVAL_WITHIN};
 use crate::workspace::plugins::{PluginProgressState, REMOVE_PROGRESS, removal_stayed};
 
 fn plugin(id: &str) -> PluginSummary {
@@ -82,4 +82,50 @@ fn a_plugin_that_stayed_says_why_in_its_card_and_can_be_removed_again(cx: &mut T
     click(cx, handle, "plugin-remove-confirm");
     assert_eq!(*events.borrow(), vec![PluginDo::Remove("notes".into()), PluginDo::Remove("notes".into())]);
     assert!(said(cx, &view).contains("plugin notes removal: working"));
+}
+
+#[gpui_kit::test]
+fn a_removal_that_gets_no_answer_says_so_and_can_be_asked_again(cx: &mut TestAppContext) {
+    let (_guard, handle, view, events, _sub) = two_open(cx);
+    click(cx, handle, "plugin-remove-notes");
+    click(cx, handle, "plugin-remove-confirm");
+    // The time that is given to the press starts when its task is first run.
+    cx.run_until_parked();
+    assert!(said(cx, &view).contains("plugin notes removal: working"));
+
+    // Half of it is not all of it: the card goes on waiting.
+    cx.executor().advance_clock(REMOVAL_WITHIN / 2);
+    cx.run_until_parked();
+    assert!(said(cx, &view).contains("plugin notes removal: working"));
+
+    // A server that never answers does not keep the card waiting for good.
+    cx.executor().advance_clock(REMOVAL_WITHIN);
+    cx.run_until_parked();
+    let told = said(cx, &view);
+    assert!(told.contains("plugin notes removal: stayed"), "{told}");
+    assert!(drawn(cx, handle).has("plugin-remove-stayed-notes"), "the card says that it stayed");
+
+    click(cx, handle, "plugin-remove-notes");
+    click(cx, handle, "plugin-remove-confirm");
+    assert_eq!(events.borrow().len(), 2, "a second yes is a second request");
+    assert!(said(cx, &view).contains("plugin notes removal: working"));
+}
+
+#[gpui_kit::test]
+fn the_time_given_to_a_removal_that_was_answered_does_not_end_the_next_one(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _events, _sub) = two_open(cx);
+    click(cx, handle, "plugin-remove-notes");
+    click(cx, handle, "plugin-remove-confirm");
+    cx.run_until_parked();
+    host_says(cx, handle, &view, "notes", "Permission denied");
+
+    // Asked again late in the first one's time: the second has all of its own.
+    cx.executor().advance_clock(REMOVAL_WITHIN * 3 / 4);
+    click(cx, handle, "plugin-remove-notes");
+    click(cx, handle, "plugin-remove-confirm");
+    cx.run_until_parked();
+    cx.executor().advance_clock(REMOVAL_WITHIN / 2);
+    cx.run_until_parked();
+    let told = said(cx, &view);
+    assert!(told.contains("plugin notes removal: working"), "the first press's time is over, the second press's is not: {told}");
 }
