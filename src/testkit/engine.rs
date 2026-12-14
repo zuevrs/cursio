@@ -32,6 +32,11 @@ pub(crate) mod adapters {
 pub(crate) mod agent_sheet {
     pub(crate) use crate::agent_sheet::test_home;
 }
+pub(crate) mod agents {
+    pub(crate) mod kept_programs {
+        pub(crate) use crate::agents::kept_programs::stand_in;
+    }
+}
 pub(crate) mod atomic_file {
     pub(crate) use crate::atomic_file::kit;
 }
@@ -209,6 +214,9 @@ pub(crate) mod suggest {
 }
 pub(crate) mod thread_states {
     pub(crate) use crate::thread_states::{describe, describe_with};
+    pub(crate) mod ended {
+        pub(crate) use crate::thread_states::ended::{end_thread, node_page_way_in, node_way_in};
+    }
 }
 pub(crate) mod thread_usage {
     pub(crate) use crate::thread_usage::use_test_dir;
@@ -252,7 +260,7 @@ pub(crate) mod vendors {
 }
 pub(crate) mod welcome {
     pub(crate) mod plan {
-        pub(crate) use crate::welcome::plan::homebrew_in_test;
+        pub(crate) use crate::welcome::plan::{homebrew_in_test, node_install_line_in};
     }
 }
 pub(crate) mod win_install {

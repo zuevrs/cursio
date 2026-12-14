@@ -3,8 +3,8 @@
 
 use super::ended_place_judges_tests::{How, Place, happens, scene, seen, why_of};
 use super::popover_kit;
-use crate::agents::kept_programs::stand_in::{DeadFolder, HELD_FOR};
 use crate::chat_states::Why;
+use crate::testkit::agents::kept_programs::stand_in::{DeadFolder, HELD_FOR};
 use crate::testkit::{slack_below, slack_for};
 use gpui_kit::TestAppContext;
 use std::collections::HashSet;

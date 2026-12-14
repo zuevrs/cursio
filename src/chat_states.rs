@@ -46,8 +46,6 @@ pub use crate::thread_states::ended::{
     screen_program_missing_among, who_of_command,
     ended_details_in, reads_in_words, asked_folder_gone, not_started_in, not_started_line, tell_not_started, end_thread_kept, ended_again,
 };
-#[cfg(test)]
-pub use crate::thread_states::ended::end_thread;
 pub use crate::thread_states::errors_form::request_id_of as extract_request_id;
 pub use crate::thread_states::start::{Start, StartFacts};
 use crate::design::{Form, Shaped};

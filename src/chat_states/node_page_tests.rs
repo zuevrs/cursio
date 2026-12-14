@@ -32,7 +32,7 @@ fn computer(name: &str, programs: &[&str]) -> (crate::testkit::scratch::Scratch,
 #[test]
 fn the_band_of_a_program_that_found_no_node_has_the_page_only_where_homebrew_is_not_and_for_that_end_alone() {
     use super::ended::{Ended, Why};
-    use crate::thread_states::ended::{node_page_way_in, node_way_in};
+    use crate::testkit::thread_states::ended::{node_page_way_in, node_way_in};
     let (_with, with_brew) = computer("node_page_band_brew", &["brew"]);
     let (_none, nothing) = computer("node_page_band_nothing", &[]);
     let env = vec!["env: node: No such file or directory".to_string()];

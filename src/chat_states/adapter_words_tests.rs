@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::testkit::acp::{parse_args as parse_acp_args, stopped_events};
+use crate::testkit::thread_states::ended::end_thread;
 use crate::adapters::{Failed, Reason, Stopped, not_put_in_place_note};
 use crate::chat::{ChatLog, Event};
 

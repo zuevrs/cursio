@@ -2,7 +2,8 @@
 //! same shape for every card, with the agent named and the one thing to do first. The stand-in is a table of shapes, never an agent; what a person sees of it is `window_tests::bad_day_cards`.
 
 use super::*;
-use crate::thread_states::ended::{DeadEnd, DeadEndButton, Ended, Why, ended_line, install_line_of, node_way_in, plain_here, says_no_node, state_buttons_of, stopped_line};
+use crate::testkit::thread_states::ended::node_way_in;
+use crate::thread_states::ended::{DeadEnd, DeadEndButton, Ended, Why, ended_line, install_line_of, plain_here, says_no_node, state_buttons_of, stopped_line};
 
 /// What an agent that has lost its login says in the middle of a turn, in the three forms that the table of causes reads as a sign-in: a status, a kind, and a sentence with no code (Codex's
 /// refresh token that was used up).
@@ -251,7 +252,7 @@ fn computer(name: &str, programs: &[&str]) -> (crate::testkit::scratch::Scratch,
 #[cfg(unix)]
 #[test]
 fn a_thread_whose_node_is_missing_is_offered_the_line_that_puts_it_there_only_where_homebrew_is() {
-    use crate::welcome::plan::node_install_line_in;
+    use crate::testkit::welcome::plan::node_install_line_in;
     let (_with, with_brew) = computer("bad_days_node_brew", &["brew"]);
     assert!(node_install_line_in(&with_brew).is_some_and(|line| line.starts_with("brew ") && line.contains("node")), "{:?}", node_install_line_in(&with_brew));
     let (_none, nothing) = computer("bad_days_node_nothing", &[]);
