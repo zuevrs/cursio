@@ -279,17 +279,19 @@ fn a_key_that_is_not_followed_reads_what_was_typed_and_deletes_nothing() {
 /// The shell runs what is left of the line when a key took text out of it, and that is not what was typed (b3202): `echo # `, Control-U and `claude --dangerously-skip-permissions` reads as a
 /// note after `echo`, and the shell runs the start, for the key took the `#` out. The keys that take text out are not followed (the shells differ on where they cut), so a line that one of them
 /// may have cut asks for what it could be, full access whatever it names: a Manager that has less refuses it, and one that has full access types it. A line with no such key, and a key that has
-/// no text to take, are read as they always were.
+/// no text to take, are read as they always were. The keys are the ones of `cursio keys`: what is said is made safe as a paste is, so a control character in it is not typed at all.
 #[test]
 fn a_line_that_a_key_may_have_cut_asks_for_full_access_whatever_it_names() {
     let (hidden, start) = ("echo # ", "claude --dangerously-skip-permissions");
     let seat = seat(SAFE);
     // The example as one text, with the Return and without, and in two sends where the key comes after the text that it takes out.
+    // MENDED to the new fact: a say with the Control-U in it was refused as a line that a key may have cut; the key is no longer typed (`say_bytes` leaves a control character out, as a paste does),
+    // so the line is the note that it reads as, and nothing is cut. The same line as keys is refused below.
     for enter in [false, true] {
-        assert_eq!(send(&seat, &format!("{hidden}\u{15}{start}"), enter), Some(refusal()), "one text, enter {enter}");
+        assert_eq!(send(&seat, &format!("{hidden}\u{15}{start}"), enter), None, "one text, enter {enter}");
         drop_the_line(&seat);
         assert_eq!(send(&seat, hidden, false), None);
-        assert_eq!(send(&seat, &format!("\u{15}{start}"), enter), Some(refusal()), "two texts, enter {enter}");
+        assert_eq!(send(&seat, &format!("\u{15}{start}"), enter), None, "two texts, enter {enter}");
         drop_the_line(&seat);
         // The same text with no key in it asks for nothing: the `#` makes the start a note, as it always did.
         assert_eq!(send(&seat, &format!("{hidden}{start}"), enter), None, "no key, enter {enter}");
@@ -330,9 +332,9 @@ fn a_line_that_a_key_may_have_cut_asks_for_full_access_whatever_it_names() {
         assert_eq!(press(&seat, &[names(move_to), names(keys)].concat()), None, "{move_to:?} {keys:?}");
     }
     drop_the_line(&seat);
-    // The doors for another computer (`--machine`) read the same lines the same way.
+    // The doors for another computer (`--machine`) read the same lines the same way. MENDED to the new fact as the sends above: the key in a text is not typed, so it asks for nothing.
     let (text, enter) = (format!("{hidden}\u{15}{start}"), true);
-    assert_eq!(typed_text_read(&text, enter).1, crate::vendors::power::Level::Full);
+    assert_eq!(typed_text_read(&text, enter).1, crate::vendors::power::Level::Unknown);
     assert_eq!(typed_text_read(&format!("{hidden}{start}"), enter).1, crate::vendors::power::Level::Unknown);
     let mut keys = letters(hidden);
     keys.push("ctrl-u".to_string());
@@ -343,6 +345,36 @@ fn a_line_that_a_key_may_have_cut_asks_for_full_access_whatever_it_names() {
     // A Manager that has full access has nothing to be refused for.
     let seat = self::seat(FULL);
     assert_eq!(send(&seat, &text, true), None);
+}
+
+/// What an agent says is typed as a paste is (`say_bytes`): a control character in it is left out, with the brackets of the program or without them, so a say can type no key of a line editor,
+/// and the cap reads the text that the shell is given. Read as it was said, `cod`, Escape and `ex -s danger-full-access` is `cod` and a key that is not followed, and what the shell holds is a start.
+#[test]
+fn what_an_agent_says_is_read_as_the_line_that_the_shell_is_given() {
+    let seat = seat(SAFE);
+    // A control character that hid a name from the reader is no part of what the shell is given: the start is whole, and it is refused.
+    let hiding = "cod\u{1b}ex -s danger-full-access";
+    assert_eq!(send(&seat, hiding, false), Some(refusal()), "an Escape hides nothing: the shell is given `{DANGER}`");
+    assert_eq!(typed_text_read(hiding, false).0, DANGER);
+    // For a Manager that may start it, the shell is given the line with no key in it.
+    let seat = self::seat(FULL);
+    assert_eq!(send(&seat, hiding, false), None);
+    assert_eq!(held_by_the_shell(&written(&seat)), [DANGER]);
+    drop_the_line(&seat);
+    // `echo #`, Control-U and a start: the key that took the `#` out is not typed, so the shell holds the whole line, a note after `echo`.
+    assert_eq!(send(&seat, "echo # \u{15}claude --dangerously-skip-permissions", false), None);
+    assert_eq!(held_by_the_shell(&written(&seat)), ["echo # claude --dangerously-skip-permissions"]);
+    // For every kind of key that a text may hold, what is read of it is what a shell that is given the bytes holds.
+    for said in ["ls\u{3} -la", "cla\u{1b}ude", "a\u{1b}[Db", "x\u{7f}y", "a\tb", "a\r\nb", "p\u{1b}[1;3Dq", "\u{17}a\u{b}b", "echo # \u{15}claude"] {
+        for enter in [false, true] {
+            let mut bytes = say_bytes(said, false);
+            if enter {
+                bytes.push(b'\r');
+            }
+            let held = Line::default().typing(0, &Typed::Text { text: &String::from_utf8_lossy(&bytes), enter: false });
+            assert_eq!(typed_text_read(said, enter), (held.text(), held.floor()), "{said:?}, enter {enter}");
+        }
+    }
 }
 
 #[test]

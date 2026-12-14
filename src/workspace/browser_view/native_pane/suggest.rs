@@ -78,8 +78,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A key of the window, before anything else has it. True when the rows used it up: Down and Up move the light, Escape puts the rows away (the next Escape is the field's), and
-    /// Enter opens the page that the light is on. Enter on the row that says what the line comes to (`Row::is_enter`, the first) is the field's own: it opens the line as it stands, and it knows what the computer the window is on forwards.
+    /// A key of the window, before anything else has it. True when the rows used it up: Down and Up move the light and come round at the ends as the arrows of every list do (a key that is
+    /// held stops at the end, `controls::walk`), Escape puts the rows away (the next Escape is the field's), and Enter opens the page that the light is on. Enter on the row that says what the line comes to (`Row::is_enter`, the first) is the field's own: it opens the line as it stands, and it knows what the computer the window is on forwards.
     fn native_suggest_key(&mut self, keystroke: &gpui_kit::Keystroke, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if keystroke.modifiers.modified() {
             return false;
@@ -91,8 +91,12 @@ impl Workspace {
             return false;
         }
         match keystroke.key.as_str() {
-            "down" => self.native_suggest_light((lit + 1).min(rows.saturating_sub(1)), cx),
-            "up" => self.native_suggest_light(lit.saturating_sub(1), cx),
+            "down" | "up" => {
+                let repeat = crate::key_repeat::repeats(window, keystroke);
+                if let Some(to) = crate::controls::walk(&keystroke.key, lit, rows, repeat) {
+                    self.native_suggest_light(to, cx);
+                }
+            }
             "escape" => self.native_suggest_close(cx),
             "enter" if !on_enter => self.native_suggest_take(lit, window, cx),
             _ => return false,

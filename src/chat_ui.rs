@@ -41,7 +41,7 @@ use gpui_kit::component::attachment::{Attachment, AttachmentContent, AttachmentD
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::input::{
-    Backspace, DeleteToBeginningOfLine, DeleteToPreviousWordStart, Enter, Escape, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState, Undo,
+    Backspace, DeleteToBeginningOfLine, DeleteToPreviousWordStart, Enter, Escape, InputEvent, MoveDown, MoveUp, Paste, Position, Redo, Textarea, TextareaState, Undo,
 };
 use crate::controls::DropdownFramed as _;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -1914,6 +1914,8 @@ pub struct ChatView {
     detached: Vec<(usize, Attached, Vec<String>)>,
     /// The long paste that is the last thing done to the draft, while it is: Undo takes its chip away (`paste_chip::Pasted`, `take_pasted_chip`).
     pasted: Option<paste_chip::Pasted>,
+    /// The long paste whose chip Undo took away, with the chip, until something else is done to the draft: Redo puts the chip back (`put_pasted_chip_back`).
+    taken_paste: Option<(paste_chip::Pasted, Attached)>,
     /// The files that are open in the window, as the window last said (`set_open_files`): the `@` list names them first.
     open_files: Vec<PathBuf>,
 }
@@ -2587,6 +2589,7 @@ impl ChatView {
             link_ask: None,
             detached: Vec::new(),
             pasted: None,
+            taken_paste: None,
             open_files: Vec::new(),
         };
         view.folder_forms_sync(cx);

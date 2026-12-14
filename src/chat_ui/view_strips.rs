@@ -1,5 +1,6 @@
 use super::*;
 use crate::design::{Form, Shaped};
+use crate::reasons::{Reason, Spot};
 
 /// The lines that wait, taken by hand (b2065): the grip, the blue line of the landing, the move.
 pub(in crate::chat_ui) mod queue_drag;
@@ -146,7 +147,24 @@ impl ChatView {
             self.toggle_todos(cx);
             return;
         }
+        // With neither a plan nor a goal there is no chip and no card to open: the key says so, and what it leaves is a card that is shut, so that the next plan does not come up open on it.
+        if !self.has_plan_or_goal(cx) {
+            if self.pills.foot.hold.is_open(foot_row::Kind::Plan) {
+                self.pills.foot.hold.close();
+                cx.notify();
+            }
+            self.quiet_once(Reason::NoPlanToShow.at(Spot::Note), cx);
+            return;
+        }
         self.foot_toggle(foot_row::Slot::Chip(foot_row::Kind::Plan), cx);
+    }
+
+    /// Whether the Thread has a plan that is at work or a goal: what the chip of the plan over the field, and the card behind it, are made of (`plan_strip`).
+    fn has_plan_or_goal(&self, cx: &App) -> bool {
+        self.terminal.read(cx).chat().is_some_and(|log| {
+            log.goal.is_some()
+                || chat_tools::strip(&log.items, log.history, log.working.is_some()).is_some_and(|strip| matches!(log.items.get(strip.item), Some(Item::Plan(_))))
+        })
     }
 
     /// Toggles the Phases & Todos drawer (`chat-todos-drawer`) between expanded and collapsed.

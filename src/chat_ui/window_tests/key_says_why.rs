@@ -119,3 +119,15 @@ fn a_picture_pasted_or_a_file_dropped_on_a_thread_of_another_computer_says_why_i
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.drop_paths(&[PathBuf::from("/tmp/one.png")], window, cx))).unwrap();
     assert_eq!(said_since(cx, &terminal, &before), [Reason::NoFilesToAnotherComputer.at(Spot::Note)], "the drop says the same once");
 }
+
+#[gpui_kit::test]
+fn the_key_of_the_plan_says_why_where_the_thread_has_no_plan_or_goal_and_leaves_no_card_open(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let before = said(cx, &terminal);
+    keyboard_in_field(cx, handle, &view);
+    press(cx, handle, chord("alt-cmd-l", "ctrl-alt-l"));
+    assert_eq!(said_since(cx, &terminal, &before), [Reason::NoPlanToShow.at(Spot::Note)], "the key was heard, and the Thread says why it opened nothing");
+    assert!(!view.read_with(cx, |view, _| view.strip_open()), "and it left no card open for a plan that comes later");
+    press(cx, handle, chord("alt-cmd-l", "ctrl-alt-l"));
+    assert_eq!(said_since(cx, &terminal, &before).len(), 1, "pressed again it says it once");
+}

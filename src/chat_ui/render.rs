@@ -1118,6 +1118,12 @@ impl ChatView {
                     cx.stop_propagation();
                 }
             }))
+            // Redo, straight after the Undo that took such a chip away, brings it back; else it is the field's own (`put_pasted_chip_back`).
+            .capture_action(cx.listener(|this, _: &Redo, _, cx| {
+                if this.put_pasted_chip_back(cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(cx.listener(|this, _: &crate::actions::PasteAsText, window, cx| this.paste_as_text(window, cx)))
             .on_action(cx.listener(|_, _: &crate::actions::CopySelection, window, cx| {
                 window.dispatch_action(Box::new(gpui_kit::component::input::Copy), cx);

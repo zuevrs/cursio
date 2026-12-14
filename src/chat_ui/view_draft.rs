@@ -603,9 +603,10 @@ impl ChatView {
     /// What the field tells of a change, and what is read again where the library told nobody (`composer_settle`, `composer_let_go`): the field is empty or not, the draft is to be
     /// kept and the menu of what is written (`/`, `@`) follows the word at the caret.
     pub(super) fn composer_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A letter typed is the last step now: Undo takes it back, and not the chip that was taken off before it, nor the chip that a paste made.
+        // A letter typed is the last step now: Undo takes it back, and not the chip that was taken off before it, nor the chip that a paste made; and Redo is the field's own, not the chip that Undo took away.
         self.detached.clear();
         self.pasted = None;
+        self.taken_paste = None;
         let empty = self.composer.read(cx).value().trim().is_empty();
         if empty != self.empty {
             // A first letter put away what the agent predicted (it is not shown again for the same prediction, though the field is emptied again), and the field says
@@ -1398,6 +1399,7 @@ impl ChatView {
                 self.files.clear();
                 self.detached.clear();
                 self.pasted = None;
+                self.taken_paste = None;
                 self.path_offers.clear();
                 self.recall.push(&text, &said_files);
                 // The chips of the words are kept with them, for the arrow to bring them back as chips.

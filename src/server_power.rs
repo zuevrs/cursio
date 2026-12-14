@@ -43,7 +43,7 @@ pub(crate) fn as_lines(text: &str) -> String {
 /// this one cannot ask: the lines that `text`, with a Return after it when `enter`, makes of an empty line, as one text for the reader of a start, and the least that they ask for. It is
 /// the reading that `Request::Say` is given here (`typed_line`), so the two never disagree on what a Backspace or an arrow does to what stands before it.
 pub(crate) fn typed_text_read(text: &str, enter: bool) -> (String, Level) {
-    let typing = typed_line::Line::default().typing(0, &typed_line::Typed::Text { text, enter });
+    let typing = typed_line::Line::default().typing(0, &typed_line::Typed::Text { text: &said_text(text), enter });
     (typing.text(), typing.floor())
 }
 

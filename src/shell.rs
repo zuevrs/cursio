@@ -2368,14 +2368,16 @@ impl Shell {
         }
     }
 
-    /// Whether the command put its question and the end waits for the press that answers it: first the sessions that the end would stop (`Workspace::confirm_quit_and_end`), then the program of the Quick
-    /// Terminal's shell (`quit_waits_for_the_panel`). An end that was answered puts none: the question that the person said yes to named what it ends.
+    /// Whether the command put its question and the end waits for the press that answers it: the sessions that the end would stop (`Workspace::confirm_quit_and_end`), and the program of the Quick
+    /// Terminal's shell (`quit_waits_for_the_panel`). Where both would end it is ONE question that names both and one press that answers it, and where no session would end the panel's program is
+    /// asked about alone. An end that was answered puts none: the question that the person said yes to named what it ends.
     fn asks_before_ending(&mut self, asked: EndAsked, cx: &mut Context<Self>) -> bool {
         if !asked.asks() {
             return false;
         }
+        let one_question = self.local().read(cx).quit_and_end_asks_with_the_panel(cx);
         let confirmed = self.local().update(cx, |workspace, cx| workspace.confirm_quit_and_end(cx));
-        !confirmed || self.quit_waits_for_the_panel(cx)
+        !confirmed || (!one_question && self.quit_waits_for_the_panel(cx))
     }
 
     /// The yes of a row of Settings: the panes end a moment later, so that the row draws what it says (`Ending the panes...`) first, for the end waits for the server and draws nothing while it does.

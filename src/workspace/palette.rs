@@ -1002,25 +1002,16 @@ impl Workspace {
                     Command::JsonLens => self.front_offers_lens(crate::blocks::OutputLens::Json, cx),
                     Command::StacktraceLens => self.front_offers_lens(crate::blocks::OutputLens::Stacktrace, cx),
                     Command::NewTask => self.machine.is_none(),
-                    // The dialog is this Mac's: a folder of another computer is not one to choose from here.
-                    Command::OpenFolder => self.machine.is_none(),
-                    // The folder it makes is this Mac's, as the dialog's is.
-                    Command::OpenRepository => self.machine.is_none(),
-                    // The link goes into this Mac's folders: a computer's window has no PATH of this Mac to put it on.
-                    Command::InstallCommandLine => self.machine.is_none(),
+                    // What is this Mac's own (its dialogs, its folders, its command line, the sessions of its server) is listed in the window of another computer too, quiet, with the reason, so that a word
+                    // that finds it says why it does nothing there (`Command::this_macs_own`, and the quiet row made below).
+                    Command::OpenFolder | Command::OpenRepository | Command::InstallCommandLine | Command::GoToFolderInNewTab | Command::JoinSession | Command::ImportThread => true,
                     // The paths are this Mac's, and the one that is picked is typed into the pane that has the keyboard: a window of another computer lists
                     // none, and a window with no tab has no pane to type into.
                     Command::InsertRecentPath => self.machine.is_none() && front.is_some(),
                     // A `cd` is typed on the line of a shell that stands at its prompt, in this Mac's window: a Thread, a program in the pane, a page and a window of another computer have none to give it to.
                     Command::GoToDirectory => self.machine.is_none() && front.is_some_and(|tab| self.at_a_shell_prompt(tab.focused, cx)),
-                    // The disk that a path is looked into is this Mac's, and a tab is opened in the folder that is picked: no shell and no pane is needed, and a window of another computer lists none.
-                    Command::GoToFolderInNewTab => self.machine.is_none(),
                     // The folders are this Mac's too, and the one that is picked is gone to by the pane that has the keyboard, which can be told to only where a shell waits for a command.
                     Command::GoToRecentDirectory => self.machine.is_none() && self.front_is_at_a_prompt(cx),
-                    // The sessions are this computer's: what runs on another one is for the Cursio that runs there to join, and a window of it lists none.
-                    Command::JoinSession => self.machine.is_none(),
-                    // The dialog is this Mac's, and so is the agent that goes on with the Thread that it opens: a window of another computer lists none.
-                    Command::ImportThread => self.machine.is_none(),
                     // The Thread in front, once something has been said in it: the pane that has a document, as the line of its head menu has (`has_thread_document`).
                     Command::ExportThread | Command::ExportThreadMarkdown => front.is_some_and(|tab| self.has_thread_document(tab.focused, cx)),
                     // A pane to put away is the one with the keyboard; the cards are fanned when there are some.
@@ -1282,6 +1273,8 @@ impl Workspace {
                         Command::CompactContext => self.compact_entry(entry, cx),
                         // Quiet, with its reason, where the pane in front cannot float or its tab keeps three floats.
                         Command::PopOutPane | Command::NewFloatingPane => self.float_entry(*command, entry),
+                        // Quiet, with its reason, in the window of another computer: the dialog, the folders and the sessions that the command works on are this Mac's.
+                        command if command.this_macs_own() && self.machine.is_some() => Entry::off(entry, crate::reasons::Reason::ThisMacOnly.at(crate::reasons::Spot::Row)),
                         // A new tab opens what `new_tab` says, and the row says which (the Settings row of that name says it too).
                         Command::NewTab => Entry {
                             detail: Some(match self.config.new_tab() {
@@ -1770,6 +1763,10 @@ mod palette_dsh_remote_tests;
 #[path = "palette_computer_tests.rs"]
 mod palette_computer_tests;
 
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "palette_computer_rows_tests.rs"]
+mod palette_computer_rows_tests;
+
 // The questions that leave a row out where a press goes nowhere, and the table of which row stands in which state.
 #[path = "palette_goes_somewhere.rs"]
 mod palette_goes_somewhere;
@@ -1873,15 +1870,18 @@ mod tests {
 
     #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
-    fn the_palette_offers_open_folder_on_this_mac_and_not_in_the_window_of_a_computer(cx: &mut gpui_kit::TestAppContext) {
+    fn the_palette_offers_open_folder_on_this_mac_and_quiet_with_its_reason_in_the_window_of_a_computer(cx: &mut gpui_kit::TestAppContext) {
         let (_guard, handle, workspace) = super::super::popover_kit::window(cx, super::super::door_tests::quiet_workspace);
-        let row_of = |entries: &[Entry]| entries.iter().find(|entry| entry.choice == Choice::Command(Command::OpenFolder)).map(|entry| entry.title.clone());
+        let row_of = |entries: &[Entry]| entries.iter().find(|entry| entry.choice == Choice::Command(Command::OpenFolder)).cloned();
         let here = cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open");
-        assert_eq!(row_of(&here).as_deref(), Some("Open folder\u{2026}"), "the palette has it, in the words of the other commands");
+        assert_eq!(row_of(&here).map(|row| row.title).as_deref(), Some("Open folder\u{2026}"), "the palette has it, in the words of the other commands");
         // The dialog is this Mac's: the window of another computer has no folder to choose from it.
+        // MENDED to the new fact: the row was left out there, and a word that typed its name found nothing; it stays, quiet, and its second line says why (`Reason::ThisMacOnly`).
         cx.update(|cx| workspace.update(cx, |ws, _| ws.machine = Some("elsewhere".to_string())));
         let there = cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open");
-        assert_eq!(row_of(&there), None);
+        let row = row_of(&there).expect("the row stays in the window of a computer");
+        assert_eq!(row.show, crate::palette::Show::Off, "quiet: it has nothing to act on there");
+        assert_eq!(row.detail.as_deref(), Some(crate::reasons::Reason::ThisMacOnly.at(crate::reasons::Spot::Row)), "and its second line says why");
     }
 
     /// b902: the row that goes back to this Mac says what the list of tabs and the Computers page call it (`this_mac_label`: `This Mac`, or the name

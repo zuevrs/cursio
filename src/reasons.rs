@@ -22,6 +22,8 @@ pub(crate) enum Spot {
     Notice,
     /// The line in red under the field of the card that asks the person something.
     Card,
+    /// The second line of a quiet row of the palette (`Entry::off`), which the press of that row says as well.
+    Row,
 }
 
 /// The rows of the table: the name of the state, the spots that say it, and its sentence in English (the key of its Russian row). The
@@ -88,6 +90,13 @@ table! {
     CompactNeedsIdleAgent: [Notice] tr_const!("The agent is at work or not ready: compact once it is done");
     /// The palette's `Compact context` pressed (by a key that was given to the row) where there is no agent to tell `/compact` or `/compress`: a pane that is no Thread, or an agent that has neither command.
     NoAgentToCompact: [Notice] tr_const!("There is no agent here with a command to compact its context");
+    /// Option-Command-L over a Thread that has neither a plan nor a goal: the key opens the card that the chip of the plan opens, and there is no chip.
+    NoPlanToShow: [Note] tr_const!("There is no plan or goal to show in this Thread right now");
+    /// Find a file (Shift-Command-B) in the window of a Computer that is not connected yet: the files are searched over there, and nothing is there to search until the link is up.
+    FindFileNotConnected: [Notice] tr_const!("This Computer is not connected yet, so there are no files to search");
+    /// A command of the palette that works on the computer that runs Cursio only (a dialog, a folder, the command line, a session of its server), in a window that shows another Computer: its row
+    /// stays, quiet, and says so. No name of a system is in it: a window of a PC shows another Computer as a window of a Mac does.
+    ThisMacOnly: [Row, Notice] tr_const!("Not available while this window shows another Computer");
 }
 
 impl Reason {

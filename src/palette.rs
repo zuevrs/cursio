@@ -2285,6 +2285,15 @@ impl Command {
         matches!(self, Command::ToggleGlass | Command::ChangeInterfaceStyle)
     }
 
+    /// Whether the command works on the machine that runs Cursio and on no other: a dialog of the system (the folder, the folder of a repository, the file of a Thread), the command line of this
+    /// Mac, the folders it picks by their path, and the sessions of its server. A window that shows another Computer lists it quiet and says why it does nothing there (`reasons::Reason::ThisMacOnly`).
+    pub fn this_macs_own(self) -> bool {
+        matches!(
+            self,
+            Command::OpenFolder | Command::OpenRepository | Command::InstallCommandLine | Command::GoToFolderInNewTab | Command::JoinSession | Command::ImportThread
+        )
+    }
+
     /// Whether the palette lists it, where the window is a Windows one (`windows`) or is not, and where the glass can be worn (`glass`) or cannot. The rows
     /// that stand in for the menu are listed on Windows and not elsewhere; the rows that only a Mac can do are listed elsewhere and not on Windows; the two
     /// rows of the glass are listed on Windows only where the glass can be worn. A Mac's palette is the list it was, whatever `glass` says.

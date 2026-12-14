@@ -134,7 +134,8 @@ impl Drop for Writing {
     }
 }
 
-/// What is typed: the text of a paste, which a Return may follow (`cursio send`), or the keys by their names (`cursio keys`).
+/// What is typed: the text of a paste, which a Return may follow (`cursio send`; the text is what `said_text` made of the one that was said, for a control character in it is no key that is typed),
+/// or the keys by their names (`cursio keys`).
 pub(super) enum Typed<'a> {
     Text { text: &'a str, enter: bool },
     Keys(&'a [String]),
@@ -399,8 +400,13 @@ impl Server {
     /// the next piece of an agent is read with it. Whom the line is judged for is the business of `check_power_floor`, which lets a person's piece through whatever it makes. A pane that is
     /// no plain shell, or is not there, has no line to keep (text for an agent's pane is a prompt and starts nothing).
     pub(super) fn typing_of(&self, request: &Request) -> Result<Option<Typing>, String> {
+        // What a say types is its text made safe as a paste is (`said_text`), and that is the text that is read: a key of the line editor in it is not typed, so it cuts and moves nothing.
+        let said;
         let (pane, input) = match request {
-            Request::Say { pane, text, enter, .. } => (*pane, Typed::Text { text, enter: *enter }),
+            Request::Say { pane, text, enter, .. } => {
+                said = said_text(text);
+                (*pane, Typed::Text { text: &said, enter: *enter })
+            }
             Request::Keys { pane, keys, .. } => (*pane, Typed::Keys(keys)),
             _ => return Ok(None),
         };

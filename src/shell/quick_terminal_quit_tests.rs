@@ -106,3 +106,51 @@ fn quit_and_quit_and_end_both_wait_for_the_second_press_while_a_program_runs_in_
     o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.quit_and_end(EndAsked::ByCommand, window, cx))).expect("the window is open");
     assert_eq!(says(cx, &o, Instant::now() + Duration::from_secs(1)), None, "Quit and End All Panes asked as well");
 }
+
+/// A Thread that works, in a pane of the window's own: what the question of `Quit and End All Panes` counts.
+fn a_session_works(cx: &mut TestAppContext, o: &Opened) {
+    o.handle
+        .update(cx, |_, window, cx| {
+            o.shell.update(cx, |shell, cx| {
+                let hello = crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/tmp".into(), ready: true, session: None };
+                let events = [crate::chat::Event::Reset, hello, crate::chat::Event::Started];
+                shell.local().update(cx, |ws, cx| ws.thread_for_test(91, &events, window, cx));
+            })
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// Every note that a pane of the first window says: what stands asked.
+fn notes(cx: &mut TestAppContext, o: &Opened) -> Vec<String> {
+    o.shell.read_with(cx, |shell, cx| shell.local().read(cx).notes_for_test())
+}
+
+fn asks_before_ending(cx: &mut TestAppContext, o: &Opened) -> bool {
+    o.shell.update(cx, |shell, cx| shell.asks_before_ending(EndAsked::ByCommand, cx))
+}
+
+#[gpui_kit::test]
+fn quit_and_end_with_a_session_and_a_program_in_the_panel_asks_one_question_and_one_press_answers_it(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    press(cx, &o);
+    runs(cx, &o, "sleep");
+    a_session_works(cx, &o);
+    assert!(asks_before_ending(cx, &o), "the first press asks");
+    assert_eq!(notes(cx, &o).len(), 1, "ONE question stands, and it is the window's: {:?}", notes(cx, &o));
+    assert!(asks_before_ending(cx, &o), "a double press is no answer");
+    o.shell.update(cx, |shell, cx| shell.local().update(cx, |ws, _| ws.age_quit_confirm_for_test(Duration::from_secs(1))));
+    assert!(!asks_before_ending(cx, &o), "the press after the time to read it answers for the session and for the program together: the end goes on");
+    assert!(notes(cx, &o).is_empty(), "and no second question was put or is left standing: {:?}", notes(cx, &o));
+    assert!(says(cx, &o, Instant::now()).is_some(), "the panel's own question was never started, so the next Quit would ask it afresh");
+}
+
+#[gpui_kit::test]
+fn quit_and_end_with_only_a_program_in_the_panel_asks_the_panels_question_alone(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    press(cx, &o);
+    runs(cx, &o, "sleep");
+    assert!(asks_before_ending(cx, &o), "the first press asks");
+    assert_eq!(notes(cx, &o).len(), 1, "one question stands: {:?}", notes(cx, &o));
+    assert!(says(cx, &o, Instant::now() + Duration::from_secs(1)).is_none(), "and it is the question of the panel: the press after the reading time answers it");
+}

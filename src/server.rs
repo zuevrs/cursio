@@ -2382,7 +2382,7 @@ impl Server {
             },
             HostCall::PanesSend { pane, text, enter } => {
                 // A line that starts an agent, typed where a shell reads it, is a start of the plugin's and is held as `agents.start` is (`check_plugin_typing`).
-                let typing = match self.check_plugin_typing(plugin_id, pane, &typed_line::Typed::Text { text: &text, enter }) {
+                let typing = match self.check_plugin_typing(plugin_id, pane, &typed_line::Typed::Text { text: &said_text(&text), enter }) {
                     Ok(typing) => typing,
                     Err(message) => return Err((ERR_REFUSED.into(), message)),
                 };
@@ -2502,7 +2502,7 @@ impl Server {
             }
             HostCall::AgentsPrompt { pane, text } => {
                 // A prompt for an agent starts nothing, but the pane may be a plain shell that runs it as a line (`check_plugin_typing`).
-                let typing = match self.check_plugin_typing(plugin_id, pane, &typed_line::Typed::Text { text: &text, enter: true }) {
+                let typing = match self.check_plugin_typing(plugin_id, pane, &typed_line::Typed::Text { text: &said_text(&text), enter: true }) {
                     Ok(typing) => typing,
                     Err(message) => return Err((ERR_REFUSED.into(), message)),
                 };
@@ -2590,7 +2590,7 @@ impl Server {
                     return Err((ERR_BAD_PARAMS.into(), "agents.answer needs an option or a label".into()));
                 };
                 // A plain shell runs what it is typed as a line (`check_plugin_typing`).
-                let typing = match self.check_plugin_typing(plugin_id, pane, &typed_line::Typed::Text { text: &response, enter: true }) {
+                let typing = match self.check_plugin_typing(plugin_id, pane, &typed_line::Typed::Text { text: &said_text(&response), enter: true }) {
                     Ok(typing) => typing,
                     Err(message) => return Err((ERR_REFUSED.into(), message)),
                 };
@@ -6838,15 +6838,17 @@ impl Server {
     }
 }
 
+/// The text of a `say` as the program in the pane is given it: every line end is the Return (`\r`), and a control character other than the tab is left out (`paste_safe`), so that nothing in
+/// the text can press a key of the program that reads it (`^C`, `^D`, `^U`, Escape) or end the brackets of a paste. It is the rule of a paste into a program, and it holds with the brackets
+/// and without them: a shell that has asked for no brackets takes a control character for the key of its line editor. What reads a say for the cap on a helper's power
+/// (`typed_line`) is given this text and not the one that was said, so that it reads the line that the shell is given.
+pub(crate) fn said_text(text: &str) -> String {
+    crate::paste_safe::make_safe(&text.replace("\r\n", "\r").replace('\n', "\r")).into_owned()
+}
+
 fn say_bytes(text: &str, bracketed: bool) -> Vec<u8> {
-    let text = text.replace("\r\n", "\r").replace('\n', "\r");
-    if bracketed {
-        // The rule of a paste (`paste_safe`): nothing in the text can end the brackets, or press a key of the program that reads them.
-        let text = crate::paste_safe::make_safe(&text);
-        format!("\x1b[200~{text}\x1b[201~").into_bytes()
-    } else {
-        text.into_bytes()
-    }
+    let text = said_text(text);
+    if bracketed { format!("\x1b[200~{text}\x1b[201~").into_bytes() } else { text.into_bytes() }
 }
 
 /// The bytes that type the start line `line` into a pane: every line end in it is the Return (`\r`), as `say_bytes` makes it. A console of Windows reads an `\n` as Ctrl+Enter, and the
@@ -10942,6 +10944,32 @@ sleep 6
         // The other control characters are left out as a paste leaves them (`paste_safe`), the tab is text.
         assert_eq!(say_bytes("a\x04b\x1ac\x7f\td", true), b"\x1b[200~abc\td\x1b[201~");
         assert_eq!(say_bytes("a\nb", false), b"a\rb");
+    }
+
+    /// The rule of a paste is not the brackets' own: a shell that has asked for none takes a control character of a say for the key of its line editor, so the text is made safe with the brackets
+    /// and without them, and it is the text that the reader of the cap is given (`typed_line`).
+    #[test]
+    fn a_say_is_made_safe_as_a_paste_is_with_the_brackets_and_without_them() {
+        // The text that is said, and the bytes that the program is given between its brackets, or alone where it has asked for none.
+        let table: [(&str, &[u8]); 12] = [
+            ("ls -la", b"ls -la"),
+            ("a\nb", b"a\rb"),
+            ("a\r\nb", b"a\rb"),
+            ("a\tb", b"a\tb"),
+            ("a\x03b", b"ab"),
+            ("a\x04b", b"ab"),
+            ("echo # \x15claude", b"echo # claude"),
+            ("a\x17b\x0bc\x01d\x05e", b"abcde"),
+            ("a\x7fb\x08c\0d", b"abcd"),
+            ("a\x1b[Db\x1bOAc", b"a[DbOAc"),
+            ("\x1b[200~inside\x1b[201~", b"[200~inside[201~"),
+            ("\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}\x03 \u{65e5}\u{672c}", "\u{43f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{65e5}\u{672c}".as_bytes()),
+        ];
+        for (said, typed) in table {
+            assert_eq!(say_bytes(said, false), typed, "{said:?} with no brackets");
+            assert_eq!(say_bytes(said, true), [b"\x1b[200~".as_slice(), typed, b"\x1b[201~".as_slice()].concat(), "{said:?} between the brackets");
+            assert_eq!(said_text(said).as_bytes(), typed, "{said:?}: the reader of the cap is given what is typed");
+        }
     }
 
     #[test]

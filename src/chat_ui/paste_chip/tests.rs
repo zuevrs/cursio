@@ -328,3 +328,21 @@ fn a_long_paste_is_the_last_thing_done_while_its_chip_is_the_last_and_the_chips_
     assert_eq!(alone.place(&files(&["x.txt", "paste-1.txt"])), None);
     assert_eq!(Pasted::of(&[]), None, "no chip, no paste to take back");
 }
+
+#[test]
+fn the_chip_that_undo_took_comes_back_only_while_the_chips_beside_it_are_as_they_were() {
+    let files = |paths: &[&str]| paths.iter().map(|path| path.to_string()).collect::<Vec<_>>();
+    let pasted = Pasted::of(&files(&["a.png", "b.rs", "paste-1.txt"])).expect("the chip that a paste put last");
+    // The chip is gone and the others stand as they stood: it comes back after them.
+    assert!(pasted.can_come_back_after(&files(&["a.png", "b.rs"])));
+    // Anything done to the chips beside it since is another step, and Redo is not this one's.
+    assert!(!pasted.can_come_back_after(&files(&["a.png"])), "a chip beside it was taken off");
+    assert!(!pasted.can_come_back_after(&files(&["a.png", "b.rs", "c.md"])), "a chip was put on");
+    assert!(!pasted.can_come_back_after(&files(&["a.png", "c.md"])), "a chip beside it is another");
+    assert!(!pasted.can_come_back_after(&files(&["b.rs", "a.png"])), "the chips are not in the order that they stood");
+    assert!(!pasted.can_come_back_after(&[]), "a message that was sent has none");
+    // The only chip: it comes back to a field with no chip at all, and to no other.
+    let alone = Pasted::of(&files(&["paste-1.txt"])).unwrap();
+    assert!(alone.can_come_back_after(&[]));
+    assert!(!alone.can_come_back_after(&files(&["x.txt"])));
+}

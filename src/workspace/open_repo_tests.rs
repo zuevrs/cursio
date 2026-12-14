@@ -129,16 +129,18 @@ impl Scene {
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_palette_offers_open_repository_on_this_mac_and_not_in_the_window_of_a_computer(cx: &mut TestAppContext) {
+fn the_palette_offers_open_repository_on_this_mac_and_quiet_with_its_reason_in_the_window_of_a_computer(cx: &mut TestAppContext) {
     let scene = scene(cx, "offered", MAKES_ONE);
     let row_of = |entries: &[crate::palette::Entry]| {
-        entries.iter().find(|entry| entry.choice == crate::palette::Choice::Command(Command::OpenRepository)).map(|entry| entry.title.clone())
+        entries.iter().find(|entry| entry.choice == crate::palette::Choice::Command(Command::OpenRepository)).cloned()
     };
     let here = cx.update_window(scene.handle, |_, _, cx| scene.workspace.read(cx).palette_entries(cx)).expect("the window is open");
-    assert_eq!(row_of(&here).as_deref(), Some("Open repository\u{2026}"), "in the words of the other commands");
+    assert_eq!(row_of(&here).map(|row| row.title).as_deref(), Some("Open repository\u{2026}"), "in the words of the other commands");
     cx.update(|cx| scene.workspace.update(cx, |ws, _| ws.machine = Some("elsewhere".to_string())));
     let there = cx.update_window(scene.handle, |_, _, cx| scene.workspace.read(cx).palette_entries(cx)).expect("the window is open");
-    assert_eq!(row_of(&there), None, "the folder it makes is this Mac's");
+    // MENDED to the new fact: the folder it makes is this Mac's, and the row that was left out stays, quiet, with its reason.
+    let row = row_of(&there).expect("the row stays in the window of a computer");
+    assert_eq!((row.show, row.detail.as_deref()), (crate::palette::Show::Off, Some(crate::reasons::Reason::ThisMacOnly.at(crate::reasons::Spot::Row))));
     // And the command itself does nothing in such a window.
     scene.with(cx, |ws, window, cx| ws.open_repository(window, cx));
     assert_eq!(scene.palette(cx), "", "no question is asked");

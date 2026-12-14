@@ -21,6 +21,12 @@ impl Workspace {
         if self.preview_command(&command, window, cx) {
             return;
         }
+        // What is this Mac's own does nothing in the window of another computer, whose row is there for the word to find (`Command::this_macs_own`): the press says why and starts nothing. Joining a
+        // session says where the sessions of that computer are joined, in words of its own (`open_join`).
+        if self.machine.is_some() && command.this_macs_own() && command != Command::JoinSession {
+            self.say_plain_here(crate::reasons::Reason::ThisMacOnly.at(crate::reasons::Spot::Notice).to_string(), cx);
+            return;
+        }
         match command {
             // A Thread, or a plain shell where `new_tab` says so; New Terminal is the shell whatever it says (`agent_switch.rs`).
             Command::NewTab => self.open_new_tab(window, cx),

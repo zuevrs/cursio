@@ -5,7 +5,7 @@
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
-use super::tab_ops::{NO_SERVER_WORDS, no_server_words, quit_and_end_asks};
+use super::tab_ops::{NO_SERVER_WORDS, no_server_words, quit_and_end_and_panel_asks, quit_and_end_asks};
 use super::*;
 use crate::chat::Event;
 use gpui_kit::TestAppContext;
@@ -155,4 +155,68 @@ fn the_line_about_a_server_that_could_not_be_reached_names_the_cause_when_it_is_
     assert_eq!(no_server_words(long), NO_SERVER_WORDS);
     assert_eq!(no_server_words(""), NO_SERVER_WORDS);
     assert_eq!(no_server_words("  "), NO_SERVER_WORDS);
+}
+
+/// A terminal that stands for the shell of the quick terminal's panel, told to the window as the shell tells it, with `program` in front of it: a plain terminal of a session that is closed, so no
+/// shell runs and what is in front is said by hand.
+fn a_shell_of_the_panel(ws: &mut Workspace, program: &str, cx: &mut Context<Workspace>) -> Entity<Terminal> {
+    let session = ws.session.clone();
+    let id = session.new_pane_id();
+    let palette = crate::theme::Theme::new(crate::theme::Appearance::Dark).term;
+    let terminal = cx.new(|cx| Terminal::spawn(&session, id, None, None, 100, palette, cx));
+    session.unregister(id);
+    ws.set_panel_shell(terminal.downgrade());
+    terminal.update(cx, |terminal, cx| terminal.process_is(program, cx));
+    terminal
+}
+
+#[test]
+fn the_question_that_names_the_panels_program_counts_sessions_as_the_other_does() {
+    assert_eq!(quit_and_end_and_panel_asks(0), None, "nothing to end in the window is no question of the window");
+    let with_panel = quit_and_end_and_panel_asks(3).expect("sessions end");
+    let named = crate::i18n::text("A program in the quick terminal ends too.");
+    assert!(with_panel.contains('3') && with_panel.contains(named), "it counts the sessions and says the sentence of the row of Settings: {with_panel}");
+    assert_ne!(Some(with_panel), quit_and_end_asks(3), "it is the other words, for the other question");
+    assert!(quit_and_end_and_panel_asks(1).is_some_and(|words| words.contains('1') && !words.contains('3')), "and it counts one session as one");
+}
+
+#[gpui_kit::test]
+fn sessions_and_a_program_of_the_quick_terminal_are_one_question_and_one_press_answers_it(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = window(cx, quiet_workspace);
+    let (alone, together, first, words, second, standing) = cx
+        .update_window(handle, |_, window, cx| {
+            ws.update(cx, |ws, cx| {
+                tab_of(ws, &[1], "idle", window, cx);
+                hears(ws, 1, &up("Claude Code", "quit-panel"), cx);
+                let alone = ws.quit_and_end_asks_with_the_panel(cx);
+                let _shell = a_shell_of_the_panel(ws, "sleep", cx);
+                let together = ws.quit_and_end_asks_with_the_panel(cx);
+                let (first, words, second) = presses(ws, 1, cx);
+                (alone, together, first, words, second, ws.notes_for_test())
+            })
+        })
+        .expect("the window is open");
+    assert!(!alone, "a Thread is up and nothing runs in the panel: the question is the window's own");
+    assert!(together, "the program of the panel ends with the app as the Thread does: one question is for both");
+    assert!(!first && second, "the first press asks and the press after the reading pause answers: nothing is asked a second time");
+    assert_eq!(words, quit_and_end_and_panel_asks(1), "the one question that was said names the session and the program");
+    assert!(standing.is_empty(), "no question stands once it was answered: {standing:?}");
+}
+
+#[gpui_kit::test]
+fn a_program_of_the_quick_terminal_with_no_session_to_end_is_not_the_windows_question(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = window(cx, quiet_workspace);
+    let (together, first, words) = cx
+        .update_window(handle, |_, window, cx| {
+            ws.update(cx, |ws, cx| {
+                tab_of(ws, &[1], "shell", window, cx);
+                let _shell = a_shell_of_the_panel(ws, "sleep", cx);
+                let together = ws.quit_and_end_asks_with_the_panel(cx);
+                let (first, words, _) = presses(ws, 1, cx);
+                (together, first, words)
+            })
+        })
+        .expect("the window is open");
+    assert!(!together, "no session would end: the window has no question to join");
+    assert!(first && words.is_none(), "so it asks nothing, and the program of the panel is asked about on its own, as Quit asks it: {words:?}");
 }

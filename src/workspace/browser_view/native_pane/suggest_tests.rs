@@ -32,14 +32,36 @@ fn the_arrows_move_the_light_and_enter_opens_the_page_it_is_on(cx: &mut TestAppC
     press(cx, handle, "down");
     press(cx, handle, "down");
     assert_eq!(rows_now(cx, &ws).map(|(_, lit)| lit), Some(2));
+    // MENDED to the new fact: the light stopped at the last row; the arrows of every list come round (`controls::walk`), so a tap on Down goes on to the first row and Up from it to the last.
     press(cx, handle, "down");
-    assert_eq!(rows_now(cx, &ws).map(|(_, lit)| lit), Some(2), "the light stops at the last row");
+    assert_eq!(rows_now(cx, &ws).map(|(_, lit)| lit), Some(0), "from the last row Down comes round to the first");
+    press(cx, handle, "up");
+    assert_eq!(rows_now(cx, &ws).map(|(_, lit)| lit), Some(2), "and from the first Up goes to the last");
     press(cx, handle, "up");
     assert_eq!(rows_now(cx, &ws).map(|(_, lit)| lit), Some(1));
     press(cx, handle, "enter");
     assert_eq!(went.to.borrow().as_slice(), ["https://rust-lang.org/learn"], "Enter opened the page that was lit");
     assert_eq!(rows_now(cx, &ws), None, "and the rows are gone");
     assert!(!the_field_has_the_keyboard(cx, handle, &ws), "the keyboard went to the page");
+}
+
+#[gpui_kit::test]
+fn an_arrow_that_is_held_stops_at_the_last_row_and_one_that_is_tapped_comes_round(cx: &mut TestAppContext) {
+    // The table of the keys that are down is the app's own, put on before the window's listener as the app does at its start.
+    cx.update(|cx| crate::key_repeat::install(cx));
+    let (_guard, handle, ws, _) = with_pages_seen(cx, &SEEN);
+    type_in_the_field(cx, handle, &ws, "rust");
+    press(cx, handle, "down");
+    press(cx, handle, "down");
+    assert_eq!(rows_now(cx, &ws).map(|(_, lit)| lit), Some(2));
+    // The system says that the key is held: it repeats keys, and the next press of Down is its repeat, which goes on to the end and no further.
+    let held = gpui_kit::KeyDownEvent { keystroke: gpui_kit::Keystroke::parse("down").expect("a key"), is_held: true, prefer_character_input: false };
+    handle.update(cx, |_, window, cx| crate::key_repeat::heard(&held, window, cx)).expect("the window is open");
+    press(cx, handle, "down");
+    assert_eq!(rows_now(cx, &ws).map(|(_, lit)| lit), Some(2), "a key that is held stops at the last row, and is not cycled by a finger that stays on it");
+    handle.update(cx, |_, window, _| crate::key_repeat::released(window, &held.keystroke)).expect("the window is open");
+    press(cx, handle, "down");
+    assert_eq!(rows_now(cx, &ws).map(|(_, lit)| lit), Some(0), "a press after the key was let go of is a tap, and comes round");
 }
 
 #[gpui_kit::test]

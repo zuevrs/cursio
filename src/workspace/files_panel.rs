@@ -1282,8 +1282,9 @@ impl Workspace {
     /// Puts the keyboard where a file is looked for by a few letters of its
     /// name, with the files shown for it.
     pub fn find_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // What a machine over there has is looked through there.
+        // What a machine over there has is looked through there: until the link is up there is nothing to look through, and the key says so.
         if self.machine.is_some() && self.far.is_none() {
+            self.say_plain_here(crate::reasons::Reason::FindFileNotConnected.at(crate::reasons::Spot::Notice).to_string(), cx);
             return;
         }
         // The search is drawn among the files only: the panel at the right is opened at them.

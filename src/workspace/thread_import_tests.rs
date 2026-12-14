@@ -216,16 +216,19 @@ fn the_palette_line_asks_for_one_file_and_what_is_chosen_opens_and_a_cancel_open
 }
 
 #[gpui_kit::test]
-fn the_palette_lists_the_line_on_this_mac_and_not_in_the_window_of_a_computer(cx: &mut TestAppContext) {
+fn the_palette_lists_the_line_on_this_mac_and_quiet_with_its_reason_in_the_window_of_a_computer(cx: &mut TestAppContext) {
     let (scene, _told) = scene(cx);
     let (handle, workspace) = (scene.1, scene.2.clone());
-    let listed = |cx: &mut TestAppContext| {
-        cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open").iter().any(|entry| entry.choice == Choice::Command(Command::ImportThread))
+    let row = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, _, cx| workspace.read(cx).palette_entries(cx)).expect("the window is open").into_iter().find(|entry| entry.choice == Choice::Command(Command::ImportThread))
     };
-    assert!(listed(cx), "the palette has it");
+    assert!(row(cx).is_some_and(|row| row.show != crate::palette::Show::Off), "the palette has it");
     // The dialog is this Mac's and so is the agent that goes on with the Thread: a window of another computer has none to offer, and the command does nothing there.
+    // MENDED to the new fact: the row was left out there; it stays, quiet, with its reason, and the press says the same words and asks for no dialog.
     cx.update(|cx| workspace.update(cx, |ws, _| ws.machine = Some("elsewhere".to_string())));
-    assert!(!listed(cx));
+    let there = row(cx).expect("the row stays in the window of a computer");
+    assert_eq!(there.show, crate::palette::Show::Off);
+    assert_eq!(there.detail.as_deref(), Some(crate::reasons::Reason::ThisMacOnly.at(crate::reasons::Spot::Row)));
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ImportThread, window, cx))).expect("the window is open");
     assert!(!cx.did_prompt_for_paths(), "no dialog is asked there");
 }

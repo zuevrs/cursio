@@ -143,6 +143,19 @@ pub(crate) fn quit_and_end_asks(alive: usize) -> Option<String> {
     }
 }
 
+/// `quit_and_end_asks` where a program of the Quick Terminal's shell ends with the app too: ONE question names both, with the sentence that the Settings row says of it, and the press that answers
+/// it answers for both (`Workspace::quit_and_end_asks_with_the_panel`).
+pub(crate) fn quit_and_end_and_panel_asks(alive: usize) -> Option<String> {
+    match alive {
+        0 => None,
+        n => Some(tr_n!(
+            n,
+            "End {n} session and quit? A program in the quick terminal ends too. Do it again to confirm",
+            "End {n} sessions and quit? A program in the quick terminal ends too. Do it again to confirm"
+        )),
+    }
+}
+
 /// What a window says, once, when it could not reach the session server that keeps the programs of its panes through a quit and a restart (`app.rs`): the panes are run by the
 /// window itself, end with it, and are not brought back. The same fact that the line on the command line has always said, in the window where a person looks.
 pub(crate) const NO_SERVER_WORDS: &str = tr_const!("The session server is not available: panes end with this window and are not brought back");
@@ -174,7 +187,9 @@ impl Workspace {
     /// only shells at their prompts, or panes that ended, quits at once.
     pub fn confirm_quit_and_end(&mut self, cx: &mut Context<Self>) -> bool {
         let alive = self.alive_in(&self.panes_to_end(), cx);
-        if let Some(words) = quit_and_end_asks(alive) {
+        // The shell of the Quick Terminal ends with the app too: where it runs a program this question names it, and is the only one (`quit_and_end_asks_with_the_panel`).
+        let asks = if self.update_ends_a_program(cx) { quit_and_end_and_panel_asks(alive) } else { quit_and_end_asks(alive) };
+        if let Some(words) = asks {
             if !self.closing_pinned.press(QUIT_CONFIRM_KEY, Instant::now(), false) {
                 self.put_question(words, cx);
                 return false;
@@ -182,6 +197,13 @@ impl Workspace {
             self.question_over(cx);
         }
         true
+    }
+
+    /// Whether the question of `Quit and End All Panes` is ONE question for the sessions of this window and for a program of the Quick Terminal's shell: both would end, and the words name both
+    /// (`confirm_quit_and_end`). The press that answers it is the only press, so the Shell asks nothing more of the panel (`Shell::asks_before_ending`); with no session to end the panel's program
+    /// is asked about by the Shell on its own, as `Quit` asks it.
+    pub fn quit_and_end_asks_with_the_panel(&self, cx: &gpui_kit::App) -> bool {
+        self.update_ends_a_program(cx) && self.alive_in(&self.panes_to_end(), cx) > 0
     }
 
     /// Every pane that `Quit and End All Panes` ends in this window: the panes of the tabs (the floating ones too) and the ones in the pile.

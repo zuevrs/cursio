@@ -377,7 +377,7 @@ fn the_line_is_in_the_menu_of_the_plus_and_a_press_on_it_opens_the_list(cx: &mut
 }
 
 #[gpui_kit::test]
-fn a_window_on_another_computer_does_not_offer_the_line_and_says_where_the_sessions_are_joined(cx: &mut TestAppContext) {
+fn a_window_on_another_computer_lists_the_line_quiet_and_says_where_the_sessions_are_joined(cx: &mut TestAppContext) {
     let _readers = readers_say(&[Product::Codex], &[]);
     let (_guard, handle, view) = open(cx, &[&[1]]);
     view.update(cx, |ws, _| ws.machine = Some("devbox".to_string()));
@@ -385,13 +385,16 @@ fn a_window_on_another_computer_does_not_offer_the_line_and_says_where_the_sessi
     press(cx, handle, "j o i n space a space s e s s i o n");
     let said = palette_says(cx, &view);
     assert!(said.starts_with("palette: everything"), "the palette of the commands is open: {said}");
-    assert!(!said.contains("Join a session"), "the command is not offered where the sessions are another computer's: {said}");
+    // MENDED to the new fact: the command was left out where the sessions are another computer's, so the words that name it found nothing; its row stays, quiet (`Command::this_macs_own`).
+    let row = cx.update(|cx| view.read(cx).palette_entries(cx)).into_iter().find(|entry| entry.choice == crate::palette::Choice::Command(Command::JoinSession));
+    assert!(row.is_some_and(|row| row.show == crate::palette::Show::Off), "the command is listed, quiet, where the sessions are another computer's");
     press(cx, handle, "escape");
-    run(cx, handle, &view, |ws, window, cx| ws.open_join(window, cx));
+    // The press of that row is the command run: it says where they are joined, in its own words, and reads nothing.
+    run(cx, handle, &view, |ws, window, cx| ws.run_command(Command::JoinSession, window, cx));
     assert_eq!(
         said_here(cx, &view),
         Some(("This window is on devbox: the sessions that run there are joined from the Cursio on it".to_string(), true)),
-        "asked in some other way, it is said where they are joined, and nothing is read"
+        "pressed, it says where they are joined, and nothing is read"
     );
     assert_eq!(palette_says(cx, &view), "");
 }

@@ -44,6 +44,12 @@ impl Pasted {
         let (last, beside) = files.split_last()?;
         (*last == self.path && beside == self.beside.as_slice()).then_some(files.len() - 1)
     }
+
+    /// Whether the chips of the field are exactly the ones that stood beside this paste's chip, so that the chip that Undo took away can stand after them again (Redo): none of them put on or
+    /// taken off since, and none put in its place.
+    pub(super) fn can_come_back_after(&self, files: &[String]) -> bool {
+        files == self.beside.as_slice()
+    }
 }
 
 /// What ⇧⌘V puts in the field as it is: up to this many bytes and this many lines, which is what the field's text area takes without a slowing
@@ -300,6 +306,8 @@ impl ChatView {
         {
             self.files.push(Attached { path, size: kept.size, lines: kept.lines, pill: None });
             self.pasted = Pasted::of(&self.files.iter().map(|file| file.path.clone()).collect::<Vec<_>>());
+            // A paste is a step of its own: what Undo took away before it is not what Redo brings back.
+            self.taken_paste = None;
             self.draft_edited = true;
             self.draft_save_now(cx);
         }
@@ -308,12 +316,30 @@ impl ChatView {
     }
 
     /// Undo with a long paste the last thing done to the draft (`Pasted`): its chip is taken away, and not put back by the next Undo, which is the field's own. The text stays kept as a file
-    /// (a paste of it again is the same file). Whether the key was this one's.
+    /// (a paste of it again is the same file), and Redo brings the chip back (`put_pasted_chip_back`). Whether the key was this one's.
     pub(super) fn take_pasted_chip(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(pasted) = self.pasted.take() else { return false };
         let paths: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
         let Some(at) = pasted.place(&paths) else { return false };
-        self.files.remove(at);
+        let chip = self.files.remove(at);
+        self.taken_paste = Some((pasted, chip));
+        self.draft_edited = true;
+        self.draft_save_now(cx);
+        cx.notify();
+        true
+    }
+
+    /// Redo straight after the Undo that took the chip of a long paste away: the chip stands after the others again, and is the last step once more, so that the next Undo takes it away again. The
+    /// field keeps no history of chips, so this is the whole of it, as Cursor puts back an attachment that Undo took off when its editor has nothing of its own to redo. It is the field's own Redo
+    /// once anything else was done to the draft since (a letter typed, a chip put on or taken off, the message sent), and where the file is not there any more. Whether the key was this one's.
+    pub(super) fn put_pasted_chip_back(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((pasted, chip)) = self.taken_paste.take() else { return false };
+        let paths: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        if !pasted.can_come_back_after(&paths) || !Path::new(&chip.path).is_file() {
+            return false;
+        }
+        self.files.push(chip);
+        self.pasted = Some(pasted);
         self.draft_edited = true;
         self.draft_save_now(cx);
         cx.notify();
