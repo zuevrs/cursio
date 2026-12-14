@@ -50,9 +50,11 @@ impl Record {
         self.agents_files.iter().find_map(|entry| entry.split_once(' ').filter(|(has, _)| *has == key).map(|(_, word)| word))
     }
 
-    /// Where the file lies that the version of the agent with this key was read from, none where none is kept.
-    pub fn read_from(&self, key: &str) -> Option<&Path> {
-        self.file_of(key).and_then(path_of).map(Path::new)
+    /// Whether the version kept for the agent with this key was read from the file that `stamp` is of: the same place, the same size and the same time of change. This is the one rule by which a kept version is
+    /// trusted for a program (`reread` reads again where it does not hold, and the look at the copies tells the kept version of a copy only where it does), so a file that was changed in its place, or put
+    /// under another name, is not the file that the version was read from.
+    pub fn keeps(&self, key: &str, stamp: &Stamp) -> bool {
+        self.file_of(key) == Some(stamp.word().as_str())
     }
 
     /// Keeps the file that the version of the agent with this key was read from: one entry for each agent.
@@ -146,7 +148,7 @@ pub(super) fn reread_in(
         let Some(stamp) = Stamp::of(&program) else { continue };
         let file = stamp.word();
         let channel_left = has_left_its_channel(record, spec, &home);
-        if record.file_of(spec.key) == Some(file.as_str()) {
+        if record.keeps(spec.key, &stamp) {
             if channel_left {
                 found.push(Reread { vendor, program, file, installed: look.installed.clone(), channel_left });
             }

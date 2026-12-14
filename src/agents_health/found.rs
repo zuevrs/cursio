@@ -175,11 +175,13 @@ pub fn read(card: &VendorSpec, w: &Where) -> Found {
 }
 
 /// The version that the look at the updates read out of the copy that is read, for a copy whose own place says none, so that the page can tell which of two copies runs: nothing is run here, and the
-/// version is taken only where the record kept it for this very file (`Record::read_from`) and the first other copy says a version that is not the same.
+/// version is taken only where the record kept it for this very file as it is now (`Record::keeps`: its place, its size and its time of change, as `reread` goes by) and the first other copy says a
+/// version that is not the same.
 fn ran_version(card: &VendorSpec, w: &Where, program: Option<&PathBuf>, place: Option<&Place>) -> Option<String> {
     let other = place?.others.first()?.version.as_deref()?;
     let look = w.looks.iter().find(|look| look.key == card.key && crate::update_version::is_version(&look.installed))?;
-    (w.record.read_from(card.key)? == program?.as_path() && look.installed != other).then(|| look.installed.clone())
+    let stamp = crate::update_check::reread::Stamp::of(program?)?;
+    (w.record.keeps(card.key, &stamp) && look.installed != other).then(|| look.installed.clone())
 }
 
 /// The folder of the copy that is read and the folders of the other copies, each with the version that its own place says. None where a copy has no folder to name.

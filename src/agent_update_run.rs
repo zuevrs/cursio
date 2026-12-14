@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use crate::update_check::follow;
 // How a copy came, and the line that updates a copy of that way, are told where the check is (`update_check/way.rs`): the check says which copies are offered an update at all.
 pub use crate::update_check::way::{came_of, line_for};
+use crate::update_check::way::{came_by, Came};
 
 /// How long one update may run before it is ended. An update fetches and unpacks one program, so a line that is still going after ten minutes is
 /// waiting for something, and a Terminal is the place to see what.
@@ -459,9 +460,10 @@ pub fn is_npm_line(line: &str) -> bool {
     line.trim_start().starts_with("npm install -g ")
 }
 
-/// Whether `program` is a copy that Homebrew put on the computer: the place it stands in, with every link followed, is in a `Cellar` or a `Caskroom`. A program that cannot be looked at is not taken for one.
+/// Whether `program` is a copy that Homebrew put on the computer: the place it stands in, with every link followed, says that it came that way (`came_by`, the one rule of what a copy of Homebrew's is). A
+/// program that cannot be looked at is not taken for one.
 pub fn is_from_brew(program: &Path) -> bool {
-    std::fs::canonicalize(program).is_ok_and(|place| place.components().any(|part| matches!(part.as_os_str().to_str(), Some("Cellar" | "Caskroom"))))
+    std::fs::canonicalize(program).is_ok_and(|place| came_by(&place) == Came::Homebrew)
 }
 
 /// What a row says of an agent whose copy came with Homebrew and whose card has only an npm line for an update: the line that would be run puts a second copy of the agent under npm and leaves

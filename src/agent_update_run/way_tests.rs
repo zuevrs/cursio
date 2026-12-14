@@ -84,3 +84,32 @@ fn a_link_is_followed_before_the_way_is_read() {
     assert_eq!(came_of(&own.join("droid")), Came::Own);
     assert_eq!(came_of(&root.join("bin/not-there")), Came::Own, "a program that cannot be looked at is judged by the place it was given");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_copy_of_homebrews_is_one_rule_for_the_way_it_came_and_for_the_check_that_holds_back_an_npm_line() {
+    use std::os::unix::fs::symlink;
+    let scratch = crate::testkit::scratch::Scratch::new("brew-one-rule");
+    let root = scratch.create().to_path_buf();
+    // A stand-in program in each kind of place, and the way that its place says it came.
+    let places = [
+        ("a Cellar", root.join("Cellar/pi/0.9.1/bin"), "pi", Came::Homebrew),
+        ("a Caskroom", root.join("Caskroom/claude-code/2.1.337"), "claude", Came::Homebrew),
+        ("npm's own", root.join("lib/node_modules/@earendil-works/pi/bin"), "pi", Came::Npm),
+        ("the agent's own installer", root.join(".local/bin"), "droid", Came::Own),
+        ("the folders of bun", root.join(".bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/src"), "omp", Came::Own),
+    ];
+    std::fs::create_dir_all(root.join("bin")).expect("a folder of the throw-away computer");
+    for (n, (what, folder, name, came)) in places.into_iter().enumerate() {
+        std::fs::create_dir_all(&folder).expect("a folder of the throw-away computer");
+        let program = folder.join(name);
+        std::fs::write(&program, "#!/bin/sh\n").expect("a program");
+        // The program itself, and a link to it in a `bin` that says nothing of the way.
+        let link = root.join("bin").join(format!("{name}-{n}"));
+        symlink(&program, &link).expect("a link to the program");
+        for place in [program, link] {
+            assert_eq!(came_of(&place), came, "{what}: {place:?}");
+            assert_eq!(is_from_brew(&place), came == Came::Homebrew, "{what}: the check that holds back an npm line asks what `came_of` does: {place:?}");
+        }
+    }
+}

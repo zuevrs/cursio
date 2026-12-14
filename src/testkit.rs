@@ -8,6 +8,9 @@ pub mod antigravity_screen;
 pub mod alloc;
 pub mod confuse;
 pub mod crowd;
+/// What happens to a program's file after a version was kept for it, as a table of cases that each reader of a kept version is tried against (a Unix only: the programs are shell scripts).
+#[cfg(unix)]
+pub mod file_changes;
 pub mod gemini_screen;
 pub mod git;
 pub mod hostile;

@@ -466,6 +466,30 @@ mod on_disk {
     }
 
     #[test]
+    fn a_kept_version_is_told_for_the_file_it_was_read_from_as_it_is_now_by_the_rule_that_the_pass_reads_again_by() {
+        use crate::testkit::file_changes::Change;
+        let card = VendorId::Claude.spec();
+        for change in Change::ALL {
+            let scratch = Scratch::new("health-kept-file");
+            let (home, mark) = claude_home(&scratch);
+            let npm = npm_copy(&home, "2.1.284");
+            let (own_folder, elsewhere) = (home.join("own"), home.join("elsewhere"));
+            std::fs::create_dir_all(&own_folder).unwrap();
+            std::fs::create_dir_all(&elsewhere).unwrap();
+            let own = stage::executable(&own_folder.join("claude"), "#!/bin/sh\n");
+            // The look at the updates read 2.1.310 out of this file and kept the file beside it; then the file was changed as `change` says (put in another folder, grown, touched), and the other copy says another version.
+            let mut place = Where::under(&home);
+            place.looks = vec![AgentLook { key: "claude".into(), installed: "2.1.310".into(), newest: "2.1.310".into() }];
+            place.record.keep_file("claude", crate::update_check::reread::Stamp::of(&own).expect("a file has a stamp").word());
+            let now = change.make(&own, &elsewhere);
+            place.dirs = vec![now.parent().expect("a file has a folder").to_path_buf(), npm.clone()];
+            let told = found::read(card, &place).version;
+            assert_eq!(told.as_deref(), change.is_the_same_file().then_some("2.1.310"), "{change:?}: the version is told for the very file it was read from, as it is now, and for no other");
+            assert!(!mark.exists(), "the agent is never run");
+        }
+    }
+
+    #[test]
     fn the_same_home_without_its_hooks_has_them_missing_with_the_one_thing_to_do_about_it() {
         let scratch = Scratch::new("health-read-open");
         let (home, mark) = claude_home(&scratch);

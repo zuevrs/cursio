@@ -147,6 +147,31 @@ fn a_stamp_is_the_place_the_size_and_the_time_of_the_file_and_an_agent_with_no_l
     assert_eq!(record.file_of("codex"), None, "an agent with no look has no file kept");
 }
 
+#[test]
+fn a_version_is_kept_for_the_file_it_was_read_from_as_it_is_now_and_the_pass_reads_again_by_that_same_rule() {
+    use crate::testkit::file_changes::Change;
+    for change in Change::ALL {
+        let (dir, elsewhere) = (folder("kept-file"), folder("kept-file-elsewhere"));
+        let program = claude(&dir, "2.1.2");
+        let record = kept("2.1.2", "2.1.9", Some(&program));
+        let now = change.make(&program, &elsewhere);
+        let stamp = Stamp::of(&now).expect("the stand-in is a file");
+        assert_eq!(record.keeps("claude", &stamp), change.is_the_same_file(), "{change:?}: the version is kept for the file as it was");
+        // The pass asks the program again exactly where the version is not kept for the file that it finds: the same answer, and not a rule of its own.
+        let asked = Cell::new(0);
+        let says = |_: VendorId, _: &Path| {
+            asked.set(asked.get() + 1);
+            Ok("2.1.2".to_string())
+        };
+        let there = now.parent().expect("a file has a folder").to_path_buf();
+        let found = reread_by(&record, std::slice::from_ref(&there), &[], Duration::ZERO, says);
+        assert_eq!((found.len(), asked.get()), (usize::from(!change.is_the_same_file()), usize::from(!change.is_the_same_file())), "{change:?}");
+    }
+    // A record that kept nothing for the agent keeps nothing for any file.
+    let program = claude(&folder("kept-nothing"), "2.1.2");
+    assert!(!kept("2.1.2", "2.1.9", None).keeps("claude", &Stamp::of(&program).expect("the stand-in is a file")));
+}
+
 /// The settings of Claude Code in `home`, naming `word` as the channel it follows (none: the key is not there), in the file and under the key that the card says.
 fn follow(home: &Path, word: Option<&str>) {
     let channel = VendorId::Claude.spec().update_channel().expect("Claude Code has a channel that trails its feed");
