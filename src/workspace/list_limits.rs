@@ -2,7 +2,8 @@
 //! and the foot's buttons, in the state it is in. Where the agent has told, the line is the agent's flat mark, a thin meter of the window that presses most, and the words of the two windows that press most
 //! (`5h 62% · Week 38%`), the most used first; numbers that are old are drawn quietly with their age after them, and stay where a question did not come back with new ones. Where it has told nothing the
 //! line says how the agent stands in the place where the numbers will stand (`Reading…`, `Not read yet`, `Press to read`, `Could not read`, `Nothing used yet`) with the sign that asks again on the line, and
-//! for an agent that asks for a sign-in the line is the door to it: the agent's own sign-in in a new tab. An agent that has no plan to tell, or whose program is not here, has no line. It is the line
+//! for an agent that asks for a sign-in the line is the door to it: the agent's own sign-in in a new tab. Where two lines or more stand so, each says its agent's name before its state (`Codex: Not read yet`):
+//! the same words would stand twice and only the small mark would tell the lines apart (`names_its_agent`). An agent that has no plan to tell, or whose program is not here, has no line. It is the line
 //! under the field of a Thread (`chat_ui/limits_strip.rs`) for the whole list: exactly one of the two says the plan of the Thread's agent (`limits_here`), and both read what the card, the rail and the Thread
 //! read (`limits::said_for`, `limits::at_hand::kind_of`), so they hold no number that the card does not. A press on a line opens that card (`controls::limits_card::card_for`) over it.
 //!
@@ -129,6 +130,18 @@ pub(super) fn plan(seen: &[Seen]) -> Vec<Line> {
     told
 }
 
+/// Whether the lines that have no numbers say their agent's name: where two or more stand so their words are the same (`Not read yet` twice) and the small mark alone would tell them apart. A line of
+/// words that stands by itself has no twin, and the lines that have numbers are told apart by their meters and their figures.
+pub(super) fn names_its_agent(lines: &[Line]) -> bool {
+    lines.iter().filter(|line| line.kind != Kind::Told).count() > 1
+}
+
+/// What a line that has no numbers says: the words of how its agent stands, and before them the agent's name where `named` (`names_its_agent`).
+pub(super) fn state_text(who: &str, kind: Kind, named: bool) -> String {
+    let said = limits_card::state_words(kind);
+    if named { tr_f!("{agent}: {said}", agent = who, said = said) } else { said.to_string() }
+}
+
 /// How tall the strip is for `lines` lines of it: nothing where there are none.
 pub(super) fn height(lines: usize) -> f32 {
     if lines == 0 { 0.0 } else { TOP + lines as f32 * LINE }
@@ -188,13 +201,15 @@ impl Workspace {
             return None;
         }
         let left = limits::showing_left();
-        let rows: Vec<gpui_kit::AnyElement> = lines.iter().map(|line| self.limits_line(line, left, cx)).collect();
+        let named = names_its_agent(lines);
+        let rows: Vec<gpui_kit::AnyElement> = lines.iter().map(|line| self.limits_line(line, left, named, cx)).collect();
         let strip = div().flex_none().w_full().px(px(FOOT_SIDE)).pt(px(TOP)).flex().flex_col().children(rows);
         Some(probe::named(strip, || "side-limits".to_string()).into_any_element())
     }
 
-    /// One line of the strip: the mark, the meter and the words of what the agent told, or the words of the state it is in, and the sign that asks again where the line has one.
-    fn limits_line(&self, line: &Line, left: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// One line of the strip: the mark, the meter and the words of what the agent told, or the words of the state it is in (with the agent's name before them where `named`), and the sign that asks
+    /// again where the line has one.
+    fn limits_line(&self, line: &Line, left: bool, named: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (who, kind) = (line.who, line.kind);
         let stem = format!("side-limits-{}", probe::slug(who, || "agent".to_string()));
@@ -231,9 +246,11 @@ impl Workspace {
                 words = words.child(div().flex_none().h(px(LINE)).flex().items_center().pl(px(design::SM)).text_color(ink).child(SharedString::from(old.clone())));
             }
         } else {
-            // A door reads as one: its words are in the ink of the text, and the others' are quiet.
+            // A door reads as one: its words are in the ink of the text, and the others' are quiet. With the agent's name before them they can be longer than the column: they end in an ellipsis there, and the
+            // tip has all of them.
             let ink = if kind == Kind::SignIn { theme.text } else { ink };
-            words = words.child(div().flex_none().h(px(LINE)).flex().items_center().text_color(ink).child(limits_card::state_words(kind)));
+            let said = SharedString::from(state_text(who, kind, named));
+            words = words.child(div().max_w_full().min_w_0().h(px(LINE)).flex().items_center().text_color(ink).child(div().min_w_0().truncate().child(said)));
         }
         let sign = line.sign.then(|| limits_card::sign_small(&stem, who, line.asking, Tone::Ground, theme));
         // The card that a press opens stands over the line: what the line says in a tip is the card's own words, and a tip over the card would hide them.
@@ -405,6 +422,30 @@ mod tests {
         assert_eq!(words(&plan(&told)), ["Claude Code: 5h 30", "Codex: 5h 30"]);
         let swapped = [told[1].clone(), told[0].clone()];
         assert_eq!(words(&plan(&swapped)), ["Codex: 5h 30", "Claude Code: 5h 30"]);
+    }
+
+    #[test]
+    fn lines_that_have_no_numbers_name_their_agent_where_two_or_more_stand_so_and_not_otherwise() {
+        let told = one("Codex", Tells::ByItself, Some(said(Some(40), None, None)));
+        let asked = |who: &'static str| one(who, Tells::ByItself, None);
+        let pressed = one("Cursor Agent", Tells::ByPress, None);
+        let door = Seen { signed_out: true, ..asked("Antigravity") };
+        let named = |seen: &[Seen]| names_its_agent(&plan(seen));
+        assert!(!named(&[]), "no line, no name");
+        assert!(!named(&[told.clone()]), "numbers are told apart by their meters and figures");
+        assert!(!named(&[told.clone(), asked("Antigravity")]), "a line of words that stands alone has no twin");
+        assert!(named(&[asked("Antigravity"), pressed.clone()]), "two lines of words are told apart by their names");
+        assert!(named(&[told, door, pressed]), "a door is a line of words too, and a line of numbers beside them does not change that");
+    }
+
+    #[test]
+    fn the_words_of_a_line_that_has_no_numbers_are_those_of_its_state_with_the_agent_before_them_where_it_is_named() {
+        for kind in [Kind::Reading, Kind::NotRead, Kind::PressToRead, Kind::SignIn, Kind::CouldNot, Kind::NothingCounted] {
+            let state = limits_card::state_words(kind);
+            assert_eq!(state_text("Codex", kind, false), state, "alone, only the state: {kind:?}");
+            let named = state_text("Codex", kind, true);
+            assert!(named.starts_with("Codex") && named.ends_with(state) && named.len() > state.len(), "the agent, then the state: {named}");
+        }
     }
 
     #[test]
