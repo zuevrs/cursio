@@ -1405,10 +1405,15 @@ impl Page {
                 let _: () = msg_send![&*controller, addScriptMessageHandler: &*wire, contentWorld: &*self.world, name: &*ns(super::pick::HANDLER)];
             }
             let preferences: Option<Retained<AnyObject>> = msg_send![&*configuration, preferences];
-            if let Some(preferences) = preferences
-                && responds(&preferences, sel!(_setDeveloperExtrasEnabled:))
-            {
-                let _: () = msg_send![&*preferences, _setDeveloperExtrasEnabled: Bool::YES];
+            if let Some(preferences) = preferences {
+                // A script that opens a window with no press of the person behind it (an advertisement as a page loads) is given none, as the PC's browser gives none (`windows/nav.rs`): a tab
+                // that comes in front of the page they are on takes the keyboard from the address that they are typing. A window that a press asks for is made as it was (`new_window`).
+                if responds(&preferences, sel!(setJavaScriptCanOpenWindowsAutomatically:)) {
+                    let _: () = msg_send![&*preferences, setJavaScriptCanOpenWindowsAutomatically: Bool::NO];
+                }
+                if responds(&preferences, sel!(_setDeveloperExtrasEnabled:)) {
+                    let _: () = msg_send![&*preferences, _setDeveloperExtrasEnabled: Bool::YES];
+                }
             }
             let allocated: Allocated<AnyObject> = msg_send![class(c"WKWebView")?, alloc];
             let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
