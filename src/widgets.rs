@@ -1235,7 +1235,7 @@ pub fn tip_rows_of(
 }
 
 /// The tooltip of a headline with small print: `rows` are as `tip_rows_of` has them (the first is the headline), `dim` are lines in the ink of the line under the rows, one each, right
-/// under the headline, and `hint` is the line under everything. The ring of the context says `22% context used` over `64.5k / 300k tokens` this way.
+/// under the headline, and `hint` is the line under everything. The ring of the context says `37% · 74k of 200k` this way.
 pub fn tip_stack_of(
     rows: Vec<TipRow>,
     dim: Vec<String>,

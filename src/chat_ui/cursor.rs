@@ -497,10 +497,11 @@ pub(super) fn recorded_part(row: AnyElement, ix: usize, is_end: bool, seen: &See
 }
 
 impl ChatView {
-    /// The card that sticks to the top of the conversation while the answer to a message of the user is read: what was asked, in at most
-    /// four lines that fade at the bottom, and a way back to before it (`chat-sticky-revert`, which is what the arrow on the message does).
-    /// None while the message can be read where it stands.
-    pub(super) fn sticky_card(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The card that sticks to the top of the conversation while the answer to a message of the user is read: what was asked, in the box and at the size of the message where it stands
+    /// (`rows::user_row`), at most two lines of it (`user_box::PINNED_LINES`) and a quiet `more` that opens the rest in the card, and a way back to before it (`chat-sticky-revert`, which is
+    /// what the arrow on the message does). One calm surface: the rows that pass under it are hidden by its foot (`Trimmed`, and the ground of a solid pane), never faded, and no gradient
+    /// is laid over its words. None while the message can be read where it stands.
+    pub(super) fn sticky_card(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         forget_named("chat-sticky-");
         let theme = self.theme;
         let first = self.spans.borrow_mut().first_shown()?;
@@ -525,23 +526,26 @@ impl ChatView {
         if !self.spans.borrow_mut().sticks_for(TurnAsk { user: at, last, next, whole }) {
             return None;
         }
-        // What is shown of the words is cut at the card's own lines before it is laid out: `line_clamp` counts only the lines that a wrap makes and never the
-        // lines that a `\n` ends, so a message of forty short lines had no wrap to count and was a card of forty lines (b562). The box of the words is as high as
-        // those lines and no higher, so that a line that wraps more than once cannot make the card taller either; the fade at the foot is what says it goes on.
-        let (shown, _) = crate::graphemes::clamp_lines(&words, STICKY_LINES);
-        let shown = SharedString::from(shown.to_string());
-        // The card of what was said is the box of a message in the flow (`rows::user_row`): the same corner, the same fill and NO line round it (his A930b took the line off the box in the
-        // flow, and this card had kept it), the same room at its sides and its foot; its words are the compact ones of an echo (12 on 19, at most four lines), which is the one thing that
-        // is smaller. Its arrow has nothing round it until it is pointed at.
+        // What is shown of the words is cut at the card's own lines before it is laid out (`user_box::pinned`): `line_clamp` counts only the lines that a wrap makes and never the lines that
+        // a `\n` ends, so a message of forty short lines had no wrap to count and was a card of forty lines (b562). The words are as wide as the column of the Thread less the card's padding and the
+        // room of the arrow at its right, which is what `more` is counted at.
+        let card_width = self.thread_width().map_or(column_guess(), |thread| (thread - 2.0 * self.column_margin()).min(column_cap()));
+        let key = sticky_key(at);
+        let text_width = card_width - 2.0 * user_box::TEXT_IN - STICKY_CORNER;
+        let said = user_box::pinned(&words, text_width, self.is_open(&key, false), &|line| wrapped_lines(window, line, text_width - STICKY_SLACK));
+        let open = said.more && self.is_open(&key, false);
+        // The card of what was said is the box of a message in the flow (`rows::user_row`): the same corner, the same fill, no line round it, the same room at its sides and over and under its
+        // words, and the words the same size. The pointer on it lights it as it lights a message that can be edited: a press on it goes to the message.
         let ground = user_box::ground(&theme);
         let pointed = user_box::card_pointed(&theme);
         let view = cx.entity().downgrade();
         let back = view.clone();
         let go = view.clone();
+        let flip = view.clone();
         let revert = named(
             div()
                 .id("chat-sticky-revert-button")
-                .size(px(24.0))
+                .size(px(STRIP))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -558,57 +562,87 @@ impl ChatView {
                 .child(glyph(assets::UNDO, 12.0, dim(theme))),
             || "chat-sticky-revert".to_string(),
         );
+        let spoken = div().w_full().pr(px(STICKY_CORNER)).text_size(px(PROSE)).line_height(relative(PROSE_LINE)).text_color(theme.text).whitespace_normal();
+        let spoken: AnyElement = if open {
+            // Open, the words are as tall as they are up to `PINNED_OPEN_ROOM` and scroll their own lines past that, the wheel the box's first, with no edge laid on them: a line cut through at the
+            // foot is what says that they go on.
+            let handle = self.nested.handle(STICKY_BOX + at);
+            let scroller = div()
+                .id(("chat-sticky-open", at))
+                .w_full()
+                .max_h(px(user_box::PINNED_OPEN_ROOM * PROSE_LINE_DRAWN))
+                .overflow_y_scroll()
+                .track_scroll(&handle)
+                .child(spoken.child(SharedString::from(said.shown.clone())));
+            nested_scroll::listen_with(scroller.into_any_element(), handle, view.clone(), "chat-sticky-open".to_string(), nested_scroll::Wheel::Own)
+        } else {
+            spoken
+                .max_h(px(user_box::PINNED_LINES as f32 * PROSE_LINE_DRAWN))
+                .line_clamp(user_box::PINNED_LINES)
+                .text_ellipsis()
+                .child(SharedString::from(said.shown.clone()))
+                .into_any_element()
+        };
+        // `more` stands at the text edge in the foot of the card, and the arrow at the right end of the same row: a row of its own under the last line (`STICKY_FOOT`), so that the word is not
+        // read as one more line of what he said.
+        let more_word = said.more.then(|| {
+            let stop = self.stop_handle("chat-sticky-more", cx);
+            let word = div()
+                .id(("chat-sticky-more-word", at))
+                .flex_none()
+                .h(px(STRIP))
+                .px(px(S2))
+                .flex()
+                .items_center()
+                .shaped(Form::Chip)
+                .text_size(px(THREAD_META))
+                .text_color(dim(theme))
+                .cursor_pointer()
+                .map(|word| crate::controls::fade_fill_inked(word, design::wash(&theme), theme.text))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    flip.update(cx, |this, cx| this.toggle_sticky_more(at, cx)).ok();
+                })
+                .child(tr!(if open { chat_states::words::LESS } else { chat_states::words::MORE }));
+            named(crate::controls::key_stop(word, &stop, "chat-sticky-more", &theme), || "chat-sticky-more".to_string())
+        });
         let card = div()
             .id("chat-sticky-prompt-card")
             .relative()
             .w_full()
             .min_w_0()
-            .overflow_hidden()
             .shaped(Form::Card)
             .bg(ground)
             .px(px(user_box::TEXT_IN))
-            .py(px(STICKY_PAD))
+            .pt(px(S2))
+            .pb(px(if said.more { STICKY_FOOT } else { S2 }))
             // A press on the card takes the list to the message it shows (the way the rows of the strip do). It is the card's own: no selection starts in the row that
             // is under the card and no message there opens for editing, and the keyboard stays where it was (in the field it would be the field's own keys that come
             // next, and the person who went on with the keys between messages would find them gone).
             .cursor_pointer()
+            .hover(move |style| style.bg(pointed))
             .on_mouse_down(gpui_kit::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(move |_: &ClickEvent, _, cx| {
                 go.update(cx, |this, cx| this.go_to_message(at, cx)).ok();
             })
-            // The words keep clear of the arrow at the bottom right.
-            .child(
-                div()
-                    .w_full()
-                    .pr(px(S5 + S1))
-                    .max_h(px(STICKY_LINES as f32 * STICKY_LINE))
-                    .text_size(px(ROW))
-                    .line_height(px(STICKY_LINE))
-                    .text_color(theme.text)
-                    .line_clamp(STICKY_LINES)
-                    .child(shown),
-            )
-            // The words that run on past the fourth line are not cut off at its edge but let go of: the card fades into its own ground, inside
-            // the edge of the box (a point from each side and from the foot), which is under what is in the box. The box clips to a RECTANGLE and
-            // does not round what is in it, so the two lower corners of the fade are rounded here to the card's own corner (the fade stands a point inside it, so
-            // its arc is inside the card's and shows no ring of its own: the fade ends in the card's colour): left square it painted the card's colour in the
-            // bare corner that the round shape leaves, and the card looked square at its foot (b624).
-            .child(
-                div()
-                    .absolute()
-                    .left(px(design::EDGE_WIDTH))
-                    .right(px(design::EDGE_WIDTH))
-                    .bottom(px(design::EDGE_WIDTH))
-                    .h(px(22.0))
-                    .shaped_bottom(Form::Card)
-                    .bg(gpui_kit::linear_gradient(
-                        180.0,
-                        gpui_kit::linear_color_stop(design::fade(ground, 0.0), 0.0),
-                        gpui_kit::linear_color_stop(ground, 1.0),
-                    )),
-            )
-            .child(div().absolute().right(px(S2)).bottom(px(S2)).child(revert));
+            .child(spoken)
+            .map(|card| match more_word {
+                Some(word) => card.child(div().absolute().left(px(user_box::TEXT_IN - S2)).right(px(CORNER_RIGHT)).bottom(px(0.0)).h(px(STRIP)).flex().items_center().justify_between().child(word).child(revert)),
+                // With no foot the arrow stands at the end of the last line, as the corner of a message does.
+                None => card.child(div().absolute().right(px(CORNER_RIGHT)).bottom(px(CORNER_BOTTOM)).child(revert)),
+            });
         Some(named(card, || "chat-sticky-prompt".to_string()).into_any_element())
+    }
+
+    /// `more` of the pinned card of the message at `at` was pressed: the card opens to the rest of the words, or is shut to its two lines again and its words go back to their first line.
+    fn toggle_sticky_more(&mut self, at: usize, cx: &mut Context<Self>) {
+        let key = sticky_key(at);
+        if !self.flipped.remove(&key) {
+            self.flipped.insert(key);
+        } else {
+            self.nested.rest(STICKY_BOX + at);
+        }
+        cx.notify();
     }
 }
 
@@ -625,25 +659,6 @@ pub(super) fn foot_mark(foot: &Foot) -> AnyElement {
     // At the corner of the stand. An absolute child with no inset stands where it would have stood in the flow, which is inside the padding
     // that the stand has over the card, and its foot would be that padding too low.
     gpui_kit::canvas(move |bounds, _, _| foot.set(Some(bounds.bottom())), |_, _, _, _| {}).absolute().top_0().left_0().size_full().into_any_element()
-}
-
-/// How tall the soft foot of the stand is, in points: where the pane is solid, a line of the answer that goes under the stand comes out from under its edge through this much of
-/// the pane's own colour and not at a cut that goes through the letters.
-pub(super) const STAND_FADE: f32 = 16.0;
-
-/// The soft foot of the stand, for a pane that is solid and a card that is pinned: the pane's own ground at the stand's edge, clear `STAND_FADE` points below it. It hangs under the stand,
-/// over the rows, and takes no pointer (it has no hitbox, as the soft edges of the list have none). Where the pane is see-through there is none: a ground that is not the pane's own
-/// would show as a band, and the rows are cut at the foot of the stand instead (`shown_rows`).
-pub(super) fn soft_foot(ground: gpui_kit::Hsla) -> AnyElement {
-    named(
-        div().absolute().left_0().right_0().bottom(px(-STAND_FADE)).h(px(STAND_FADE)).bg(gpui_kit::linear_gradient(
-            180.0,
-            gpui_kit::linear_color_stop(ground, 0.0),
-            gpui_kit::linear_color_stop(design::fade(ground, 0.0), 1.0),
-        )),
-        || "chat-sticky-fade".to_string(),
-    )
-    .into_any_element()
 }
 
 /// What of the list is painted. The stand stands on the pane's own ground where the pane is solid: the list scrolls under all of it and nothing of the answer shows in the air
@@ -717,11 +732,36 @@ impl gpui_kit::Element for Trimmed {
     }
 }
 
-/// How many lines of the message the card shows, and how high a line of it is.
-pub(super) const STICKY_LINES: usize = 4;
-pub(super) const STICKY_LINE: f32 = 19.0;
-/// The room over the words of the card and under them: the box of a message in the flow has the same (`rows::user_row`), so the card is as high as its lines and twice this.
-pub(super) const STICKY_PAD: f32 = S2;
+/// How many lines of the card a line of his words takes in `width` points, as the window's own face lays it out (`shape_text` wraps as the card's text does, and keeps what it laid out from one
+/// frame to the next): the count that `more` goes by, so that the card has its `more` where it cuts the words and never where it does not. Where the face cannot lay the line out, the estimate of
+/// the words and the width stands (`user_box::pinned_estimate`).
+fn wrapped_lines(window: &Window, line: &str, width: f32) -> usize {
+    let width = if width.is_finite() { width.max(1.0) } else { 1.0 };
+    let run = window.text_style().to_run(line.len());
+    match window.text_system().shape_text(SharedString::from(line.to_string()), px(PROSE), &[run], Some(px(width)), Some(user_box::PINNED_OPEN_LINES + 1)) {
+        Ok(laid) => laid.iter().map(|part| part.wrap_boundaries.len() + 1).sum::<usize>().max(1),
+        Err(_) => user_box::pinned_estimate(width)(line),
+    }
+}
+
+/// How much narrower than the card's own text the lines are laid out when `more` is counted, so that a line that only just fits is counted as cut: a `more` that opens a little more costs
+/// a glance, and a cut with no `more` costs him his words.
+const STICKY_SLACK: f32 = 2.0;
+
+/// What the pinned card keeps clear at its right for the arrow that goes back: the arrow's own width (`cards::STRIP`) and a point of air, so that the words never run under it.
+pub(super) const STICKY_CORNER: f32 = STRIP + S1;
+
+/// How much room the card keeps under its last line while it has a `more`: the row of the word and of the arrow, `STRIP` high, with nothing of the words in it.
+pub(super) const STICKY_FOOT: f32 = STRIP;
+
+/// Where the scroll handle of the words of an open pinned card is kept among those of the Thread's boxes (`ChatView::nested`, which is by item): past every item there is, so that it is
+/// never the handle of the message's own box, which is open or shut on its own.
+const STICKY_BOX: usize = 1 << 40;
+
+/// The name by which the open state of the pinned card of the message at `at` is kept among what the user opened (`ChatView::flipped`).
+fn sticky_key(at: usize) -> String {
+    format!("sticky-{at}")
+}
 
 // ---- the bar over a selection of the conversation ------------------------------------------------------------------------------
 

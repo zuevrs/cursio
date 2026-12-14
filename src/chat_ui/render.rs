@@ -1158,7 +1158,7 @@ impl ChatView {
         // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
         // under it, sticks to the top of the list.
         let todos = self.todos_drawer(cx);
-        let sticky = self.sticky_card(cx);
+        let sticky = self.sticky_card(window, cx);
         // The windows that the agent looks at, as a small card over the top right of the list while it works with a computer: under what sticks to the top, where something does, so that
         // it covers neither, and at the top of the list where nothing does.
         let hangs = sticky.is_some() || todos.is_some();
@@ -1706,15 +1706,11 @@ impl ChatView {
                                     // through) a solid ground would show as a square round the card: there the stand has no fill and the rows are
                                     // cut at its foot instead (`cursor::shown_rows`), which hides the same rows and leaves the pane as it is.
                                     .when(sticky.is_some() || todos.is_some(), |this| {
-                                        // A card that is pinned has the rows pass under it, and over a solid pane they come out from under its foot through a short fade of the pane's own colour; the
-                                        // drawer of to-dos alone has the first rows below it, and nothing passes under it.
+                                        // A card that is pinned has the rows pass under it, and they come out from under its foot at an edge, never through a fade: the stand keeps `S2` of air under the card, so that
+                                        // a line of the answer that is cut there is cut that far from it and not at the card's own edge. The drawer of to-dos alone has the first rows below it, and nothing passes under it.
                                         let pinned = sticky.is_some();
-                                        let stand = div().flex().flex_col().gap(px(S1)).pt(px(S2)).children(sticky).children(todos).children(card_under);
-                                        let stand = if theme.pane_is_see_through() {
-                                            stand.child(cursor::foot_mark(&foot))
-                                        } else {
-                                            stand.bg(pane(theme)).when(pinned, |stand| stand.child(cursor::soft_foot(pane(theme))))
-                                        };
+                                        let stand = div().flex().flex_col().gap(px(S1)).pt(px(S2)).when(pinned, |stand| stand.pb(px(S2))).children(sticky).children(todos).children(card_under);
+                                        let stand = if theme.pane_is_see_through() { stand.child(cursor::foot_mark(&foot)) } else { stand.bg(pane(theme)) };
                                         this.child(
                                             in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().pl(px(margin)).pr(px(margin)),
                                         )

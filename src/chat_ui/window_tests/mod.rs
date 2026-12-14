@@ -475,8 +475,6 @@ mod end_of_reply_steps;
 mod wall_pace_steps;
 // The first line of a small menu that a key opened.
 mod small_menu_first_line;
-// The soft foot of the pinned prompt card.
-mod sticky_fade;
 mod model_stars;
 mod model_notes;
 mod paste_picture_file;

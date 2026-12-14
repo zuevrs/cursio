@@ -1,5 +1,5 @@
-//! What the tip and the tray say of what an agent said of its context: logic only, no window. A number that is said is a number that an agent said, and every count of tokens is
-//! written by the one writer (`chat::compact`). Nothing here pins a size, a colour or a word of the look.
+//! What the tip and the tray say of what an agent said of its context: logic only, no window. A number that is said is a number that an agent said, a part that it did not say is a dash,
+//! and every count of tokens is written by the one writer (`chat::compact`). Nothing here pins a size, a colour or a gap of the look.
 
 use super::*;
 
@@ -7,38 +7,74 @@ fn usage(used: u64, size: u64, cost: Option<f64>) -> chat::Usage {
     chat::Usage { used, size, cost: cost.map(|amount| chat::Cost { amount, currency: "USD".into() }) }
 }
 
-fn tokens_of(tray: &Tray) -> Vec<(Shade, u64)> {
-    tray.pieces.iter().map(|piece| (piece.shade, piece.tokens)).collect()
+/// The readout made of its parts, each as the test says it: the share (where the agent said enough for one), the count and the window.
+fn said(percent: Option<&str>, used: &str, size: &str) -> String {
+    let said = tr_f!("{used} of {size}", used = used, size = size);
+    match percent {
+        Some(percent) => format!("{percent} \u{b7} {said}"),
+        None => said,
+    }
 }
 
 #[test]
-fn the_bar_is_what_the_agent_said_and_what_is_left_of_its_window_and_nothing_counted() {
-    let tray = tray_of(&usage(64_500, 300_000, None), None);
-    assert_eq!(tokens_of(&tray), [(Shade::Used, 64_500), (Shade::Free, 235_500)]);
-    assert_eq!(tray.pieces.iter().map(|piece| piece.tokens).sum::<u64>(), 300_000, "the pieces are the window and no number that the agent did not say");
-    // No text on screen is in it: the tray is made of the agent's numbers alone, so the same numbers make the same tray.
-    assert_eq!(tray, tray_of(&usage(64_500, 300_000, None), None));
+fn the_readout_is_the_share_the_count_and_the_window_that_the_agent_said() {
+    for (used, size, percent) in [(74_000, 200_000, "37%"), (194_000, 200_000, "97%"), (200_000, 200_000, "100%"), (50_000, 1_000_000, "5%")] {
+        assert_eq!(readout(&usage(used, size, None)), Some(said(Some(percent), &chat::compact(used), &chat::compact(size))));
+    }
+    // A count that is something and rounds to nothing is less than one percent and not none.
+    for (used, size) in [(300, 200_000), (1, 1_000_000)] {
+        assert_eq!(readout(&usage(used, size, None)), Some(said(Some("<1%"), &chat::compact(used), &chat::compact(size))));
+    }
+    // The agent's own numbers are said as it said them, past its window too.
+    assert_eq!(readout(&usage(310_000, 300_000, None)), Some(said(Some("103%"), &chat::compact(310_000), &chat::compact(300_000))));
 }
 
 #[test]
-fn a_context_over_its_window_has_nothing_left_and_no_piece_beyond_the_window() {
+fn a_part_that_the_agent_did_not_say_is_a_dash_in_its_place_and_no_number_made_up() {
+    let size = chat::compact(200_000);
+    // A window and no count: a dash for the count, and no share of nothing.
+    assert_eq!(readout(&usage(0, 200_000, None)), Some(said(None, DASH, &size)));
+    // A count and no window: a dash for the window, and no share to say against it.
+    assert_eq!(readout(&usage(5_000, 0, Some(0.31))), Some(said(None, &chat::compact(5_000), DASH)));
+    // Neither: nothing to read, with a cost said or not.
+    assert_eq!(readout(&usage(0, 0, None)), None);
+    assert_eq!(readout(&usage(0, 0, Some(0.31))), None);
+}
+
+#[test]
+fn the_bar_is_how_much_of_the_window_is_used_and_never_more_than_the_window() {
+    let filled = |used, size| tray_of(&usage(used, size, None), None).filled;
+    assert!((filled(74_000, 200_000).expect("a window said") - 0.37).abs() < 1e-6);
+    assert_eq!(filled(310_000, 300_000), Some(1.0), "the bar is the window, however much the agent says is in it");
+    assert_eq!(filled(0, 200_000), Some(0.0), "a window that nothing is counted in is an empty bar and not a share");
+    assert_eq!(filled(5_000, 0), None, "no window said, no bar");
+}
+
+#[test]
+fn a_context_over_its_window_has_nothing_left_and_says_what_the_agent_said() {
     let tray = tray_of(&usage(310_000, 300_000, None), None);
-    assert_eq!(tokens_of(&tray), [(Shade::Used, 300_000), (Shade::Free, 0)], "the bar is the window, however much the agent says is in it");
     let left = tray.rows.iter().find(|row| row.probe == "chat-usage-left").expect("the row of what is left is there");
     assert_eq!(left.value, chat::compact(0), "nothing is left, and not a number below nothing");
-    let used = tray.rows.iter().find(|row| row.probe == "chat-usage-used").expect("the row of what is used is there");
-    assert_eq!(used.value, chat::compact(310_000), "what the agent said is said as it said it");
+    assert_eq!(tray.readout, readout(&usage(310_000, 300_000, None)));
+    assert_eq!(tray, tray_of(&usage(310_000, 300_000, None), None), "the same numbers make the same tray");
 }
 
 #[test]
-fn an_agent_that_says_no_window_has_no_bar_no_percent_and_the_tokens_alone() {
+fn an_agent_that_says_no_window_has_no_bar_and_no_left_and_the_count_in_the_readout() {
     let tray = tray_of(&usage(5_000, 0, Some(0.31)), None);
-    assert!(tray.pieces.is_empty(), "nothing to divide");
-    assert_eq!(tray.full, None, "no share of a window that is not said");
-    assert_eq!(tray.of, tr_f!("{} tokens", chat::compact(5_000)));
-    assert_eq!(tray.rows.iter().map(|row| row.probe).collect::<Vec<_>>(), ["chat-usage-cost"], "the tokens are the line under the title, so no row says them again; what it cost is a row, since that was said");
-    assert!(tray.rows.iter().all(|row| row.piece.is_none()), "no row is a piece of a bar that is not there");
-    assert_eq!(tray_of(&usage(0, 0, Some(0.31)), None).of, "", "no tokens and no window: nothing to say under the title");
+    assert_eq!(tray.filled, None, "nothing to fill");
+    assert_eq!(tray.note, None);
+    assert_eq!(tray.readout, Some(said(None, &chat::compact(5_000), DASH)));
+    assert_eq!(tray.rows.iter().map(|row| row.probe).collect::<Vec<_>>(), ["chat-usage-cost"], "what it cost is a row, since that was said; what is left of a window that is not said is not");
+    assert_eq!(tray_of(&usage(0, 0, Some(0.31)), None).readout, None, "no count and no window: nothing to read");
+}
+
+#[test]
+fn a_window_with_no_count_is_said_in_words_and_has_no_row_of_numbers() {
+    let tray = tray_of(&usage(0, 200_000, None), None);
+    assert!(tray.note.is_some(), "the dashes are said in words under the readout");
+    assert!(tray.rows.is_empty(), "no number that the agent did not say: {tray:?}");
+    assert!(tray_of(&usage(1_000, 200_000, None), None).note.is_none(), "a count that is said needs no words for what is not");
 }
 
 #[test]
@@ -54,61 +90,49 @@ fn a_cost_is_a_row_only_where_the_agent_said_one() {
 #[test]
 fn every_count_of_tokens_is_written_by_the_one_writer() {
     let tray = tray_of(&usage(64_500, 300_000, None), Some(&Request { read: Some(40_200), written: Some(1_500), input: Some(12) }));
-    let said: Vec<(&str, String)> = tray.rows.iter().chain(&tray.last_turn).map(|row| (row.probe, row.value.clone())).collect();
-    assert_eq!(
-        said,
-        [
-            ("chat-usage-used", chat::compact(64_500)),
-            ("chat-usage-left", chat::compact(235_500)),
-            ("chat-usage-turn-read", chat::compact(40_200)),
-            ("chat-usage-turn-written", chat::compact(1_500)),
-            ("chat-usage-turn-fresh", chat::compact(12)),
-        ]
-    );
-    assert!(tray.of.contains(&chat::compact(64_500)) && tray.of.contains(&chat::compact(300_000)), "the line under the title says the same numbers in the same spelling: {}", tray.of);
-}
-
-#[test]
-fn a_row_that_is_a_piece_is_that_piece_and_says_its_tokens() {
-    for (used, size) in [(0, 200_000), (1, 200_000), (64_500, 300_000), (299_999, 300_000), (300_000, 300_000)] {
-        let tray = tray_of(&usage(used, size, Some(0.5)), None);
-        for row in &tray.rows {
-            let Some(at) = row.piece else { continue };
-            let piece = tray.pieces.get(at).unwrap_or_else(|| panic!("{} names piece {at}, which is not there", row.probe));
-            assert_eq!(row.name, piece.name, "the row and its piece have one name");
-            assert_eq!(row.value, chat::compact(piece.tokens), "the row and its piece say one number ({used} of {size})");
-        }
-        assert_eq!(tray.rows.iter().filter(|row| row.piece.is_some()).count(), tray.pieces.len(), "each piece has its row and the other way");
+    let left = tray.rows.iter().find(|row| row.probe == "chat-usage-left").expect("what is left is said");
+    assert_eq!(left.value, chat::compact(235_500));
+    let readout = tray.readout.as_deref().expect("a readout");
+    assert!(readout.contains(&chat::compact(64_500)) && readout.contains(&chat::compact(300_000)), "the readout says the same numbers in the same spelling: {readout}");
+    let cache = tray.cache.as_deref().expect("a line of the cache");
+    for tokens in [40_200, 1_500, 12] {
+        assert!(cache.contains(&chat::compact(tokens)), "{cache}");
     }
 }
 
 #[test]
-fn what_claude_said_of_its_last_turn_is_rows_of_its_own_and_no_piece_of_the_bar() {
+fn what_claude_said_of_its_last_turn_is_one_line_of_what_it_said_and_no_part_of_the_context() {
     let without = tray_of(&usage(64_500, 300_000, None), None);
     let with = tray_of(&usage(64_500, 300_000, None), Some(&Request { read: Some(40_000), written: None, input: Some(12) }));
-    assert_eq!(tokens_of(&with), tokens_of(&without), "a turn's tally is not a part of the context, so the bar does not take it");
-    assert_eq!(with.rows, without.rows);
-    assert_eq!(with.last_turn.iter().map(|row| row.probe).collect::<Vec<_>>(), ["chat-usage-turn-read", "chat-usage-turn-fresh"], "only what the agent said, in its order");
-    assert!(without.last_turn.is_empty());
+    assert_eq!((with.filled, &with.readout, &with.rows), (without.filled, &without.readout, &without.rows), "a turn's tally is not a part of the context, so nothing of the window takes it");
+    let line = with.cache.as_deref().expect("a line");
+    assert!(line.contains(&chat::compact(40_000)) && line.contains(&chat::compact(12)), "{line}");
+    assert!(!line.contains(&chat::compact(1_500)), "only what the agent said: {line}");
+    assert!(line.find(&chat::compact(40_000)) < line.find(&chat::compact(12)), "in the order of the agent's words: {line}");
+    assert_eq!(without.cache, None);
+    assert_eq!(cache_line(&Request { read: None, written: None, input: None }), None, "a turn that said none of them has no line");
 }
 
 #[test]
-fn the_tip_says_how_full_and_how_much_and_what_it_cost_and_nothing_where_nothing_was_said() {
+fn the_tip_says_the_readout_and_what_it_cost_and_nothing_where_nothing_was_said() {
     let calm = tip_of(&usage(24_000, 200_000, None)).expect("a window said is a tip");
-    assert_eq!(calm.dim.len(), 1, "the tokens, one line");
-    assert!(calm.head.contains("12"), "the percent of 24k in 200k: {}", calm.head);
-    assert!(calm.dim[0].contains(&chat::compact(24_000)) && calm.dim[0].contains(&chat::compact(200_000)), "{}", calm.dim[0]);
+    assert_eq!(Some(calm.head.clone()), readout(&usage(24_000, 200_000, None)), "the tip and the tray say the context in the same words");
+    assert!(calm.dim.is_empty(), "nothing else was said: {:?}", calm.dim);
     let priced = tip_of(&usage(24_000, 200_000, Some(0.31))).expect("a tip");
-    assert_eq!(priced.dim.len(), 2, "the tokens and then the cost, a line each");
     assert_eq!(priced.head, calm.head, "a cost does not change what the headline says");
-    // A cost with no window: the cost is the headline and the tokens are under it.
-    let cost_only = tip_of(&usage(5_000, 0, Some(0.31))).expect("a cost alone is a tip");
+    assert_eq!(priced.dim.len(), 1, "the cost, a line");
+    assert!(priced.dim[0].contains("0.31"), "{}", priced.dim[0]);
+    // Mended to the new fact: a window with no count has no ring and so no tip where it said no cost (`Usage::ring_percent`); it was a tip whose small print said so in words. The tray, which the chip of a cost opens, still says it.
+    assert_eq!(tip_of(&usage(0, 200_000, None)), None, "a window that was never counted has no ring and no tip");
+    // A cost with no window and no count: the cost is the headline.
+    let cost_only = tip_of(&usage(0, 0, Some(0.31))).expect("a cost alone is a tip");
     assert!(cost_only.head.contains("0.31"), "{}", cost_only.head);
-    assert_eq!(cost_only.dim.len(), 1);
-    assert_eq!(tip_of(&usage(0, 0, Some(0.31))).expect("a cost alone is a tip").dim, Vec::<String>::new(), "no tokens, no line of them");
-    // Neither a window nor a cost: nothing is said, and no ring is drawn either (`Usage::words`).
+    assert!(cost_only.dim.is_empty());
+    // Mended to the new fact: a count with no window has no ring and no tip unless a cost was said (`Usage::words`); it was a tip that read the count against a dash. With a cost the cost is the headline and the count stands under it.
     assert_eq!(tip_of(&usage(5_000, 0, None)), None);
+    assert_eq!(tip_of(&usage(5_000, 0, Some(0.31))).map(|tip| tip.dim.len()), Some(1));
     assert_eq!(usage(5_000, 0, None).words(), None);
+    assert_eq!(tip_of(&usage(0, 0, None)), None, "neither a window nor a cost: nothing is said");
 }
 
 #[test]

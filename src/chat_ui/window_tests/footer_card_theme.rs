@@ -6,7 +6,8 @@ use super::super::cards::{choice_row_element, quiet_label_element};
 // Mended for design39: the mode row is the kit's row now (`mode_rows`), and it takes the agent's `mode_look`; a card that names no kind is the row of a dot.
 use super::super::mode_rows::mode_row_element;
 use super::super::calm::RingTone;
-use super::super::cursor::tray::{body as usage_tray, compact_row as usage_compact_row, tray_of};
+use super::super::cursor::tray::{Doors, body as usage_tray, tray_of};
+use super::super::cursor::{Compact, Parts};
 use super::super::cursor::tools_row;
 use super::super::view_strips::quiet_row;
 use super::*;
@@ -113,21 +114,21 @@ fn the_model_menu_mode_menu_and_context_ring_rows_follow_the_look_when_it_change
             None,
             live.clone(),
         );
-        let used_row = usage_tray(tray_of(&chat::Usage { used: 24_000, size: 200_000, cost: None }, None), RingTone::Calm, live.clone(), Default::default(), true);
-        let compact_row = usage_compact_row("Compact context", "/compact", true, live);
+        // Mended to the new fact: the tray is one body with the compact button inside it (the button of the product's own, drawn from the look of each frame), so the one body is held to the look; the
+        // compact row that was a line of its own is gone with its function.
+        let doors = Doors { compact: Compact::Row { ready: true, word: "compact" }, parts: Parts::No, view: view.downgrade(), menu: WeakEntity::new_invalid() };
+        let used_row = usage_tray(tray_of(&chat::Usage { used: 24_000, size: 200_000, cost: None }, None), RingTone::Calm, live, doors);
 
         assert_eq!(model_row(window, cx).style().text.color, Some(dark.text), "model choice row in Dark");
         assert_eq!(group_row(window, cx).style().text.color, Some(dark.text_faint), "model group label in Dark");
         assert_eq!(mode_row(window, cx).style().text.color, Some(dark.text), "mode row in Dark");
         assert_eq!(used_row(window, cx).style().text.color, Some(dark.text), "context ring value row in Dark");
-        assert_eq!(compact_row(window, cx).style().text.color, Some(dark.text), "context ring compact row in Dark");
 
         view.update(cx, |view, cx| view.set_theme(light, cx));
         assert_eq!(model_row(window, cx).style().text.color, Some(light.text), "model choice row after switching to Light");
         assert_eq!(group_row(window, cx).style().text.color, Some(light.text_faint), "model group label after switching to Light");
         assert_eq!(mode_row(window, cx).style().text.color, Some(light.text), "mode row after switching to Light");
         assert_eq!(used_row(window, cx).style().text.color, Some(light.text), "context ring value row after switching to Light");
-        assert_eq!(compact_row(window, cx).style().text.color, Some(light.text), "context ring compact row after switching to Light");
 
         view.update(cx, |view, cx| view.set_theme(dark, cx));
         assert_eq!(model_row(window, cx).style().text.color, Some(dark.text), "model choice row back in Dark");

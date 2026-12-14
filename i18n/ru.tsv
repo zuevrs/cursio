@@ -9402,16 +9402,9 @@ Try /fireworks, /fireworks auto off or /fireworks auto on.	Попробуйте 
 Fireworks no longer go off by themselves. /fireworks still starts a show.	Фейерверк больше не запускается сам. Команда /fireworks по-прежнему его запускает.
 Fireworks go off by themselves when the agent says "merged" or a pull request is merged.	Фейерверк запускается сам, когда агент говорит «merged» или пулл-реквест влит.
 Context usage	Использование контекста
-{percent}% full	{percent}% заполнено
-{percent}% context used	Контекст использован на {percent}%
-{used} / {size} tokens	{used} / {size} токенов
 {cost} so far	Пока потрачено {cost}
 Left in the window	Осталось в окне
 Not said by the agent yet	Агент пока не сообщил
-Read from the cache	Прочитано из кэша
-Written to the cache	Записано в кэш
-Not cached	Без кэша
-Last turn	Последний ход
 Compacting…	Сжатие…
 Reading {names} sessions…	Читаем сессии: {names}…
 Kept, not deleted	Сохраняется, не удаляется
@@ -10092,3 +10085,8 @@ Set up all agents	Настроить всех агентов
 Set up {n} agent	Настроить {n} агента	Настроить {n} агентов	Настроить {n} агентов
 Undo it any time with	Отменить в любой момент можно через
 Also turns on Start note.	Также включает «Стартовую заметку».
+{used} of {size}	{used} из {size}
+Last turn: {said}	Последний ход: {said}
+{tokens} read	{tokens} прочитано
+{tokens} written	{tokens} записано
+{tokens} not cached	{tokens} без кэша

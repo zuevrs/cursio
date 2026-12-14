@@ -1,8 +1,8 @@
 //! What the user said, as plain data and plain functions, so that it is tested without a window (`chat_ui::user_row` draws it). A past
 //! message of his words is a card with the box's FILL and no edge (his A930b: build306 took the whole box off, and he said that the card stays,
 //! with its fill and without the line round it): the words stand at the text edge in the prose's ink on `ground`, and the pointer on one that can
-//! be edited lights the card to `card_pointed`. The box's edge (`edge`) is for the cards that still have a line round them: the pinned prompt, the
-//! box that edits and the card of the files changed. Here also:
+//! be edited lights the card to `card_pointed`. The box's edge (`edge`) is for the cards that still have a line round them: the box that edits and the card of
+//! the files changed. The card that sticks to the top of the Thread is this same box, with its fill and no line, cut at two lines (`pinned`). Here also:
 //! how his words are cut when they are too long to be shown whole (`Cut`), the room that the corner (the time, Copy and the arrow back)
 //! takes from the last line of the words. (A conversation that is taken back lets go of the
 //! boxes that were opened, as it does of every disclosure: the list takes it for one that began again, see `ChatView::sync`.)
@@ -109,6 +109,99 @@ pub(super) fn too_long(words: &str) -> bool {
 pub(super) fn key(ix: usize) -> String {
     format!("user-{ix}")
 }
+
+// ---- the card that sticks to the top of the Thread ---------------------------------------------------------------------------------
+
+/// How many lines of his message the card that sticks to the top of the Thread shows while it is shut: two. The card is a quiet head over the answer that is read under it, and a message
+/// of more lines says so with `more`, which opens the rest in the card; a press on the card itself goes to the message where it stands.
+pub(super) const PINNED_LINES: usize = 2;
+
+/// How many lines the card is as tall as once it is open. Past them its words scroll inside it, so that a message of forty lines is never a card of forty lines (b562).
+pub(super) const PINNED_OPEN_LINES: usize = 10;
+
+/// How many lines of the prose the open card has room for: `PINNED_OPEN_LINES` and half a line over, so that a message of more lines is cut through its next line, which says that the words
+/// go on and scroll (nothing is faded over the cut, and a message of `PINNED_OPEN_LINES` or fewer is whole).
+pub(super) const PINNED_OPEN_ROOM: f32 = PINNED_OPEN_LINES as f32 + 0.5;
+
+/// How many lines of a message an open card lays out at the most: what is past them is read where the message stands, which a press on the card goes to. A message is laid out whole
+/// in the Thread, but this card is drawn again in every frame that the list moves, and a message of a hundred thousand characters is no cost to carry in it.
+const PINNED_LAID_OUT: usize = 200;
+
+/// The widest that a glyph of the prose is, in ems, for estimating the lines that his words take where nothing can be laid out (`pinned_estimate`): over the half that the face averages.
+const PINNED_EM: f32 = 0.6;
+
+/// The narrowest that a glyph of the prose is, in ems: how many characters a line can hold at the very most, which bounds how much of a long line is worth looking at.
+pub(super) const PINNED_NARROW_EM: f32 = 0.3;
+
+/// How many cells of the prose one line of the card holds in `width` points, at the widest glyph (`PINNED_EM`), and never fewer than one.
+fn pinned_per_line(width: f32) -> usize {
+    if width.is_finite() { ((width / (PINNED_EM * PROSE)).floor() as usize).max(1) } else { 1 }
+}
+
+/// How many characters of one line of his words can be seen in the card at the most, in `width` points: all the lines it has when it is open (`PINNED_OPEN_LINES`) and one more, at the narrowest
+/// glyph. Past it a line says nothing that the card shows, so a line of twenty megabytes is read as far as this and no further.
+fn pinned_reach(width: f32) -> usize {
+    let per_line = if width.is_finite() { ((width / (PINNED_NARROW_EM * PROSE)).floor() as usize).max(1) } else { 1 };
+    per_line.saturating_mul(PINNED_OPEN_LINES + 1)
+}
+
+/// How many lines of the card a line of his words takes, as a rule of the words and the width where nothing can be laid out (the tests, and a window that cannot say): counted at the widest glyph,
+/// so that a message is never counted shorter than it is, and a glyph that is two cells wide (a wide script, an emoji) as two. A line that he ended by hand is one at the least.
+pub(super) fn pinned_estimate(width: f32) -> impl Fn(&str) -> usize {
+    let per_line = pinned_per_line(width);
+    move |line| unicode_width::UnicodeWidthStr::width(line).div_ceil(per_line).max(1)
+}
+
+/// Whether a line only opens or closes a block of code (three backticks, and a name of the language after the first of them): it is the syntax of his message and none of what he said, so
+/// the card does not spend one of its two lines on it. A block that is written on one line (`` ```a = 1``` ``) is words.
+fn is_fence(line: &str) -> bool {
+    let line = line.trim();
+    line.strip_prefix("```").is_some_and(|rest| !rest.contains("```"))
+}
+
+/// What the card that sticks to the top of the Thread says of his words, in a card whose words are `width` points wide.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Pinned {
+    /// The words to draw: the lines that say something (a line that only fences a block of code is left out, and a blank line is left out while the card is shut), cut at the lines that the
+    /// card shows, which are `PINNED_LINES` while it is shut and, while it is open, all of them up to `PINNED_LAID_OUT`.
+    pub shown: String,
+    /// Whether there are more lines than the shut card shows, so that the card has a `more` (and, open, a `less`).
+    pub more: bool,
+}
+
+/// The words of the card for his message `words` at `width` points of prose. `lines_of` says how many lines of the card a line of his words takes: the card asks the window's own face, which
+/// lays the line out as the card is laid out (`cursor::wrapped_lines`), so that `more` is there when the card cuts and never when it does not; where nothing can be laid out, the estimate of
+/// the words and the width (`pinned_estimate`). The answer is the same shut and open, as it is a rule of the line and the width alone. It reads no further than the lines that it keeps and
+/// the one that tells there are more, and no further into a line than the card can show of it, so a message of twenty megabytes costs what its first lines cost.
+pub(super) fn pinned(words: &str, width: f32, open: bool, lines_of: &dyn Fn(&str) -> usize) -> Pinned {
+    let reach = pinned_reach(width);
+    let room = if open { PINNED_LAID_OUT } else { PINNED_LINES };
+    let (mut total, mut kept) = (0usize, Vec::new());
+    for line in words.lines().filter(|line| !is_fence(line)) {
+        let blank = line.trim().is_empty();
+        // Air between his paragraphs is kept where the card is open and is no line of a card that has two.
+        if blank && !open {
+            continue;
+        }
+        let line = crate::graphemes::head(line, reach);
+        if !blank {
+            total += lines_of(line).max(1);
+        }
+        if kept.len() < room {
+            kept.push(line);
+        }
+        if kept.len() >= room && total > PINNED_LINES {
+            break;
+        }
+    }
+    if kept.is_empty() {
+        kept.push(crate::graphemes::head(words.trim(), reach));
+    }
+    Pinned { shown: kept.join("\n"), more: total > PINNED_LINES }
+}
+
+#[cfg(test)]
+mod pinned_tests;
 
 // ---- the tone of the box --------------------------------------------------------------------------------------------------------
 

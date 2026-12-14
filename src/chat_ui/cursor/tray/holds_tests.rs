@@ -1,11 +1,15 @@
 //! What the tip, the tray and the offer to compact say after each report of a run, as a Thread is told the reports one by one: the numbers hold where the agent says nothing of its
-//! count, and a window with no count is not a count of nothing. Logic only, no window; nothing here pins a size, a colour or a word of the look: the trays are compared with one another
+//! count, and a window with no count is not a count of nothing. Logic only, no window; nothing here pins a size, a colour or a gap of the look: the trays are compared with one another
 //! and with what the one writer says of the same numbers.
 
 use super::*;
 use crate::chat_ui::compact_offer;
 
 const MILLION: u64 = 1_000_000;
+
+fn usage_of(used: u64, size: u64) -> chat::Usage {
+    chat::Usage { used, size, cost: None }
+}
 
 fn said(used: u64, size: u64) -> chat::Event {
     chat::Event::Usage { used, size, cost: None }
@@ -27,7 +31,7 @@ fn the_tip_and_the_tray_of_a_turn_say_the_same_at_every_request_that_begins() {
     // The order of a real run of Claude Code (`claude-2026-12-11-edit`): a count of nothing when each request begins, the count after it, and the cost with the update that ends the turn.
     let mut log = chat::ChatLog::default();
     let first = after(&mut log, said(23_339, MILLION)).expect("a count is a reading");
-    assert_eq!(first.1.of, tr_f!("{used} / {size} tokens", used = chat::compact(23_339), size = chat::compact(MILLION)));
+    assert_eq!(first.1.readout, readout(&usage_of(23_339, MILLION)));
     assert_eq!(after(&mut log, said(0, MILLION)).as_ref(), Some(&first), "the request that begins takes nothing back");
     let second = after(&mut log, said(24_717, MILLION)).expect("a reading");
     assert_ne!(second, first, "a count that is said is a change");
@@ -38,7 +42,7 @@ fn the_tip_and_the_tray_of_a_turn_say_the_same_at_every_request_that_begins() {
     assert_eq!(after(&mut log, said(0, MILLION)).as_ref(), Some(&ended));
     let next = after(&mut log, said(25_100, MILLION)).expect("a reading");
     assert!(next.1.rows.iter().any(|row| row.probe == "chat-usage-cost"), "what the session cost does not go while the turn runs: {:?}", next.1.rows);
-    assert_eq!(next.1.of, tr_f!("{used} / {size} tokens", used = chat::compact(25_100), size = chat::compact(MILLION)));
+    assert_eq!(next.1.readout, readout(&usage_of(25_100, MILLION)));
 }
 
 #[test]
@@ -50,10 +54,11 @@ fn a_window_that_the_agent_said_with_no_count_has_no_ring_until_a_count_is_said(
     // Agents that say the count of nothing all the while stay as they are; one that says a count is a ring that fills.
     assert!(after(&mut log, said(0, MILLION)).is_none());
     let (tip, tray) = after(&mut log, said(50_000, MILLION)).expect("a count");
-    assert_ne!(tip.head, tr!("Not said by the agent yet"));
-    let five = 5u64;
-    assert_eq!(tray.full.as_deref(), Some(tr_f!("{percent}% full", percent = five).as_str()));
-    assert!(!tray.pieces.is_empty());
+    let counted = readout(&usage_of(50_000, MILLION));
+    assert_eq!(Some(tip.head.as_str()), counted.as_deref());
+    assert_eq!(tray.readout, counted);
+    assert_eq!(tray.note, None);
+    assert!(tray.filled.is_some_and(|filled| filled > 0.0));
 }
 
 #[test]

@@ -1,11 +1,13 @@
 //! The card that sticks to the top of the Thread keeps all of its paint inside its round corners (`b624`, `fix159` t1b; his screenshot of 2026-11-01, ledger row A542:
-//! «у него почему то острые углы», its corners are sharp). The card is a box rounded to a card's corner (`Form::Card`) with `overflow_hidden`, and an `overflow_hidden` in GPUI is a RECTANGULAR
-//! mask: it does not round-clip its children. The fade at the foot of the card is a child that is a plain rectangle of a gradient, which ends in the card's own colour, so at
-//! the two lower corners it painted that colour OUTSIDE the arc, in the little square that a round corner leaves bare, and the card looked square at its foot.
+//! «у него почему то острые углы», its corners are sharp). The card is a box rounded to a card's corner (`Form::Card`), and an `overflow_hidden` in GPUI is a RECTANGULAR
+//! mask: it does not round-clip its children. A child that is a plain rectangle and reaches a corner paints OUTSIDE the arc, in the little square that a round corner leaves
+//! bare, and the card looks square there. The fade that once stood at the foot of the card was such a child, which ends in the card's own colour; the card has no fade now (the rows
+//! pass under it and come out at an edge), and this file is mended to that fact: it no longer asks the fade to be painted, and it reads every quad that the card paints, not only a
+//! gradient, at the four points that a round corner leaves bare.
 //!
 //! The test platform draws no picture, so what a person sees is read from what the window painted (`Window::painted_quads`), as `sticky_ground_glass.rs` reads it: a quad
 //! paints at a point when the point is inside its box, inside the mask it was clipped to, and inside the arc of each corner that it rounds. That file reads the flat fills
-//! and leaves the fade out ("the card's own look"); this one reads the quads that are NOT flat, which are the fade, at the four points that a round corner leaves bare.
+//! of the card's own look; this one reads what is painted inside the card's box, at the four points that a round corner leaves bare.
 
 use super::*;
 
@@ -49,9 +51,20 @@ fn paints_at(quad: &gpui_kit::Quad, scale: f32, x: f32, y: f32) -> bool {
     })
 }
 
-/// The quads that paint a gradient (what is not a flat fill and not nothing at all) and where they are, in points: the fade of the card is one.
-fn gradients(window: &Window) -> Vec<gpui_kit::Quad> {
-    window.painted_quads().into_iter().filter(|quad| quad.background.as_solid().is_none() && !quad.background.is_transparent()).collect()
+/// The quads that the card paints: what is painted inside its box (its own fill, and what stands on it), in points. The ground of the stand under it is bigger than the card and is
+/// not one of them; a quad that paints nothing is not either.
+fn quads_of_the_card(window: &Window, scale: f32, card: (f32, f32, f32, f32)) -> Vec<gpui_kit::Quad> {
+    let (x, y, w, h) = card;
+    window
+        .painted_quads()
+        .into_iter()
+        .filter(|quad| !quad.background.is_transparent())
+        .filter(|quad| {
+            let (left, top) = (points(quad.bounds.origin.x, scale), points(quad.bounds.origin.y, scale));
+            let (quad_w, quad_h) = (points(quad.bounds.size.width, scale), points(quad.bounds.size.height, scale));
+            left >= x - 0.5 && top >= y - 0.5 && left + quad_w <= x + w + 0.5 && top + quad_h <= y + h + 0.5
+        })
+        .collect()
 }
 
 /// The card of the Thread in `look`, `width` points wide, with the four points that its round corners leave bare, and what is painted at each of them.
@@ -67,23 +80,19 @@ fn corners_of_the_card(cx: &mut TestAppContext, width: f32, look: &str, theme: T
         let card = frames_of(window, cx).get("chat-sticky-prompt").copied().unwrap_or_else(|| panic!("{look}, {width} wide: the big message sticks over the long answer"));
         let (x, y, w, h) = card;
         let scale = window.scale_factor();
-        let fades = gradients(window);
+        let quads = quads_of_the_card(window, scale, card);
         let mut wrong = Vec::new();
-        let inside = fades.iter().filter(|quad| {
-            let (left, top) = (points(quad.bounds.origin.x, scale), points(quad.bounds.origin.y, scale));
-            left >= x - 0.5 && top >= y - 0.5 && left <= x + w + 0.5 && top <= y + h + 0.5
-        });
-        if inside.count() == 0 {
-            wrong.push(format!("{look}, {width} wide: the fade at the foot of the card {card:?} is not painted, so the test reads nothing"));
+        if quads.is_empty() {
+            wrong.push(format!("{look}, {width} wide: nothing is painted in the box of the card {card:?}, so the test reads nothing"));
         }
         let corners = [("top left", x + 1.0, y + 1.0), ("top right", x + w - 2.0, y + 1.0), ("bottom left", x + 1.0, y + h - 2.0), ("bottom right", x + w - 2.0, y + h - 2.0)];
         for (which, at_x, at_y) in corners {
-            for quad in fades.iter().filter(|quad| paints_at(quad, scale, at_x, at_y)) {
+            for quad in quads.iter().filter(|quad| paints_at(quad, scale, at_x, at_y)) {
                 let (left, top) = (points(quad.bounds.origin.x, scale), points(quad.bounds.origin.y, scale));
                 let (quad_w, quad_h) = (points(quad.bounds.size.width, scale), points(quad.bounds.size.height, scale));
                 let round = points(quad.corner_radii.bottom_left, scale);
                 wrong.push(format!(
-                    "{look}, {width:.0} wide: a gradient [{left:.0} {top:.0} {quad_w:.0}x{quad_h:.0}, bottom corner {round:.1}] paints at the {which} corner of the card ({at_x:.1}, {at_y:.1}), which the round corner leaves bare"
+                    "{look}, {width:.0} wide: a quad [{left:.0} {top:.0} {quad_w:.0}x{quad_h:.0}, bottom corner {round:.1}] paints at the {which} corner of the card ({at_x:.1}, {at_y:.1}), which the round corner leaves bare"
                 ));
             }
         }
@@ -93,7 +102,7 @@ fn corners_of_the_card(cx: &mut TestAppContext, width: f32, look: &str, theme: T
 }
 
 #[gpui_kit::test]
-fn the_fade_at_the_foot_of_the_sticky_card_stays_inside_the_round_corners_of_the_card(cx: &mut TestAppContext) {
+fn nothing_the_sticky_card_paints_reaches_the_bare_squares_of_its_round_corners(cx: &mut TestAppContext) {
     let looks = [
         ("dark", Theme::new(Appearance::Dark)),
         ("light", Theme::new(Appearance::Light)),
