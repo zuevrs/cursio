@@ -1,9 +1,10 @@
 //! The model ids that a custom provider can have, through each place that holds one (the table: ids down, places across). The places are the row and the chip of the Thread's model control,
-//! the line of the Board that says what a helper runs on, the search of the list, the pick that is read back from a screen, the chip of a small job, the line that begins the agent's own
-//! screen, the lines that start a helper with a model, and the list that `opencode models` prints. A place that cuts an id at its first `/` or `:`, makes it small, cuts it at its end or says
-//! another than the one it passes is a cell that fails here, and every cell that fails is told at once. No agent is run and no window is drawn.
+//! the line of the Board that says what a helper runs on, the search of the list and the rows that `/model` lists in the field, the pick that is read back from a screen, the chip of a small job,
+//! the line that begins the agent's own screen, the lines that start a helper with a model, and the list that `opencode models` prints. A place that cuts an id at its first `/` or `:`, makes it
+//! small, cuts it at its end or says another than the one it passes is a cell that fails here, and every cell that fails is told at once. No agent is run and no window is drawn.
 
 use crate::chat::{Choose, Setting};
+use crate::chat_offer::{self, Builtin, Talk};
 use crate::chat_options;
 use crate::chat_ui::model_search::{self, Line};
 use crate::sessions::Product;
@@ -108,6 +109,15 @@ fn a_custom_providers_model_ids_go_through_every_place_as_they_are() {
                 .collect();
             cell(&mut faults, "the search", id, found == [id], || format!("{query:?} finds {found:?}"));
         }
+
+        // The rows that `/model` lists for what is typed after it are the same, and the id alone, as it was typed, chooses its row.
+        let talk = Talk { who: "OpenCode".into(), ready: true, settings: settings.clone(), commands: Vec::new(), last_user: None, working: false, screen: true, git: false, side: false };
+        for query in [id.to_string(), id.to_uppercase(), model_part.to_string()] {
+            let listed: Vec<String> = chat_offer::picks(&talk, Builtin::Model, &query).into_iter().map(|pick| pick.value).collect();
+            cell(&mut faults, "the rows of `/model`", id, listed == [id], || format!("{query:?} lists {listed:?}"));
+        }
+        let listed = chat_offer::picks(&talk, Builtin::Model, id);
+        cell(&mut faults, "the row that `/model` takes the id for", id, chat_offer::pick_one(&listed, id).map(|pick| pick.value.as_str()) == Some(id), || format!("{listed:?}"));
 
         // A pick that is read back from the screen names the listed value, in whatever case the screen said it.
         let named = |word: &str| crate::vendors::session_picks::choice_for(word, &settings[0].choices, true).map(|choice| choice.value.clone());
