@@ -1,13 +1,14 @@
 //! The Board in front of a window whose heads are the row (b4485, `pack_head_and_bar_leftovers_1130`, row 4: a window in one row, and the one with the list at the left, where the bar's buttons stand over the
 //! heads): the head row stays above it, so the Board had a line of its own under the row and a cross at the end of that line, a few points off the pane's own cross in the head above it, which is two rows
 //! and two crosses. Now the Board's cross is the cross of the head at the window's right end, in the place of the pane's own, and the Board's line has none; a window that has a row of its own for the bar
-//! keeps the cross in the Board's line. The windows are GPUI's test platform.
+//! keeps the cross in the Board's line. A window whose top row is away at rest (`chrome` at `hover` or `hidden`) has no row to stand under and no head to hold the cross: the Board lies from the window's
+//! top edge and keeps the cross in its own line. The windows are GPUI's test platform.
 
 use super::opens_from_tests::{FIRST, box_of, one_row};
 use super::popover_kit::{click, spots};
 use super::tab_menu_card_tests::render_frame;
 use super::*;
-use crate::config::{PaneHeadShows, PaneSurface, StripAt, TabsLayout};
+use crate::config::{ChromeShows, PaneHeadShows, PaneSurface, StripAt, TabsLayout};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::BTreeMap;
@@ -26,12 +27,26 @@ fn is_open(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
 
 /// The window as it opens: two panes in a tab and the list of the tabs at the left, so no row of the bar is over the cards and the bar's buttons stand over the head of the card at the window's right edge.
 fn default_window(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
-    let (guard, handle, workspace) = super::popover_kit::window(cx, |window, cx| {
+    toolbar_window(cx, ChromeShows::Always, false)
+}
+
+/// A window with the toolbar as `key` says: the one of `default_window`, or with `along_the_top` the tabs in a strip along the top. At `always` the top row is drawn; at `hover` and `hidden` it is away at
+/// rest, and the cards begin at the window's top edge.
+fn toolbar_window(cx: &mut TestAppContext, key: ChromeShows, along_the_top: bool) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    let (guard, handle, workspace) = super::popover_kit::window(cx, move |window, cx| {
         let mut ws = super::door_tests::quiet_workspace(window, cx);
-        ws.config.tabs = TabsLayout::Vertical;
-        super::door_tests::tab_of(&mut ws, &[FIRST, FIRST + 1], "front", window, cx);
-        super::door_tests::tab_of(&mut ws, &[FIRST + 2], "other", window, cx);
-        ws.active = 0;
+        ws.config.chrome = Some(key);
+        if along_the_top {
+            ws.config.tabs = TabsLayout::Horizontal;
+            ws.config.strip_at = StripAt::Top;
+            super::door_tests::tab_of(&mut ws, &[FIRST + 10], "front", window, cx);
+            super::door_tests::tab_of(&mut ws, &[FIRST + 11], "other", window, cx);
+        } else {
+            ws.config.tabs = TabsLayout::Vertical;
+            super::door_tests::tab_of(&mut ws, &[FIRST, FIRST + 1], "front", window, cx);
+            super::door_tests::tab_of(&mut ws, &[FIRST + 2], "other", window, cx);
+            ws.active = 0;
+        }
         ws
     });
     cx.update_window(handle, |_, window, cx| {
@@ -147,6 +162,44 @@ fn where_pane_head_is_hidden_the_boards_line_keeps_its_cross_for_a_head_that_is_
     let head = seen[&format!("pane-head-{}", FIRST + 1)];
     assert!(close[1] > head[1] + head[3], "the Board's cross is in its own line, under the row of heads that are not drawn: {close:?} {head:?}");
     assert!(!cx.update(|cx| workspace.read(cx).board_close_in_the_row()), "and the window does not count the row as the place of the Board's close");
+}
+
+#[gpui_kit::test]
+fn where_the_toolbar_is_away_the_board_lies_from_the_top_edge_and_its_own_line_has_the_cross(cx: &mut TestAppContext) {
+    // A top row that is away at rest leaves the cards at the window's top edge, and it does not come while the Board covers the window. A Board laid under that row left a band of the Thread above its
+    // line, and left its cross to a head that is not drawn, so it had none. Away, it lies from the edge and the cross is the one at the end of its own line; with the row drawn it lies under the row.
+    for along_the_top in [false, true] {
+        let mut under_the_row = None;
+        for (key, away) in [(ChromeShows::Always, false), (ChromeShows::Hover, true), (ChromeShows::Hidden, true)] {
+            let (_guard, handle, workspace) = toolbar_window(cx, key, along_the_top);
+            board(cx, handle, &workspace, true);
+            let what = format!("{key:?}, tabs along the top {along_the_top}");
+            assert!(is_open(cx, &workspace), "{what}: the Board is in front");
+            let (concealed, top, row, in_the_row) = cx.update(|cx| {
+                let ws = workspace.read(cx);
+                (ws.top_row_concealed(), ws.board_top(), ws.bar_height(), ws.board_close_in_the_row())
+            });
+            assert_eq!(concealed, away, "{what}: the top row is away at rest where the toolbar says so");
+            let seen = spots(cx, handle, "");
+            let (Some(&close), Some(&line)) = (seen.get("overview-close"), seen.get("overview-new-task")) else {
+                panic!("{what}: the Board has its line and its cross: {:?}", seen.keys().collect::<Vec<_>>())
+            };
+            if !away {
+                assert_eq!(top, row, "{what}: with the row drawn the Board lies under it");
+                under_the_row = Some(line[1]);
+                continue;
+            }
+            assert_eq!(top, 0.0, "{what}: the Board lies from the window's top edge, so nothing of the Thread is left above its line");
+            assert!(!in_the_row, "{what}: a head that is not drawn is not the place of the Board's cross");
+            let middle = |rect: [f32; 4]| rect[1] + rect[3] / 2.0;
+            assert!((middle(close) - middle(line)).abs() <= 1.5, "{what}: the cross is on the line of the Board's button: {close:?} {line:?}");
+            let with_the_row = under_the_row.expect("the window with the row drawn came first");
+            assert!((with_the_row - line[1] - row).abs() <= 1.0, "{what}: the line is up by the room of the row that is away: {line:?} against {with_the_row}, a row of {row}");
+            // The cross is a way out: a press on it puts the Board away.
+            click(cx, handle, "overview-", "overview-close");
+            assert!(!is_open(cx, &workspace), "{what}: a press on the cross puts the Board away");
+        }
+    }
 }
 
 /// The look of the panes is a flag of the thread that draws: it goes back to cards when the test ends.

@@ -613,6 +613,13 @@ impl Workspace {
         if self.overview.is_some() && self.theme.glass { board_ground(&self.theme) } else { self.theme.window_ground() }
     }
 
+    /// How far from the window's top edge the Board begins: under the first row, which it leaves uncovered (`bar_height`), unless that row is away at rest (`top_row_concealed`: the toolbar on hover
+    /// or hidden, a bar that hides). The cards of such a window begin at the top edge and the row does not come while the Board covers the window, so a Board laid under it left a band of the Thread
+    /// above its line, and no cross to close it by (`board_close_in_the_row`). It lies from the edge there, with its own line and its own cross.
+    pub(super) fn board_top(&self) -> f32 {
+        if self.top_row_concealed() { 0.0 } else { self.bar_height() }
+    }
+
     /// The keyboard goes back into the overview, when one is open: what a form that came up over it does when it goes, so that the keys of the
     /// overview work at once and the frame that follows does not take the keyboard being in a pane for the person having moved on (the
     /// settling asks before each frame, so this is done in the same step that puts the form away). Whether there was one to go back to.
@@ -721,7 +728,7 @@ impl Workspace {
 
     /// Looked at before each frame: whether it is to go on, and how the cards lie in the room there is.
     pub(super) fn overview_settle(&mut self, viewport: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
-        let (bar_h, foot) = (self.bar_height(), self.foot_kept());
+        let (top, foot) = (self.board_top(), self.foot_kept());
         // A form of a task over the overview has the keyboard by right, and so has the card that closing a tab asks (`close_ask`): a middle click on the card of an agent at work raises it,
         // and it is drawn while what it asks about is there. Asked before the overview is borrowed, since it reads the tabs and the panes.
         let form_open = self.task.is_some() || self.close_ask_tab().is_some();
@@ -739,7 +746,7 @@ impl Workspace {
             }
             return;
         }
-        overview.room = (viewport.1 - bar_h - foot).max(0.0);
+        overview.room = (viewport.1 - top - foot).max(0.0);
         overview.width = viewport.0;
         if !widgets::step_mode() && overview.inbox.moving(now) {
             window.request_animation_frame();
@@ -922,9 +929,9 @@ impl Workspace {
             return div().into_any_element();
         };
         let theme = self.theme;
-        let bar_h = self.bar_height();
-        // The Board lies between the first row at the top and the bar at the foot, which it leaves to the person (`foot_kept`).
-        let room = (viewport.1 - bar_h - self.foot_kept()).max(0.0);
+        let top = self.board_top();
+        // The Board lies between the first row at the top (none where it is away, `board_top`) and the bar at the foot, which it leaves to the person (`foot_kept`).
+        let room = (viewport.1 - top - self.foot_kept()).max(0.0);
         let agents = self.agents(cx);
         let (heads, body) = self.render_inbox(viewport, overview, &agents, cx);
         // A card that has just begun to fade in was given its time in the pass above, and the settling before the frame could not know
@@ -951,13 +958,25 @@ impl Workspace {
             .child(self.inbox_header(viewport.0, cx))
             .children(heads)
             .child(area);
+        // Lying from the window's top edge where the row is away, the Board covers the gutter that takes the window there (`host_edge_drag`), so it keeps one of its own. A press on it moves the
+        // window and is not a press on the ground, which would put the Board away.
+        let edge = self.host_edge_drag(window).map(|strip| {
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(design::GLASS_GUTTER))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(strip)
+        });
         div()
             .id("overview")
             // Tab stays in the overview: its own stop, and round again. It must not leave it for the panes under the ground (the keys that
             // it hears then would close it, and the stops there are not in sight).
             .focus_trap("overview-trap", &overview.focus)
             .absolute()
-            .top(px(bar_h))
+            .top(px(top))
             .left_0()
             .w(px(viewport.0))
             .h(px(room))
@@ -968,6 +987,7 @@ impl Workspace {
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overview(window, cx)))
             .bg(board_ground(&theme))
             .child(content)
+            .children(edge)
             .into_any_element()
     }
 

@@ -1083,7 +1083,7 @@ impl Workspace {
         let lanes = lanes_of(&laid.by_col);
         // What a lane's well is high at most: what is under the heads in the room of the window, so that the page never scrolls up and
         // down and each lane scrolls by itself.
-        let cap = lane_cap(viewport.1 - self.bar_height());
+        let cap = lane_cap(viewport.1 - self.board_top());
         let heights = self.lane_heights(&lanes, &laid, agents, tray_w, cx);
         // The lane of every card there is, built or not: a card that scrolls into sight was in its lane all along and does not come in.
         let places: Vec<(u64, usize)> = lanes.iter().enumerate().flat_map(|(slot, members)| members.iter().map(move |&ix| (self.tabs[ix].id, slot))).collect();

@@ -352,11 +352,13 @@ impl Workspace {
 
     /// Whether the Board's close stands in the top row of this window: the Board is in front and the heads are the row, so the Board's own line would be a second row with a second cross a few
     /// points off the pane's (b4485). Not while the card of Files and Changes is open: its head stands at the window's right end with a cross of its own, and the Board keeps its line's. Nor
-    /// where `pane_head` is `hidden`: a head that asks nothing is not drawn then (`pane_head_shows.rs`), and a cross in it would be no cross at all, so the Board has its line's.
+    /// where `pane_head` is `hidden`: a head that asks nothing is not drawn then (`pane_head_shows.rs`), and a cross in it would be no cross at all, so the Board has its line's. Nor where the row is
+    /// away at rest (`top_row_concealed`): its heads are not drawn and do not come while the Board covers the window, and the Board lies from the window's top edge (`board_top`) with its line's cross.
     pub(super) fn board_close_in_the_row(&self) -> bool {
         self.overview.is_some()
             && !self.files.open
             && self.config.pane_head != crate::config::PaneHeadShows::Hidden
+            && !self.top_row_concealed()
             && self.last_head_of_the_row().is_some()
     }
 
