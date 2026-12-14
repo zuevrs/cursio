@@ -43,6 +43,7 @@ pub mod follow;
 pub mod give;
 pub mod now;
 pub mod official;
+pub mod reread;
 pub mod retry;
 pub mod route;
 pub mod signed;
@@ -266,6 +267,9 @@ pub struct Record {
     /// `KEY VERSION` of each agent whose update line was run in place while that version was the newest, and needed the person (a password, an answer, a place it may not write, or it failed): the
     /// button of that pair is `Open in Terminal` from then on, whether or not the words of the run are held (`by_hand`, `is_by_hand`). One entry for each agent; a newer version is offered afresh.
     pub agents_by_hand: Vec<String>,
+    /// `KEY SIZE CHANGED PATH` of the file that the version of each agent in `agents` was read from (one entry for each agent; `reread::Stamp`): a kept version is the word of that file as it was, and
+    /// the window reads it again where the program that runs now is another file (`reread`). A record of an older build has none, and reads each agent once.
+    pub agents_files: Vec<String>,
     /// The version of Cursio that ran last, as this file last heard it from the window: the first start of another version shows `What's new`
     /// once (`workspace/whats_new.rs`), and a start with none here (the first ever, or a file that could not be read) shows nothing and writes it.
     pub last_run_version: String,
@@ -309,6 +313,7 @@ impl Record {
         record.agents_stuck.truncate(crate::vendors::VendorId::ALL.len());
         record.agents_ways.truncate(crate::vendors::VendorId::ALL.len());
         record.agents_by_hand.truncate(crate::vendors::VendorId::ALL.len());
+        record.agents_files.truncate(crate::vendors::VendorId::ALL.len());
         // The words of a failed download are drawn on the About page: one line, cut by whole letters, with no control character in it.
         record.download_words.retain(|letter| !letter.is_control());
         record.download_words = crate::graphemes::head(&record.download_words, 200).to_string();
@@ -503,6 +508,8 @@ mod download_tests;
 mod failure_words_tests;
 #[cfg(test)]
 mod feed_tests;
+#[cfg(test)]
+mod reread_tests;
 #[cfg(test)]
 mod follow_tests;
 #[cfg(test)]

@@ -1055,6 +1055,10 @@ mod switch_key_tests;
 mod update_now;
 mod update_download;
 mod update_official;
+// The versions of the agents read again where the file under a kept version is not the program that runs now.
+mod update_reread;
+#[cfg(all(test, feature = "offscreen"))]
+mod update_reread_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_now_window_tests;
 #[cfg(all(test, feature = "offscreen"))]

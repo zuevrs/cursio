@@ -542,6 +542,10 @@ pub(super) struct Notice {
     /// The wait that looks again by itself after a look that got no answer (`update_now.rs`, `update_look_later`): held for as long as it goes on, let go of when a look has its answer or the switch
     /// is turned off.
     pub(super) retry: Option<Task<()>>,
+    /// The read of the versions again that is on its way (`update_reread.rs`): one at a time, held for as long as it goes on.
+    pub(super) reread: Option<Task<()>>,
+    /// When the window left the front, while it is away: the versions are read again when it comes back after a minute (`update_reread.rs`).
+    pub(super) left_at: Option<Instant>,
 }
 
 impl Default for Notice {
@@ -587,6 +591,8 @@ impl Default for Notice {
             idle_for: Default::default(),
             later: false,
             retry: None,
+            reread: None,
+            left_at: None,
         }
     }
 }
@@ -652,6 +658,12 @@ impl Notice {
         self.see_stopped();
     }
 
+    /// The places that agents are searched in now: the ones the window was given when it began, and the folders of the person's shell as far as it has said them since (`agents::with_shell_dirs`), so
+    /// that a copy that only the shell's PATH has is among them when the window reads or starts a program. None for a window that was given none (a test that gives none starts no program).
+    pub(super) fn places(&self) -> Vec<PathBuf> {
+        if self.dirs.is_empty() { Vec::new() } else { crate::agents::with_shell_dirs(&self.dirs) }
+    }
+
     /// Whether a half of the check is this window's, so that it has a file of its own to keep what it found and showed in: a repository was told (the
     /// app's half) or places for agents were given (the agents' half). A window that asks nothing writes no file, and so never touches the data folder
     /// of whoever runs a test.
@@ -693,6 +705,7 @@ impl Notice {
         self.inside = None;
         self.when_idle = None;
         self.retry = None;
+        self.reread = None;
         self.follows.clear();
         self.runs.clear();
         self.batch = None;
@@ -843,8 +856,10 @@ impl Workspace {
                     // The agents, one at a time: the places of the agents that are installed, each asked after the agent's own `--version`. An
                     // agent may have started to work while the one before was looked at, so each look waits as the first did, out of the same
                     // ten minutes; a pass that has to give up leaves no trace, and the next start makes it again.
-                    let candidates = cx.background_executor().spawn(async move { update_check::agents::candidates(&agent_dirs) }).await;
-                    let (mut looks, mut ways) = (Vec::new(), Vec::new());
+                    // The places as they are now: the shell may have said folders since the window began (`Notice::places`).
+                    let Ok(places) = this.update(cx, |this, _| this.update.places()) else { return };
+                    let candidates = cx.background_executor().spawn(async move { update_check::agents::candidates(&places) }).await;
+                    let (mut looks, mut ways, mut files) = (Vec::new(), Vec::new(), Vec::new());
                     for candidate in candidates {
                         if !looks.is_empty() {
                             cx.background_executor().timer(update_check::agents::PAUSE).await;
@@ -866,22 +881,25 @@ impl Workspace {
                             }
                         }
                         let curl = program.clone();
-                        let (vendor, found, facts) = cx
+                        let (vendor, found, facts, stamp) = cx
                             .background_executor()
                             .spawn(async move {
+                                // The file is stamped before its version is read: a file that changes meanwhile is read again.
+                                let stamp = update_check::reread::Stamp::of(&candidate.program);
                                 let found = update_check::agents::look(&curl, &candidate);
                                 let facts = update_check::agents::facts(&curl, &candidate, &found);
-                                (candidate.vendor, found, facts)
+                                (candidate.vendor, found, facts, stamp)
                             })
                             .await;
                         looks.push((vendor, found));
                         ways.push((vendor, facts));
+                        files.push((vendor, stamp));
                     }
                     // What was found is put into the record as the window has it now: what the person did while the looks went on (`Later`)
                     // is theirs and stays.
                     let _ = this.update(cx, |this, cx| {
                         let record = update_check::agents::learn_with(this.update.record.clone(), &looks, &ways, update_check::now());
-                        this.update_learn(record, true, cx);
+                        this.update_learn(update_check::reread::learn_files(record, &files), true, cx);
                     });
                 }
             }
@@ -929,6 +947,10 @@ impl Workspace {
         }
         // What the Settings window lists of the agents is what the window holds, and a look that came in changes it.
         self.agent_update_told(cx);
+        // A kept version is the word of a file as it was: where the program that runs is another file the version is read again, unless the pass that the card waits for is about to read them all.
+        if !self.update.waiting {
+            self.update_reread(cx);
+        }
         cx.notify();
     }
 

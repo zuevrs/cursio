@@ -438,16 +438,18 @@ pub fn check(curl: &OsStr, dirs: &[PathBuf], record: Record, now: u64, pause: Du
     if !due(&record, now) {
         return record;
     }
-    let (mut looks, mut found) = (Vec::new(), Vec::new());
+    let (mut looks, mut found, mut files) = (Vec::new(), Vec::new(), Vec::new());
     for candidate in candidates(dirs) {
         if !looks.is_empty() && !pause.is_zero() {
             std::thread::sleep(pause);
         }
+        // The file is stamped before its version is read: a file that changes meanwhile is read again.
+        files.push((candidate.vendor, super::reread::Stamp::of(&candidate.program)));
         let seen = look(curl, &candidate);
         found.push((candidate.vendor, facts(curl, &candidate, &seen)));
         looks.push((candidate.vendor, seen));
     }
-    learn_with(record, &looks, &found, now)
+    super::reread::learn_files(learn_with(record, &looks, &found, now), &files)
 }
 
 /// `check` on what `path` holds, keeping what came there: the whole of a look as the tests run it.

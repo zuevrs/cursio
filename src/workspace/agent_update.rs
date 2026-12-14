@@ -182,7 +182,7 @@ impl Workspace {
         self.update.runs.retain(|run| run.key != key);
         let mut state = run::State::Idle;
         state.begin();
-        let (way, dirs, asked) = (self.update.way.clone(), self.update.dirs.clone(), before);
+        let (way, dirs, asked) = (self.update.way.clone(), self.update.places(), before);
         let task = cx.spawn(async move |this, cx| {
             let came = cx
                 .background_executor()
@@ -548,7 +548,7 @@ impl Workspace {
     /// The agent's version is read again where the first check read it, off the window's thread; what it came to is told to the follow.
     fn agent_update_read(&self, pane: PaneId, key: &'static str, cx: &mut Context<Self>) -> Option<Task<()>> {
         let vendor = crate::vendors::by_key(key)?;
-        let dirs = self.update.dirs.clone();
+        let dirs = self.update.places();
         Some(cx.spawn(async move |this, cx| {
             let read = cx.background_executor().spawn(async move { crate::update_check::agents::read_again(vendor, &dirs) }).await;
             let _ = this.update(cx, |this, cx| this.agent_update_read_done(pane, read, cx));
@@ -583,7 +583,7 @@ impl Workspace {
         if self.update.dirs.is_empty() {
             return None;
         }
-        let dirs = self.update.dirs.clone();
+        let dirs = self.update.places();
         Some(cx.spawn(async move |this, cx| {
             for _ in 0..follow::POLLS {
                 cx.background_executor().timer(follow::POLL_EVERY).await;

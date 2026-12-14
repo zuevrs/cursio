@@ -985,6 +985,8 @@ mod about_official_row;
 mod permissions_drag;
 // The page of the updates asks the window to look again when it is opened with no answer on it.
 mod updates_look_again;
+// The page of the updates asks the window to read the versions of the agents again each time it is opened.
+mod updates_read_again;
 // The two resets behind `More` on the Diagnostics page ask once before they act, and a look at the computer drops a question that is open.
 mod diagnostics_resets;
 // The lines that a search found take the chords of the ends and the pages from the field above them, and the field keeps its caret.

@@ -354,6 +354,9 @@ pub enum SettingsEvent {
     /// `Set up in a Terminal tab` on the strip of the Computer called `name`: the ssh `line` is typed and not run into a new tab of the first window, which comes forward, as
     /// `TypeInNewTab` does, and the tab is followed: when the command that is run there ends, the window tells the page (`SettingsView::computer_set_up_ended`) and the Computer is asked again.
     SetUpComputer { name: String, line: String },
+    /// The page of the updates was opened (or the window with it came to the front): the window reads again the versions of the agents whose program is another file than the one that their kept
+    /// version was read from, whatever the page says of the last look at the feed (`SettingsView::look_again_on_open`, `Workspace::read_versions_again`).
+    ReadVersionsAgain,
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).

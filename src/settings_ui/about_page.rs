@@ -737,6 +737,10 @@ impl SettingsView {
         if self.config.check_updates() && self.about.wants_a_look(repo_told) {
             cx.emit(SettingsEvent::LookAgain);
         }
+        // The versions that the page lists are those of the files as they are now, whatever it says of the last look at the feed.
+        if self.config.check_updates() {
+            cx.emit(SettingsEvent::ReadVersionsAgain);
+        }
     }
 
     /// The window was opened on the page it was left on, or came back to the front, where no click went to the page: on the page of the updates the look is asked for as a click on it would.

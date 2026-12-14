@@ -1699,6 +1699,8 @@ impl Shell {
             SettingsEvent::CheckForUpdates => self.check_for_updates(cx),
             // The page of the updates was opened with no answer on it: this Mac's window looks again, by itself and with no note.
             SettingsEvent::LookAgain => self.local().update(cx, |workspace, cx| workspace.look_for_updates_again(cx)),
+            // The page of the updates was opened: the versions of the agents are read again where the program that runs is another file than the one they were read from.
+            SettingsEvent::ReadVersionsAgain => self.local().update(cx, |workspace, cx| workspace.read_versions_again(cx)),
             // The agents that have an `Update` go one after the other, as the window's own list sends them; the page of the updates says how each goes, so nothing comes forward.
             SettingsEvent::UpdateAll => self.local().update(cx, |workspace, cx| workspace.update_all_agents(cx)),
             SettingsEvent::UpdateFromWindow(act) => {
@@ -2898,6 +2900,9 @@ impl Shell {
     pub fn activation_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         crate::diary::front(notify::window_active(window));
         self.tell_presence(window, cx);
+        // The versions of the agents are read again when the window comes back after a minute away: an update or a copy may have changed the programs meanwhile.
+        let active = window.is_window_active();
+        self.local().update(cx, |workspace, cx| workspace.window_front(active, cx));
         if window.is_window_active() {
             // "Reduce motion" can be switched while Cursio is away, and macOS tells no one: it is read each time.
             if !self.scripted {

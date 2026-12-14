@@ -1,0 +1,145 @@
+//! The version of the file as it is now.
+//!
+//! The pass reads each agent's `--version` once a day and keeps what it read in `update.json`. The person's own work changes the file in between (an update that was run in a Terminal, a copy that
+//! Homebrew put ahead of an older one, a start that found the other copy first), and a version read yesterday was the notice's, the card's and the page's word for a program that is no more what
+//! stands there. So what is kept of an agent's version is kept FOR a file (`Record::agents_files`: where it is, how big it is and when it changed, the key that `catalogue_versions` keeps a version
+//! by), and `reread` looks at the file that the rule names now (`agents::find`) and reads the version again where that is not the file that the kept version was read from.
+//!
+//! Nothing of the feed is asked here and nothing of the day's look is touched (`Record::agents_answered`, `answered`): what `Checked ...` says is when the feed was looked at, and that does not change when a
+//! file does. The window runs this off its own thread (`workspace/update_reread.rs`).
+
+use super::{agents, way, Record};
+use crate::vendors::VendorId;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
+
+/// What a copy's file is, as far as a version that was read from it is kept for it: where it is, how big it is and when it was last changed (a link is followed: it is the file that is run). The same key
+/// as `catalogue_versions` keeps a version for; like that one it cannot see a shim (mise, volta, pyenv) whose program under it was changed, which the pass of the day reads afresh.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    path: PathBuf,
+    size: u64,
+    changed: u128,
+}
+
+impl Stamp {
+    /// The stamp of `program` as it is now, none where it cannot be looked at.
+    pub fn of(program: &Path) -> Option<Stamp> {
+        let meta = std::fs::metadata(program).ok()?;
+        let changed = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos();
+        Some(Stamp { path: program.to_path_buf(), size: meta.len(), changed })
+    }
+
+    /// What the record keeps: `SIZE CHANGED PATH`, the path last because it may have spaces in it.
+    pub fn word(&self) -> String {
+        format!("{} {} {}", self.size, self.changed, self.path.display())
+    }
+}
+
+/// The place that a kept word names: the third of its fields.
+fn path_of(word: &str) -> Option<&str> {
+    word.splitn(3, ' ').nth(2)
+}
+
+impl Record {
+    /// The word kept for the file that the version of the agent with this key was read from (`Stamp::word`), none where none is kept (a record of an older build).
+    pub fn file_of(&self, key: &str) -> Option<&str> {
+        self.agents_files.iter().find_map(|entry| entry.split_once(' ').filter(|(has, _)| *has == key).map(|(_, word)| word))
+    }
+
+    /// Keeps the file that the version of the agent with this key was read from: one entry for each agent.
+    pub fn keep_file(&mut self, key: &str, word: String) {
+        self.agents_files.retain(|entry| entry.split_once(' ').map(|(has, _)| has) != Some(key));
+        self.agents_files.push(format!("{key} {word}"));
+    }
+}
+
+/// The record after a pass: the file that each agent's version was read from, for the agents that the pass made a look of (`agents::learn_with`). An agent that has no look, or whose file could not be looked
+/// at, keeps none.
+pub fn learn_files(mut record: Record, files: &[(VendorId, Option<Stamp>)]) -> Record {
+    record.agents_files.clear();
+    for (vendor, stamp) in files {
+        let key = vendor.spec().key;
+        if let Some(stamp) = stamp
+            && record.agents.iter().any(|look| look.key == key)
+        {
+            record.keep_file(key, stamp.word());
+        }
+    }
+    record
+}
+
+/// What one agent's copy came to when it was read again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reread {
+    pub vendor: VendorId,
+    /// The copy that the rule names now.
+    pub program: PathBuf,
+    /// What its file is (`Stamp::word`).
+    pub file: String,
+    /// The version that it says.
+    pub installed: String,
+}
+
+/// The agents of `record` that have a look, whose version was not read from the file that the rule names now as it is now, read again, in the order of the record. The programs are those of `dirs`
+/// (`agents::find`), and an agent in `skip` (its update runs) is left alone. A program that says no version is not taken for one: it is left out, and is read again the next time. One at a time,
+/// `agents::PAUSE` apart, each given the time of every read of a version (`agents::read_at`); what it starts is bounded by the number of agents that there are.
+pub fn reread(record: &Record, dirs: &[PathBuf], skip: &[&str]) -> Vec<Reread> {
+    reread_by(record, dirs, skip, agents::PAUSE, |vendor, program| agents::read_at(vendor, program, dirs))
+}
+
+/// `reread` with the pause and the read given, which a test makes its own.
+pub(super) fn reread_by(
+    record: &Record,
+    dirs: &[PathBuf],
+    skip: &[&str],
+    pause: Duration,
+    read: impl Fn(VendorId, &Path) -> Result<String, String>,
+) -> Vec<Reread> {
+    let mut found: Vec<Reread> = Vec::new();
+    for look in &record.agents {
+        let Some(vendor) = crate::vendors::by_key(&look.key) else { continue };
+        let spec = vendor.spec();
+        if spec.version_args.is_none() || skip.contains(&spec.key) {
+            continue;
+        }
+        let Some(program) = crate::agents::find(spec.tui_binary, dirs) else { continue };
+        let Some(stamp) = Stamp::of(&program) else { continue };
+        let file = stamp.word();
+        if record.file_of(spec.key) == Some(file.as_str()) {
+            continue;
+        }
+        if !found.is_empty() && !pause.is_zero() {
+            std::thread::sleep(pause);
+        }
+        let Ok(installed) = read(vendor, &program) else { continue };
+        found.push(Reread { vendor, program, file, installed });
+    }
+    found
+}
+
+/// The record after `found` was read: for each agent, the version that its copy says and the file that it was read from. A version that is another one is no more the pair that an update line left the agent
+/// on (`Record::unstick`). A COPY that is another one than the one the version was kept for (the place that was kept differs from the one read now) is a change of key: what was tried of the old copy
+/// (`Record::by_hand`) is not known of this one, and the way that came with it (`agents_ways`) is made again from its place, with no limit known (the feed was not asked). Where no file was kept (a record
+/// of an older build) nothing says that the copy changed, so what was tried and the way stay as they are until the pass of the day makes them again. The day's look is not touched.
+pub fn apply(mut record: Record, found: &[Reread]) -> Record {
+    for read in found {
+        let key = read.vendor.spec().key;
+        let Some(at) = record.agents.iter().position(|look| look.key == key) else { continue };
+        let moved = record.file_of(key).and_then(path_of).is_some_and(|was| Path::new(was) != read.program);
+        if record.agents[at].installed != read.installed {
+            record.agents[at].installed = read.installed.clone();
+            record.unstick(key);
+        }
+        if moved {
+            record.unstick(key);
+            record.agents_by_hand.retain(|entry| entry.split_once(' ').map(|(has, _)| has) != Some(key));
+            record.agents_ways.retain(|entry| entry.split(' ').next() != Some(key));
+            if let Some(word) = way::came_of(&read.program).word() {
+                record.agents_ways.push(format!("{key} {word}"));
+            }
+        }
+        record.keep_file(key, read.file.clone());
+    }
+    record
+}
