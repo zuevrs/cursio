@@ -75,16 +75,25 @@ fn state(cx: &mut TestAppContext, width: f32, layout: TabsLayout, list: List, si
     menu(cx, handle, &workspace)
 }
 
+// Mended to the right fact (his A1405, rule 8): the table said that the bar's button is drawn in every setting of the top row, but `hover` and `hidden` take the whole row away at rest
+// (`ChromeShows::conceals`), so a frame at rest has no `bar-more` in them while the menu is the same; the button is read where the row is drawn, and every state that differs is told at the end.
 #[gpui_kit::test]
 fn tabs_along_the_top_and_a_list_in_the_layout_have_no_line_for_the_list_and_one_button_of_the_menu(cx: &mut TestAppContext) {
+    let mut differs = Vec::new();
     for chrome in TOP_ROW {
+        let in_the_row: &[&'static str] = if chrome.conceals() { &[] } else { &["bar-more"] };
         let top = state(cx, 1000.0, TabsLayout::Horizontal, List::Shown, TabsSide::Left, chrome);
-        assert_eq!(top, is(false, false, &["bar-more"]), "tabs along the top: the bar has the button, toolbar {chrome:?}");
+        if top != is(false, false, in_the_row) {
+            differs.push(format!("tabs along the top, toolbar {chrome:?}: the bar has the button where the row is drawn and the menu has no line for a list: {top:?}"));
+        }
         for side in [TabsSide::Left, TabsSide::Right] {
             let beside = state(cx, 1000.0, TabsLayout::Vertical, List::Shown, side, chrome);
-            assert_eq!(beside, is(false, false, &["side-more"]), "a list in the layout: its foot has the button and the bar none, at {side:?}, toolbar {chrome:?}");
+            if beside != is(false, false, &["side-more"]) {
+                differs.push(format!("a list in the layout: its foot has the button and the bar none, at {side:?}, toolbar {chrome:?}: {beside:?}"));
+            }
         }
     }
+    assert!(differs.is_empty(), "{differs:#?}");
 }
 
 // Mended to the new fact (his A1405, rule 8): the first head had the menu's button with a line for the Sessions and one for the filter; the list is brought by its edge, so the menu has

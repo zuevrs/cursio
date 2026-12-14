@@ -466,7 +466,9 @@ mod tests {
         let back = |secs| Some(at(secs, start));
         assert!(!due(at(120, start), asked, true, back(100), Tells::ByItself), "back after two minutes of the last question: the floor holds");
         assert!(due(at(300, start), asked, true, back(290), Tells::ByItself), "back at the floor: asked");
-        assert!(!due(at(400, start), asked, true, back(10), Tells::ByItself), "a return before the last question is not a reason for another");
+        // Mended to the right fact: the return at ten seconds came AFTER the question at the start, so it was a reason; a return before the last question is one made at ten seconds
+        // of a question that was put at fifty.
+        assert!(!due(at(400, start), Some(at(50, start)), true, back(10), Tells::ByItself), "a return before the last question is not a reason for another");
     }
 
     #[test]

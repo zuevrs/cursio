@@ -2,7 +2,7 @@
 //! the rows at the last of them, and the keys of the rows go on from there. The line keeps Home and End for its caret.
 
 use super::past_rows_tests::{keyboard_in_the_pane, press, sessions_of, window_of};
-use super::session_archive_tests::settle;
+use super::session_archive_tests::{ROOT, settle};
 use super::*;
 use crate::config::TabsLayout;
 use crate::workspace::foot_filter_window_tests::{type_more, typed};
@@ -13,7 +13,9 @@ fn keyboard_in_the_filter(cx: &mut TestAppContext, tag: &str) -> (crate::probe::
     let (guard, handle, view) = window_of(cx, TabsLayout::Vertical, true, 3, sessions_of(tag, 60));
     cx.update(|cx| {
         view.update(cx, |ws, cx| {
-            ws.files.card.more = READ_ALL;
+            // Mended to the right fact: the past rows of the list of tabs list the first three of a project until its `More (N)` is pressed, and `files.card.more` is the card of the
+            // strip's batch, so with it the walk had four stops and an end at the fourth; the project's rows are opened as that press opens them.
+            ws.sidebar.past_open.insert(PathBuf::from(ROOT));
             cx.notify();
         })
     });

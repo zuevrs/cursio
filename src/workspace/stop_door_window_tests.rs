@@ -73,6 +73,8 @@ fn the_row_stands_over_a_thread_quiet_while_nothing_runs_and_the_menu_line_is_he
 
 #[gpui_kit::test]
 fn a_press_where_nothing_runs_says_why_and_sends_nothing_and_where_a_turn_runs_it_sends_the_stop_of_the_button(cx: &mut TestAppContext) {
+    // The link to the agent is up, as the person's is when a stop goes through: a stop that was not sent (`ChatView::tell` says no) is not on its way and leaves the row as it was.
+    let _link = crate::terminal::pretend_link_up();
     let (_guard, handle, view) = scene(cx, 1000.0, &[8103], None, None);
     hear(cx, handle, &view, 8103, &a_thread(8103, "Done."));
     run(cx, handle, &view, |ws, window, cx| ws.focus_pane(8103, window, cx));

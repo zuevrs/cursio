@@ -127,8 +127,9 @@ fn fork_typed_before_the_first_message_says_there_is_none_in_every_agent_and_nev
         let Some(Offer::Cannot(row)) = rows.first() else { panic!("{who}: {:?}", titles(&rows)) };
         assert_eq!((row.name, &row.why), ("fork", &cannot(Builtin::Fork, &early)), "{who}");
         assert!(rows.iter().skip(1).all(|row| !matches!(row, Offer::Builtin(own) if own.which == Builtin::Fork)), "{who}: no second row of the same command");
-        // Fireworks is still offered, after the row that was typed, for the letters that it has.
-        assert!(rows.iter().skip(1).any(|row| matches!(row, Offer::Builtin(own) if own.which == Builtin::Fireworks)), "{who}: {:?}", titles(&rows));
+        // Mended to the new fact (`unrunnable` in `offers`): a command that cannot run is answered by its sentence, so a row that has only its letters apart is not offered after it, and Return
+        // has no `/fireworks` to take for the `/fork` that was typed.
+        assert!(rows.iter().skip(1).all(|row| !matches!(row, Offer::Builtin(own) if own.which == Builtin::Fireworks)), "{who}: {:?}", titles(&rows));
         // The word is the command itself once there is a message to branch from, in each agent that can branch.
         let after = thread(who, settings, true, false);
         let rows = offers(&after, &[], "fork", usize::MAX);

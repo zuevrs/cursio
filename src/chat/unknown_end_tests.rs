@@ -56,8 +56,9 @@ fn a_call_is_stopped_with_its_outcome_unknown_when_nobody_told_its_end_and_not_w
 #[test]
 fn a_call_that_began_with_the_number_of_one_that_was_lost_is_not_taken_for_it() {
     // An agent may number its calls again with each turn. The call of the turn that a person stopped was stopped by a person, whatever became of a call that had its number before it.
+    // Mended to the right fact: a turn is what a message of the person begins (`turn_start`), so the second turn has its message; without it the second `c1` was the first call told again.
     let mut events = begin();
-    events.extend([command("c1"), done(How::Failed), Event::Started, command("c1"), done(How::Stopped)]);
+    events.extend([command("c1"), done(How::Failed), user("go on"), Event::Started, command("c1"), done(How::Stopped)]);
     let log = told(events);
     assert!(!log.outcome_unknown("c1"));
 }

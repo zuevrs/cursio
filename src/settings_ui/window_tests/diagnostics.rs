@@ -214,9 +214,11 @@ fn the_plugins_are_told_as_the_plugin_doctor_tells_them_and_a_server_that_does_n
     assert!(boxes.has("diagnostics-plugin-tidy") && boxes.has("diagnostics-plugin-waiting"), "{:?}", boxes.0.keys().filter(|key| key.starts_with("diagnostics-")).collect::<Vec<_>>());
     let table = rows(cx, &view);
     assert_eq!(table.iter().find(|(title, _)| *title == "Plugin check").map(|(_, said)| said.as_str()), Some("1 of 2 need a look"));
-    assert_eq!(table.iter().find(|(title, _)| *title == "Tidy").map(|(_, said)| said.as_str()), Some("running"));
+    // Mended to the new fact: the word at the right of a plugin's row is its state, and the line under the name says what to do and is left out where it would only say the state again. A plugin
+    // that runs has no line, and one that waits begins at what to do, without the state in front of it.
+    assert_eq!(table.iter().find(|(title, _)| *title == "Tidy").map(|(_, said)| said.as_str()), Some(""));
     let waiting = table.iter().find(|(title, _)| *title == "waiting").map(|(_, said)| said.clone()).unwrap_or_default();
-    assert!(waiting.starts_with("needs approval: plugin.toml or the program it runs"), "{waiting}");
+    assert!(waiting.starts_with("plugin.toml or the program it runs"), "{waiting}");
     let seen = said(cx, &view);
     assert!(seen.contains("  diagnostics plugin tidy: running; running\n"), "{seen}");
     assert!(seen.contains("  diagnostics plugin waiting: needs approval; needs approval: plugin.toml"), "{seen}");
