@@ -77,8 +77,10 @@ fn a_removal_that_failed_is_told_to_the_page_as_well_as_to_the_window(cx: &mut T
 
 #[gpui_kit::test]
 fn a_session_that_cannot_remove_says_so_to_the_page_too_and_waits_for_nothing(cx: &mut TestAppContext) {
-    // The window has no server that reads the request, as a session that an older Cursio started has none.
+    // The window has no server that reads the request, as a session that an older Cursio started has none. Said outright: the greeting of the private server and the close of the
+    // test race each other, and a greeting that came first would have the window send the request and wait for an answer.
     let (_guard, handle, view) = window(cx, quiet_with_a_tab());
+    view.read_with(cx, |ws, _| ws.session.set_reads_for_test(&[]));
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.plugin_do(PluginDo::Remove("demo".to_string()), window, cx))).unwrap();
     let (said, messages, waiting) = view.read_with(cx, |ws, _| (ws.plugin_progress().cloned(), ws.plugin_state.toasts.shown().len(), ws.plugin_state.removing.clone()));
     let said = said.expect("the page is told");
