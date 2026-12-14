@@ -115,6 +115,7 @@ use crate::wire::AgentState;
 pub use self::child::{Stage, stage_of};
 pub use self::cli::command;
 pub(crate) use self::cli::exit_words;
+pub(crate) use self::cli::is_system_status;
 pub(crate) use self::cli::program_text;
 // The band of a Thread reads the code back from the note that the engine made of it.
 #[allow(unused_imports)]

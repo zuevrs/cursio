@@ -176,6 +176,22 @@ fn what_a_command_said_last_when_it_ended_with_an_error_is_one_line_cut_between_
     });
 }
 
+/// A program that Windows ended is told with its status in hex and in words (`acp::exit_words`, the one table of every line of a program's end), and the line is still read as it was: the last line
+/// that the program printed comes after the first `: `, which the words of a status have none of.
+#[test]
+fn a_command_that_windows_ended_is_told_with_its_status_in_words_and_a_code_it_chose_with_the_number() {
+    for (code, windows) in [(0xC000_0005_u32 as i32, "0xC0000005, access violation"), (0xC000_0135_u32 as i32, "0xC0000135, a library it needs was not found"), (0xC000_0374_u32 as i32, "0xC0000374")] {
+        let code_words = if cfg!(windows) { windows.to_string() } else { code.to_string() };
+        assert_eq!(ended_badly(Some(code), b"nothing\n"), format!("it ended with code {code_words}: nothing"));
+        assert_eq!(ended_badly(Some(code), b""), format!("it ended with code {code_words}"));
+        assert_eq!(Why::of(&ended_badly(Some(code), b"nothing\n"), "Codex", Duration::from_secs(30)), Why::Ended { said: Some("nothing".to_string()) });
+        assert_eq!(Why::of(&ended_badly(Some(code), b""), "Codex", Duration::from_secs(30)), Why::Ended { said: None });
+    }
+    for code in [1, 2, 127, 137, -1] {
+        assert_eq!(ended_badly(Some(code), b""), format!("it ended with code {code}"));
+    }
+}
+
 // ---- a command, through programs that stand in ------------------------------------------------
 
 #[cfg(unix)]

@@ -156,6 +156,32 @@ pub fn cannot(verb: &str, what: impl Display, error: &Error) -> String {
     tr_f!("cannot {verb} {what}: {why}", verb = verb, what = what, why = why(error))
 }
 
+/// What is said of links that were made as what an account that may not make a link can make (`os_fs::Linked`): `1 link to a folder was made as a junction, as making links needs
+/// Developer Mode or an administrator`, and the same of the links to files, which are made as copies. A link that was made as a link is not said, and the line is empty where every one was.
+pub fn stood_in_words(made: &[crate::os_fs::Linked]) -> String {
+    use crate::os_fs::Linked;
+    let count = |how: Linked| made.iter().filter(|one| **one == how).count();
+    let (junctions, copies) = (count(Linked::Junction), count(Linked::Copy));
+    let mut said = Vec::new();
+    if junctions > 0 {
+        said.push(tr_n!(
+            junctions,
+            "{shown} link to a folder was made as a junction, as making links needs Developer Mode or an administrator",
+            "{shown} links to folders were made as junctions, as making links needs Developer Mode or an administrator",
+            shown = crate::diff::thousands(junctions)
+        ));
+    }
+    if copies > 0 {
+        said.push(tr_n!(
+            copies,
+            "{shown} link to a file was made as a copy, as making links needs Developer Mode or an administrator",
+            "{shown} links to files were made as copies, as making links needs Developer Mode or an administrator",
+            shown = crate::diff::thousands(copies)
+        ));
+    }
+    said.join(", ")
+}
+
 /// What a program that did not start says: `git was not found` where it is not there, and else why it did not start.
 pub fn not_started(program: impl Display, error: &Error) -> String {
     match error.kind() {

@@ -91,7 +91,6 @@ pub fn set_file_mode(file: &std::fs::File, mode: u32) -> io::Result<()> {
 
 /// The words of a link that Windows refused for want of the right to make one: a link is made there by an account that is an
 /// administrator or by one that has turned Developer Mode on, and an ordinary account on an ordinary install has neither.
-#[cfg(any(windows, test))]
 const NEEDS_PRIVILEGE: &str = "needs Developer Mode or an administrator on Windows";
 
 /// What Windows calls `ERROR_PRIVILEGE_NOT_HELD`: the number of the refusal that `symlink_file` and `symlink_dir` give.
@@ -184,6 +183,99 @@ pub fn link_folder(original: &Path, link: &Path) -> io::Result<()> {
             done => done,
         }
     }
+}
+
+/// What a junction is on a system that has none: nothing is made. `stand_in_with` asks for one only after a refusal that only Windows gives.
+#[cfg(not(windows))]
+fn junction(_original: &Path, _link: &Path) -> io::Result<()> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "a junction is made on Windows only"))
+}
+
+/// How the link that was asked for stands where it was made (`link_or_stand_in`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Linked {
+    /// The symbolic link that was asked for.
+    Symbolic,
+    /// A junction to the folder that the link led to: Windows made no symbolic link for want of a right that the account has not, and a junction asks for none.
+    Junction,
+    /// A copy of the file that the link led to, which is what can stand there where no link to a file can be made: the file as it was when the copy was made, and no link to it.
+    Copy,
+}
+
+impl Linked {
+    /// What stands there, as a line that is not translated says it (the command line's): `symbolic link`, `junction`, `copy`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Linked::Symbolic => "symbolic link",
+            Linked::Junction => "junction",
+            Linked::Copy => "copy",
+        }
+    }
+}
+
+/// Makes `link` lead to `original` as far as the account may: the symbolic link that was asked for, and where Windows refuses it for want of the right to make one (`NEEDS_PRIVILEGE`: an
+/// account with no Developer Mode that is no administrator, which is an ordinary account on an ordinary install) what can be made with no right: a junction to the folder that `original`
+/// is, and a copy of the file that it is. A relative `original` is read from the folder `read_from`: the folder of the link for a link that is put back where it was, and for a link that
+/// is copied the folder of the link that it is copied from, where what it leads to is. `copy_within` keeps the files that are copied to those of one folder, for a caller that puts a link back
+/// into a project and must not make a file of the project out of what lies outside it. A link that leads nowhere, or to a place that is not of the disks of this computer (`is_far`: it is not asked of the disk),
+/// or to what is neither a folder nor a file, is not stood in for, and neither is a refusal for any other cause: each is told as it was. A stand-in that cannot be made leaves nothing behind
+/// and is told with the refusal that came first, which says what the person can do about it.
+pub fn link_or_stand_in(original: &Path, link: &Path, read_from: &Path, copy_within: Option<&Path>) -> io::Result<Linked> {
+    stand_in_with(original, link, read_from, copy_within, &|original, link| symlink(original, link), &junction)
+}
+
+/// `link_or_stand_in` with the makers of the link and of the junction given, so that a test may refuse the one and look at what is asked of the other.
+fn stand_in_with(
+    original: &Path,
+    link: &Path,
+    read_from: &Path,
+    copy_within: Option<&Path>,
+    link_with: &dyn Fn(&Path, &Path) -> io::Result<()>,
+    junction_with: &dyn Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<Linked> {
+    let refused = match link_with(original, link) {
+        Ok(()) => return Ok(Linked::Symbolic),
+        Err(refused) => refused,
+    };
+    // Only a refusal for want of the right is mended: any other (a name that is taken, a folder that may not be written in) is met again by what would stand in.
+    if refused.kind() != io::ErrorKind::PermissionDenied || refused.to_string() != NEEDS_PRIVILEGE {
+        return Err(refused);
+    }
+    let there = if original.is_absolute() { original.to_path_buf() } else { read_from.join(original) };
+    if is_far(&there) {
+        return Err(refused);
+    }
+    let Ok(meta) = std::fs::metadata(&there) else { return Err(refused) };
+    let told = |what: &str, why: io::Error| {
+        io::Error::new(io::ErrorKind::PermissionDenied, format!("{refused}, and {what} could not be made either: {}", crate::io_words::why(&why)))
+    };
+    if meta.is_dir() {
+        // A junction is given the whole place of the folder, where a symbolic link may be relative.
+        let whole = canonical(&there).unwrap_or(there);
+        return junction_with(&whole, link).map(|()| Linked::Junction).map_err(|why| told("a junction", why));
+    }
+    if meta.is_file() {
+        if let Some(root) = copy_within
+            && !canonical(&there).is_ok_and(|real| canonical(root).is_ok_and(|root| is_within(&real, &root)))
+        {
+            return Err(refused);
+        }
+        return copy_new(&there, link).map(|()| Linked::Copy).map_err(|why| told("a copy", why));
+    }
+    Err(refused)
+}
+
+/// The bytes and the mode of the file `from` as the file `to`, which is not there yet: the name is taken with `create_new`, so that a file, or a link, that has come to `to` since it was looked at is
+/// never written over and never written through (`std::fs::copy` opens its target to create or empty it, and follows a link that is there). A copy that fails half way is taken away again.
+pub fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+    let mut source = std::fs::File::open(from)?;
+    let mut target = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    let done = io::copy(&mut source, &mut target).and_then(|_| source.metadata()).and_then(|meta| target.set_permissions(meta.permissions()));
+    if done.is_err() {
+        drop(target);
+        let _ = std::fs::remove_file(to);
+    }
+    done
 }
 
 /// Takes away a link that `symlink` or `link_folder` made, and nothing that it leads to. A Unix takes away the name. On Windows a link to a
@@ -1104,6 +1196,9 @@ mod twins {
 
 #[cfg(test)]
 mod link_tests;
+
+#[cfg(test)]
+mod stand_in_tests;
 
 #[cfg(test)]
 mod hostile_tests;

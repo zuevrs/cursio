@@ -625,11 +625,20 @@ fn undo_puts_a_file_back_with_the_line_ends_that_core_autocrlf_asks_for() {
     let report = undo(&p.dir, &start, &end, &[]).unwrap();
     assert_eq!(report.restored, ["a.txt"]);
     assert_eq!(bytes_of(&p, "a.txt"), b"one\r\ntwo\r\n");
-    // `input` converts when it adds and writes the blob as it is: what git does, and so what an undo does.
+    // `input` converts when it adds, so the blob has LF; but the file had CRLF when this turn began, and an undo gives back the bytes that the file had, not the ones that the blob has
+    // (a file that comes back with other line ends than it had is a change that nobody made: the next `git diff` of it is every line). Git does not know this file (it is not committed),
+    // so what stands there now is looked at, and it has CRLF.
     p.run(&["config", "core.autocrlf", "input"]);
     let (start, end) = a_turn_that_writes(&p, "a.txt", b"five\r\n");
+    assert_eq!(p.show(&format!("{}:a.txt", start.commit)), b"one\ntwo\n", "the blob has LF");
     undo(&p.dir, &start, &end, &[]).unwrap();
-    assert_eq!(bytes_of(&p, "a.txt"), b"one\ntwo\n", "`input` does not change what it writes");
+    assert_eq!(bytes_of(&p, "a.txt"), b"one\r\ntwo\r\n", "a file that had CRLF comes back with CRLF where `input` is asked");
+    // And a file that git knows and that had LF only comes back with LF only, as `input` keeps the work tree, though the agent wrote CRLF: the index says what it had.
+    p.write_bytes("b.txt", b"one\ntwo\n");
+    p.commit_all("b");
+    let (start, end) = a_turn_that_writes(&p, "b.txt", b"five\r\n");
+    undo(&p.dir, &start, &end, &[]).unwrap();
+    assert_eq!(bytes_of(&p, "b.txt"), b"one\ntwo\n", "a file that had LF comes back with LF");
 }
 
 #[test]

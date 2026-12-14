@@ -531,6 +531,25 @@ fn the_words_of_each_ending_say_the_cause_and_what_is_left_to_do() {
 }
 
 #[test]
+fn a_helper_that_windows_ended_is_told_with_its_status_in_words_and_not_as_a_code_that_is_not_known() {
+    use ends::{Ending, ending_note, ending_words};
+    for (code, windows) in [(0xC000_0005_u32 as i32, "0xC0000005, access violation"), (0xC000_0135_u32 as i32, "0xC0000135, a library it needs was not found"), (0xC000_0374_u32 as i32, "0xC0000374")] {
+        let (said, note) = (ending_words("builder", 9, Ending::Exited(code), None), ending_note("builder", Ending::Exited(code)));
+        if cfg!(windows) {
+            assert_eq!(said, format!("pane 9 (builder) ended before it finished (exit code {windows}) (read what it printed: cursio read 9)"));
+            assert_eq!(note, format!("builder ended before it finished (exit code {windows})"));
+        } else {
+            // A system that ends no program with a status has none to say: a number that is none of a program's is not known, as it was.
+            assert_eq!(said, "pane 9 (builder) ended before it finished; its exit code is not known (read what it printed: cursio read 9)");
+            assert_eq!(note, "builder ended before it finished");
+        }
+    }
+    // What a program chose is a number, on every system.
+    assert_eq!(ending_words("builder", 9, Ending::Exited(3), Some("make")), "pane 9 (builder) exited with code 3 before it finished; it last said it was doing: \"make\" (read what it printed: cursio read 9)");
+    assert_eq!(ending_note("builder", Ending::Exited(3)), "builder exited with code 3 before it finished");
+}
+
+#[test]
 fn what_a_helper_said_is_taken_out_of_secrets_and_cut_before_it_is_told() {
     let server = Server::new_test_server();
     server.remember_in(&scratch::fresh("helper-end-secret"));

@@ -296,6 +296,12 @@ pub fn restored_words(report: &Report) -> String {
         said.push_str(", ");
         said.push_str(&tr_f!("{shown} could not be restored", shown = crate::diff::thousands(left)));
     }
+    // A link that came back as what an account that may not make links can make is said with the way, for it is not the link that was there.
+    let stood_in = crate::io_words::stood_in_words(&report.stood_in.iter().map(|(_, how)| *how).collect::<Vec<_>>());
+    if !stood_in.is_empty() {
+        said.push_str(", ");
+        said.push_str(&stood_in);
+    }
     said
 }
 
@@ -419,6 +425,23 @@ mod tests {
         let failed = Skipped { path: "x".into(), why: Why::Failed("no".into()) };
         // Mended: what could not be done says `restored`, the word of what was done.
         assert_eq!(restored_words(&report(&["a"], &[], vec![failed])), "1 file restored, 1 could not be restored");
+    }
+
+    #[test]
+    fn a_link_that_came_back_as_a_junction_or_a_copy_is_said_so_with_what_the_person_can_do_and_a_link_that_came_back_as_a_link_is_not() {
+        use crate::os_fs::Linked;
+        let report = |stood_in: Vec<(&str, Linked)>| Report {
+            restored: ["a", "b", "c", "d"].iter().map(|path| path.to_string()).collect(),
+            stood_in: stood_in.into_iter().map(|(path, how)| (path.to_string(), how)).collect(),
+            ..Report::default()
+        };
+        assert_eq!(restored_words(&report(vec![])), "4 files restored");
+        let one = restored_words(&report(vec![("b", Linked::Junction)]));
+        assert!(one.starts_with("4 files restored, 1 link to a folder was made as a junction"), "{one}");
+        assert!(one.contains("Developer Mode") && one.contains("administrator"), "the line says what lets an account make links: {one}");
+        let two = restored_words(&report(vec![("b", Linked::Copy), ("c", Linked::Copy), ("d", Linked::Junction)]));
+        assert!(two.contains("1 link to a folder was made as a junction") && two.contains("2 links to files were made as copies"), "{two}");
+        assert_eq!(restored_words(&report(vec![("a", Linked::Symbolic)])), "4 files restored", "a link that came back as a link is not said");
     }
 
     #[test]

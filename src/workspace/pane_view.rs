@@ -522,7 +522,7 @@ pub(super) fn ended_words(exited: Option<i32>, lost: bool, reconnecting: bool, w
             Some(machine) => tr_f!("Reconnecting to {machine}\u{2026}", machine = machine),
             None => tr!("reconnecting to Cursio's background server\u{2026}").to_string(),
         }),
-        (Some(code), _) => Some(tr_f!("exited with code {code}", code = code)),
+        (Some(code), _) => Some(tr_f!("exited with code {code}", code = crate::acp::exit_words(code))),
         _ => None,
     }
 }
@@ -3360,6 +3360,18 @@ mod tests {
         assert_eq!((well.place.as_deref(), well.branch.as_deref(), well.sentence.as_deref()), (Some("~/projects/alpha"), Some("main"), Some("Done")));
         let ended = quiet_words(ended_words(Some(1), false, false, None, None), Some("~/projects/alpha".into()), Some("main".into()), Some("Done".into()));
         assert_eq!((ended.place.as_deref(), ended.branch, ended.sentence), (Some("exited with code 1"), None, None));
+    }
+
+    #[test]
+    fn a_program_that_windows_ended_is_said_with_its_status_in_words_and_one_that_chose_its_code_with_the_number() {
+        // The words of every other line of a program's end (`acp::exit_words`): the status of Windows in hex and with its name, and any other code as the number it is.
+        for (code, windows) in [(0xC000_0005_u32 as i32, "0xC0000005, access violation"), (0xC000_0135_u32 as i32, "0xC0000135, a library it needs was not found"), (0xC000_0374_u32 as i32, "0xC0000374")] {
+            let said = ended_words(Some(code), false, false, None, None).unwrap();
+            assert_eq!(said, format!("exited with code {}", if cfg!(windows) { windows.to_string() } else { code.to_string() }));
+        }
+        for code in [1, 2, 127, 130, -1] {
+            assert_eq!(ended_words(Some(code), false, false, None, None), Some(format!("exited with code {code}")));
+        }
     }
 
     #[test]

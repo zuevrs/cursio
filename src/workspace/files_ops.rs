@@ -117,8 +117,10 @@ fn taken(path: &Path) -> bool {
 
 /// Puts a copy of `from` (a file, a link or a folder with all that is in it) into the folder `into`, under a name that is free there, and says where it is. A link is
 /// copied as a link and never followed, so that a folder that links to its own parent is not copied for ever and a link out of the project stays a link. A copy that
-/// failed half way leaves what it made: nothing here removes a file.
-pub(super) fn paste(from: &Path, into: &Path) -> Result<PathBuf, Trouble> {
+/// failed half way leaves what it made: nothing here removes a file. Where the account may not make a link (Windows without Developer Mode, for an account that is no administrator) a link is
+/// made as what can be made without the right: a junction for a link to a folder and a copy of the file for a link to one (`os_fs::link_or_stand_in`), and the answer has each of those, so
+/// that the paste can say it.
+pub(super) fn paste_noted(from: &Path, into: &Path) -> Result<(PathBuf, Vec<crate::os_fs::Linked>), Trouble> {
     let meta = match std::fs::symlink_metadata(from) {
         Ok(meta) => meta,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(Trouble::Gone),
@@ -135,8 +137,15 @@ pub(super) fn paste(from: &Path, into: &Path) -> Result<PathBuf, Trouble> {
     }
     let name = from.file_name().ok_or(Trouble::Gone)?;
     let to = free_name(into, name, meta.is_dir()).map_err(|error| Trouble::not_pasted(from, &error))?;
-    copy_all(from, &to).map_err(|error| Trouble::not_pasted(from, &error))?;
-    Ok(to)
+    let mut stood_in = Vec::new();
+    copy_all(from, &to, &mut stood_in).map_err(|error| Trouble::not_pasted(from, &error))?;
+    Ok((to, stood_in))
+}
+
+/// `paste_noted` for the places that want the path and no more.
+#[cfg(test)]
+pub(super) fn paste(from: &Path, into: &Path) -> Result<PathBuf, Trouble> {
+    paste_noted(from, into).map(|(made, _)| made)
 }
 
 /// The folder that a paste onto the row `target` goes into: the row itself when it is a folder, the folder beside it when it is a file, and none when the row has gone since the
@@ -149,22 +158,34 @@ fn paste_place(target: &Path) -> Option<PathBuf> {
     }
 }
 
-/// `paste` onto the row `target` of the list: into it when it is a folder, beside it when it is a file (`paste_place`).
-pub(super) fn paste_onto(from: &Path, target: &Path) -> Result<PathBuf, Trouble> {
+/// `paste_noted` onto the row `target` of the list: into it when it is a folder, beside it when it is a file (`paste_place`).
+pub(super) fn paste_onto_noted(from: &Path, target: &Path) -> Result<(PathBuf, Vec<crate::os_fs::Linked>), Trouble> {
     let into = paste_place(target).ok_or(Trouble::NoFolder)?;
-    paste(from, &into)
+    paste_noted(from, &into)
 }
 
-/// `from` as `to`, which is not there yet.
-fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
+/// `paste_onto_noted` for the places that want the path and no more.
+#[cfg(test)]
+pub(super) fn paste_onto(from: &Path, target: &Path) -> Result<PathBuf, Trouble> {
+    paste_onto_noted(from, target).map(|(made, _)| made)
+}
+
+/// `from` as `to`, which is not there yet. A link is made as a link, and where the account may not make one as what stands in for it (`os_fs::link_or_stand_in`), which `stood_in` is
+/// given: a link to a file is copied from where it leads, wherever that is, as the person asked for the link to be copied and can see it.
+fn copy_all(from: &Path, to: &Path, stood_in: &mut Vec<crate::os_fs::Linked>) -> io::Result<()> {
     let kind = std::fs::symlink_metadata(from)?.file_type();
     if kind.is_symlink() {
-        crate::os_fs::symlink(std::fs::read_link(from)?, to)
+        // A target that is a relative path leads from the folder of the link that is copied, and a junction is made to the place that it leads to.
+        let how = crate::os_fs::link_or_stand_in(&std::fs::read_link(from)?, to, from.parent().unwrap_or(from), None)?;
+        if how != crate::os_fs::Linked::Symbolic {
+            stood_in.push(how);
+        }
+        Ok(())
     } else if kind.is_dir() {
         std::fs::create_dir(to)?;
         for entry in std::fs::read_dir(from)? {
             let entry = entry?;
-            copy_all(&entry.path(), &to.join(entry.file_name()))?;
+            copy_all(&entry.path(), &to.join(entry.file_name()), stood_in)?;
         }
         // The folder is given what the original has once it is full, so that a folder that may not be written into is still copied whole. A system that
         // will not take the mode (an access list that says otherwise) leaves the folder with the mode that a new one has, which is no reason to say the paste failed.
@@ -186,6 +207,15 @@ pub(super) fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
     let mut target = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
     io::copy(&mut source, &mut target)?;
     target.set_permissions(source.metadata()?.permissions())
+}
+
+/// What a paste says when it is over: `Pasted notes.txt.`, and after it what the links in it were made as where the account may not make a link (`io_words::stood_in_words`).
+pub(super) fn pasted_words(made: &Path, stood_in: &[crate::os_fs::Linked]) -> String {
+    let said = tr_f!("Pasted {name}.", name = shown(made));
+    match crate::io_words::stood_in_words(stood_in) {
+        links if links.is_empty() => said,
+        links => format!("{said} {links}."),
+    }
 }
 
 /// The call that moves a path to the Trash: the system's own, or a stand-in that a test puts in its place. It says in a sentence why when it could not.
@@ -229,18 +259,18 @@ impl Workspace {
         // A row that is a folder takes the paste into it; a file's takes it beside the file; a row of a folder that went since the list was drawn takes nothing. Which of them it is is
         // asked of its disk with the paste, on a thread of its own: a row on a mount that does not answer would hold the window here.
         cx.spawn(async move |this, cx| {
-            let done = cx.background_executor().spawn(async move { paste_onto(&from, &target) }).await;
+            let done = cx.background_executor().spawn(async move { paste_onto_noted(&from, &target) }).await;
             let _ = this.update(cx, |this, cx| this.files_pasted(done, cx));
         })
         .detach();
     }
 
     /// What the panel does when a paste is over: the copy is shown in its place, and said, or the trouble is.
-    fn files_pasted(&mut self, done: Result<PathBuf, Trouble>, cx: &mut Context<Self>) {
+    fn files_pasted(&mut self, done: Result<(PathBuf, Vec<crate::os_fs::Linked>), Trouble>, cx: &mut Context<Self>) {
         match done {
-            Ok(made) => {
+            Ok((made, stood_in)) => {
                 self.files_show_new(&made, cx);
-                self.say_here(tr_f!("Pasted {name}.", name = shown(&made)), false, cx);
+                self.say_here(pasted_words(&made, &stood_in), false, cx);
             }
             Err(trouble) => self.say_here_error(trouble.words(), cx),
         }

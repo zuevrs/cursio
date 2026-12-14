@@ -387,8 +387,8 @@ fn ended_badly(code: Option<i32>, stderr: &[u8]) -> String {
         .find(|line| !line.is_empty())
         .map(|line| crate::graphemes::head(&line, 200).to_string());
     match (code, last) {
-        (Some(code), Some(last)) => format!("it ended with code {code}: {last}"),
-        (Some(code), None) => format!("it ended with code {code}"),
+        (Some(code), Some(last)) => format!("it ended with code {}: {last}", crate::acp::exit_words(code)),
+        (Some(code), None) => format!("it ended with code {}", crate::acp::exit_words(code)),
         (None, _) => "it was ended before it printed the models".to_string(),
     }
 }

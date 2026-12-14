@@ -1,7 +1,7 @@
 //! Copy and Paste of the Files tree (`b3369`, `files_ops.rs`): what a paste names, what it copies, what it will not do, and the lines of the menu that these are behind. The
 //! files are those of a folder made for the test; a test that writes where it may not or that needs a link is for a system that has them.
 
-use super::files_ops::{Trouble, free_name, more_items, paste, paste_onto};
+use super::files_ops::{Trouble, free_name, more_items, paste, paste_noted, paste_onto, pasted_words};
 use super::*;
 use crate::testkit::scratch::Scratch;
 use std::ffi::OsStr;
@@ -248,4 +248,45 @@ fn the_menu_has_copy_for_a_file_and_a_folder_and_paste_once_something_was_copied
             assert!(!said.contains("delete") && !said.contains("remove") && !said.contains("erase"), "{said}");
         }
     }
+}
+
+#[test]
+fn a_link_that_is_pasted_stays_a_link_or_is_made_as_what_an_account_that_may_not_make_one_can_make_and_the_paste_says_which() {
+    use crate::os_fs::Linked;
+    let scratch = Scratch::new("ops-link");
+    let root = scratch.create();
+    let (shared, into) = (root.join("shared"), root.join("into"));
+    fs::create_dir_all(&shared).unwrap();
+    fs::create_dir_all(&into).unwrap();
+    fs::write(shared.join("inside.txt"), "inside").unwrap();
+    fs::write(root.join("a.txt"), "a").unwrap();
+    let is_link = |path: &Path| fs::symlink_metadata(path).unwrap().file_type().is_symlink();
+
+    // A link to a folder, as this account can make one (a junction where it may not make a link): it is pasted as a link, or as a junction, and leads to the same files.
+    let to_folder = root.join("to-shared");
+    crate::os_fs::link_folder(&shared, &to_folder).unwrap();
+    let (made, stood_in) = paste_noted(&to_folder, &into).unwrap();
+    assert!(is_link(&made), "a link to a folder is not followed and its files are not copied: {made:?}");
+    assert_eq!(fs::read_to_string(made.join("inside.txt")).unwrap(), "inside", "the link that was pasted leads where the first one did");
+    assert!(stood_in.is_empty() || stood_in == [Linked::Junction], "{stood_in:?}");
+
+    // A link to a file, where this account may make one: a copy of the file is made only where it may not.
+    let to_file = root.join("to-a.txt");
+    if crate::os_fs::symlink(root.join("a.txt"), &to_file).is_ok() {
+        let (made, stood_in) = paste_noted(&to_file, &into).unwrap();
+        assert_eq!(fs::read_to_string(&made).unwrap(), "a");
+        assert!(stood_in.is_empty() == is_link(&made), "a link says nothing, and what stands in for one is told: {stood_in:?}");
+        assert!(stood_in.is_empty() || stood_in == [Linked::Copy], "{stood_in:?}");
+    }
+}
+
+#[test]
+fn a_paste_says_what_the_links_in_it_were_made_as_only_when_they_were_not_made_as_links() {
+    use crate::os_fs::Linked;
+    let made = Path::new("folder").join("b.txt");
+    assert_eq!(pasted_words(&made, &[]), "Pasted b.txt.");
+    assert_eq!(pasted_words(&made, &[Linked::Symbolic]), "Pasted b.txt.", "a link that was made as a link is not told");
+    let said = pasted_words(&made, &[Linked::Junction, Linked::Copy, Linked::Copy]);
+    assert!(said.starts_with("Pasted b.txt. 1 link to a folder was made as a junction, 2 links to files were made as copies"), "{said}");
+    assert!(said.contains("Developer Mode or an administrator") && said.ends_with('.'), "the line says what lets an account make links: {said}");
 }

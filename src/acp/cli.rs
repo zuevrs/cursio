@@ -614,10 +614,12 @@ pub fn command(args: &[String]) -> i32 {
             return 2;
         }
     };
-    // A folder that is not there is said alone: the line was right, and the usage is for a line that is not (b438).
+    // A folder that is not there is said alone: the line was right, and the usage is for a line that is not (b438). A Thread of the window is told it as well, as any start that ends
+    // before its agent is up is, for with nothing but this line on its screen it read `stopped (exit code 2)`.
     if let Some(line) = folder_line(&options.cwd) {
-        eprintln!("{line}");
-        return 2;
+        let (code, technical, events) = folder_failure_events(&options, &line);
+        say_failed_start(&mut std::io::stdout(), &mut std::io::stderr(), chat::token_here().as_ref(), &events, &technical);
+        return code;
     }
     if options.list {
         return super::list::run(options);
@@ -1673,6 +1675,12 @@ pub(crate) fn exit_words(code: i32) -> String {
     code.to_string()
 }
 
+/// Whether `exit_words` says `code` as a status of the system, in words, and not as the number that a program chose: only Windows ends a program with one. The lines that a program's end
+/// is told in (a Thread's, a pane's, a helper's, a read of models or of sessions) say a status as `exit_words` does, and one that is none as the number it is.
+pub(crate) fn is_system_status(code: i32) -> bool {
+    exit_words(code) != code.to_string()
+}
+
 /// The code that `exit_words` put first in `text`, as the number it was (what follows it up to the closing bracket is its name, and is let go of): the one place that reads
 /// back what `exit_words` wrote, so that the band of a Thread still has the code of a program that Windows ended.
 pub(crate) fn exit_code_of(text: &str) -> Option<i32> {
@@ -1696,6 +1704,16 @@ pub(crate) fn spawn_failure_events(options: &Options, program: &str, error: &std
         chat::Event::Over,
     ];
     (code, technical, events)
+}
+
+/// What `cursio acp` tells the window where the folder that its agent is to work in is no folder (`options::folder_line` is the line): in the shape of any start that ends before its agent is up
+/// (`spawn_failure_events`), who the Thread is with and where it was to work, a note that says in a sentence what is the matter and what to do (as the note of a folder that goes while a Thread
+/// runs does, `Engine::removed_note`) with the words of the line under it, and the end. The exit code is 2, as it was, and the line is for the pane's own screen and for `agent start`.
+pub(crate) fn folder_failure_events(options: &Options, line: &str) -> (i32, String, [chat::Event; 3]) {
+    let words = line.strip_prefix("cursio: acp: ").unwrap_or(line);
+    let sentence = tr!("This Thread has no folder to work in. Start a new Thread in the project to go on.");
+    let events = [failed_hello(options), chat::Event::Note { text: format!("{sentence}\n{words}"), bad: true }, chat::Event::Over];
+    (2, line.to_string(), events)
 }
 
 /// The `Hello` of a Thread whose start ended before its agent was up (`ready: false`): who it is with, the folder it works in, and the session that it was to go back to. The

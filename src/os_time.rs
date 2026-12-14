@@ -346,35 +346,11 @@ pub fn thread_cpu_ms() -> f64 {
 }
 
 /// The CPU time that this thread has used so far, in milliseconds: what a frame costs when the machine is busy with other work, which
-/// the clock on the wall counts as well. Windows counts it in two parts, the time in the kernel and the time in the program, each as a
-/// number of 100 nanoseconds, and the two together are what a Unix calls the CPU time of the thread.
+/// the clock on the wall counts as well. Windows counts it in two parts, the time in the kernel and the time in the program, and the two together are what a Unix calls the CPU time of the
+/// thread: the one call that asks it is `os_query::thread_cpu` (a system that does not say is 0, as it was).
 #[cfg(windows)]
 pub fn thread_cpu_ms() -> f64 {
-    use std::ffi::c_void;
-
-    /// A `FILETIME`: a count of 100 nanoseconds, in two halves.
-    #[repr(C)]
-    #[derive(Clone, Copy, Default)]
-    struct FileTime {
-        low: u32,
-        high: u32,
-    }
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn GetCurrentThread() -> *mut c_void;
-        fn GetThreadTimes(thread: *mut c_void, created: *mut FileTime, exited: *mut FileTime, kernel: *mut FileTime, user: *mut FileTime) -> i32;
-    }
-
-    let (mut created, mut exited, mut kernel, mut user) = (FileTime::default(), FileTime::default(), FileTime::default(), FileTime::default());
-    // SAFETY: the handle of the calling thread is a pseudo handle that needs no closing, and the four times are memory of ours that the
-    // call fills in.
-    let read = unsafe { GetThreadTimes(GetCurrentThread(), &mut created, &mut exited, &mut kernel, &mut user) };
-    if read == 0 {
-        return 0.0;
-    }
-    let ticks = |time: FileTime| ((u64::from(time.high) << 32) | u64::from(time.low)) as f64;
-    (ticks(kernel) + ticks(user)) / 10_000.0
+    crate::os_query::thread_cpu().map_or(0.0, |used| used.as_secs_f64() * 1000.0)
 }
 
 #[cfg(test)]

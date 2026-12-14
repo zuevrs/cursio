@@ -402,6 +402,9 @@ pub struct Report {
     /// What the agent made, taken away.
     pub deleted: Vec<String>,
     pub skipped: Vec<Skipped>,
+    /// The links among what was put back that came back as what an account that may not make a link can make: a junction for a link to a folder, a copy for a link to a file
+    /// (`os_fs::link_or_stand_in`), by their paths. A link that came back as a link is not here.
+    pub stood_in: Vec<(String, crate::os_fs::Linked)>,
     /// The checkpoints around the undo (none for a plan, and none when there was nothing to write; `after` also none
     /// when it could not be made, the undo having been done all the same): to undo the undo, give these to `undo` as the
     /// start and the end.
@@ -2189,8 +2192,10 @@ fn way_is_plain(top: &Path, rel: &Path, make: bool) -> std::io::Result<bool> {
 /// Writes a path as an entry says: made beside it and moved into place, so that a reader never sees half of it, and
 /// a link that is in the way is replaced and not written through. A file that is replaced keeps the permissions it has (a
 /// `secrets.json` that is 600 is not made readable by an undo), except that its executable bits are what git recorded; a file
-/// that is new has what git records, which is executable or not.
-fn put(top: &Path, rel: &Path, mode: u32, content: &[u8]) -> std::io::Result<()> {
+/// that is new has what git records, which is executable or not. A link is put back as the link, and where the account may not make one (Windows without Developer Mode, for an account
+/// that is no administrator) as what stands in for it (`os_fs::link_or_stand_in`): a junction for a link to a folder, a copy of the file for a link to one; the answer says which, and
+/// is none for a file.
+fn put(top: &Path, rel: &Path, mode: u32, content: &[u8]) -> std::io::Result<Option<crate::os_fs::Linked>> {
     static MADE: AtomicU32 = AtomicU32::new(0);
     let full = top.join(rel);
     let there = std::fs::symlink_metadata(&full).ok();
@@ -2198,8 +2203,12 @@ fn put(top: &Path, rel: &Path, mode: u32, content: &[u8]) -> std::io::Result<()>
         return Err(std::io::Error::other("it is a folder now"));
     }
     let temporary = full.with_file_name(format!(".cursio-undo-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
+    let in_the_way = there.is_some();
+    let mut how = None;
     let made = if mode == 0o120000 {
-        crate::os_fs::symlink(crate::os_fs::os_str_from_bytes(content), &temporary)
+        let target = crate::os_fs::os_str_from_bytes(content);
+        // A target that is a relative path is read from the folder of the link, and a file is copied only from within the project: what lies outside it is no file of the project.
+        crate::os_fs::link_or_stand_in(Path::new(&*target), &temporary, full.parent().unwrap_or(top), Some(top)).map(|made| how = Some(made))
     } else {
         let executable = mode & 0o111 != 0;
         // Only a file that is a file: a link that is in the way has no permissions that are anyone's.
@@ -2217,8 +2226,17 @@ fn put(top: &Path, rel: &Path, mode: u32, content: &[u8]) -> std::io::Result<()>
                 None => Ok(()),
             })
     };
-    made.and_then(|()| crate::os_fs::rename_over(&temporary, &full)).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temporary);
+    made.and_then(|()| {
+        // A link to a folder (a junction, or a symbolic link) is a folder to a rename on Windows, which puts nothing over a file or a link that is there: that is taken away first.
+        if cfg!(windows) && in_the_way && how.is_some() && std::fs::metadata(&temporary).is_ok_and(|meta| meta.is_dir()) {
+            crate::os_fs::remove_link(&full)?;
+        }
+        crate::os_fs::rename_over(&temporary, &full)
+    })
+    .map(|()| how)
+    .inspect_err(|_| {
+        // What was made beside it is taken away: a file, a link, or a junction, which is taken away as a link and never with what it leads to.
+        let _ = crate::os_fs::remove_link(&temporary);
     })
 }
 
@@ -2298,15 +2316,16 @@ fn blobs(git: &Git, ids: &[String]) -> Result<HashMap<String, Vec<u8>>> {
 enum Convert {
     /// A clean/smudge filter, which is a program: git runs it when it writes one, and an undo does not run programs. Left to git.
     Filter,
-    /// What git does by itself: the line ends (`text`, `eol`, `core.autocrlf`), `$Id$` (`ident`), the encoding
-    /// (`working-tree-encoding`). What goes back is what `git cat-file --filters` makes of the blob, which is what a checkout writes.
+    /// What git does by itself besides the line ends: `$Id$` (`ident`) and the encoding (`working-tree-encoding`), with the line ends too where the path has those. What goes back is what
+    /// `git cat-file --filters` makes of the blob, which is what a checkout writes.
     Own,
-    /// `core.autocrlf` alone, with no attribute of the path to say more. It writes CR LF where the blob has LF, whatever the file was before, and a blob has LF whichever the file had
-    /// (it is what git keeps of both): a file that had LF only (an agent's, a script's, one that a Mac wrote) came back longer than it was, 46 bytes as 49 (b1903). It is written with the
-    /// line ends that the file had when the checkpoint was made where the index can say them (`crlf_at_start`: the size that the file had when git last looked at it, against the length
-    /// of its blob), so that a file the agent rewrote with LF, or took away, comes back as it was; and where it cannot, as the file that stands there now is written (`has_crlf_now`):
-    /// git's way where that one has CR LF, and as the blob is where it has not.
-    Autocrlf,
+    /// The line ends alone: `core.autocrlf`, or an attribute that says no more of the path than its line ends (`text`, `eol`). Git writes CR LF where the blob has LF, whatever the file was before
+    /// (`core.autocrlf=input` writes LF whatever it was), and a blob has LF whichever the file had (it is what git keeps of both): a file that had LF only (an agent's, a script's, one that a Mac
+    /// wrote) came back longer than it was, 46 bytes as 49 (b1903), and one that had CR LF came back with LF where git is told to write that. It is written with the line ends that the file had
+    /// when the checkpoint was made where the index can say them (`crlf_at_start`: the size that the file had when git last looked at it, against the length of its blob), so that a file the
+    /// agent rewrote with LF, or took away, comes back as it was, byte for byte; and where it cannot, as the file that stands there now is written (`has_crlf_now`): with CR LF where that one
+    /// has them, and as the blob is where it has not.
+    LineEnds,
 }
 
 /// Whether `core.autocrlf` is set to anything but false: git then converts the line ends of every file it writes.
@@ -2339,12 +2358,17 @@ fn conversions(git: &Git, paths: &[&str]) -> Result<HashMap<String, Convert>> {
             // A program wins over what git does by itself.
             found.insert(path, Convert::Filter);
         } else {
-            found.entry(path).or_insert(Convert::Own);
+            // What says no more than the line ends of a path is told from what changes its content (`$Id$`, an encoding): the first is put back as the file was.
+            let wider = !matches!(attribute, b"text" | b"eol");
+            let one = found.entry(path).or_insert(if wider { Convert::Own } else { Convert::LineEnds });
+            if wider && *one == Convert::LineEnds {
+                *one = Convert::Own;
+            }
         }
     }
     if autocrlf_is_on(git)? {
         for path in paths {
-            found.entry((*path).to_string()).or_insert(Convert::Autocrlf);
+            found.entry((*path).to_string()).or_insert(Convert::LineEnds);
         }
     }
     Ok(found)
@@ -2436,6 +2460,30 @@ fn crlf_at_start(git: &Git, wanted: &[&str], content: &HashMap<String, Vec<u8>>)
 /// The content that git writes to the work tree for a path whose blob is `id`.
 fn converted(git: &Git, path: &str, id: &str) -> Result<Vec<u8>> {
     git.ask(&["cat-file", "--filters", &format!("--path={path}"), id])
+}
+
+/// Whether a blob is text that a file with CR LF was made of: git leaves a file alone that has a NUL in it (a file that is not text) or a CR on its own, and so does the undo.
+fn crlf_can_be_put_back(blob: &[u8]) -> bool {
+    blob.iter().enumerate().all(|(at, byte)| match byte {
+        0 => false,
+        b'\r' => blob.get(at + 1) == Some(&b'\n'),
+        _ => true,
+    })
+}
+
+/// The blob with CR LF where it has an LF on its own: the file that git took them out of when it was added, as it was (`crlf_can_be_put_back` says whether it may be), and what git writes where it
+/// is told to write them. Unlike git's own `--filters` it does so for `core.autocrlf=input` and for `eol=lf` too, where the file had them.
+fn with_crlf(blob: &[u8]) -> Vec<u8> {
+    let mut whole = Vec::with_capacity(blob.len() + blob.len() / 16);
+    let mut last = 0u8;
+    for &byte in blob {
+        if byte == b'\n' && last != b'\r' {
+            whole.push(b'\r');
+        }
+        whole.push(byte);
+        last = byte;
+    }
+    whole
 }
 
 /// The paths that differ between two trees, with what the second has there (none: it has not).
@@ -2589,11 +2637,11 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
     });
     let ids: Vec<String> = doing.iter().filter_map(|(_, _, act)| if let Act::Put(entry) = act { Some(entry.id.clone()) } else { None }).collect();
     let content = blobs(&git, &ids)?;
-    // The line ends that a file had at the start, for the files that only `core.autocrlf` decides the line ends of (what the index knows of them; a file that stands now with the
-    // other line ends than it had, or does not stand, is the reason to ask).
+    // The line ends that a file had at the start, for the files that only the line ends are decided of (`core.autocrlf`, `text`, `eol`): what the index knows of them; a file that stands now
+    // with the other line ends than it had, or does not stand, is the reason to ask.
     let plain: Vec<&str> = doing
         .iter()
-        .filter(|(path, _, act)| matches!(act, Act::Put(entry) if entry.mode != 0o120000) && conversion.get(path) == Some(&Convert::Autocrlf))
+        .filter(|(path, _, act)| matches!(act, Act::Put(entry) if entry.mode != 0o120000) && conversion.get(path) == Some(&Convert::LineEnds))
         .map(|(path, _, _)| path.as_str())
         .collect();
     let crlf_then = crlf_at_start(&git, &plain, &content);
@@ -2603,22 +2651,27 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
                 // (`blobs` fails for an object that git does not have, so this is never the case: but a file is never
                 // written empty for want of its content.)
                 Act::Put(entry) => match content.get(&entry.id) {
-                    // A link is its target and is never converted; the rest, when git converts it, is as git writes it.
+                    // A link is its target and is never converted. A file whose line ends are all that git changes is written as it was: the blob where it had LF only, and the blob with
+                    // CR LF where it had them (git's own writing would give it the other line ends, where it is told to write LF or CR LF for every file). The rest, when git converts it,
+                    // is as git writes it.
                     Some(bytes)
                         if entry.mode != 0o120000
-                            && conversion.get(&path) == Some(&Convert::Autocrlf)
+                            && conversion.get(&path) == Some(&Convert::LineEnds)
                             && !crlf_then.get(&path).copied().unwrap_or_else(|| has_crlf_now(&repo.top, &rel)) =>
                     {
                         put(&repo.top, &rel, entry.mode, bytes)
                     }
-                    Some(_) if entry.mode != 0o120000 && matches!(conversion.get(&path), Some(Convert::Own | Convert::Autocrlf)) => match converted(&git, &path, &entry.id) {
+                    Some(bytes) if entry.mode != 0o120000 && conversion.get(&path) == Some(&Convert::LineEnds) && crlf_can_be_put_back(bytes) => {
+                        put(&repo.top, &rel, entry.mode, &with_crlf(bytes))
+                    }
+                    Some(_) if entry.mode != 0o120000 && matches!(conversion.get(&path), Some(Convert::Own | Convert::LineEnds)) => match converted(&git, &path, &entry.id) {
                         Ok(bytes) => put(&repo.top, &rel, entry.mode, &bytes),
                         Err(error) => Err(std::io::Error::other(format!("git could not convert it: {error}"))),
                     },
                     Some(bytes) => put(&repo.top, &rel, entry.mode, bytes),
                     None => Err(std::io::Error::other("its content is not in git")),
                 },
-                Act::Remove => take_away(&repo.top, &rel),
+                Act::Remove => take_away(&repo.top, &rel).map(|()| None),
             },
             Ok(false) => {
                 report.skipped.push(Skipped { path, why: Why::Unsafe });
@@ -2627,8 +2680,14 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
             Err(error) => Err(error),
         };
         match (done, act) {
-            (Ok(()), Act::Put(_)) => report.restored.push(path),
-            (Ok(()), Act::Remove) => report.deleted.push(path),
+            (Ok(how), Act::Put(_)) => {
+                // A link that came back as a junction or as a copy is said: it is what the account could make, and not what was there.
+                if let Some(how) = how.filter(|how| *how != crate::os_fs::Linked::Symbolic) {
+                    report.stood_in.push((path.clone(), how));
+                }
+                report.restored.push(path);
+            }
+            (Ok(_), Act::Remove) => report.deleted.push(path),
             (Err(error), _) => report.skipped.push(Skipped { path, why: Why::Failed(crate::io_words::why(&error)) }),
         }
     }
@@ -3220,6 +3279,7 @@ fn json_of_report(report: &Report) -> serde_json::Value {
     serde_json::json!({
         "restored": report.restored,
         "deleted": report.deleted,
+        "stood_in": report.stood_in.iter().map(|(path, how)| serde_json::json!({"path": path, "as": how.word()})).collect::<Vec<_>>(),
         "skipped": report.skipped.iter().map(|one| serde_json::json!({"path": one.path, "why": one.why.word(), "words": one.why.words()})).collect::<Vec<_>>(),
         "before": report.before.as_ref().map(json_of_checkpoint),
         "after": report.after.as_ref().map(json_of_checkpoint),
@@ -3466,7 +3526,10 @@ fn run_command(sub: &str, cli: &Cli, root: &Path) -> Result<i32> {
             } else {
                 let would = if cli.dry_run { "would be " } else { "" };
                 for path in &report.restored {
-                    println!("{would}restored  {path}");
+                    match report.stood_in.iter().find(|(stood, _)| stood == path) {
+                        Some((_, how)) => println!("{would}restored  {path} (as a {}, for this account may not make links)", how.word()),
+                        None => println!("{would}restored  {path}"),
+                    }
                 }
                 for path in &report.deleted {
                     println!("{would}deleted   {path}");
@@ -3525,6 +3588,10 @@ mod gate_starts_tests;
 mod warm_tests;
 #[cfg(test)]
 mod line_ends_kept_tests;
+#[cfg(test)]
+mod line_ends_decided_tests;
+#[cfg(test)]
+mod link_stand_in_tests;
 #[cfg(test)]
 mod call_count_tests;
 #[cfg(test)]

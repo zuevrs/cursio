@@ -603,7 +603,7 @@ fn run_list(mut command: Command, within: Duration) -> Result<Vec<Listed>, Strin
     let code = status.and_then(|status| status.code());
     if code != Some(0) {
         return Err(reason_of(&err).unwrap_or_else(|| match code {
-            Some(code) => format!("it ended with code {code}"),
+            Some(code) => format!("it ended with code {}", crate::acp::exit_words(code)),
             None => "it was ended".to_string(),
         }));
     }
@@ -1570,6 +1570,14 @@ mod tests {
         assert!(ask_with(Command::new("/nonexistent/cursio"), Duration::from_secs(20)).unwrap_err().contains("cannot run"));
         // The cause is said in words, not as the system's `No such file or directory (os error 2)`.
         assert_eq!(ask_with(Command::new("/nonexistent/cursio"), Duration::from_secs(20)), Err("cannot run it: it is not there".to_string()));
+    }
+
+    /// A program that Windows itself ended is told with its status in hex and in words, as every other line of a program's end says it (`acp::exit_words`), and not as `-1073741515`.
+    #[cfg(windows)]
+    #[test]
+    fn a_run_that_windows_ended_is_told_with_its_status_in_words() {
+        // 0xC0000135: a library that the program needs was not found.
+        assert_eq!(ask_with(says_for("", "exit /b -1073741515"), Duration::from_secs(20)), Err("it ended with code 0xC0000135, a library it needs was not found".to_string()));
     }
 
     #[test]

@@ -113,6 +113,11 @@ pub(super) fn ending_words(who: &str, pane: u32, ending: Ending, last: Option<&s
         Ending::Exited(code) if code > 0 => {
             format!("pane {pane} ({who}) exited with code {code} before it finished{said} (read what it printed: cursio read {pane})")
         }
+        // A status that Windows ended the program with (a crash, a library that was not found) is known, and is said in the words of every other line of a program's end (`acp::exit_words`).
+        Ending::Exited(code) if crate::acp::is_system_status(code) => format!(
+            "pane {pane} ({who}) ended before it finished (exit code {}){said} (read what it printed: cursio read {pane})",
+            crate::acp::exit_words(code)
+        ),
         Ending::Exited(_) => {
             format!("pane {pane} ({who}) ended before it finished{said}; its exit code is not known (read what it printed: cursio read {pane})")
         }
@@ -136,6 +141,7 @@ pub(super) fn ending_note(who: &str, ending: Ending) -> String {
         Ending::Closed => format!("{who} was closed before it finished"),
         Ending::Exited(0) => format!("{who} exited with code 0 without saying it was done"),
         Ending::Exited(code) if code > 0 => format!("{who} exited with code {code} before it finished"),
+        Ending::Exited(code) if crate::acp::is_system_status(code) => format!("{who} ended before it finished (exit code {})", crate::acp::exit_words(code)),
         Ending::Exited(_) => format!("{who} ended before it finished"),
         Ending::Back => format!("{who} stopped before it finished: its shell is back"),
         Ending::Lost => format!("{who} was lost: the server that held it stopped"),

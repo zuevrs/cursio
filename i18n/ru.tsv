@@ -2924,6 +2924,8 @@ Changes requested on #{}	Запрошены изменения в #{}
 Ready to look over	Готово к просмотру
 This tab is not in a project folder	Эта вкладка не в папке проекта
 No agent is here: what pull request #{number} says is copied	Здесь нет агента: текст пулл-реквеста #{number} скопирован
+# src/acp/cli.rs
+This Thread has no folder to work in. Start a new Thread in the project to go on.	У этого Треда нет папки, в которой можно работать. Начните новый Тред в проекте, чтобы продолжить.
 # src/acp/engine/asks.rs
 The agent asked {all} questions at once. The first {kept} are asked and {left} are left out.	Агент задал сразу много вопросов: {all}. Заданы первые {kept}, пропущено: {left}.
 # src/acp/engine/asleep.rs
@@ -7821,6 +7823,8 @@ cannot {verb} {what}: {why}	{what}: операция «{verb}» не удала�
 {program} did not start: {why}	{program} не запустился: {why}
 it is not read as JSON	это не читается как JSON
 line {line}, column {column}	строка {line}, столбец {column}
+{shown} link to a folder was made as a junction, as making links needs Developer Mode or an administrator	{shown} ссылка на папку создана как точка соединения: для ссылок нужен режим разработчика или администратор	{shown} ссылки на папки созданы как точки соединения: для ссылок нужен режим разработчика или администратор	{shown} ссылок на папки созданы как точки соединения: для ссылок нужен режим разработчика или администратор
+{shown} link to a file was made as a copy, as making links needs Developer Mode or an administrator	{shown} ссылка на файл создана как копия: для ссылок нужен режим разработчика или администратор	{shown} ссылки на файлы созданы как копии: для ссылок нужен режим разработчика или администратор	{shown} ссылок на файлы созданы как копии: для ссылок нужен режим разработчика или администратор
 # src/update_check/now.rs
 This build does not look for updates	Эта сборка не проверяет обновления
 An agent is at work: try again when it is done	Агент работает: повторите, когда он закончит
