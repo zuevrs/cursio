@@ -52,6 +52,8 @@ fn a_sparse_file_is_counted_for_the_room_it_takes_and_not_for_its_length() {
     file.set_len(LENGTH).expect("the length is made, not written");
     file.seek(SeekFrom::Start(LENGTH - 4096)).expect("the end is looked for");
     file.write_all(&[7_u8; 4096]).expect("the end is written");
+    // What is written past the end of a sparse file stays in the cache of the system and has no room on the disk (the size on disk says 0) until the lazy writer or a flush has put it there: it is put there first.
+    file.sync_all().expect("the end is put on the disk");
     drop(file);
     let usage = measure(root);
     assert!(usage.total >= 4096, "what was written of it takes room: {usage:?}");

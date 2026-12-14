@@ -583,7 +583,7 @@ mod tests {
                 purpose: None,
             })
         };
-        let checkpoint = |files| Item::Checkpoint { turn: 1, scope: "s".into(), root: "/r".into(), files };
+        let checkpoint = |files| Item::Checkpoint { turn: 1, scope: "s".into(), root: crate::testkit::whole("/r"), files };
         let turn = |files| [user(), edited("a.rs"), tool("execute"), said("done"), footer(), checkpoint(files)];
         // The card lists a.rs and the checkpoint holds three files: two were changed by commands or by a patch that deleted them, which no row of an edit says. The line stays beside the card and counts them.
         assert_eq!(checkpoint_beside(&turn(3), 5, ""), Some(2));
@@ -595,8 +595,9 @@ mod tests {
         let two = [user(), edited("a.rs"), edited("b.rs"), said("done"), footer(), checkpoint(2)];
         assert_eq!(checkpoint_beside(&two, 5, ""), None);
         assert!(checkpoint_yields(&two, 5, ""));
-        // A file outside the folder of the checkpoints is in none of them: the card lists a.rs and that one, and the checkpoint holds a.rs and a file that a command changed.
-        let outside = [user(), edited("a.rs"), edited("/elsewhere/b.rs"), said("done"), footer(), checkpoint(2)];
+        // A file outside the folder of the checkpoints is in none of them: the card lists a.rs and that one, and the checkpoint holds a.rs and a file that a command changed. Its path is a whole one of this
+        // system (on Windows `C:\elsewhere\b.rs`: a path with no drive is no whole path there, and one that is not whole is read from where the agent stands, which is in the folder).
+        let outside = [user(), edited("a.rs"), edited(&crate::testkit::whole("/elsewhere/b.rs")), said("done"), footer(), checkpoint(2)];
         assert_eq!(checkpoint_beside(&outside, 5, ""), Some(1));
         // A turn with no card has no line to stand beside, and its checkpoint is alone.
         let wrote = [user(), tool("execute"), said("done"), footer(), checkpoint(3)];

@@ -128,6 +128,8 @@ fn case_nothing_runs_the_list_says_so_and_nothing_is_asked_or_opened(cx: &mut Te
 
 #[gpui_kit::test]
 fn case_one_session_is_one_row_and_its_press_opens_the_agents_screen_on_it_in_a_pane_of_its_own(cx: &mut TestAppContext) {
+    // The minutes in a row are counted from this instant, however long the window takes to ask: a test that waits a minute for the others' readers must still read the minutes it made.
+    let _noon = crate::testkit::sessions::pin_wall_in_test(crate::testkit::sessions::test_noon());
     let codex = running(Product::Codex, "thread-one", "Fix the loader", 12 * 60, None);
     let _readers = readers_say(&[Product::Claude, Product::Codex], std::slice::from_ref(&codex));
     let (door, asked) = door_saying("codex resume");
@@ -149,6 +151,8 @@ fn case_one_session_is_one_row_and_its_press_opens_the_agents_screen_on_it_in_a_
 
 #[gpui_kit::test]
 fn case_several_sessions_are_rows_newest_first_and_each_press_is_the_door_of_that_row(cx: &mut TestAppContext) {
+    // The minutes in a row are counted from this instant, however long the window takes to ask.
+    let _noon = crate::testkit::sessions::pin_wall_in_test(crate::testkit::sessions::test_noon());
     let list = [
         running(Product::Codex, "codex-one", "Fix the loader", 90, None),
         running(Product::Cursor, "cursor-one", "Port the cache", 12 * 60, Some(Doing::Open)),

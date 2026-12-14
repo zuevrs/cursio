@@ -226,6 +226,11 @@ fn session_that_pi_refuses_says_so_and_the_turn_ends_well() {
 
 // ---- /export
 
+/// Where the adapter asks pi to write `file` for a Thread in `folder`: the two joined as this computer joins a folder and a file (a backslash on Windows), which is the whole path that pi is given.
+fn in_folder(folder: &str, file: &str) -> String {
+    std::path::Path::new(folder).join(file).to_string_lossy().into_owned()
+}
+
 fn exported(wire: &mut Wire, name: &str, path: &str, uri: &str) {
     let blocks = said(wire);
     assert_eq!(blocks.len(), 2, "{blocks:?}");
@@ -240,7 +245,7 @@ fn export_writes_the_page_in_the_threads_folder_and_shows_it_as_a_link() {
     wire.prompts(3, "/export");
     assert_eq!(wire.kinds(), ["get_state", "export_html"]);
     let file = format!("pi-session-{SESSION}.html");
-    assert_eq!(wire.commands_of("export_html")[0]["outputPath"], format!("/work/{file}"));
+    assert_eq!(wire.commands_of("export_html")[0]["outputPath"], in_folder("/work", &file));
     exported(&mut wire, &file, &format!("/work/{file}"), &format!("file:///work/{file}"));
     ended_well(&wire, 3);
     // The words after it are not read.
@@ -262,7 +267,7 @@ fn export_in_a_folder_with_a_space_makes_an_address_that_can_be_opened() {
     let mut wire = open_with(|pi| pi.message_count = 1, Some("/Users/me/My Project"));
     wire.prompts(3, "/export");
     let file = format!("pi-session-{SESSION}.html");
-    assert_eq!(wire.commands_of("export_html")[0]["outputPath"], format!("/Users/me/My Project/{file}"));
+    assert_eq!(wire.commands_of("export_html")[0]["outputPath"], in_folder("/Users/me/My Project", &file));
     exported(&mut wire, &file, "", &format!("file:///Users/me/My%20Project/{file}"));
     ended_well(&wire, 3);
 }
@@ -277,7 +282,7 @@ fn export_names_the_file_by_the_session_with_every_odd_character_turned_into_an_
         Some("/work"),
     );
     wire.prompts(3, "/export");
-    assert_eq!(wire.commands_of("export_html")[0]["outputPath"], "/work/pi-session-ab_c___d-e_f.html");
+    assert_eq!(wire.commands_of("export_html")[0]["outputPath"], in_folder("/work", "pi-session-ab_c___d-e_f.html"));
     let blocks = said(&mut wire);
     assert_eq!(blocks[1]["name"], "pi-session-ab_c___d-e_f.html");
 }

@@ -40,7 +40,8 @@ fn asked_of(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Rc<RefCell<Vec<
     let listening = asked.clone();
     cx.update(|cx| {
         cx.subscribe(view, move |_, event: &ChatEvent, _| match event {
-            ChatEvent::OpenFile(path) => listening.borrow_mut().push(format!("file {}", path.display())),
+            // The path is said as a Unix says it (a computer that has `\` for `/` spells the same one with the other mark), so that what is held is the file that the agent named.
+            ChatEvent::OpenFile(path) => listening.borrow_mut().push(format!("file {}", crate::testkit::spelled_as_unix(&path.display().to_string()))),
             ChatEvent::OpenTerminal => listening.borrow_mut().push("terminal".to_string()),
             _ => {}
         })

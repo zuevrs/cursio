@@ -90,7 +90,8 @@ fn the_page_has_a_row_in_the_list_between_plugins_and_about_and_says_it_is_looki
 #[gpui_kit::test]
 fn once_the_look_is_in_each_agent_that_is_here_has_a_row_with_its_version_and_its_hooks_and_the_server_and_the_logs_are_told(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
-    found(cx, handle, &view, sample_look_at(&home()));
+    let look = sample_look_at(&home());
+    found(cx, handle, &view, look.clone());
     let boxes = open_more(cx, handle, &view);
     for name in ["diagnostics-hooks-claude", "diagnostics-hooks-codex", "diagnostics-server", "diagnostics-show-logs", "diagnostics-check-again", "diagnostics-copy-report"] {
         assert!(boxes.has(name), "{name} is not drawn: {:?}", boxes.0.keys().filter(|key| key.starts_with("diagnostics-")).collect::<Vec<_>>());
@@ -133,9 +134,12 @@ fn once_the_look_is_in_each_agent_that_is_here_has_a_row_with_its_version_and_it
     assert!(said_of("Codex").starts_with("0.5.1 is the newest \u{b7} ") && !said_of("Codex").contains("installed and not trusted yet"), "{}", said_of("Codex"));
     // The server says how it stands in one line, and its folder is the row `Server folder` behind `More` (said once, not in both).
     assert_eq!(said_of("Session server"), "running, with 3 panes");
-    assert!(said_of("Server folder").ends_with("Application Support/Cursio"), "{}", said_of("Server folder"));
+    // The folder is said as every hint is: whole where it fits and cut with an ellipsis where it does not (`calm::cut_hint`), and how long it is depends on where the home folder of this computer is.
+    let folder = format!("{}/Library/Application Support/Cursio", home());
+    assert_eq!(said_of("Server folder"), crate::settings_ui::calm::cut_hint(&folder), "the folder of the server is said whole, or cut as a hint is");
     // MENDED to the new words: the row names the log file and its size, no longer the list of what is written to it.
-    assert!(said_of("Logs").contains("window.log"), "{}", said_of("Logs"));
+    // The log is said as every hint is, too: whole where it fits, cut where it does not. A home folder as long as a PC often has makes the path so long that the cut takes the name of the file away.
+    assert_eq!(said_of("Logs"), crate::settings_ui::calm::cut_hint(&crate::doctor::window_log_line(&look.log).says), "the row names the log file and its size, as a hint is cut");
     // The dump says the same, for a script that reads it.
     let seen = said(cx, &view);
     assert!(seen.contains("  diagnostics: 2 agents here, 11 away; server running, with 3 panes; plugins unknown\n"), "{seen}");

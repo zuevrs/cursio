@@ -100,3 +100,23 @@ fn the_shell_that_a_new_tab_starts_with_is_found_by_the_word_default_and_a_distr
     assert_eq!(first("default").as_deref(), Some("New Tab: Windows PowerShell"));
     assert_eq!(first("linux").as_deref(), Some("New Tab: WSL (Ubuntu)"));
 }
+
+/// The row of the palette for the shell that is the default says so under its name, as the line of the `+` menu does (both read `ListedShell::detail`). The list is as
+/// `os_shell::list` leaves it for a person whose shell is Command Prompt: that one first and marked, the rest in the order they had.
+#[test]
+fn the_palette_row_of_the_default_shell_says_so_in_its_second_line_and_the_others_give_the_place() {
+    let mut list = four();
+    let default = list.remove(2);
+    list.insert(0, ListedShell { default: true, ..default });
+    let rows: Vec<Entry> = list.iter().map(Entry::shell).collect();
+    assert_eq!(rows.iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), ["New Tab: Command Prompt", "New Tab: PowerShell", "New Tab: Windows PowerShell", "New Tab: Git Bash"]);
+    for (row, shell) in rows.iter().zip(&list) {
+        assert_eq!(row.detail.as_deref(), Some(shell.detail().as_str()), "{}", shell.name);
+    }
+    let place = crate::os_paths::shown(&list[0].program);
+    assert_ne!(rows[0].detail.as_deref(), Some(place.as_str()), "the default says that it is");
+    assert!(rows[0].detail.as_deref().is_some_and(|detail| detail.contains(&place)), "{:?}", rows[0].detail);
+    for (row, shell) in rows[1..].iter().zip(&list[1..]) {
+        assert_eq!(row.detail.as_deref(), Some(crate::os_paths::shown(&shell.program).as_str()), "{}", shell.name);
+    }
+}

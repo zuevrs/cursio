@@ -40,7 +40,7 @@ fn escape_on_the_tree_lets_go_of_what_is_picked_first_and_puts_the_panel_back_th
     let (_guard, handle, view, dir) = stand(cx, "fill-escape-tree", &["a.txt", "b.txt"], false);
     fill_the_window(cx, handle, &view, "cmd-alt-f");
     assert_eq!(stop(cx, handle).as_deref(), Some("files-tree"), "the keyboard went with the panel, onto its tree");
-    press(cx, handle, "cmd-a");
+    press(cx, handle, &crate::testkit::chords::secondary("a"));
     assert_eq!(view.read_with(cx, |ws, _| ws.files_chosen().len()), 2, "both files are picked");
     press(cx, handle, "escape");
     assert!(view.read_with(cx, |ws, _| ws.files_chosen().is_empty()), "the first Escape lets go of them");

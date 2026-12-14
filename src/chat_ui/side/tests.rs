@@ -132,14 +132,17 @@ fn why_it_is_not_offered_is_said_in_plain_words_that_name_the_agent() {
 fn the_line_of_a_side_has_only_what_a_side_may_have_of_the_line_of_its_thread() {
     let card = VendorId::Claude.spec();
     let way = card.side.unwrap();
-    let thread = "\"$CURSIO_BIN\" acp --name \"Claude Code\" --thoughts --tools all --approve all --model sonnet --cwd /work/my\\ app --auth oauth --resume old-1 -- claude-agent-acp --dangerously-skip-permissions --verbose";
-    let line = start_line(Some(thread), "s9", &way, card).expect("a line");
+    // A folder with a blank in its name is one word the way the shell of the system holds it: a backslash holds the blank in a Unix shell, and on Windows (where a backslash is a part of a path) the
+    // double quotes do, which is how a line that starts a Thread there is written.
+    let cwd = if cfg!(windows) { "\"/work/my app\"" } else { "/work/my\\ app" };
+    let thread = format!("\"$CURSIO_BIN\" acp --name \"Claude Code\" --thoughts --tools all --approve all --model sonnet --cwd {cwd} --auth oauth --resume old-1 -- claude-agent-acp --dangerously-skip-permissions --verbose");
+    let line = start_line(Some(&thread), "s9", &way, card).expect("a line");
     assert_eq!(
         line,
         // `--name` is kept since fix176 (t6): the side says the Thread's own words for its agent.
-        "\"$CURSIO_BIN\" acp --name \"Claude Code\" --cwd /work/my\\ app --auth oauth --approve ask --tools none --fork s9 --side mode=plan -- claude-agent-acp --verbose"
+        format!("\"$CURSIO_BIN\" acp --name \"Claude Code\" --cwd {cwd} --auth oauth --approve ask --tools none --fork s9 --side mode=plan -- claude-agent-acp --verbose")
     );
-    assert_eq!(asked_by(thread), Level::Full, "the line of the Thread asks for everything");
+    assert_eq!(asked_by(&thread), Level::Full, "the line of the Thread asks for everything");
     assert!(matches!(asked_by(&line), Level::Safe | Level::Unknown));
     // An older fork in the Thread's own line is not carried on; the quotes of a name that has a space in it hold it whole.
     let forked = "\"$CURSIO_BIN\" acp --name \"A B\" --fork old-2 -- claude-agent-acp";

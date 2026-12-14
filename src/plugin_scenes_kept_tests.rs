@@ -3,6 +3,7 @@
 
 use super::kept::Kept;
 use crate::plugin_host::discover_one;
+use crate::plugin_host::run_files::Stamp;
 use crate::plugin_proto::BACKGROUNDS_SINCE;
 use crate::testkit::scratch::Scratch;
 use std::path::{Path, PathBuf};
@@ -49,6 +50,12 @@ fn pack(kept: &Kept, dir: &Path, now: SystemTime) -> super::Found {
     kept.pack(&plugin, manifest, now)
 }
 
+/// Whether this system gives a stamp that names a file, which is what a reading is kept by: a Unix does (the device and the inode), a Windows gives neither (`Stamp::names_a_file`),
+/// so what was read of a plugin's folder is never kept there and the folder is read at every look.
+fn stamps_name_a_file(dir: &Path) -> bool {
+    Stamp::of(&std::fs::metadata(dir.join("a.png")).unwrap()).names_a_file()
+}
+
 #[test]
 fn a_plugin_whose_files_were_left_alone_is_read_once_and_what_was_kept_is_given_again() {
     let (_scratch, dir) = plugin_with("kept-once", &["a.png", "b.png"]);
@@ -59,8 +66,10 @@ fn a_plugin_whose_files_were_left_alone_is_read_once_and_what_was_kept_is_given_
     for _ in 0..5 {
         assert_eq!(pack(&kept, &dir, later()), first, "what was kept is what a reading makes");
     }
-    assert_eq!(kept.reads(), 1, "the folder was read again though no file of it was written");
-    assert_eq!(kept.plugins_kept(), 1);
+    // Where the system names its files by a stamp (a Unix) the folder is read once and the rest is given from what was kept; where it does not (a Windows) it is read at each of the six looks and none is kept.
+    let keeps = stamps_name_a_file(&dir);
+    assert_eq!(kept.reads(), if keeps { 1 } else { 6 }, "the folder was read again though no file of it was written (a system that names its files: {keeps})");
+    assert_eq!(kept.plugins_kept(), usize::from(keeps));
 }
 
 #[test]
@@ -109,9 +118,11 @@ fn a_plugin_that_is_no_longer_among_those_that_give_scenes_leaves_nothing_kept()
     let (_scratch, dir) = plugin_with("kept-letgo", &["a.png"]);
     let kept = Kept::new();
     pack(&kept, &dir, later());
-    assert_eq!(kept.plugins_kept(), 1);
+    // A Unix keeps the reading; a Windows keeps none (see `stamps_name_a_file`), so there it has nothing to keep or to let go of, and the plugin that stays has none either.
+    let keeps = usize::from(stamps_name_a_file(&dir));
+    assert_eq!(kept.plugins_kept(), keeps);
     kept.keep_only(&["demo".to_string()]);
-    assert_eq!(kept.plugins_kept(), 1, "a plugin that still gives scenes keeps its reading");
+    assert_eq!(kept.plugins_kept(), keeps, "a plugin that still gives scenes keeps its reading");
     kept.keep_only(&[]);
     assert_eq!(kept.plugins_kept(), 0);
 }

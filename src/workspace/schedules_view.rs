@@ -690,8 +690,12 @@ mod tests {
             refused: usize,
         ) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<SchedulesView>) {
             let list = schedules(of);
-            let history = if of.is_empty() { Vec::new() } else { stand_load() };
-            let (guard, handle, view) = kit::window(cx, |_, cx| SchedulesView::with(list, refused, history, 40.0, kit::theme(), stand_in(), cx));
+            // The history is dated when the window is had and not before: a test waits its turn at the one window, which is minutes on a loaded machine, and a run that failed five minutes before the test
+            // began would be ten by the time it is read.
+            let (guard, handle, view) = kit::window(cx, |_, cx| {
+                let history = if of.is_empty() { Vec::new() } else { stand_load() };
+                SchedulesView::with(list, refused, history, 40.0, kit::theme(), stand_in(), cx)
+            });
             ASKED.with(|slot| slot.borrow_mut().clear());
             (guard, handle, view)
         }

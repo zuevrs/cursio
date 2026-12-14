@@ -19,7 +19,8 @@ fn a_worktree_whose_repository_is_gone_is_a_damaged_repository_and_not_a_folder_
     fs::create_dir_all(&task).unwrap();
     fs::write(task.join(".git"), format!("gitdir: {}\n", place.dir.join("moved/.git/worktrees/task").display())).unwrap();
     match status(&task) {
-        Err(Error::Damaged { part: Damage::Repository, said }) => assert!(said.contains("not a git repository"), "what git said is kept: {said}"),
+        // Git words it by its version: `not a git repository: PATH` in 2.39, `gitfile does not point to a valid repository: PATH` in the newer one that a PC has.
+        Err(Error::Damaged { part: Damage::Repository, said }) => assert!(said.contains("not a git repository") || said.contains("gitfile does not point to a valid repository"), "what git said is kept: {said}"),
         other => panic!("a folder whose .git leads nowhere is a damaged repository: {other:?}"),
     }
     // A folder with no sign of a repository in it is a folder with none, as it was.

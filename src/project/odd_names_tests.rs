@@ -173,12 +173,17 @@ fn the_files_panel_lists_a_folder_by_the_names_in_it_and_a_link_in_it_is_a_row_t
     let rows: Vec<(String, bool)> = listing.entries.iter().map(|entry| (entry.name.clone(), entry.dir)).collect();
     assert_eq!(listing.more, 0);
     assert_eq!(rows.len(), 3 + links.len(), "only what is in the folder is listed, and nothing of what a link leads to: {rows:?}");
-    assert_eq!(rows[0], ("папка с пробелом".to_string(), true), "the folders come first: {rows:?}");
+    // MENDED to the new fact (`disk::link_in`): a link that leads to a folder that is none of those above this one is a row of a folder that opens, and one that leads to a folder above
+    // (which would go round for ever) is a row that is no folder. A Unix makes no link here, so there the folder with the space is the one folder; on a PC the link that leads out comes with it.
+    let opens = |name: &str| name == "to-outside";
+    let folders = 1 + links.iter().filter(|name| opens(name.as_str())).count();
+    assert!(rows[..folders].iter().all(|row| row.1) && rows[folders..].iter().all(|row| !row.1), "the folders come first: {rows:?}");
+    assert!(rows.contains(&("папка с пробелом".to_string(), true)), "the folder with a space is a folder: {rows:?}");
     for name in [AWKWARD, "Файл.txt"] {
         assert!(rows.contains(&(name.to_string(), false)), "{name} is a row of its own name: {rows:?}");
     }
     for name in &links {
-        assert!(rows.contains(&(name.clone(), false)), "{name} is a row that is no folder, which a click would open and walk into: {rows:?}");
+        assert!(rows.contains(&(name.clone(), opens(name.as_str()))), "{name} is a row of a folder only where it leads to one that is none of those above, and no row that walks round for ever: {rows:?}");
     }
     // What is inside the folder with a space is listed when that folder is, by its own names.
     let inner: Vec<String> = crate::disk::list(&project.join("папка с пробелом")).entries.iter().map(|entry| entry.name.clone()).collect();

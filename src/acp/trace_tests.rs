@@ -760,6 +760,20 @@ fn replay_acp_wire_trace(case: &AcpWireTraceCase) -> String {
     rendered
 }
 
+/// What a file of expected events says for the computer that replays it. The recordings were made on a Mac, where `/x/NOTES.md` is a whole path of a file that is not there, so a call that writes it makes it and the
+/// Thread tells the page `made`. Windows reads a path with no drive as not whole (`transcript::is_not_there`) and asks no disk about it, so it tells no file as made under such a path: the lines that tell one are not
+/// in what it replays, and are left out of what is expected there. Anywhere else the text is as it is.
+fn as_told_here(expected: String) -> String {
+    if !cfg!(windows) {
+        return expected;
+    }
+    let made_where_no_path_is_whole = |line: &str| {
+        serde_json::from_str::<serde_json::Value>(line)
+            .is_ok_and(|event| event["t"] == "made" && event["path"].as_str().is_some_and(|path| !std::path::Path::new(path).is_absolute()))
+    };
+    expected.split_inclusive('\n').filter(|line| !made_where_no_path_is_whole(line.trim_end())).collect()
+}
+
 fn run_acp_wire_trace_case(case: &AcpWireTraceCase) {
     let spec = case.vendor.spec();
     let label = format!("[{}: {}]", spec.key, case.trace_file);
@@ -779,7 +793,8 @@ fn run_acp_wire_trace_case(case: &AcpWireTraceCase) {
         )
     });
     assert_eq!(
-        actual, expected,
+        actual,
+        as_told_here(expected),
         "{label} ACP wire replay output differed from {} (run with CURSIO_BLESS=1 to update)",
         case.expected_file
     );

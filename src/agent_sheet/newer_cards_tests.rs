@@ -11,6 +11,9 @@ const SECRET: &str = "FAKE-SECRET-VALUE-5151";
 /// The cards that this file reads, which grow as a sheet is added to one.
 const NEWER: &[VendorId] = &[VendorId::Droid, VendorId::Devin, VendorId::Grok, VendorId::Hermes];
 
+/// Devin's own folder under a home: where it keeps its settings, its tool servers and its global rules (`.config/devin` on a Mac, `AppData/Roaming/devin` on a PC, as its card says).
+const DEVIN_HOME: &str = if cfg!(windows) { "AppData/Roaming/devin" } else { ".config/devin" };
+
 fn shown<'a>(facts: &'a Facts, id: &str) -> Option<&'a str> {
     facts.settings.iter().find(|setting| setting.key.id == id).unwrap_or_else(|| panic!("no key {id}: {:?}", facts.settings)).shown.as_deref()
 }
@@ -92,13 +95,13 @@ fn droid_names_the_rule_files_that_its_customize_slice_lists_and_says_which_are_
 fn devin_says_its_theme_and_whether_its_shell_setup_is_complete_and_never_the_organization() {
     let home = Home::new("devin-seen");
     home.json(
-        ".config/devin/config.json",
+        &format!("{DEVIN_HOME}/config.json"),
         &json!({ "version": 3, "devin": { "org_id": SECRET }, "shell": { "setup_complete": true }, "theme_mode": "auto" }),
     );
     let facts = home.facts(VendorId::Devin);
     assert_eq!(facts.title, "Devin");
     let file = facts.file.as_ref().expect("a settings file");
-    assert_eq!(file.label, "~/.config/devin/config.json");
+    assert_eq!(file.label, format!("~/{DEVIN_HOME}/config.json"));
     assert_eq!(file.format, FileFormat::Json);
     assert!(matches!(file.state, FileState::Found { .. }) && facts.can_open_file());
     assert_eq!(facts.settings.len(), 2);
@@ -118,12 +121,12 @@ fn devin_says_its_theme_and_whether_its_shell_setup_is_complete_and_never_the_or
 #[test]
 fn devin_shows_the_switch_as_it_stands_and_a_file_that_has_neither_key_as_nothing_set() {
     let home = Home::new("devin-switch");
-    home.json(".config/devin/config.json", &json!({ "shell": { "setup_complete": false } }));
+    home.json(&format!("{DEVIN_HOME}/config.json"), &json!({ "shell": { "setup_complete": false } }));
     let facts = home.facts(VendorId::Devin);
     assert_eq!(shown(&facts, "shell_setup"), Some("Off"));
     assert_eq!(shown(&facts, "theme"), None);
     let bare = Home::new("devin-bare-file");
-    bare.json(".config/devin/config.json", &json!({ "version": 3, "devin": { "org_id": SECRET }, "hooks": { "Stop": [] } }));
+    bare.json(&format!("{DEVIN_HOME}/config.json"), &json!({ "version": 3, "devin": { "org_id": SECRET }, "hooks": { "Stop": [] } }));
     let facts = bare.facts(VendorId::Devin);
     assert!(facts.settings.iter().all(|setting| setting.shown.is_none()), "{:?}", facts.settings);
     assert!(!format!("{facts:?}").contains(SECRET));
@@ -137,17 +140,17 @@ fn devin_names_the_rule_files_of_its_customize_slice_and_the_rules_folder_of_the
     home.write("project/.devin/rules/style.md", "a\nb\nc\n");
     home.write("project/.devin/rules/notes.txt", "not a rule\n");
     home.write("project/GEMINI.md", "another agent's\n");
-    home.write(".config/devin/AGENTS.md", "mine\n");
+    home.write(&format!("{DEVIN_HOME}/AGENTS.md"), "mine\n");
     home.write(".devin/rules/mine.md", "the folder of rules of the home is no place of the sheet\n");
     let facts = home.facts(VendorId::Devin);
     let found: Vec<(&str, usize)> = facts.rules.iter().map(|rule| (rule.label.as_str(), rule.lines)).collect();
-    assert_eq!(found, [("AGENTS.md", 1), ("~/.config/devin/AGENTS.md", 1), ("CLAUDE.md", 2), (".devin/rules/style.md", 3)]);
+    assert_eq!(found, [("AGENTS.md", 1), (format!("~/{DEVIN_HOME}/AGENTS.md").as_str(), 1), ("CLAUDE.md", 2), (".devin/rules/style.md", 3)]);
 }
 
 #[test]
 fn devin_lists_its_servers_from_its_own_file_and_from_the_two_files_of_the_project() {
     let home = Home::new("devin-servers");
-    home.json(".config/devin/mcp_config.json", &json!({ "mcpServers": { "own": { "command": "npx", "args": ["-y", "own-server"], "transport": "stdio" } } }));
+    home.json(&format!("{DEVIN_HOME}/mcp_config.json"), &json!({ "mcpServers": { "own": { "command": "npx", "args": ["-y", "own-server"], "transport": "stdio" } } }));
     home.json("project/.devin/mcp_config.json", &json!({ "mcpServers": { "shared": { "url": "https://docs.example.com/mcp" } } }));
     home.json("project/.devin/mcp_config.local.json", &json!({ "mcpServers": { "private": { "command": "node" } } }));
     let facts = home.facts(VendorId::Devin);
@@ -400,8 +403,8 @@ fn a_project_that_is_no_folder_has_no_server_files_and_is_no_fault_of_any_card()
 fn reading_the_files_of_each_changes_no_byte_and_makes_no_file_or_folder_and_a_bare_home_gets_none() {
     let home = Home::new("newer-never-writes");
     home.json(".factory/settings.json", &json!({ "logoAnimation": "once", "trustedFolders": { "/a": { "trustedAt": "x" } } }));
-    home.json(".config/devin/config.json", &json!({ "theme_mode": "auto", "shell": { "setup_complete": true } }));
-    home.json(".config/devin/mcp_config.json", &json!({ "mcpServers": { "own": { "command": "npx" } } }));
+    home.json(&format!("{DEVIN_HOME}/config.json"), &json!({ "theme_mode": "auto", "shell": { "setup_complete": true } }));
+    home.json(&format!("{DEVIN_HOME}/mcp_config.json"), &json!({ "mcpServers": { "own": { "command": "npx" } } }));
     home.json("project/.devin/mcp_config.json", &json!({ "mcpServers": { "shared": { "url": "https://docs.example.com/mcp" } } }));
     home.write("project/.devin/rules/style.md", "a\n");
     home.write(".grok/config.toml", "[[marketplace.sources]]\nname = \"x\"\ngit = \"https://git.example.com/x.git\"\n\n[mcp_servers.docs]\ncommand = \"npx\"\n");

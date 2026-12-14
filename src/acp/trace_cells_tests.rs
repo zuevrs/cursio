@@ -318,6 +318,27 @@ struct Seen {
     sent: usize,
 }
 
+/// `line` with the scratch folder `folder` said as the recording says its project (`PROJECT`). Where the folder has backslashes in it (Windows: `C:\scratch`, which a line of JSON writes with every backslash twice), a name
+/// below it follows a backslash too (twice, or once) up to the end of the path's word, and is put back as the recording has it, with a slash between the names; on Unix the folder is only replaced.
+fn put_back(line: &str, folder: &str) -> String {
+    if !folder.contains('\\') {
+        return line.replace(folder, PROJECT);
+    }
+    let doubled = folder.replace('\\', "\\\\");
+    let mut put = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some((at, word)) = [doubled.as_str(), folder].into_iter().filter_map(|word| rest.find(word).map(|at| (at, word))).min_by_key(|(at, _)| *at) {
+        put.push_str(&rest[..at]);
+        put.push_str(PROJECT);
+        rest = &rest[at + word.len()..];
+        let end = rest.find(['"', ' ', '\'', ')', ',']).unwrap_or(rest.len());
+        put.push_str(&rest[..end].replace("\\\\", "/").replace('\\', "/"));
+        rest = &rest[end..];
+    }
+    put.push_str(rest);
+    put
+}
+
 struct Run {
     label: String,
     /// The time of the replay: what the recording's silences add up to. A turn that the agent begins by itself ends when it has been quiet, so the engine needs it.
@@ -358,7 +379,7 @@ impl Run {
         let Some(root) = self.project else { return self.lines };
         let (path, address) = (root.to_string_lossy().into_owned(), wire::file_uri(&root));
         let address_of_project = format!("file://{PROJECT}");
-        self.lines.into_iter().map(|line| line.replace(&address, &address_of_project).replace(&path, PROJECT)).collect()
+        self.lines.into_iter().map(|line| put_back(&line.replace(&address, &address_of_project), &path)).collect()
     }
 
     /// One event goes to the engine at the moment of the replay's clock, so that no line of a replay depends on how long the machine took.

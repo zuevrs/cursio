@@ -126,13 +126,15 @@ mod tests {
     #[test]
     fn a_session_that_a_pane_holds_is_noted_once_with_its_folder_and_comes_back_newest_first() {
         let dir = fresh("begun-once");
-        assert!(note_in(&dir, "claude", "s-1", Some(Path::new("/work/app")), 10));
-        assert!(!note_in(&dir, "claude", "s-1", Some(Path::new("/work/other")), 99), "seen again: nothing is written, and the folder it was first seen in stays");
+        // A folder that a pane was in is a whole path: on a PC it has a drive in front, which `/work/app` has not.
+        let (app, other) = (crate::testkit::whole("/work/app"), crate::testkit::whole("/work/other"));
+        assert!(note_in(&dir, "claude", "s-1", Some(Path::new(&app)), 10));
+        assert!(!note_in(&dir, "claude", "s-1", Some(Path::new(&other)), 99), "seen again: nothing is written, and the folder it was first seen in stays");
         assert!(note_in(&dir, "codex", "s-1", None, 20), "the same id of another agent is another session");
         let all = all_in(&dir);
         assert_eq!(all.len(), 2);
         assert_eq!((all[0].agent.as_str(), all[0].at, all[0].cwd.as_deref()), ("codex", 20, None));
-        assert_eq!((all[1].agent.as_str(), all[1].at, all[1].cwd.as_deref()), ("claude", 10, Some("/work/app")));
+        assert_eq!((all[1].agent.as_str(), all[1].at, all[1].cwd.as_deref()), ("claude", 10, Some(app.as_str())));
     }
 
     #[test]

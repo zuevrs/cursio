@@ -41,5 +41,7 @@ fn a_computers_folders_that_are_called_alike_are_told_apart_by_the_folders_of_th
     let home = Path::new("/home/dev");
     let recent = dirs(&["/home/dev/a/api", "/srv/api"]);
     let lines = folder_lines(&recent, None, Some(home), false);
-    assert_eq!(said(&lines), [("api", "a"), ("api", "/srv")]);
+    // What tells them apart is joined with the separator of the system (`projects::apart::said`): a slash on a Mac, and on a PC a backslash, where a folder that is rooted and has no drive reads `\srv`.
+    let srv = format!("{}srv", std::path::MAIN_SEPARATOR_STR);
+    assert_eq!(said(&lines), [("api", "a"), ("api", srv.as_str())]);
 }

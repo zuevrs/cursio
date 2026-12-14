@@ -132,7 +132,9 @@ fn a_loaded_read_a_command_and_a_write_are_told_as_the_live_window_told_them() {
 fn a_file_that_the_model_named_by_its_whole_path_inside_the_folder_is_told_by_its_name_in_the_folder() {
     let home = Home::new("gemini-replayed-whole");
     let whole = home.work.join("src/lib.rs").to_string_lossy().into_owned();
-    let elsewhere = "/somewhere/else/notes.txt";
+    // A file outside the folder, by a whole path of this computer (on a PC the drive is in front of it: `/somewhere` alone is no whole path there and is taken for a name in the folder's drive).
+    let elsewhere = crate::testkit::whole("/somewhere/else/notes.txt");
+    let elsewhere = elsewhere.as_str();
     let mut lines = vec![header(SESSION)];
     lines.push(answer(vec![done(WRITE, "write_file", "WriteFile", json!({"content": "ok", "file_path": whole}), "ok")]));
     let other = "write_file__write_file_1797044996999_3";

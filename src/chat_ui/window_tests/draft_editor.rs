@@ -34,6 +34,7 @@ fn notes(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Vec<String> {
     cx.update(|cx| quiet_notes(&terminal, cx))
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn control_g_hands_the_words_of_the_field_to_the_window_for_each_press_and_changes_nothing_itself(cx: &mut TestAppContext) {
     let (_guard, handle, view) = in_the_field(cx, "Claude Code");
@@ -98,6 +99,7 @@ fn every_other_end_is_one_quiet_line_that_is_its_own_and_the_field_is_as_it_was(
     }
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_thread_on_another_computer_says_so_and_asks_for_no_editor(cx: &mut TestAppContext) {
     let (_guard, handle, view) = in_the_field(cx, "Claude Code");
@@ -109,4 +111,24 @@ fn a_thread_on_another_computer_says_so_and_asks_for_no_editor(cx: &mut TestAppC
     assert!(asked.borrow().is_empty(), "no file of this Mac and no editor of this Mac for a Thread that is elsewhere");
     assert_eq!(notes(cx, &view).len(), before + 1, "one line says it");
     assert_eq!(field(cx, &view), "words");
+}
+
+/// Windows has no login shell to ask for the editor, so Control-G is no key of the field there (`ChatView::edit_draft_key`): no editor is asked for, a Thread on another computer is not told either, the field keeps its
+/// words and the key goes on. The two tests above hold what Unix does, where the key is taken.
+#[cfg(windows)]
+#[gpui_kit::test]
+fn control_g_asks_for_no_editor_on_windows_whether_the_thread_is_here_or_on_another_computer(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = in_the_field(cx, "Claude Code");
+    let (asked, _listening) = editor_asked(cx, &view);
+    write(cx, handle, &view, "some words\nand more");
+    let before = notes(cx, &view).len();
+    key(cx, handle, "ctrl-g");
+    assert!(asked.borrow().is_empty(), "no login shell to ask for an editor: the key asks for none");
+    assert_eq!(notes(cx, &view).len(), before, "and says nothing");
+    assert_eq!(field(cx, &view), "some words\nand more");
+    view.update(cx, |view, _| view.machine = Some("Studio".to_string()));
+    key(cx, handle, "ctrl-g");
+    assert!(asked.borrow().is_empty(), "a Thread on another computer asks for none either");
+    assert_eq!(notes(cx, &view).len(), before, "and is not told that it cannot: the key is not taken");
+    assert_eq!(field(cx, &view), "some words\nand more");
 }

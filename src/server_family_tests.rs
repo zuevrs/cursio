@@ -592,8 +592,9 @@ fn schedule_lists_runs_one_now_keeps_the_history_and_switches_one_off_in_a_file_
         over.then_some(said)
     });
     assert_eq!((said.code, said.err.as_str(), said.out.lines().count()), (0, "", 1), "{said:?}");
+    // MENDED to the new fact (`Ending::word`): the history and the list tell a run that ran to its end by the one word of its ending, `said`; `--json` keeps the status of the run, `done`.
     let words: Vec<&str> = said.out.split_whitespace().collect();
-    assert_eq!((words[0], words[1], words[2], words.last().copied()), ("1", "tick", "done", Some("manual")), "{said:?}");
+    assert_eq!((words[0], words[1], words[2], words.last().copied()), ("1", "tick", "said", Some("manual")), "{said:?}");
     let said = fixture.cursio(&["schedule", "history", "--json", "tick"]);
     let runs: serde_json::Value = serde_json::from_str(&said.out).expect("JSON");
     assert_eq!(runs.as_array().map(Vec::len), Some(1), "{said:?}");
@@ -601,7 +602,7 @@ fn schedule_lists_runs_one_now_keeps_the_history_and_switches_one_off_in_a_file_
     assert_eq!(runs[0]["seats"][0]["name"].as_str(), Some("tick-1/run"), "{said:?}");
     // The list tells how it last went; the schedule that has not run has no history.
     let said = fixture.cursio(&["schedule", "list"]);
-    assert!(said.out.lines().nth(1).is_some_and(|row| row.starts_with("tick") && row.contains("done, ") && row.ends_with(" long)")), "{said:?}");
+    assert!(said.out.lines().nth(1).is_some_and(|row| row.starts_with("tick") && row.contains("said, ") && row.ends_with(" long)")), "{said:?}");
     assert_eq!(fixture.cursio(&["schedule", "history", "later"]).out, "no runs yet\n");
 
     // Off, in the file, and the rest of the file as it was: its comments, its other words, and the line ends of Windows.

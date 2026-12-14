@@ -50,6 +50,7 @@ fn a_path_in_other_letters_is_revealed_as_the_same_folders_where_a_disk_does_not
 
     let shouted = PathBuf::from(root.join("src").join("deep").to_string_lossy().to_uppercase());
     tree.reveal(&shouted);
-    assert_eq!(names(&tree.rows()), ["src/-", "  deep/-", "    a.txt"], "the folders are the ones that the disk lists, as it names them");
+    // MENDED to the new fact (`Tree::compacted`): a folder with one folder in it is the one line of the chain, `src/deep`, which is the last folder that opens and shuts.
+    assert_eq!(names(&tree.rows()), ["src/deep/-", "  a.txt"], "the folders are the ones that the disk lists, as it names them");
     assert!(tree.is_open(&root.join("src")) && tree.is_open(&root.join("src").join("deep")));
 }

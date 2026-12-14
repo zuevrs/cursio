@@ -4,6 +4,7 @@
 
 use super::list_letters_tests::{press, stand, stop};
 use super::*;
+use crate::testkit::chords;
 use gpui_kit::TestAppContext;
 use std::fs;
 
@@ -26,7 +27,7 @@ fn command_a_on_the_files_tree_picks_every_file_and_leaves_the_folders(cx: &mut 
     press(cx, handle, "cmd-alt-f");
     assert_eq!(stop(cx, handle).as_deref(), Some("files-tree"), "the key puts the keyboard on the files tree");
     assert!(chosen(cx, &view).is_empty());
-    press(cx, handle, "cmd-a");
+    press(cx, handle, &chords::secondary("a"));
     assert_eq!(sorted(chosen(cx, &view)), ["a.txt", "b.txt", "c.txt"], "every file of the rows is picked, and not the folder: docs is shut, and a folder is no file to pick");
     assert_eq!(stop(cx, handle).as_deref(), Some("files-tree"), "the keyboard stayed on the tree");
     assert!(crate::probe::centre("files-send-agent").is_some(), "the bar that adds them to a prompt is there");
@@ -53,7 +54,7 @@ fn shift_end_and_shift_home_pick_the_run_to_the_end_of_the_list_from_the_row_tha
 fn escape_lets_go_of_what_is_picked_first_and_gives_the_keyboard_back_the_second_time(cx: &mut TestAppContext) {
     let (_guard, handle, view, dir) = stand(cx, "select-escape", &["a.txt", "b.txt"], false);
     press(cx, handle, "cmd-alt-f");
-    press(cx, handle, "cmd-a");
+    press(cx, handle, &chords::secondary("a"));
     assert_eq!(chosen(cx, &view).len(), 2);
     press(cx, handle, "escape");
     assert!(chosen(cx, &view).is_empty(), "the first Esc lets go of them");

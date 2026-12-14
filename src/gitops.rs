@@ -596,7 +596,7 @@ fn known(said: &str, code: Option<i32>) -> Option<Error> {
     let low = said.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|word| low.contains(word));
     let output = || said.to_string();
-    Some(if has(&["not a git repository"]) {
+    Some(if has(&["not a git repository", "gitfile does not point to a valid repository"]) {
         Error::NotARepo
     } else if says_itself(said, INDEX_DAMAGE) {
         // The words of git for an index that it cannot read: the file is cut short, its checksum is not its own, it is of a kind that this git does not know.
@@ -3390,6 +3390,8 @@ mod tests {
     fn what_git_says_when_it_refuses_is_told_by_kind_and_in_words_that_say_what_to_do() {
         let kind = |said: &str| known(said, Some(1));
         assert_eq!(kind("fatal: not a git repository (or any of the parent directories): .git"), Some(Error::NotARepo));
+        // A `.git` file that leads to a repository that is gone, as a newer git words it (an older one says `not a git repository: PATH`).
+        assert_eq!(kind("fatal: gitfile does not point to a valid repository: C:/p/task/.git"), Some(Error::NotARepo));
         assert_eq!(kind("Author identity unknown\n\n*** Please tell me who you are."), Some(Error::NoIdentity));
         assert_eq!(kind("fatal: no email was given and auto-detection is disabled"), Some(Error::NoIdentity));
         assert_eq!(kind("On branch main\nnothing to commit, working tree clean"), Some(Error::NothingStaged));

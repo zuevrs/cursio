@@ -1,6 +1,7 @@
 //! A program that stands in for an agent in a test, given as the lines of a shell script. What it does is what a stand-in of an agent does: it reads a line
 //! (`read -r NAME`), says one (`printf '%s\n' '...'`), writes down what it was told (`printf '%s\n' "$NAME" >> 'FILE'`, `pwd >> 'FILE'`), says something on its
-//! error line (`echo '...' >&2`), and ends or waits (`exit N`, `sleep N`).
+//! error line (`echo '...' >&2`), and ends or waits (`exit N`, `sleep N`). One that refuses its first starts keeps a count of them in a file (`n=$(cat 'FILE' 2>/dev/null || echo 0)`,
+//! `n=$((n + 1))`, `echo $n > 'FILE'`) and tests it (`if [ "$n" -le 2 ]; then` ... `fi`). One that is counted by its starts puts a word at the end of a file at each (`echo started >> 'FILE'`).
 //!
 //! A Unix runs the script with `sh`. Windows has no `sh`, so the same lines are said in PowerShell, which every Windows has, and are run by it: a test says what
 //! the agent does once and each system does it. A line that is none of these is refused (`lines_in_powershell`), so that a script that grows says so where it
@@ -22,6 +23,7 @@ $errors.NewLine = "`n"
 $errors.AutoFlush = $true
 function Add-Line($file, $text) { [System.IO.File]::AppendAllText($file, $text + "`n", $utf8) }
 function Set-Line($file, $text) { [System.IO.File]::WriteAllText($file, $text + "`n", $utf8) }
+function Read-Count($file) { if (Test-Path -LiteralPath $file) { [int]([System.IO.File]::ReadAllText($file).Trim()) } else { 0 } }
 "#;
 
 /// The program and its words that run `script` as an agent, the file of it staged in `dir` under `name`. A Unix runs it with `sh`, which only reads the file.
@@ -126,6 +128,20 @@ fn line_in_powershell(line: &str) -> String {
             let Some(text) = between_quotes(text.trim()) else { refused(line) };
             return format!("$errors.WriteLine({})", quoted(text));
         }
+        // A word put at the end of a file: each start of the program is a line of it.
+        if let Some((word, file)) = rest.split_once(" >> ")
+            && !word.contains(['\'', '"', '$', ' '])
+            && let Some(file) = between_quotes(file.trim())
+        {
+            return format!("Add-Line {} {}", quoted(file), quoted(word));
+        }
+        // A count, written down: a number is no text, so it is made one.
+        if let Some((word, file)) = rest.split_once(" > ")
+            && let Some(name) = word.strip_prefix('$')
+            && let Some(file) = between_quotes(file.trim())
+        {
+            return format!("Set-Line {} ([string]{})", quoted(file), variable(name));
+        }
         if let Some((word, file)) = rest.split_once(" > ")
             && !word.contains(['\'', '"', '$', ' '])
             && let Some(file) = between_quotes(file.trim())
@@ -133,6 +149,29 @@ fn line_in_powershell(line: &str) -> String {
             return format!("Set-Line {} {}", quoted(file), quoted(word));
         }
         refused(line);
+    }
+    // A count that is kept in a file: read (a file that is not there counts nothing), and put up by one.
+    if let Some((name, rest)) = line.split_once("=$(cat ")
+        && let Some(file) = rest.strip_suffix(" 2>/dev/null || echo 0)").and_then(between_quotes)
+    {
+        return format!("{} = Read-Count {}", variable(name), quoted(file));
+    }
+    if let Some((name, rest)) = line.split_once("=$((")
+        && rest.strip_suffix("))").is_some_and(|sum| sum == format!("{name} + 1"))
+    {
+        return format!("{0} = {0} + 1", variable(name));
+    }
+    // The one test that a stand-in has: a count against a number, which is where it refuses its first starts.
+    if let Some(rest) = line.strip_prefix("if [ \"$")
+        && let Some((name, rest)) = rest.split_once("\" -")
+        && let Some((test, number)) = rest.split_once(' ')
+        && ["le", "lt", "ge", "gt", "eq", "ne"].contains(&test)
+        && let Some(number) = number.strip_suffix(" ]; then").filter(|number| number.parse::<u32>().is_ok())
+    {
+        return format!("if ({} -{test} {number}) {{", variable(name));
+    }
+    if line == "fi" {
+        return "}".to_string();
     }
     if let Some(code) = line.strip_prefix("exit ").filter(|code| code.trim().parse::<u8>().is_ok()) {
         return format!("exit {}", code.trim());
@@ -158,6 +197,14 @@ printf '%s\n' "$new" > 'C:\work dir\new.log'
 pwd >> 'C:\work dir\told.log'
 echo 'no key for you' >&2
 echo started > 'C:\work dir\started'
+echo begun >> 'C:\work dir\begun'
+n=$(cat 'C:\work dir\starts' 2>/dev/null || echo 0)
+n=$((n + 1))
+echo $n > 'C:\work dir\starts'
+if [ "$n" -le 2 ]; then
+  echo 'not signed in' >&2
+  exit 1
+fi
 sleep 60
 exit 4
 "#;
@@ -173,6 +220,14 @@ exit 4
                 r"Add-Line 'C:\work dir\told.log' ([Environment]::CurrentDirectory)",
                 "$errors.WriteLine('no key for you')",
                 r"Set-Line 'C:\work dir\started' 'started'",
+                r"Add-Line 'C:\work dir\begun' 'begun'",
+                r"$v_n = Read-Count 'C:\work dir\starts'",
+                "$v_n = $v_n + 1",
+                r"Set-Line 'C:\work dir\starts' ([string]$v_n)",
+                "if ($v_n -le 2) {",
+                "$errors.WriteLine('not signed in')",
+                "exit 1",
+                "}",
                 "Start-Sleep -Seconds 60",
                 "exit 4",
             ]

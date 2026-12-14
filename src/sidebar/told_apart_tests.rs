@@ -10,6 +10,11 @@ fn tab(tab: u64, project: Option<&str>) -> Row {
     Row { project: project.map(PathBuf::from), ..shell(tab, None, Idle::Nothing) }
 }
 
+/// The place of a folder as the system joins the folders of a path: `/a` is `/a` on a Unix and `\a` on a Windows (`projects::apart` joins a tail with what the system puts between folders).
+fn place(text: &str) -> Option<String> {
+    Some(text.replace('/', std::path::MAIN_SEPARATOR_STR))
+}
+
 /// The headings of this computer's groups, from the top, as the window names them with `home` as its home folder.
 fn headings(rows: &[Row], home: Option<&str>) -> Vec<String> {
     let mut list = sections(rows, false, &[]);
@@ -40,7 +45,7 @@ fn the_pinned_group_and_the_tabs_of_no_project_are_not_projects_to_tell_from_one
     let names = headings(&rows, None);
     assert_eq!(names[0], tr!(PINNED).to_string(), "the pinned group keeps its name");
     assert!(names.contains(&tr!(OTHER).to_string()), "so do the tabs of no project: {names:?}");
-    assert!(names.contains(&with_place("api", Some("/a"))) && names.contains(&with_place("api", Some("/b"))), "{names:?}");
+    assert!(names.contains(&with_place("api", place("/a").as_deref())) && names.contains(&with_place("api", place("/b").as_deref())), "{names:?}");
 }
 
 #[test]
@@ -50,6 +55,6 @@ fn each_computer_is_told_apart_among_its_own_projects_only() {
     let mut list = sections(&rows, false, &[]);
     told_apart(&mut list, None);
     let names: Vec<Vec<&str>> = list.iter().map(|section| section.groups.iter().map(|group| group.name.as_str()).collect()).collect();
-    let (x, y) = (with_place("api", Some("/x")), with_place("api", Some("/y")));
+    let (x, y) = (with_place("api", place("/x").as_deref()), with_place("api", place("/y").as_deref()));
     assert_eq!(names, [vec!["api"], vec![x.as_str(), y.as_str()]], "a project is called as another only where its own computer has it");
 }

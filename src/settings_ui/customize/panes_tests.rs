@@ -52,7 +52,7 @@ fn what_is_wrong_is_listed_in_the_guide_and_a_press_on_it_opens_the_thing(cx: &m
     stand.skill(".claude", "review", "Reads a change");
     let ghost = stand.home().join(".claude/skills/ghost");
     std::fs::create_dir_all(&ghost).expect("a folder");
-    std::os::unix::fs::symlink(stand.home().join("gone/SKILL.md"), ghost.join("SKILL.md")).expect("a link to nothing");
+    std::fs::write(ghost.join("SKILL.md"), [0x89u8, b'P', b'N', b'G', 0, 1, 2]).expect("a file that is not text");
     let (_guard, handle, view) = the_sheet(cx);
     let boxes = drawn(cx, handle);
     assert!(boxes.has("customize-fault-skills-ghost"), "a file that cannot be read is told at a glance: {:?}", boxes.0.keys().collect::<Vec<_>>());

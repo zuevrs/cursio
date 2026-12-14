@@ -53,7 +53,9 @@ fn the_row_says_where_a_task_goes_and_the_search_and_the_dump_say_the_same(cx: &
     show(cx, handle, &view, &Config { worktree_dir: Some(folder.to_string_lossy().to_string()), ..Config::default() });
     fold_open(cx, handle, &view, super::roots::MORE_ID);
     let in_folder = said_under(&items_of(cx, handle, &view));
-    assert!(in_folder.contains(&shown) && !next_to.contains(&shown) && in_folder != next_to, "the row says the folder, and only when the file names one: {next_to:?} / {in_folder:?}");
+    // A folder that is long is cut as every hint is (`calm::cut_hint`), and how long it is depends on where the temp folder of this computer is: the row keeps the start of it.
+    let kept: String = if in_folder.ends_with('\u{2026}') { shown.chars().take(40).collect() } else { shown.clone() };
+    assert!(in_folder.contains(&kept) && !next_to.contains(&kept) && in_folder != next_to, "the row says the folder, and only when the file names one: {next_to:?} / {in_folder:?}");
     assert!(said(cx, &view).contains(&format!("  worktrees: folder {}\n", folder.display())), "{}", said(cx, &view));
 
     // A folder that is no whole path (written by hand) is said so, with what it was written as, and is no place that a Task goes to.

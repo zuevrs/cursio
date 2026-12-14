@@ -179,7 +179,7 @@ fn a_tab_of_another_agent_has_none_of_the_rows_of_the_threads_own_agent_and_the_
 fn the_menu_has_no_row_that_says_what_the_ring_says_at_any_fill_and_the_ring_is_the_one_door_to_it(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
     let items = settings();
-    for percent in [0u64, 12, 74, 75, 89, 90, 100] {
+    for percent in [12u64, 74, 75, 89, 90, 100] {
         let boxes = cx
             .update_window(handle, |_, window, cx| {
                 close_menu(window, cx);

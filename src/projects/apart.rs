@@ -168,6 +168,11 @@ mod tests {
         told(list).into_iter().map(|place| place.unwrap_or_default()).collect()
     }
 
+    /// Words that name folders as a Unix joins them, as this system joins them: a tail is told with what the system puts between folders, `/` on a Unix and `\` on a Windows (`said`).
+    fn spelled<const N: usize>(words: [&str; N]) -> Vec<String> {
+        words.iter().map(|word| word.replace('/', std::path::MAIN_SEPARATOR_STR)).collect()
+    }
+
     #[test]
     fn projects_with_names_of_their_own_say_nothing() {
         let list = [named("api", "/Users/me/work/api"), named("web", "/Users/me/work/web"), named("docs", "/srv/docs")];
@@ -185,7 +190,7 @@ mod tests {
     fn the_tail_is_as_long_as_it_takes_and_no_longer() {
         let list = [named("web", "/w/a/api/web"), named("web", "/w/b/api/web"), named("web", "/w/c/web")];
         // The two that are alike one folder up are told apart two up, and the third by the one folder it has.
-        assert_eq!(said_of(&list), ["a/api", "b/api", "c"]);
+        assert_eq!(said_of(&list), spelled(["a/api", "b/api", "c"]));
     }
 
     #[test]
@@ -193,13 +198,13 @@ mod tests {
         let list = [named("api", "/Users/me/api"), named("api", "/Users/me/code/api")];
         assert_eq!(said_of(&list), ["~", "code"]);
         let deep = [named("api", "/Users/me/a/work/api"), named("api", "/Users/me/b/work/api")];
-        assert_eq!(said_of(&deep), ["a/work", "b/work"]);
+        assert_eq!(said_of(&deep), spelled(["a/work", "b/work"]));
     }
 
     #[test]
     fn a_folder_at_the_root_of_the_disk_is_said_as_the_root_and_the_other_as_its_folder() {
         let list = [named("api", "/api"), named("api", "/x/api")];
-        assert_eq!(said_of(&list), ["/", "/x"]);
+        assert_eq!(said_of(&list), spelled(["/", "/x"]));
     }
 
     #[test]

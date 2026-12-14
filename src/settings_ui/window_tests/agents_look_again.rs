@@ -44,8 +44,16 @@ fn an_agent_installed_while_the_page_was_open_is_found_when_the_window_comes_bac
 fn the_end_of_a_command_in_a_pane_makes_the_open_page_look_again(cx: &mut TestAppContext) {
     let here = programs_first::with(&[]);
     let (_guard, _handle, view) = settings_window(cx, Page::Agents, &config());
+    // A look is made now, and not the one that the page made when it was opened: how long ago that was depends on how long this computer took to draw the window, and a look that is older than
+    // `catalogue_page::LOOK_AGAIN` (a second and a half) is no look a moment ago.
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.catalogue_looked_long_ago();
+            view.catalogue_command_ended(cx);
+        })
+    });
     install(here.folder());
-    // The page was opened a moment ago, and that was a look: a command that ends in the same moment asks for none, which is a run of short commands being one look.
+    // That was a look a moment ago: a command that ends in the same moment asks for none, which is a run of short commands being one look.
     cx.update(|cx| view.update(cx, |view, cx| view.catalogue_command_ended(cx)));
     assert_eq!(state(cx, &view), State::NotFound, "a look was just made");
     cx.update(|cx| {

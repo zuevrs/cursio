@@ -54,5 +54,10 @@ fn the_pinned_group_and_the_groups_of_the_person_are_nobodys_projects_to_tell_ap
     told_apart(GroupBy::Project, &mut made.sections, None);
     let heads: Vec<&str> = made.sections.iter().map(|section| section.label.as_str()).collect();
     assert_eq!(heads[..2], [tr!("Pinned"), "api"], "the pinned group and the group of the person's own keep their names");
-    assert_eq!(heads[2..], [projects::with_place("api", Some("/a")), projects::with_place("api", Some("/b"))], "the two projects are told apart");
+    assert_eq!(heads[2..], [projects::with_place("api", place("/a").as_deref()), projects::with_place("api", place("/b").as_deref())], "the two projects are told apart");
+}
+
+/// A place as the system joins its folders: the head says it with the separator of the system, which is a backslash on a PC and a slash on a Mac.
+fn place(text: &str) -> Option<String> {
+    Some(text.replace('/', std::path::MAIN_SEPARATOR_STR))
 }
