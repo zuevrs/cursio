@@ -118,3 +118,5 @@ mod agent_runs;
 mod agent_list_stand;
 // What the Tools page says once a change of an agent's tools has ended: the failure of the command, or what its list says when it is read again.
 mod tools_verdict;
+// What the row of an update says once a Reconnect now has an end: only for the press that stands, and never waiting after it.
+mod reconnect_ends;

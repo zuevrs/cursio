@@ -263,7 +263,7 @@ enum Block {
 
 /// How an update of Cursio on a computer, or the going back, stands.
 #[derive(Clone, Debug, PartialEq)]
-enum Updating {
+pub(super) enum Updating {
     Busy(String),
     /// It is done; `reconnect` is whether what is open there still runs the build before.
     Done { words: String, reconnect: bool },
@@ -274,7 +274,7 @@ enum Updating {
 
 impl Updating {
     /// Whether something runs under the row that is not done: a second press of an update, or a roll back, waits for it.
-    fn is_busy(&self) -> bool {
+    pub(super) fn is_busy(&self) -> bool {
         matches!(self, Updating::Busy(_) | Updating::Reconnecting(_))
     }
 }
@@ -301,7 +301,7 @@ pub enum Reconnect {
 /// What the row of an update says once a press of `Reconnect now` has an end. None where no reconnect is on its way (a connection that was made for another reason), or where the end is of an
 /// earlier press (`attempt`: the press that the end belongs to, none for what the window tells) than the one that stands. The row never keeps the chip: the press was taken, and the
 /// window of the computer has its own way to try again.
-fn after_reconnect(state: Option<&Updating>, attempt: Option<u64>, name: &str, end: Reconnect) -> Option<Updating> {
+pub(super) fn after_reconnect(state: Option<&Updating>, attempt: Option<u64>, name: &str, end: Reconnect) -> Option<Updating> {
     let Some(Updating::Reconnecting(asked)) = state else { return None };
     if attempt.is_some_and(|attempt| attempt != *asked) {
         return None;
