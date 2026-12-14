@@ -1374,6 +1374,8 @@ impl Workspace {
                 this.files.index = Some(FilesIndex { root, files: Arc::new(listed), at: Instant::now(), partial: false });
                 let query = this.files_query(cx);
                 this.search_now(&query);
+                // The one search borrows this list while it reads (`goto_files`) and starts no read of its own: it is told that the list has come, or it keeps its line about reading until the next key.
+                this.refresh_palette(cx);
                 cx.notify();
             });
         }));
