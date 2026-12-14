@@ -1,9 +1,11 @@
 //! A key of the field that finds nothing to do says why, in a quiet note of the Thread, and is not silent: Command-/ (Control-/ on a PC) where the chip of the model opens no menu, Shift-Command-/
-//! where the agent has no level of how much it thinks, Command-. where it has no mode, and Shift-Command-I where no message can be taken back. The words are the ones that the typed command or the
-//! arrow under a message already says (`chat_offer::refused_by_key`, `reasons`), so that a key and its twin never disagree; pressed twice, a key says it once (`quiet_once`).
+//! where the agent has no level of how much it thinks, Command-. where it has no mode, and Shift-Command-I where no message can be taken back; so does a press on a link that opens nothing. The
+//! words are the ones that the typed command or the arrow under a message already says (`chat_offer::refused_by_key`, `reasons`), so that a key and its twin never disagree; pressed twice, a key
+//! says it once (`quiet_once`). What the tests compare is the table's own sentence and never a wording of it.
 
 use super::model_agent_tabs::press;
 use super::*;
+use crate::reasons::{Reason, Spot};
 
 /// The keyboard in the field, as it is when a person presses a key in the Thread.
 fn keyboard_in_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
@@ -48,22 +50,23 @@ fn the_key_of_the_models_says_why_where_the_chip_opens_no_menu(cx: &mut TestAppC
     let before = said(cx, &terminal);
     keyboard_in_field(cx, handle, &view);
     press(cx, handle, chord("cmd-/", "ctrl-/"));
-    assert_eq!(said_since(cx, &terminal, &before), ["There is no model menu to open here"], "the key was heard, and the Thread says why it did nothing");
+    assert_eq!(said_since(cx, &terminal, &before), [Reason::NoModelMenu.at(Spot::Note)], "the key was heard, and the Thread says why it did nothing");
 }
 
 #[gpui_kit::test]
 fn the_key_of_the_levels_and_the_key_of_the_access_say_what_the_typed_commands_say_and_say_it_once(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let talk = view.read_with(cx, |view, cx| view.talk(cx)).expect("a Thread that is ready has something to talk with");
+    let typed = |which| crate::chat_offer::refused_by_key(which, &talk).expect("the typed command refuses where the key is refused");
+    let (levels, access) = (typed(crate::chat_offer::Builtin::Thinking), typed(crate::chat_offer::Builtin::Mode));
     let before = said(cx, &terminal);
     keyboard_in_field(cx, handle, &view);
     press(cx, handle, chord("cmd-shift-/", "ctrl-shift-/"));
-    let told = said_since(cx, &terminal, &before);
-    assert!(told.len() == 1 && told[0].contains("has no thinking level to set"), "the key of the levels says there is none: {told:?}");
+    assert_eq!(said_since(cx, &terminal, &before), [levels.clone()], "the key of the levels says what the typed command says");
     press(cx, handle, chord("cmd-shift-/", "ctrl-shift-/"));
-    assert_eq!(said_since(cx, &terminal, &before), told, "pressed again it does not fill the Thread with the same line");
+    assert_eq!(said_since(cx, &terminal, &before), [levels.clone()], "pressed again it does not fill the Thread with the same line");
     press(cx, handle, chord("cmd-.", "ctrl-."));
-    let both = said_since(cx, &terminal, &before);
-    assert!(both.len() == 2 && both[1].contains("has no mode to change"), "the key of the access says there is no mode: {both:?}");
+    assert_eq!(said_since(cx, &terminal, &before), [levels, access], "the key of the access says what the typed command says");
 }
 
 #[gpui_kit::test]
@@ -73,7 +76,7 @@ fn the_key_that_edits_the_nearest_message_says_why_when_none_can_be_taken_back(c
     let before = said(cx, &terminal);
     keyboard_in_field(cx, handle, &view);
     press(cx, handle, chord("cmd-shift-i", "ctrl-alt-m"));
-    assert_eq!(said_since(cx, &terminal, &before), ["There is no message of yours to edit here"], "no message, and the key says so");
+    assert_eq!(said_since(cx, &terminal, &before), [Reason::NothingToEdit.at(Spot::Note)], "no message, and the key says so");
     assert!(cx.update(|cx| view.read(cx).editing.is_none()), "and no box was opened");
 }
 
@@ -84,6 +87,18 @@ fn the_key_that_edits_the_nearest_message_says_to_wait_or_stop_while_the_agent_i
     let before = said(cx, &terminal);
     keyboard_in_field(cx, handle, &view);
     press(cx, handle, chord("cmd-shift-i", "ctrl-alt-m"));
-    assert_eq!(said_since(cx, &terminal, &before), ["The agent is at work: wait or stop it first"], "the arrow back is not offered at work, and its key says why");
+    assert_eq!(said_since(cx, &terminal, &before), [Reason::EditNeedsIdleAgent.at(Spot::Note)], "the arrow back is not offered at work, and its key says why");
     assert!(cx.update(|cx| view.read(cx).editing.is_none()), "and no box was opened");
+}
+
+#[gpui_kit::test]
+fn a_press_on_a_link_that_opens_nothing_says_why_once_and_a_file_that_is_not_there_says_it_in_its_own_words(cx: &mut TestAppContext) {
+    let (_guard, _handle, terminal, view) = chat_window(cx, true, Vec::new());
+    let before = said(cx, &terminal);
+    let press_link = |cx: &mut TestAppContext, url: &str| cx.update(|cx| view.update(cx, |view, cx| view.open_link(url, cx)));
+    press_link(cx, "shortcuts://run-shortcut?name=x");
+    press_link(cx, "shortcuts://run-shortcut?name=x");
+    assert_eq!(said_since(cx, &terminal, &before), [Reason::LinkNotOpened.at(Spot::Note)], "a scheme that is not started says so, once");
+    press_link(cx, "file:///no/such/folder/anywhere.rs");
+    assert_eq!(said_since(cx, &terminal, &before), [Reason::LinkNotOpened.at(Spot::Note), Reason::FileNotThere.at(Spot::Note)], "a file that is not there says that");
 }

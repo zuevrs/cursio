@@ -23,6 +23,8 @@ pub mod apps;
 #[cfg(test)]
 mod apps_tests;
 #[cfg(test)]
+mod why_not_opened_tests;
+#[cfg(test)]
 mod never_opened_tests;
 #[cfg(test)]
 mod ends_tests;
@@ -238,6 +240,19 @@ pub fn find_addresses(text: &[char]) -> Vec<Range<usize>> {
 /// file or a program wrote is given `clicked` and never left to the library (`page_doors_tests` lists the views that lack it).
 pub fn click_opens(url: &str) -> bool {
     allowed(url) || local_file(url).is_some()
+}
+
+/// Why a click on `url`, which `click_opens` turned down, opens nothing: a `file:` address or a path names no file that is on this Mac, and any other scheme is one that Cursio does not start.
+pub fn why_not_opened(url: &str) -> crate::reasons::Reason {
+    use crate::reasons::Reason;
+    let url = url.trim();
+    let lower = url.to_ascii_lowercase();
+    // A one-letter scheme is the drive of a path of Windows.
+    let scheme = lower.split_once(':').map(|(scheme, _)| scheme).filter(|scheme| scheme.len() > 1);
+    match scheme {
+        Some(scheme) if scheme != "file" && is_address(url) => Reason::LinkNotOpened,
+        _ => Reason::FileNotThere,
+    }
 }
 
 /// What a click on a link of some Markdown does (`click_opens`): it opens the address as `open` does, or nothing.

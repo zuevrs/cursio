@@ -67,6 +67,10 @@ table! {
     NothingToEdit: [Note] tr_const!("There is no message of yours to edit here");
     /// A message of more than half of what the program takes as one command (`chat::too_long_to_say`), from the field, the box of an edit, a held first message or the card's answer: it stays in the field.
     NotSentTooLong: [Note, Card] tr_const!("Not sent: too long for one message, cut it or attach it as a file");
+    /// A press on a link of a Thread whose address is of a kind that Cursio does not start (an application's own scheme such as `shortcuts://` or `smb://`): it opens nothing.
+    LinkNotOpened: [Note] tr_const!("That link was not opened: Cursio opens web, mail and file links only");
+    /// A press on a link of a Thread to a file that is not there to show: it is gone, or it is on another Computer than this one.
+    FileNotThere: [Note] tr_const!("That file was not opened: it is gone, or it is on another Computer");
 }
 
 impl Reason {

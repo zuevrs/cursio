@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::config::WebLinks;
+use crate::reasons::Spot;
 
 /// What a press on a link does from a place that holds the Thread's view as its `door` (a row of the words, a chip, a card of a tool): the view says where the address goes
 /// (`ChatView::open_link`). A view that is gone leaves the address to the system, as every link went before the setting was read here.
@@ -37,8 +38,11 @@ impl ChatView {
         }
         if crate::links::goes_to_cursio(self.web_links, url) {
             cx.emit(ChatEvent::OpenBrowser(url.trim().to_string()));
-        } else {
+        } else if crate::links::click_opens(url) {
             crate::links::clicked(url, cx);
+        } else {
+            // A press that opens nothing says why, as a key of the field does (`quiet_once`: the same press again is not said twice in a row).
+            self.quiet_once(crate::links::why_not_opened(url).at(Spot::Note), cx);
         }
     }
 }
