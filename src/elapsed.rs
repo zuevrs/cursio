@@ -1,5 +1,5 @@
 //! How long, in the one way the window writes it. Three things are said and each has one function: a SPAN is a length (`running 20s`,
-//! `waiting for 4m`), AGO is how long since (`just now`, `5m ago`, `yesterday`) and TOOK is how long something ran (`<1s`, `2.3s`,
+//! `Waiting for 4m`), AGO is how long since (`just now`, `5m ago`, `yesterday`) and TOOK is how long something ran (`<1s`, `2.3s`,
 //! `1m 15s`); a row of the Sessions list says its time SHORT (`3h`, no `ago`: `short`, Cursor's own ladder). All of them read the same ladder of units, `s m h d w mo y`: a number and a letter or two, no space between them, never `min`
 //! and never `2 h`, so that the same moment reads the same in the search, the Sessions panel, the Board, the Automations page and the
 //! limits. A caller that has two instants takes `ago_at`; a caller that has a count of seconds hands that over, of any whole type (a count

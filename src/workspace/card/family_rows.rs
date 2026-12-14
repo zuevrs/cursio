@@ -70,9 +70,10 @@ pub(super) const WAKE_LINES: [(&str, &str, crate::wire::WakeMode); 3] = [
 ];
 
 /// What a row of a pane that another began says under its name: what it asks when it asks (the question itself: that it needs the person
-/// is said at the end of the row), else what it does. What it is called already is not said twice.
+/// is said at the end of the row), else what it does. What it is called already is not said twice, and neither is that it failed: a pane that
+/// failed says what went wrong, as the card of the Board does, since the word at the end of its row says that it failed.
 fn detail_of(title: &str, agent: &rail::Agent) -> Option<String> {
-    let telling = agent.say(|view| view.telling_line());
+    let telling = agent.say(|view| view.failure().or_else(|| view.telling_line()));
     let (telling, message, task) = (telling.as_deref(), agent.message.as_deref(), agent.task.as_deref());
     let candidates = if agent.look == rail::Look::Waiting { [message, telling, task] } else { [telling, message, task] };
     let said = tabs::first_non_empty(candidates.map(|said| said.filter(|said| said.trim() != title)), "");
@@ -617,5 +618,18 @@ mod tests {
         let detail = detail_of("Writing the settings page", &same);
         assert!(detail.as_deref() != Some("Writing the settings page"), "{detail:?}");
         assert_eq!(detail_of("builder", &agent(4, rail::Look::Idle)), None);
+    }
+
+    #[test]
+    fn a_pane_that_failed_says_what_went_wrong_and_not_that_it_failed_again() {
+        let mut failed = agent(5, rail::Look::Error);
+        failed.message = Some("Build failed: missing semicolon in settings.rs".to_string());
+        assert_eq!(detail_of("fixer", &failed).as_deref(), Some("Build failed: missing semicolon in settings.rs"));
+        // It said nothing of the cause: the row has nothing to add to its word.
+        assert_eq!(detail_of("fixer", &agent(6, rail::Look::Error)), None);
+        // Only a failure is worded so: what a pane that is done says stays what it said.
+        let mut done = agent(7, rail::Look::Done);
+        done.message = Some("Settings page written".to_string());
+        assert!(detail_of("builder", &done).is_some_and(|said| said.contains("Settings page written")));
     }
 }

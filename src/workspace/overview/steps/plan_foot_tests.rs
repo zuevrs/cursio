@@ -11,11 +11,11 @@ fn a_thread_with_a_plan_at_work_says_how_far_it_has_come_after_how_long_it_has_b
     let running = foot_words(Column::Working, Some(Look::Working), Some(240)).expect("words");
     // MENDED to the new fact (the one way to say Working): the words before the plan are `Working for`, and were `running`.
     assert_eq!(foot_with_plan(running, Some((3, 7))), "Working for 4m \u{b7} Plan 3/7");
-    // Whatever the foot says, the plan follows it: a card that asks, one that failed and one that is done.
+    // Whatever the foot says, the plan follows it: a card that asks, one that failed and one that is done. (MENDED to the new fact: `Waiting for` and `Stopped` begin with a capital.)
     let asks = foot_words(Column::NeedsInput, Some(Look::Waiting), Some(240)).expect("words");
-    assert_eq!(foot_with_plan(asks, Some((0, 2))), "waiting for 4m \u{b7} Plan 0/2");
+    assert_eq!(foot_with_plan(asks, Some((0, 2))), "Waiting for 4m \u{b7} Plan 0/2");
     let failed = foot_words(Column::ReviewReady, Some(Look::Error), Some(125)).expect("words");
-    assert_eq!(foot_with_plan(failed, Some((6, 7))), "stopped 2m ago \u{b7} Plan 6/7");
+    assert_eq!(foot_with_plan(failed, Some((6, 7))), "Stopped 2m ago \u{b7} Plan 6/7");
 }
 
 #[test]

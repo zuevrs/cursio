@@ -1,6 +1,6 @@
 //! What a card says of the time and of the work of its agent, as plain functions: the last few steps it took (kept as a
 //! ring of four, fed from what the hooks and the conversations already tell), how long ago each was, and the words of the
-//! foot of a card (`waiting for 4m`). The window only asks and lays out.
+//! foot of a card (`Waiting for 4m`). The window only asks and lays out.
 
 use crate::rail;
 use std::collections::VecDeque;
@@ -63,7 +63,7 @@ fn one_line(text: &str) -> String {
 
 /// What a card or a hover says of how long an agent has been as it is, beside the glyph: the one place that decides it, for the
 /// Board. `look` is how the run stands and is never softened for what the person has seen: a run that failed
-/// says `stopped just now` in every column, in the first before it is looked at and in Review or Done after, since `Done` is what a
+/// says `Stopped just now` in every column, in the first before it is looked at and in Review or Done after, since `Done` is what a
 /// run that went well says. The first column is also where an agent that ended while nobody looked stands, and that one is not waiting
 /// for anything: it says `Done` and how long ago, with the same word in the three trays that can hold it (the tray says why the card
 /// stands there, the foot how the agent stands: S3-6, the foot said `finished` where the Sessions list said `Done`). An agent that has said nothing (`Look::Idle`: no turn behind it) has finished nothing and is `Idle`, not `Done`. None
@@ -73,8 +73,8 @@ pub(in crate::workspace) fn foot_words(column: super::Column, look: Option<rail:
     use crate::elapsed::{ago, span};
     let secs = secs?;
     Some(match (column, look) {
-        (_, Some(rail::Look::Error)) => tr_f!("stopped {}", ago(secs)),
-        (Column::NeedsInput, Some(rail::Look::Waiting)) => tr_f!("waiting for {}", span(secs)),
+        (_, Some(rail::Look::Error)) => tr_f!("Stopped {}", ago(secs)),
+        (Column::NeedsInput, Some(rail::Look::Waiting)) => tr_f!("Waiting for {}", span(secs)),
         // An agent at work says so in whatever tray its card stands in (a pane that rang puts it in the first, with what wants a look): it
         // is not `Done`, which is what the last arm says.
         (Column::Working, _) | (_, Some(rail::Look::Working)) => tr_f!("{} for {}", rail::Look::Working.word(), span(secs)),
@@ -186,8 +186,9 @@ mod tests {
     #[test]
     fn the_foot_says_what_the_column_does_not() {
         use rail::Look;
-        assert_eq!(foot_words(Column::NeedsInput, Some(Look::Waiting), Some(240)).as_deref(), Some("waiting for 4m"));
-        assert_eq!(foot_words(Column::NeedsInput, Some(Look::Error), Some(240)).as_deref(), Some("stopped 4m ago"));
+        // MENDED to the new fact (sentence case, as `Working for` and `Done` are): the two foot lines that began with a small letter begin with a capital.
+        assert_eq!(foot_words(Column::NeedsInput, Some(Look::Waiting), Some(240)).as_deref(), Some("Waiting for 4m"));
+        assert_eq!(foot_words(Column::NeedsInput, Some(Look::Error), Some(240)).as_deref(), Some("Stopped 4m ago"));
         assert_eq!(
             foot_words(Column::NeedsInput, None, Some(2)).as_deref(),
             // S3-6: the one word for an agent that ended its turn well is `Done` (it said `finished`), the age after it.
@@ -223,13 +224,14 @@ mod tests {
     #[test]
     fn a_run_that_failed_says_stopped_in_every_column_before_and_after_it_was_seen() {
         use rail::Look::{Done, Error, Waiting, Working};
+        // MENDED to the new fact: `Stopped` and `Waiting for` begin with a capital, as every other line of the foot does.
         let table = [
-            ("board, failed and not seen (first column)", Column::NeedsInput, Some(Error), Some(2), Some("stopped just now")),
-            ("board, failed and seen (changes to look over)", Column::ReviewReady, Some(Error), Some(2), Some("stopped just now")),
-            ("board, failed and seen (nothing left to look over)", Column::IdleDone, Some(Error), Some(125), Some("stopped 2m ago")),
-            ("board, failed and seen, hours later", Column::ReviewReady, Some(Error), Some(7200), Some("stopped 2h ago")),
+            ("board, failed and not seen (first column)", Column::NeedsInput, Some(Error), Some(2), Some("Stopped just now")),
+            ("board, failed and seen (changes to look over)", Column::ReviewReady, Some(Error), Some(2), Some("Stopped just now")),
+            ("board, failed and seen (nothing left to look over)", Column::IdleDone, Some(Error), Some(125), Some("Stopped 2m ago")),
+            ("board, failed and seen, hours later", Column::ReviewReady, Some(Error), Some(7200), Some("Stopped 2h ago")),
             // The views say one word, `Done`, for an agent that ended well (S3-6; they said `finished`).
-            ("board, asks", Column::NeedsInput, Some(Waiting), Some(2), Some("waiting for 2s")),
+            ("board, asks", Column::NeedsInput, Some(Waiting), Some(2), Some("Waiting for 2s")),
             ("board, ended well and not seen", Column::NeedsInput, Some(Done), Some(2), Some("Done just now")),
             ("board, at work", Column::Working, Some(Working), Some(2), Some("Working for 2s")),
             ("board, at work and a pane of it rang (first column)", Column::NeedsInput, Some(Working), Some(2), Some("Working for 2s")),

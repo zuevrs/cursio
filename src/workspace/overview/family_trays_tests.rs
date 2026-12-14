@@ -284,7 +284,8 @@ fn the_card_of_a_tab_that_tells_of_the_helper_beside_its_manager_does_not_count_
     open(cx, &one);
     let dump = described(cx, &one);
     let foots = foots_in(&dump);
-    assert!(foots[0].starts_with("alert | waiting for"), "its own foot, with the alert of what it asks: {foots:?}");
+    // MENDED to the new fact: the foot of a card that asks begins with a capital, as every foot of a card does (`Waiting for`, it was `waiting for`).
+    assert!(foots[0].starts_with("alert | Waiting for"), "its own foot, with the alert of what it asks: {foots:?}");
     assert!(!foots[0].contains(&Count { working: 0, asking: 1, failed: 0, done: 0 }.words()), "the helper that asks is not counted again: {}", foots[0]);
     drop(one);
     // A second helper beside it that works, which the card does not speak for and no card of its own tells of: the foot counts that one, and only that one.

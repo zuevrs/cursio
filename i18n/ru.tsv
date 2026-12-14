@@ -5555,8 +5555,8 @@ Waiting for a review	Ждём ревью
 A draft	Черновик
 Checking for conflicts	Проверяем конфликты
 # src/workspace/overview/steps.rs
-stopped {}	остановлено: {}
-waiting for {}	ждёт: {}
+Stopped {}	Остановлено: {}
+Waiting for {}	Ждёт: {}
 {} for {}	{} уже {}
 {words} · Plan {done}/{of}	{words} · План {done}/{of}
 Quiet {minutes} min	Молчит {minutes} мин

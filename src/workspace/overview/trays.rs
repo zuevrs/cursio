@@ -14,7 +14,7 @@ use super::motion::{self, Arrivals};
 use super::steps;
 use super::*;
 use crate::design::card as anatomy;
-use crate::design::{self, Lit, Tone};
+use crate::design::{self, Tone};
 use crate::manager::Count;
 use crate::theme::{contrast, luminance, over};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -939,7 +939,17 @@ impl Workspace {
                     .text_color(if asleep { theme.text_dim } else { theme.text })
                     .child(SharedString::from(face.title)),
             )
-            .when(face.manager, |row| row.child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_faint)))
+            // The crown of a Manager is the one mark that says what the card is, so it has the ink and the words of the same crown in the head of its pane
+            // (`manager_badge`): the quiet ink of the foot made it hard to see in Light.
+            .when(face.manager, |row| {
+                row.child(
+                    div()
+                        .id(("overview-manager", ix))
+                        .flex_none()
+                        .tooltip(widgets::tip(tr!("Manager"), Some(tr!("The agents it starts report to it")), None, theme))
+                        .child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_dim)),
+                )
+            })
             // A card that stands with its family says how it stands itself at the end of its title, in the words of every list of agents: its
             // tray is the family's most urgent member's and not its own, and a kid has no foot to say it in. Under the pointer the buttons of a
             // kid stand in its place.
@@ -1024,10 +1034,14 @@ impl Workspace {
             .flex_col()
             .p(px(if kid { KID_PAD } else { CARD_PAD }))
             .overflow_hidden()
+            .shaped(Form::Card)
             .tone(&theme, Tone::Raised)
-            .edge(&theme, Tone::Raised)
-            .lit(&theme, Lit::Card)
-            .when(keyed, |card| card.selected_tone(&theme, Tone::Raised))
+            .edge(&theme, Tone::Raised);
+        // A card that has a fill of its own is lit by that fill's tone, one solid colour in both ways of drawing: the see-through wash of `Lit::Card`
+        // takes the place of a fill where motion is off, and the card then went darker than it was. A card that the keys are on is the picked one
+        // and the pointer adds nothing to it.
+        let card = if keyed { card.selected_tone(&theme, Tone::Raised) } else { card.eased_hover_tone(&theme, Tone::Raised) };
+        let card = card
             .child(title)
             .child(div().h(px(design::XS)).flex_none())
             .child(summary)

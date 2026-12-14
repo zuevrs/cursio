@@ -418,10 +418,12 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, but
     let refused_only = bar.kids.is_empty() && bar.shown_run().is_none();
     let refusal_head = bar.kids.is_empty() && bar.refused.is_some();
     let failed = bar.kids.iter().any(|kin| kin.look == Look::Error);
+    // The words of the head say that someone waits: they take the colour of words (`warn`), as the words of the rows under them do, and not `waiting`, the colour of
+    // a dot, which `legible` turned into plain text in a Light look, so that the one line that calls the person was the quietest of the card.
     let ink = if refusal_head || (failed && bar.asking() == 0) {
         legible(theme.danger, theme)
     } else if bar.asking() > 0 {
-        legible(theme.waiting, theme)
+        theme.warn
     } else {
         theme.text
     };
@@ -850,7 +852,10 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, door:
         ))
     });
     let under = asking.then(|| ask_under(kin, answer, theme, view));
-    named(div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).child(line).children(how).children(under), move || names(pane)[0].clone()).into_any_element()
+    // A row that asks is one group with its question and its field, and the row after it stands a gap of its own further off than the parts of the group stand from each other:
+    // with the same few points under the field as between its parts, the next row was taken for a line of the answer.
+    named(div().w_full().flex().flex_col().gap(px(anatomy::ROW_GAP)).when(asking, |row| row.pb(px(anatomy::GAP))).child(line).children(how).children(under), move || names(pane)[0].clone())
+        .into_any_element()
 }
 
 /// What stands under the row of a pane that asks: its question, and what the person does about it. An ask that offers things to press has
