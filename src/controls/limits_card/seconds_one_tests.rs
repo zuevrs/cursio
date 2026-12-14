@@ -25,3 +25,18 @@ fn the_same_words_are_the_same_seconds_wherever_they_are_read() {
         assert_eq!(seconds_of(words), seconds, "{words:?}");
     }
 }
+
+/// A Russian window writes a length of time in its own letters (`3д 4ч`, `2ч 10мин`, as `elapsed::span_fine` reads its table), and they are the same seconds as the English ones: a count of none would leave
+/// every window without its pace line, and the line over the field of a new Thread would not know which window resets last.
+#[test]
+fn the_words_of_a_reset_are_the_same_seconds_in_a_russian_window() {
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    for secs in [1_i64, 59, 60, 3_600, 7_800, 90_000, 259_200, 273_600, 31 * 86_400] {
+        let written = crate::elapsed::span_fine(secs);
+        assert!(!written.chars().any(|letter| letter.is_ascii_alphabetic()), "the words are Russian: {written}");
+        assert_eq!(seconds_of(&written), secs as u64, "{written} for {secs}");
+    }
+    // The pace line is made from the same words: half of a week gone, 80% used, is 21 hours to full.
+    let part = Part { percent: 80, fill: 0.8, pace: Pace::Over, resets_in: crate::elapsed::span_fine(302_400), at: "17:00".to_string() };
+    assert_eq!(full_in_of(Which::Week, &part), Some(super::pace::FullIn::Hours(21)));
+}

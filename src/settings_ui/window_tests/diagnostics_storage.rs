@@ -117,8 +117,11 @@ fn the_button_that_removes_old_versions_waits_while_they_go_and_the_line_says_wh
     assert_eq!(storage(cx), Some(Kept::Removing(found())));
     assert!(drawn(cx, handle).has("diagnostics-storage-remove-old"), "the button stays where it was and says that it is at work");
     assert_eq!(detail_of(&rows(cx, &view), "Agent adapters"), quiet, "the line is what it was while they go");
-    // A second press while they go starts nothing.
+    // A second press while they go starts nothing: the waiting button takes no click, and the press itself is taken only from a count that stands (what the click cannot show of the second).
     press(cx, handle, &view);
+    assert_eq!(storage(cx), Some(Kept::Removing(found())));
+    let again = cx.update(|cx| view.update(cx, |view, cx| view.diagnostics_removal_begins(cx)));
+    assert!(!again, "a press while the old versions are being taken away is not taken");
     assert_eq!(storage(cx), Some(Kept::Removing(found())));
     // They went, and one stayed: the new count stands, and the line says why in place of its own.
     let after = Usage { old_adapters: 50 * MB, ..found() };
@@ -128,9 +131,11 @@ fn the_button_that_removes_old_versions_waits_while_they_go_and_the_line_says_wh
     let stayed = detail_of(&rows(cx, &view), "Agent adapters");
     assert!(stayed.contains("permission was denied") && stayed != quiet, "{stayed}");
     assert!(drawn(cx, handle).has("diagnostics-storage-remove-old"), "what stayed can be tried again");
-    // Pressing again takes the old reason away, and a removal that left nothing old has no button and the plain line.
+    // Pressing again takes the old reason away at once, while the new try goes, and a removal that left nothing old has no button and the plain line.
     press(cx, handle, &view);
     assert_eq!(storage(cx), Some(Kept::Removing(after)));
+    let going = detail_of(&rows(cx, &view), "Agent adapters");
+    assert!(!going.contains("permission was denied"), "the reason of the last try is not said over the new one: {going}");
     cx.update(|cx| view.update(cx, |view, cx| view.diagnostics_removal_ends(None, Usage { old_adapters: 0, ..found() }, cx)));
     let done = detail_of(&rows(cx, &view), "Agent adapters");
     assert!(!done.contains("permission was denied") && !drawn(cx, handle).has("diagnostics-storage-remove-old"), "{done}");

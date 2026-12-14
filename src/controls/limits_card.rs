@@ -421,22 +421,18 @@ fn unexplained(said: &Said) -> bool {
     told(said).iter().any(|&(which, part)| part.pace == Pace::Over && full_in_of(which, part).is_none())
 }
 
-/// How many seconds a length of time stands for as `elapsed::span_fine` writes it (`Part::resets_in`): `3d 4h`, `2h 10m`, `35m`, `42s`. A piece that is not one of these counts for nothing,
-/// and `now` is none. The one place that counts these words: the pace line of a window reads them here, and so does the line over the field of a new Thread (`chat_ui::limit_ahead::wait_of`), which
+/// How many seconds a length of time stands for as `elapsed::span_fine` writes it in the language that is spoken (`Part::resets_in`): `3d 4h`, `2h 10m`, `35m`, `42s`, and `3д 4ч`, `2ч 10мин` in a
+/// Russian window. A piece that is not one of these counts for nothing, and `now` is none. The words of the units are the table's own (`elapsed::span` of one of each), so that what a language writes is
+/// what is read in it. The one place that counts these words: the pace line of a window reads them here, and so does the line over the field of a new Thread (`chat_ui::limit_ahead::wait_of`), which
 /// looks for the window that resets last.
 pub(crate) fn seconds_of(span: &str) -> u64 {
+    let units = [86_400_u64, 3_600, 60, 1].map(|each| (crate::elapsed::span(each), each));
     span.split_whitespace()
         .filter_map(|piece| {
-            let unit = piece.chars().last()?;
-            let number: u64 = piece[..piece.len() - unit.len_utf8()].parse().ok()?;
-            let each = match unit {
-                'd' => 86_400,
-                'h' => 3_600,
-                'm' => 60,
-                's' => 1,
-                _ => return None,
-            };
-            Some(number * each)
+            units.iter().find_map(|(one, each)| {
+                let number: u64 = piece.strip_suffix(one.trim_start_matches('1'))?.parse().ok()?;
+                Some(number * each)
+            })
         })
         .sum()
 }

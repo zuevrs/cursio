@@ -443,7 +443,7 @@ impl SettingsView {
 
     /// The press on `Remove old versions` is taken: the count that stands is kept and says that it is being worked on, so that the button waits and a second press starts nothing. False where there is no
     /// count to work from, or the old versions are being taken away already.
-    fn diagnostics_removal_begins(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn diagnostics_removal_begins(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(Kept::Counted(usage)) = self.diagnostics.storage else { return false };
         self.diagnostics.removal_failed = None;
         self.diagnostics.storage = Some(Kept::Removing(usage));
