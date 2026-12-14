@@ -292,7 +292,6 @@ fn the_row_for_the_models_menu_stands_over_a_thread_whose_chip_opens_it_and_nowh
     assert!(!lists_the_models_row(cx, handle, &view), "a Thread that has said nothing of what it can change has no chip");
     tell(cx, &view, THREAD, &[three_things()]);
     assert!(lists_the_models_row(cx, handle, &view), "three things to change: the chip opens the first menu, and the row is its door");
-    assert_eq!(after_a_press(cx, handle, &view), None, "the press goes to the chip of the Thread: nothing is said in the pane");
     // The keyboard is in the Terminal beside the Thread: Command-/ opens nothing there, and the press says so.
     cx.update(|cx| view.update(cx, |ws, _| ws.tabs[0].focused = SHELL));
     assert!(!lists_the_models_row(cx, handle, &view), "a Terminal has no such chip");
@@ -307,4 +306,16 @@ fn the_row_for_the_models_menu_stands_over_a_thread_whose_chip_opens_it_and_nowh
     // The agent is gone: its foot has no chip.
     tell(cx, &view, THREAD, &[crate::chat::Event::Over]);
     assert!(!lists_the_models_row(cx, handle, &view), "a Thread whose agent is over has no chip to open");
+}
+
+// Where the row stands, its press finds the chip of the Thread (it asks the chip for the menu, which the next frame opens) and the pane has nothing to say. No frame is drawn after the press:
+// that the menu then opens is looked at in a window.
+#[gpui_kit::test]
+fn a_press_of_the_row_over_a_thread_whose_chip_opens_it_finds_the_chip_and_says_nothing(cx: &mut TestAppContext) {
+    let home = crate::testkit::agent_sheet::test_home::TestHome::new("palette-chip-press");
+    let (_guard, handle, view) = super::super::agent_door_tests::window_of(cx, &home, &[(THREAD, "cursio")], false);
+    super::super::agent_door_tests::begins_a_thread(&view, THREAD, "Claude Code", &home, cx);
+    tell(cx, &view, THREAD, &[three_things()]);
+    assert!(lists_the_models_row(cx, handle, &view), "three things to change: the row stands");
+    assert_eq!(after_a_press(cx, handle, &view), None, "the press goes to the chip of the Thread: nothing is said in the pane");
 }
