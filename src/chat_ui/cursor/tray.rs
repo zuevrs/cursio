@@ -488,6 +488,6 @@ pub(in crate::chat_ui) fn usage_ring(
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod holds;
+mod holds_tests;
 #[cfg(test)]
 mod empty_ring_tests;

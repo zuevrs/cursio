@@ -1386,8 +1386,6 @@ Close to its limit	Близко к лимиту
 At its limit, back in {time}	На лимите, вернётся через {time}
 At its limit	На лимите
 {name} accounts	Аккаунты {name}
-Antigravity	Antigravity
-Cursor Agent	Cursor Agent
 Guide	Руководство
 List of settings	Список настроек
 Send feedback	Отправить отзыв
@@ -1558,8 +1556,6 @@ Check	Проверить
 Watch this computer	Следить за этим компьютером
 Watch	Следить
 Keeps its agents on the rail when no tab is open	Держит его агентов на боковой полосе, когда ни одна вкладка не открыта
-Update there	Обновить там
-Keeps its agents on the rail when closed	Держит его агентов на боковой полосе, когда он закрыт
 Update Cursio	Обновить Cursio
 Files	Файлы
 off	выкл.
@@ -1796,10 +1792,8 @@ That part is too small: drag over a larger part of the page	Эта област�
 The picture was not kept: {error}	Картинка не сохранена: {error}
 {delivered} (copied to clipboard)	{delivered} (скопировано в буфер обмена)
 A file with that name cannot be given to a page	Файл с таким именем нельзя передать странице
-Type an address	Введите адрес
 {name} is not in the settings file any more.	{name} больше нет в файле настроек.
 Search or type an address	Поиск или адрес
-{name} is not in the config any more.	{name} больше нет в конфигурации.
 The browser did not open	Браузер не открылся
 The browser stopped	Браузер остановился
 Looking for the browser…	Ищем браузер…
@@ -6507,7 +6501,6 @@ Ask before commands and file changes.	Спрашивать перед коман
 Apply edits, ask before other actions.	Применять правки, перед остальным спрашивать.
 Run commands and edits without asking.	Выполнять команды и правки без вопросов.
 Propose a plan before changing anything.	Предложить план, прежде чем что-либо менять.
-Access	Доступ
 # src/chat_ui/agent_list.rs
 a plain shell, no agent	обычная оболочка, без агента
 the web, in a tab that an agent can use too	интернет во вкладке, которой может пользоваться и агент
