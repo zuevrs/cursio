@@ -1199,11 +1199,14 @@ impl Shell {
     }
 
     /// The line that logs in to the computer at `ix` by hand is typed into a new Terminal tab of this Mac, which is brought to the front so that it is seen: ssh asks
-    /// there what it needs, and the Return is the person's (the same line as the `Set up in a Terminal tab` of the Computers page, `remote::setup_line`).
+    /// there what it needs, and the Return is the person's (the same line as the `Set up in a Terminal tab` of the Computers page, `remote::setup_line`). The tab is followed as that
+    /// page's is: the end of its command asks the Computer again where the Computers page of Settings is open (`WorkspaceEvent::SetUpEnded`).
     fn set_up_machine(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(line) = self.list.get(ix).and_then(|machine| machine.spec.as_ref()).and_then(crate::remote::setup_line) else { return };
+        let Some(machine) = self.list.get(ix) else { return };
+        let Some(line) = machine.spec.as_ref().and_then(crate::remote::setup_line) else { return };
+        let name = machine.name.clone();
         self.select(0, window, cx);
-        self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, false, window, cx));
+        self.local().update(cx, |workspace, cx| workspace.open_set_up_tab(name, line, window, cx));
     }
 
     fn on_workspace(
@@ -1359,6 +1362,11 @@ impl Shell {
             // A command ended in a pane: the Agents page of Settings, when it is the page that is open, looks again at what is installed (the line that was run there may have put an agent on the computer).
             WorkspaceEvent::CommandEnded => {
                 self.in_settings_window(cx, |settings, _, cx| settings.catalogue_command_ended(cx));
+            }
+            // The command typed into the tab that sets a Computer up ended: the Computers page, when the settings are open, asks that Computer again, as its `Check` does, and shows the answer.
+            WorkspaceEvent::SetUpEnded(name) => {
+                let name = name.clone();
+                self.in_settings_window(cx, |settings, _, cx| settings.computer_set_up_ended(&name, cx));
             }
             WorkspaceEvent::StartOnComputer { computer, id, folder, words } => {
                 self.start_on(computer, PageStart { id: id.clone(), folder: folder.clone(), words: words.clone() }, window, cx)
@@ -1602,6 +1610,12 @@ impl Shell {
                 self.show_in_main(from_sheet, window, cx);
                 let line = line.clone();
                 self.local().update(cx, |workspace, cx| workspace.open_tab_with(line, run, window, cx));
+            }
+            SettingsEvent::SetUpComputer { name, line } => {
+                // The tab is in the first window, which comes forward to show it; the end of its command asks the Computer again (`WorkspaceEvent::SetUpEnded`).
+                self.show_in_main(from_sheet, window, cx);
+                let (name, line) = (name.clone(), line.clone());
+                self.local().update(cx, |workspace, cx| workspace.open_set_up_tab(name, line, window, cx));
             }
             SettingsEvent::ForgetAllowed(key) => {
                 // The Thread in front asks about that kind of call again. The settings stay where they are: nothing comes forward.

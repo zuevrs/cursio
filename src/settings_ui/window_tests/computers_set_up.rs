@@ -44,6 +44,9 @@ fn tabs_asked(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Tabs, gp
         cx.subscribe(view, move |_, event: &SettingsEvent, _| match event {
             SettingsEvent::StartChat(line) => heard.borrow_mut().push((line.clone(), true)),
             SettingsEvent::TypeInNewTab(line) => heard.borrow_mut().push((line.clone(), false)),
+            // MENDED to the new fact: `Set up in a Terminal tab` asks for its tab as `SetUpComputer`, which says which Computer the line sets up so that the end of its command asks that
+            // Computer again, where it was `TypeInNewTab(line)` and said nothing of whom the line was for. The line is still typed and not run.
+            SettingsEvent::SetUpComputer { line, .. } => heard.borrow_mut().push((line.clone(), false)),
             _ => {}
         })
     });

@@ -2103,6 +2103,10 @@ mod shortcut_change;
 mod shortcut_change_tests;
 // Which rows of the palette are about the automations, and where each is listed (the list over a window with a tab, the picker where one exists, the runs where one is news).
 mod automation_rows;
+// The Terminal tab that sets a Computer up is followed to the end of its command, so that the Computer is asked again (`Workspace::open_set_up_tab`).
+mod set_up_follow;
+#[cfg(all(test, feature = "offscreen"))]
+mod set_up_follow_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2774,6 +2778,9 @@ pub enum WorkspaceEvent {
     /// What the window knows of the agents' versions now (`update.json` as the window holds it), told to the Settings window with every telling of `AgentUpdates`, and when a row of the list is let go of:
     /// the Updates page read the file once when it was opened, and an update that took, or that changed nothing, left it offering the same `Update` again (`SettingsView::agent_versions`).
     AgentVersions(crate::update_check::Record),
+    /// The command that was typed into the Terminal tab that sets the Computer of this name up ended (`set_up_follow.rs`): told once to the Settings window, whose Computers page asks that
+    /// Computer again, as its `Check` does, and shows what comes back.
+    SetUpEnded(String),
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -3217,6 +3224,8 @@ pub struct Workspace {
     reported_attention: usize,
     /// The panes whose finish was told to the system and has not been looked at since: the next finish of one of them is marked but not told again (`attend`).
     finish_told: HashSet<PaneId>,
+    /// The panes of the Terminal tabs that set a Computer up, each with the Computer's name: the end of the first command in one is told once (`set_up_follow.rs`).
+    set_up_panes: HashMap<PaneId, String>,
     /// Where the current tab's panes were last put.
     layout: Layout,
     /// What the cards were laid out in at the last frame: the margins, the panels and whether the Glass makes them one surface (`one_surface.rs`). Written by `render`

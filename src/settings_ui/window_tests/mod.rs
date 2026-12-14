@@ -991,3 +991,5 @@ mod drawn_lines;
 mod press_truth;
 // The quiet strip of the Keyboard page about default keys that an update changed: the list with the old and the new key side by side, the same two answers as the line at the foot of the window, and Undo.
 mod shortcut_change;
+// The end of the command in the tab that `Set up in a Terminal tab` opened asks that Computer again, as `Check` does, and its row says what comes back.
+mod computers_set_up_ends;

@@ -247,11 +247,11 @@ pub enum Turn {
     /// Nothing was asked and nothing happened: the server is of this build, or it is one that cannot turn.
     #[default]
     Rest,
-    /// The server was asked to turn into this build, or said that it begins: the panes keep running.
+    /// The server was asked to turn into this build, or said that it begins, and `TURN_LASTS` has not passed: the panes keep running.
     Turning,
     /// The server turned into this build, and every pane runs on.
     Done,
-    /// The server said why it will not turn, in one line.
+    /// The server said why it will not turn, in one line; or it said nothing for `TURN_LASTS` and the window says that it did not answer.
     Refused(String),
 }
 
@@ -595,6 +595,8 @@ const ASK_AGAIN_AFTER: Duration = Duration::from_millis(1500);
 const ASK_AGAIN_LISTENS: Duration = Duration::from_secs(5);
 
 /// How long a window keeps what is typed while the server turns into another build: the turn takes a moment, and a key that is said after this long would be said to a screen that has moved on.
+/// It is also how long the row of About waits for a server that was asked to turn, or said that it begins, and has said nothing since (`turn_unanswered`): a server answers an ask within the 5 seconds
+/// that it gives the new program to say what it reads, and a turn that begins takes under 4 seconds more with its own waits (`server_swap.rs`), so this is more than twice what a turn takes.
 const TURN_LASTS: Duration = Duration::from_secs(20);
 /// How many words a window keeps for a turn of the server (what is typed is a word for each piece, and the rest that waits as it does for a link that is mended).
 const TURN_KEEPS: usize = 1024;
@@ -604,6 +606,17 @@ const TURN_AGAIN: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(1
 /// A test does not wait seconds for what it is about: the same count of asks, a hundred times as quick.
 #[cfg(test)]
 const TURN_AGAIN: [Duration; 3] = [Duration::from_millis(30), Duration::from_millis(100), Duration::from_millis(300)];
+
+/// What the row of About says, after `The server could not update itself:`, of a server that was asked to turn and said nothing (`turn_unanswered`): the panes were never touched, and nothing was told.
+#[cfg(any(feature = "gui", test))]
+const NO_ANSWER: &str = tr_const!("it did not answer, and goes on as it was");
+
+/// Whether a server of another build than this window's, asked to turn into it or having said that it begins at `since`, has said nothing for `TURN_LASTS` by `now`, and is no more waited for: the row of
+/// About said that it turned for as long as the window lived. A server of this build is never waited for, and a wait that was never begun is none.
+#[cfg(any(feature = "gui", test))]
+fn turn_unanswered(since: Option<Instant>, now: Instant, build: &crate::remote::Build) -> bool {
+    *build != crate::remote::Build::Same && since.is_some_and(|at| now.saturating_duration_since(at) > TURN_LASTS)
+}
 
 /// What `cursio server stop` does, with the server that has this key file: a connection of its own says hello and then `Shutdown`. It is made on a thread of its own so that the wait goes on, and it
 /// asks nothing of any session's conversation. It is only ever given a path that the window was given for its own server (`Workspace::end_panes` gives `config::socket_path()`; a test gives its own).
@@ -857,6 +870,8 @@ struct Turning {
     since: Mutex<Option<Instant>>,
     /// How many times this window asked the server to turn: it asks again after a refusal a few times (`TURN_AGAIN`) and no more.
     asked: AtomicU32,
+    /// When the last of those asks was made: a server that has said nothing `TURN_LASTS` after it is not one that is turning (`turn_unanswered`).
+    asked_at: Mutex<Option<Instant>>,
     /// The reason that the server gave when it did not turn, as the row `Server` of About says it. Taken away when a turn begins.
     refused: Mutex<Option<String>>,
     /// Whether this window saw the server turn into its own build.
@@ -1901,12 +1916,21 @@ impl Session {
         self.serves(wire::READS_UPGRADE)
     }
 
-    /// How the server stands with turning into this window's build, for the `Server` row of About: the panes keep running through all of it.
+    /// How the server stands with turning into this window's build, for the `Server` row of About: the panes keep running through all of it. A server that was asked, or said that it begins, and has
+    /// said nothing for `TURN_LASTS` is not turning, and the row says so (`turn_unanswered`); a word of it that comes later is the one that is told.
     #[cfg(any(feature = "gui", test))]
     pub fn turn(&self) -> Turn {
+        self.turn_at(Instant::now())
+    }
+
+    /// `turn` as it stands at the moment `now`, which a test gives.
+    #[cfg(any(feature = "gui", test))]
+    fn turn_at(&self, now: Instant) -> Turn {
         let turning = &self.shared.turning;
+        let build = self.server_build_against(crate::BUILD);
         if turning.on.load(Ordering::Acquire) {
-            return Turn::Turning;
+            let began = *lock(&turning.since);
+            return if turn_unanswered(began, now, &build) { Turn::Refused(tr!(NO_ANSWER).to_string()) } else { Turn::Turning };
         }
         if let Some(why) = lock(&turning.refused).clone() {
             return Turn::Refused(why);
@@ -1914,9 +1938,10 @@ impl Session {
         if turning.done.load(Ordering::Acquire) {
             return Turn::Done;
         }
-        // Asked, and not answered yet: a server that is of another build and was asked is about to begin.
-        if turning.asked.load(Ordering::Acquire) > 0 && self.server_build_against(crate::BUILD) != crate::remote::Build::Same {
-            return Turn::Turning;
+        // Asked, and not answered yet: a server that is of another build and was asked is about to begin, for as long as a turn takes.
+        if turning.asked.load(Ordering::Acquire) > 0 && build != crate::remote::Build::Same {
+            let asked = *lock(&turning.asked_at);
+            return if turn_unanswered(asked, now, &build) { Turn::Refused(tr!(NO_ANSWER).to_string()) } else { Turn::Turning };
         }
         Turn::Rest
     }
@@ -2873,14 +2898,16 @@ fn ask_to_turn(shared: &Arc<Shared>) {
     if lock(&shared.build).as_deref().is_none_or(|build| build == crate::BUILD) {
         return;
     }
+    // Before the count is taken: an ask that was counted and never made would leave the row waiting for an answer that nobody was asked for.
+    let Ok(binary) = std::env::current_exe() else {
+        return;
+    };
     let asked = shared.turning.asked.fetch_add(1, Ordering::AcqRel);
     if asked as usize > TURN_AGAIN.len() {
         shared.turning.asked.fetch_sub(1, Ordering::AcqRel);
         return;
     }
-    let Ok(binary) = std::env::current_exe() else {
-        return;
-    };
+    *lock(&shared.turning.asked_at) = Some(Instant::now());
     send_on(shared, wire::control(&Request::Upgrade { binary: binary.to_string_lossy().into_owned() }), Fate::Drop);
 }
 
@@ -5816,3 +5843,8 @@ mod end_server_tests;
 #[cfg(test)]
 #[path = "session_bell_tests.rs"]
 mod bell_tests;
+
+/// The clock of the row that says a server turns: how long a server that was asked, or said that it begins, is waited for when it says nothing more (`turn_unanswered`, `turn_at`).
+#[cfg(test)]
+#[path = "session_turn_clock_tests.rs"]
+mod turn_clock_tests;

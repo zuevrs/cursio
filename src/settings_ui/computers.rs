@@ -2303,6 +2303,13 @@ impl SettingsView {
         Some(lines.join("; "))
     }
 
+    /// The command typed into the Terminal tab that sets the Computer `name` up has ended (`SettingsEvent::SetUpComputer`, `WorkspaceEvent::SetUpEnded`): the Computer is asked again, once,
+    /// by the check that `Check` runs, and its row says what comes back instead of the sentence that sent the person to the tab. A Computer that is being asked already is not asked twice,
+    /// and one that is no longer on the list is not asked at all.
+    pub fn computer_set_up_ended(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.try_machine(name.trim(), cx);
+    }
+
     /// A press on the line of a computer: what there is to say of it opens under the line, or is put away again.
     pub(super) fn toggle_computer(&mut self, key: &str, cx: &mut Context<Self>) {
         if self.computers.unfolded.remove(key) {
@@ -2358,11 +2365,12 @@ impl SettingsView {
                 move || format!("howto-machine-{ix}"),
             )
             .into_any_element(),
-            // The line is TYPED into the new tab and not run, as an install's is (`SettingsEvent::TypeInNewTab`): it is seen there and the Return is the person's.
+            // The line is TYPED into the new tab and not run, as an install's is (`SettingsEvent::TypeInNewTab`): it is seen there and the Return is the person's. The tab is
+            // followed with the Computer's name, and the end of its command asks the Computer again (`computer_set_up_ended`).
             Mend::SetUp(line) => named(
                 widgets::button(("setup-machine", ix), tr!("Set up in a Terminal tab"), Kind::Secondary, theme)
                     .tooltip(tr!("Types the ssh line into a new Terminal tab; press Return there."))
-                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::TypeInNewTab(line.clone())))),
+                    .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::SetUpComputer { name: name.clone(), line: line.clone() }))),
                 move || format!("setup-machine-{ix}"),
             )
             .into_any_element(),

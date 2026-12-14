@@ -5,7 +5,7 @@
 //! were one. A revision of git is not a name; the branch or tag that the record follows is, and for a folder it is the folder's own name.
 //! The command line says the same thing in its own words (`plugin_cmd::update_line`, `rollback_line`).
 
-use crate::plugin_install::FOLDER_REV;
+use crate::plugin_install::{FOLDER_REV, UpdateOutcome};
 use crate::plugin_proto::{PluginSource, short_rev, shown};
 
 /// The most letters of a branch, a tag or a folder's name that the toast shows: the record is a file, and a toast is one line.
@@ -23,6 +23,23 @@ fn folder_name(source: Option<&PluginSource>) -> Option<String> {
 fn branch_name(source: Option<&PluginSource>) -> Option<String> {
     let name = shown(source?.reference.as_deref()?.trim(), NAME_AT_MOST);
     (!name.is_empty()).then_some(name)
+}
+
+/// Whether an update changed nothing: the source gave back the revision the plugin already stood at, and neither the manifest nor the program
+/// that it runs is another. A plugin that was copied from a folder never says so: the folder is copied again whole and no revision tells what
+/// changed in it. A record that named no revision before has no revision to compare either.
+pub fn nothing_changed(old_rev: &str, new_rev: &str, manifest_changed: bool, program_changed: bool) -> bool {
+    let (old_rev, new_rev) = (old_rev.trim(), new_rev.trim());
+    !old_rev.is_empty() && old_rev == new_rev && new_rev != FOLDER_REV && !manifest_changed && !program_changed
+}
+
+/// The toast of an update that went through: that the plugin was already as its source has it where nothing changed (`nothing_changed`), and
+/// otherwise where it stands now (`updated`). `source` is the record after the update.
+pub fn after_update(out: &UpdateOutcome, source: Option<&PluginSource>) -> String {
+    if nothing_changed(&out.old_rev, &out.new_rev, out.manifest_changed, out.program_changed) {
+        return tr_f!("{id} is already up to date", id = out.id);
+    }
+    updated(&out.id, source, &out.new_rev)
 }
 
 /// The toast of an update that went through: the branch it follows with the revision beside it, the folder for a plugin that was copied from
@@ -99,6 +116,47 @@ mod tests {
         assert_eq!(updated("notes", None, FOLDER_REV), "Updated notes from its folder");
         assert_eq!(updated("notes", Some(&record("/", None, FOLDER_REV)), FOLDER_REV), "Updated notes from its folder");
         assert_eq!(updated("notes", Some(&record("", None, FOLDER_REV)), FOLDER_REV), "Updated notes from its folder");
+    }
+
+    #[test]
+    fn nothing_changed_only_where_the_revision_the_manifest_and_the_program_are_all_as_they_were() {
+        // What it is, the revision before, the revision after, whether the manifest changed, whether the program did, and the answer.
+        let table = [
+            ("the source gave the revision it had", "a1b2c3d4", "a1b2c3d4", false, false, true),
+            ("the same revision with a file's line break after it", "a1b2c3d4", "a1b2c3d4\n", false, false, true),
+            ("a new revision", "a1b2c3d4", "e5f60718", false, false, false),
+            ("the same revision and another manifest", "a1b2c3d4", "a1b2c3d4", true, false, false),
+            ("the same revision and another program", "a1b2c3d4", "a1b2c3d4", false, true, false),
+            ("a folder, where no revision tells", FOLDER_REV, FOLDER_REV, false, false, false),
+            ("a record that named no revision, still none", "", "", false, false, false),
+            ("a record that named no revision, one now", "", "e5f60718", false, false, false),
+        ];
+        for (what, before, after, manifest, program, nothing) in table {
+            assert_eq!(nothing_changed(before, after, manifest, program), nothing, "{what}");
+        }
+    }
+
+    #[test]
+    fn an_update_that_changed_nothing_does_not_say_the_plugin_came_to_a_revision() {
+        let git = record("https://example.com/me/notes.git", Some("main"), "a1b2c3d4e5f60718");
+        let outcome = |before: &str, after: &str, manifest_changed: bool, program_changed: bool| UpdateOutcome {
+            id: "notes".to_string(),
+            old_rev: before.to_string(),
+            new_rev: after.to_string(),
+            manifest_changed,
+            program_changed,
+        };
+        let came_to = updated("notes", Some(&git), &git.rev);
+        let said = after_update(&outcome(&git.rev, &git.rev, false, false), Some(&git));
+        assert_ne!(said, came_to);
+        assert!(said.contains("notes") && !said.contains("a1b2c3d") && !said.contains("main"), "{said}");
+        // Where something changed, the toast is the one that it always was.
+        assert_eq!(after_update(&outcome("0123456789abcdef", &git.rev, false, false), Some(&git)), came_to);
+        assert_eq!(after_update(&outcome(&git.rev, &git.rev, false, true), Some(&git)), came_to);
+        // A folder is copied again whole: nothing says that it was the same.
+        let folder = record("/Users/me/dev/my-notes", None, FOLDER_REV);
+        let from_folder = updated("notes", Some(&folder), FOLDER_REV);
+        assert_eq!(after_update(&outcome(FOLDER_REV, FOLDER_REV, false, false), Some(&folder)), from_folder);
     }
 
     #[test]

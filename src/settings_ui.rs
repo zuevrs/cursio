@@ -347,6 +347,9 @@ pub enum SettingsEvent {
     /// The page of the updates was opened with no answer on it (`Offline`, or `Last checked: Not yet`): the window looks again by itself, and says nothing of it but to this page
     /// (`SettingsView::look_again_on_open`).
     LookAgain,
+    /// `Set up in a Terminal tab` on the strip of the Computer called `name`: the ssh `line` is typed and not run into a new tab of the first window, which comes forward, as
+    /// `TypeInNewTab` does, and the tab is followed: when the command that is run there ends, the window tells the page (`SettingsView::computer_set_up_ended`) and the Computer is asked again.
+    SetUpComputer { name: String, line: String },
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).

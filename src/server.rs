@@ -6126,7 +6126,7 @@ impl Server {
                         let source = crate::plugin_host::read_source_record(&opts.data_dir, &id);
                         client.reply(&Reply::PluginProgress {
                             what: format!("update:{id}"),
-                            text: crate::plugin_toast::updated(&id, source.as_ref(), &out.new_rev),
+                            text: crate::plugin_toast::after_update(&out, source.as_ref()),
                             done: true,
                             error: false,
                         });

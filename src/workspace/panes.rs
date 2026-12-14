@@ -353,6 +353,7 @@ impl Workspace {
             head_revealed: HashSet::new(),
             heads_still: Default::default(),
             finish_told: HashSet::new(),
+            set_up_panes: HashMap::new(),
             open_repo: Default::default(),
             auto_clean: Default::default(),
             model_reads: Default::default(),
@@ -1100,8 +1101,12 @@ impl Workspace {
                     // The shell watches this window: it asks for Secure Keyboard Entry again when the pane in front is the one.
                     TerminalEvent::Password => cx.notify(),
                     // A command that ended is heard above by the row that follows this tab, and by the shell, which tells the Agents page of Settings to look again at what is
-                    // installed (a line that was run in this pane may have put an agent on the computer).
-                    TerminalEvent::CommandEnded => cx.emit(WorkspaceEvent::CommandEnded),
+                    // installed (a line that was run in this pane may have put an agent on the computer). The tab that sets a Computer up says once that its command is over, and the
+                    // Computer is asked again (`set_up_follow.rs`).
+                    TerminalEvent::CommandEnded => {
+                        cx.emit(WorkspaceEvent::CommandEnded);
+                        this.set_up_ended(id, cx);
+                    }
                     // What the agent said of its tool servers is a notice of the window and no row of the Thread (`notices_list.rs`).
                     TerminalEvent::Aside(aside) => this.aside_told(id, aside.clone(), cx),
                 }
@@ -1258,6 +1263,8 @@ impl Workspace {
         self.isolation_forget(id);
         // A row of the update notice that follows this pane's tab says that the tab was closed (`agent_update.rs`).
         self.agent_update_pane_gone(id);
+        // The tab that sets a Computer up was closed before its command ended: that end is no more waited for (`set_up_follow.rs`).
+        self.set_up_pane_gone(id);
         // How long the Thread had been quiet is kept for the look that lets idle Threads sleep (`asleep_watch.rs`): a pane that is gone is not looked at again.
         self.idle_pane_gone(id);
         self.draft_edit_pane_gone(id);

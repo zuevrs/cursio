@@ -1,0 +1,38 @@
+//! The Terminal tab that sets a Computer up (`Set up in a Terminal tab` of the Computers page, `Set up` in the menu of a Computer of the list): the ssh line is typed and
+//! left there, and when the command that the person runs ends, the Computer is asked again.
+//!
+//! The line is for a login that Cursio's own ssh cannot make (it never asks: `BatchMode`), so what is done in the tab is the person's. Nothing looked at the tab afterwards: the
+//! row of the Computer went on saying `Needs a login` after the login was made, until the person found `Check`. The window now keeps the pane of the tab with the Computer's
+//! name, and the first command that ends in it (`TerminalEvent::CommandEnded`, the shell's own `OSC 133;D`) is told once, as `WorkspaceEvent::SetUpEnded`; the shell hands it to
+//! the Computers page of Settings, which asks the Computer as `Check` does and shows what it finds. A shell that says nothing of its commands tells nothing, and the row waits for
+//! `Check` as it did; a tab that is closed first is forgotten with its pane (`drop_pane_as`).
+
+use super::*;
+
+impl Workspace {
+    /// A tab in the folder of the one that is open with the ssh `line` that sets the Computer called `computer` up, typed and not run (the Return is the person's, as an install's
+    /// is), and followed to the end of its command.
+    pub fn open_set_up_tab(&mut self, computer: String, line: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_tab_with(line, false, window, cx);
+        if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
+            self.follow_set_up(pane, computer);
+        }
+    }
+
+    /// The pane `pane` is where `computer` is set up: the end of the next command in it is told (`set_up_ended`).
+    pub(super) fn follow_set_up(&mut self, pane: PaneId, computer: String) {
+        self.set_up_panes.insert(pane, computer);
+    }
+
+    /// A command ended in `pane`. Where the pane is one that sets a Computer up, the window says so, once: the pane is let go of, and a second command in it asks nothing more.
+    pub(super) fn set_up_ended(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        if let Some(computer) = self.set_up_panes.remove(&pane) {
+            cx.emit(WorkspaceEvent::SetUpEnded(computer));
+        }
+    }
+
+    /// The pane is gone with its tab: no end of it is waited for.
+    pub(super) fn set_up_pane_gone(&mut self, pane: PaneId) {
+        self.set_up_panes.remove(&pane);
+    }
+}

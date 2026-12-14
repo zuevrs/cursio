@@ -1,7 +1,7 @@
 //! What the actions of the settings window do to the windows (his A1148c; the table of the twelve in the pack's `zone.md`). The settings are a window beside the first one, so an action
 //! that shows its result there leaves the settings window where it is and brings the first window forward (`Shell::show_in_main`); asked from the sheet of Customize, which covers the first
 //! window, it puts the sheet away first. Where each of the twelve is tried:
-//! - `CustomizeButtons`, `OpenMachine`, `StartChat`, `TypeInNewTab` and `OpenAgentSheet`: here, in the windows, with stand-ins that start nothing;
+//! - `CustomizeButtons`, `OpenMachine`, `StartChat`, `TypeInNewTab`, `SetUpComputer` and `OpenAgentSheet`: here, in the windows, with stand-ins that start nothing;
 //! - `OpenCustomize` and `OpenCustomizeFor`: `workspace::customize_doors_tests`; `ChooseScene`: `shell::scene_tests`; `EditLook` and `NewLook`: `shell::theme_editor_tests`;
 //! - `PointAtScreen`, `OpenPath`, `Plugin(New)`, `QuitAndEnd` and `Import` would frame the screen, open a file, start a chat, quit the program or read
 //!   the files of other terminals: they are tried by the source of their arms (`the_arms_that_show_something_in_the_first_window_bring_it_forward_first`);
@@ -70,6 +70,7 @@ fn an_action_that_starts_a_tab_shows_it_in_the_first_window_and_leaves_the_setti
     let events = [
         ("StartChat", SettingsEvent::StartChat("echo from-the-settings".into())),
         ("TypeInNewTab", SettingsEvent::TypeInNewTab("echo typed-in-a-tab".into())),
+        ("SetUpComputer", SettingsEvent::SetUpComputer { name: "studio".into(), line: "echo typed-for-a-computer".into() }),
         ("OpenAgentSheet", SettingsEvent::OpenAgentSheet(VendorId::Omp, "echo the-sheet-of-an-agent".into())),
     ];
     for (name, event) in events {
@@ -168,6 +169,7 @@ fn the_arms_that_show_something_in_the_first_window_bring_it_forward_first() {
         "CustomizeButtons",
         "OpenMachine",
         "StartChat",
+        "SetUpComputer",
         "OpenAgentSheet",
         "OpenPath",
         "Import",

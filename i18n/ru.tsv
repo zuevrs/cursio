@@ -7799,6 +7799,7 @@ Updated {id} to {branch} ({short})	{id} обновлён до {branch} ({short})
 Updated {id} to {branch}	{id} обновлён до {branch}
 Updated {id} to {short}	{id} обновлён до {short}
 Updated {id}	{id} обновлён
+{id} is already up to date	{id}: уже последняя версия
 Rolled back {id} to the earlier version from the folder {name}	{id} возвращён к прежней версии из папки {name}
 Rolled back {id} to the version from before the last update	{id} возвращён к версии до последнего обновления
 Rolled back {id} to {short} on {branch}	{id} возвращён к {short} на {branch}
@@ -9936,6 +9937,7 @@ Catalog	Каталог
 Updating the server to this version	Сервер обновляется до этой версии
 The server was updated to this version	Сервер обновлён до этой версии
 The server could not update itself: {why}	Сервер не смог обновиться сам: {why}
+it did not answer, and goes on as it was	не ответил, всё работает как раньше
 {program} is not found on this Mac	{program} не найден на этом Mac
 Its header is not closed: the second --- line is missing	Заголовок не закрыт: нет второй строки ---
 Did not load	Не загрузилось
