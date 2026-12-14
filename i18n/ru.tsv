@@ -10096,3 +10096,5 @@ Last turn: {said}	Последний ход: {said}
 {tokens} read	{tokens} прочитано
 {tokens} written	{tokens} записано
 {tokens} not cached	{tokens} без кэша
+This agent has no other thinking level to go to	У этого агента нет другого уровня размышлений
+There is no message of yours to edit here	Здесь нет вашего сообщения, которое можно править

@@ -57,6 +57,12 @@ macro_rules! table {
 table! {
     /// Command-/ over a Thread whose chip opens no menu (a label, or one list where one agent only is ready), and the palette's `Change model, effort or mode` given a key over a pane with none.
     NoModelMenu: [Note, Notice] tr_const!("There is no model menu to open here");
+    /// Shift-Command-/ over a Thread whose agent has one level of how much it thinks, or whose levels its own settings force: there is no next one to go to.
+    NoOtherLevel: [Note] tr_const!("This agent has no other thinking level to go to");
+    /// Shift-Command-I while the agent is at work or a question waits: the arrow back under a message is not offered then either (`chat_msgs::actions`), and the key is its twin.
+    EditNeedsIdleAgent: [Note] tr_const!("The agent is at work: wait or stop it first");
+    /// Shift-Command-I where no message of the person can be taken back: none was said yet, or the agent is not up.
+    NothingToEdit: [Note] tr_const!("There is no message of yours to edit here");
 }
 
 impl Reason {

@@ -980,6 +980,12 @@ pub fn builtins(talk: &Talk) -> Vec<Builtin> {
         .collect()
 }
 
+/// Why a key that stands for the command `which` (the next level of how much the agent thinks, the menu of the mode) did nothing, in the words that the typed command says
+/// (`cannot`): None where this Thread can run the command now, so that the key has somewhere to go.
+pub fn refused_by_key(which: Builtin, talk: &Talk) -> Option<String> {
+    (!builtins(talk).contains(&which)).then(|| cannot(which, talk))
+}
+
 /// What stands between the model and how much it thinks, in the small tag of `/model`.
 const TAG_JOIN: &str = " \u{b7} ";
 
@@ -2589,6 +2595,26 @@ mod tests {
         // A row of the menu says what it is a value of, where it is current.
         assert_eq!(Offer::Pick(all[0].clone()).badge(), Some("Current"));
         assert_eq!(Offer::Pick(all[1].clone()).badge(), None);
+    }
+
+    #[test]
+    fn a_key_for_a_command_that_the_thread_cannot_run_says_what_the_typed_command_says() {
+        let with_both = claude();
+        for which in [Builtin::Thinking, Builtin::Mode] {
+            assert_eq!(refused_by_key(which, &with_both), None, "{which:?}: this agent lists it, so its key has somewhere to go");
+        }
+        // No levels but a mode: the level key is refused with the words of `/thinking`, and the mode key is not.
+        let no_levels = talk("Claude", vec![models(), modes()], Vec::new());
+        assert_eq!(refused_by_key(Builtin::Thinking, &no_levels), Some(cannot(Builtin::Thinking, &no_levels)));
+        assert_eq!(refused_by_key(Builtin::Mode, &no_levels), None);
+        // No settings at all: both are refused, each in the words of its own command, and the words say that there is none.
+        let bare = talk("Plain", Vec::new(), Vec::new());
+        let thinking = refused_by_key(Builtin::Thinking, &bare).expect("a Thread with no levels says so");
+        let mode = refused_by_key(Builtin::Mode, &bare).expect("a Thread with no mode says so");
+        assert_eq!((thinking.as_str(), mode.as_str()), ("Plain has no thinking level to set.", "Plain has no mode to change."));
+        // A Thread that is not ready has none to run anything in: the key says that and not that the agent lacks the command.
+        let waiting = Talk { ready: false, ..claude() };
+        assert_eq!(refused_by_key(Builtin::Mode, &waiting).as_deref(), Some("The Thread is not ready yet."));
     }
 
     #[test]

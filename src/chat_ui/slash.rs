@@ -139,7 +139,7 @@ impl ChatView {
     }
 
     /// A quiet word of the window's own, not twice in a row: Return pressed again over words that stayed in the field does not fill the Thread with the same line.
-    fn quiet_once(&mut self, words: &str, cx: &mut Context<Self>) {
+    pub(super) fn quiet_once(&mut self, words: &str, cx: &mut Context<Self>) {
         let again = self.terminal.read(cx).chat().and_then(|log| log.items.last()).is_some_and(|last| matches!(last, Item::Note { text, bad: false } if text == words));
         if !again {
             self.quiet(words, cx);

@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::chat_offer::{Builtin, Pick};
+use crate::reasons::{Reason, Spot};
 use gpui_kit::Keystroke;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -66,19 +67,31 @@ pub(super) fn next_level(rows: &[Pick]) -> Option<&Pick> {
 
 impl ChatView {
     /// Shift-Command-/: how much the agent thinks goes to its next level, as a press on a row of the model's menu would set it (`change`), and the Thread says so in the words of the typed
-    /// `/thinking`. An agent that has no levels, or whose levels its own settings force, has none to go to.
+    /// `/thinking`. An agent that has no levels, or whose levels its own settings force, has none to go to, and the Thread says so.
     pub(super) fn cycle_effort_by_key(&mut self, cx: &mut Context<Self>) {
         let Some(talk) = self.talk(cx) else { return };
+        // An agent that lists no levels says so as `/thinking` does; one that lists a single level, or whose own settings force it, has no other to go to.
+        if let Some(why) = crate::chat_offer::refused_by_key(Builtin::Thinking, &talk) {
+            self.quiet_once(&why, cx);
+            return;
+        }
         let rows = crate::chat_offer::picks(&talk, Builtin::Thinking, "");
-        let Some(next) = next_level(&rows) else { return };
+        let Some(next) = next_level(&rows) else {
+            self.quiet_once(Reason::NoOtherLevel.at(Spot::Note), cx);
+            return;
+        };
         let called = chat::setting_notes::Called { what: next.what, title: next.title.clone() };
         self.change(&next.id, &next.value, Some(&called), false, cx);
     }
 
     /// Command-.: the menu where the access is set opens at the next draw. The access is a row of the first menu of the model, so the chip of the model opens that menu (`model_entry` takes the
     /// ask) with the row of the mode lit and its list open, the keyboard in it: the key still opens the list of the mode, as it did when the mode had a chip of its own. A Thread whose agent has
-    /// no mode has nothing to open, and the ask is dropped with the frame.
+    /// no mode has nothing to open, and says so as `/mode` does.
     pub(super) fn open_access_by_key(&mut self, cx: &mut Context<Self>) {
+        if let Some(why) = self.talk(cx).and_then(|talk| crate::chat_offer::refused_by_key(Builtin::Mode, &talk)) {
+            self.quiet_once(&why, cx);
+            return;
+        }
         self.row.access_by_key.set(true);
         cx.notify();
     }

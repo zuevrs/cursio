@@ -1,4 +1,5 @@
 use super::*;
+use crate::reasons::{Reason, Spot};
 use std::cell::Cell;
 
 thread_local! {
@@ -11,6 +12,12 @@ thread_local! {
 /// The press of the left button that has just gone down began away from the box that edits a message (`away`), or inside it (the box says it when it is drawn: `edit_row`).
 pub(super) fn press_began_away(away: bool) {
     PRESS_BEGAN_AWAY.with(|began| began.set(away));
+}
+
+/// Why `Edit the nearest message` found no message to open: the agent is at work or a question waits (the arrow back under a message is not offered then either), or none of the person's
+/// messages can be taken back.
+pub(super) fn why_none_can_be_edited(busy: bool) -> Reason {
+    if busy { Reason::EditNeedsIdleAgent } else { Reason::NothingToEdit }
 }
 
 impl ChatView {
@@ -443,7 +450,11 @@ impl ChatView {
             let now = chat_msgs::Now::of(log);
             prompt_walk::nearest(&index, &here, |item| log.items.get(item).is_some_and(|row| edit_box::editable(row, &now)))
         };
-        let Some((item, in_sight)) = picked else { return false };
+        let Some((item, in_sight)) = picked else {
+            let busy = self.terminal.read(cx).chat().is_some_and(|log| chat_msgs::Now::of(log).busy);
+            self.quiet_once(why_none_can_be_edited(busy).at(Spot::Note), cx);
+            return false;
+        };
         if !in_sight {
             self.go_to_message(item, cx);
         }

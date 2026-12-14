@@ -456,8 +456,7 @@ impl ChatView {
     /// row `Change model, effort or mode` asks it the same way, and only over a Thread whose chip does (`foot_opens_a_menu`).
     pub fn ask_model_menu_by_key(&mut self, cx: &mut Context<Self>) {
         if !self.foot_opens_a_menu(cx) {
-            let words = Reason::NoModelMenu.at(Spot::Note);
-            self.terminal.update(cx, |terminal, cx| terminal.note(words, cx));
+            self.quiet_once(Reason::NoModelMenu.at(Spot::Note), cx);
             return;
         }
         self.row.model_by_key.set(true);
