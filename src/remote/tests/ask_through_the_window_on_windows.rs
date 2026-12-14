@@ -196,8 +196,9 @@ fn a_question_that_the_person_refuses_ends_the_attempt_as_a_login_that_no_key_op
         attempt.join().unwrap()
     });
     let error = outcome.expect_err("no answer, no connection").to_string();
-    assert!(error.contains("Permission denied"), "{error}");
-    assert_eq!(needs_of(&error), Some(Needs::Login));
+    // Mended: a Cancel was read as a login that no key opens; it is a question that was not answered now, said in our own words.
+    assert!(error.contains(CANCELLED) && error.contains("me@devbox") && !error.contains("Permission denied"), "{error}");
+    assert_eq!(needs_of(&error), Some(Needs::Unanswered));
     assert!(ticket.is_refused(), "the rest of the attempt is not asked");
 }
 
@@ -210,7 +211,8 @@ fn a_question_that_nobody_answers_ends_the_attempt_in_words_and_does_not_hold_it
     let through = Through { ticket: &ticket, askpass: &askpass, patience: Duration::from_millis(400) };
     let error = connect_inner(ssh.to_str().unwrap(), &devbox(), Duration::from_secs(60), Some(&through)).expect_err("nobody answered").to_string();
     assert!(error.contains(UNANSWERED) && error.contains("me@devbox"), "{error}");
-    assert_eq!(needs_of(&error), Some(Needs::Login), "it waits to be told to try again, and does not ask again by itself");
+    // Mended: it was read as a login that is refused; it is the question that was not answered now. Either way it waits to be told to try again.
+    assert_eq!(needs_of(&error), Some(Needs::Unanswered), "it waits to be told to try again, and does not ask again by itself");
     drop(ticket);
     wait_until("the question is withdrawn with its attempt", || hub.open().is_empty());
 }

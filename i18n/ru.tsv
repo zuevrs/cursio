@@ -1591,6 +1591,7 @@ The key of {bare} is not the one on record. Someone may be between you and it.	�
 Connect to {host} in a terminal once to trust its key.	Один раз подключитесь к {host} в Терминале, чтобы принять его ключ.
 Cursio is not on that computer. Install it, or tell Cursio where it is.	Cursio нет на этом компьютере. Установите его или укажите, где он лежит.
 The session server on {host} was made by another Cursio than this one.	Сервер сессий на {host} создан другой сборкой Cursio, не этой.
+The question from ssh was not answered. Try again to answer it.	Вопрос от ssh остался без ответа. Попробуйте ещё раз, чтобы ответить на него.
 {host} cannot be reached. Is it on, and is the network up?	{host} недоступен. Он включён? Есть сеть?
 {name} has another build of Cursio: {id}, not {}	На {name} другая сборка Cursio: {id}, а не {}
 {name} has an older Cursio	На {name} более старый Cursio
@@ -9516,6 +9517,7 @@ Unknown host key	Ключ неизвестен
 Host key changed	Ключ изменился
 No Cursio there	Там нет Cursio
 Other build there	Там другая сборка
+Needs an answer	Нужен ответ
 Refused	Отказ
 Unknown host	Неизвестный хост
 No route	Нет маршрута

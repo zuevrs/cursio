@@ -301,6 +301,10 @@ pub const NOT_THERE: &str = "Cursio is not installed on that computer, or is not
 /// words at the edge of the card (`P2-12`). The words of the config (`command`) are in `Needs::hint`, for the command line.
 pub const NOT_ON_THE_COMPUTER: &str = tr_const!("Cursio is not on that computer. Install it, or tell Cursio where it is.");
 
+/// What is said when ssh asked a question and it was put away or left: what happened and the one thing to do. A Computer's row says it as its line, and `Needs::hint` has it for
+/// the banner over a pane, the popover of a heading and the command line. It says nothing of a key: a person who only pressed Cancel has nothing to add.
+pub const NOT_ANSWERED: &str = tr_const!("The question from ssh was not answered. Try again to answer it.");
+
 /// What is said when a computer prints text as a login begins and never gets to the line that says Cursio is there: Cursio cannot tell
 /// that text from its own conversation, so it will not talk through it, and what mends it is in the person's own files there.
 pub const TALKING_LOGIN: &str =
@@ -379,13 +383,17 @@ pub fn is_place(host: &str) -> bool {
 pub enum Needs {
     /// ssh does not know the key that the computer offers: it was never trusted, or it is not the one that was.
     HostKey { changed: bool },
-    /// No key is taken, and no password or passphrase was accepted: where ssh can be asked (`ssh_ask`, OpenSSH 8.4 or later, on Windows too) it asked in the window and was
-    /// refused, or was not answered; an older ssh is never asked, and a try of it that fails says so.
+    /// No key is taken, and no password or passphrase was accepted: where ssh can be asked (`ssh_ask`, OpenSSH 8.4 or later, on Windows too) it asked in the window and what was
+    /// answered did not open the login; an older ssh is never asked, and a try of it that fails says so. A question that ssh put to the person and that was not answered is
+    /// `Unanswered`, whatever ssh says after it.
     Login,
     /// Cursio is not on the computer, or not where it is looked for.
     Cursio,
     /// The session server that runs there was made by a Cursio that speaks another version of the wire.
     Build,
+    /// ssh asked the person something in the window (a passphrase, a password, a yes) and the question was put away with Cancel, or nobody answered it in the time that answers are
+    /// given. Nothing is known to be wrong with the key or the computer: asking again is the cure.
+    Unanswered,
 }
 
 /// The lines that ssh says of itself while it goes on or of a file of its own, and that say nothing of a login or of Cursio, whatever
@@ -402,7 +410,9 @@ fn is_ssh_own_line(line: &str) -> bool {
 }
 
 /// What a complaint says is wrong, when it is one of the things that a person has to see to. The words of ssh, of the far
-/// end and of this program's own explanation of them (`explain`) all give the same answer.
+/// end and of this program's own explanation of them (`explain`) all give the same answer. A question of ssh that was put away or left
+/// is told by this program's own words (`UNANSWERED`, `CANCELLED`), which come before the refusal that ssh says after it: the words of
+/// ssh alone cannot tell a Cancel from a key that is wrong.
 pub fn needs_of(said: &str) -> Option<Needs> {
     let failures: Vec<&str> = said.lines().filter(|line| !is_ssh_own_line(line)).collect();
     let lower = failures.join("\n").to_lowercase();
@@ -415,7 +425,9 @@ pub fn needs_of(said: &str) -> Option<Needs> {
         Some(Needs::HostKey { changed: true })
     } else if lower.contains("host key verification failed") {
         Some(Needs::HostKey { changed: false })
-    } else if lower.contains("permission denied") || lower.contains("too many authentication") || lower.contains(UNANSWERED) {
+    } else if lower.contains(UNANSWERED) || lower.contains(CANCELLED) {
+        Some(Needs::Unanswered)
+    } else if lower.contains("permission denied") || lower.contains("too many authentication") {
         Some(Needs::Login)
     } else if lower.contains("command not found")
         || lower.contains("not found") && lower.contains("cursio")
@@ -478,12 +490,14 @@ impl Needs {
                  (Settings, Computers, Update Cursio), and end the old server with `ssh {host} cursio --kill-server`: \
                  the programs it runs end with it."
             ),
+            Needs::Unanswered => tr!(NOT_ANSWERED).to_string(),
         }
     }
 
     /// Whether what is wrong is mended by logging in once by hand, in a terminal, where ssh may ask: a login that is refused (a password, or the passphrase of a key that no
     /// agent holds, neither of which `BatchMode` ever asks for) and a host key that was never trusted (ssh asks for a yes). A key that changed is not one: a yes typed
-    /// there would trust a key that someone may have put in the old one's place, so that one is looked into first (`hint`).
+    /// there would trust a key that someone may have put in the old one's place, so that one is looked into first (`hint`). A question that was not answered is not one either:
+    /// the window asks it again itself.
     pub fn asks_by_hand(self) -> bool {
         matches!(self, Needs::Login | Needs::HostKey { changed: false })
     }
@@ -496,11 +510,12 @@ impl Needs {
             Needs::HostKey { changed: true } => "host key changed",
             Needs::Cursio => "no Cursio there",
             Needs::Build => "other build there",
+            Needs::Unanswered => "needs an answer",
         }
     }
 
-    /// The same five as `short`, as a chip says them: with a capital and in the window's language (`short` stays what a log, a pin and the
-    /// comparison of two states hold).
+    /// The same words as `short`, as a chip says them: with a capital and in the window's language (`short` stays what a log, a pin and the
+    /// comparison of two states hold). The words of a heading have room for about as many letters as `Other build there` (`sidebar::WORDS_MOST`).
     pub fn title(self) -> &'static str {
         match self {
             Needs::Login => tr!("Needs a login"),
@@ -508,12 +523,17 @@ impl Needs {
             Needs::HostKey { changed: true } => tr!("Host key changed"),
             Needs::Cursio => tr!("No Cursio there"),
             Needs::Build => tr!("Other build there"),
+            Needs::Unanswered => tr!("Needs an answer"),
         }
     }
 
+    /// Every need, so that what is kept as its `short` (a link, a chip) is read back as the need (`of_short`).
+    pub const ALL: [Needs; 6] =
+        [Needs::Login, Needs::HostKey { changed: false }, Needs::HostKey { changed: true }, Needs::Cursio, Needs::Build, Needs::Unanswered];
+
     /// The need whose `short` these words are: what a log, a state and the card of a Computer that is far away hold of it.
     pub fn of_short(short: &str) -> Option<Needs> {
-        [Needs::Login, Needs::HostKey { changed: false }, Needs::HostKey { changed: true }, Needs::Cursio, Needs::Build].into_iter().find(|needs| needs.short() == short)
+        Needs::ALL.into_iter().find(|needs| needs.short() == short)
     }
 }
 
@@ -578,6 +598,8 @@ pub fn row_state(needs: Option<Needs>, reached: bool, asked: bool, host: &str) -
             Some(tr_f!("The session server on {host} was made by another Cursio than this one.", host = host)),
             Some(Needs::Build.hint(host)),
         ),
+        // The line says all of it (what happened, and to try again): there is no longer advice behind it.
+        Some(Needs::Unanswered) => ("Needs an answer", Some(tr!(NOT_ANSWERED).to_string()), None),
         None => (
             "Cannot be reached",
             Some(tr_f!("{host} cannot be reached. Is it on, and is the network up?", host = host)),
@@ -1600,10 +1622,26 @@ pub(crate) trait Asked {
     fn is_asking(&self) -> bool;
     /// The most that all the answers of the attempt may take.
     fn patience(&self) -> Duration;
+    /// Whether the person said no to a question of the attempt (Cancel on its card, or letting go of the Computer): what ssh ends with then, a login that no key opens, is
+    /// not a key that is wrong. An attempt that has no person to ask has none to say no.
+    fn is_refused(&self) -> bool {
+        false
+    }
 }
 
-/// What a person is told when ssh asked and nothing answered it in all the time that is given to answers: `needs_of` takes it for a login that is refused.
+/// What a person is told when ssh asked and nothing answered it in all the time that is given to answers: `needs_of` reads it as a question that was not answered
+/// (`Needs::Unanswered`), not as a login that is refused.
 pub(crate) const UNANSWERED: &str = "nobody answered what ssh asked";
+
+/// What a person is told when ssh asked and the person said no to the question, and ssh then ended with a login that no key opens: the cause is the Cancel, so `needs_of`
+/// reads it as `Needs::Unanswered` too and not as the refusal that ssh says after it.
+pub(crate) const CANCELLED: &str = "you cancelled what ssh asked";
+
+/// What an attempt that ended for want of an answer says: `why` (`UNANSWERED` or `CANCELLED`) and the Computer, then in a paragraph of its own what to do, as `explain` words
+/// everything that goes wrong, so that the popover of a heading and the command line have a sentence to show and not only the line that says what ended.
+pub(crate) fn unanswered_words(why: &str, host: &str) -> String {
+    explain(&format!("{why} ({host}): it was ended"), host)
+}
 
 /// The variables of ssh's questions: the first three are ssh's own, the other two are given to the ssh of a connection and to nothing else (`ssh_ask`). The socket is the
 /// name that the window listens at (on Windows the file that holds the port and the key); what ssh asks and what is answered are never in the environment.
@@ -1781,7 +1819,7 @@ pub(crate) fn connect_inner(program: &str, machine: &MachineConfig, timeout: Dur
             // key to its list). With none, a far end that talked and never said the line is a login that talks, and one that said
             // nothing and was waited for is a computer that did not answer.
             let message = if matches!(failure, Missed::Unanswered) {
-                format!("{UNANSWERED} ({}): it was ended", machine.host)
+                unanswered_words(UNANSWERED, &machine.host)
             } else if spoken(&said).next().is_some() {
                 explain(&said, &machine.host)
             } else if talked.load(Ordering::SeqCst) > 0 {
@@ -1791,6 +1829,13 @@ pub(crate) fn connect_inner(program: &str, machine: &MachineConfig, timeout: Dur
                 format!("{} did not answer within {} seconds\n\n{}", machine.host, timeout.as_secs(), no_answer_advice(&machine.host))
             } else {
                 explain(&said, &machine.host)
+            };
+            // The person put a question of ssh away and ssh then gave up on a login that no key opens: the Cancel is the cause, and ssh's own `Permission denied` would tell the
+            // person that a key is wrong. Any other ending after a Cancel (a computer that is down, a Cursio that is not there) is told as it is.
+            let message = if ask.is_some_and(|ask| ask.is_refused()) && needs_of(&message) == Some(Needs::Login) {
+                unanswered_words(CANCELLED, &machine.host)
+            } else {
+                message
             };
             Err(io::Error::other(message))
         }
@@ -1851,6 +1896,7 @@ mod tests {
     mod ask_through_the_window;
     #[cfg(unix)]
     mod ways_back;
+    mod not_answered;
 
     #[test]
     fn a_computer_is_told_from_the_build_it_says_it_is() {
@@ -2638,7 +2684,7 @@ mod tests {
     #[cfg(feature = "gui")]
     #[test]
     fn what_a_chip_says_of_what_is_wrong_is_two_or_three_words() {
-        for needs in [Needs::Login, Needs::Cursio, Needs::Build, Needs::HostKey { changed: true }, Needs::HostKey { changed: false }] {
+        for needs in Needs::ALL {
             assert!((2..=3).contains(&needs.short().split(' ').count()), "{}", needs.short());
         }
     }
@@ -2680,6 +2726,14 @@ mod tests {
         assert_eq!(chip, "Other build there");
         assert!(line.unwrap().contains("another Cursio"));
         assert!(how.unwrap().contains("cursio --kill-server"));
+
+        // A question that was not answered says so in one sentence, with the way on in it (nothing is behind a `Show how`), and none of what a login that is refused says.
+        let (chip, line, how) = row_state(Some(Needs::Unanswered), false, true, "me@asked");
+        let (login_chip, login_line, _) = row_state(Some(Needs::Login), false, true, "me@asked");
+        assert_eq!(chip, Needs::Unanswered.title());
+        assert_eq!(line.as_deref(), Some(NOT_ANSWERED));
+        assert!(how.is_none());
+        assert!(chip != login_chip && line != login_line);
 
         let (chip, line, how) = row_state(None, false, true, "me@offline");
         assert_eq!(chip, "Cannot be reached");

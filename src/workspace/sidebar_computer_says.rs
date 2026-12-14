@@ -65,15 +65,9 @@ pub(in crate::workspace) fn says(remote: bool, status: Status, quiet: bool, told
     Some(Says { words, ink, explains })
 }
 
-/// What a person has to do, in the words of a title: the same five that the Computers page names under `Standing` (`remote::Needs::short`), with a capital and in the window's language.
+/// What a person has to do, in the words of a title: the ones that the Computers page names under `Standing` (`remote::Needs::title`), so that a list of the needs is kept in one place.
 pub(in crate::workspace) fn needs_title(needs: Needs) -> &'static str {
-    match needs {
-        Needs::Login => tr!("Needs a login"),
-        Needs::HostKey { changed: false } => tr!("Unknown host key"),
-        Needs::HostKey { changed: true } => tr!("Host key changed"),
-        Needs::Cursio => tr!("No Cursio there"),
-        Needs::Build => tr!("Other build there"),
-    }
+    needs.title()
 }
 
 /// How loud a need is: a Cursio that is not there yet is a thing to put there (the Computers page says it in `warn` too), the rest are for a person to settle.
@@ -187,6 +181,25 @@ mod tests {
         assert_eq!(words("zsh:1: command not found: cursio"), Some(("No Cursio there".to_string(), Ink::Warn)));
         assert_eq!(words("devbox closed the connection without saying why"), Some(("Offline".to_string(), Ink::Danger)));
         assert_eq!(said(Status::Failed, false, None), Some(("Offline".to_string(), Ink::Danger, true)), "a failure that has no words with it is still one");
+    }
+
+    /// A question of ssh that was put away or left is not a login that is refused, whether the first try of the computer ended so or its link waits: the heading says the need that it is, the popover
+    /// says the one sentence that is the way on, and a login that is refused is told as it was.
+    #[test]
+    fn a_question_that_was_not_answered_is_not_told_as_a_login_that_is_refused() {
+        use crate::remote::{CANCELLED, UNANSWERED, unanswered_words};
+        let refused = crate::remote::explain("me@devbox: Permission denied (publickey,password).", "me@devbox");
+        let (login, _, _) = said(Status::Failed, false, Some(&refused)).unwrap();
+        for why in [UNANSWERED, CANCELLED] {
+            let told = unanswered_words(why, "me@devbox");
+            let (words, _, explains) = said(Status::Failed, false, Some(&told)).unwrap();
+            assert_eq!(words, Needs::Unanswered.title(), "{told}");
+            assert!(explains && words != login, "{told}");
+            assert_eq!(reason_text(&told), Needs::Unanswered.hint("me@devbox"), "{told}");
+        }
+        let (words, _, explains) = said(Status::Stuck(Needs::Unanswered.short()), false, None).unwrap();
+        assert_eq!((words.as_str(), explains), (Needs::Unanswered.title(), true));
+        assert_eq!(reason_of(Status::Stuck(Needs::Unanswered.short()), false, None, Some(&Needs::Unanswered.hint("me@devbox")), None), Needs::Unanswered.hint("me@devbox"));
     }
 
     /// A computer that was given up on for not answering in the time it is given says what one that ssh itself timed out on says: for a person they are one cause, with one way back.

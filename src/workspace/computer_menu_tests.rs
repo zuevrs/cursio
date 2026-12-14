@@ -33,8 +33,9 @@ fn what_ssh_asks_a_person_is_a_login_and_a_host_key_that_was_never_trusted() {
     // A link that waits for a person says why in the words of its chip.
     assert!(asks_by_hand(Status::Stuck("needs a login"), false));
     assert!(asks_by_hand(Status::Stuck("unknown host key"), false));
-    // A key that changed is looked into first, Cursio missing or another build there are mended on the computer: a yes typed in a terminal mends none of them.
-    for short in ["host key changed", "no Cursio there", "other build there", "something else"] {
+    // A key that changed is looked into first, Cursio missing or another build there are mended on the computer: a yes typed in a terminal mends none of them. A question that
+    // was not answered is mended by asking it again, in the window, and not by a line typed by hand.
+    for short in ["host key changed", "no Cursio there", "other build there", "needs an answer", "something else"] {
         assert!(!asks_by_hand(Status::Stuck(short), true), "{short}");
     }
     // A computer that could not be reached the first time says nothing of why: the shell's word is taken.

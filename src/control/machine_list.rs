@@ -203,6 +203,7 @@ pub(crate) fn judged(code: Option<i32>, said: &str) -> Answer {
             Some(Needs::HostKey { changed: true }) => "its host key is not the one ssh has on record",
             Some(Needs::Cursio) => "Cursio is not installed there, or not where its entry looks",
             Some(Needs::Build) => "another build of Cursio runs there",
+            Some(Needs::Unanswered) => "ssh asked a question that nobody answered",
             None => "ssh could not reach it",
         }),
         Some(code) if cursio_is_not_there(code, said) => Answer::not("Cursio is not installed there, or not where its entry looks"),

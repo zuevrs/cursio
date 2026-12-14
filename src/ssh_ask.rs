@@ -412,8 +412,7 @@ impl Ticket {
         state.open.iter().any(|open| open.ticket == self.id && open.question.kind != Kind::Note && open.reply.is_none())
     }
 
-    /// Whether the person said no to a question of this attempt; for a test.
-    #[cfg(test)]
+    /// Whether the person said no to a question of this attempt, or let go of its Computer: the rest of it is not asked.
     pub fn is_refused(&self) -> bool {
         lock(&self.hub.inner.state).tickets.iter().any(|live| live.id == self.id && live.refused)
     }
@@ -630,6 +629,10 @@ impl crate::remote::Asked for Through<'_> {
 
     fn patience(&self) -> Duration {
         self.patience
+    }
+
+    fn is_refused(&self) -> bool {
+        self.ticket.is_refused()
     }
 }
 

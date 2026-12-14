@@ -1,5 +1,5 @@
 //! A connection that ssh may ask something of (`ssh_ask`): ssh is told that it may ask, its question reaches the window and the answer reaches ssh, the time that the far end
-//! is given does not run while a person is asked, and what is not answered ends the attempt in words that a login that is refused has. ssh is a stand-in script, and the
+//! is given does not run while a person is asked, and what is not answered ends the attempt in words of its own (`Needs::Unanswered`). ssh is a stand-in script, and the
 //! program that it runs for a question is a small script that talks to the hub's socket as Cursio's own program does (the test binary is not Cursio).
 
 use super::*;
@@ -82,11 +82,13 @@ fn a_connection_that_ends_is_told_apart_from_a_wait_that_ran_out() {
     assert!(matches!(wait_for_ready(&ready, Duration::from_secs(60), None), Err(Missed::Ended)));
 }
 
+// Mended: what nobody answered was read as a login that is refused (`Needs a login`, and the line that logs in by hand); it is a question that was not answered now, which asking again
+// mends and a line typed by hand does not.
 #[test]
-fn what_nobody_answered_is_a_login_that_is_refused_for_the_window() {
+fn what_nobody_answered_is_a_question_that_was_not_answered_for_the_window() {
     let said = format!("{UNANSWERED} (me@devbox): it was ended");
-    assert_eq!(needs_of(&said), Some(Needs::Login));
-    assert!(Needs::Login.asks_by_hand(), "the line that logs in by hand is still offered");
+    assert_eq!(needs_of(&said), Some(Needs::Unanswered));
+    assert!(!Needs::Unanswered.asks_by_hand(), "the line that logs in by hand is not what mends it");
 }
 
 /// A stand-in for ssh that asks what it is told to ask through (`SSH_ASKPASS`), says what it was given in files beside it, and is ready only when the answer is
@@ -173,9 +175,11 @@ fn ssh_puts_its_question_to_the_window_and_the_answer_that_is_given_gets_it_in()
     drop(stream);
 }
 
+// Mended: a Cancel ended the attempt in ssh's own `Permission denied`, which is read as a login that no key opens; it is told as the question that was put away now, whatever ssh says
+// after it (`not_answered.rs` has the table of what else ssh may say).
 #[cfg(unix)]
 #[test]
-fn a_question_that_the_person_refuses_ends_the_attempt_as_a_login_that_no_key_opens() {
+fn a_question_that_the_person_refuses_ends_the_attempt_as_a_question_that_was_not_answered() {
     let place = place_for_a_socket();
     let (ssh, askpass) = (ssh_that_asks(place.path()), askpass_that_talks(place.path()));
     let hub = Hub::in_folder(place.path());
@@ -188,8 +192,8 @@ fn a_question_that_the_person_refuses_ends_the_attempt_as_a_login_that_no_key_op
         attempt.join().unwrap()
     });
     let error = outcome.expect_err("no answer, no connection").to_string();
-    assert!(error.contains("Permission denied"), "{error}");
-    assert_eq!(needs_of(&error), Some(Needs::Login));
+    assert!(error.contains(CANCELLED) && error.contains("me@devbox") && !error.contains("Permission denied"), "{error}");
+    assert_eq!(needs_of(&error), Some(Needs::Unanswered));
     assert!(ticket.is_refused(), "the rest of the attempt is not asked");
 }
 
@@ -203,7 +207,8 @@ fn a_question_that_nobody_answers_ends_the_attempt_in_words_and_does_not_hold_it
     let through = Through { ticket: &ticket, askpass: &askpass, patience: Duration::from_millis(400) };
     let error = connect_inner(ssh.to_str().unwrap(), &devbox(), Duration::from_secs(60), Some(&through)).expect_err("nobody answered").to_string();
     assert!(error.contains(UNANSWERED) && error.contains("me@devbox"), "{error}");
-    assert_eq!(needs_of(&error), Some(Needs::Login), "it waits to be told to try again, and does not ask again by itself");
+    // Mended: it was read as a login that is refused; it is the question that was not answered now. Either way it waits to be told to try again, and does not ask again by itself.
+    assert_eq!(needs_of(&error), Some(Needs::Unanswered), "it waits to be told to try again, and does not ask again by itself");
     drop(ticket);
     wait_until("the question is withdrawn with its attempt", || hub.open().is_empty());
 }

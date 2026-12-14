@@ -130,7 +130,7 @@ impl ComputerRow {
 
 /// The need that the words on the chip of a computer that waits for a person came from (`Condition::Stuck` says `Needs::short`).
 pub(super) fn needs_of_short(short: &str) -> Option<Needs> {
-    [Needs::Login, Needs::HostKey { changed: false }, Needs::HostKey { changed: true }, Needs::Cursio, Needs::Build].into_iter().find(|needs| needs.short() == short)
+    Needs::of_short(short)
 }
 
 /// Whether what is wrong with the computer is something that ssh asks a person (a login, a host key never trusted), so that typing its line in a Terminal tab mends it.
