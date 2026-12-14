@@ -609,18 +609,6 @@ pub fn opening_words(who: &str) -> String {
     if who.is_empty() { tr!("Opening the agent\u{2026}").to_string() } else { tr_f!("Opening {who}\u{2026}", who = who) }
 }
 
-/// The same line once the wait is old: from `wait_ladder::STILL_AT` it says that it is still going on, and with `secs` (from `WAYS_AT`, where the ways out stand beside it) for how long, in
-/// the words that a turn's time is said in. A count of seconds is told only beside something to do about a long wait.
-pub fn still_opening_words(who: &str, secs: Option<u64>) -> String {
-    let who = who.trim();
-    match (who.is_empty(), secs.map(crate::elapsed::took_secs)) {
-        (true, None) => tr!("Still opening the agent\u{2026}").to_string(),
-        (false, None) => tr_f!("Still opening {who}\u{2026}", who = who),
-        (true, Some(took)) => tr_f!("Still opening the agent \u{b7} {took}", took = took),
-        (false, Some(took)) => tr_f!("Still opening {who} \u{b7} {took}", who = who, took = took),
-    }
-}
-
 /// What a state is, in a line, for a test to read.
 #[cfg(test)]
 pub fn describe(state: &State, who: &str) -> String {

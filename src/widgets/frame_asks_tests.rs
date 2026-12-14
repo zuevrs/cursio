@@ -95,7 +95,7 @@ const ROWS: &[Row] = &[
     Row {
         file: "src/widgets/shimmer.rs",
         calls: 2,
-        what: "the word that shimmers while an agent works, and the skeleton of a loading Thread (they take the one `pace`)",
+        what: "the word that shimmers while an agent works (it takes the one `pace`; the bars of a loading Thread took it too, until the page had a spinner)",
         when: When::Seen,
         rate: Rate::Timer(SHIMMER_FPS),
         reason: "g1: the band moves over 900 ms of a 1 s cycle and 24 a second is a step of about a point; it was at every refresh before",

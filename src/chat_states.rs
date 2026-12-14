@@ -27,7 +27,7 @@ use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    AnimationExt as _, AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, InteractiveElement,
+    AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
 };
 
@@ -189,6 +189,9 @@ pub enum Way {
     /// The official page of Node.js is wanted in the browser (`Open nodejs.org`), where Node.js is missing and this computer has no Homebrew to type the line of. It carries no address: the page
     /// is the one fixed address of the program's own (`welcome::plan::NODE_GET_IT`), so that nothing a Thread says can be opened by this.
     OpenNodePage,
+    /// `Stop waiting` on the page of a session that opens, from `wait_ladder::DOOR_AT`: the wait for the agent's first answers ends at the press (`chat::Input::StopWaiting`, as it does on the line
+    /// of a new Thread's start) and the card of a Thread that did not open stands in the page's place, with `Try again` and the agent's own screen.
+    StopWaiting,
 }
 
 impl EventEmitter<Way> for States {}
@@ -246,114 +249,16 @@ enum Carry {
     Found(Option<String>),
 }
 
-// ---- the skeleton: the lines of the thread that is coming, while the session is asked for -----------------------------------------
+// ---- the page's one sign: a small spinner, while the session is asked for ------------------------------------------------------
 
-/// How wide the skeleton is at the most, and how tall a bar of it is: a few quiet lines of a thread, not a page.
-const SKELETON_WIDTH: f32 = 320.0;
-const SKELETON_BAR: f32 = 8.0;
-/// The bars, a group for each paragraph, each a part of the widest: three lines of which the last is short, and then two. They are
-/// not alike on purpose: it is a thread that is coming, and not a ruled page.
-const SKELETON_GROUPS: [&[f32]; 2] = [&[1.0, 0.94, 0.58], &[0.84, 0.36]];
+/// How wide the block of the page is at the most: the line and the door hang under the spinner inside it, and it is the room that the line has before it wraps.
+const PAGE_WIDTH: f32 = 320.0;
 
-/// Whether a state is drawn with the skeleton under its words: only the wait for a session is (`States::loading` draws it, and no other room
-/// does). A failure keeps its words and its way to the agent's own screen and nothing moves in it; the others have nothing coming. The
-/// window does not read this since g1 (the skeleton asks for its frames by its own timer, `paced_skeleton`), so it is for the test that
-/// says which states those are, and is compiled for tests only.
+/// Whether a state is drawn with the page's spinner: only the wait for a session is (`States::loading` draws it, and no other room does). A failure keeps its words and its way to the agent's
+/// own screen and nothing moves in it; the others have nothing coming. It is for the test that says which states those are, and is compiled for tests only.
 #[cfg(test)]
-fn has_skeleton(state: &State) -> bool {
+fn has_spinner(state: &State) -> bool {
     matches!(state, State::Loading { .. })
-}
-
-/// One half of the band of light that passes over a bar: a ramp from `from` to `to` (parts of the bar's width, from its start) that is
-/// lit as much as `lit_from` at its start and `lit_to` at its end (`0.0` is the bar as it rests, `1.0` the middle of the band).
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Ramp {
-    from: f32,
-    to: f32,
-    lit_from: f32,
-    lit_to: f32,
-}
-
-/// What of the band is over a bar when the shimmer is at `phase` (`widgets::shimmer_phase`, `0.0..=1.0`): the ramp up to the middle of
-/// the band and the ramp down from it, each cut where the bar ends. The band comes in from beyond the start and goes out beyond the end,
-/// as the shimmer of a text does, so that at the two ends of the sweep none of it is over the bar. It is the width of the text's
-/// (`widgets::SHIMMER_SPREAD` on each side of its middle), so that the two shimmers are one.
-fn band(phase: f32) -> [Option<Ramp>; 2] {
-    let half = widgets::SHIMMER_SPREAD;
-    let margin = half + 0.05;
-    let middle = phase.clamp(0.0, 1.0) * (1.0 + 2.0 * margin) - margin;
-    let lit = |at: f32| (1.0 - (at - middle).abs() / half).max(0.0);
-    let ramp = |start: f32, end: f32| {
-        let (from, to) = (start.max(0.0), end.min(1.0));
-        (to > from).then(|| Ramp { from, to, lit_from: lit(from), lit_to: lit(to) })
-    };
-    [ramp(middle - half, middle), ramp(middle, middle + half)]
-}
-
-/// Where the shimmer is over the bars while they move, which is by the one clock that the window's motion reads (so that every
-/// shimmer there is passes at one time), and nothing where motion is not wanted: the bars are then plain.
-fn skeleton_phase() -> Option<f32> {
-    widgets::moves().then(|| widgets::shimmer_phase(widgets::clock_elapsed()))
-}
-
-/// One ramp of the band, laid over the bar that it is on. Where it reaches an end of the bar it has the round corners of that end, as
-/// if it were cut by it: a box that is cut by its parent is cut square, and the bar is not. The bar is a pill, whose end is round by
-/// as much as the painter allows (half its height), so the ramp asks for the pill's corner and gets the same.
-fn ramp_over(ramp: Ramp, light: gpui_kit::Hsla) -> Div {
-    let Ramp { from, to, lit_from, lit_to } = ramp;
-    div()
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .left(gpui_kit::relative(from))
-        .w(gpui_kit::relative(to - from))
-        .bg(gpui_kit::linear_gradient(
-            90.0,
-            gpui_kit::linear_color_stop(design::fade(light, lit_from), 0.0),
-            gpui_kit::linear_color_stop(design::fade(light, lit_to), 1.0),
-        ))
-        .when(from <= 0.0, |ramp| ramp.shaped_left(Form::Round))
-        .when(to >= 1.0, |ramp| ramp.shaped_right(Form::Round))
-}
-
-/// The skeleton: a few quiet bars where the lines of the thread will be. Where motion is wanted (`phase` is where the shimmer is) a
-/// soft band of light passes over all of them at once, as the shimmer of a text does; at rest they are plain. The bars are the pane
-/// with a step of the text over it, as a chip or a hovered row is (the well of a tool's output is too dark for lines that are not
-/// there yet), and the band is a deeper step of the same.
-fn skeleton(theme: Theme, phase: Option<f32>) -> Div {
-    let pane = crate::theme::to_hsla(theme.term.bg);
-    let (rest, light) = (crate::design::hover_over(&theme, pane), crate::design::pressed_over(&theme, pane));
-    let bar = |width: f32| {
-        div()
-            .relative()
-            .flex_none()
-            .h(px(SKELETON_BAR))
-            .w(gpui_kit::relative(width))
-            .shaped(Form::Round)
-            .bg(rest)
-            .children(phase.into_iter().flat_map(band).flatten().map(|ramp| ramp_over(ramp, light)))
-    };
-    named(
-        div().w_full().max_w(px(SKELETON_WIDTH)).flex().flex_col().gap(px(S4)).children(SKELETON_GROUPS.iter().map(|group| {
-            div().flex().flex_col().gap(px(S2)).children(group.iter().map(|width| bar(*width)))
-        })),
-        || "chat-state-skeleton".to_string(),
-    )
-}
-
-/// The skeleton as the wait for a session draws it. Where its band moves, the frames are asked for by a timer at the pace of the word's
-/// shimmer (`widgets::shimmer_pace`, 24 a second) and the bars are laid out again for where the band is each time (it is read from the one
-/// clock of the window's motion, as the word's is); it asked the display for every frame before, 60 or 120 a second, to move a band that
-/// changes its place 22 times in 900 ms (fix104 g1). Where motion is not wanted the bars are plain, and in a run that steps the clock by hand
-/// they are where the clock says and nothing is asked for: the script draws its own frames.
-///
-/// It has no beat of its own before its bars show: the page that holds it is quiet for its first 400 ms (`quiet_start::LOADING_AFTER`), so a session that comes in sooner never
-/// draws it, and when it comes the bars and their line come together and whole. The band is the page's one sign that something goes on: no spinner stands beside it.
-pub(crate) fn paced_skeleton(theme: Theme) -> AnyElement {
-    if !widgets::moves() || widgets::step_mode() {
-        return skeleton(theme, skeleton_phase()).into_any_element();
-    }
-    div().with_animation("chat-state-skeleton-pace", widgets::shimmer_pace(), move |_, _| skeleton(theme, skeleton_phase())).into_any_element()
 }
 
 /// Whether the Thread was asked to go back to a session and is in it still (`States::went_back`).
@@ -734,22 +639,28 @@ impl States {
         }
     }
 
-    /// The page of a session that is asked for: ONE block in the middle of the list's room (`opening::page_at` says when each line of it comes). The bars of the rows that are coming
-    /// are the page's one sign that something goes on, and under them stands one dim line, set where the bars begin. The agent's mark, a spinner and a title are not here: the tab and
-    /// the head of the pane name the agent, and a second sign beside the bars would be a second thing to read for one wait. The ways out of a long wait hang under the block and
-    /// take no room of it, so that nothing of the page moves when they come. A session that another program holds is no wait but a problem: its sentence and its two ways are
-    /// there at once, in the same place.
+    /// The page of a session that is asked for: ONE block in the middle of the list's room (`opening::page_at` says when each part of it comes). One small spinner is the page's sign that
+    /// something goes on, and under it stand one dim line and one door, set in its middle. The agent's mark, a title and a second sign are not here: the tab and the head of the pane name the
+    /// agent, and a second sign would be a second thing to read for one wait. The line and the door hang under the spinner and take no room of it, so that nothing of the page moves when they
+    /// come. A session that another program holds is no wait but a problem: its sentence and its two ways are there at once, in the same place.
     fn loading(&self, who: &str, _cwd: &str, waiting: Option<String>, loaded: usize, total: Option<u64>, cx: &mut Context<Self>) -> AnyElement {
         let Look { theme, dim, .. } = self.look;
         let held = waiting.as_deref().is_some_and(|w| !w.trim().is_empty());
-        let (age, starting, session, refusal) = {
+        let (age, starting, up, session, refusal, count_from) = {
             let terminal = self.terminal.read(cx);
-            (terminal.start_age(), terminal.chat().is_some_and(takes_words_while_starting), terminal.session().map(str::to_string), terminal.chat().and_then(refusal_of))
+            (
+                terminal.start_age(),
+                terminal.chat().is_some_and(takes_words_while_starting),
+                terminal.program_is_up(),
+                terminal.session().map(str::to_string),
+                terminal.chat().and_then(refusal_of),
+                crate::chat_ui::count_from_for(who, terminal.chat_command()),
+            )
         };
         let hanging = |children: Vec<AnyElement>| div().flex().flex_col().gap(px(S2)).children(children).into_any_element();
-        let ways_row = |buttons: Vec<AnyElement>| div().flex().flex_wrap().items_center().gap(px(S2)).children(buttons).into_any_element();
-        // The line, the dim line under it where there is one, and what hangs under the block.
-        let (line, cold, hang): (AnyElement, Option<AnyElement>, Option<AnyElement>) = if held {
+        let ways_row = |buttons: Vec<AnyElement>| div().flex().flex_wrap().items_center().justify_center().gap(px(S2)).children(buttons).into_any_element();
+        // The line, the dim line under it where there is one, and what hangs under the block. The spinner stands alone while there is no line.
+        let (line, cold, hang): (Option<AnyElement>, Option<AnyElement>, Option<AnyElement>) = if held {
             let holder = self.holder_in_window(cx);
             let buttons = vec![
                 self.button("chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session.clone()), cx),
@@ -757,42 +668,51 @@ impl States {
             ];
             let said = refusal.map(|said| named(div().text_size(px(META)).text_color(dim).child(SharedString::from(said)), || "chat-state-refusal".to_string()).into_any_element());
             let hang = hanging([Some(ways_row(buttons)), said].into_iter().flatten().collect());
-            (self.held_sentence(who, holder.as_ref(), Tone::Raised, false, cx), None, Some(hang))
+            (Some(self.held_sentence(who, holder.as_ref(), Tone::Raised, true, cx)), None, Some(hang))
         } else {
-            // Past the quiet of the open (the arm of `render` holds the page back before this is asked): the line of the wait's age, and from `WAYS_AT` the ways of a session that is slow to open.
-            let Some(page) = opening::page_at(age, crate::quiet_start::kept(), starting, loaded, total) else {
+            // Past the quiet of the open (the arm of `render` holds the page back before this is asked): what the wait's age shows, by the rungs of a start (`opening::page_at`).
+            let Some(page) = opening::page_at(age, crate::quiet_start::kept(), starting, up, loaded, total, count_from) else {
                 return div().into_any_element();
             };
-            // A Claude session that has been quiet for an hour is read whole when it is gone back to: the wait says so in one dim line under its words (`cold`).
+            // A Claude session that has been quiet for an hour is read whole when it is gone back to: the wait says so in one dim line under its words (`cold`). It is decided in the first frame
+            // of the wait, where the list of sessions is as it was before the program began to write the file, and it is said with the words and not before them.
             let cold = self.cold_resume_now(who, cx).then(|| {
                 named(div().text_size(px(META)).text_color(dim).child(SharedString::from(tr!(words::COLD_RESUME))), || "chat-state-cold".to_string()).into_any_element()
             });
-            // The door to the agent's own screen is there for every agent that has one to go to, as it is on the card of a session that cannot be shown.
-            let screen = Product::named(who).is_none_or(|product| product.has_screen(self.local));
-            let doors = page.doors(screen);
-            let hang = (!doors.is_empty()).then(|| {
-                let buttons = doors
-                    .into_iter()
-                    .map(|door| match door {
-                        LadderWay::OpenInTerminal => self.button("chat-state-terminal", tr!(words::OPEN_IN_TERMINAL), Way::Terminal, cx),
-                        _ => self.button("chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session.clone()), cx),
+            // The one door: the wait is ended where the engine ends a start (`Way::StopWaiting`), and the card that takes the page's place has `Try again` and the agent's own screen.
+            let hang = (!page.ways.is_empty()).then(|| {
+                let buttons = page
+                    .ways
+                    .iter()
+                    .filter_map(|way| match way {
+                        LadderWay::Stop => Some(self.button("chat-state-stop", tr!("Stop waiting"), Way::StopWaiting, cx)),
+                        // The other ways belong to the other waits of the ladder (`Wait::ways`); this wait has none of them.
+                        _ => None,
                     })
                     .collect();
                 hanging(vec![ways_row(buttons)])
             });
-            (div().min_w_0().child(SharedString::from(page.line.words(who))).into_any_element(), cold, hang)
+            let words = page.line.map(|line| div().min_w_0().child(SharedString::from(line.words(who))).into_any_element());
+            let cold = cold.filter(|_| words.is_some());
+            (words, cold, hang)
         };
-        let text = div()
-            .flex()
-            .flex_col()
-            .gap(px(S1))
-            .child(named(div().min_w_0().text_size(px(ROW)).text_color(dim).child(line), || "chat-state-words".to_string()))
-            .children(cold);
-        // The bars are the one thing of the page that stands still: they are in the middle of the pane and nothing that is said moves them. The words and the ways hang under them, out of the flow
-        // and as wide as the bars, so that a line that grows or wraps (the seconds, the longer words of another language), the clause of a cold resume that is told a moment late and the ways that
-        // come at `WAYS_AT` push nothing up. The lines to come are drawn only here, and when the first row is there the list is drawn and this is not.
-        let hung = div().absolute().top_full().left_0().right_0().pt(px(S4)).flex().flex_col().gap(px(S3)).child(text).children(hang);
-        let block = div().relative().w_full().max_w(px(SKELETON_WIDTH)).child(paced_skeleton(theme)).child(hung);
+        let text = line.map(|line| {
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .text_center()
+                .gap(px(S1))
+                .child(named(div().min_w_0().text_size(px(ROW)).text_color(dim).child(line), || "chat-state-words".to_string()))
+                .children(cold)
+        });
+        // The spinner is the one thing of the page that stands still: it is in the middle of the pane and nothing that is said moves it. The words and the door hang under it, out of the flow and
+        // as wide as the block, so that a line that grows or wraps (the seconds, the longer words of another language), the clause of a cold resume and the door that comes at `DOOR_AT` push
+        // nothing up. They are drawn only here, and when the first row is there the list is drawn and this is not.
+        let hung = div().absolute().top_full().left_0().right_0().pt(px(S4)).flex().flex_col().items_center().gap(px(S3)).children(text).children(hang);
+        // The name of the bars that stood here is kept for the spinner: the scripts look for the page by it.
+        let spinner = named(div().flex().justify_center().child(widgets::spinner(crate::controls::ICON, theme.working(), "chat-state-spinning")), || "chat-state-skeleton".to_string());
+        let block = div().relative().w_full().max_w(px(PAGE_WIDTH)).child(spinner).child(hung);
         // It comes as what comes up comes (`widgets::arrive`: a fade, and a rise of a few points where motion is wanted), and not as a box that is there from one frame to the next.
         named(Self::centred().child(widgets::arrive(block, "chat-state-loading-arrives")), || "chat-state-loading".to_string()).into_any_element()
     }
@@ -1973,53 +1893,27 @@ mod tests {
     }
 
     #[test]
-    fn the_skeleton_is_in_the_wait_for_a_session_and_in_no_other_state() {
-        // Asked for, and not up yet, with rows arriving or not: the skeleton stands until the list is drawn.
+    fn the_spinner_is_in_the_wait_for_a_session_and_in_no_other_state() {
+        // Asked for, and not up yet, with rows arriving or not: the spinner stands until the list is drawn.
         let asked = log(vec![hello(false, Some("old-1"))]);
-        assert!(has_skeleton(&state_of(&asked, None, false)));
+        assert!(has_spinner(&state_of(&asked, None, false)));
         let replaying = log(vec![hello(false, Some("old-1")), Event::Loading { total: 20 }, said("first"), note("starting\u{2026}", false)]);
-        assert!(has_skeleton(&state_of(&replaying, None, false)));
-        // Up: the list is drawn, and the skeleton is not.
+        assert!(has_spinner(&state_of(&replaying, None, false)));
+        // Up: the list is drawn, and the spinner is not.
         let up = log(vec![hello(false, Some("old-1")), said("first"), hello(true, Some("old-1"))]);
         assert_eq!(state_of(&up, None, false), State::Plain);
-        assert!(!has_skeleton(&state_of(&up, None, false)));
+        assert!(!has_spinner(&state_of(&up, None, false)));
         // A failure keeps its words and its way out, and nothing in it moves.
         let failed = state_of(&log(vec![hello(false, Some("old-1")), note("the agent ended (exit code 1)", true), Event::Over]), None, false);
         assert!(matches!(failed, State::Failed { .. }));
-        assert!(!has_skeleton(&failed));
+        assert!(!has_spinner(&failed));
         for other in [State::Plain, State::Anew, State::Silent { only_resumed: false }, State::Silent { only_resumed: true }] {
-            assert!(!has_skeleton(&other), "{other:?}");
+            assert!(!has_spinner(&other), "{other:?}");
         }
     }
 
     fn said(text: &str) -> Event {
         Event::User { text: text.into(), queued: false, files: Vec::new() }
-    }
-
-    fn near(a: f32, b: f32) -> bool {
-        (a - b).abs() < 1e-4
-    }
-
-    #[test]
-    fn the_band_never_leaves_the_bar_is_lit_by_parts_of_one_and_only_goes_towards_the_end() {
-        let mut last_middle: Option<f32> = None;
-        let mut seen = 0;
-        for step in 0..=200 {
-            let phase = step as f32 / 200.0;
-            let ramps = band(phase);
-            for ramp in ramps.into_iter().flatten() {
-                assert!(0.0 <= ramp.from && ramp.from < ramp.to && ramp.to <= 1.0, "{phase}: {ramp:?} is not on the bar");
-                assert!((0.0..=1.0).contains(&ramp.lit_from) && (0.0..=1.0).contains(&ramp.lit_to), "{phase}: {ramp:?}");
-            }
-            if let [Some(up), Some(down)] = ramps {
-                // The two halves meet at the middle of the band, where it is lit all the way, and the middle only goes right.
-                assert!(near(up.to, down.from) && near(up.lit_to, 1.0) && near(down.lit_from, 1.0), "{phase}: {up:?} {down:?}");
-                assert!(last_middle.is_none_or(|last| up.to >= last), "{phase}: the band went back");
-                last_middle = Some(up.to);
-                seen += 1;
-            }
-        }
-        assert!(seen > 50, "the band is whole on the bar for most of the sweep, and it was for {seen} of 201 phases");
     }
 
     #[test]

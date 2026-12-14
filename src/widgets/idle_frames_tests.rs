@@ -1,14 +1,13 @@
 //! How often what pulses, turns or steps while an agent is at work asks the display for a frame (build67 s7, b274). GPUI's `repeat` asks for the
 //! next frame at every refresh of the display, so a dot that breathes on a screen of 120 hertz was a redraw of its whole view 120 times a
 //! second for as long as the agent worked; `with_max_fps` asks by a timer instead, and the chrome's pulse, its turning ring and the sign of its mark
-//! now take 24 of the second each, and since fix104 g1 so do the word that shimmers (`Shimmer`) and the skeleton of a Thread that loads
-//! (`paced_skeleton`), which asked at every refresh when they were the library's `ShimmerText` and a bare `request_animation_frame`; the
-//! library's word is still drawn here as the second control, so that the table keeps the number that it was. The numbers here are of a window
+//! now take 24 of the second each, and since fix104 g1 so does the word that shimmers (`Shimmer`), which asked at every refresh when it was the library's `ShimmerText`; the
+//! library's word is still drawn here as the second control, so that the table keeps the number that it was. (The bars of the page of a Thread that loads were in this table too, as
+//! `paced_skeleton`; the page has a spinner now, and the spinner is the column that it was.) The numbers here are of a window
 //! of GPUI's test platform with the executor's clock stepped by hand
 //! (a display of 60 or of 120 hertz is a clock that ticks 60 or 120 times a second), so they are the number of frames ASKED, as the platform's
 //! frame loop would take them, and not a time that a screen was seen to take; `cargo test idle_frames -- --nocapture` prints the table.
 use super::*;
-use crate::chat_states::paced_skeleton;
 use crate::theme::{Appearance, Theme};
 // The library's word is here only as what the shimmer was before: nothing of Cursio's draws it any more.
 use gpui_kit::component::shimmer::ShimmerText;
@@ -24,8 +23,6 @@ enum Show {
     Sign,
     /// The sweep over the word that says that an agent works (`Shimmer`, asked for at `SHIMMER_FPS`).
     Shimmer,
-    /// The bars of the wait for a session, with the band over them (`paced_skeleton`, asked for at the shimmer's pace).
-    Skeleton,
     /// The sweep over the word as the component library's `ShimmerText` draws it, which asks as `repeat` does and lets the app choose no rate:
     /// what the shimmer was before fix104 g1, kept as a control that is not Cursio's to change.
     LibraryShimmer,
@@ -50,7 +47,6 @@ impl Render for Idle {
                 crate::work_motion::Beat::own("idle-sign"),
             ),
             Show::Shimmer => Shimmer::new("Working").id("idle-shimmer").into_any_element(),
-            Show::Skeleton => paced_skeleton(Theme::new(Appearance::Dark)),
             Show::LibraryShimmer => ShimmerText::new("Working").id("idle-library-shimmer").duration(Dur::SHIMMER).spread(SHIMMER_SPREAD).into_any_element(),
             Show::EveryRefresh => div()
                 .size(px(8.0))
@@ -132,21 +128,20 @@ fn what_pulses_or_turns_or_steps_asks_for_a_few_frames_a_second_and_not_for_one_
         eprintln!("idle_frames: this run does not show motion (a scripted run, or one that steps it by hand); nothing is counted");
         return;
     }
-    eprintln!("idle_frames (frames asked a second; display, breathing dot, spinner, sign of work, shimmer, skeleton, library shimmer, every refresh):");
+    eprintln!("idle_frames (frames asked a second; display, breathing dot, spinner, sign of work, shimmer, library shimmer, every refresh):");
     for hz in [60_u32, 120] {
-        let (breathing, spinner, sign, shimmer, skeleton, library, control) = (
+        let (breathing, spinner, sign, shimmer, library, control) = (
             frames_a_second(cx, Show::Breathing, hz, 2),
             frames_a_second(cx, Show::Spinner, hz, 2),
             frames_a_second(cx, Show::Sign, hz, 2),
             frames_a_second(cx, Show::Shimmer, hz, 2),
-            frames_a_second(cx, Show::Skeleton, hz, 2),
             frames_a_second(cx, Show::LibraryShimmer, hz, 2),
             frames_a_second(cx, Show::EveryRefresh, hz, 2),
         );
-        eprintln!("idle_frames: {hz:>3} Hz  {breathing:>5.1}  {spinner:>5.1}  {sign:>5.1}  {shimmer:>6.1}  {skeleton:>6.1}  {library:>6.1}  {control:>6.1}");
+        eprintln!("idle_frames: {hz:>3} Hz  {breathing:>5.1}  {spinner:>5.1}  {sign:>5.1}  {shimmer:>6.1}  {library:>6.1}  {control:>6.1}");
         assert!(control >= hz as f32 * 0.95, "the count sees a frame for each refresh of {hz} Hz in what repeats as it was ({control})");
         assert!(library >= hz as f32 * 0.95, "and in the library's shimmer, which is what the word was ({library})");
-        for (what, seen) in [("a breathing dot", breathing), ("a spinner", spinner), ("the sign of the mark", sign), ("the word that shimmers", shimmer), ("the skeleton", skeleton)] {
+        for (what, seen) in [("a breathing dot", breathing), ("a spinner", spinner), ("the sign of the mark", sign), ("the word that shimmers", shimmer)] {
             assert!((15.0..=30.0).contains(&seen), "{what} on a display of {hz} Hz asks for {seen} frames a second, and 24 are meant");
         }
     }

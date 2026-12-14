@@ -7691,8 +7691,6 @@ Loading {loaded} of {n} message	Загружаем {loaded} из {n} сообщ�
 Loading {n} message	Загружаем {n} сообщение	Загружаем {n} сообщения	Загружаем {n} сообщений
 Opening the agent…	Открываем агента…
 Opening {who}…	Открываем {who}…
-Still opening the agent…	Всё ещё открываем агента…
-Still opening {who}…	Всё ещё открываем {who}…
 Show how to install	Показать, как установить
 Install in a terminal	Установить в терминале
 Install Node.js in a terminal	Установить Node.js в терминале
@@ -9827,8 +9825,6 @@ No agents or sessions to show yet	Пока нет ни агентов, ни се
 # The ladder of a wait of the Thread: an agent that is silent, a start or a session that goes on, a link that is picked up again, a Stop that is not answered (wait_ladder.rs, chat_ui/live_line.rs, chat_states.rs, acp/engine/waits.rs)
 Keep waiting	Ждать дальше
 the agent has been silent for {took}	агент молчит уже {took}
-Still opening the agent · {took}	Всё ещё открываем агента · {took}
-Still opening {who} · {took}	Всё ещё открываем {who} · {took}
 Reconnecting… {took}	Переподключение… {took}
 {name} did not start: you stopped it	{name} не запустился: вы остановили запуск
 {who} did not answer the Stop, so Cursio let it go. Send a message to bring it back.	{who} не ответил на остановку, поэтому Cursio отпустил его. Отправьте сообщение, чтобы вернуть его.

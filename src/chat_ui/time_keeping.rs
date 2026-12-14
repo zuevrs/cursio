@@ -6,8 +6,9 @@
 
 use super::*;
 
-/// How old a start must be before its seconds are counted by the beat: a little before the second line of a wait (`wait_ladder::STILL_AT`), so that the line is there in the frame that it is due in.
-const WAIT_SEEN_AFTER: Duration = Duration::from_secs(5);
+/// How old a start must be before its seconds are counted by the beat: the age at which the page of a session that opens says its first words (`wait_ladder::SAYS_AT`), so that the words are there in
+/// the frame that they are due in, whether or not the spinner beside them asks for frames (a run with no motion has a dot that stands still), and the count that follows them is on the beat already.
+const WAIT_SEEN_AFTER: Duration = crate::wait_ladder::SAYS_AT;
 
 impl ChatView {
     /// Whether anything is counted by the beat now: a turn at work, a program left running, the start of an agent whose card names a long one, an answer of the port that has yet to be old. A view that is kept

@@ -146,6 +146,12 @@ impl Terminal {
         self.awaiting
     }
 
+    /// Whether the program that a press of `Stop waiting` is told to is up: it has said a word (`program_spoke`), which is how a Computer far away is known, whose notes are not here, or the notes of this
+    /// computer say that the shell has started it (`awaiting`). A start that waits for the shell has neither, and a press would be typed into the shell.
+    pub fn program_is_up(&self) -> bool {
+        program_is_up(self.heard_chat, self.awaiting)
+    }
+
     /// How long ago the start of the agent began, on the clock that the window's waits are counted on (`start_began`): the age of the start of a Thread whose
     /// agent is not up yet (`live_line::START_AFTER` and `quiet_start::LOADING_AFTER` are counted on it). The pane is the start: a Thread is shown from its first frame (`begin_thread_view`) and asks
     /// for its agent at once, so the age does not depend on whether anything has drawn the Thread (a tab in the background is as old as it is).
@@ -157,6 +163,12 @@ impl Terminal {
         }
         crate::widgets::now().saturating_duration_since(self.start_began)
     }
+}
+
+/// `Terminal::program_is_up` for the two facts that it is told by: the program has said a word, and what the notes of this computer say that the start waits for.
+fn program_is_up(spoke: bool, awaiting: Option<crate::switch_timeline::Awaiting>) -> bool {
+    use crate::switch_timeline::Awaiting;
+    spoke || awaiting.is_some_and(|stage| stage != Awaiting::Shell)
 }
 
 /// How long the card of the wait of a Thread is held back for the rows of its preview. Longer than a read takes on a session of a normal size,
@@ -200,6 +212,17 @@ mod tests {
         assert_eq!(session_of_line("cursio acp --name omp -- omp acp"), None);
         assert_eq!(session_of_line("cursio acp --name omp -- omp acp --resume agents-own"), None, "after the `--` the words are the agent's");
         assert_eq!(session_of_line("omp --resume s-1"), None, "no Thread");
+    }
+
+    /// Where a press of `Stop waiting` is heard: the program has spoken, or this computer's notes say the shell started it. The shell stage and what is not known are the two where it would be typed into the shell.
+    #[test]
+    fn the_program_is_up_when_it_has_spoken_or_the_notes_say_the_shell_started_it_and_in_no_other_case() {
+        use crate::switch_timeline::Awaiting;
+        for awaiting in [None, Some(Awaiting::Shell), Some(Awaiting::Agent), Some(Awaiting::Session), Some(Awaiting::Replay)] {
+            assert!(program_is_up(true, awaiting), "{awaiting:?}: a program that has said a word is up, whatever the notes say, and a Computer far away has no notes here");
+            let started = matches!(awaiting, Some(Awaiting::Agent | Awaiting::Session | Awaiting::Replay));
+            assert_eq!(program_is_up(false, awaiting), started, "{awaiting:?}");
+        }
     }
 
     #[test]

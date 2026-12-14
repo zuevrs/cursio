@@ -1989,7 +1989,10 @@ pub const SHIMMER_SPREAD: f32 = 0.4;
 // The word that shimmers while an agent works, and the pace that asks for its frames (`src/widgets/shimmer.rs`, fix104 g1): the library's
 // `ShimmerText` asked for one at every refresh of the display, this asks for `SHIMMER_FPS` of the second.
 mod shimmer;
-pub use shimmer::{Shimmer, pace as shimmer_pace};
+pub use shimmer::Shimmer;
+/// The pace that every shimmer is asked for frames at, for the test that holds it to the number of the machine (`pace_tests`).
+#[cfg(test)]
+pub use shimmer::pace as shimmer_pace;
 // What pulses slowly where it stands in a window that was asked for less motion, in its opacity alone (`src/widgets/quiet.rs`, b3406).
 mod quiet;
 pub use quiet::{quiet, quiet_together};

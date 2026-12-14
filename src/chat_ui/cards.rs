@@ -106,8 +106,9 @@ pub(super) fn starting_view(
 pub(super) type OnStopWaiting = std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// How long a start has gone on when its line offers `Stop waiting`: the first start of most agents ends well inside it, and one that is still going on is one the person may want to be
-/// done with, whatever its card says a typical start is (the engine gives up on its own at 30 s, and for the agents whose first start is long at two minutes).
-pub(super) const STOP_WAITING_FROM: Duration = Duration::from_secs(10);
+/// done with, whatever its card says a typical start is (the engine gives up on its own at 30 s, and for the agents whose first start is long at two minutes). It is the door of the page of a
+/// session that opens too (`wait_ladder::DOOR_AT`): one start has one clock.
+pub(super) const STOP_WAITING_FROM: Duration = crate::wait_ladder::DOOR_AT;
 
 /// What the start has gone through before this frame: how long it has gone on (`Terminal::start_age`) and whether the shell that starts the agent was slow
 /// (`Terminal::slow_shell`), which the line under `Starting` says (`SLOW_SHELL`).
@@ -225,8 +226,8 @@ pub(super) fn screen_words_for(who: &str) -> String {
 
 /// From how long into a start the line counts its seconds (fix209): before it a start is only a start, and a counter that reads `2s` is noise. The line itself
 /// comes at `live_line::START_AFTER`, the same six seconds (fix478, his A998d), and its count is of the start and not of its own first frame, so it is drawn with its
-/// count from the first frame it has: `Starting omp… 6s`. The value did not change; the two meet.
-pub(super) const COUNT_FROM: Duration = Duration::from_secs(6);
+/// count from the first frame it has: `Starting omp… 6s`. The value did not change; the two meet. The page of a session that opens counts from the same second (`wait_ladder::COUNT_AT`).
+pub(super) const COUNT_FROM: Duration = crate::wait_ladder::COUNT_AT;
 
 /// From how long into the start the count begins, and the line comes with it, for an agent whose card says that its FIRST start is long (`long_start_card`: dsh and Hermes Agent, whose launchers take about
 /// a minute): the first second, so that a person who waits a minute is shown from the beginning that the seconds are being counted and the start is not stuck. Every other card keeps its six quiet
@@ -246,8 +247,9 @@ pub(super) fn count_from_of(card: Option<&crate::vendors::VendorSpec>) -> Durati
     if card.is_some_and(names_a_long_start) { LONG_COUNT_FROM } else { COUNT_FROM }
 }
 
-/// `count_from_of` for the agent that a Thread names (`who`, and `command` where it has not said who it is), found as `long_start_card` finds it.
-fn count_from_for(who: &str, command: Option<&str>) -> Duration {
+/// `count_from_of` for the agent that a Thread names (`who`, and `command` where it has not said who it is), found as `long_start_card` finds it. The page of a session that opens asks it too, so
+/// that the one wait has one clock whether it is a new Thread's start or the open of a session.
+pub(crate) fn count_from_for(who: &str, command: Option<&str>) -> Duration {
     count_from_of(crate::vendors::acp_vendor(&program_words(command), who, false))
 }
 

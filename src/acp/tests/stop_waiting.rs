@@ -31,6 +31,37 @@ fn a_press_before_the_agent_has_answered_initialize_ends_the_start_in_the_person
     assert!(talk.chat.iter().any(|event| matches!(event, chat::Event::Over)), "the Thread is over, with the card that a start that did not come up has");
 }
 
+/// The start of a Thread walked with the clock of the page that waits for it (`wait_ladder`), by an agent that never answers: the page has no door before `DOOR_AT` and has it from then, while the
+/// engine still waits, and the press at it ends the start in the person's words, as the engine's own end, later, does in its own: both leave the Thread over, for the card with its ways.
+#[test]
+fn an_agent_that_never_answers_is_walked_on_the_clock_of_the_page_and_ends_by_the_door_as_it_ends_by_its_bound() {
+    use crate::wait_ladder::{DOOR_AT, Wait, Way, wait_ladder};
+    let mut talk = Talk::new(chatty());
+    talk.ev(Ev::Start);
+    for secs in 1..DOOR_AT.as_secs() {
+        talk.later(Duration::from_secs(1));
+        talk.ev(Ev::Tick);
+        assert_eq!(talk.exit, None, "at {secs} s the engine still waits");
+        assert!(wait_ladder(Wait::Loading, Duration::from_secs(secs)).ways.is_empty(), "at {secs} s the page has no door yet");
+    }
+    talk.later(Duration::from_secs(1));
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.exit, None, "the door comes while the engine still waits");
+    assert_eq!(wait_ladder(Wait::Loading, DOOR_AT).ways, [Way::Stop]);
+    talk.says(chat::Input::StopWaiting);
+    assert_eq!(talk.exit, Some(1));
+    assert!(failure(&talk).is_some_and(|words| words.starts_with("you stopped waiting for")), "{:?}", talk.chat);
+    assert!(talk.chat.iter().any(|event| matches!(event, chat::Event::Over)));
+    // Nobody presses: the engine's own bound ends it in its own words, with the same card.
+    let mut waited = Talk::new(chatty());
+    waited.ev(Ev::Start);
+    waited.later(Duration::from_secs(31));
+    waited.ev(Ev::Tick);
+    assert_eq!(waited.exit, Some(1));
+    assert!(failure(&waited).is_some_and(|words| !words.starts_with("you stopped waiting for")), "{:?}", waited.chat);
+    assert!(waited.chat.iter().any(|event| matches!(event, chat::Event::Over)));
+}
+
 #[test]
 fn a_press_while_the_session_is_asked_for_ends_the_start_too() {
     let mut talk = Talk::new(chatty());

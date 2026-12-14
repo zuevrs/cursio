@@ -33,27 +33,33 @@ fn line_of(room: &Room, cx: &mut TestAppContext) -> String {
     cx.update(|cx| room.states.read(cx).line(cx))
 }
 
-/// Whether a room that has been told of a resume of `session` of `who`, and is given `age`, draws the line.
+/// Whether a room that has been told of a resume of `session` of `who`, and is given `age`, draws the line. The clause comes with the words of the wait, at `SAYS_AT` (mended to the new fact:
+/// the page was drawn with its words from its first frame).
 fn says_it(cx: &mut TestAppContext, who: &str, age: Option<Duration>) -> bool {
+    let _clock = crate::widgets::step_clock_in_test();
     let room = room_of(cx, true, asked_for_by(who, "old-1"));
+    crate::widgets::advance_clock(crate::wait_ladder::SAYS_AT);
     quiet_for(&room, cx, age);
     spots(cx, room.handle).contains_key("chat-state-cold")
 }
 
 #[gpui_kit::test]
-fn a_claude_session_quiet_for_an_hour_says_what_its_resume_costs_in_one_line_under_the_words_of_the_wait_which_are_under_the_bars(cx: &mut TestAppContext) {
+fn a_claude_session_quiet_for_an_hour_says_what_its_resume_costs_in_one_line_under_the_words_of_the_wait_which_are_under_the_spinner(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
     let room = room_of(cx, true, asked_for_by("Claude Code", "old-1"));
     let before = line_of(&room, cx);
+    // The words of the wait come at the third second, and the clause with them.
+    crate::widgets::advance_clock(crate::wait_ladder::SAYS_AT);
     quiet_for(&room, cx, minutes(61));
     for width in [900.0, 220.0] {
         room.resize(cx, width, 640.0);
         let seen = spots(cx, room.handle);
         let cold = *seen.get("chat-state-cold").unwrap_or_else(|| panic!("no line at {width}: {seen:?}"));
-        let (pane, bars, words) = (seen["chat-state-loading"], seen["chat-state-skeleton"], seen["chat-state-words"]);
+        let (pane, spinner, words) = (seen["chat-state-loading"], seen["chat-state-skeleton"], seen["chat-state-words"]);
         assert!(cold[0] >= pane[0] + S5 - 0.5 && cold[0] + cold[2] <= pane[0] + pane[2] - S5 + 0.5, "at {width}: inside the room's own sides: {cold:?} in {pane:?}");
-        // Mended to the new fact: the page is one block set from the bars' left edge, with the bars first and the words of the wait under them, and the clause under those.
-        assert!((cold[0] - bars[0]).abs() < 1.0, "at {width}: set where the bars begin, as the words over it: {cold:?} {bars:?}");
-        assert!(words[1] >= bars[1] + bars[3] - 0.5 && cold[1] >= words[1] + words[3] - 0.5, "at {width}: under the bars and under the words of the wait: {cold:?} {words:?} {bars:?}");
+        // Mended to the new fact: the page is one block with the spinner first, the words of the wait under it and the clause under those. (The pin that the clause was set where the bars began is
+        // deleted: the bars are gone, the block is set in its middle, and where a line begins is a look.)
+        assert!(words[1] >= spinner[1] + spinner[3] - 0.5 && cold[1] >= words[1] + words[3] - 0.5, "at {width}: under the spinner and under the words of the wait: {cold:?} {words:?} {spinner:?}");
     }
     assert_eq!(line_of(&room, cx), before, "what a script reads of the state is as it was: the wait is the wait");
 }
@@ -71,8 +77,13 @@ fn a_session_of_60_minutes_has_the_line_and_so_has_one_of_61(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 fn an_age_that_is_not_known_and_a_wait_with_no_source_have_no_line(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
     let room = room_of(cx, true, asked_for_by("Claude Code", "old-1"));
-    assert!(!spots(cx, room.handle).contains_key("chat-state-cold"), "no source of ages was given: the window says nothing of what it does not know");
+    // Where the words of the wait are, the clause would be (mended to the new fact: the words come at `SAYS_AT`).
+    crate::widgets::advance_clock(crate::wait_ladder::SAYS_AT);
+    cx.update(|cx| room.states.update(cx, |_, cx| cx.notify()));
+    let seen = spots(cx, room.handle);
+    assert!(seen.contains_key("chat-state-words") && !seen.contains_key("chat-state-cold"), "no source of ages was given: the window says nothing of what it does not know: {seen:?}");
     quiet_for(&room, cx, None);
     assert!(!spots(cx, room.handle).contains_key("chat-state-cold"), "the Sessions list has not been read, or has no such session");
 }
@@ -84,6 +95,7 @@ fn another_agents_resume_has_no_line_whatever_its_age(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_wait_that_was_found_cold_keeps_its_line_while_the_list_is_read_again(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
     let room = room_of(cx, true, asked_for_by("Claude Code", "old-1"));
     let age: Rc<std::cell::Cell<Option<Duration>>> = Rc::new(std::cell::Cell::new(minutes(90)));
     let given = age.clone();
@@ -93,6 +105,10 @@ fn a_wait_that_was_found_cold_keeps_its_line_while_the_list_is_read_again(cx: &m
             cx.notify();
         })
     });
+    // The first frame decides, while the spinner stands alone; the clause comes with the words of the wait, at `SAYS_AT` (mended to the new fact).
+    spots(cx, room.handle);
+    crate::widgets::advance_clock(crate::wait_ladder::SAYS_AT);
+    cx.update(|cx| room.states.update(cx, |_, cx| cx.notify()));
     assert!(spots(cx, room.handle).contains_key("chat-state-cold"));
     // The program writes the file as it comes up and the list is read again: the session is a moment old now, and what was decided stays.
     age.set(minutes(0));

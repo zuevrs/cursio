@@ -193,6 +193,8 @@ use rows::*;
 mod cards;
 mod start_card;
 use cards::*;
+// The age from which an agent's start says its seconds: the page of a session that opens counts from the same second as the line of a new Thread's start.
+pub(crate) use cards::count_from_for;
 // The pictures that go along with a message: one row of small square thumbnails, and which attachment is which.
 mod media_row;
 // The words in angle brackets that are not tags (`Vec<String>`, `<your-key>`), set so that the library shows them as they were written.
@@ -2275,6 +2277,11 @@ impl ChatView {
                     Way::CloseTab => ChatEvent::CloseThread,
                     // The page of Node.js opens where a link of the Thread does, in the browser that the setting `Web links` names, and the window is told nothing.
                     Way::OpenNodePage => return this.open_link(crate::welcome::plan::NODE_GET_IT, cx),
+                    // The wait of a session that opens is given up as the line of a new Thread's start gives its wait up: the engine ends it and the card of a Thread that did not open stands in the page's place.
+                    Way::StopWaiting => {
+                        this.tell(&crate::chat::Input::StopWaiting, cx);
+                        return;
+                    }
                 };
                 cx.emit(event);
             }),

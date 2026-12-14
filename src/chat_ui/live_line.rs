@@ -88,8 +88,8 @@ const ENTRY_RISE: f32 = 3.0;
 /// where the line begins to count its seconds (`cards::COUNT_FROM`), so it comes as `Starting omp… 6s` and only says what is not usual. The turn's own line
 /// keeps its `COME_AFTER`, for a call that is over in a third of a second is not a thing to hide. The cards that name a long first start (`VendorSpec::initialize_within_secs`: dsh and Hermes Agent, about
 /// a minute) are the exception that his word allowed (b5701): their line comes with the first second of its count (`cards::count_from_of`, `Facts::start_after`), so a person who will wait a minute
-/// is told from the start that it is being counted. This is the quiet of every other card.
-pub(super) const START_AFTER: Duration = Duration::from_secs(6);
+/// is told from the start that it is being counted. This is the quiet of every other card. It is the one second that every surface of a start counts from (`wait_ladder::COUNT_AT`).
+pub(super) const START_AFTER: Duration = crate::wait_ladder::COUNT_AT;
 /// From how long into a start the line says what the start waits for, where the card of the agent knows it (`VendorAcpQuirks::start_waits_for`): before it the line says that the agent starts and counts, as it does for
 /// every agent, and a start that is over in a few seconds is not told what it was waiting for.
 pub(super) const START_SAYS_FROM: Duration = Duration::from_secs(5);

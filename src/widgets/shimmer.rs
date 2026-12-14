@@ -10,7 +10,7 @@
 //! What is the library's is how the band is painted: the word is laid out by `StyledText` and the glyphs are painted again, lighter,
 //! under twelve nested content masks that give the band its soft edge (`gpui-component` 0.7.3, `src/shimmer.rs`, Apache-2.0). That part is
 //! kept as it is, so that the word looks as it did, and only what it is told is Cursio's: where the band is is read from the one clock that
-//! every motion of the window reads (`widgets::clock_elapsed`, so that every shimmer on the screen and the skeleton's bars pass at one
+//! every motion of the window reads (`widgets::clock_elapsed`, so that every shimmer on the screen passes at one
 //! time, and a script that steps the clock by hand sees the band where the clock says), and the frames are asked for by `pace`.
 //!
 //! Where motion is not wanted (`moves`) the word is plain text, the one that every site drew before and still draws for itself.
