@@ -82,7 +82,8 @@ fn settings_told_times(told: &[chat::Event]) -> usize {
 #[test]
 fn a_value_the_agent_says_after_a_pick_that_the_person_moved_off_never_puts_it_back() {
     // (what moved, the pick, what the agent says before it has answered, what the chips say meanwhile and after the answer)
-    let cases: [(&str, (&str, &str), Said, [&str; 3]); 4] = [
+    type Case = (&'static str, (&'static str, &'static str), Said, [&'static str; 3]);
+    let cases: [Case; 4] = [
         ("the model by its options", ("model", "m2"), Said::Options("m1", "low", "default"), ["m2", "low", "default"]),
         ("the effort by its options", ("thinking", "high"), Said::Options("m1", "low", "default"), ["m1", "high", "default"]),
         ("the mode by its options", ("mode", "plan"), Said::Options("m1", "low", "default"), ["m1", "low", "plan"]),

@@ -47,7 +47,7 @@ fn a_command_at_work_tells_the_last_hundred_lines_it_has_printed_each_time_they_
     let eight: Vec<String> = (1..=8).map(|n| format!("   Compiling crate{n}")).collect();
     let eight_lines: Vec<&str> = eight.iter().map(String::as_str).collect();
     goes_on(&mut talk, printed(&eight_lines));
-    assert_eq!(tails(&talk.heard()), [eight.clone()], "eight lines are all told: the bound is a hundred");
+    assert_eq!(tails(&talk.heard()), std::slice::from_ref(&eight), "eight lines are all told: the bound is a hundred");
     goes_on(&mut talk, printed(&eight_lines));
     assert!(tails(&talk.heard()).is_empty(), "the same lines are not told again");
     // More than the bound: the end of them is what is told.

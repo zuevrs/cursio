@@ -3,18 +3,18 @@
 //! Every file is in a folder of the test's own, and no real agent's store is read.
 
 use super::*;
-use crate::atomic_file::kit;
+use crate::testkit::scratch::fresh;
 use crate::testkit::{slack_below, slack_for};
 use std::time::{Duration, Instant};
 
-/// A store of Claude Code with three accounts, `alpha` in use, and two projects that each have an account of their own: `slow` on `work` and `quick` on `side`.
+/// A store of Claude Code with three accounts, `alpha` in use, and two projects that each have an account of their own: `slow` on `work` and `quick` on `side`. The folders go when the thread of the test ends.
 fn stand(name: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let base = kit::folder(name);
+    let base = fresh(name);
     for account in ["alpha", "work", "side"] {
         add_in(&base, Product::Claude, account, 100).unwrap();
     }
     use_profile_in(&base, Product::Claude, "alpha", 100).unwrap();
-    let (slow, quick) = (kit::folder(&format!("{name}-slow")), kit::folder(&format!("{name}-quick")));
+    let (slow, quick) = (fresh(&format!("{name}-slow")), fresh(&format!("{name}-quick")));
     use_for_project_in(&base, Product::Claude, &slow, Some("work")).unwrap();
     use_for_project_in(&base, Product::Claude, &quick, Some("side")).unwrap();
     (base, slow, quick)
@@ -40,13 +40,12 @@ fn a_project_whose_disk_does_not_answer_holds_the_read_for_a_moment_and_the_othe
     let none = project_account_within(&base, &store, Product::Claude, &slow.join("src"), slack_for(Duration::from_millis(250)), looks);
     assert!(began.elapsed() < slack_below(Duration::from_secs(1), Duration::from_secs(3)), "the read waited for the project whose disk does not answer");
     assert_eq!(none, None, "a project that has not answered is not taken to hold the folder");
-    let _ = std::fs::remove_dir_all(&base);
 }
 
 #[test]
 fn where_every_disk_answers_the_read_for_the_window_is_the_read_that_was_always_made() {
     let (base, slow, quick) = stand("accounts-within-well");
-    let other = kit::folder("accounts-within-well-other");
+    let other = fresh("accounts-within-well-other");
     for folder in [slow.clone(), slow.join("src"), quick.clone(), quick.join("src").join("deep"), other] {
         let plain = active_env_for_in(&base, Product::Claude, Some(&folder), 101);
         let within = active_env_within(&base, Product::Claude, Some(&folder));
@@ -57,5 +56,12 @@ fn where_every_disk_answers_the_read_for_the_window_is_the_read_that_was_always_
     let own = active_env_within(&base, Product::Claude, Some(&quick)).map(|(_, dir)| dir);
     assert_eq!(own, Some(profile_dir_in(&base, Product::Claude, "side")), "a project with an account of its own is read on it");
     assert!(active_env_within(&base, Product::Gemini, Some(&quick)).is_none(), "an agent that has no account has none for a project either");
-    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn the_folders_of_a_stand_are_gone_when_the_thread_of_the_test_ends() {
+    let (base, slow, quick) = std::thread::spawn(|| stand("accounts-within-gone")).join().unwrap();
+    for folder in [base, slow, quick] {
+        assert!(!folder.exists(), "{folder:?} was left in the temporary folder");
+    }
 }

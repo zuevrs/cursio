@@ -45,6 +45,18 @@ fn writes_and_a_command() -> Vec<Value> {
     replayed(WRITE, "write_file", "write").into_iter().chain(command()).chain(replayed(PATCH, "patch", "replace edit")).collect()
 }
 
+/// The `n`th command of a long session that a loaded Thread tells again, with what it printed: like `command`, with a call of its own.
+fn command_number(n: usize) -> [Value; 2] {
+    let id = format!("call_ec{n}");
+    [
+        json!({"sessionUpdate": "tool_call", "toolCallId": id, "title": "terminal: ls", "kind": "execute", "content": []}),
+        json!({
+            "sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed", "kind": "execute",
+            "content": [{"type": "content", "content": {"type": "text", "text": "notes.txt\n"}}],
+        }),
+    ]
+}
+
 /// A Thread of the agent whose card is `vendor` that goes back to `session`: the session is asked for and nothing is told of it yet.
 fn loading(vendor: VendorId, session: &str) -> Talk {
     let mut talk = Talk::new(Options { resume: Some(session.into()), ..thread_of(vendor) });
@@ -216,4 +228,29 @@ fn the_replay_of_devin_says_nothing_of_a_record_whatever_its_rows_are() {
     let _here = HereInTest::has(false, false);
     let told = played(VendorId::Devin, "devin/devin_resume.jsonl", writes_and_a_command());
     assert_eq!(said_why(&told), 0, "{told:?}");
+}
+
+#[test]
+fn a_loaded_session_asks_what_the_computer_has_for_the_end_of_a_write_and_for_no_other_end() {
+    // What the computer has is found by a walk of every folder of the PATH for `sqlite3` (about 8 ms on a Windows PC with 16 folders, and as long as a share that is gone holds a folder for), and a loaded
+    // session tells every end of every call: a hundred commands must not be a hundred walks, for no row of them is a write that the record could be about.
+    let here = HereInTest::has(false, false);
+    let mut talk = loading(VendorId::Hermes, SESSION);
+    in_session(&mut talk, SESSION, user_said("m1", "list the folder, again and again"));
+    for n in 0..100 {
+        for frame in command_number(n) {
+            in_session(&mut talk, SESSION, frame);
+        }
+    }
+    in_session(&mut talk, SESSION, said("Done."));
+    let told = loaded(&mut talk, json!({}));
+    let asked = here.asked();
+    let ended = told.iter().filter(|event| matches!(event, chat::Event::ToolEnded { .. })).count();
+    assert!(ended >= 100, "the rows are told all the same, so that each end of a command went by the card ({ended} ends told)");
+    assert_eq!(asked, 0, "the computer was asked for the end of a command, which is no write");
+    // The end of a write is one that asks, so the count above is of a path that asks at all (`said_why` asks the card too, and is read after the count).
+    let told = told_of_a_session_with_writes();
+    let asked = here.asked();
+    assert!(asked >= 1, "the end of a write asks what the computer has");
+    assert_eq!(said_why(&told), 1, "{told:?}");
 }

@@ -4,21 +4,29 @@
 use super::kept_belongs::stand_in::{DeadDisk, HELD_FOR};
 use super::kept_belongs::ask_with;
 use super::*;
-use crate::atomic_file::kit;
+use crate::testkit::scratch::fresh;
 use crate::testkit::{slack_below, slack_for};
 use std::time::{Duration, Instant};
 
-/// A store of Claude Code with two accounts, `alpha` in use, and a project that has `work` of its own; the folder in it that is asked about.
+/// A store of Claude Code with two accounts, `alpha` in use, and a project that has `work` of its own; the folder in it that is asked about. The folders go when the thread of the test ends.
 fn stand(name: &str) -> (PathBuf, PathBuf, PathBuf) {
-    let base = kit::folder(name);
+    let base = fresh(name);
     for account in ["alpha", "work"] {
         add_in(&base, Product::Claude, account, 100).unwrap();
     }
     use_profile_in(&base, Product::Claude, "alpha", 100).unwrap();
-    let project = kit::folder(&format!("{name}-project"));
+    let project = fresh(&format!("{name}-project"));
     use_for_project_in(&base, Product::Claude, &project, Some("work")).unwrap();
     let folder = project.join("src");
     (base, project, folder)
+}
+
+#[test]
+fn the_folders_of_a_stand_are_gone_when_the_thread_of_the_test_ends() {
+    let (base, project, _folder) = std::thread::spawn(|| stand("accounts-kept-gone")).join().unwrap();
+    for folder in [base, project] {
+        assert!(!folder.exists(), "{folder:?} was left in the temporary folder");
+    }
 }
 
 #[test]

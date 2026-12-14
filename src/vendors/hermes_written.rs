@@ -150,9 +150,14 @@ pub(crate) fn told_again(session: &str, update: &Value) -> Option<Value> {
 /// that holds what they put in: none for an update that is no such end, and none where the program that reads it and the database are both here (a row that is bare then is bare for another reason: a call that the
 /// database does not hold, a count of reads that is used up). Whether either is here is asked of the computer.
 pub(crate) fn record_missing(update: &Value) -> Option<&'static str> {
+    // The computer is asked only for the end of a write: a loaded session tells the end of every call it made, and each ask walks the folders of the PATH for `sqlite3`.
+    if !is_the_bare_end_of_a_write(update) {
+        return None;
+    }
     #[cfg(test)]
     {
         if let Some((sqlite3, database)) = HERE_IN_TEST.with(std::cell::Cell::get) {
+            ASKED_IN_TEST.with(|asked| asked.set(asked.get() + 1));
             return record_missing_where(update, sqlite3, database);
         }
     }
@@ -177,6 +182,8 @@ pub(crate) fn record_missing_where(update: &Value, sqlite3: bool, database: bool
 thread_local! {
     /// What a test says this computer has, for `record_missing`: whether `sqlite3` is here and whether Hermes's database is. None is to ask the computer.
     static HERE_IN_TEST: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) };
+    /// How many times `record_missing` has asked what this computer has while a test said it (`HereInTest::asked`): a run that is not a test walks the PATH for `sqlite3` and looks for the database each time.
+    static ASKED_IN_TEST: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// For a test: until this is dropped `record_missing` takes the computer to have `sqlite3` (or none) and Hermes's database (or none), whatever it has. It holds for the thread of the test and for no other, and
@@ -185,12 +192,18 @@ thread_local! {
 #[must_use = "what a test says the computer has holds until this is dropped"]
 pub(crate) struct HereInTest {
     before: Option<(bool, bool)>,
+    asked_before: usize,
 }
 
 #[cfg(test)]
 impl HereInTest {
     pub(crate) fn has(sqlite3: bool, database: bool) -> HereInTest {
-        HereInTest { before: HERE_IN_TEST.with(|here| here.replace(Some((sqlite3, database)))) }
+        HereInTest { before: HERE_IN_TEST.with(|here| here.replace(Some((sqlite3, database)))), asked_before: ASKED_IN_TEST.with(std::cell::Cell::get) }
+    }
+
+    /// How many times the card has asked what the computer has since this was made: each ask is a walk of every folder of the PATH for `sqlite3` and a look for the database on a computer that is not a test's.
+    pub(crate) fn asked(&self) -> usize {
+        ASKED_IN_TEST.with(std::cell::Cell::get) - self.asked_before
     }
 }
 

@@ -13,6 +13,8 @@ mod home;
 mod launcher;
 mod sign_in;
 mod skills;
+// Its `/` menu is built by `chat_offer`, which the window has and the session server has not.
+#[cfg(feature = "gui")]
 mod slash_skills;
 mod slices;
 mod look;

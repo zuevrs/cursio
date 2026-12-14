@@ -12,10 +12,15 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+/// Where the stand-in folders are: a place that is absolute on this system, since a folder of the PATH that is not absolute is not looked in (`asked_in`), and a place with no drive is not absolute on a PC.
+fn under() -> PathBuf {
+    PathBuf::from(if cfg!(windows) { r"C:\folders-of-a-path" } else { "/folders-of-a-path" })
+}
+
 /// Folders of a stand-in PATH by their names, under a root that is the test's own: the questions that are out for a folder are kept for the whole run, and tests that run side by side must not be held
 /// by each other's folders.
 fn folders(root: &str, names: &[&str]) -> Vec<PathBuf> {
-    names.iter().map(|name| PathBuf::from("/folders-of-a-path").join(root).join(name)).collect()
+    names.iter().map(|name| under().join(root).join(name)).collect()
 }
 
 fn name(word: &str) -> (Wanted, Option<Seen>) {

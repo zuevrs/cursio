@@ -53,8 +53,11 @@ pub(crate) mod stand_in {
     use super::*;
     use std::cell::Cell;
 
+    /// The table that a test reads from and how long its first look waits.
+    type Stand = (&'static Kept<(), Pair, bool>, Duration);
+
     thread_local! {
-        pub(super) static TABLE: Cell<Option<(&'static Kept<(), Pair, bool>, Duration)>> = const { Cell::new(None) };
+        pub(super) static TABLE: Cell<Option<Stand>> = const { Cell::new(None) };
     }
 
     /// How long the stand-in disk holds a question before it answers.
