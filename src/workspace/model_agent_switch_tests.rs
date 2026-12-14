@@ -72,7 +72,9 @@ fn the_model_of_opencodes_tab_goes_along_whichever_line_its_program_is_of(cx: &m
     use crate::testkit::vendors::opencode::forced;
     use crate::vendors::opencode::Line;
     let _store = no_accounts("model-tabs-opencode-lines");
-    let scene = at_its_limit(cx, "model-tabs-opencode-lines", "Claude Code", &THREE, false, true);
+    // The scene's catalogue is the agents it is given and nothing else (`THREE` has no OpenCode in it).
+    let agents = [("Claude Code", crate::testkit::PROGRAM_HERE), ("OpenCode", crate::testkit::PROGRAM_HERE)];
+    let scene = at_its_limit(cx, "model-tabs-opencode-lines", "Claude Code", &agents, false, true);
     let opencode = entry_of(cx, &scene, "OpenCode");
     let custom = "llm-platform/tensorzero::function_name::frontier";
     crate::small_jobs::seen(key_of("OpenCode"), vec![(custom.to_string(), "llm-platform/Frontier".to_string()), ("anthropic/claude-sonnet-4-5".to_string(), "Claude Sonnet 4.5".to_string())]);

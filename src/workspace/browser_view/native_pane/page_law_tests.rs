@@ -87,7 +87,9 @@ fn what_a_page_was_refused_is_said_as_one_plain_sentence() {
     for what in [Refusal::Download("report.pdf".to_string()), Refusal::Download(String::new()), Refusal::Address, Refusal::Unshowable, Refusal::Popup] {
         let words = refusal_words(what.clone());
         let first = words.chars().next().expect("words");
-        assert!(first.is_uppercase() && !words.ends_with('.') && !words.contains(['_', '{', '}']) && words.chars().count() < 120, "{what:?}: {words:?}");
+        // The sentence of a named download opens with the file's own name, as the page gave it, and a name has no capital to ask for.
+        let opens_with_a_name = matches!(&what, Refusal::Download(name) if !name.is_empty());
+        assert!((opens_with_a_name || first.is_uppercase()) && !words.ends_with('.') && !words.contains(['_', '{', '}']) && words.chars().count() < 120, "{what:?}: {words:?}");
     }
     assert!(refusal_words(Refusal::Download("report.pdf".to_string())).contains("report.pdf"), "a download that has a name says which");
 }

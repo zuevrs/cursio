@@ -24,7 +24,7 @@ fn opened(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
 
 #[gpui_kit::test]
 fn the_page_asks_the_window_to_read_the_versions_again_each_time_it_is_opened_and_the_switch_off_asks_nothing(cx: &mut TestAppContext) {
-    let (_guard, _handle, view) = settings_window(cx, Page::Updates, &Config::default());
+    let (first, _handle, view) = settings_window(cx, Page::Updates, &Config::default());
     let asked = counted(cx, &view);
     cx.update(|cx| view.update(cx, |view, _| view.about.answered = crate::update_check::now() - 300));
     opened(cx, &view);
@@ -32,6 +32,8 @@ fn the_page_asks_the_window_to_read_the_versions_again_each_time_it_is_opened_an
     opened(cx, &view);
     assert_eq!(*asked.borrow(), 2, "and each time it is opened");
 
+    // A window opened under a window waits for itself: the first one lets go of the window lock before the second opens.
+    drop(first);
     let off = Config { check_updates: Some(false), ..Config::default() };
     let (_guard, _handle, view) = settings_window(cx, Page::Updates, &off);
     let asked = counted(cx, &view);

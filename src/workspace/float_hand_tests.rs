@@ -63,9 +63,10 @@ fn the_palette_offers_pop_out_for_a_tiled_pane_and_return_for_a_float_and_each_d
         assert!(ws.float.is_empty());
         assert_eq!(ws.tabs[0].root.leaves(), vec![1, 2, 3], "the command put it back where it left");
     });
-    // The only pane of a tab has no hand to offer: neither line is listed.
+    // The only pane of a tab cannot pop out, but its `Float pane` row is still listed, quiet and with its reason, so that its name
+    // finds something (`float_new_pane_tests` holds that); it used to be left out. No float is out, so Return is not listed.
     run(cx, handle, &view, |ws, _, _| ws.active = 1);
-    assert_eq!(offered(cx), (false, false));
+    assert_eq!(offered(cx), (true, false));
     // The two lines are one key that toggles, whichever of them is offered.
     assert_eq!(Command::PopOutPane.shortcut(), Some("\u{2303}\u{2318}P"));
     assert_eq!(Command::ReturnPaneToSplit.shortcut(), Some("\u{2303}\u{2318}P"));

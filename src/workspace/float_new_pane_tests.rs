@@ -185,6 +185,8 @@ fn float_pane_is_quiet_with_its_reason_where_the_pane_cannot_float_and_a_press_s
     run(cx, alone.1, &alone.2, |ws, window, cx| ws.run_command(Command::PopOutPane, window, cx));
     assert_eq!(said(cx, &alone), why, "a press says the words of the row");
     assert!(floats(cx, &alone).is_empty(), "and nothing floated");
+    // A window opened under a window waits for itself: the first one lets go of the window lock before the second opens.
+    drop(alone);
 
     // With company the pane can float: the row is a row like any other.
     let pair = open(cx, &[&[101, 102]]);

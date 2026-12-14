@@ -464,3 +464,6 @@ mod tests {
         assert!(line.contains(&"\u{1f1e8}\u{1f1ed}".repeat(20)), "whole flags: {line}");
     }
 }
+
+#[cfg(test)]
+mod kept_answer_tests;
