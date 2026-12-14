@@ -597,22 +597,17 @@ impl SettingsView {
         let mut body = div().w_full().flex().flex_col().pb(px(controls::SM));
         // The line and what sends it.
         if let Some(field) = &console.field {
-            body = body.child(
-                div()
-                    .w_full()
-                    .flex_none()
-                    .px(px(controls::MD))
-                    .pt(px(controls::SM))
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .child(div().flex_1().min_w_0().child(self.text_box("diagnostics-console-field", field, refused.is_some(), window, cx)))
-                    .child(named(
-                        widgets::button("diagnostics-console-send", if waiting { tr!("Sending\u{2026}") } else { tr!("Send") }, Kind::Secondary, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.console_send(cx))),
-                        || "diagnostics-console-send".to_string(),
-                    )),
-            );
+            let typed = !field.read(cx).text().trim().is_empty();
+            let acts = vec![self.form_act(
+                "diagnostics-console-send",
+                if waiting { tr!("Sending\u{2026}") } else { tr!("Send") },
+                form::Act::Use,
+                typed && !waiting,
+                |this, _, cx| this.console_send(cx),
+                cx,
+            )];
+            let well = self.form_well("diagnostics-console-field", field, refused.is_some(), acts, window, cx);
+            body = body.child(div().w_full().flex_none().px(px(controls::MD)).pt(px(controls::SM)).child(well));
         }
         body = body.child(
             div()

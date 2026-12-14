@@ -88,6 +88,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (the rows `Format JSON`, `Fold stack frames`, `Fold long output` and `Save commands instantly` are not drawn any more): the fold of the commands has eight rows, a card that is right,
     // so its line is out; the fold of the panes loses `Terminal anchoring`, 15 -> 14.
     // Mended to the new fact (the row `Rim light` is not drawn any more): the fold of the panes loses it too, 14 -> 13.
+    // New fact (the one kit of forms): the families that fill in for a font are a row of the fold, as every line to type is, and no block: the fold of the font has nine rows, which is what `Fallback fonts` adds to its eight.
+    ("Terminal", "fold terminal-font", 9, "the faces of the text, the code font and the families that fill in, in the groups they had: a person who wants one opens the fold; to be cut once it is known which of them nobody changes"),
     ("Terminal", "fold terminal-panes", 13, "how the panes are kept, which one is in front and what they stand on, in the groups they had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
     // Taken out (the Shortcuts page made calm): its first card has seven rows and the rest of the page sits in folds of eight rows or fewer, so `Anywhere` and the act after the last group of keys are cards that are right.
     // The groups of keys that the table writes (`keymap::table::Group`) have no lines here, one for each by hand, whatever their length: each is a list of every key of the group, to scan and not to count as a card,
@@ -127,8 +129,10 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // drawn while it is off, and the row that stood twice is once, so the fold has 34 rows, 37 -> 34.
     // Mended to the new fact: the row that brings Cursio into every agent that is here stands just above the row that takes it out, so the fold has 35 rows, 34 -> 35.
     // Mended to the new fact (the Agents page was simplified: rows were cut and renamed): the fold has 33 rows, 35 -> 33.
-    // Mended to the new fact: the row that sets every agent up is the first line of the card of the list of agents, no row of this fold, so the fold has 32 rows, 33 -> 32.
-    ("Agents", "fold agents", 32, "the fold More holds the lines of the note, the caps of helpers, Undo, Threads, restarts, how many Threads work at once and search, the switch of the visuals, three forms, and the row that takes Cursio out of every agent: the Agents page's own item splits it"),
+    // Mended to the new fact (the one kit of forms): a line to type is a row of the fold and no block, so the two asks, the line that adds an agent, its three fields while it is open, the two fields of the
+    // palette's agents and the row of the programs stand as rows (and the form that adds a profile is still one block), 32 -> 38 (the row that sets every agent up is the first line of the card of the list
+    // of agents, no row of this fold).
+    ("Agents", "fold agents", 38, "the fold More holds the lines of the note, the caps of helpers, Undo, Threads, restarts, how many Threads work at once and search, the switch of the visuals, three forms, and the row that takes Cursio out of every agent: the Agents page's own item splits it"),
     // Mended to the new fact (b3783): the Browser's rows (how it stands, the panel, the search engine, the zoom, the browsers found, the profile) left `More` for a card of their own under a head, six rows, and `More` keeps four
     // (the pointer to the key for the screen, `Try pointing`, Claude Code's limits and the switch of where the agent runs): both are within the rule, so the line that listed `fold tools` at ten is taken out.
     // New fact (b2780) and mended (b2837): the page had one switch of its own, `Show what's left` (key `limits_left`), alone under the cards of the plans that it turns, and so was a card of one row. The row

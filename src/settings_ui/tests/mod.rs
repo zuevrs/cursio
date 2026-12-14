@@ -3,6 +3,8 @@ pub(super) use super::*;
 mod agent_list;
 mod checkpoint_words;
 mod computers_calm;
+// The forms of the settings are one kit (`form.rs`) and nothing draws a typed line another way.
+mod one_kit;
 mod key_labels;
 mod one_place;
 mod pages;

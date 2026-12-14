@@ -1,5 +1,5 @@
-//! The block `Branch prefix` after the rows of Worktrees on the Projects page (the key `worktree_branch_prefix`): a field that holds what the branch of a new Task begins with, `Use`,
-//! `Reset`, and a line that says what a branch is called now. The field shows the prefix that is in use (`cursio/` while the file says none), so that it is changed by editing it; an
+//! The row `Branch prefix` after the rows of Worktrees on the Projects page (the key `worktree_branch_prefix`): a field that holds what the branch of a new Task begins with, with `Use` and
+//! `Reset` inside it, and a line that says what a branch is called now. The field shows the prefix that is in use (`cursio/` while the file says none), so that it is changed by editing it; an
 //! empty field is the choice of no prefix (the branch is the Task's name alone), and `Reset` takes the key out so that `cursio/` is back. A prefix that git would not take in a branch
 //! name (`worktree::prefix_fault`) is refused under the field and nothing is written. How the name itself is made (the first five words of the message) is `worktree::name`'s.
 
@@ -28,27 +28,19 @@ impl SettingsView {
         let theme = self.theme;
         let typed = self.fields.branch_prefix.read(cx).text().trim().to_string();
         let refused = worktree::prefix_fault(&typed).map(fault_words);
-        let field = self.text_box("branch-prefix-field", &self.fields.branch_prefix, refused.is_some(), window, cx);
+        // `Use` is for a prefix that git takes and that is not the one in use: a press on it with nothing to change writes nothing.
+        let live = refused.is_none() && typed != worktree::prefix_of(self.config.worktree_branch_prefix.as_deref());
         let acts = vec![
-            named(
-                widgets::button("branch-prefix-use", tr!("Use"), Kind::Secondary, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_branch_prefix(window, cx))),
-                || "branch-prefix-use".to_string(),
-            )
-            .into_any_element(),
-            named(
-                widgets::button("branch-prefix-reset", tr!("Reset"), Kind::Quiet, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_branch_prefix(window, cx))),
-                || "branch-prefix-reset".to_string(),
-            )
-            .into_any_element(),
+            self.form_act("branch-prefix-reset", tr!("Reset"), form::Act::Reset, false, Self::reset_branch_prefix, cx),
+            self.form_act("branch-prefix-use", tr!("Use"), form::Act::Use, live, Self::use_branch_prefix, cx),
         ];
+        let well = self.form_well("branch-prefix-field", &self.fields.branch_prefix, refused.is_some(), acts, window, cx);
         // The line under the name is where a refusal is told, so that nothing moves when what was typed is refused.
         let line = match refused {
             Some(why) => (why.to_string(), theme.danger),
             None => (self.branch_prefix_line(), theme.text_dim),
         };
-        self.calm_field(tr!(BRANCH_TITLE), Some(line), BRANCH_WORDS, field, acts)
+        self.field_row(tr!(BRANCH_TITLE), Some(line), BRANCH_WORDS, well)
     }
 
     /// What is said under the field: a branch of a new Task as the prefix in use makes it, with the name that the words of a message make.

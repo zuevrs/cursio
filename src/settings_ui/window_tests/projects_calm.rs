@@ -228,9 +228,9 @@ fn the_page_at_the_narrowest_settings_window_shows_its_rows_whole(cx: &mut TestA
         let forgets: Vec<Spot> = (0..3).map(|ix| boxes.at(&format!("forget-root-{ix}"))).collect();
         assert!(forgets.windows(2).all(|pair| same(pair[0].right(), pair[1].right())), "{label}: {forgets:?}");
     }
-    // The field has room to type in, with its Add beside it, in the window that is the narrowest.
+    // The field has room to type in, with its Add inside it, in the window that is the narrowest. (MENDED to the new fact: `Add` is a word inside the field at its end and not a button beside it.)
     let (field, add) = (boxes_typing.at("root-field"), boxes_typing.at("add-root"));
-    assert!(field.w >= 150.0 && field.right() <= add.x, "{field:?} {add:?}");
+    assert!(field.w >= 150.0 && add.x >= field.x && add.right() <= field.right() + 1.0, "{field:?} {add:?}");
     done(&home);
 }
 

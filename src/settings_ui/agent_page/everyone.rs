@@ -37,12 +37,7 @@ impl SettingsView {
         items.push(self.default_agent_row(cx));
         items.extend(card);
         // What the person tells every agent besides, in their own words (b2751): one text, after what Cursio itself tells them.
-        items.push(Item::Block {
-            label: tr!(crate::settings_ui::instructions_row::CUSTOM_INSTRUCTIONS),
-            #[cfg(test)]
-            words: crate::settings_ui::instructions_row::CUSTOM_INSTRUCTIONS_WORDS,
-            body: self.custom_instructions_block(window, cx).into_any_element(),
-        });
+        items.push(self.custom_instructions_row(window, cx));
         items
     }
 

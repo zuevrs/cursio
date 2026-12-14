@@ -28,8 +28,8 @@ fn the_row_is_on_the_dictation_page_under_the_switch_that_sends_with_a_field_and
     touch(cx, handle, &view, "voice-send-words-field");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("voice-send-words-field") && boxes.has("voice-send-words-use") && boxes.has("voice-send-words-clear"));
-    let (field, used, reset) = (boxes.at("voice-send-words-field"), boxes.at("voice-send-words-use"), boxes.at("voice-send-words-clear"));
-    assert!(field.x < used.x && used.x < reset.x && same(field.y, used.y) && same(used.y, reset.y), "the field, then Use, then Reset, on one line: {field:?} {used:?} {reset:?}");
+    let field = boxes.at("voice-send-words-field");
+    // DELETED (a pin of look): that `Use` and `Reset` stood beside the field, in that order. They are words inside the field, at its end, `Reset` first.
     assert!(boxes.at("voice-send").y < field.y, "the row is under the switch that presses Return every time");
     // DELETED: the pin of the word that the line said while the list was empty (`None`), which is no longer what the line says: it says what the row does (a pin of a word of the window).
     assert!(said(cx, &view).contains("voice send words: []"), "{}", said(cx, &view));

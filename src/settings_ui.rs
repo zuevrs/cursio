@@ -238,6 +238,8 @@ mod banner;
 mod typed_paths;
 // The quiet strip of the Keyboard page about default keys that an update changed, with the same two answers as the line at the foot of the window (`keymap::shipped`).
 mod shortcut_change;
+// The kit of forms: the row that holds a line to type, the actions inside its field, the line that tells how a thing stands.
+mod form;
 
 /// What the bar's popover of the automations asks `SettingsView::show_schedules` for when it wants the empty form and not the form of a
 /// template (whose place in `schedule_form::TEMPLATES` is what it is asked for otherwise).
@@ -520,8 +522,6 @@ fn window_shape(width: f32, height: f32) -> Shape {
     let card = (height - 2.0 * MARGIN - if narrow { MARGIN } else { 0.0 }).round();
     Shape { narrow, compact, across: width, card, top: 0.0, head, lead: !compact && rhythm::lead_fits(card, narrow, head) }
 }
-/// How wide the first of two fields of a form is: the name of what is added.
-const FORM_NAME: f32 = 160.0;
 /// The step of the line height.
 const LINE_STEP: f32 = 0.05;
 
@@ -866,6 +866,8 @@ enum RowFit {
     Line,
     /// Taller than a line (a picture to choose by): the row is as tall as it and the words are centred on it.
     Tall,
+    /// A line to type: the control is the width of the row and stands under the words, at every width of the window (`form::field_row`).
+    Field,
 }
 
 /// How big the library's switch is drawn, in points.
@@ -3991,32 +3993,7 @@ impl SettingsView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let theme = self.theme;
-        let focus = field.read(cx).focus.clone();
-        let focused = focus.is_focused(window);
-        let state = if refused {
-            controls::FieldState::Refused
-        } else if focused {
-            controls::FieldState::Focused
-        } else {
-            controls::FieldState::Rest
-        };
-        named(
-            controls::field_well(&theme, state)
-                .id(id)
-                .relative()
-                .min_w_0()
-                .cursor_text()
-                .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
-                    window.focus(&focus, cx);
-                    cx.stop_propagation();
-                })
-                .child(div().flex_1().min_w_0().child(field.clone()))
-                .children(self.bring_mark(id))
-                // The red that a refusal makes for a moment, over the well (`controls::refusal_flash`).
-                .children(refused.then(|| controls::refusal_flash(id, &theme)).flatten()),
-            || id.to_string(),
-        )
+        self.form_well(id, field, refused, Vec::new(), window, cx)
     }
 
     /// A row under a field, of its own, so that nothing moves when what was
@@ -4191,7 +4168,9 @@ impl SettingsView {
             .cursor_pointer()
     }
 
-    fn programs(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The programs that Cursio follows like the agents it knows: the row with its field and `Add` inside it, and under it the programs that were added, each with the sign that takes it out. What is
+    /// wrong with a name is the line under the row's name, in its place.
+    fn programs_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let listed = &self.config.agent_programs;
         let chips: Vec<_> = listed
@@ -4220,28 +4199,24 @@ impl SettingsView {
                     ))
             })
             .collect();
-        let field = self.text_box("program-field", &self.program, self.bad_name, window, cx).flex_1();
         let ready = !self.program.read(cx).text().trim().is_empty();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(self.block_title(tr!(catalogue_page::more::PROGRAMS), tr!("Cursio watches these like the agents it knows")))
-            .when(!listed.is_empty(), |column| column.child(div().flex().flex_wrap().gap(px(6.0)).children(chips)))
-            .child(div().flex().items_center().gap(px(8.0)).child(field).child(named(
-                widgets::button("add-program", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
-                    .disabled(!ready)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_program(window, cx))),
-                || "add-program".to_string(),
-            )))
-            .child(self.note_under_field(self.bad_name.then(|| {
-                SharedString::from(tr!("That is not the name of a program: letters, digits and - _ . + only."))
-            })))
+        let acts = vec![self.form_act("add-program", tr!("Add"), form::Act::Use, ready, Self::add_program, cx)];
+        let well = self.form_well("program-field", &self.program, self.bad_name, acts, window, cx);
+        let hint = if self.bad_name {
+            (tr!("That is not the name of a program: letters, digits and - _ . + only.").to_string(), theme.danger)
+        } else {
+            (tr!("Cursio watches these like the agents it knows").to_string(), theme.text_dim)
+        };
+        let mut items = vec![self.field_row(tr!(catalogue_page::more::PROGRAMS), Some(hint), catalogue_page::more::PROGRAMS_WORDS, well)];
+        if !listed.is_empty() {
+            items.push(self.status_foot(vec![div().w_full().flex().flex_wrap().gap(px(6.0)).children(chips)]));
+        }
+        items
     }
 
-    /// The programs that the palette starts, which the user named.
-    fn palette_agents(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The programs that the palette starts, which the user named: under their title the ones that were added, a line for each, and the two rows that add one, the name and what starts it, with `Add`
+    /// inside the second. What is wrong with what was typed is the line under the name of that row.
+    fn palette_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
         let listed: Vec<_> = self
@@ -4284,23 +4259,18 @@ impl SettingsView {
                     ))
             })
             .collect();
-        let name = self.text_box("agent-name", &self.agent_name, false, window, cx).flex_none().w(px(FORM_NAME));
-        let command = self.text_box("agent-command", &self.agent_command, false, window, cx).flex_1();
         let ready = !self.agent_name.read(cx).text().trim().is_empty() && !self.agent_command.read(cx).text().trim().is_empty();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(self.block_title(tr!(catalogue_page::more::PALETTE_AGENTS), ""))
-            .when(!listed.is_empty(), |column| column.child(self.list_card(listed)))
-            .child(div().flex().items_center().gap(px(8.0)).child(name).child(command).child(named(
-                widgets::button("add-agent", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
-                    .disabled(!ready)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_agent(window, cx))),
-                || "add-agent".to_string(),
-            )))
-            .child(self.note_under_field(self.agent_note.clone().map(SharedString::from)))
+        let acts = vec![self.form_act("add-agent", tr!("Add"), form::Act::Use, ready, Self::add_agent, cx)];
+        let name = self.form_well("agent-name", &self.agent_name, false, Vec::new(), window, cx);
+        let command = self.form_well("agent-command", &self.agent_command, self.agent_note.is_some(), acts, window, cx);
+        let fault = self.agent_note.clone().map(|note| (note, theme.danger));
+        let mut items = vec![calm::part_head(tr!(catalogue_page::more::PALETTE_AGENTS), catalogue_page::more::PALETTE_AGENTS_WORDS, &theme)];
+        if !listed.is_empty() {
+            items.push(self.lines_foot(listed));
+        }
+        items.push(form::of_form(self.field_row(tr!("Name"), None, catalogue_page::more::PALETTE_AGENTS_WORDS, name)));
+        items.push(form::of_form(self.field_row(tr!("Command"), fault, catalogue_page::more::PALETTE_AGENTS_WORDS, command)));
+        items
     }
 
     /// The keys of a shortcut that works from anywhere: a click, and the next
@@ -5117,7 +5087,7 @@ impl SettingsView {
                 (tr!("Bold and italic"), tr!(terminal_page::BOLD_ITALIC.0).to_string(), terminal_page::BOLD_ITALIC.1, None),
                 (
                     tr!("Fallback fonts"),
-                    String::new(),
+                    tr!(terminal_page::FALLBACK_ABOUT).to_string(),
                     "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",
                     None,
                 ),
@@ -5172,7 +5142,7 @@ impl SettingsView {
                 ),
                 (tr!("Record agent panes"), tr!(terminal_page::PANE_TAPE.0).to_string(), terminal_page::PANE_TAPE.1, None),
                 (tr!("Show recent paths"), tr!(terminal_page::RECENT_PATHS.0).to_string(), terminal_page::RECENT_PATHS.1, None),
-                (tr!("History file"), String::new(), "history file histfile path commands where zsh bash fish", None),
+                (tr!("History file"), tr!(terminal_page::HISTORY_FILE_ABOUT).to_string(), "history file histfile path commands where zsh bash fish", None),
                 (tr!(terminal_command_row::TERMINAL_COMMAND_TITLE), self.terminal_command_words(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
                 ],
                 &[tr_const!("Terminal command"), tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select")],
@@ -5210,7 +5180,12 @@ impl SettingsView {
                     ));
                 }
                 // What the person tells every agent besides, in their own words: under the card.
-                entries.push((tr!(instructions_row::CUSTOM_INSTRUCTIONS), String::new(), instructions_row::CUSTOM_INSTRUCTIONS_WORDS, None));
+                entries.push((
+                    tr!(instructions_row::CUSTOM_INSTRUCTIONS),
+                    instructions_row::count_words_of(&self.config.custom_instructions),
+                    instructions_row::CUSTOM_INSTRUCTIONS_WORDS,
+                    None,
+                ));
                 // Behind the fold, first the workers (bringing a tab forward hangs on the master; where a worker opens, when its tab closes and the two caps hang on the switch of the workers; the
                 // count of the Threads that work at once hangs on nothing), then Undo.
                 if remote {
@@ -5255,8 +5230,8 @@ impl SettingsView {
                     (tr!(catalogue_page::more::AGENT_RETURN_TITLE), tr!(catalogue_page::more::AGENT_RETURN_DETAIL).to_string(), catalogue_page::more::AGENT_RETURN_WORDS, more),
                     (tr!(catalogue_page::more::FENCE_AGENTS), tr!(catalogue_page::more::FENCE_AGENTS_ABOUT).to_string(), catalogue_page::more::FENCE_AGENTS_WORDS, more),
                     (catalogue_page::more::SEARCH_THREADS, catalogue_page::more::search_threads_about().to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
-                    (catalogue_page::more::ADD_AGENT, String::new(), catalogue_page::more::ADD_AGENT_WORDS, more),
-                    (catalogue_page::more::PROGRAMS, String::new(), catalogue_page::more::PROGRAMS_WORDS, more),
+                    (catalogue_page::more::ADD_AGENT, tr!("The command that runs an agent, as given and never in a shell").to_string(), catalogue_page::more::ADD_AGENT_WORDS, more),
+                    (catalogue_page::more::PROGRAMS, tr!("Cursio watches these like the agents it knows").to_string(), catalogue_page::more::PROGRAMS_WORDS, more),
                     (catalogue_page::more::PALETTE_AGENTS, String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),
                     (catalogue_page::profiles_card::PROFILES, String::new(), catalogue_page::profiles_card::PROFILES_WORDS, more),
                     (catalogue_page::find::FIND_AGENT, String::new(), catalogue_page::find::FIND_AGENT_WORDS, more),
@@ -5287,14 +5262,14 @@ impl SettingsView {
                 let mut rows = vec![
                     (tr!("Your computers"), String::new(), words, None),
                     (tr!("Add a computer"), String::new(), words, None),
-                    (page_words::name_this_computer(), String::new(), this_mac_name_row::THIS_MAC_NAME_WORDS, more),
+                    (page_words::name_this_computer(), self.this_mac_name_words(), this_mac_name_row::THIS_MAC_NAME_WORDS, more),
                 ];
                 // The row `Only online` stands once the list has a computer (`computers_items`): the table has it under the same condition.
                 if !self.config.machines.is_empty() {
                     rows.push((tr!("Only online"), computers::only_online_about().to_string(), computers::ONLY_ONLINE_WORDS, more));
                 }
                 // The block of the agent stands with no computer too, after that row where there is one (`computers_items`).
-                rows.push((tr!("SSH agent"), String::new(), ssh_agent_block::SSH_AGENT_WORDS, more));
+                rows.push((tr!("SSH agent"), tr!("Where ssh finds your keys").to_string(), ssh_agent_block::SSH_AGENT_WORDS, more));
                 rows
             }
             Page::Schedules => self.schedules_searchable(),

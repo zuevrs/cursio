@@ -156,18 +156,13 @@ impl SettingsView {
         let page = &self.catalogue.accounts;
         let said = page.said.as_ref().filter(|(of, _)| *of == product).map(|(_, said)| said.clone());
         let form = (page.open == Some(product)).then(|| {
-            let name = self.text_box("agent-account-name", &page.name, matches!(said, Some(Said::Refused(_))), window, cx).flex_1().min_w(px(140.0));
             let save_label = if page.renaming.is_some() { tr!(RENAME) } else { tr!("Add") };
-            let save = named(
-                widgets::button("agent-account-save", save_label, Kind::Primary, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.account_submit(window, cx))),
-                || "agent-account-save".to_string(),
-            );
-            let cancel = named(
-                widgets::button("agent-account-cancel", tr!("Cancel"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.account_open_form(product, false, window, cx))),
-                || "agent-account-cancel".to_string(),
-            );
-            div().flex().flex_wrap().items_center().gap_x(px(controls::SM)).gap_y(px(controls::SM)).child(name).child(div().flex_none().flex().items_center().gap(px(controls::SM)).child(save).child(cancel))
+            let live = !page.name.read(cx).text().trim().is_empty();
+            let acts = vec![
+                self.form_act("agent-account-cancel", tr!("Cancel"), form::Act::Reset, false, move |this, window, cx| this.account_open_form(product, false, window, cx), cx),
+                self.form_act("agent-account-save", save_label, form::Act::Use, live, Self::account_submit, cx),
+            ];
+            self.form_well("agent-account-name", &page.name, matches!(said, Some(Said::Refused(_))), acts, window, cx).w_full()
         });
         let line = |text: String, color: Hsla| {
             let probe = format!("agent-account-said-{slug}");

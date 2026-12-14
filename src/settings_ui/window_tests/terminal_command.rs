@@ -26,8 +26,7 @@ fn the_block_is_on_the_terminal_page_with_a_field_and_two_buttons_and_says_the_l
     touch(cx, handle, &view, "terminal-command-field");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("terminal-command-field") && boxes.has("terminal-command-use") && boxes.has("terminal-command-clear"));
-    let (field, used, reset) = (boxes.at("terminal-command-field"), boxes.at("terminal-command-use"), boxes.at("terminal-command-clear"));
-    assert!(field.x < used.x && used.x < reset.x && same(field.y, used.y) && same(used.y, reset.y), "the field, then Use, then Reset, on one line: {field:?} {used:?} {reset:?}");
+    // DELETED (a pin of look): that `Use` and `Reset` stood beside the field, in that order. They are words inside the field, at its end, `Reset` first.
     assert_eq!(line(cx, &view), "Empty: a new Terminal pane runs your login shell.");
     assert!(said(cx, &view).contains("terminal command: \"\""), "{}", said(cx, &view));
 }

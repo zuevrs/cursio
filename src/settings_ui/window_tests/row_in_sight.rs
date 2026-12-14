@@ -53,11 +53,12 @@ fn the_same_search_in_a_narrow_window_brings_the_row_into_sight_too(cx: &mut Tes
 /// What the fault was, kept as a test so that the two above are known to be able to fail: where the page goes to the head of the group alone
 /// (`lit_row::old_way`), the row of `What a Thread shows` is under the fold at 900 by 700, in the group `More` that is longer than the window. When
 /// `More` is ever short enough to fit, this row is no proof any more and another long group's row takes its place. Mended to the new fact: `More` is shorter now, so the window is shorter too (520), and the row is under the fold in it.
+/// Mended to the new fact again (the one kit of forms): the lines to type are rows of one height, and `More` is shorter still, so the window is 500 and the row is under the fold in it.
 #[gpui_kit::test]
 fn where_the_page_goes_to_the_head_of_the_group_alone_the_row_is_under_the_fold(cx: &mut TestAppContext) {
     let _old = crate::settings_ui::lit_row::old_way();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    super::welcome_settings::narrow(cx, handle, 900.0, 520.0);
+    super::welcome_settings::narrow(cx, handle, 900.0, 500.0);
     let boxes = gone_to(cx, handle, &view, "show thinking", "agents/Thread detail");
     let (body, switch, lit) = (boxes.at("settings-body"), boxes.at("select-settings-thread-calls"), boxes.at("settings-lit"));
     assert!(!inside(switch, body), "the switch is not in the page's window: {switch:?} in {body:?}");

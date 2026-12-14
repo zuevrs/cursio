@@ -89,9 +89,10 @@ impl SettingsView {
         self.computers.renamed(from, to);
     }
 
-    /// The box under the line of the computer that is being renamed, with the one sentence that says why a name is not taken under it.
+    /// The box under the line of the computer that is being renamed, with `Save` inside it and the one sentence that says why a name is not taken under it.
     pub(super) fn rename_row(&self, ix: usize, window: &Window, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
+        let live = !self.computers.rename.read(cx).text().trim().is_empty();
+        let acts = vec![self.form_act(format!("rename-save-{ix}"), tr!("Save"), form::Act::Use, live, Self::rename_machine, cx)];
         div()
             .flex_none()
             .flex()
@@ -99,18 +100,7 @@ impl SettingsView {
             .pl(px(UNDER_NAME))
             .pr(px(controls::MD))
             .pb(px(controls::SM))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .child(self.text_box("rename-name", &self.computers.rename, self.computers.rename_note.is_some(), window, cx).flex_1())
-                    .child(named(
-                        widgets::button(("rename-save", ix), tr!("Save"), Kind::Secondary, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.rename_machine(window, cx))),
-                        move || format!("rename-save-{ix}"),
-                    )),
-            )
+            .child(self.form_well("rename-name", &self.computers.rename, self.computers.rename_note.is_some(), acts, window, cx))
             .child(named(self.note_under_field(self.computers.rename_note.clone().map(SharedString::from)), move || format!("rename-note-{ix}")))
     }
 }

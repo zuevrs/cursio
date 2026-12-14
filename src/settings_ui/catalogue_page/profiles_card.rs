@@ -297,28 +297,21 @@ impl SettingsView {
 
     // ---- what is drawn ---------------------------------------------------------------------------
 
-    /// The whole card: a head row with the one button that opens the form, a row for each profile (greyed where it cannot be started from), and the
-    /// form while it is open.
-    pub(super) fn profiles_card(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The profiles of the fold: a row that says what they are and has the one button that opens the form, and under it a line for each profile (greyed where it cannot be started from), the line
+    /// that says which of them a new Thread starts with, and the form while it is open. They are lines of the card of the fold, not a card of their own.
+    pub(super) fn profiles_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let page = &self.catalogue.profiles;
         let stacked = f32::from(crate::scale::viewport(window).width) < 480.0;
-        let words = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(2.0))
-            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(PROFILES)))
-            .child(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(PROFILES_ABOUT)), || "agents-profiles-about".to_string()));
         let add = named(
             widgets::button("agents-profile-add", tr!("Add a profile\u{2026}"), Kind::Secondary, theme)
                 .disabled(page.adding)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.profile_open_form(window, cx))),
             || "agents-profile-add".to_string(),
         );
-        let head = self.list_row().when(stacked, |row| row.flex_col().items_start()).child(words).child(add);
-        let mut rows = vec![head];
+        let about = (tr!(PROFILES_ABOUT).to_string(), theme.text_dim);
+        let head = words_named(self.action_row(tr!(PROFILES), Some(about), PROFILES_WORDS, add), "agents-profiles-about");
+        let mut rows = Vec::new();
         for profile in &self.config.profiles {
             rows.push(self.profile_row(profile, stacked, cx));
         }
@@ -328,7 +321,7 @@ impl SettingsView {
         if page.adding {
             rows.push(self.profile_form(window, cx));
         }
-        div().flex_none().child(named(self.list_card(rows), || "agents-profiles".to_string()))
+        vec![self.row_over_lines("agents-profiles", tr!(PROFILES), PROFILES_WORDS, head, rows)]
     }
 
     /// One profile in one row: its name, what it starts, when to use it, and why it cannot be started from, where that is so.
@@ -423,7 +416,7 @@ impl SettingsView {
         }
     }
 
-    /// One menu of the form: its part's name and the menu that the page of the agent has for it, in a box that a script calls `agents-profile-model`, `agents-profile-effort` or
+    /// One menu of the form: the menu that the page of the agent has for the part, in a box that a script calls `agents-profile-model`, `agents-profile-effort` or
     /// `agents-profile-mode` (the chip is `select-` and that name, and each entry that name and its word). A press on the entry that is lit changes nothing.
     fn profile_menu(&self, menu: &menus::ProfileMenu, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
@@ -441,20 +434,11 @@ impl SettingsView {
             }
         };
         let select = controls::select(name, labels, Some(lit), theme, on_pick).within(self.scroll.bounds()).stop(self.stop(name, cx));
-        named(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(controls::SM))
-                .child(div().flex_none().text_size(px(12.0)).text_color(theme.text_faint).child(menu.part.caption()))
-                .child(div().flex_none().child(select)),
-            move || name.to_string(),
-        )
-        .into_any_element()
+        named(div().flex_none().child(select), move || name.to_string()).into_any_element()
     }
 
-    /// The form of a new profile: the row of the agents, the words, and Add and Cancel.
+    /// The form of a new profile, as the rows of the card it is in: the agent, the name, the menus of the agent (model, effort, mode) and, last, when to use it, with Cancel and Add inside its
+    /// field. What the last try said is wrong is the hint of that last row, in the ink of a fault.
     fn profile_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let page = &self.catalogue.profiles;
@@ -470,52 +454,25 @@ impl SettingsView {
                 move || format!("agents-profile-choose-{key}"),
             )
         }).collect::<Vec<_>>();
-        let name = self.text_box("agents-profile-name", &page.name, false, window, cx).flex_none().w(px(FORM_NAME));
-        let when = self.text_box("agents-profile-when", &page.when, false, window, cx).flex_1();
-        // The model, the effort and the mode are the menus of the page of the agent (b2925): the ones that the agent has, in the places that the three boxes had.
-        let (mut model, mut effort, mut mode) = (None, None, None);
+        let chips = div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(6.0)).children(chips);
+        let name = self.form_well("agents-profile-name", &page.name, false, Vec::new(), window, cx);
+        let acts = vec![
+            self.form_act("agents-profile-cancel", tr!("Cancel"), form::Act::Reset, false, Self::profile_close_form, cx),
+            self.form_act("agents-profile-save", tr!("Add"), form::Act::Use, ready, Self::profile_submit, cx),
+        ];
+        let when = self.form_well("agents-profile-when", &page.when, false, acts, window, cx);
+        let mut rows = vec![
+            self.field_line("agents-profile-agent-row", self.under_row(tr!("Agent"), None, PROFILES_WORDS, chips)),
+            self.field_line("agents-profile-name-row", self.field_row(tr!("Name"), None, PROFILES_WORDS, name)),
+        ];
+        // The model, the effort and the mode are the menus of the page of the agent (b2925): the ones that the agent has, each as a row with its menu at the end.
         for menu in page.menus() {
             let shown = self.profile_menu(&menu, cx);
-            match menu.part {
-                menus::Part::Model => model = Some(shown),
-                menus::Part::Effort => effort = Some(shown),
-                _ => mode = Some(shown),
-            }
+            rows.push(self.field_line(format!("agents-profile-{}-row", menu.part.slug()), self.calm_drawn(menu.part.caption(), None, PROFILES_WORDS, shown)));
         }
-        div()
-            .flex_none()
-            .px(px(controls::MD))
-            .py(px(controls::SM))
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .child(div().flex().flex_wrap().items_center().gap(px(6.0)).children(chips))
-            .child(div().flex().flex_wrap().items_center().gap(px(8.0)).child(name).children(model))
-            .child(div().flex().flex_wrap().items_center().gap(px(8.0)).children(effort).children(mode))
-            .child(div().flex().items_center().gap(px(8.0)).child(when).child(named(
-                widgets::button("agents-profile-save", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
-                    .disabled(!ready)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.profile_submit(window, cx))),
-                || "agents-profile-save".to_string(),
-            )))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(8.0))
-                    .child(
-                        named(
-                            div().flex_1().min_w_0().min_h(px(NOTE_HEIGHT)).px(px(2.0)).text_size(px(12.0)).text_color(theme.danger).when_some(shown, |row, note| row.child(SharedString::from(note))),
-                            || "agents-profile-note".to_string(),
-                        ),
-                    )
-                    .child(named(
-                        widgets::button("agents-profile-cancel", tr!("Cancel"), Kind::Quiet, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.profile_close_form(window, cx))),
-                        || "agents-profile-cancel".to_string(),
-                    )),
-            )
+        let fault = shown.map(|note| (note, theme.danger));
+        rows.push(self.field_line("agents-profile-when-row", words_named(self.field_row(tr!("When to use it"), fault, PROFILES_WORDS, when), "agents-profile-note")));
+        div().w_full().flex().flex_col().children(rows)
     }
 
     /// What the card says, for the scripts and for the tests: the profiles in order, how each stands, and the form.

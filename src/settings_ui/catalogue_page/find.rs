@@ -173,28 +173,19 @@ impl SettingsView {
 
     // ---- what is drawn ---------------------------------------------------------------------------
 
-    /// The whole section: a card whose first row opens and shuts it, and, while it is open, the search, the rows of the registry and a line
-    /// that says how many and how old.
-    pub(super) fn find_card(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The whole section: a row that says what the list is and opens and shuts it, and, while it is open, under it the search, the rows of the registry and a line that says how many and how old.
+    /// They are lines of the card of the fold, not a card of their own.
+    pub(super) fn find_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let stacked = f32::from(crate::scale::viewport(window).width) < STACK_BELOW;
         let open = !matches!(self.catalogue.find.shown, Shown::Closed);
-        let words = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(2.0))
-            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(FIND_AGENT)))
-            .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(FIND_AGENT_ABOUT)));
         let mut open_button = widgets::button("agents-find-open", if open { tr!("Close") } else { tr!("Open") }, Kind::Secondary, theme)
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.find_toggle(window, cx)));
         open_button.interactivity().tooltip(widgets::tip(if open { tr!("Close the list") } else { tr!("Open the list") }, Some(tr!(FIND_AGENT_SAYS)), None, theme));
         let button = named(open_button, || "agents-find-open".to_string());
-        let head = self.list_row().when(stacked, |row| row.flex_col().items_start()).child(words).child(button);
-        let mut rows = vec![head];
-        rows.extend(self.find_rows(stacked, window, cx));
-        div().flex_none().child(named(self.list_card(rows), || "agents-find".to_string()))
+        let about = (tr!(FIND_AGENT_ABOUT).to_string(), theme.text_dim);
+        let head = self.action_row(tr!(FIND_AGENT), Some(about), FIND_AGENT_WORDS, button);
+        vec![self.row_over_lines("agents-find", tr!(FIND_AGENT), FIND_AGENT_WORDS, head, self.find_rows(stacked, window, cx))]
     }
 
     /// What is under the row that opens the card, while it is open.

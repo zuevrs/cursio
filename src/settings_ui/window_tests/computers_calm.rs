@@ -264,7 +264,8 @@ fn adding_a_computer_asks_for_one_field_and_the_name_is_behind_a_press(cx: &mut 
     assert!(page.has("machine-host") && page.has("add-machine") && page.has("machine-name-open"), "{:?}", page.0.keys().collect::<Vec<_>>());
     assert!(!page.has("machine-name"), "the field for a name is shut until it is asked for");
     let (host, connect) = (page.at("machine-host"), page.at("add-machine"));
-    assert!(host.right() <= connect.x && (host.middle() - connect.middle()).abs() <= 2.0, "the field and Connect are on one line: {host:?} {connect:?}");
+    // MENDED to the new fact: `Add` is a word inside the field at its end and not a button beside it, so it is on the field's line and not after it.
+    assert!(connect.x >= host.x && connect.right() <= host.right() + 1.0 && (host.middle() - connect.middle()).abs() <= 2.0, "the field and Add are on one line: {host:?} {connect:?}");
     assert!(host.w >= 300.0, "the one field has the room: {host:?}");
     click(cx, handle, "machine-name-open");
     let named_too = drawn(cx, handle);

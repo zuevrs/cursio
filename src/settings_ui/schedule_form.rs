@@ -36,9 +36,6 @@ mod view;
 /// How many of the next times of a `when` the form lists.
 const NEXT_TIMES: usize = 5;
 
-/// The width of the fields that hold one word (a name, an agent), beside the one that holds a sentence.
-const FORM_NAME: f32 = 190.0;
-
 /// The line under the buttons keeps its height when it has nothing to say, so that the card does not jump as one types.
 const NOTE_HEIGHT: f32 = 17.0;
 

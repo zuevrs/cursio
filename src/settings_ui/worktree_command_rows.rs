@@ -108,24 +108,16 @@ impl SettingsView {
         }
     }
 
-    /// One command: its name and what it does, and at the right its field with `Use` and `Reset`.
+    /// One command: its name and what it does, and under them its field with `Reset` and `Use` inside it.
     fn worktree_command_row(&self, which: Which, window: &Window, cx: &mut Context<Self>) -> Item {
-        let theme = self.theme;
         let names = which.names();
-        let field = self.text_box(names.field, self.worktree_field(which), false, window, cx);
+        let live = self.typed_differs(self.worktree_field(which), self.worktree_command_saved(which).unwrap_or(""), cx);
         let acts = vec![
-            named(
-                widgets::button(names.use_it, tr!("Use"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.use_worktree_command(which, window, cx))),
-                move || names.use_it.to_string(),
-            )
-            .into_any_element(),
-            named(
-                widgets::button(names.reset, tr!("Reset"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.clear_worktree_command(which, window, cx))),
-                move || names.reset.to_string(),
-            )
-            .into_any_element(),
+            self.form_act(names.reset, tr!("Reset"), form::Act::Reset, false, move |this, window, cx| this.clear_worktree_command(which, window, cx), cx),
+            self.form_act(names.use_it, tr!("Use"), form::Act::Use, live, move |this, window, cx| this.use_worktree_command(which, window, cx), cx),
         ];
-        match self.calm_field(which.title(), Some((which.says().to_string(), theme.text_dim)), COMMANDS_WORDS, field, acts) {
+        let well = self.form_well(names.field, self.worktree_field(which), false, acts, window, cx);
+        match self.field_row(which.title(), Some((which.says().to_string(), self.theme.text_dim)), COMMANDS_WORDS, well) {
             Item::Row(row) => Item::Row(super::Row { detail_name: Some(names.line), ..row }),
             other => other,
         }

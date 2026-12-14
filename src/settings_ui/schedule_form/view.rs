@@ -221,7 +221,7 @@ impl SettingsView {
     /// left edge of the field's box (the form gives the groups their room, `schedule_form`), and scripts know it as `schedule-form-label-{key}`.
     fn schedule_label(&self, key: &'static str, label: &'static str) -> impl IntoElement {
         named(
-            div().flex_none().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(label),
+            div().flex_none().text_size(px(13.0)).line_height(px(17.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(self.theme.text).child(label),
             move || format!("schedule-form-label-{key}"),
         )
     }
@@ -273,13 +273,21 @@ impl SettingsView {
     fn schedule_name_group(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let form = &self.schedules.form;
         let refused = form.said_at(Place::Name).is_some();
+        // The two fields are two groups: a label has the room of a group over it and the room of its own field under it, so that it is read as the head of the field under it and never as the foot of the one over it.
         div()
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(controls::XS))
-            .child(self.schedule_labelled("name", tr!("Name"), self.text_box("schedule-form-name", &form.name, refused, window, cx)).flex_none().w(px(FORM_NAME)))
-            .children(self.schedule_said("schedule-form-name-note", Place::Name))
+            .gap(px(controls::MD))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(controls::XS))
+                    .child(self.schedule_labelled("name", tr!("Name"), self.text_box("schedule-form-name", &form.name, refused, window, cx)))
+                    .children(self.schedule_said("schedule-form-name-note", Place::Name)),
+            )
             // One line of what it is for, in the person's own words: nothing starts from it, and it is shown on the open row.
             .child(self.schedule_labelled("about", tr!("What it is for"), self.text_box("schedule-form-about", &form.about, false, window, cx)))
     }
@@ -327,7 +335,7 @@ impl SettingsView {
         if chips.is_empty() {
             let refused = form.said_at(Place::Agent).is_some();
             return group
-                .child(self.schedule_labelled("agent", tr!("Agent"), self.text_box("schedule-form-agent", &form.agent, refused, window, cx)).flex_none().w(px(FORM_NAME)))
+                .child(self.schedule_labelled("agent", tr!("Agent"), self.text_box("schedule-form-agent", &form.agent, refused, window, cx)))
                 .child(self.unknown_agent_line(draft))
                 .children(self.schedule_said("schedule-form-agent-refusal", Place::Agent));
         }

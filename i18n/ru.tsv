@@ -903,7 +903,6 @@ No project yet. Open a folder, or add a folder of projects below.	Проекто
 A name has {} letters at most	В названии не больше {} букв
 A logo has {} characters at most	В логотипе не больше {} символов
 A name and a logo are one line of text	Название и логотип — это одна строка текста
-Use the folder's name	Использовать название папки
 Drawn as {drawn}	Рисуется как {drawn}
 Taken out of the list	Убрано из списка
 Folder: {}	Папка: {}
@@ -4199,6 +4198,7 @@ Ask	Спрашивать
 
 # Settings: src/settings_ui/command_row.rs
 Command line	Командная строка
+Command	Команда
 Repair	Починить
 Copy the command	Копировать команду
 Looking at your shell…	Смотрим вашу оболочку…
@@ -4333,7 +4333,7 @@ Applies to the next Thread, with the MCP servers that are on; a running Thread k
 Tools per agent	Инструменты у агентов
 Applies to the next Thread. Restart a running agent to give it the change.	Применяется со следующего Треда. Перезапустите работающего агента, чтобы он получил изменение.
 user@host, or a name from your ssh config	user@host или имя из вашей конфигурации ssh
-The list is kept in the settings file. Cursio connects to a computer when you open a tab on it, press Check or Try again, or turn on Watch for it	Список хранится в файле настроек. Cursio подключается к компьютеру, когда вы открываете на нём вкладку, нажимаете «Проверить» или «Повторить» либо включаете для него «Следить»
+Cursio connects when you open a tab, press Check or Try again, or turn on Watch	Cursio подключается, когда вы открываете вкладку, нажимаете «Проверить» или «Повторить» либо включаете «Следить»
 Open, and Allow or Deny for a short permission	«Открыть», а для короткого запроса разрешения — «Разрешить» или «Запретить»
 One banner, with Continue, when a Thread that stopped at its agent’s limit can go on	Один баннер с кнопкой «Продолжить», когда Тред, остановленный лимитом агента, может идти дальше
 A stopped Thread says continue by itself when its limit resets, if the agent said when	Остановленный Тред сам отправляет «continue», когда его лимит сбрасывается, если агент сказал когда
@@ -6524,6 +6524,7 @@ Propose a plan before changing anything.	Предложить план, преж
 a plain shell, no agent	обычная оболочка, без агента
 the web, in a tab that an agent can use too	интернет во вкладке, которой может пользоваться и агент
 Add an agent…	Добавить агента…
+When to use it	Когда использовать
 {open} open	открыто: {open}
 Ask on the side is not offered for {who}	Побочный вопрос недоступен для {who}
 Send now stops {who}'s turn and sends the message as a new one	«Отправить сейчас» останавливает ход {who} и отправляет сообщение как новое

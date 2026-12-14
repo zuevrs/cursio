@@ -1,18 +1,17 @@
-//! The block of the Agents page's fold `More` that holds the person's own instructions (b2751; the key `custom_instructions`): one text, up to
+//! The row of the Agents page that holds the person's own instructions (b2751; the key `custom_instructions`): one text, up to
 //! `config::CUSTOM_INSTRUCTIONS_MOST` letters, that every agent is told besides its own words (`acp::system_paragraph`: in the system prompt of the
-//! agents that take it, as a note with the first message for the others). It is a text area, a count under it, `Use` and `Reset`. What is typed is written
+//! agents that take it, as a note with the first message for the others). It is a text area, its count as the line under the name, and `Use` and `Reset` inside the area. What is typed is written
 //! when the keyboard leaves the text area and when `Use` is pressed (Return begins a new line here, so it cannot be the key), trimmed
 //! (`Pick::CustomInstructions`); an empty text takes the key out, and no agent is told anything of the kind.
 
 use super::*;
 use crate::config::CUSTOM_INSTRUCTIONS_MOST;
-use crate::whole_letters::WholeLetters as _;
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, TextareaState};
 
-/// What a search lists the block as, and the title it has.
+/// What a search lists the row as, and the title it has.
 pub(in crate::settings_ui) const CUSTOM_INSTRUCTIONS: &str = tr_const!("Custom instructions");
 
-/// What the search of Settings is matched against for the block, beside its title.
+/// What the search of Settings is matched against for the row, beside its title.
 pub(in crate::settings_ui) const CUSTOM_INSTRUCTIONS_WORDS: &str =
     "custom instructions system prompt rules preferences tell agents every agent always style language answer reply tone claude codex note first message text";
 
@@ -36,57 +35,19 @@ pub(in crate::settings_ui) fn new_field(config: &Config, window: &mut Window, cx
 }
 
 impl SettingsView {
-    /// The block: its title and sentence, the text area, and under it the count with `Use` and `Reset`.
-    pub(super) fn custom_instructions_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The row: its name, how many letters of the most the text holds as the line under it, and under them the text area with `Reset` and `Use` inside it at the top right. It stands in the
+    /// card of the page's other rows.
+    pub(super) fn custom_instructions_row(&self, window: &Window, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
-        let focus = Focusable::focus_handle(&self.instructions, cx);
-        let state = if focus.is_focused(window) { controls::FieldState::Focused } else { controls::FieldState::Rest };
-        let well = named(
-            controls::field_well(&theme, state)
-                .id("custom-instructions-field")
-                .h_auto()
-                .items_start()
-                .py(px(controls::SM))
-                .relative()
-                .min_w_0()
-                .cursor_text()
-                .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
-                    window.focus(&focus, cx);
-                    cx.stop_propagation();
-                })
-                .child(div().flex_1().min_w_0().whole_letters_of(&self.instructions).child(Textarea::new(&self.instructions).xsmall().appearance(false).bordered(false).text_size(px(12.5)).line_height(px(18.0)))),
-            || "custom-instructions-field".to_string(),
-        );
+        let acts = vec![
+            self.form_act("custom-instructions-clear", tr!("Reset"), form::Act::Reset, false, Self::clear_custom_instructions, cx),
+            self.form_act("custom-instructions-use", tr!("Use"), form::Act::Use, self.instructions_owed(cx).is_some(), Self::use_custom_instructions, cx),
+        ];
+        let well = self.form_area("custom-instructions-field", &self.instructions, acts, window, cx);
         let count_ink = if self.custom_instructions_used(cx) >= CUSTOM_INSTRUCTIONS_MOST { theme.danger } else { theme.text_dim };
-        let count = named(
-            div().flex_1().px(px(controls::MD)).text_size(px(12.0)).text_color(count_ink).child(SharedString::from(self.custom_instructions_count_words(cx))),
-            || "custom-instructions-count".to_string(),
-        );
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            // The title and the example in the empty field say what the text is for; no sentence stands between them.
-            .child(self.block_title(tr!(CUSTOM_INSTRUCTIONS), ""))
-            .child(well)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .child(count)
-                    .child(named(
-                        widgets::button("custom-instructions-use", tr!("Use"), Kind::Secondary, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_custom_instructions(window, cx))),
-                        || "custom-instructions-use".to_string(),
-                    ))
-                    .child(named(
-                        widgets::button("custom-instructions-clear", tr!("Reset"), Kind::Quiet, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_custom_instructions(window, cx))),
-                        || "custom-instructions-clear".to_string(),
-                    )),
-            )
+        // The count is the line under the name: it is what a person has to look at while the text grows, and it says what the limit is.
+        let count = Some((self.custom_instructions_count_words(cx), count_ink));
+        words_named(self.field_row(tr!(CUSTOM_INSTRUCTIONS), count, CUSTOM_INSTRUCTIONS_WORDS, well), "custom-instructions-count")
     }
 
     /// How many letters the text area holds now.
@@ -160,4 +121,9 @@ impl SettingsView {
 /// The count under the text area: how many letters of the most, each with its thousands told apart (`diff::thousands`, the one way a count is written).
 fn count_words(used: usize) -> String {
     tr_f!("{used} of {most}", used = crate::diff::thousands(used), most = crate::diff::thousands(CUSTOM_INSTRUCTIONS_MOST))
+}
+
+/// The count of the text that the file holds, which is the line the search's copy of the row says before anything is typed.
+pub(super) fn count_words_of(text: &str) -> String {
+    count_words(text.chars().count())
 }

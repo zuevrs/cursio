@@ -1076,14 +1076,16 @@ impl SettingsView {
             self.library.second.read(cx).text().trim(),
         )
         .is_ok();
-        let name = self.text_box("library-name", &self.library.name, false, window, cx).flex_none().w(px(FORM_NAME));
-        let first = self.text_box("library-first", &self.library.first, false, window, cx).flex_1();
-        let second = self.text_box("library-second", &self.library.second, false, window, cx).flex_1();
+        // The three fields are one width, one under the other, and `Add` is inside the last: a pair of boxes of two widths on a line, and a button after the third, read as three kinds of thing.
+        let acts = vec![self.form_act("library-add", tr!("Add"), form::Act::Use, ready, Self::library_add, cx)];
+        let name = self.form_well("library-name", &self.library.name, false, Vec::new(), window, cx);
+        let first = self.form_well("library-first", &self.library.first, false, Vec::new(), window, cx);
+        let second = self.form_well("library-second", &self.library.second, false, acts, window, cx);
         div()
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(controls::SM))
             .child(
                 div()
                     .w_full()
@@ -1095,12 +1097,9 @@ impl SettingsView {
                     .child(controls::settings_section_header(tr!("New"), "", &theme).w_auto().flex_1())
                     .child(div().flex().items_center().gap(px(6.0)).children(chips)),
             )
-            .child(div().flex().items_center().gap(px(8.0)).child(name).child(first))
-            .child(div().flex().items_center().gap(px(8.0)).child(second).child(named(
-                widgets::button("library-add", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.library_add(window, cx))),
-                || "library-add".to_string(),
-            )))
+            .child(name)
+            .child(first)
+            .child(second)
     }
 
     pub(super) fn library_import_block(&self, cx: &mut Context<Self>) -> Div {

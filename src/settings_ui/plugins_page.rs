@@ -627,7 +627,7 @@ impl SettingsView {
                 named(
                     div()
                         .id(SharedString::from(format!("{probe_name}-box")))
-                        .w(px(220.0))
+                        .w_full()
                         .flex_none()
                         .on_key_down(cx.listener({
                             let (plugin, key, field) = (plugin.clone(), key.clone(), field.clone());
@@ -694,7 +694,8 @@ impl SettingsView {
             }
         };
         let title = if setting.title.is_empty() { setting.key.clone() } else { setting.title.clone() };
-        let stacked = Self::plugins_stacked(window);
+        // A typed line goes under its words at the width of the card at every width, as the field rows of the other pages do; the rest of the controls stand at the end of the row while it has the room.
+        let stacked = Self::plugins_stacked(window) || setting.kind == SettingKind::Text;
         let words = div()
             .min_w_0()
             .flex()
@@ -704,7 +705,7 @@ impl SettingsView {
                 div().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(about))
             }));
         if stacked {
-            // The control goes under its words: beside them, a field of 220 points left the words about 50.
+            // The control goes under its words: beside them, a field left the words about 50 points.
             div().w_full().flex().flex_col().items_start().gap(px(controls::XS)).child(words.w_full()).child(control).into_any_element()
         } else {
             div().w_full().flex().items_center().gap(px(controls::MD)).child(words.flex_1()).child(control).into_any_element()

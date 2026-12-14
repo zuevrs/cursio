@@ -22,18 +22,20 @@ fn the_computers_page_says_where_its_list_is_kept_and_when_it_connects_once_ther
         (Config { machines: vec![machine("devbox", "me@devbox")], ..Config::default() }, true),
     ] {
         let (_guard, handle, view) = settings_window(cx, Page::Computers, &config);
-        let (folded, labelled, table) = cx
+        let (folded, labelled, listed, table) = cx
             .update_window(handle, |_, window, cx| {
                 view.update(cx, |view, cx| {
                     let items = view.computers_items(window, cx);
                     let Some(Item::Advanced(more)) = items.iter().find(|item| matches!(item, Item::Advanced(_))) else { panic!("the page has its fold `More`") };
                     let unlabelled = more.items.iter().filter(|item| matches!(item, Item::Block { label, .. } if label.is_empty())).count();
-                    (more.items.len(), more.items.len() - unlabelled, view.searchable_plan(Page::Computers).len())
+                    // MENDED to the new fact (the one kit of forms): a line of a form (the place of `~/.ssh/config`, the field of a custom agent) is a row that a search does not list.
+                    let unlisted = more.items.iter().filter(|item| matches!(item, Item::Row(row) if !row.searched)).count();
+                    (more.items.len(), more.items.len() - unlabelled, more.items.len() - unlabelled - unlisted, view.searchable_plan(Page::Computers).len())
                 })
             })
             .expect("the window is open");
         assert_eq!(folded - labelled, usize::from(stands), "the page of {} computers has the line {}", config.machines.len(), if stands { "at the foot of the fold" } else { "nowhere" });
-        // The rows of the table are the two blocks above the fold and what the fold holds that has a label.
-        assert_eq!(table, 2 + labelled, "the table of the search lists what the page has under a label");
+        // The rows of the table are the two blocks above the fold and what the fold holds that has a label and is listed.
+        assert_eq!(table, 2 + listed, "the table of the search lists what the page has under a label");
     }
 }

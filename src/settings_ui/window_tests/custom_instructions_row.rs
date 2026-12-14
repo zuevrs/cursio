@@ -39,24 +39,18 @@ fn the_block_is_on_the_page_for_every_agent_after_what_agents_are_told_and_befor
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_text(WORDS));
     let boxes = drawn(cx, handle);
     assert!(!cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)), "a text that is set opens no fold: the block is not in one");
-    for name in ["custom-instructions-field", "custom-instructions-count", "custom-instructions-use", "custom-instructions-clear", "settings-header-custom-instructions"] {
+    for name in ["custom-instructions-field", "custom-instructions-count", "custom-instructions-use", "custom-instructions-clear", "settings-row-custom-instructions"] {
         assert!(boxes.has(name), "{name}: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
-    // MENDED to the new fact: no sentence stands under the title, the example in the empty field says what the text is for.
-    let (title, field, count, used, reset) = (
-        boxes.at("settings-header-custom-instructions"),
-        boxes.at("custom-instructions-field"),
-        boxes.at("custom-instructions-count"),
-        boxes.at("custom-instructions-use"),
-        boxes.at("custom-instructions-clear"),
-    );
-    assert!(title.bottom() <= field.y + 1.0, "the title, then the text area: {title:?} {field:?}");
+    // MENDED to the new fact: the block is a row of the card now, its name over its text area, and the count is the one line under the name. No sentence stands under the title, the example in the
+    // empty field says what the text is for.
+    let (title, field, reset) = (boxes.at("settings-row-custom-instructions"), boxes.at("custom-instructions-field"), boxes.at("custom-instructions-clear"));
+    assert!(title.bottom() <= field.y + 1.0, "the name, then the text area: {title:?} {field:?}");
     assert!(!boxes.has("settings-about-custom-instructions"), "and no line between them");
-    assert!(field.bottom() <= count.y + 1.0 && field.bottom() <= used.y + 1.0, "the count and the buttons are under the text area: {field:?} {count:?} {used:?}");
-    assert!(count.x < used.x && used.x < reset.x && same(used.y, reset.y), "the count, Use, then Reset, on one line: {count:?} {used:?} {reset:?}");
+    // DELETED (a pin of look): that the count and `Use` and `Reset` stood in a row of their own under the text area, in that order. `Use` and `Reset` are inside the text area now, at the top right.
     assert!(field.h >= 5.0 * 18.0, "five lines of room to begin with: {field:?}");
     assert!(boxes.at("agents-may-start").y < title.y, "the block comes after what agents are told");
-    let reset_bottom = reset.bottom();
+    let reset_bottom = field.bottom().max(reset.bottom());
     let boxes = super::agents_calm::open_more(cx, handle, &view);
     assert!(reset_bottom < boxes.at("keep-checkpoints").y, "and before the checkpoints, which are behind the fold");
 }

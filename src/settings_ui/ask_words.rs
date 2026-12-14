@@ -1,12 +1,11 @@
-//! The block of the Agents page's fold `More` that holds the words of the two asks of the Changes view that are put on the agent's line for you to read and send: `Commit`, and the ask that opens the pull
+//! The rows of the Agents page's fold `More` that hold the words of the two asks of the Changes view that are put on the agent's line for you to read and send: `Commit`, and the ask that opens the pull
 //! request or brings it up to date (the table `[prompts]`, the keys `git_commit` and `git_pull_request`, which `workspace::git_asks` reads; the other four asks of the table are the file's alone). A text
-//! area for each, with `Use` and `Reset` under it. What is typed is written when the keyboard leaves the text area and when `Use` is pressed (Return begins a new line here, so it cannot be the key), trimmed and
+//! area for each, with `Use` and `Reset` inside it. What is typed is written when the keyboard leaves the text area and when `Use` is pressed (Return begins a new line here, so it cannot be the key), trimmed and
 //! cut at `config::ASK_WORDS_MOST` letters (`Pick::CommitAsk`, `Pick::PullRequestAsk`); an empty text takes the key out (an empty key is a fault of the file), and the ask has Cursio's own words again.
 
 use super::*;
 use crate::config::ASK_WORDS_MOST;
-use crate::whole_letters::WholeLetters as _;
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, TextareaState};
 
 /// What a search lists the block as, and the title it has.
 pub(in crate::settings_ui) const ASK_WORDS: &str = tr_const!("Commit and pull request asks");
@@ -137,50 +136,19 @@ fn field(ask: Ask, config: &Config, window: &mut Window, cx: &mut Context<Settin
 }
 
 impl SettingsView {
-    /// The block: its title and sentence, and for each of the two asks its name over a text area, with `Use` and `Reset` under it.
-    pub(super) fn ask_words_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let mut block = div().flex_none().flex().flex_col().gap(px(controls::MD)).child(self.block_title(tr!(ASK_WORDS), tr!(ASK_WORDS_ABOUT)));
+    /// The rows of the two asks: for each its name and the text area under it with `Reset` and `Use` inside it, and under them the one sentence about the words of both.
+    pub(super) fn ask_words_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let mut items = vec![calm::part_head(tr!(ASK_WORDS), ASK_WORDS_WORDS, &self.theme)];
         for ask in Ask::BOTH {
-            block = block.child(self.ask_words_part(ask, window, cx));
+            let acts = vec![
+                self.form_act(ask.clear_name(), tr!("Reset"), form::Act::Reset, false, move |this, window, cx| this.clear_ask(ask, window, cx), cx),
+                self.form_act(ask.use_name(), tr!("Use"), form::Act::Use, self.ask_owed(ask, cx).is_some(), move |this, window, cx| this.use_ask(ask, window, cx), cx),
+            ];
+            let well = self.form_area(ask.field_name(), self.asks.state(ask), acts, window, cx);
+            items.push(form::of_form(self.field_row(tr!(ask.label()), None, ASK_WORDS_WORDS, well)));
         }
-        block
-    }
-
-    /// One ask's part of the block: its name, the text area, and under it `Use` and `Reset`.
-    fn ask_words_part(&self, ask: Ask, window: &Window, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let state = self.asks.state(ask);
-        let focus = Focusable::focus_handle(state, cx);
-        let rest = if focus.is_focused(window) { controls::FieldState::Focused } else { controls::FieldState::Rest };
-        let well = named(
-            controls::field_well(&theme, rest)
-                .id(ask.field_name())
-                .h_auto()
-                .items_start()
-                .py(px(controls::SM))
-                .relative()
-                .min_w_0()
-                .cursor_text()
-                .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
-                    window.focus(&focus, cx);
-                    cx.stop_propagation();
-                })
-                .child(div().flex_1().min_w_0().whole_letters_of(state).child(Textarea::new(state).xsmall().appearance(false).bordered(false).text_size(px(12.5)).line_height(px(18.0)))),
-            || ask.field_name().to_string(),
-        );
-        let buttons = div()
-            .flex()
-            .items_center()
-            .gap(px(controls::SM))
-            .child(named(
-                widgets::button(ask.use_name(), tr!("Use"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.use_ask(ask, window, cx))),
-                || ask.use_name().to_string(),
-            ))
-            .child(named(
-                widgets::button(ask.clear_name(), tr!("Reset"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.clear_ask(ask, window, cx))),
-                || ask.clear_name().to_string(),
-            ));
-        div().flex_none().flex().flex_col().gap(px(controls::SM)).child(self.lead(tr!(ask.label()))).child(well).child(buttons)
+        items.push(self.status_foot(vec![self.status_line(None, SharedString::from(tr!(ASK_WORDS_ABOUT)), "ask-words-about", None)]));
+        items
     }
 
     /// Whether the keyboard is in one of the two text areas (a key that it is typed with is not the page's).

@@ -276,21 +276,16 @@ impl SettingsView {
             .collect()
     }
 
-    /// The field of a typed path with Add, and the line under it where a refused path is told.
+    /// The field of a typed path with `Add` inside it, and the line under it where a refused path is told.
     fn root_add_row(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        let field = self.text_box("root-field", &self.root_field, false, window, cx).flex_1();
         // Pressed with nothing typed it says what a folder looks like, so it is quiet until there is one and not off.
         let ready = !self.root_field.read(cx).text().trim().is_empty();
+        let acts = vec![self.form_act("add-root", tr!("Add"), form::Act::Use, ready, Self::add_root, cx)];
         div()
             .flex_none()
             .flex()
             .flex_col()
-            .child(div().flex().items_center().gap(px(controls::SM)).child(field).child(named(
-                widgets::button("add-root", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_root(window, cx))),
-                || "add-root".to_string(),
-            )))
+            .child(self.form_well("root-field", &self.root_field, false, acts, window, cx))
             .child(self.note_under_field(self.root_note.clone().map(SharedString::from)))
     }
 }

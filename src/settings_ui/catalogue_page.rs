@@ -1085,6 +1085,8 @@ impl SettingsView {
         });
         div()
             .flex_none()
+            .min_h(px(calm::ROW_HINT))
+            .px(px(controls::MD))
             .flex()
             .items_center()
             .gap(px(controls::MD))
@@ -1096,64 +1098,40 @@ impl SettingsView {
             ))
     }
 
-    fn catalogue_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The form that adds an agent of your own, and the agents that were added. A row says what the form is for and has the one button that opens it; while it is open the three lines it asks
+    /// for stand under it as rows (a name, what runs the agent, the variables it reads), with `Add` inside the last and the one word that leaves the form, and what is wrong with what was typed is
+    /// the line under the name of the last. The agents that were added are lines of the same card, each with the one button that takes it out.
+    fn catalogue_form_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let page = &self.catalogue;
         let own: Vec<Div> = page.merged.entries.iter().filter(|entry| entry.own).map(|entry| self.catalogue_own_line(entry, cx)).collect();
         let shown = self.catalogue_shown_problem(cx);
-        let mono = SharedString::from(self.config.font.family.clone());
-        let name = self.text_box("catalogue-add-name", &page.name, false, window, cx).flex_none().w(px(FORM_NAME));
-        let line = self.text_box("catalogue-add-line", &page.line, false, window, cx).flex_1();
-        let env = self.text_box("catalogue-add-env", &page.env, false, window, cx).flex_1();
-        let ready = self.catalogue_form_problem(cx).is_none();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .child(self.block_title(
-                tr!("Add an agent\u{2026}"),
-                tr!("The command that runs an agent, as given and never in a shell"),
-            ))
-            .child(div().flex().child(named(
-                widgets::button("catalogue-add", tr!("Add an agent\u{2026}"), Kind::Secondary, theme)
-                    .disabled(page.adding)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.catalogue_open_form(window, cx))),
-                || "catalogue-add".to_string(),
-            )))
-            .when(page.adding, |form| {
-                form.child(div().flex().items_center().gap(px(8.0)).child(name).child(line))
-                    .child(div().flex().items_center().gap(px(8.0)).child(env).child(named(
-                        widgets::button("catalogue-add-save", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
-                            .disabled(!ready)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.catalogue_submit(window, cx))),
-                        || "catalogue-add-save".to_string(),
-                    )))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.0))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .min_h(px(NOTE_HEIGHT))
-                                    .px(px(2.0))
-                                    .text_size(px(12.0))
-                                    .font_family(mono.clone())
-                                    .text_color(theme.danger)
-                                    .when_some(shown, |row, note| row.child(SharedString::from(note))),
-                            )
-                            .child(named(
-                                widgets::button("catalogue-add-cancel", tr!("Cancel"), Kind::Quiet, theme)
-                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.catalogue_close_form(window, cx))),
-                                || "catalogue-add-cancel".to_string(),
-                            )),
-                    )
-            })
-            .children(own)
+        let open = named(
+            widgets::button("catalogue-add", tr!("Add"), Kind::Secondary, theme)
+                .disabled(page.adding)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.catalogue_open_form(window, cx))),
+            || "catalogue-add".to_string(),
+        );
+        let about = (tr!("The command that runs an agent, as given and never in a shell").to_string(), theme.text_dim);
+        let mut items = vec![self.action_row(tr!(more::ADD_AGENT), Some(about), more::ADD_AGENT_WORDS, open)];
+        if page.adding {
+            let ready = self.catalogue_form_problem(cx).is_none();
+            let acts = vec![
+                self.form_act("catalogue-add-cancel", tr!("Cancel"), form::Act::Reset, false, Self::catalogue_close_form, cx),
+                self.form_act("catalogue-add-save", tr!("Add"), form::Act::Use, ready, Self::catalogue_submit, cx),
+            ];
+            let name = self.form_well("catalogue-add-name", &page.name, false, Vec::new(), window, cx);
+            let line = self.form_well("catalogue-add-line", &page.line, false, Vec::new(), window, cx);
+            let env = self.form_well("catalogue-add-env", &page.env, shown.is_some(), acts, window, cx);
+            let fault = shown.map(|note| (note, theme.danger));
+            items.push(form::of_form(self.field_row(tr!("Name"), None, more::ADD_AGENT_WORDS, name)));
+            items.push(form::of_form(self.field_row(tr!("Command"), None, more::ADD_AGENT_WORDS, line)));
+            items.push(form::of_form(self.field_row(tr!("Environment"), fault, more::ADD_AGENT_WORDS, env)));
+        }
+        if !own.is_empty() {
+            items.push(self.lines_foot(own));
+        }
+        items
     }
 }
 

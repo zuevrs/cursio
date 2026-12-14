@@ -126,8 +126,8 @@ fn the_hint_of_the_address_box_is_whole_at_640(cx: &mut TestAppContext) {
     let boxes = narrow(cx, handle, 640.0, 900.0);
     let host = boxes.at("machine-host");
     let hint = width_of(cx, handle, page_words::MACHINE_HOST_HINT, 13.0);
-    // The well has its padding at each side of the words, and the words are the whole of the hint: its last word ends inside the box.
-    let room = host.w - 2.0 * controls::MD;
+    // MENDED to the new fact: `Add` is a word inside the box at its end, so the hint has the room from the padding of the box to that word. The words are the whole of the hint: its last word ends before it.
+    let room = boxes.at("add-machine").x - host.x - controls::MD;
     assert!(hint <= room, "the hint is {hint} points wide and the address box has {room} for it at 640");
     assert!(page_words::MACHINE_HOST_HINT.ends_with("your ssh config"), "{}", page_words::MACHINE_HOST_HINT);
 }

@@ -26,8 +26,8 @@ fn the_block_is_on_the_computers_page_with_a_field_and_two_buttons_and_says_this
     touch(cx, handle, &view, "this-mac-name-field");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("this-mac-name-field") && boxes.has("this-mac-name-use") && boxes.has("this-mac-name-clear"));
-    let (field, used, reset) = (boxes.at("this-mac-name-field"), boxes.at("this-mac-name-use"), boxes.at("this-mac-name-clear"));
-    assert!(field.x < used.x && used.x < reset.x && same(field.y, used.y) && same(used.y, reset.y), "the field, then Use, then Reset, on one line: {field:?} {used:?} {reset:?}");
+    let field = boxes.at("this-mac-name-field");
+    // DELETED (a pin of look): that `Use` and `Reset` stood beside the field, in that order. They are words inside the field, at its end, `Reset` first.
     assert!(boxes.at("machine-row-this-mac").y < field.y, "the block is under the list of the computers: nothing above it moves");
     assert_eq!(line(cx, &view), "Empty: it is called This Mac.");
     assert!(said(cx, &view).contains("this mac name: \"\" (shown as This Mac)"), "{}", said(cx, &view));

@@ -16,12 +16,13 @@ fn the_more_of_the_agents_page_opens_for_a_file_that_has_words_for_the_commit_or
 #[gpui_kit::test]
 fn the_block_of_the_asks_stands_in_the_fold_more_and_the_custom_instructions_above_it_on_the_page(cx: &mut TestAppContext) {
     // Mended to the new fact (the page for every agent): the custom instructions are on the page itself now, over the fold, and the asks are the first block that the fold holds.
+    // Mended to the new fact (the one kit of forms): the custom instructions are a row of the page (a line to type is a row), and no block.
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = view.items(Page::Agents, window, cx);
             let fold = items.iter().position(|item| matches!(item, Item::Advanced(group) if group.id == ADVANCED_AGENTS)).expect("the page has More");
-            let instructions = items.iter().position(|item| matches!(item, Item::Block { label, .. } if *label == "Custom instructions")).expect("the custom instructions are on the page");
+            let instructions = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Custom instructions")).expect("the custom instructions are on the page");
             assert!(instructions < fold, "the custom instructions are over the fold");
             let Item::Advanced(more) = &items[fold] else { unreachable!() };
             let first_block = more.items.iter().find_map(|item| match item {
@@ -80,20 +81,18 @@ fn the_block_has_a_text_area_for_each_ask_with_use_and_reset_under_it_after_the_
         "ask-pull-request-field",
         "ask-pull-request-use",
         "ask-pull-request-clear",
-        "settings-header-commit-and-pull-request-asks",
-        "settings-about-commit-and-pull-request-asks",
+        "settings-part-commit-and-pull-request-asks",
+        "ask-words-about",
     ] {
         assert!(boxes.has(name), "{name}: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
-    let (title, about) = (boxes.at("settings-header-commit-and-pull-request-asks"), boxes.at("settings-about-commit-and-pull-request-asks"));
-    let (commit, commit_use, commit_reset) = (boxes.at("ask-commit-field"), boxes.at("ask-commit-use"), boxes.at("ask-commit-clear"));
-    let (pull, pull_use) = (boxes.at("ask-pull-request-field"), boxes.at("ask-pull-request-use"));
-    assert!(title.y < about.y && about.bottom() <= commit.y + 1.0, "the title, its sentence, then the first text area: {title:?} {about:?} {commit:?}");
-    assert!(commit.bottom() <= commit_use.y + 1.0 && commit_use.x < commit_reset.x && same(commit_use.y, commit_reset.y), "Use, then Reset, on one line under it: {commit:?} {commit_use:?} {commit_reset:?}");
-    assert!(commit_reset.bottom() <= pull.y + 1.0 && pull.bottom() <= pull_use.y + 1.0, "the second ask stands under the first, with its buttons under it: {commit_reset:?} {pull:?} {pull_use:?}");
+    let title = boxes.at("settings-part-commit-and-pull-request-asks");
+    let (commit, pull) = (boxes.at("ask-commit-field"), boxes.at("ask-pull-request-field"));
+    assert!(title.y < commit.y && commit.bottom() <= pull.y + 1.0, "the title, then the first text area, then the second: {title:?} {commit:?} {pull:?}");
     assert!(commit.h >= 3.0 * 18.0 && pull.h >= 3.0 * 18.0, "three lines of room to begin with: {commit:?} {pull:?}");
     assert!(boxes.at("custom-instructions-clear").bottom() < title.y, "the block comes after the custom instructions");
-    // DELETED (rule 8, a pin of look): that the block came before the checkpoints. More is cut into parts now, and the block stands in the part of the Thread, after Undo's.
+    // DELETED (a pin of look): that the sentence stood between the title and the first text area, and that `Use` and `Reset` stood in a row of their own under each area. They are inside the area now, and
+    // the sentence is the one line under the two. That the block came before the checkpoints went before: More is cut into parts, and the block stands in the part of the Thread, after Undo's.
 }
 
 #[gpui_kit::test]

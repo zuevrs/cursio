@@ -41,13 +41,13 @@ macro_rules! behind_a_computer_row {
 /// The same words, for the open row that a search for one of them is taken to.
 pub(super) const BEHIND_A_COMPUTER_ROW: &str = behind_a_computer_row!();
 
-/// The line under the page of the computers (`build134_rex_small_words`, row 20 of Rex's 40 small things): where its data lives, and when Cursio
-/// connects to a computer. The list is the `[[machine]]` entries of the config file (`Pick::AddMachine` writes one). A connection is made when a tab
-/// of the computer is opened, when `Check` or `Try again` is pressed (`SettingsView::try_machine`) and for a computer that has `Watch` on, whose
-/// agents are on the rail even when no tab of it is open (`config.toml`: `watch = true`). The three are said as what happens and not as the only
-/// ways, since the window also asks a computer right after it is added or updated.
+/// The line under the page of the computers (`build134_rex_small_words`, row 20 of Rex's 40 small things): when Cursio connects to a computer, in one
+/// sentence. A connection is made when a tab of the computer is opened, when `Check` or `Try again` is pressed (`SettingsView::try_machine`) and for a
+/// computer that has `Watch` on, whose agents are on the rail even when no tab of it is open (`config.toml`: `watch = true`). The three are said as what
+/// happens and not as the only ways, since the window also asks a computer right after it is added or updated. Where the list is kept is not said
+/// here: the file has its own door in the window.
 pub(super) const COMPUTERS_FOOTER: &str =
-    tr_const!("The list is kept in the settings file. Cursio connects to a computer when you open a tab on it, press Check or Try again, or turn on Watch for it");
+    tr_const!("Cursio connects when you open a tab, press Check or Try again, or turn on Watch");
 
 /// The one quiet line at the end of the page of the computers when git is much slower here than the size of the projects needs (`git_pace`): what slows it down most often, and the two
 /// things that are the person's to do. It names no setting of the system and changes none.

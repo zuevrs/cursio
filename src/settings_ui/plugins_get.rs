@@ -255,43 +255,34 @@ impl SettingsView {
         Some(col)
     }
 
-    /// How wide the line that a plugin is added from is: wide enough for what its empty field says (a link, `owner/repo`, a folder or a name of the catalogue).
-    const ADD_FIELD_WIDTH: f32 = 300.0;
-
     /// The rows that add a plugin, as one card: the field that takes a link, a folder or a name (what is typed also narrows the catalogue below it, so the one field finds a plugin by its name and
     /// takes a link to one that is not listed), the way to have an agent write one, and the way to the plugins that the agents keep for themselves. The line that says how an install, an update or a check
     /// goes (non-blocking progress, or the error) stands under the card, where a long error has the room it needs.
     pub(super) fn plugins_add_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let busy_install = self.plugins.progress.as_ref().is_some_and(|p| !p.done && p.what.starts_with("install:"));
-        let field_box = div().id("plugins-install-field-box");
-        let field_el = if let Some(field) = self.plugins.install_field.clone() {
-            let state = if field.read(cx).focus.is_focused(window) { controls::FieldState::Focused } else { controls::FieldState::Rest };
-            named(
-                field_box
-                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                        if event.keystroke.key == "enter" {
-                            this.trigger_install_from_field(cx);
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .child(controls::field_well(&theme, state).child(field)),
-                || "plugins-install-field".to_string(),
-            )
-        } else {
-            field_box
-        };
-        // Nothing to install from: the button is dim and does not take a click, and not a press that does nothing and says nothing.
+        // Nothing to install from: the word is faint, as the one of a field with nothing to keep, and Return in the field does the same.
         let nothing_typed = self.plugins.install_field.as_ref().is_none_or(|field| field.read(cx).text().trim().is_empty());
-        let install_btn = named(
-            widgets::button("plugins-install-btn", if busy_install { tr!("Installing\u{2026}") } else { tr!("Install") }, Kind::Primary, theme)
-                .disabled(busy_install || nothing_typed)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.trigger_install_from_field(cx);
-                })),
-            || "plugins-install".to_string(),
-        );
-        let add = self.calm_drawn(tr!("Add a plugin"), None, GET_WORDS, self.field_control_of(Self::ADD_FIELD_WIDTH, field_el, vec![install_btn.into_any_element()]));
+        let well = match self.plugins.install_field.clone() {
+            Some(field) => {
+                let install = self.form_act(
+                    "plugins-install",
+                    if busy_install { tr!("Installing\u{2026}") } else { tr!("Install") },
+                    form::Act::Use,
+                    !busy_install && !nothing_typed,
+                    |this, _, cx| this.trigger_install_from_field(cx),
+                    cx,
+                );
+                self.form_well("plugins-install-field", &field, false, vec![install], window, cx).on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "enter" {
+                        this.trigger_install_from_field(cx);
+                        cx.stop_propagation();
+                    }
+                }))
+            }
+            None => div().id("plugins-install-field-box"),
+        };
+        let add = self.field_row(tr!("Add a plugin"), None, GET_WORDS, well);
         let mut items = vec![add, self.plugins_new_row(cx)];
         // The plugins of the agents are theirs and are kept in Customize: a row that says so and opens it, where the page used to have a sentence.
         let agents = page_leads::after_lead(Page::Plugins, tr!(plugins_page::LEAD)).trim_end_matches('.');

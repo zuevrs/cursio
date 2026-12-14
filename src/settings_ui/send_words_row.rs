@@ -1,5 +1,5 @@
-//! The block of the Dictation page that says which spoken words send what was dictated (b3379; the key `voice.send_words`, Cursor's `Voice Submit Keywords`): a field with the
-//! words apart by commas, `Use`, `Reset`, and one line that says what is understood now. A send word that ends what was said is not typed and presses Return in its place
+//! The row of the Dictation page that says which spoken words send what was dictated (b3379; the key `voice.send_words`, Cursor's `Voice Submit Keywords`): a field with the
+//! words apart by commas and `Use` and `Reset` inside it, and one line that says what is understood now. A send word that ends what was said is not typed and presses Return in its place
 //! (`dictation::typing`); case, spaces and punctuation do not count. Empty is none: only the switch above it, `Press Return after the words`, presses Return.
 
 use super::*;
@@ -11,25 +11,16 @@ pub(super) const SEND_WORDS_TITLE: &str = tr_const!("Words that send");
 pub(super) const SEND_WORDS_WORDS: &str = "voice submit keywords send words submit say said spoken phrase dictation dictate return enter custom";
 
 impl SettingsView {
-    /// The row: its name, what is understood now as the line under it, and at its right the field with `Use` and `Reset`.
+    /// The row: its name, what is understood now as the line under it, and under them the field with `Reset` and `Use` inside it.
     pub(super) fn send_words_row(&self, window: &Window, cx: &mut Context<Self>) -> Item {
-        let theme = self.theme;
-        let field = self.text_box("voice-send-words-field", &self.send_words, false, window, cx);
+        // The words as they are understood, not as they are spelled: a case or a space more is no change.
+        let live = crate::dictation::parse_words(self.send_words.read(cx).text()) != self.config.voice.send_words;
         let acts = vec![
-            named(
-                widgets::button("voice-send-words-use", tr!("Use"), Kind::Secondary, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_send_words(window, cx))),
-                || "voice-send-words-use".to_string(),
-            )
-            .into_any_element(),
-            named(
-                widgets::button("voice-send-words-clear", tr!("Reset"), Kind::Quiet, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_send_words(window, cx))),
-                || "voice-send-words-clear".to_string(),
-            )
-            .into_any_element(),
+            self.form_act("voice-send-words-clear", tr!("Reset"), form::Act::Reset, false, Self::clear_send_words, cx),
+            self.form_act("voice-send-words-use", tr!("Use"), form::Act::Use, live, Self::use_send_words, cx),
         ];
-        self.calm_field(tr!(SEND_WORDS_TITLE), Some((self.send_words_line(), theme.text_dim)), SEND_WORDS_WORDS, field, acts)
+        let well = self.form_well("voice-send-words-field", &self.send_words, false, acts, window, cx);
+        self.field_row(tr!(SEND_WORDS_TITLE), Some((self.send_words_line(), self.theme.text_dim)), SEND_WORDS_WORDS, well)
     }
 
     /// What is understood now, in the line under the name: what the words do, or, while there are none, what such a word would do.

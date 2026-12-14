@@ -63,17 +63,13 @@ impl SettingsView {
     pub(super) fn selection_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let round = self.switch("selection-round", self.config.terminal.selection_round, Pick::SelectionRound, cx);
         let reverse = self.switch("selection-reverse", self.config.terminal.selection_reverse, Pick::SelectionReverse, cx);
-        vec![
+        let mut items = vec![
             Item::Heading(tr!("Selection")),
             self.row(tr!("Round selection corners"), tr!(SELECTION_ROUND.0), SELECTION_ROUND.1, round),
             self.row(tr!("Reversed selection"), tr!(SELECTION_REVERSE_ABOUT), SELECTION_REVERSE_WORDS, reverse),
-            Item::Block {
-                label: tr!("Selection colors"),
-                #[cfg(test)]
-                words: SELECTION_COLOURS_WORDS,
-                body: self.selection_block(window, cx).into_any_element(),
-            },
-        ]
+        ];
+        items.extend(self.selection_colour_items(window, cx));
+        items
     }
 
     /// What the selection rows say, for the tests: the corners, and each colour as the file has it.
@@ -93,8 +89,8 @@ impl SettingsView {
         said
     }
 
-    /// The fields of the two colours, what is said under each, and the buttons.
-    fn selection_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The two colours: a row for each, with what is said of it as the line under its name and its field under that, and at the foot the two words that keep what was typed (`Reset`, `Use`).
+    fn selection_colour_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let verdict = selection_look::verdict(&Keys::of(&self.config.terminal), &theme.term);
         let (typed_bg, typed_fg) = (self.selection.bg.read(cx).text().to_string(), self.selection.fg.read(cx).text().to_string());
@@ -105,44 +101,24 @@ impl SettingsView {
             }
         };
         let (bg_note, fg_note) = (note(&typed_bg, verdict.fill_left_out), note(&typed_fg, verdict.text_left_out));
-        // `which` is the part of the note's name that a script presses it by (`bg` or `fg`); the label is what a person reads and changes with the language.
-        let column = |label: &'static str, which: &'static str, field: Stateful<Div>, note: Option<SharedString>| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(controls::XS))
-                .child(div().px(px(controls::MD)).text_size(px(12.0)).text_color(theme.text_dim).child(label))
-                .child(field)
-                .child(named(self.note_under_field(note.clone()), move || format!("selection-{which}-note")))
-        };
-        let bg_field = self.text_box("selection-bg-field", &self.selection.bg, bg_note.is_some(), window, cx);
-        let fg_field = self.text_box("selection-fg-field", &self.selection.fg, fg_note.is_some(), window, cx);
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            // The words of the two fields (`The look's own, or like #264f78`) say the form and what empty means, so no sentence stands over them to say it again.
-            .child(self.block_title(tr!("Selection colors"), ""))
-            .child(div().flex().gap(px(controls::SM)).child(column(tr!("Fill"), "bg", bg_field, bg_note)).child(column(tr!("Text"), "fg", fg_field, fg_note)))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .child(named(
-                        widgets::button("selection-colours-use", tr!("Use"), Kind::Secondary, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_selection(window, cx))),
-                        || "selection-colours-use".to_string(),
-                    ))
-                    .child(named(
-                        widgets::button("selection-colours-reset", tr!("Reset"), Kind::Quiet, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_selection(window, cx))),
-                        || "selection-colours-reset".to_string(),
-                    )),
-            )
+        let live = read_colour(&typed_bg).is_some_and(|colour| colour != self.config.terminal.selection_bg) || read_colour(&typed_fg).is_some_and(|colour| colour != self.config.terminal.selection_fg);
+        let bg_well = self.form_well("selection-bg-field", &self.selection.bg, bg_note.is_some(), Vec::new(), window, cx);
+        let fg_well = self.form_well("selection-fg-field", &self.selection.fg, fg_note.is_some(), Vec::new(), window, cx);
+        // What is wrong with a colour, or what the look does with it, is the line under its name. The words of the two fields (`The look's own, or like #264f78`) say the form and what empty means, so
+        // no sentence stands under them to say it again.
+        let hint = |note: Option<SharedString>| note.map(|note| (note.to_string(), theme.danger));
+        let fill = form::of_form(words_named(self.field_row(tr!("Fill"), hint(bg_note), SELECTION_COLOURS_WORDS, bg_well), "selection-bg-note"));
+        let text = form::of_form(words_named(self.field_row(tr!("Text"), hint(fg_note), SELECTION_COLOURS_WORDS, fg_well), "selection-fg-note"));
+        let acts = vec![
+            self.form_act("selection-colours-reset", tr!("Reset"), form::Act::Reset, false, Self::reset_selection, cx),
+            self.form_act("selection-colours-use", tr!("Use"), form::Act::Use, live, Self::use_selection, cx),
+        ];
+        vec![
+            calm::part_head(tr!("Selection colors"), SELECTION_COLOURS_WORDS, &theme),
+            fill,
+            text,
+            self.form_foot(acts),
+        ]
     }
 
     /// The colours that were typed are the ones that are used. A field that is empty gives its key back to the look; a field that holds no colour

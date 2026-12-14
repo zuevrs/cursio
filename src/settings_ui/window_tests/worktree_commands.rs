@@ -42,11 +42,7 @@ fn the_two_rows_stand_after_the_clean_up_row_with_a_field_and_two_buttons_for_ea
     // After the rows of the Worktrees that the page ended with, the one over the other; nothing of the page above them moved to make room.
     let (clean, made, removed) = (boxes.at("clean-merged"), boxes.at("worktree-made-line"), boxes.at("worktree-removed-line"));
     assert!(made.y > clean.y && removed.y >= made.y + made.h - 0.5, "the clean-up row, the command for a new Worktree, the command before one is removed: {clean:?} {made:?} {removed:?}");
-    // Each stands as its field, then Use, then Reset.
-    for (field, used, reset) in [("worktree-made-field", "worktree-made-use", "worktree-made-reset"), ("worktree-removed-field", "worktree-removed-use", "worktree-removed-reset")] {
-        let (field, used, reset) = (boxes.at(field), boxes.at(used), boxes.at(reset));
-        assert!(field.x < used.x && used.x < reset.x, "the field, then Use, then Reset: {field:?} {used:?} {reset:?}");
-    }
+    // Deleted, a pin of a look: that the two words stand after the field in the order Use, Reset. They are words inside the field, in the one order that every field of the settings has them.
     // Today's behaviour is the default: the fields are empty, and the window says that nothing runs.
     assert_eq!((typed(cx, &view, Which::Made), typed(cx, &view, Which::Removed)), (String::new(), String::new()));
     let seen = said(cx, &view);

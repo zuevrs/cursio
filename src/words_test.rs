@@ -1268,7 +1268,8 @@ mod translations {
         // and are gone with them: 177 to 175 (the scanner of this file said so).
         // Lowered by 1 where the tab and palette rows of Appearance were joined: 175 to 174 (the scanner of this file said so).
         // Lowered by 3 where the Usage and limits page gave up its list of the two agents whose plans are read and a line of its dump (`settings_ui/subscriptions_page.rs`): 174 to 171 (the scanner of this file said so).
-        ("Settings", 171),
+        // Lowered by 3 where the forms of the Settings were drawn by one kit: the lists of search words and the notes that the old field helpers carried went with them: 171 to 168 (the scanner of this file said so).
+        ("Settings", 168),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).

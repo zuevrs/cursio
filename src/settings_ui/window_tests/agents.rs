@@ -169,6 +169,12 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("agent-list-word-*", "the one word of an agent's state (Ready, Check failed, what is heard of it) inside its line of the list, where its button does not say it already, which takes the press: words, not a control"),
     ("agent-list-not-installed", "the words `Not installed: N` of the folded line of the agents that are not here; the toggle `agents-missing-toggle` beside them takes the press"),
     ("settings-part-*", "the quiet title of a part of a fold (the helpers, Undo, a Thread ...) over the rows that belong together: words, not a control"),
+    // New fact (the one kit of forms): how a thing stands is one sentence under the rows it is about (`form::status_line`); its box is named so that a test can read where the sentence is
+    // cut, and it takes no press. The button of a line (`ssh-agent-check`) is its own box and stays held to the rule.
+    ("history-file-reading", "the sentence under the field of the history file that says which file is read: words, not a control"),
+    ("ask-words-about", "the sentence under the two asks that says what their words do: words, not a control"),
+    ("ssh-agent-status", "the sentence under the agent of ssh that says what the agent answered: words beside its button `ssh-agent-check`, not a control"),
+    ("ssh-agent-note", "the sentence under the agent of ssh that says how many keys it holds: words, not a control"),
 ];
 
 /// The pages that a person changes things on, as they are drawn with nothing set, by the name that the scripts give them.

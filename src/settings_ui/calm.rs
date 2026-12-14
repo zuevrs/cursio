@@ -292,10 +292,8 @@ pub(super) fn hint_room(chars: usize) -> f32 {
 }
 /// The line between two rows of a card is this far from each side of it, as it is where Rex Beta and Cursor have it.
 pub(super) const RULE_INSET: f32 = controls::MD;
-/// How wide the line to type of a row is (`calm_field`): one width for the Terminal command, the words that send, the prefix of a branch and the commands of a Worktree.
-pub(super) const FIELD_WIDTH: f32 = 220.0;
-/// The room the line under the name of such a row asks for before its field may stand beside it: more than a page of 680 leaves beside a field with `Use` and `Reset` (about 280), so the field goes
-/// under the words at every width and the line is never cut.
+/// The room the line under the name of a row that holds a line to type asks for before its field may stand beside it (`form::field_row`): more than a page of 680 leaves beside a field with its
+/// `Use` and `Reset` inside it (about 280), so the field goes under the words at every width and the line is never cut.
 pub(super) const FIELD_WORDS_ROOM: f32 = 360.0;
 /// The title of a group: 13 points on a line of 18, semibold; the room under it before the card is the one of every label of the settings (`rhythm::LABEL_TO_CARD`).
 pub(super) const GROUP_SIZE: f32 = 13.0;
@@ -456,8 +454,18 @@ pub(super) fn group_title(title: &'static str, theme: &Theme) -> Div {
 /// fold stays a few short parts). It is a block with no label (a search does not list it), which the card gives the room of a form over and under; the title takes back most of
 /// the room under it, so that it stands with the rows it names. Its box is known to the scripts as `settings-part-NAME`.
 pub(super) fn part_title(title: &'static str, theme: &Theme) -> Item {
+    Item::Block { label: "", #[cfg(test)] words: "", body: part_words(title, theme) }
+}
+
+/// `part_title` for a part that a search lists by its own name: the same quiet word over its rows, and the block is lit where the search went to the part. The rows under it are the
+/// fields of one form, which `form::of_form` keeps out of the list, so that the part is found once and not once for every name of a field.
+pub(super) fn part_head(title: &'static str, _words: &'static str, theme: &Theme) -> Item {
+    Item::Block { label: title, #[cfg(test)] words: _words, body: part_words(title, theme) }
+}
+
+fn part_words(title: &'static str, theme: &Theme) -> AnyElement {
     let slug = crate::probe::slug(crate::i18n::source(title), || "part".to_string());
-    let body = crate::probe::named(
+    crate::probe::named(
         div()
             .mx(px(controls::MD))
             .mb(px(-(controls::MD - controls::XS)))
@@ -467,8 +475,8 @@ pub(super) fn part_title(title: &'static str, theme: &Theme) -> Item {
             .text_color(theme.text_dim)
             .child(title),
         move || format!("settings-part-{slug}"),
-    );
-    Item::Block { label: "", #[cfg(test)] words: "", body: body.into_any_element() }
+    )
+    .into_any_element()
 }
 
 /// A row that a helper made before the calm rows existed, drawn in the calm shape: the hint is cut to the limit (a status that a program words is not held to it by the page that says
@@ -524,17 +532,6 @@ impl SettingsView {
             Item::Row(made) => Item::Row(super::Row { calm: true, tipped: false, ..made }),
             other => other,
         }
-    }
-
-    /// A calm row that holds a line to type: the name with its line under it, and the field with its acts under that, so that the line is read whole at every width. Beside the
-    /// field a hint had 280 points on the widest page and was cut after half a sentence (`FIELD_WORDS_ROOM` is more than the room that is left there, so the field never stands beside it).
-    pub(super) fn calm_field(&self, name: &'static str, hint: Option<(String, Hsla)>, words: &'static str, field: Stateful<Div>, acts: Vec<AnyElement>) -> Item {
-        words_room(self.calm_drawn(name, hint, words, self.field_control_of(FIELD_WIDTH, field, acts)), FIELD_WORDS_ROOM)
-    }
-
-    /// The same for a line to type that needs more than a command's width (what a plugin is added from: a link, a folder or a name).
-    pub(super) fn field_control_of(&self, width: f32, field: Stateful<Div>, acts: Vec<AnyElement>) -> Div {
-        div().flex().items_center().gap(px(controls::SM)).child(div().w(px(width)).flex_none().child(field.w_full())).children(acts)
     }
 
     /// A group of calm rows under a title of at most two words; a group with no title is the page's one card, which the next item follows without a break.
@@ -688,6 +685,8 @@ impl SettingsView {
         let tip = if row.tipped { row.detail.as_ref().map(|(detail, _)| detail.to_string()) } else { None };
         // A control with a picture to choose by, or chips that wrap, makes its row as tall as it is.
         let tall = row.fit != super::RowFit::Line;
+        // A line to type stands under its words at the width of the row, whatever the window's width.
+        let field = row.fit == super::RowFit::Field;
         // A row that asks for room for its words (`words_room`) puts its control under them where the line is too short for both; any other row does it only where the window is narrow. The
         // room is for words that are drawn: where the hint is a tip on the name, the control stays at the right of the row, as it does in every other.
         let narrow_rows = self.rows_wrap.get() || self.rows_in_column.get();
@@ -695,7 +694,7 @@ impl SettingsView {
         // not cut at the first.
         let hint_chars = row.detail.as_ref().filter(|_| told).map_or(0, |(detail, _)| detail.chars().count());
         let words_least = row.words_least.filter(|_| told).or_else(|| (narrow_rows && told).then(|| hint_room(hint_chars)));
-        let wrap = narrow_rows || words_least.is_some();
+        let wrap = narrow_rows || words_least.is_some() || field;
         let (title, flip, pointed) = (row.title, row.flip.clone(), row.pointed.clone());
         // A row whose whole line is a press (a switch's) is lit as one thing, its switch inside, and so stands in from the card by the room of a lit row.
         let room = if flip.is_some() { Lit::Row.room() } else { row.room };
@@ -772,8 +771,8 @@ impl SettingsView {
                         let words = div()
                             .w_full()
                             .overflow_hidden()
-                            .when(!narrow_rows, |words| words.whitespace_nowrap().text_ellipsis())
-                            .when(narrow_rows, |words| words.line_clamp(HINT_LINES_NARROW).text_ellipsis())
+                            .when(!narrow_rows && !field, |words| words.whitespace_nowrap().text_ellipsis())
+                            .when(narrow_rows || field, |words| words.line_clamp(HINT_LINES_NARROW).text_ellipsis())
                             .text_size(px(HINT_SIZE))
                             .line_height(px(HINT_LINE))
                             .text_color(look.map_or(color, |look| look.detail.0))
@@ -790,6 +789,7 @@ impl SettingsView {
                     .when(flip.is_some(), controls::own_press)
                     .when(!tall, |control| control.flex_none())
                     .when(tall, |control| control.max_w_full().min_w_0())
+                    .when(field, |control| control.w_full())
                     .flex()
                     .items_center()
                     .when_some(look, |control, look| control.opacity(look.control))

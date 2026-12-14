@@ -57,42 +57,34 @@ impl SettingsView {
         calm::ListLine::new(row).probe(format!("project-line-{ix}")).under(under)
     }
 
-    /// What stands under an open line: the name and the logo with `Use` and the way back to the folder's name, the agent that a new Thread starts with, where the project is set up and `Remove`.
+    /// What stands under an open line: the name of the project, with what it is drawn as (or what is wrong with what was typed) as the line under it and `Reset` and `Use` inside its field, the
+    /// logo under that, the agent that a new Thread starts with, where the project is set up and `Remove`.
     fn project_detail(&self, ix: usize, root: &Path, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let (name, logo) = (self.fields.project_name.read(cx).text().trim().to_string(), self.fields.project_logo.read(cx).text().trim().to_string());
-        let refused = your_projects::fault_of(&name, &logo).map(SharedString::from);
-        let name_field = self.text_box("your-project-name", &self.fields.project_name, refused.is_some(), window, cx).flex_1();
-        let logo_field = self.text_box("your-project-logo", &self.fields.project_logo, refused.is_some(), window, cx).w(px(96.0));
-        let line = SharedString::from(self.your_project_line(root));
+        let refused = your_projects::fault_of(&name, &logo);
+        let now = self.config.project_about(root);
+        // `Use` is for words that are not the ones the project has: a press with nothing to change writes nothing.
+        let said = |text: &str| Some(text.to_string()).filter(|text| !text.is_empty());
+        let live = refused.is_none() && (said(&name) != now.name || said(&logo) != now.logo);
+        let acts = vec![
+            self.form_act("your-project-reset", tr!("Reset"), form::Act::Reset, false, Self::reset_project_words, cx),
+            self.form_act("your-project-use", tr!("Use"), form::Act::Use, live, Self::use_project_words, cx),
+        ];
+        let name_well = self.form_well("your-project-name", &self.fields.project_name, refused.is_some(), acts, window, cx);
+        let logo_well = self.form_well("your-project-logo", &self.fields.project_logo, refused.is_some(), Vec::new(), window, cx);
+        let hint = match refused {
+            Some(fault) => (fault.to_string(), theme.danger),
+            None => (self.your_project_line(root), theme.text_dim),
+        };
         div()
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(controls::SM))
-            .px(px(controls::MD))
             .pb(px(controls::MD))
-            .child(div().flex().items_center().gap(px(controls::SM)).child(name_field).child(logo_field))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .child(named(
-                        widgets::button("your-project-use", tr!("Use"), Kind::Secondary, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_project_words(window, cx))),
-                        || "your-project-use".to_string(),
-                    ))
-                    .child(named(
-                        widgets::button("your-project-reset", tr!("Use the folder's name"), Kind::Quiet, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_project_words(window, cx))),
-                        || "your-project-reset".to_string(),
-                    )),
-            )
-            .child(self.note_under_field(refused))
-            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(line))
-            .child(self.project_agent_row(ix, root, cx))
-            .child(self.project_setup_block(root, cx))
+            .child(self.field_line("project-name-row", self.field_row(tr!("Name"), Some(hint), YOURS_WORDS, name_well)))
+            .child(self.field_line("project-logo-row", self.field_row(tr!("Logo"), None, YOURS_WORDS, logo_well)))
+            .child(div().px(px(controls::MD)).flex().flex_col().gap(px(controls::SM)).child(self.project_agent_row(ix, root, cx)).child(self.project_setup_block(root, cx)))
     }
 
     /// The agent that a new Thread starts with in this project: a choice among the agents that are here and can be a Thread, and `First ready`, which takes the project's own choice away so

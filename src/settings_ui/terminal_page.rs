@@ -20,6 +20,13 @@ pub(super) const CURSOR_BLINK_INTERVAL: (&str, &str) = (
 );
 /// How far a press of the interval's buttons moves it, in milliseconds.
 const BLINK_STEP: u32 = 50;
+/// What a search for the field of the fallback fonts and the one of the history file is matched against, beside their names.
+const FALLBACK_WORDS: &str = "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal";
+/// The line under `Fallback fonts`; the search's copy of the row reads it from here.
+pub(super) const FALLBACK_ABOUT: &str = tr_const!("Drawn in place of a glyph the font lacks, like Nerd Font symbols");
+const HISTORY_FILE_WORDS: &str = "history file histfile path commands where zsh bash fish";
+/// The line under `History file`; the search's copy of the row reads it from here.
+pub(super) const HISTORY_FILE_ABOUT: &str = tr_const!("Where your shell keeps its history, if Cursio does not find it");
 pub(super) const CURSOR_FADE: (&str, &str) = (
     tr_const!("A blinking cursor fades in and out and does not switch"),
     "cursor fade fades smooth soft blink blinking opacity ease terminal pane in out switch",
@@ -1344,16 +1351,11 @@ impl SettingsView {
             self.row(tr!("Record agent panes"), tr!(PANE_TAPE.0), PANE_TAPE.1, taped),
             // The record that the paths come from is the one that the commands of this page keep; the switch is about what is listed of it.
             self.row(tr!("Show recent paths"), tr!(RECENT_PATHS.0), RECENT_PATHS.1, recents),
-            // Where the shell keeps its commands is a thing a pane keeps on disk too: the field stands at the end of that card (`calm_folded_page` folds the page, so it has no fold of its own any more).
-            Item::Block {
-                label: tr!("History file"),
-                #[cfg(test)]
-                words: "history file histfile path commands where zsh bash fish",
-                body: self.history_file_block(window, cx).into_any_element(),
-            },
-            // What a new Terminal pane runs: a row like the others, at the foot so that nothing above it moves (`terminal_command_row.rs`). The page takes it up to its first card.
-            self.terminal_command_row(window, cx),
         ])
+        // Where the shell keeps its commands is a thing a pane keeps on disk too: the field stands at the end of that card (`calm_folded_page` folds the page, so it has no fold of its own any more).
+        .chain(self.history_file_items(window, cx))
+        // What a new Terminal pane runs: a row like the others, at the foot so that nothing above it moves (`terminal_command_row.rs`). The page takes it up to its first card.
+        .chain([self.terminal_command_row(window, cx)])
         .collect();
         // The six things a person comes to this page for stand first, the shell before the face (the order of use); the rest of the page is behind folds that have a name and a count each, holding the groups it had (`terminal_folds`). A row that hangs
         // on a setting that is off is not drawn (`hung.rs`), and it is left out before the folds are made, so that the number on a fold is of the rows that are there.
@@ -1720,17 +1722,16 @@ impl SettingsView {
             self.row(tr!("Cell width"), tr!(CELL_WIDTH.0), CELL_WIDTH.1, width_stepper),
             // The faces of the text, after the cell's width: which of the bold and italic a program's text is drawn in (`font.bold_italic`).
             self.row(tr!("Bold and italic"), tr!(BOLD_ITALIC.0), BOLD_ITALIC.1, bold_italic),
-            Item::Block {
-                label: tr!("Fallback fonts"),
-                #[cfg(test)]
-                words: "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",
-                body: self.fallback_block(window, cx).into_any_element(),
-            },
-            Item::Block { label: tr!("Font preview"), #[cfg(test)] words: "font preview sample terminal", body: self.font_preview().into_any_element() },
+        ]
+        .into_iter()
+        .chain(self.fallback_items(window, cx))
+        .chain(self.font_preview_items())
+        .chain([
             Item::Heading(tr!("Code")),
             self.row(tr!("Code font"), tr!(CODE_FONT.0), CODE_FONT.1, code_font),
             self.row(tr!("Code size"), tr!(CODE_SIZE.0), CODE_SIZE.1, code_stepper),
-        ]
+        ])
+        .collect()
     }
 
     /// The faces that the family of the panes has, as the text system tells them apart (`font_face::faces_by`): what the row `Font style` offers.
@@ -1862,54 +1863,44 @@ impl SettingsView {
         div().flex_none().child(select).into_any_element()
     }
 
-    /// The field of the families that fill in for a glyph the font lacks, and which of them are installed.
-    fn fallback_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The families that fill in for a glyph the font lacks: the row with its field, and under it which of them are installed.
+    fn fallback_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let installed = self.installed_names();
         let typed = self.fallback.read(cx).text().to_string();
-        let marks = crate::termfont::checked(&typed, &installed).into_iter().enumerate().map(|(ix, (name, there))| {
-            let (mark, color) = if there { (assets::CHECK, theme.ok) } else { (assets::CLOSE, theme.text_dim) };
-            let slug = probe::slug(&name, || ix.to_string());
-            named(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::XS))
-                    .text_size(px(12.0))
-                    .child(glyph(mark, controls::ICON, color))
-                    .child(div().text_color(if there { theme.text } else { theme.text_dim }).child(SharedString::from(if there { name } else { tr_f!("{name} (not installed)", name = name) }))),
-                move || format!("font-fallback-{}-{slug}", if there { "yes" } else { "no" }),
-            )
-        });
-        let field = self.text_box("font-fallback-field", &self.fallback, false, window, cx).flex_1();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .child(self.block_title(
-                tr!("Fallback fonts"),
-                tr!("Drawn in place of a glyph the font lacks, like Nerd Font symbols"),
-            ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .px(px(controls::MD))
-                    .child(field)
-                    .child(named(
-                        widgets::button("font-fallback-use", tr!("Use"), Kind::Secondary, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_fallback(window, cx))),
-                        || "font-fallback-use".to_string(),
-                    ))
-                    .child(named(
-                        widgets::button("font-fallback-reset", tr!("Reset"), Kind::Quiet, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_fallback(window, cx))),
-                        || "font-fallback-reset".to_string(),
-                    )),
-            )
-            .child(div().flex().flex_wrap().gap_x(px(controls::LG)).gap_y(px(controls::XS)).px(px(controls::MD)).children(marks))
+        let marks: Vec<_> = crate::termfont::checked(&typed, &installed)
+            .into_iter()
+            .enumerate()
+            .map(|(ix, (name, there))| {
+                let (mark, color) = if there { (assets::CHECK, theme.ok) } else { (assets::CLOSE, theme.text_dim) };
+                let slug = probe::slug(&name, || ix.to_string());
+                named(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::XS))
+                        .text_size(px(calm::HINT_SIZE))
+                        .child(glyph(mark, controls::ICON, color))
+                        .child(div().text_color(if there { theme.text } else { theme.text_dim }).child(SharedString::from(if there { name } else { tr_f!("{name} (not installed)", name = name) }))),
+                    move || format!("font-fallback-{}-{slug}", if there { "yes" } else { "no" }),
+                )
+            })
+            .collect();
+        let kept: Vec<String> = match &self.config.font.fallback {
+            Some(names) => names.clone(),
+            None => crate::termfont::DEFAULT_FALLBACKS.iter().map(|name| name.to_string()).collect(),
+        };
+        let live = crate::termfont::parse_list(&typed) != kept;
+        let acts = vec![
+            self.form_act("font-fallback-reset", tr!("Reset"), form::Act::Reset, false, Self::reset_fallback, cx),
+            self.form_act("font-fallback-use", tr!("Use"), form::Act::Use, live, Self::use_fallback, cx),
+        ];
+        let well = self.form_well("font-fallback-field", &self.fallback, false, acts, window, cx);
+        let mut items = vec![self.field_row(tr!("Fallback fonts"), Some((tr!(FALLBACK_ABOUT).to_string(), theme.text_dim)), FALLBACK_WORDS, well)];
+        if !marks.is_empty() {
+            items.push(self.status_foot(vec![div().w_full().flex().flex_wrap().gap_x(px(controls::LG)).gap_y(px(controls::XS)).children(marks)]));
+        }
+        items
     }
 
     /// The families that were typed are the ones that fill in.
@@ -1928,8 +1919,17 @@ impl SettingsView {
     }
 
     /// The sample strings, in what is chosen: the family, the size, the height of a line, ligatures, the weight and
-    /// the families that fill in. They are drawn by the same font system as the panes, though not on a grid.
-    fn font_preview(&self) -> Div {
+    /// the families that fill in. They are drawn by the same font system as the panes, though not on a grid. They stand under a part title, inset as the rows of the card are.
+    fn font_preview_items(&self) -> Vec<Item> {
+        let body = div().w_full().px(px(controls::MD)).child(self.font_preview());
+        vec![
+            calm::part_title(tr!("Preview"), &self.theme),
+            Item::Block { label: tr!("Font preview"), #[cfg(test)] words: "font preview sample terminal", body: body.into_any_element() },
+        ]
+    }
+
+    /// The sample itself.
+    fn font_preview(&self) -> Stateful<Div> {
         let font = &self.config.font;
         let theme = self.theme;
         let installed = self.installed_names();
@@ -1983,18 +1983,11 @@ impl SettingsView {
         if !look.fallbacks.is_empty() {
             body.text_style().font_fallbacks = Some(gpui_kit::FontFallbacks::from_fonts(look.fallbacks.clone()));
         }
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .child(self.block_title(tr!("Preview"), ""))
-            .child(named(body, || "font-preview".to_string()))
+        named(body, || "font-preview".to_string())
     }
 
-    /// Where the commands that were run are read from, and a way to say so
-    /// when it is not where the shell keeps them.
-    fn history_file_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// Where the commands that were run are read from, and a way to say so when it is not where the shell keeps them: the row with its field, and under it the file that is read.
+    fn history_file_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let env = crate::history::Env::current();
         let kind = crate::history::Kind::of(&crate::pty::shell_name()).unwrap_or(crate::history::Kind::Zsh);
@@ -2012,34 +2005,16 @@ impl SettingsView {
             }
             None => tr!("There is no home folder to look in.").to_string(),
         };
-        let field = self.text_box("history-file-field", &self.history_file, false, window, cx).flex_1();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .child(self.block_title(
-                tr!("History file"),
-                tr!("Where your shell keeps its history, if Cursio does not find it"),
-            ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .child(field)
-                    .child(named(
-                        widgets::button("history-file-use", tr!("Use"), Kind::Secondary, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_history_file(window, cx))),
-                        || "history-file-use".to_string(),
-                    ))
-                    .child(named(
-                        widgets::button("history-file-clear", tr!("Reset"), Kind::Quiet, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_history_file(window, cx))),
-                        || "history-file-clear".to_string(),
-                    )),
-            )
-            .child(div().px(px(controls::MD)).text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(reading)))
+        let live = self.typed_differs(&self.history_file, &self.config.terminal.history_file, cx);
+        let acts = vec![
+            self.form_act("history-file-clear", tr!("Reset"), form::Act::Reset, false, Self::clear_history_file, cx),
+            self.form_act("history-file-use", tr!("Use"), form::Act::Use, live, Self::use_history_file, cx),
+        ];
+        let well = self.form_well("history-file-field", &self.history_file, false, acts, window, cx);
+        vec![
+            self.field_row(tr!("History file"), Some((tr!(HISTORY_FILE_ABOUT).to_string(), theme.text_dim)), HISTORY_FILE_WORDS, well),
+            self.status_foot(vec![self.status_line(None, SharedString::from(reading), "history-file-reading", None)]),
+        ]
     }
 
     /// The file that was typed is the one the commands are read from.

@@ -1,5 +1,5 @@
-//! The block of the Terminal page that says which program a new Terminal pane runs (build104, t5; the key `terminal_command`): a field, `Use`,
-//! `Clear`, and one line that says what a new Terminal pane does with the text as it is. Empty is the login shell. What is typed is written as it
+//! The row of the Terminal page that says which program a new Terminal pane runs (build104, t5; the key `terminal_command`): a field with `Use` and
+//! `Reset` inside it, and one line that says what a new Terminal pane does with the text as it is. Empty is the login shell. What is typed is written as it
 //! is, trimmed (`Pick::TerminalCommand`); whether it can run is told by the line and decided again each time a pane is asked for
 //! (`terminal_command.rs`).
 
@@ -14,25 +14,15 @@ pub(super) const TERMINAL_COMMAND_WORDS: &str =
     "terminal command program shell login shell start new terminal pane run instead default fish nushell tmux zsh bash command line";
 
 impl SettingsView {
-    /// The row: its name, what a new pane runs as the line under it, and at its right the field with `Use` and `Reset`.
+    /// The row: its name, what a new pane runs as the line under it, and under them the field with `Reset` and `Use` inside it.
     pub(super) fn terminal_command_row(&self, window: &Window, cx: &mut Context<Self>) -> Item {
-        let theme = self.theme;
-        let field = self.text_box("terminal-command-field", &self.terminal_command, false, window, cx);
+        let live = self.typed_differs(&self.terminal_command, &self.config.terminal_command, cx);
         let acts = vec![
-            named(
-                widgets::button("terminal-command-use", tr!("Use"), Kind::Secondary, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_terminal_command(window, cx))),
-                || "terminal-command-use".to_string(),
-            )
-            .into_any_element(),
-            named(
-                widgets::button("terminal-command-clear", tr!("Reset"), Kind::Quiet, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_terminal_command(window, cx))),
-                || "terminal-command-clear".to_string(),
-            )
-            .into_any_element(),
+            self.form_act("terminal-command-clear", tr!("Reset"), form::Act::Reset, false, Self::clear_terminal_command, cx),
+            self.form_act("terminal-command-use", tr!("Use"), form::Act::Use, live, Self::use_terminal_command, cx),
         ];
-        self.calm_field(tr!(TERMINAL_COMMAND_TITLE), Some((self.terminal_command_words(), theme.text_dim)), TERMINAL_COMMAND_WORDS, field, acts)
+        let well = self.form_well("terminal-command-field", &self.terminal_command, false, acts, window, cx);
+        self.field_row(tr!(TERMINAL_COMMAND_TITLE), Some((self.terminal_command_words(), self.theme.text_dim)), TERMINAL_COMMAND_WORDS, well)
     }
 
     /// What a new Terminal pane does with the setting as it is now, in one line: the login shell, the program it runs, or why it cannot and what

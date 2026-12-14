@@ -42,9 +42,6 @@ const NO_COMPUTERS_EXAMPLE: &str = "me@studio.local";
 /// Where the words under the line of a computer start: under its name, past the dot and the gap after it.
 pub(super) const UNDER_NAME: f32 = controls::MD + 8.0 + controls::MD;
 
-/// How wide the box for the name of a new computer is, behind `Name it`: a name is a word or two ("devbox", "mac-mini").
-const MACHINE_NAME_BOX: f32 = 200.0;
-
 /// How often reached computers and this Mac are asked for load readings while the Computers page is open.
 const METERS_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -1649,6 +1646,7 @@ impl SettingsView {
             })
             .collect();
         let add_name = name.to_string();
+        let ports_ready = !self.computers.port_here.read(cx).text().trim().is_empty() && !self.computers.port_there.read(cx).text().trim().is_empty();
         div()
             .ml(px(controls::LG))
             .mt(px(controls::HAIR))
@@ -1669,14 +1667,12 @@ impl SettingsView {
                     .child(self.text_box("forward-local", &self.computers.port_here, false, window, cx).w(px(110.0)))
                     .child(div().text_color(theme.text_dim).child("\u{2192}"))
                     .child(self.text_box("forward-remote", &self.computers.port_there, false, window, cx).w(px(150.0)))
-                    .child(self.text_box("forward-label", &self.computers.port_label, false, window, cx).flex_1())
-                    .child(named(
-                        widgets::button(("add-forward", ix), tr!("Forward port"), Kind::Secondary, theme)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.add_forward(&add_name, window, cx))),
-                        move || format!("add-forward-{ix}"),
-                    )),
+                    .child(self.text_box("forward-label", &self.computers.port_label, false, window, cx).flex_1()),
             )
-            .child(self.note_under_field(self.computers.port_note.clone().map(SharedString::from)))
+            .child(self.foot_line(
+                self.computers.port_note.clone().map(SharedString::from),
+                vec![self.form_act(format!("add-forward-{ix}"), tr!("Forward port"), form::Act::Use, ports_ready, move |this, window, cx| this.add_forward(&add_name, window, cx), cx)],
+            ))
     }
 
     /// What the far disk offers for the path that is typed there, when its folder has been listed.
@@ -2135,18 +2131,15 @@ impl SettingsView {
         // Behind `More`, what is set once and not looked at again, last so that nothing above it moves: what this Mac is called in the list of tabs and in the list above
         // (`this_mac_name_row.rs`), whether the list is only the computers that answer (his A1046c, once there is a computer in it), and the agent that ssh asks for keys, which stands whether or not
         // there is a computer (Rex Beta's page has its SSH group always): a person who has none yet is the one who wants to know that ssh can reach their keys before the first is added.
-        let mut more = vec![Item::Block {
-            label: page_words::name_this_computer(),
-            #[cfg(test)]
-            words: super::this_mac_name_row::THIS_MAC_NAME_WORDS,
-            body: self.this_mac_name_block(window, cx).into_any_element(),
-        }];
+        let mut more = vec![self.this_mac_name_row(window, cx)];
+        // What the line of the fold says it holds: the name, the switch where there is a computer, and the agent of ssh, which are rows and a few lines of their own.
+        let mut things = 2;
         if !self.config.machines.is_empty() {
             let only_online = self.switch("computers-only-online", self.config.computers_only_online, Pick::ComputersOnlyOnline, cx);
             more.push(self.calm_row(calm::Row::new(tr!("Only online")).hint(only_online_about()).words(ONLY_ONLINE_WORDS), only_online));
+            things += 1;
         }
-        more.push(Item::Block { label: tr!("SSH agent"), #[cfg(test)] words: super::ssh_agent_block::SSH_AGENT_WORDS, body: self.ssh_agent_block(window, cx).into_any_element() });
-        let things = more.len();
+        more.extend(self.ssh_agent_items(window, cx));
         // The one line about where the list is kept and when Cursio connects (`build134_rex_small_words`) stands at the foot of the fold, once there is a list for it to speak of; it has no label, so a search does not list it.
         if !self.config.machines.is_empty() {
             let line = div().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(tr!(page_words::COMPUTERS_FOOTER));
@@ -2741,11 +2734,11 @@ impl SettingsView {
             .and_then(|host| host.detail())
             .map(|detail| format!("ssh goes to {detail}"));
 
-        let host = self.text_box("machine-host", &self.machine_host, false, window, cx).flex_1();
         let steps = self.connecting.as_deref().and_then(|name| self.steps(name));
         let ready = !typed.is_empty();
+        let host = self.form_well("machine-host", &self.machine_host, false, vec![self.form_act("add-machine", tr!("Add"), form::Act::Use, ready, Self::add_machine, cx)], window, cx);
         let name_open = self.computers.name_open;
-        let name_field = name_open.then(|| self.text_box("machine-name", &self.machine_name, false, window, cx).flex_none().w(px(MACHINE_NAME_BOX)));
+        let name_field = name_open.then(|| self.form_well("machine-name", &self.machine_name, false, Vec::new(), window, cx));
         // A refusal stands next to the box it is about: the address's under the address, the name's under the name.
         let note = self.machine_note.clone();
         let about_name = note.as_deref() == Some(tr!(NAME_TAKEN));
@@ -2774,11 +2767,7 @@ impl SettingsView {
             .when_some(goes_to, |column, goes_to| {
                 column.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(goes_to)))
             })
-            .child(div().flex().items_center().gap(px(8.0)).child(host).child(named(
-                widgets::button("add-machine", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.add_machine(window, cx))),
-                || "add-machine".to_string(),
-            )))
+            .child(host)
             // The row of a refusal is kept under the address, so that nothing moves when one comes.
             .child(named(self.note_under_field(address_note.map(SharedString::from)), || "machine-host-note".to_string()))
             .when_some(name_field, |column, field| column.child(field))

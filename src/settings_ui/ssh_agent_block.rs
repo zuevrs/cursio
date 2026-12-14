@@ -86,71 +86,59 @@ pub(super) fn identity_words(count: usize) -> Option<String> {
 }
 
 impl SettingsView {
-    /// The block: its title, the choice of where ssh finds its keys, and under `Custom` the field for the socket.
-    pub(super) fn ssh_agent_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The rows of the agent: the choice of where ssh finds its keys with its words at the right, under `Custom` the line for the socket, the door to the file of ssh, and at the
+    /// foot what the agent answered and the note about the computers that name an agent of their own. They are rows of the card of the fold that holds them, never a card of
+    /// their own.
+    pub(super) fn ssh_agent_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let choice = self.config.ssh_agent;
         let words: Vec<(SharedString, Choice)> = Choice::offered().iter().map(|one| (SharedString::from(choice_words(*one)), *one)).collect();
-        let choices = self.choices("ssh-agent", words, choice, Pick::SshAgent, cx);
-        let mut rows = vec![self.list_row().child(choices)];
+        let track = self.choices("ssh-agent", words, choice, Pick::SshAgent, cx);
+        // The group has always been found by `ssh-agent-card`: the choice is where it begins.
+        let track = named(div().flex_none().child(track), || "ssh-agent-card".to_string());
+        let mut items = vec![self.calm_row(calm::Row::new(tr!("SSH agent")).hint(tr!("Where ssh finds your keys")).words(SSH_AGENT_WORDS), track)];
         if choice == Choice::Custom {
             // What is at the typed place is looked at on every frame while the field is on the page: one look at one path.
             let place = ssh_agent::place_of(self.computers.agent.path.read(cx).text());
-            let field = self.text_box("ssh-agent-path", &self.computers.agent.path, place_words(place).is_some(), window, cx).flex_1();
-            rows.push(
-                self.list_row()
-                    .flex_col()
-                    .items_stretch()
-                    .gap(px(controls::XS))
-                    .child(div().flex().items_center().gap(px(controls::SM)).child(field).child(named(
-                        widgets::button("ssh-agent-use", tr!("Use"), Kind::Secondary, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_ssh_path(window, cx))),
-                        || "ssh-agent-use".to_string(),
-                    )))
-                    .child(named(self.note_under_field(place_words(place).map(SharedString::from)), || "ssh-agent-path-note".to_string())),
-            );
+            let fault = place_words(place);
+            let acts = vec![self.form_act(
+                "ssh-agent-use",
+                tr!("Use"),
+                form::Act::Use,
+                self.typed_differs(&self.computers.agent.path, &self.config.ssh_agent_path, cx),
+                Self::use_ssh_path,
+                cx,
+            )];
+            let well = self.form_well("ssh-agent-path", &self.computers.agent.path, fault.is_some(), acts, window, cx);
+            let hint = fault.map(|fault| (fault.to_string(), theme.danger));
+            items.push(form::of_form(words_named(self.field_row(tr!("Custom"), hint, SSH_AGENT_WORDS, well), "ssh-agent-path-note")));
         }
         // What the agent said: nothing before it was asked (a scripted run never asks), and "Asking" while a question is on its way.
         let asking = self.computers.agent.asking;
+        let mut foot = Vec::new();
         if asking || self.computers.agent.standing.is_some() {
             let (sentence, color) = standing_words(self.computers.agent.standing.as_ref().filter(|_| !asking), &theme);
-            rows.push(
-                self.list_row()
-                    .child(widgets::dot(color, 8.0))
-                    .child(named(
-                        div().flex_1().min_w_0().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(sentence)),
-                        || "ssh-agent-status".to_string(),
-                    ))
-                    .child(named(
-                        widgets::button("ssh-agent-check", tr!("Check again"), Kind::Secondary, theme)
-                            .disabled(asking)
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_the_agent(cx))),
-                        || "ssh-agent-check".to_string(),
-                    )),
+            let again = named(
+                widgets::button("ssh-agent-check", tr!("Check again"), Kind::Quiet, theme)
+                    .disabled(asking)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ask_the_agent(cx))),
+                || "ssh-agent-check".to_string(),
             );
+            foot.push(self.status_line(Some(color), SharedString::from(sentence), "ssh-agent-status", Some(again.into_any_element())));
         }
         if let Some(note) = identity_words(self.computers.agent.named.len()) {
-            rows.push(self.list_row().child(named(
-                div().flex_1().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(note)),
-                || "ssh-agent-note".to_string(),
-            )));
+            foot.push(self.status_line(None, SharedString::from(note), "ssh-agent-note", None));
         }
-        rows.push(
-            self.list_row()
-                .child(div().flex_1().min_w_0().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from("~/.ssh/config")))
-                .child(named(
-                    widgets::button("ssh-config-open", tr!("Open SSH config"), Kind::Secondary, theme)
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_ssh_config(cx))),
-                    || "ssh-config-open".to_string(),
-                )),
+        if !foot.is_empty() {
+            items.push(self.status_foot(foot));
+        }
+        let open = named(
+            widgets::button("ssh-config-open", tr!("Open SSH config"), Kind::Secondary, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_ssh_config(cx))),
+            || "ssh-config-open".to_string(),
         );
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .child(self.block_title(tr!("SSH agent"), tr!("Where ssh finds your keys")))
-            .child(named(self.list_card(rows), || "ssh-agent-card".to_string()))
+        items.push(form::of_form(self.action_row("~/.ssh/config", None, SSH_AGENT_WORDS, open)));
+        items
     }
 
     /// What was typed is the socket of the custom agent: it is written as it is, trimmed.

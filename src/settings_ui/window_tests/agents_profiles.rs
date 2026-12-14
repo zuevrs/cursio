@@ -120,7 +120,9 @@ fn add_opens_a_form_with_the_nine_agents_to_choose_from_and_nothing_else_to_inst
     for key in &keys {
         assert!(boxes.has(&format!("agents-profile-choose-{key}")), "{key} is a button of the form");
     }
-    for part in ["name", "model", "effort", "mode", "when", "save", "cancel", "note"] {
+    // Mended to the new fact (the one kit of forms): what is wrong with a line is the hint of the last row, in the hint's place, and it is drawn while a line is refused (`agents-profile-note`), so
+    // a form that has nothing to say has no note.
+    for part in ["name", "model", "effort", "mode", "when", "save", "cancel"] {
         assert!(boxes.has(&format!("agents-profile-{part}")), "the form has {part}: {:?}", boxes.0.keys().filter(|name| name.starts_with("agents-profile")).collect::<Vec<_>>());
     }
     assert!(!boxes.has("agents-profile-command") && !boxes.has("agents-profile-program"), "a profile names no program of its own");

@@ -133,26 +133,17 @@ impl SettingsView {
         lines
     }
 
-    /// A field with its buttons at the right of it, in one line: what a row that is typed into is made of under its title.
-    fn agent_page_field_line(&self, field: Stateful<Div>, buttons: Vec<AnyElement>) -> Div {
-        div().flex().items_center().gap(px(controls::SM)).child(field.flex_1().min_w(px(120.0))).child(div().flex_none().flex().items_center().gap(px(controls::SM)).children(buttons))
-    }
-
-    /// The row `Model id`: a field, `Use`, and what a Thread of the agent starts with now.
+    /// The row `Model id`: what a Thread of the agent starts with now as the line under its name, and under it the field with `Use` inside it.
     fn agent_page_model_id_row(&self, data: &Data, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
         let saved = self.config.agent_start_of(data.vendor).and_then(|start| start.model.clone());
-        let field = self.text_box("agent-page-model-id-field", &self.catalogue.texts.model, false, window, cx);
-        let button = named(
-            widgets::button("agent-page-model-id-use", tr!("Use"), Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_agent_model_id(window, cx))),
-            || "agent-page-model-id-use".to_string(),
-        )
-        .into_any_element();
+        let live = !self.catalogue.texts.model.read(cx).text().trim().is_empty();
+        let acts = vec![self.form_act("agent-page-model-id-use", tr!("Use"), form::Act::Use, live, Self::use_agent_model_id, cx)];
+        let well = self.form_well("agent-page-model-id-field", &self.catalogue.texts.model, false, acts, window, cx);
         let says = match saved {
             Some(id) => tr_f!("A new Thread starts with {id}", id = id),
             None => tr!("For a model that the list does not have: its id as the agent spells it.").to_string(),
         };
-        self.more_stacked("agent-page-model-id", tr!("Model id"), self.agent_page_field_line(field, vec![button]), self.more_hint(says))
+        self.field_line("agent-page-model-id", self.field_row(tr!("Model id"), Some((says, self.theme.text_dim)), "", well))
     }
 
     /// The row `Models in the list`: a chip for each model that the agent listed, lit while the model is in the lists of models; a press leaves it out or puts it back. `Show all` puts them all back.
@@ -207,28 +198,16 @@ impl SettingsView {
         self.pick(Pick::AgentProgram(vendor.spec().key, Some(typed)), cx);
     }
 
-    /// The field of the program line with its buttons: `Use`, and `Reset` where a line is saved. What is typed in it is the line that starts the agent (`use_agent_program`).
-    fn agent_page_program_controls(&self, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
+    /// The field of the program line with `Use` inside it, and `Reset` before it where a line is saved. What is typed in it is the line that starts the agent (`use_agent_program`).
+    fn agent_page_program_well(&self, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let key = row.agent.spec().key;
-        let field = self.text_box("agent-page-program-field", &self.catalogue.texts.program, false, window, cx);
-        let mut buttons = vec![
-            named(
-                widgets::button("agent-page-program-use", tr!("Use"), Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_agent_program(window, cx))),
-                || "agent-page-program-use".to_string(),
-            )
-            .into_any_element(),
-        ];
+        let mut acts = Vec::new();
         if self.config.program_of(key).is_some() {
-            buttons.push(
-                named(
-                    widgets::button("agent-page-program-reset", tr!("Reset"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(Pick::AgentProgram(key, None), cx))),
-                    || "agent-page-program-reset".to_string(),
-                )
-                .into_any_element(),
-            );
+            acts.push(self.form_act("agent-page-program-reset", tr!("Reset"), form::Act::Reset, false, move |this, _, cx| this.pick(Pick::AgentProgram(key, None), cx), cx));
         }
-        self.agent_page_field_line(field, buttons)
+        let live = !self.catalogue.texts.program.read(cx).text().trim().is_empty();
+        acts.push(self.form_act("agent-page-program-use", tr!("Use"), form::Act::Use, live, Self::use_agent_program, cx));
+        self.form_well("agent-page-program-field", &self.catalogue.texts.program, false, acts, window, cx)
     }
 
     /// What starts the agent, as the one line under `Program and flags`: the line that is saved, why a line that is saved is not used, or the line that the agent starts with while none is.
@@ -237,16 +216,17 @@ impl SettingsView {
         self.more_hint(Self::agent_page_program_says(row.entry, saved))
     }
 
-    /// The row `Program and flags` of the page of an agent that is NOT here: a field, `Use`, `Reset` where a line is saved, and what starts the agent. It stands in sight there, for it is how a program
+    /// The row `Program and flags` of the page of an agent that is NOT here: a field with `Use` and `Reset` where a line is saved inside it, and what starts the agent. It stands in sight there, for it is how a program
     /// that is off the `PATH` is told, and the agent is here when the program is. The page of an agent that is here has the field behind a fold (`agent_page_program_open`).
     pub(super) fn agent_page_program_line(&self, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        self.more_stacked("agent-page-program", tr!("Program and flags"), self.agent_page_program_controls(row, window, cx), self.agent_page_program_hint(row))
+        let hint = self.agent_page_program_hint(row).map(|(words, ink)| (words.to_string(), ink));
+        self.field_line("agent-page-program", self.field_row(tr!("Program and flags"), hint, "", self.agent_page_program_well(row, window, cx)))
     }
 
     /// The field of the program line under the open fold `Program and flags` of an agent that is here: the fold's row says the title and what starts the agent, so the field stands alone.
     pub(super) fn agent_page_program_open(&self, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         named(
-            div().w_full().flex_none().px(px(controls::MD)).pb(px(controls::SM)).child(self.agent_page_program_controls(row, window, cx)),
+            div().w_full().flex_none().px(px(controls::MD)).pb(px(controls::SM)).child(self.agent_page_program_well(row, window, cx)),
             || "agent-page-program".to_string(),
         )
         .into_any_element()
