@@ -300,7 +300,8 @@ fn the_installed_fact_says_the_folder_it_was_read_in_and_a_second_copy_is_a_fact
         let two = Found { place: lies("/opt/agent/bin", &[("/usr/local/bin", Some("2.1.284"))]), ..fine(card) };
         let health = judge(card, &two, false);
         let fact = health.fact(Kind::Installed);
-        assert_eq!(fact.details(), "1.2.3 in /opt/agent/bin; another copy: /usr/local/bin, 2.1.284", "{}", card.key);
+        // MENDED to the new fact: two copies that say two versions are told in one clause that says which one runs and which one stands (it was `... in ...; another copy: ..., 2.1.284`).
+        assert_eq!(fact.details(), "1.2.3 runs from /opt/agent/bin, 2.1.284 stands in /usr/local/bin", "{}", card.key);
         assert_eq!((fact.grade.clone(), fact.fix.clone()), (Grade::Ok, None), "{}: a second copy is a fact and not a fault: no red, no button", card.key);
         assert_eq!(health.worst(), None, "{}: and it never becomes the line under the row", card.key);
         // The doctor's table and JSON say the line and not the details: no folder of the person's is printed there.
@@ -313,6 +314,21 @@ fn the_installed_fact_says_the_folder_it_was_read_in_and_a_second_copy_is_a_fact
     // The page may know that a program is here when the look at the folders found none: there is no folder to say.
     assert_eq!(fact_of(claude, Found { place: None, ..fine(claude) }, Kind::Installed).details(), "1.2.3");
     assert_eq!(fact_of(claude, Found { here: false, place: lies("/a", &[]), ..fine(claude) }, Kind::Installed).details(), "Not installed", "a program that is not here lies nowhere");
+}
+
+#[test]
+fn two_copies_are_told_as_which_runs_and_which_stands_only_where_their_two_versions_differ() {
+    let claude = VendorId::Claude.spec();
+    let says = |place: Option<Place>| fact_of(claude, Found { place, ..fine(claude) }, Kind::Installed).details();
+    assert_eq!(says(lies("/a", &[("/b", Some("1.2.3"))])), "1.2.3 in /a; another copy: /b, 1.2.3", "the same version twice is no news: the plain words");
+    assert_eq!(says(lies("/a", &[("/b", None)])), "1.2.3 in /a; another copy: /b", "a copy whose place says no version cannot be said to differ");
+    assert_eq!(
+        says(lies("/a", &[("/b", Some("0.9.0")), ("/c", Some("0.8.0"))])),
+        "1.2.3 runs from /a, 0.9.0 stands in /b; another copy: /c, 0.8.0",
+        "the first other copy is told with the one that runs, and the rest as they were"
+    );
+    let bare = Found { version: None, place: lies("/a", &[("/b", Some("0.9.0"))]), ..fine(claude) };
+    assert_eq!(fact_of(claude, bare, Kind::Installed).details(), "Found in /a; another copy: /b, 0.9.0", "a copy that is read with no version has none to set against the other");
 }
 
 #[cfg(unix)]
@@ -398,7 +414,8 @@ mod on_disk {
         assert_eq!(found.version.as_deref(), Some("2.1.310"));
         assert_eq!(found.place, Some(Place { folder: bin.clone(), others: vec![Another { folder: npm.clone(), version: Some("2.1.284".into()) }] }));
         let shown = |folder: &Path| crate::os_paths::shown(folder);
-        let wanted = format!("2.1.310 in {}; another copy: {}, 2.1.284", shown(&bin), shown(&npm));
+        // MENDED to the new fact: the two versions differ, so the line says which copy runs and which stands.
+        let wanted = format!("2.1.310 runs from {}, 2.1.284 stands in {}", shown(&bin), shown(&npm));
         assert_eq!(judge(card, &found, false).fact(Kind::Installed).details(), wanted, "what the page's details say of it");
         // The order of the folders is the order of the start: with npm's folder first, it is the one that is read.
         place.dirs = vec![npm.clone(), bin.clone()];

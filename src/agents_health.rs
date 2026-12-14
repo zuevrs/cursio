@@ -288,10 +288,24 @@ pub struct Another {
 impl Place {
     /// `what` (the version that was read, or `Found`) with the folder it was read in, and after it each other copy: `2.1.295 in ~/.local/bin; another copy:
     /// ~/.npm-global/bin, 2.1.284`. The folders are told as a person reads them (`os_paths::shown`: the home is `~`). A copy whose own place says no version is told
-    /// by its folder alone.
+    /// by its folder alone. Where the copy that is read and the first other copy say two versions that are not the same, the two are told in one clause that says which one runs and which one
+    /// stands: `2.5.1 runs from ~/.opencode/bin, 1.19.6 stands in /opt/homebrew/bin`; a copy that is read is the one that Cursio starts, which is the one that the person's shell runs where it has said.
     pub fn said(&self, what: &str) -> String {
-        let mut words = format!("{what} in {}", crate::os_paths::shown(&self.folder));
-        for other in &self.others {
+        let shown = |folder: &std::path::Path| crate::os_paths::shown(folder);
+        let (mut words, rest) = match self.others.split_first() {
+            Some((other, rest)) if crate::update_version::is_version(what) && other.version.as_deref().is_some_and(|version| version != what) => (
+                tr_f!(
+                    "{version} runs from {folder}, {other_version} stands in {other_folder}",
+                    version = what,
+                    folder = shown(&self.folder),
+                    other_version = other.version.as_deref().unwrap_or_default(),
+                    other_folder = shown(&other.folder)
+                ),
+                rest,
+            ),
+            _ => (format!("{what} in {}", shown(&self.folder)), &self.others[..]),
+        };
+        for other in rest {
             words.push_str("; another copy: ");
             words.push_str(&crate::os_paths::shown(&other.folder));
             if let Some(version) = &other.version {

@@ -9201,6 +9201,7 @@ yesterday	вчера
 # b1898 (the health lines of the hooks, said by agents_health::window_words)
 It is not installed	Не установлен
 Not looked at	Не проверялось
+{version} runs from {folder}, {other_version} stands in {other_folder}	{version} запускается из {folder}, {other_version} лежит в {other_folder}
 Cursio's hooks are in place	Хуки Cursio на месте
 Cursio's extension is in place	Расширение Cursio на месте
 It tells Cursio how it is by itself	Сам сообщает Cursio о своём состоянии
