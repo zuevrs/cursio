@@ -70,13 +70,20 @@ pub(super) fn faults_of(name: &str, hint: &str) -> Vec<Fault> {
     faults
 }
 
+/// How many letters a hint may have before it is cut. English holds to the number of the rule, which the lint keeps the pages to; a language whose words are longer (Russian runs half as long
+/// again) is given that much more, so that its sentence is told whole and ends where the room does, and not in the middle of a word at a count of letters.
+fn hint_limit() -> usize {
+    if crate::i18n::english() { HINT_CHARS_MOST } else { HINT_CHARS_MOST + HINT_CHARS_MOST / 2 }
+}
+
 /// The hint as it is drawn: whole when it fits, otherwise cut at the limit at the end of a whole letter (`graphemes`) with an ellipsis. This is the
 /// safety for a text that a page made longer than the rule (the lint is what keeps the pages to it).
 pub(super) fn cut_hint(hint: &str) -> String {
-    if hint.chars().count() <= HINT_CHARS_MOST {
+    let most = hint_limit();
+    if hint.chars().count() <= most {
         return hint.to_string();
     }
-    format!("{}\u{2026}", crate::graphemes::head(hint, HINT_CHARS_MOST - 1).trim_end())
+    format!("{}\u{2026}", crate::graphemes::head(hint, most - 1).trim_end())
 }
 
 // ---- what a page is built from -------------------------------------------------------------------------------------
@@ -760,6 +767,8 @@ impl SettingsView {
                     .gap(px(1.0))
                     .child(heading)
                     .when_some(row.detail.filter(|_| !row.tipped), |column, (detail, color)| {
+                        // A hint that takes a second line never leaves its last word alone there.
+                        let detail = if narrow_rows { SharedString::from(crate::chat_states::keep_last_two(&detail)) } else { detail };
                         let words = div()
                             .w_full()
                             .overflow_hidden()
@@ -846,6 +855,16 @@ mod tests {
         assert!(cut.ends_with('\u{2026}'));
         let family = format!("{}{}", "a".repeat(HINT_CHARS_MOST - 2), "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466} and more");
         assert!(!cut_hint(&family).contains('\u{200d}') || cut_hint(&family).matches('\u{1f468}').count() == 1, "a family of emoji is kept whole or left out");
+    }
+
+    #[test]
+    fn a_language_with_longer_words_is_given_more_letters_before_its_hint_is_cut() {
+        let longer = "\u{44f}".repeat(HINT_CHARS_MOST + 40);
+        assert!(cut_hint(&longer).chars().count() <= HINT_CHARS_MOST, "English holds the number of the rule");
+        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        assert_eq!(cut_hint(&longer), longer, "a Russian sentence that is half as long again is told whole");
+        let far_over = "\u{44f}".repeat(3 * HINT_CHARS_MOST);
+        assert!(cut_hint(&far_over).chars().count() <= HINT_CHARS_MOST + HINT_CHARS_MOST / 2, "and one far over is still cut");
     }
 
     #[test]

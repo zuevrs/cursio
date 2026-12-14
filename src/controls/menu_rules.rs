@@ -9,7 +9,7 @@
 
 use super::*;
 use gpui_kit::component::menu::PopupMenuItem;
-use gpui_kit::{ContentMask, Element, GlobalElementId, InspectorElementId, LayoutId};
+use gpui_kit::{ContentMask, Corners, Element, GlobalElementId, InspectorElementId, LayoutId, PathBuilder};
 use std::cell::RefCell;
 
 /// How tall a row of the library's menu is at the least: a row is boxed in this much whatever its words are (`item_height` of a medium menu). A custom row that is shorter stands in the
@@ -183,6 +183,82 @@ pub(super) fn paint_rules(rows: &Rows, bounds: Bounds<Pixels>, window: &mut Wind
     });
 }
 
+/// Which edges of a menu have rows beyond them: the list is cut at the top, at the foot, or both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cuts {
+    pub above: bool,
+    pub below: bool,
+}
+
+/// How far a row's box may stand off the edge of the room it has and still count as shown whole: the half points that the sizes are rounded to.
+const CUT_SLACK: f32 = 1.5;
+
+/// Where the list of a menu is cut: a row whose box (`boxed`, the library's own) does not lie wholly between the menu's top and foot, each less `pad`, which is the room the library leaves round
+/// its rows, says there is more on that side. A menu in a window that is too short for it scrolls (`max_h`) and shows no scrollbar until it is scrolled, so the cut is told by what stands on it, and
+/// not by a bar. A row that stands beside the menu (a submenu) is no part of it.
+pub fn cuts_of(rows: &[Box4], menu: Box4, pad: f32) -> Cuts {
+    let mut cuts = Cuts::default();
+    for row in rows.iter().copied().filter(|row| row.left >= menu.left - 0.5 && row.right <= menu.right + 0.5).map(Box4::boxed) {
+        cuts.above |= row.top < menu.top + pad - CUT_SLACK;
+        cuts.below |= row.bottom > menu.bottom - pad + CUT_SLACK;
+    }
+    cuts
+}
+
+/// How tall the fade is that tells a cut edge, and the chevron on it: its width, its depth and the distance of its tip from the menu's edge.
+const CUT_FADE: f32 = 16.0;
+const CHEVRON: (f32, f32, f32) = (8.0, 4.0, 7.0);
+
+/// Draws what tells that the list goes on, over the menu that has just been painted in `bounds`: at each edge where rows are cut off (`cuts_of`) the menu's own ground fades in over the rows that
+/// are cut, and a chevron stands in the fade, pointing the way the list goes. Nothing takes a press: the rows under it are pressed as they were.
+pub(super) fn paint_cuts(rows: &Rows, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let pad = f32::from(window.rem_size()) / 4.0;
+    let cuts = {
+        let rows = rows.borrow();
+        if rows.is_empty() {
+            return;
+        }
+        cuts_of(&rows, Box4::of(bounds), pad)
+    };
+    if !cuts.above && !cuts.below {
+        return;
+    }
+    let library = gpui_kit::component::Theme::global(cx);
+    let ground = library.popover;
+    let ink = gpui_kit::Hsla { a: library.popover_foreground.a * 0.6, ..library.popover_foreground };
+    let corner = popup_radius();
+    let middle = bounds.origin.x + bounds.size.width / 2.0;
+    window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        for (above, cut) in [(true, cuts.above), (false, cuts.below)] {
+            if !cut {
+                continue;
+            }
+            let fade = Bounds::new(
+                point(bounds.origin.x, if above { bounds.origin.y } else { bounds.bottom() - gpui_kit::px(CUT_FADE) }),
+                gpui_kit::size(bounds.size.width, gpui_kit::px(CUT_FADE)),
+            );
+            let (from, to) = if above { (ground, design::fade(ground, 0.0)) } else { (design::fade(ground, 0.0), ground) };
+            let ramp = gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0));
+            let (round, square) = (corner, gpui_kit::px(0.0));
+            let corners = if above {
+                Corners { top_left: round, top_right: round, bottom_left: square, bottom_right: square }
+            } else {
+                Corners { top_left: square, top_right: square, bottom_left: round, bottom_right: round }
+            };
+            window.paint_quad(gpui_kit::fill(fade, ramp).corner_radii(corners));
+            let (across, deep, from_edge) = (gpui_kit::px(CHEVRON.0 / 2.0), gpui_kit::px(CHEVRON.1), gpui_kit::px(CHEVRON.2));
+            let (tip, base) = if above { (bounds.origin.y + from_edge, bounds.origin.y + from_edge + deep) } else { (bounds.bottom() - from_edge, bounds.bottom() - from_edge - deep) };
+            let mut chevron = PathBuilder::stroke(gpui_kit::px(1.5));
+            chevron.move_to(point(middle - across, base));
+            chevron.line_to(point(middle, tip));
+            chevron.line_to(point(middle + across, base));
+            if let Ok(chevron) = chevron.build() {
+                window.paint_path(chevron, ink);
+            }
+        }
+    });
+}
+
 /// The most commands a group of a menu has: one to four, as Cursor's menus have them. A group that has more is cut into groups of about the same size (`balanced`).
 pub const MOST_IN_A_GROUP: usize = 4;
 
@@ -301,6 +377,25 @@ mod tests {
         let rows = [row(7.0, 20.0), row(35.0, 20.0), row(71.0, 20.0)];
         let spans = rule_spans(&rows, MENU, 1.0);
         assert_eq!(spans, vec![Span { left: 12.0, right: 224.0, y: 62.5 }], "the pair that is a separator apart has its line, half way between the two boxes, and the pair that is a gap apart has none");
+    }
+
+    #[test]
+    fn a_menu_that_shows_every_row_whole_has_no_cut_and_a_cut_edge_is_told_by_the_rows_beyond_it() {
+        let menu = Box4 { left: 0.0, top: 0.0, right: 200.0, bottom: 100.0 };
+        let row = |top: f32| Box4 { left: 8.0, top, right: 192.0, bottom: top + 26.0 };
+        // Rows that stand between the room the library leaves at the top and at the foot: no cut.
+        assert_eq!(cuts_of(&[row(4.0), row(32.0), row(70.0)], menu, 4.0), Cuts { above: false, below: false });
+        // A row whose foot is under the menu's: the list goes on below. One whose top is over it: it goes on above.
+        assert_eq!(cuts_of(&[row(4.0), row(60.0), row(88.0)], menu, 4.0), Cuts { above: false, below: true });
+        assert_eq!(cuts_of(&[row(-30.0), row(-2.0), row(40.0)], menu, 4.0), Cuts { above: true, below: false });
+        assert_eq!(cuts_of(&[row(-14.0), row(40.0), row(88.0)], menu, 4.0), Cuts { above: true, below: true });
+    }
+
+    #[test]
+    fn a_row_of_a_submenu_beside_the_menu_is_no_cut_of_it() {
+        let menu = Box4 { left: 0.0, top: 0.0, right: 200.0, bottom: 100.0 };
+        let beside = Box4 { left: 204.0, top: 90.0, right: 400.0, bottom: 116.0 };
+        assert_eq!(cuts_of(&[beside], menu, 4.0), Cuts::default());
     }
 
     #[test]

@@ -51,7 +51,8 @@ fn a_line_that_says_it_as_the_system_does_is_found_in_the_table_by_the_words_of_
     assert_eq!(this_computer_has_no_name(), "Empty: it is called This Mac.");
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
-    assert_eq!(this_computer_has_no_name(), "Пусто: он называется This Mac.");
+    // Mended to the new fact: the Russian hint says the name of this computer as the list of computers does, with the Russian word for `This`, and not in English words.
+    assert_eq!(this_computer_has_no_name(), "Пусто: он называется «Этот Mac».");
     // The title has its row now, as the line above it has: it is told in Russian, and the name of its control stays the English one (`source` finds the English by the one row that has the Russian).
     assert_ne!(keep_awake(), "Keep awake", "a title is found in the table by its English words, and it is told in Russian");
 }

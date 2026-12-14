@@ -159,8 +159,9 @@ pub(crate) fn said_nothing(log: &ChatLog) -> bool {
 /// Whether nothing was said in the conversation and nothing went wrong in it: it has no item, or only what the start puts there by itself
 /// (`by_the_start`): quiet notes (`bad` is false) and the notices of an extension of omp. A plain start puts such rows into the log with no
 /// word from the person (an omp that fell back from its RPC to ACP, an MCP server that could not start, a status that an extension
-/// sets); they say how the start went and end nothing. A note that says something failed or a press was refused (`bad`) is something that
-/// happened in the room, and ends it.
+/// sets); they say how the start went and end nothing. A note that says something failed (`bad`) is something that happened in the room, and
+/// ends it. The agent's refusal of a change that a press on a chip asked for (`setting_notes::refused_setting`) is not: the agent kept what it
+/// held and nothing was said, and the page that the person was looking at stays where it was, with the refusal in a line of its own.
 pub(crate) fn untouched(log: &ChatLog) -> bool {
     log.items.iter().all(by_the_start)
 }
@@ -168,7 +169,7 @@ pub(crate) fn untouched(log: &ChatLog) -> bool {
 /// A row that the start of a conversation puts into the log by itself, with no word from the person and none from the agent.
 pub(crate) fn by_the_start(item: &Item) -> bool {
     match item {
-        Item::Note { bad, .. } => !bad,
+        Item::Note { bad, text } => !bad || crate::chat::setting_notes::refused_setting(text).is_some(),
         Item::Thought(text) => is_notice(text),
         _ => false,
     }
@@ -670,7 +671,7 @@ pub(crate) fn ended_state(first: &str) -> String {
 /// by itself, and the notice of an extension of omp that the bridge words as a thought in brackets, are not something said (`untouched`):
 /// the field stands in the middle of the room, and a row that nobody asked for must not be what sends it down to the foot while no word
 /// was typed (a new Thread whose field went down by itself was reported on 2026-10-23, and for omp again that night).
-/// A note of a failure or of a refusal still ends the room.
+/// A note of a failure or of a refusal of the window still ends the room; the agent's refusal of a chip that was pressed (`setting_notes::refused_setting`) does not.
 pub fn is_fresh(log: &ChatLog, state: &State) -> bool {
     matches!(state, State::Plain | State::Anew) && log.ready && !log.over && untouched(log)
 }

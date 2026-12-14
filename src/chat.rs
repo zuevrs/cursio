@@ -3179,6 +3179,7 @@ impl ChatLog {
                     // The agent refused a change that the quiet note at the end says was set: the red note stands in its place.
                     if bad {
                         self.take_back_refused(&text);
+                        self.supersede_refusals(&text);
                         // A steer that came back: the card of the queue says it over the first line that waits, in these words (`steer_back_for`).
                         if text.starts_with(STEER_BACK)
                             && let Some(Item::User { text: back, queued: true, .. }) = self.items.get(self.tail())
@@ -4734,6 +4735,9 @@ mod setting_notes_tests;
 // The red note of a refused change, drawn by the names that the menu of the setting shows.
 #[cfg(test)]
 mod refusal_drawn_tests;
+// The refusal of a press on the first screen: the page stays where it was and says it once.
+#[cfg(test)]
+mod first_screen_refusal_tests;
 
 /// A Thread's rows, which lie in a file while the Thread is out of sight and unread, and come back whole at the first read.
 pub(crate) mod filed_rows;

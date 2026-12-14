@@ -6719,8 +6719,12 @@ impl Render for Palette {
         // Under the field, while nothing is typed in it and when what is typed matches nothing: what the prefixes are, to take one up with a
         // click. (`?` lists them.)
         let prefixes = ((!typed || empty) && !themes && !past && self.one.is_some() && self.narrow == Narrow::All).then(|| {
+            // A card too narrow for the row, or a language whose words are long, gives up chips from the end and shows the rest whole (`foot::chips_kept`).
+            let chips: Vec<Narrow> = Narrow::chips().collect();
+            let marks: Vec<(String, &str)> = chips.iter().map(|narrow| (narrow.prefix().unwrap_or('?').to_string(), prefix_word(*narrow))).collect();
+            let chips_kept = foot::chips_kept(window, &marks, width.min(0.94 * f32::from(viewport.width)) - 2.0 * controls::MD - 2.0);
             div().flex_none().px(px(controls::MD)).pb(px(controls::SM)).flex().items_center().gap(px(controls::XS)).children(
-                Narrow::chips().enumerate().map(|(place, narrow)| {
+                chips.into_iter().enumerate().filter(|(place, _)| chips_kept[*place]).map(|(place, narrow)| {
                     let mark = narrow.prefix().unwrap_or('?');
                     probe::named(
                         div()

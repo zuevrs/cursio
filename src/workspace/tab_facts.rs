@@ -632,7 +632,7 @@ pub(super) fn facts_line(pieces: Vec<facts::Piece>, theme: Theme, size: f32) -> 
 
 /// How wide the card of a tab is (the card of a pane's processes is as wide), and so how wide the miniature in it is: the width less the
 /// padding on both sides, 296.
-const WIDTH: f32 = 320.0;
+pub(super) const WIDTH: f32 = 320.0;
 const HOVER_THUMB_W: f32 = WIDTH - 2.0 * anatomy::PAD;
 const HOVER_THUMB_H: f32 = 148.0;
 pub(super) const HOVER_THUMB_DELAY: Duration = Duration::from_millis(350);

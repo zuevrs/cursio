@@ -68,6 +68,12 @@ pub fn refusal_drawn(text: &str, settings: &[Setting]) -> Option<String> {
     })
 }
 
+/// The setting that a red note says the agent did not change (`{id} did not change to {value}: why`, which the engine writes by the agent's ids), and none for any other note.
+pub fn refused_setting(text: &str) -> Option<&str> {
+    let (id, rest) = text.split_once(" did not change to ")?;
+    (!id.is_empty() && !id.contains(char::is_whitespace) && rest.contains(": ")).then_some(id)
+}
+
 /// What the window calls a change that it makes: what the value is of (`WHAT_MODEL` and the others) and the value's title, as the menu that chose it shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Called {
@@ -84,7 +90,7 @@ pub enum Noted {
     Added,
     /// The line of the run that ended the Thread says the new value now.
     Replaced,
-    /// The run is back where it began and its line is taken away.
+    /// A line was taken away: the run is back where it began and its line goes, or the refusal of an earlier press on the setting is out of date and goes.
     TookAway,
 }
 
@@ -146,7 +152,7 @@ impl ChatLog {
             return Noted::Replaced;
         }
         if !answers && (before == Some(value) || self.nobody_wrote()) {
-            return Noted::Nothing;
+            return if self.forget_refusals_of(id) { Noted::TookAway } else { Noted::Nothing };
         }
         self.put(Item::Note { text: words.clone(), bad: false });
         self.setting_run = Some(Run {
@@ -231,12 +237,47 @@ impl ChatLog {
 
     /// Takes the note of the run, which ends what was said, out of the Thread, and the run with it. What waits behind it stays.
     fn cut_run_note(&mut self, at: usize) {
+        self.cut_note(at);
+        self.setting_run = None;
+    }
+
+    fn cut_note(&mut self, at: usize) {
         self.touch(at);
         self.items.remove(at);
         if at < self.history {
             self.history -= 1;
         }
         self.clip_voices();
-        self.setting_run = None;
+    }
+
+    /// Takes the red notes in which the agent refused to change the setting `id` out of a Thread in which nobody has written, and says whether there was one. The first screen says what the agent
+    /// holds in the chip of the setting, and the refusal of an earlier press stands there beside a chip that a later press has changed, or beside the same refusal said again. After the first
+    /// message a refusal is part of what happened in the Thread and stays.
+    fn forget_refusals_of(&mut self, id: &str) -> bool {
+        if !self.nobody_wrote() {
+            return false;
+        }
+        let mut gone = false;
+        let mut at = 0;
+        while at < self.items.len() {
+            if matches!(&self.items[at], Item::Note { text, bad: true } if refused_setting(text) == Some(id)) {
+                self.cut_note(at);
+                gone = true;
+            } else {
+                at += 1;
+            }
+        }
+        if gone {
+            self.told += 1;
+        }
+        gone
+    }
+
+    /// The agent refused a change and says so (`said` is the engine's red note): where it is the refusal of a setting, the words of its earlier refusals of that setting are taken away first
+    /// (`forget_refusals_of`), so that the first screen says it once.
+    pub(super) fn supersede_refusals(&mut self, said: &str) {
+        if let Some(id) = refused_setting(said) {
+            self.forget_refusals_of(id);
+        }
     }
 }

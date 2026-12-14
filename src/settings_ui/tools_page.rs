@@ -580,7 +580,11 @@ impl SettingsView {
                                 .text_size(px(12.0))
                                 .line_height(px(17.0))
                                 .text_color(theme.text_dim)
-                                .child(tr!(crate::os_words::system_words(level.what))),
+                                .child({
+                                    // The second line of a sentence never holds one word alone (as the hints of the other pages).
+                                    let said = tr!(crate::os_words::system_words(level.what));
+                                    if narrow_rows { SharedString::from(crate::chat_states::keep_last_two(&said)) } else { SharedString::from(said.to_string()) }
+                                }),
                         ),
                 ),
             move || level.probe(),
@@ -709,7 +713,7 @@ impl SettingsView {
             theme,
         );
         let text = self.tool_words(
-            mcp_setup::TOOLS_FOR_THREADS,
+            tr!(mcp_setup::TOOLS_FOR_THREADS),
             if on { tr!("Has tools") } else { tr!("No tools") },
             theme.text,
             theme.text_dim,

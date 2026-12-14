@@ -2583,7 +2583,7 @@ impl Workspace {
         let card = (!menu_open && !card_open && !on_a_button && !find_open)
             .then(|| self.pane_card(id, cx))
             .flatten()
-            .map(|card| super::strip_card::hung_from_head(card, super::opens_from::head_edge(rect)));
+            .map(|card| super::strip_card::hung_from_head(card, super::opens_from::head_edge(rect), (crate::scale::px(rect.x), crate::scale::px(rect.x + rect.w))));
         let header = probe::named(
             controls::key_stop(
                     header

@@ -1732,6 +1732,7 @@ impl gpui_kit::Element for PopupCorner {
     fn paint(&mut self, _: Option<&gpui_kit::GlobalElementId>, _: Option<&gpui_kit::InspectorElementId>, bounds: Bounds<Pixels>, (menu, rows): &mut Self::RequestLayoutState, _: &mut (), window: &mut Window, cx: &mut App) {
         menu.paint(window, cx);
         menu_rules::paint_rules(rows, bounds, window, cx);
+        menu_rules::paint_cuts(rows, bounds, window, cx);
     }
 }
 

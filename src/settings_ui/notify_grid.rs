@@ -83,15 +83,24 @@ fn place_box(at: usize) -> (f32, f32, f32, f32) {
     (left - (across - PLACE.0) / 2.0, top - (down - PLACE.1) / 2.0, across, down)
 }
 
-/// The width of a column of the grid: the switch (36 points) with room on each side, so that four of them and a name fit the card of a
+/// The least a column of the grid takes: the switch (36 points) with room on each side, so that four of them and a name fit the card of a
 /// window of 350 points, which is 280 wide.
 const CELL: f32 = 44.0;
+/// The most a column takes where the card has room to spare. The names of two ways that stand side by side are 42 points wide each in Russian, and in a column of the least they
+/// stood four points apart and read as one phrase.
+const CELL_MOST: f32 = 56.0;
 /// The least the name of a state is given before the columns would take it.
 const NAME_LEAST: f32 = 72.0;
 /// How tall a row of a state is: a line of its name and a switch, not the two lines of a row that has words under its title.
 const ROW: f32 = 40.0;
 /// How tall the line of the names of the ways is.
 const HEAD: f32 = 26.0;
+
+/// One column of the grid, for the name of a way and for its switches alike, so that they stand over one another: `CELL` at the least, and what the card has to spare is shared
+/// between the columns up to `CELL_MOST`.
+fn column() -> Div {
+    div().flex_1().min_w(px(CELL)).max_w(px(CELL_MOST)).flex().justify_center()
+}
 
 /// The picture that stands beside the dot of a state: Rex Beta's four symbols for the same four states (an ellipsis, a raised hand, a triangle with a mark in it, a tick), so that a
 /// state is told by its shape as well as by its colour. It is drawn in the colour of the dot.
@@ -155,11 +164,7 @@ impl SettingsView {
             }))
             .children(WAYS.into_iter().filter(|way| !self.grid_idle(*way, told)).map(|way| {
                 named(
-                    div()
-                        .w(px(CELL))
-                        .flex_none()
-                        .flex()
-                        .justify_center()
+                    column()
                         .text_size(px(11.0))
                         .text_color(theme.text_dim)
                         .child(tr!(way.title())),
@@ -196,13 +201,7 @@ impl SettingsView {
                 move |on| Pick::NotifyCell(state, way, on),
                 cx,
             );
-            div()
-                .w(px(CELL))
-                .flex_none()
-                .flex()
-                .justify_center()
-                .opacity(control)
-                .child(switch)
+            column().opacity(control).child(switch)
         });
         named(
             div()

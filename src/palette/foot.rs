@@ -82,6 +82,35 @@ fn hint_width(window: &Window, hint: &Hint) -> f32 {
     cap + controls::SM + measure(window, tr!(hint.what), 11.0, FontWeight::NORMAL)
 }
 
+/// How wide a chip of the row under the field is as the palette draws it: the room each side, the key cap of its character, the gap, and the word.
+fn chip_width(window: &Window, mark: &str, word: &str) -> f32 {
+    let cap = (measure(window, mark, 11.0, FontWeight::MEDIUM) + 2.0 * controls::XS).max(controls::CAP);
+    2.0 * controls::SM + cap + controls::XS + measure(window, word, 11.5, FontWeight::NORMAL)
+}
+
+/// The chips of the row under the field that have room in a card `room` design points wide, each with its character and its word, in the order they
+/// are drawn. A chip is shown whole or not at all: the card cuts what is wider than itself, and a word cut in the middle reads as a mistake.
+pub(super) fn chips_kept(window: &Window, chips: &[(String, &str)], room: f32) -> Vec<bool> {
+    let widths: Vec<f32> = chips.iter().map(|(mark, word)| chip_width(window, mark, word)).collect();
+    chips_fit(&widths, room)
+}
+
+/// Which of chips this wide stay in `room` points: the last one, which lists the others, always stays, and the chips before it give way from the end.
+fn chips_fit(widths: &[f32], room: f32) -> Vec<bool> {
+    let mut kept = vec![true; widths.len()];
+    let line = |kept: &[bool]| {
+        let shown: Vec<f32> = widths.iter().zip(kept).filter(|(_, stays)| **stays).map(|(width, _)| *width).collect();
+        shown.iter().sum::<f32>() + shown.len().saturating_sub(1) as f32 * controls::XS
+    };
+    while line(&kept) > room - MARGIN {
+        match (0..widths.len().saturating_sub(1)).rev().find(|&at| kept[at]) {
+            Some(at) => kept[at] = false,
+            None => break,
+        }
+    }
+    kept
+}
+
 /// What the foot keeps in a card `room` design points wide inside the foot's padding.
 pub(super) fn kept(window: &Window, hints: &[Hint], count: Option<&str>, room: f32) -> Kept {
     let widths: Vec<(f32, Worth)> = hints.iter().map(|hint| (hint_width(window, hint), hint.worth)).collect();
@@ -132,6 +161,16 @@ mod tests {
         let fits = 50.0 + 50.0 + controls::MD + MARGIN;
         assert_eq!(stays(&keep(&hints, None, fits)), vec![0, 1]);
         assert_eq!(stays(&keep(&hints, None, fits - 0.5)), vec![1]);
+    }
+
+    #[test]
+    fn the_chips_under_the_field_give_way_from_the_end_and_the_last_one_stays() {
+        let row = [60.0, 60.0, 60.0, 60.0];
+        let all = 240.0 + 3.0 * controls::XS;
+        assert_eq!(chips_fit(&row, all + MARGIN), vec![true; 4], "what fits to the point stays");
+        assert_eq!(chips_fit(&row, all + MARGIN - 1.0), vec![true, true, false, true], "the one before the last goes first");
+        assert_eq!(chips_fit(&row, 0.0), vec![false, false, false, true], "the chip that lists the others stays, whatever the room");
+        assert_eq!(chips_fit(&[], 10.0), Vec::<bool>::new());
     }
 
     #[test]
