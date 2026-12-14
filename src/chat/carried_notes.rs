@@ -39,7 +39,7 @@ impl ChatLog {
                 Item::Note { text, bad: false }
                     if at >= above
                         && self.put_notes.contains(text)
-                        && !text.starts_with(handoff::CONTINUED)
+                        && !handoff::is_seam(text)
                         && self.seam.as_deref() != Some(text.as_str()) =>
                 {
                     notes.push((users, text.clone()));

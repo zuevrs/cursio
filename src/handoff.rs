@@ -22,6 +22,8 @@ use std::collections::{HashSet, VecDeque};
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 
+pub(crate) mod back;
+
 /// How long a brief may be unless it is told otherwise, in characters.
 pub const DEFAULT_LIMIT: usize = 6_000;
 /// How many of the briefs that were written are kept.
@@ -784,6 +786,12 @@ pub struct Carried {
 /// agent in its own pane has between the old messages and the new, and that the card of the pointer after it is told by (`chat_ui::carried`). A
 /// conversation that is seeded again (a third agent, a rewind) keeps the notes that begin so (`chat_restart::seed`).
 pub const CONTINUED: &str = "Continued with ";
+
+/// Whether a note is the divider of a switch of agent: the words of `CONTINUED`, or the note of a return to an agent that was in the Thread before (`back::is_note`), which says which
+/// session it went on in. A conversation that is seeded again keeps every one of them, and the Thread finds where a stay began by the last.
+pub fn is_seam(text: &str) -> bool {
+    text.starts_with(CONTINUED) || back::is_note(text)
+}
 
 /// How `first_prompt` begins, and the words that stand round the path of the file in its first form and after the folder in its second.
 const CARRIED_LEAD: &str = "You are continuing work that was started in ";
@@ -2056,3 +2064,6 @@ mod queued_prompt_tests;
 
 #[cfg(test)]
 mod gone_session_tests;
+
+#[cfg(test)]
+mod back_tests;

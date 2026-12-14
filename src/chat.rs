@@ -3425,6 +3425,16 @@ impl ChatLog {
         }
     }
 
+    /// What the person said that began the turn that is last, and the files that went along with it: the message that `Stop and send again` says once more. None where the turn began
+    /// with no message of the person's (the agent began it by itself).
+    pub fn turn_message(&self) -> Option<(String, Vec<String>)> {
+        let turn = self.turn_start();
+        match self.items[..turn].last()? {
+            Item::User { text, files, .. } => Some((text.clone(), files.clone())),
+            _ => None,
+        }
+    }
+
     /// The agent's record of a failure (`Event::Failure`) is ONE row for its id: a record of an id that has a row takes the row's place, where it stands, when its revision is higher,
     /// and is let go of when it is the same or lower; a record of an id that has none is a new row at the end. The row stays when the incident is over: the agent says no end of it.
     fn record_failure(&mut self, failure: Failure) {
@@ -3631,7 +3641,7 @@ impl ChatLog {
         if let Item::Note { text, bad: false } = &item {
             self.put_notes.push(text.clone());
             // The note of a switch of agent is what this session was begun by: the log knows it for as long as it is the same Thread.
-            if text.starts_with(crate::handoff::CONTINUED) {
+            if crate::handoff::is_seam(text) {
                 self.seam = Some(text.clone());
             }
         }
@@ -3698,7 +3708,7 @@ impl ChatLog {
         }
         let said_before = self.items.iter().any(|item| match item {
             Item::User { .. } => true,
-            Item::Note { text, bad: false } => text.starts_with(crate::handoff::CONTINUED),
+            Item::Note { text, bad: false } => crate::handoff::is_seam(text),
             _ => false,
         });
         if said_before {

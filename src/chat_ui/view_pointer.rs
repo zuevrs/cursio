@@ -19,4 +19,12 @@ impl ChatView {
             self.restart_prelude = Some(pointer);
         }
     }
+
+    /// The pointer of a quiet switch is known after the Thread was made (a switch back to an agent's own session knows which pointer it is only when the agent says which session it is in): it goes
+    /// in front of the person's next message, and what stands in the field is left as it is, for the person may have begun a message while the agent started. Nothing is held where the field has one already.
+    pub(crate) fn hold_prelude(&mut self, prelude: String) {
+        if self.restart_prelude.is_none() {
+            self.restart_prelude = Some(prelude);
+        }
+    }
 }

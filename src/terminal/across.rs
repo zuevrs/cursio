@@ -8,6 +8,7 @@
 use super::*;
 use crate::chat::{Item, Setting};
 use crate::handoff;
+use crate::handoff::back::Visits;
 
 /// The Thread's one title (t1). A Thread that went on with another agent has the title it had, or the first one that is a title, and no agent
 /// after it names the session again.
@@ -36,6 +37,11 @@ pub(super) struct Across {
     /// The file of the session that `load_above` read has no word of the sessions the Thread carries (a build before this wrote it), and the Thread's own first message has not been
     /// heard yet: that message is the pointer to the brief of the switch that made the Thread, and the brief says the last session it went on from (`carried_by_first_message`).
     pub(super) carried_unknown: bool,
+    /// The stays of the agents that were in this Thread, each as it left (`handoff::back`): what a switch back to one of them is made from. Filed with `above`.
+    visits: Visits,
+    /// The session of an agent that this pane was begun in again (`Terminal::goes_back_to`): that session holds its own talk, which `above` carries as well, so no file is made of `above` for it
+    /// (it would tell that talk twice to whoever opens the session from a list), and the file that the session already has is its own and is left as it is.
+    back_to: Option<String>,
     /// The session whose file holds `above` (a file is written once for each session, and again when the title is settled).
     filed: Option<String>,
     /// The session that `load_above` looked for a file of last, so that it is not looked for twice.
@@ -205,7 +211,7 @@ impl Terminal {
         log.items
             .iter()
             .rev()
-            .take_while(|item| !matches!(item, Item::Note { text, bad: false } if text.starts_with(handoff::CONTINUED)))
+            .take_while(|item| !matches!(item, Item::Note { text, bad: false } if handoff::is_seam(text)))
             .any(|item| matches!(item, Item::User { text, queued: false, .. } if handoff::carried_from(text).is_none()))
     }
 
@@ -305,6 +311,33 @@ impl Terminal {
         self.across.switched = true;
     }
 
+    // ---- the stays of the agents that were in the Thread (`handoff::back`) -----------------------------------------------------------
+
+    /// The stays of the agents that were in this Thread, each as it left: what a switch back to one of them is made from.
+    pub fn visits(&self) -> &Visits {
+        &self.across.visits
+    }
+
+    /// The Thread carries the stays of the pane that it took the place of, with the one that pane's agent made as it left (`Workspace::replace_chat_in_pane`): they are filed with the rows
+    /// above the session, so that a window that is opened again, and a trip to the agent's own screen and back, still know them.
+    pub fn carries_visits(&mut self, visits: Visits) {
+        if visits != self.across.visits {
+            self.across.visits = visits;
+            self.save_above();
+        }
+    }
+
+    /// The agent was asked to open `session` again and did not: the stay is marked so that it is not asked again, and the record keeps the id all the same.
+    pub fn refuses_visit(&mut self, agent: &str, session: &str) {
+        self.across.visits.refuse(agent, session);
+        self.save_above();
+    }
+
+    /// This pane was begun in `session`, which an agent that was in the Thread had: it holds its own talk, so the rows above are not filed under it (`file_above`).
+    pub fn goes_back_to(&mut self, session: &str) {
+        self.across.back_to = Some(session.to_string());
+    }
+
     /// The rows above the session and the pointer that waits for the person's first words, for the pane that takes this one's place where the other form begins
     /// anew (`Workspace::switch_form_with`, `Back::New`): no file of the agent holds them and none of the window's is of a session yet, so they go with the pane.
     pub fn held_above(&self) -> Option<HeldAbove> {
@@ -374,7 +407,7 @@ impl Terminal {
     /// The Thread's session is known (`Event::Hello`): the rows above it are filed with it, once, so that a trip to the agent's own screen and
     /// back, and a window that is opened again, find them (`chat_kept`).
     pub(super) fn file_above(&mut self, session: &str) {
-        if self.across.above.is_empty() || self.across.filed.as_deref() == Some(session) {
+        if self.across.above.is_empty() || self.across.filed.as_deref() == Some(session) || self.across.back_to.as_deref() == Some(session) {
             return;
         }
         self.across.filed = Some(session.to_string());
@@ -405,7 +438,7 @@ impl Terminal {
             rows: self.across.above.clone(),
             carried: self.across.carried.clone(),
         };
-        if let Err(error) = crate::chat_kept::save(session, &kept) {
+        if let Err(error) = crate::chat_kept::save_with_visits(session, &kept, self.across.visits.as_slice()) {
             eprintln!("cursio: the rows above a Thread could not be kept: {}", crate::io_words::why(&error));
         }
     }
@@ -419,9 +452,10 @@ impl Terminal {
             return;
         }
         self.across.looked_for = Some(session.to_string());
-        let Some(kept) = crate::chat_kept::load(session) else { return };
+        let Some((kept, visits)) = crate::chat_kept::load_with_visits(session) else { return };
         self.across.switched = true;
         self.across.filed = Some(session.to_string());
+        self.across.visits = Visits::from_saved(visits);
         if let Some(title) = kept.title {
             // A title that an older Cursio filed and that is only a cut of the pointer is no title (b715): the Thread is called by its agent again.
             let pointers = kept.rows.iter().filter_map(|(item, _)| user_text(item)).chain(kept.pointer.as_deref().and_then(handoff::pointer_of_prelude));

@@ -124,6 +124,12 @@ pub(super) struct LiveLine {
     /// The ways out of a wait that has gone on long (`wait_ladder`): a silent agent that the engine said so of (`Event::Silent`; `quiet` has the words) has `Keep waiting` and `Open in Terminal`
     /// beside the Stop, and a start that has gone on for `wait_ladder::WAYS_AT` has the Stop and `Open in Terminal`. Empty for every other line.
     pub ways: &'static [crate::wait_ladder::Way],
+    /// `Stop and send again` stands beside the Stop (`stall_for`): the stream has told nothing for the three minutes of a stall, no call is open and nothing in the turn changed anything on the disk. One press
+    /// stops the turn and says the same message once more.
+    pub again: bool,
+    /// Why that press is not there where the stream has stalled (`a call is still open`, `this turn has changed files`): said after today's words, with the Stop alone beside them. It counts as the time does, so
+    /// it is never held.
+    pub why: Option<String>,
 }
 
 /// What the line says of an agent that has been at work and has told nothing for `quiet_secs`: none before `QUIET_FROM`. It does not name the agent: the
@@ -138,6 +144,52 @@ pub(super) fn quiet_words(quiet_secs: u64) -> Option<String> {
 /// person's to press.
 pub(super) fn stalled_words(quiet_secs: u64) -> Option<String> {
     (quiet_secs >= STALL_FROM).then(|| tr_f!("the connection stalled for {took}", took = crate::elapsed::took_secs(quiet_secs)))
+}
+
+/// Why a stalled turn is not offered `Stop and send again` while a call is open: a build or a test run may take ten minutes and is no hang, and what it is doing is in its own row. Asked for through `tr!`
+/// where it is said.
+const CALL_OPEN: &str = tr_const!("a call is still open");
+/// Why a stalled turn is not offered `Stop and send again` once the turn has changed files: the same message sent again would meet what the first one left on the disk, and the person decides that.
+const CHANGED_FILES: &str = tr_const!("this turn has changed files");
+
+/// What the line says and offers where the stream of a turn has told nothing for `STALL_FROM` or more (`stall_for`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Stall {
+    /// The notice of the stall (`stalled_words`), in the place of the notice of a quiet agent. None where a call is open: the row of the call says what it does, and the line does not call a long build a stall.
+    pub words: Option<String>,
+    /// `Stop and send again` stands beside the Stop: one press stops the turn and says the same message once more.
+    pub offer: bool,
+    /// Why the press is not offered (`CALL_OPEN`, `CHANGED_FILES`), where it is not: the Stop alone stands beside today's words and this.
+    pub why: Option<String>,
+}
+
+/// The seconds of silence from which a stalled turn is offered `Stop and send again`, for the agent that the card names (as `Facts::agent` has it): the stall (`STALL_FROM`), and never sooner than the
+/// silence that the card says its agent may keep without being stuck (`VendorAcpQuirks::silent_within_secs`, which no card names today). An agent that has no card has the stall.
+fn offer_from(agent: &str) -> u64 {
+    crate::vendors::by_name(agent).and_then(|id| id.spec().acp_quirks.silent_within_secs()).map_or(STALL_FROM, |within| within.max(STALL_FROM))
+}
+
+/// Whether a turn that ran tools of these kinds (`activity::turn_kinds`) may have changed anything on the disk: any kind that is not one that only looks (a read, a search, a fetch, a thought). A
+/// command that does more than look, a helper, a tool of a kind that is not known and one that told no kind all count as having: the press is offered only where nothing could be lost by it.
+fn changes_files(kinds: &[&str]) -> bool {
+    use crate::activity::Verb;
+    kinds.iter().any(|kind| !matches!(Verb::of_kind(kind), Verb::Think | Verb::Read | Verb::Search | Verb::Fetch))
+}
+
+/// What the line says and offers of a turn whose stream has told nothing for `quiet_secs`, with no call, helper or wait of the engine's at work or with a call that is (`call_open`), by the kinds of the
+/// tools that the turn ran (`kinds`) and the agent (`agent`, as its card names it): none before `STALL_FROM`. From it a stream with no call open and nothing in the turn that changed anything on the disk
+/// has the words of the stall and ONE press, `Stop and send again`; a call that is open (however long it takes) and a turn that changed files have today's words and the Stop alone, and the reason that
+/// the press is not there. A pure function of what the line knows: nothing is stopped or sent by it, the press is the person's.
+pub(super) fn stall_for(quiet_secs: u64, call_open: bool, kinds: &[&str], agent: &str) -> Option<Stall> {
+    if quiet_secs < STALL_FROM {
+        return None;
+    }
+    let due = quiet_secs >= offer_from(agent);
+    if call_open {
+        return due.then(|| Stall { words: None, offer: false, why: Some(tr!(CALL_OPEN).to_string()) });
+    }
+    let changed = changes_files(kinds);
+    Some(Stall { words: stalled_words(quiet_secs), offer: due && !changed, why: (due && changed).then(|| tr!(CHANGED_FILES).to_string()) })
 }
 
 /// What the line says of an agent that the engine says has been silent for `secs` (`Facts::silent`, `Event::Silent`): the engine keeps the clock and the card's own time, the window says it, and the
@@ -240,6 +292,8 @@ pub(super) fn words(working: bool, doing: Option<&str>, secs: u64) -> Option<Liv
         waits: None,
         not_stopped: None,
         ways: &[],
+        again: false,
+        why: None,
     })
 }
 
@@ -566,6 +620,15 @@ pub(super) struct Facts {
     /// The engine says that the agent reaches for its server again (`chat::reconnect`), and `doing` has the words of that: the line says them even where a row says the work, as it says a retry, for no
     /// row can tell the person that the agent has lost its connection. Never of a start.
     pub reconnects: bool,
+    /// A call of the turn is open (`running_call_at`): a build that takes ten minutes is no hang, so a stall over a call is never offered `Stop and send again`, and the line says why (`stall_for`). Set by
+    /// `facts` from the log; never of a start.
+    pub call_open: bool,
+    /// The kinds of the tools that the turn has run so far (`activity::turn_kinds`), each once: what the turn could have changed on the disk, for `stall_for`. Never of a start.
+    pub kinds: Vec<String>,
+    /// The agent of the Thread as its card names it (`agent_of`), for the silence that its card allows (`offer_from`); empty where it has no card.
+    pub agent: &'static str,
+    /// The turn began with a message of the person's, so that there is one to say again (`ChatLog::turn_message`). Never of a start.
+    pub said: bool,
 }
 
 /// What a Stop did to the turn that the line is of (b2055).
@@ -696,7 +759,10 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
     // way, a compaction) are the pill's, and the line then says `Working` as it did.
     let writes = doing.is_none() && writing(&log.items) && !engine_speaks(told);
     // Only the agent's own stream is at work (`Facts::stream`, b3384). A message that waits to be sent is no part of the turn, so the call that goes on is looked for as `between_steps` does.
-    let stream = !waits && helpers.is_empty() && running_call_at(told_of(&log.items)).is_none() && !log.updating_todos() && !engine_speaks(told);
+    let open = running_call_at(told_of(&log.items)).is_some();
+    let stream = !waits && helpers.is_empty() && !open && !log.updating_todos() && !engine_speaks(told);
+    // A call is open and nothing else keeps the silence from being the stream's own: not the wait for the person, the to-do list or the engine's own words, which have words of their own.
+    let call_open = open && !waits && !log.updating_todos() && !engine_speaks(told);
     Some(Facts {
         doing,
         writes,
@@ -725,6 +791,10 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
             silent.for_how_long().as_secs()
         }),
         reconnects: reconnecting.is_some(),
+        call_open,
+        kinds: crate::activity::turn_kinds(&log.items),
+        agent: agent_of(log, command),
+        said: log.turn_message().is_some(),
     })
 }
 
@@ -792,6 +862,10 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         stream: false,
         silent: None,
         reconnects: false,
+        call_open: false,
+        kinds: Vec::new(),
+        agent: "",
+        said: false,
     })
 }
 
@@ -999,8 +1073,12 @@ impl Live {
                 let quiet = (!facts.steady && tries.is_none() && plain).then(|| quiet_words(silent)).flatten();
                 // Where only the agent's own stream is at work (`Facts::stream`: no call, helper or wait of the engine's, and no wait for the person) and it has told nothing for
                 // `STALL_FROM`, the line says that the connection stalled, in the place of the notice of a quiet agent, whatever the verb is (`Thinking` as well as `Working`). Only
-                // the word is given (b3384): the Stop beside it is the person's.
-                let quiet = (facts.stream && !facts.steady && tries.is_none()).then(|| stalled_words(silent)).flatten().or(quiet);
+                // the word is given (b3384): the Stop beside it is the person's, and so is the press that stops the turn and says its message again (`stall_for`: only where no call is open and the turn changed
+                // nothing on the disk; over a call that is open, or a turn that changed files, the line says why there is none).
+                let stall = ((facts.stream || facts.call_open) && !facts.steady && tries.is_none())
+                    .then(|| stall_for(silent, facts.call_open, &facts.kinds.iter().map(String::as_str).collect::<Vec<_>>(), facts.agent))
+                    .flatten();
+                let quiet = stall.as_ref().and_then(|stall| stall.words.clone()).or(quiet);
                 // Where the engine spoke of the silence (`Event::Silent`: it keeps the clock, and the card's own time) its words take the place of the window's own, and the ways out stand beside them. Never said over a
                 // Stop that is on its way or a turn that is sent again by itself: those have words of their own.
                 let told_silent = facts.silent.filter(|_| tries.is_none() && !stopping && !facts.not_stopped);
@@ -1020,6 +1098,12 @@ impl Live {
                 // while it stands the notice of a quiet agent and the words of a wait for an answer have nothing to add to it.
                 let not_stopped = facts.not_stopped.then(not_stopped_words);
                 let (quiet, waits) = if not_stopped.is_some() || stopping { (None, None) } else { (quiet, waits) };
+                // The press and the reason are of a turn that goes on as it was: a Stop that is on its way, or has not been heard, has the words and the button of its own. A turn that began with no message of the
+                // person's has none to say again.
+                let (again, why) = match stall.filter(|_| not_stopped.is_none() && !stopping) {
+                    Some(stall) => (stall.offer && facts.said, stall.why),
+                    None => (false, None),
+                };
                 // A row of the Thread that is at work says the work by its own shimmer (`Facts::carried`), and the agent's own text says it by streaming
                 // (`Facts::writes`, b2493): the line keeps quiet, and speaks only where no row can: the first moments of the work, the gap between two calls, and
                 // a wait, a Stop (just pressed, or not heard), a silence, a retry or a reconnect, which are no row's words. The row of a call still goes on while a Stop is on its
@@ -1031,10 +1115,12 @@ impl Live {
                     && !facts.reconnects
                     && quiet.is_none()
                     && waits.is_none()
-                    && not_stopped.is_none();
+                    && not_stopped.is_none()
+                    && why.is_none()
+                    && !again;
                 // A notice that no row can say, when it is due in a stretch of work that the line has kept quiet in, is told in its frame and fades in as it comes: it waits
                 // for no 300 ms, which are there to keep a line from flashing at the first moments of a turn.
-                let at_once = at_once || (self.kept && (quiet.is_some() || waits.is_some() || not_stopped.is_some()));
+                let at_once = at_once || (self.kept && (quiet.is_some() || waits.is_some() || not_stopped.is_some() || why.is_some() || again));
                 if by_row {
                     // It begins again, after `COME_AFTER`, in the first frame in which no row says the work; its room stays once it has had it.
                     (self.up, self.words_at, self.changed, self.gap) = (None, None, None, None);
@@ -1097,9 +1183,11 @@ impl Live {
                         let alpha = if moves { arrival.at((now.saturating_duration_since(*came).as_secs_f32() / arrival.motion.time.as_secs_f32()).min(1.0)).0 } else { 1.0 };
                         // The notice of a quiet agent has the Stop too, for every agent (`fix182`, b721): a person who reads `no word from OpenCode for 1m`
                         // should not have to look for the button that ends it.
-                        let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop || quiet.is_some() || ways.contains(&Way::Stop));
+                        // The reason that the press is not there has the Stop beside it too, over a call that is open as over a turn that changed files: the Stop alone is what the person has.
+                        let (time, count, tried, stop) =
+                            (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop || quiet.is_some() || ways.contains(&Way::Stop) || why.is_some() || again);
                         Shown {
-                            line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits, not_stopped, ways },
+                            line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits, not_stopped, ways, again, why },
                             alpha,
                             entry,
                         }
@@ -1184,6 +1272,19 @@ fn keep_waiting_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> A
             view.update(cx, |this, cx| this.keep_waiting(cx)).ok();
         }),
         || "chat-live-keep-waiting".to_string(),
+    )
+    .into_any_element()
+}
+
+/// `Stop and send again` beside the Stop of a stalled stream (`stall_for`): ONE press that stops the turn, as the Stop does, and says the same message once more when the stop is over
+/// (`ChatView::stop_and_send_again`). Nothing is stopped or sent without it.
+fn send_again_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let view = view.clone();
+    named(
+        super::cards::error_button(Button::new("chat-live-send-again").label(tr!("Stop and send again")), theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+            view.update(cx, |this, cx| this.stop_and_send_again(cx)).ok();
+        }),
+        || "chat-live-send-again".to_string(),
     )
     .into_any_element()
 }
@@ -1279,6 +1380,12 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
             let words = counts(div().min_w_0().truncate()).child(SharedString::from(format!("\u{b7} {quiet}")));
             this.child(named(named(words, || "chat-live-quiet".to_string()), move || format!("chat-live-quiet-says-{says}")))
         })
+        // Why the press that stops the turn and says its message again is not offered: after today's words, in the same ink, with the Stop alone beside them.
+        .when_some(line.why.clone(), |this, why| {
+            let says = crate::graphemes::head(&crate::probe::slug(&why, || "why".to_string()), 64).to_string();
+            let words = counts(div().min_w_0().truncate()).child(SharedString::from(format!("\u{b7} {why}")));
+            this.child(named(named(words, || "chat-live-why".to_string()), move || format!("chat-live-why-says-{says}")))
+        })
         .when_some(line.waits.clone(), |this, waits| {
             let says = crate::graphemes::head(&crate::probe::slug(&waits, || "waits".to_string()), 64).to_string();
             let words = counts(div().min_w_0().truncate()).child(SharedString::from(format!("\u{b7} {waits}")));
@@ -1296,6 +1403,8 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         // The other ways out of a wait that has gone on long stand beside the Stop, in the order of the table (`Wait::ways`): go on waiting, or look at the agent in its own screen.
         .when(line.ways.contains(&Way::KeepWaiting), |this| this.child(div().flex_none().ml(px(S1)).child(keep_waiting_button(theme, view, cx))))
         .when(line.ways.contains(&Way::OpenInTerminal), |this| this.child(div().flex_none().ml(px(S1)).child(terminal_button(theme, view, cx))))
+        // `Stop and send again` after the Stop and the ways out that stand beside it: the one press that ends a stalled turn and says its message once more.
+        .when(line.again, |this| this.child(div().flex_none().ml(px(S1)).child(send_again_button(theme, view, cx))))
         .when_some(shown.entry.as_ref().filter(|entry| entry.went < 1.0), |this, entry| this.child(ghost(entry, inks.details)));
     let below = crate::design::motion::TRAY_IN.rise * (1.0 - shown.alpha);
     let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha).relative().top(px(below)));

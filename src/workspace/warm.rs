@@ -30,7 +30,12 @@
 //! The rule is CAUTIOUS in one direction: an idle adapter costs what the agent's own process costs (often hundreds of megabytes, `asleep.rs`), so the
 //! default is not to hold one. At most one for each agent and two in all, none for an agent that answers at once, none for a screen's sake for an agent that a
 //! Thread of this window already runs (the Thread opened last is the one exception), and none that is not wanted any more a minute after the window left the front.
+//!
+//! What may be held follows the machine (`Machine`, read from the system by `warm_watch.rs`): with room, a computer with 32 GiB of memory may hold a third adapter and one with 64 GiB
+//! a fourth (still one for each agent), since an idle process costs it less than the wait of a switch; once the system says that it is short of memory the two in all are what is
+//! left, and once it says that it is about to end programs every adapter is let go of, the one wanted least lately first, and none is started (`Why::Pressure`).
 
+use crate::memory::pressure::Pressure;
 use crate::sessions::Product;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -54,9 +59,44 @@ pub(super) const AWAY_FOR: Duration = Duration::from_secs(60);
 pub(super) const START_WITHIN: Duration = Duration::from_secs(30);
 /// How long an agent is left cold after its adapter failed to be held or ended in the first second of a Thread that took it.
 pub(super) const COOL_FOR: Duration = Duration::from_secs(300);
-/// At most this many adapters are held for one agent, and this many in all.
+/// At most this many adapters are held for one agent, and this many in all where the machine has little memory or the system says it is short of it (`most_all` says how many with room).
 pub(super) const MOST_PER_AGENT: usize = 1;
 pub(super) const MOST_ALL: usize = 2;
+/// The most that are held in all, on a machine that has the memory for it and that the system says has room: one more than `MOST_ALL` from `ROOMY_AT` of memory, and one more again from `ROOMIER_AT`.
+pub(super) const MOST_WITH_ROOM: usize = 4;
+/// The memory from which a third adapter may be held, in bytes (32 GiB).
+pub(super) const ROOMY_AT: u64 = 32 << 30;
+/// The memory from which a fourth adapter may be held, in bytes (64 GiB).
+pub(super) const ROOMIER_AT: u64 = 64 << 30;
+/// How seldom the window asks the system how short of memory it is: the look is made every second, and what the system says changes slowly (it is one call of the system, and it is made
+/// once in this long).
+pub(super) const READ_EVERY: Duration = Duration::from_secs(10);
+
+/// The machine that the window runs on, as far as the rule cares: how short of memory the system says it is (`memory::pressure`: with room where the system says nothing of it) and how much
+/// memory the machine has in all, in bytes (0 where it cannot be read, which is the least that is held for).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Machine {
+    pub pressure: Pressure,
+    pub memory: u64,
+}
+
+/// How many adapters may be held in all with the machine as it is: with room, `MOST_ALL` and one more from 32 GiB of memory and another from 64 GiB (so at most `MOST_WITH_ROOM`); at the
+/// system's first word of trouble `MOST_ALL`, whatever the memory; and none at its last, where everything that can be built again is let go of. Never more than `MOST_PER_AGENT` for one agent: that
+/// limit is the rule's own, and the machine does not change it.
+pub(super) fn most_all(machine: Machine) -> usize {
+    match machine.pressure {
+        Pressure::Normal => (MOST_ALL + usize::from(machine.memory >= ROOMY_AT) + usize::from(machine.memory >= ROOMIER_AT)).min(MOST_WITH_ROOM),
+        #[cfg(any(target_os = "macos", windows, test))]
+        Pressure::Warn => MOST_ALL,
+        #[cfg(any(target_os = "macos", windows, test))]
+        Pressure::Critical => 0,
+    }
+}
+
+/// Whether the system is asked now how short of memory it is: the first time, and then once `READ_EVERY` has gone by since the last (`read_at`, by the caller's clock). The look is every second.
+pub(super) fn reading_is_due(read_at: Option<Duration>, now: Duration) -> bool {
+    read_at.is_none_or(|at| now.saturating_sub(at) >= READ_EVERY)
+}
 
 /// What a pane that shows an agent is doing, as far as the rule cares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +194,8 @@ pub(super) struct World<'a> {
     pub last: Option<&'a Last>,
     /// The first Thread of the window, while none was opened in it and a press of New Thread would be of an agent in a folder that is known.
     pub first: Option<&'a First>,
+    /// How short of memory the system says the machine is, and how much memory it has: what may be held in all (`most_all`).
+    pub machine: Machine,
 }
 
 /// Why an adapter is let go of. Each is one test (`every_reason_to_let_go_has_a_test`), and `ALL` is the list that test walks.
@@ -180,13 +222,16 @@ pub(super) enum Why {
     /// Thread is too old to be followed by another), and no screen of its own agent has a use for it. The same for one held for the first Thread of the window
     /// (`World::first`) when a press of New Thread would be of another agent or in another folder now, or a Thread was opened, or `UNUSED_AFTER` has gone by.
     NotLast,
+    /// The machine holds more than it may now (`most_all`): the system says it is short of memory, and what is held is over what the first word of trouble leaves (`MOST_ALL`), or over nothing at
+    /// its last. The ones wanted least lately go first.
+    Pressure,
 }
 
 impl Why {
     /// Every reason, for the test that each has its own.
     #[cfg(test)]
-    pub(super) const ALL: [Why; 9] =
-        [Why::Off, Why::Unused, Why::NoScreen, Why::ThreadRuns, Why::Away, Why::Changed, Why::Gone, Why::Slow, Why::NotLast];
+    pub(super) const ALL: [Why; 10] =
+        [Why::Off, Why::Unused, Why::NoScreen, Why::ThreadRuns, Why::Away, Why::Changed, Why::Gone, Why::Slow, Why::NotLast, Why::Pressure];
 
     /// Whether the agent is left cold for a while after this: an adapter that could not be held, or ended while it was, is not started again at once.
     pub(super) fn cools(self) -> bool {
@@ -260,6 +305,26 @@ fn reason_to_drop(world: &World, held: &Held) -> Option<Why> {
     }
 }
 
+/// When `held` was last wanted, by the caller's clock: the latest of when it was started, when the Thread opened last was opened (or the window was first in front, for the first Thread) where it
+/// is held for that agent in that folder, and what the panes of its agent in its folder say: a screen that was written to `quiet` ago was wanted then, and a Thread of the agent that runs wants it now.
+/// It is what puts the adapters in the order that they are let go of when the machine may hold fewer than it does (`Why::Pressure`): the one wanted least lately goes first.
+fn wanted_at(world: &World, held: &Held) -> Duration {
+    let mut at = held.began;
+    if let Some(last) = world.last.filter(|last| last.product == held.product && last.folder == held.folder) {
+        at = at.max(last.at);
+    }
+    if let Some(first) = world.first.filter(|first| first.product == held.product && first.folder == held.folder) {
+        at = at.max(first.at);
+    }
+    for pane in world.panes.iter().filter(|pane| pane.product == held.product && pane.folder == held.folder) {
+        at = at.max(match pane.shows {
+            Shows::Screen { quiet } => world.now.saturating_sub(quiet),
+            Shows::Thread => world.now,
+        });
+    }
+    at
+}
+
 /// The pane to hold an adapter for, among the screens of one agent that are quiet for the time the agent asks (`on_screen`: from the first look, and for `SCREEN_HOLD`;
 /// otherwise `QUIET_FOR`, and for `UNUSED_AFTER`): the one the person has the keyboard in, else the one that has been quiet the longest.
 fn pane_to_hold_for<'a>(panes: &[&'a Pane], on_screen: bool) -> Option<&'a Pane> {
@@ -286,7 +351,15 @@ pub(super) fn plan(world: &World) -> Vec<Action> {
             None => kept.push(held),
         }
     }
-    if !world.on || world.front != Front::Here {
+    // What the machine may hold (`most_all`): where more are held than that, the ones wanted least lately are let go of first, and where it is none (the system is about to end programs)
+    // every one is, at once, and none is started.
+    let most = most_all(world.machine);
+    if kept.len() > most {
+        kept.sort_by_key(|held| wanted_at(world, held));
+        let over = kept.len() - most;
+        actions.extend(kept.drain(..over).map(|held| Action::Drop { product: held.product, why: Why::Pressure }));
+    }
+    if !world.on || world.front != Front::Here || most == 0 {
         return actions;
     }
     let cold = |product: Product| world.cool_until.iter().any(|(cooled, until)| *cooled == product && world.now < *until);
@@ -336,7 +409,7 @@ pub(super) fn plan(world: &World) -> Vec<Action> {
         let held_for_it = kept.iter().filter(|held| held.product == product).count();
         // Every one that is not let go of counts, and so does each one that this turn starts.
         let started = actions.iter().filter(|action| matches!(action, Action::Start { .. })).count();
-        if held_for_it >= MOST_PER_AGENT || kept.len() + started >= MOST_ALL {
+        if held_for_it >= MOST_PER_AGENT || kept.len() + started >= most {
             continue;
         }
         actions.push(Action::Start { product, folder, for_last });

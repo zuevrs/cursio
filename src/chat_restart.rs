@@ -62,7 +62,7 @@ fn seeded(items: &[Item], keep: usize, ways_back: bool) -> Seed {
         .enumerate()
         .filter(|(_, item)| match item {
             Item::User { queued: false, .. } | Item::Said(_) | Item::Footer { .. } => true,
-            Item::Note { text, bad: false } => text.starts_with(crate::handoff::CONTINUED),
+            Item::Note { text, bad: false } => crate::handoff::is_seam(text),
             Item::Checkpoint { files, .. } => ways_back && *files > 0,
             // What an undo said goes on with the line it is of: a turn that was put back before the switch is not offered again after it.
             Item::Undone { .. } => ways_back,

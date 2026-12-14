@@ -365,6 +365,12 @@ pub(super) fn status_words(line: &LiveLine) -> (String, String) {
     };
     // The line's own word for an agent that has said nothing of what it does (`Working`) describes nothing, and a name that the line said whole is not said twice.
     let doing = if doing == name || doing == tr!("Working") { String::new() } else { doing };
+    // Why a stalled turn is not offered `Stop and send again` (`a call is still open`) is told with what the status is about, where a reader looks for it, and is no new name: it is no news that must be heard.
+    let doing = match line.why.as_deref().map(squeeze) {
+        Some(why) if doing.is_empty() => why,
+        Some(why) => format!("{doing}, {why}"),
+        None => doing,
+    };
     (name, doing)
 }
 

@@ -16,6 +16,7 @@
 //! `MOST_FILES` files, the newest by their time: a Thread that nobody went back to for that many others is closed for good.
 
 use crate::chat::{How, Item};
+use crate::handoff::back::Visit;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -218,6 +219,10 @@ struct File {
     /// The sessions whose talk the rows carry. Absent in a file that an earlier build wrote (it reads as none), and ignored by a build that does not know it: the version is the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     carried: Vec<String>,
+    /// The stays of the agents that were in the Thread, each as it left (`handoff::back`): what a return to one of them is made from. Absent in a file that an earlier build wrote (it reads as
+    /// none), and ignored by a build that does not know it: the version is the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    visits: Vec<Visit>,
     rows: Vec<Row>,
 }
 
@@ -237,7 +242,16 @@ pub fn save(session: &str, kept: &Kept) -> std::io::Result<()> {
     save_in(&folder(), session, kept, MOST_FILES)
 }
 
+/// `save`, with the stays of the agents that were in the Thread (`handoff::back::Visits`) beside the rows.
+pub fn save_with_visits(session: &str, kept: &Kept, visits: &[Visit]) -> std::io::Result<()> {
+    save_in_with(&folder(), session, kept, visits, MOST_FILES)
+}
+
 fn save_in(folder: &Path, session: &str, kept: &Kept, most_files: usize) -> std::io::Result<()> {
+    save_in_with(folder, session, kept, &[], most_files)
+}
+
+fn save_in_with(folder: &Path, session: &str, kept: &Kept, visits: &[Visit], most_files: usize) -> std::io::Result<()> {
     let Some(path) = path_in(folder, session) else {
         return Ok(());
     };
@@ -252,6 +266,7 @@ fn save_in(folder: &Path, session: &str, kept: &Kept, most_files: usize) -> std:
         pointer: kept.pointer.clone(),
         stale: kept.stale.clone(),
         carried: clean_carried(&kept.carried),
+        visits: visits.to_vec(),
         rows: kept.rows.iter().filter_map(|(item, by)| Some(Row { by: by.clone(), item: Mirror::of(item)? })).collect(),
     };
     let bytes = serde_json::to_vec(&file).map_err(std::io::Error::other)?;
@@ -267,7 +282,16 @@ pub fn load(session: &str) -> Option<Kept> {
     load_in(&folder(), session)
 }
 
+/// `load`, with the stays that the file holds beside the rows (`save_with_visits`): none in a file that an earlier build wrote.
+pub fn load_with_visits(session: &str) -> Option<(Kept, Vec<Visit>)> {
+    load_in_with(&folder(), session)
+}
+
 fn load_in(folder: &Path, session: &str) -> Option<Kept> {
+    load_in_with(folder, session).map(|(kept, _)| kept)
+}
+
+fn load_in_with(folder: &Path, session: &str) -> Option<(Kept, Vec<Visit>)> {
     let path = path_in(folder, session)?;
     use std::io::Read as _;
     let mut bytes = Vec::new();
@@ -286,8 +310,9 @@ fn load_in(folder: &Path, session: &str) -> Option<Kept> {
         return None;
     }
     let carried = clean_carried(&file.carried);
+    let visits = file.visits;
     let kept = Kept { title: file.title, pointer: file.pointer, stale: file.stale, rows: file.rows.into_iter().map(|row| (row.item.into_item(), row.by)).collect(), carried }.without_repeated_cards();
-    (!kept.is_empty()).then(|| kept.capped())
+    (!kept.is_empty()).then(|| (kept.capped(), visits))
 }
 
 /// The file of `session` is not wanted any more: its Thread was closed for good.

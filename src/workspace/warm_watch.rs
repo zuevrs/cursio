@@ -37,6 +37,9 @@ pub(super) struct Warm {
     last: Option<Opened>,
     /// How far this window is on the way to its first Thread: the time from when it is first in front is what an adapter is held for the first press of New Thread in.
     opening: Opening,
+    /// What the system last said of the machine's memory (`read_machine`), and when it was asked, by the window's clock: it is asked at most once in `warm::READ_EVERY` (`machine_at`).
+    machine: warm::Machine,
+    read_at: Option<Duration>,
 }
 
 /// Where the window is on the way to its first Thread (`warm::First`).
@@ -281,6 +284,29 @@ impl Warm {
         self.cooling.retain(|(cooled, _)| *cooled != product);
         self.cooling.push((product, now + warm::COOL_FOR));
     }
+
+    /// What the system says of the machine at `now`, by the window's clock: `read` is called the first time and then once `warm::READ_EVERY` has gone by since the last (`warm::reading_is_due`);
+    /// the look is made every second, and in between the last answer stands.
+    pub(super) fn machine_at(&mut self, now: Duration, read: impl FnOnce() -> warm::Machine) -> warm::Machine {
+        if warm::reading_is_due(self.read_at, now) {
+            self.machine = read();
+            self.read_at = Some(now);
+        }
+        self.machine
+    }
+}
+
+/// What the system says of the machine's memory now: how short of it the machine is (`memory::pressure::now`, one call of the system) and how much it has in all (asked once). Where the system
+/// says nothing there is room, and where the amount cannot be had it is 0. A test hears none of it: how short of memory the computer that runs it is must not change what a test shows, so a
+/// test is told what the system says (`Warm::machine_at`).
+#[cfg(not(test))]
+fn read_machine() -> warm::Machine {
+    warm::Machine { pressure: crate::memory::pressure::now(), memory: crate::memory::pressure::total_memory().unwrap_or(0) }
+}
+
+#[cfg(test)]
+fn read_machine() -> warm::Machine {
+    warm::Machine::default()
 }
 
 impl Workspace {
@@ -335,6 +361,8 @@ impl Workspace {
         }
         self.look_at_lent(now);
         self.warm.cooling.retain(|(_, until)| *until > now);
+        // How short of memory the machine is: asked of the system at most once in ten seconds, and only while adapters are held at all.
+        let machine = if on { self.warm.machine_at(now, read_machine) } else { warm::Machine::default() };
         let seen = if on { self.warm_panes(cx) } else { Vec::new() };
         let panes: Vec<Shown> = seen.iter().map(|(pane, _)| pane.clone()).collect();
         // What each holder would be started against now, as it stands.
@@ -395,6 +423,7 @@ impl Workspace {
             cool_until: &self.warm.cooling,
             last,
             first: first.as_ref().map(|(first, _)| first),
+            machine,
         };
         for action in warm::plan(&world) {
             match action {

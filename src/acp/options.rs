@@ -203,6 +203,26 @@ pub fn take_parsed_warm() -> Option<WarmWord> {
     PARSED_WARM.with(|cell| cell.borrow_mut().take())
 }
 
+thread_local! {
+    /// Whether the line said `--held` (the window holds every row of the session that `--resume` goes back to), kept beside the options as the model is, so that no list of `Options` that a test writes
+    /// out has to grow. The preview, which is begun before the engine, looks at it (`parsed_held`); the engine takes it when it is made (`Engine::rows_held`).
+    static PARSED_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn remember_parsed_held(held: bool) {
+    PARSED_HELD.with(|cell| cell.set(held));
+}
+
+/// Whether the line said `--held`, and not from then on.
+pub fn take_parsed_held() -> bool {
+    PARSED_HELD.with(|cell| cell.replace(false))
+}
+
+/// Whether the line said `--held`, left as it is for the engine to take.
+pub fn parsed_held() -> bool {
+    PARSED_HELD.with(std::cell::Cell::get)
+}
+
 #[cfg(test)]
 impl Options {
     /// Returns the granular `ToolScope` for this session (`none`, `read`, `panes`, `browser`, `git`, `all`, or
@@ -374,8 +394,10 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     remember_parsed_choices(None, None);
     remember_parsed_dirs(Vec::new());
     remember_parsed_warm(None);
+    remember_parsed_held(false);
     let mut added_dirs: Vec<PathBuf> = Vec::new();
     let mut warm_asked: Option<WarmWord> = None;
+    let mut held_asked = false;
     let mut prompt_file: Option<String> = None;
     let (mut effort_asked, mut mode_asked): (Option<String>, Option<String>) = (None, None);
     let mut options = Options {
@@ -488,6 +510,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
             }
             "--once" => options.once = true,
             "--unspoken" => options.unspoken = true,
+            "--held" => held_asked = true,
             "--list" => options.list = true,
             "--thoughts" => options.thoughts = true,
             "--omp-rpc" => options.omp_rpc = true,
@@ -539,6 +562,9 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     if options.unspoken && options.resume.is_none() {
         return Err("--unspoken says that nothing was ever said in the session that --resume goes back to: give the session to go back to too".to_string());
     }
+    if held_asked && options.resume.is_none() {
+        return Err("--held says that the window holds every row of the session that --resume goes back to: give the session to go back to too".to_string());
+    }
     if options.fork_at.is_some() && options.fork.is_none() {
         return Err("--fork-point names the message of a --fork: give the session to fork too".to_string());
     }
@@ -570,5 +596,6 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     remember_parsed_choices(effort_asked, mode_asked);
     remember_parsed_dirs(added_dirs);
     remember_parsed_warm(warm_asked);
+    remember_parsed_held(held_asked);
     Ok(options)
 }

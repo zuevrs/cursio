@@ -207,6 +207,7 @@ mod cursor_bridge;
 // A pane of omp that goes to its other form waits for the program it leaves to be gone, so that the form that comes finds the conversation's file free.
 mod omp_end_wait;
 mod quiet_switch;
+mod return_trip;
 mod kept_rows;
 mod quick_look;
 mod screen_link_list;

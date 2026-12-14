@@ -43,7 +43,7 @@ fn step(what: &str, status: StepStatus) -> Step {
 }
 
 fn line(verb: &str, rest: &str) -> LiveLine {
-    LiveLine { verb: verb.into(), rest: rest.into(), time: None, count: None, tries: None, stop: false, quiet: None, waits: None, not_stopped: None, ways: &[] }
+    LiveLine { verb: verb.into(), rest: rest.into(), time: None, count: None, tries: None, stop: false, quiet: None, waits: None, not_stopped: None, ways: &[], again: false, why: None }
 }
 
 // ---- the rows ---------------------------------------------------------------------------------------------------------------------
@@ -257,4 +257,14 @@ fn what_a_person_must_hear_when_it_begins_is_the_name_of_the_status() {
     let stopping = stopping_words(2);
     let (verb, rest) = stopping.split_once(' ').unwrap();
     assert_eq!(status_words(&line(verb, rest)), (stopping.clone(), String::new()), "a Stop on its way is said whole, with the helpers it ends");
+}
+
+#[test]
+fn why_a_stalled_turn_has_no_press_to_say_its_message_again_is_in_the_description_and_not_in_the_name() {
+    let mut open = line("Running", "cargo build --release");
+    open.why = Some("a call is still open".into());
+    assert_eq!(status_words(&open), ("Agent is working".to_string(), "Running cargo build --release, a call is still open".to_string()));
+    let mut changed = line("Working", "");
+    changed.why = Some("this turn has changed files".into());
+    assert_eq!(status_words(&changed), ("Agent is working".to_string(), "this turn has changed files".to_string()), "a line with no words of its own has the reason alone");
 }

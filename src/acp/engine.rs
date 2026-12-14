@@ -1087,6 +1087,10 @@ pub struct Engine {
     replay_told_person: bool,
     /// The session was gone back to by a load that told no message of the person and did not fail to tell: it was made and never spoken to, so the note of the first turn is still owed to it (`with_instructions_note`).
     resumed_unprompted: bool,
+    /// The window holds every row of the session that `--resume` goes back to (`--held`, `options::take_parsed_held`): a Thread that returns to an agent that was in it. What the agent tells of the
+    /// session is not told again, the quietest way back that it has is the one that is asked for, and a session that it will not open is no end of the Thread: a new one is begun in its place, silently,
+    /// and the window says so from the session that it is told it has (`session.rs`).
+    rows_held: bool,
     /// Whether the paragraph also says what a reply may draw (the config's `draw_visuals`), asked at the same requests. `cursio acp` sets it (`tells_visuals_by`); an engine that nobody set it for says nothing of it.
     tells_visuals: fn() -> bool,
     /// Whether the requests that begin a session of Claude Code ask for summaries of its thoughts (the config's `thinking_summaries`, `thinking_summaries.rs`), asked at the same requests. `cursio acp`
@@ -1430,6 +1434,7 @@ impl Engine {
             note_spent: false,
             replay_told_person: false,
             resumed_unprompted: false,
+            rows_held: super::options::take_parsed_held(),
             tells_visuals: super::system_paragraph::never,
             thinking_summaries: super::system_paragraph::never,
             can_image: false,

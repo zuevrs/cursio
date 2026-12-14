@@ -1242,6 +1242,47 @@ fn looks_as(tool: &Tool) -> Option<Verb> {
     })
 }
 
+/// What a call did, for the one question of whether it could have changed anything on the disk: the kind that the agent gave it (`read`, `edit`, `execute` ...), where a command that
+/// only looks is the read or the search that its row says it is (`looks_as`, as `count_tool` counts it). None for a call that is no work of the turn: one that never ran, and the update
+/// of the to-do list, which the plan card draws.
+pub fn work_kind(tool: &Tool) -> Option<&str> {
+    if !is_tool_that_ran(tool) || is_todo_update(&tool.title, &tool.kind) {
+        return None;
+    }
+    Some(match looks_as(tool) {
+        Some(Verb::Read) => "read",
+        Some(Verb::Search) => "search",
+        _ => tool.kind.as_str(),
+    })
+}
+
+/// The kinds of the calls that the last turn ran (`work_kind`), each once, in the order that they first came: what the turn did, as far as a question of what it could have changed
+/// needs to know. A call whose permission was refused did not run and is not here. A turn so long that its beginning is past what is looked through (`TURN`) has a call of the kind `other`
+/// in it, for what came before cannot be seen and is taken to have done anything.
+pub fn turn_kinds(items: &[Item]) -> Vec<String> {
+    let from = items.len().saturating_sub(TURN);
+    let turn = &items[from..];
+    let began = turn.iter().rposition(|item| matches!(item, Item::User { queued: false, .. }));
+    let turn = &turn[began.map_or(0, |at| at + 1)..];
+    let refused = refused_calls(turn);
+    let mut kinds: Vec<String> = Vec::new();
+    if began.is_none() && from > 0 {
+        kinds.push("other".to_string());
+    }
+    for item in turn {
+        let Item::Tool(tool) = item else { continue };
+        if refused.contains(tool.id.as_str()) {
+            continue;
+        }
+        if let Some(kind) = work_kind(tool)
+            && !kinds.iter().any(|known| known == kind)
+        {
+            kinds.push(kind.to_string());
+        }
+    }
+    kinds
+}
+
 /// Whether a call of a chat did not go well, as its row says it: the agent said that it failed, or a command ended with a code that was
 /// not 0 (OpenCode says `completed` of such a command, and the code is what tells). A call that has not ended is not one that failed, and
 /// one that was stopped was the person's stop: the footer of the turn says that, and no row of it is counted as a failure.

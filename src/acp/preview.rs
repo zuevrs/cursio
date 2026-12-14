@@ -76,7 +76,8 @@ pub fn begin(options: &Options, key: Option<&chat::Token>) -> Option<Arc<Gate>> 
 /// `begin`, with the word of `CURSIO_NO_PREVIEW` given (a test cannot set a variable that the other tests read).
 pub(super) fn begin_unless(options: &Options, key: Option<&chat::Token>, off: bool) -> Option<Arc<Gate>> {
     let (key, id) = (key?.clone(), options.resume.clone()?);
-    if options.fork.is_some() || options.side.is_some() || options.once || off {
+    // A return to a session that the window holds every row of (`--held`) needs none: it would put them there twice.
+    if options.fork.is_some() || options.side.is_some() || options.once || off || super::options::parsed_held() {
         return None;
     }
     let product = product_of(options)?;

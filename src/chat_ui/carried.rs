@@ -39,16 +39,23 @@ pub(super) fn facts_of(items: &[Item], ix: usize) -> Option<Facts> {
     let Item::User { text, queued: false, .. } = items.get(ix)? else { return None };
     let carried = handoff::carried_from(text)?;
     let above = &items[..ix];
-    let note = note_ahead(above)?.strip_prefix(CONTINUED)?;
-    let level = note.rsplit_once(" \u{b7} ").map(|(_, level)| level.trim().to_string()).filter(|level| !level.is_empty());
-    let turns = above.iter().filter(|item| matches!(item, Item::User { queued: false, text, .. } if handoff::carried_from(text).is_none())).count();
+    let note = note_ahead(above)?;
+    // The note of a switch says the level of what went along and the turns above it are what went. The note of a return to an agent that was in the Thread (`handoff::back`) has neither: what
+    // its card carries is only what the agent had not seen, which has no level and no count of turns above it.
+    let (level, turns) = match note.strip_prefix(CONTINUED) {
+        Some(rest) => (
+            rest.rsplit_once(" \u{b7} ").map(|(_, level)| level.trim().to_string()).filter(|level| !level.is_empty()),
+            above.iter().filter(|item| matches!(item, Item::User { queued: false, text, .. } if handoff::carried_from(text).is_none())).count(),
+        ),
+        None => (None, 0),
+    };
     Some(Facts { from: carried.from, turns, level, brief: carried.file })
 }
 
-/// The note of the switch among the few items just ahead of a message: its whole words (`Continued with Codex · Summary`).
+/// The note of the switch among the few items just ahead of a message: its whole words (`Continued with Codex · Summary`, or the note of a return, `Back in Claude Code's session of 14:10`).
 fn note_ahead(above: &[Item]) -> Option<&str> {
     above.iter().rev().take(NEAR).find_map(|item| match item {
-        Item::Note { text, bad: false } if text.starts_with(CONTINUED) => Some(text.as_str()),
+        Item::Note { text, bad: false } if handoff::is_seam(text) => Some(text.as_str()),
         _ => None,
     })
 }
@@ -96,6 +103,15 @@ fn level_shown(level: &str) -> String {
 pub(crate) fn note_shown(text: &str) -> Option<String> {
     if crate::i18n::english() {
         return None;
+    }
+    // The note of a return to an agent that was in the Thread keeps its English words as well (`handoff::back`); the window says them in its own.
+    match handoff::back::read_note(text) {
+        Some(handoff::back::Note::Back { agent, clock }) => return Some(tr_f!("Back in {agent}'s session of {clock}", agent = agent, clock = clock)),
+        Some(handoff::back::Note::Fresh { agent, why }) => {
+            let why = if why == handoff::back::Why::CannotLoad.words() { tr!("it cannot open an old one") } else { tr!("the old one could not be opened") };
+            return Some(tr_f!("A new session of {agent}: {why}", agent = agent, why = why));
+        }
+        None => {}
     }
     let rest = text.strip_prefix(CONTINUED)?;
     let (agent, level) = match rest.rsplit_once(" \u{b7} ") {

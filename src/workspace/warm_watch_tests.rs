@@ -683,3 +683,30 @@ fn the_adapter_held_for_an_opencode_screen_that_nobody_took_is_let_go_of_after_t
     assert_eq!(held(cx, &workspace), (Vec::new(), Vec::new()), "nobody took it, and the screen has been quiet for as long: it is let go of, and none is started in its place");
     assert!(!cool(cx, &workspace, Product::OpenCode));
 }
+
+// ---- the machine
+
+#[test]
+fn the_system_is_asked_how_short_of_memory_it_is_once_in_ten_seconds_and_the_last_answer_stands_between() {
+    use crate::memory::pressure::Pressure;
+    use crate::workspace::warm::Machine;
+    use crate::workspace::warm_watch::Warm;
+    let asked = std::cell::Cell::new(0u32);
+    let mut warm = Warm::default();
+    let mut at = |secs: u64, says: Pressure| {
+        warm.machine_at(Duration::from_secs(secs), || {
+            asked.set(asked.get() + 1);
+            Machine { pressure: says, memory: 64 << 30 }
+        })
+    };
+    assert_eq!(at(0, Pressure::Normal), Machine { pressure: Pressure::Normal, memory: 64 << 30 });
+    assert_eq!(asked.get(), 1, "the first look asks");
+    assert_eq!(at(1, Pressure::Critical).pressure, Pressure::Normal, "a second later what was said stands, and the system is not asked");
+    assert_eq!(at(9, Pressure::Critical).pressure, Pressure::Normal, "nor nine seconds later");
+    assert_eq!(asked.get(), 1);
+    assert_eq!(at(10, Pressure::Warn).pressure, Pressure::Warn, "ten seconds after it was asked it is asked again");
+    assert_eq!(asked.get(), 2);
+    assert_eq!(at(19, Pressure::Critical).pressure, Pressure::Warn, "and the new answer stands for as long");
+    assert_eq!(at(20, Pressure::Critical).pressure, Pressure::Critical);
+    assert_eq!(asked.get(), 3);
+}

@@ -6719,6 +6719,10 @@ File	Файл
 # src/chat_ui/carried.rs
 Carried over from {}	Перенесено из {}
 Continued with {agent}	Продолжено с {agent}
+Back in {agent}'s session of {clock}	Снова в сессии {agent} от {clock}
+A new session of {agent}: {why}	Новая сессия {agent}: {why}
+it cannot open an old one	он не умеет открывать прежнюю
+the old one could not be opened	прежнюю не удалось открыть
 {n} turn	{n} ход	{n} хода	{n} ходов
 Open the brief	Открыть сводку
 # src/chat_ui/code_blocks.rs
@@ -6918,6 +6922,9 @@ Open link	Открыть ссылку
 Planning next moves	Планирует следующие шаги
 no word for {took}	нет вестей уже {took}
 the connection stalled for {took}	связь зависла на {took}
+a call is still open	вызов ещё не завершён
+this turn has changed files	в этом ходе уже менялись файлы
+Stop and send again	Остановить и отправить снова
 Waiting for your answer? Press Stop, then reply	Ждёт ответа? Нажмите «Остановить» и ответьте
 Not stopped yet	Ещё не остановлено
 Stopping the agent and {n} subagent	Останавливаем агента и {n} субагента	Останавливаем агента и {n} субагентов	Останавливаем агента и {n} субагентов

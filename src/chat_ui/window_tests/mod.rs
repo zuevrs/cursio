@@ -622,6 +622,8 @@ mod ring_size;
 mod pill_goes;
 mod effort_menu_steady;
 mod live_line_stopping;
+// `Stop and send again` in a window: the press stops the turn once and says the same message once more.
+mod stall_retry;
 mod native_subagent_card;
 mod helper_card_model;
 mod helper_intro;

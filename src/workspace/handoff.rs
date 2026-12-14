@@ -492,6 +492,8 @@ impl Workspace {
         // The Thread goes on from the session of the old pane and from the ones that pane went on from: where rows go along, the new pane has all their talk, and the lists of
         // earlier sessions do not offer them while it is open (`Terminal::carries_sessions`).
         let carried = if items.is_empty() { Vec::new() } else { self.panes.get(&id).map(|pane| pane.terminal.read(cx).carried_if_replaced()).unwrap_or_default() };
+        // The stays of the agents that were in the Thread go on with its rows (`handoff::back`): a switch back to one of them is made from them.
+        let visits = if items.is_empty() { Default::default() } else { self.visits_of(id, cx) };
         let new_pane = self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx)?;
         // The words in the field go on with the Thread, in memory (`restore_after_restart`, below), and the pane that was let go of saved its field as it went (`replace_pane`): no draft of
         // it may keep them. A restart numbers the panes again, so the first new tab after it is given the number of this pane and would show them in a Thread that is not there.
@@ -504,6 +506,7 @@ impl Workspace {
             pane.terminal.update(cx, |terminal, cx| {
                 terminal.carries_title(title);
                 terminal.carries_sessions(carried);
+                terminal.carries_visits(visits);
                 terminal.seed_chat_meta(who, log_cwd, cx);
                 // Each row is put with the agent that said it: the Thread is with `who` now, and the rows before it may be another's.
                 for (item, by) in items {

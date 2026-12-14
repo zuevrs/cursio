@@ -103,6 +103,7 @@ impl Scene {
             cool_until: &self.cool,
             last: self.last.as_ref(),
             first: self.first.as_ref(),
+            machine: Machine::default(),
         };
         plan(&world)
     }
@@ -152,6 +153,7 @@ fn it_is_asked_for_from_two_seconds_after_the_window_was_first_in_front_to_three
         cool_until: &[],
         last: None,
         first: Some(&one),
+        machine: Machine::default(),
     };
     assert_eq!(plan(&world(secs(FIRST_AT) + QUIET_FOR - Duration::from_millis(1))), [], "1.999 s");
     assert_eq!(plan(&world(secs(FIRST_AT) + QUIET_FOR)), [start(CLAUDE)], "2 s");
@@ -180,6 +182,7 @@ fn an_agent_that_answers_at_once_is_not_held_for_and_the_card_says_when_the_wait
             cool_until: &[],
             last: None,
             first: Some(&one),
+            machine: Machine::default(),
         };
         assert_eq!(plan(&world).is_empty(), !starts, "a card that says {ms} ms");
     }

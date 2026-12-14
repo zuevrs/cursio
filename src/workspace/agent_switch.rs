@@ -16,7 +16,9 @@ use crate::chat_ui::agent_list::{self, AgentList, AgentRow, PickAgent};
 use crate::chat_ui::carried::CONTINUED;
 use crate::config::{AgentMenu, NewTabOpens};
 use crate::controls::{no_agent_found_line, AgentKind, Host};
+use crate::handoff::back::{self, Why};
 use crate::handoff::{self, Brief, HandoffMode, Origin, Where};
+use super::return_trip::{self, Trip};
 use crate::sessions::Product;
 
 /// What the line says when an agent chosen in the list of a Thread is not installed here: that it is not, and the way on. Where the card knows a line
@@ -1043,14 +1045,16 @@ impl Workspace {
         if !self.folder_is_there(cwd.as_deref(), cx) {
             return;
         }
-        let Some((items, who, session, kept, last_voice)) = self.panes.get(&pane).and_then(|held| {
+        let Some((items, who, session, kept, kept_from, last_voice)) = self.panes.get(&pane).and_then(|held| {
             let log = held.terminal.read(cx).chat()?;
             // What stays above the note is each row with the agent that said it: a Thread that went on before has more than one voice.
-            let kept = crate::chat_restart::seed_for_switch(&log.items).by_authors(log);
-            Some((log.items.clone(), log.who.clone(), log.session.clone(), kept, log.voices.last().map(|(_, name)| name.clone())))
+            let seed = crate::chat_restart::seed_for_switch(&log.items);
+            let kept = seed.by_authors(log);
+            Some((log.items.clone(), log.who.clone(), log.session.clone(), kept, seed.from, log.voices.last().map(|(_, name)| name.clone())))
         }) else {
             return;
         };
+        let mut visits = self.visits_of(pane, cx);
         // A Thread that has no agent of its own yet (one that was imported from a file) names the agent that said its rows last.
         let from_name = self
             .source_of_pane(pane, cx)
@@ -1064,6 +1068,12 @@ impl Workspace {
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         let (mode, extras) = self.handoff_choice(pane, cx);
         let extras = handoff::Extras { reads_threads: self.thread_reads_threads(&line, cwd.as_deref()), ..extras };
+        // The agent that leaves has a stay in the Thread now: where it began, what it had seen when it left, and which files it changed. A switch to the agent that leaves is no return to it.
+        let (leaving, going) = (return_trip::agent_key(&from_name), return_trip::agent_key(&entry.name));
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| i64::try_from(since.as_secs()).unwrap_or(0)).unwrap_or(0);
+        if let Some(stay) = back::departure(&leaving, session.as_deref(), &items, &kept_from, now) {
+            visits.leave(stay);
+        }
         let mut brief = Brief::from(&handoff::View {
             origin: Origin { product: from_name.clone(), session, folder: folder.clone(), branch: None },
             items: &items,
@@ -1072,6 +1082,7 @@ impl Workspace {
         // Nothing was asked that a brief could carry (only a thing the agent did): the old messages stay and the new agent starts with nothing to read.
         if brief.asks == 0 && brief.last.is_empty() {
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
+            self.keep_visits(pane, visits, cx);
             let new_pane = self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
             if wish && let Some(new_pane) = new_pane {
                 self.want_model_menu(new_pane, cx);
@@ -1079,18 +1090,35 @@ impl Workspace {
             return;
         }
         let (branch_dir, handoffs_dir, to_name, from_for_file) = (cwd.clone(), crate::config::data_dir().join("handoffs"), entry.name.clone(), from_name.clone());
+        // What the agent that is gone back to is asked: the rows that the switch carries, and whether its card says that it comes back to a session (the disk is looked at off the window's thread).
+        let (rows, can_go, reads_threads) = (kept.iter().map(|(item, _)| item.clone()).collect::<Vec<_>>(), going != leaving && return_trip::can_go_back(&line, &entry.name), extras.reads_threads);
         cx.spawn_in(window, async move |this, cx| {
-            let (markdown, saved) = cx
+            let (markdown, saved, plan, delta_saved, visits) = cx
                 .background_executor()
                 .spawn(async move {
                     brief.origin.branch = branch_dir.as_deref().and_then(handoff::branch_of);
                     let markdown = brief.to_markdown_for(mode, &extras, handoff::DEFAULT_LIMIT);
-                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0);
-                    let saved = handoff::save(&handoffs_dir, &from_for_file, &to_name, &markdown, now).ok();
-                    (markdown, saved)
+                    let stamp = u64::try_from(now).unwrap_or(0);
+                    let saved = handoff::save(&handoffs_dir, &from_for_file, &to_name, &markdown, stamp).ok();
+                    let origin = brief.origin.clone();
+                    let plan = if going == leaving {
+                        back::Plan { start: back::Start::First, delta: None }
+                    } else {
+                        back::plan_for(
+                            &going,
+                            &visits,
+                            &rows,
+                            can_go,
+                            |id| return_trip::file_is_there(&to_name, id),
+                            |unseen, touched| back::delta_markdown(origin, unseen, touched, reads_threads, handoff::DEFAULT_LIMIT),
+                        )
+                    };
+                    let delta_saved = plan.delta.as_deref().and_then(|text| handoff::save(&handoffs_dir, &from_for_file, &to_name, text, stamp).ok());
+                    (markdown, saved, plan, delta_saved, visits)
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), markdown, saved, wish, window, cx));
+            let trip = return_trip::Trip { visits, plan, delta_saved, now };
+            let _ = this.update_in(cx, |this, window, cx| this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), (markdown, saved), trip, wish, window, cx));
         })
         .detach();
     }
@@ -1106,8 +1134,8 @@ impl Workspace {
         kept: Vec<(chat::Item, String)>,
         mode: HandoffMode,
         (from_name, folder): (String, String),
-        markdown: String,
-        saved: Option<PathBuf>,
+        (markdown, saved): (String, Option<PathBuf>),
+        trip: Trip,
         wish: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -1126,16 +1154,53 @@ impl Workspace {
             Some(path) => handoff::first_prompt(&from_name, &folder, Where::File(path)),
             None => handoff::first_prompt(&from_name, &folder, Where::Inline(&markdown)),
         };
-        let note = format!("{CONTINUED}{} \u{b7} {}", entry.name, mode.word());
+        let unsent = unsent_brief_words(saved.as_deref());
         self.note_agent_used(cwd.as_deref(), &entry.id, cx);
+        // The stays of the agents that were in the Thread go on with it, with the one that this switch ends (`handoff::back`).
+        let Trip { visits, plan, delta_saved, now } = trip;
+        self.keep_visits(pane, visits, cx);
         // Where the last turn ended well and nothing waits in the field, the new agent has nothing to answer yet: the pointer goes as the first part of
         // the person's next message, and the field is ready at once (`quiet_switch`).
-        let new_pane = if self.switch_is_quiet(pane, cx) {
-            let prelude = handoff::quiet_prelude(&prompt);
-            self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, Some(prelude), None, window, cx)
+        let quiet = self.switch_is_quiet(pane, cx);
+        // An agent that was in the Thread is gone back to in its own session where it can be: it begins there, and it is told what it has not seen (`say_back_when_up`, once it is up and has said which
+        // session it is in). Otherwise the switch begins a new session as it always did, and the note says why where the agent had been in the Thread before.
+        let back_to = match &plan.start {
+            back::Start::Back(stay) => stay.session.as_deref().and_then(|session| return_trip::line_back(&line, &entry.name, session).map(|go| (go, session.to_string()))),
+            back::Start::First | back::Start::Fresh(_) => None,
+        };
+        // What the Thread says of the start, as a quiet note: which session it is in, and when it was left, or why a new one was begun. An agent that was never in the Thread says nothing more than it always did.
+        let told = plan.start.note(&entry.name, now, crate::os_time::utc_offset(std::time::SystemTime::now()));
+        let new_pane = if let Some((go, asked)) = back_to {
+            let trip = return_trip::Return {
+                key: return_trip::agent_key(&entry.name),
+                asked: asked.clone(),
+                back_note: told.unwrap_or_default(),
+                fresh_note: back::fresh_note(&entry.name, Why::Refused),
+                delta: plan.delta.as_deref().map(|text| (return_trip::delta_prompt(&from_name, &folder, text, delta_saved.as_deref()), unsent_brief_words(delta_saved.as_deref()))),
+                whole: (prompt, unsent),
+                quiet,
+            };
+            let new_pane = self.replace_chat_in_pane(pane, &go, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
+            if let Some(new_pane) = new_pane {
+                if let Some(terminal) = self.panes.get(&new_pane).map(|held| held.terminal.clone()) {
+                    terminal.update(cx, |terminal, _| terminal.goes_back_to(&asked));
+                }
+                self.say_back_when_up(new_pane, trip, window, cx);
+            }
+            new_pane
         } else {
-            let unsent = unsent_brief_words(saved.as_deref());
-            self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx)
+            let note = match (&plan.start, told) {
+                // The agent had a session to go back to and the line that goes back to it could not be made.
+                (back::Start::Back(_), _) => back::fresh_note(&entry.name, Why::NoSession),
+                (_, Some(note)) => note,
+                (_, None) => format!("{CONTINUED}{} \u{b7} {}", entry.name, mode.word()),
+            };
+            if quiet {
+                let prelude = handoff::quiet_prelude(&prompt);
+                self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, Some(prelude), None, window, cx)
+            } else {
+                self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx)
+            }
         };
         if wish && let Some(new_pane) = new_pane {
             self.want_model_menu(new_pane, cx);

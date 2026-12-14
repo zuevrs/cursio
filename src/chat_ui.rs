@@ -224,6 +224,8 @@ mod view_offers;
 mod recent_files;
 mod shared_index;
 mod view_hunks;
+// `Stop and send again` on a stalled stream (`live_line::stall_for`): the press, and the same message said once more when the stop is over.
+mod view_stall;
 mod view_strips;
 mod foot_row;
 mod foot_chips;
@@ -1739,6 +1741,9 @@ pub struct ChatView {
     /// The failed turn that `Try again` said once (the row of its footer) and how many rows the conversation had then: the button stays drawn
     /// until the agent takes the message up, and a second press before that is the same press (`retry`).
     retry_said: Option<(usize, usize)>,
+    /// The message of a stalled turn that `Stop and send again` stopped, until the stop is over and it was said once more (`view_stall`): a second press while it waits is the first one again, and a turn
+    /// that ended well on its own is not said again.
+    send_again: Option<view_stall::SendAgain>,
     /// The failed turn whose card over the field the person put away with its cross (the row of its footer and the words it ended with): the card stays away
     /// for that failure and is there again for the next one (`error_card`).
     error_dismissed: Option<(usize, String)>,
@@ -2282,6 +2287,7 @@ impl ChatView {
                 this.info_sheet_follows(cx);
                 this.keep_time(cx);
                 this.approval_follows(cx);
+                this.send_again_follows(cx);
                 cx.notify();
             }),
             cx.on_app_quit(|this, cx| {
@@ -2478,6 +2484,7 @@ impl ChatView {
             stop_wait: Default::default(),
             stops_pressed: 0,
             retry_said: None,
+            send_again: None,
             error_dismissed: None,
             sign_in_asked: None,
             draws_foot: std::cell::Cell::new(false),

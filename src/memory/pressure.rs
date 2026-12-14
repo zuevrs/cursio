@@ -43,9 +43,10 @@ fn limit_for(total: Option<u64>) -> usize {
     (bytes.saturating_mul(AT_16_GIB) / (16 * GIB)).clamp(4, 24) as usize
 }
 
-/// The memory of this computer, in bytes, asked once. A test has none to say, so what a test sees of the limit is the same on every computer.
+/// The memory of this computer, in bytes, asked once. A test has none to say, so what a test sees of the limit is the same on every computer. The window asks it too, for how many
+/// adapters it may hold ahead (`workspace::warm::most_all`).
 #[cfg(all(feature = "gui", not(test)))]
-fn total_memory() -> Option<u64> {
+pub(crate) fn total_memory() -> Option<u64> {
     static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     *TOTAL.get_or_init(physical::bytes)
 }

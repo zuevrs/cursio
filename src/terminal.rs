@@ -1542,7 +1542,7 @@ impl Terminal {
     /// A row that the window makes for the conversation (what an undo of a turn did), which the program that tells it knows nothing of.
     pub fn chat_put(&mut self, item: chat::Item, cx: &mut Context<Self>) {
         // The note of a switch of agent is a row above the agent's own session, and is put again where the session is told from its beginning.
-        if matches!(&item, chat::Item::Note { text, bad: false } if text.starts_with(crate::handoff::CONTINUED)) {
+        if matches!(&item, chat::Item::Note { text, bad: false } if crate::handoff::is_seam(text)) {
             self.keep_above(&item, "");
         }
         let begins = self.chat.is_none();

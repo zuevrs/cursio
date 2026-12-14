@@ -932,17 +932,21 @@ impl Engine {
             return;
         };
         // Going back to a session: the agent tells what was said in it (`session/load`) where it can, and where it
-        // cannot, only goes on from it (`session/resume`), and what was said is not shown.
-        let method = if self.can_load {
+        // cannot, only goes on from it (`session/resume`), and what was said is not shown. Where the window holds every row of it already (`rows_held`) and the agent can do either, it is asked to
+        // go on from it: there is nothing to tell again.
+        let method = if self.can_load && !(self.rows_held && self.can_resume) {
             "session/load"
         } else if self.can_resume {
             "session/resume"
         } else if self.chat.on && !self.waking && self.opts.resume.is_some() {
             // An agent that can neither load a session nor go on from one cannot be gone back to after the app was closed. A Thread that a window shows begins a new session and says so,
             // quietly, in the place of the rows it could not be told of: the rows that the window already holds stay (`Event::PreviewKept`, as for an agent that could not tell the
-            // session). It never begins a new one without saying; a program with no window to say it to ends, as it did.
+            // session). It never begins a new one without saying; a program with no window to say it to ends, as it did. A return that the window holds the rows of says nothing here: the window
+            // finds that the session it asked for is not the one it has, and says so itself.
             self.opts.resume = None;
-            self.replay_failed = Some(tr_f!("Started a new session: {} cannot go back to an earlier one", self.who));
+            if !std::mem::take(&mut self.rows_held) {
+                self.replay_failed = Some(tr_f!("Started a new session: {} cannot go back to an earlier one", self.who));
+            }
             self.ask_for_a_session_of_its_own(id, &cwd, &servers, out);
             return;
         } else {
@@ -1059,6 +1063,7 @@ impl Engine {
         }
         if (self.opts.resume.is_some() || self.forked.is_some())
             && self.opts.side.is_none()
+            && !self.rows_held
             && self.replayed == 0
             && let Some(updates) = crate::vendors::local_history(self.vendor(), &session, &self.opts.cwd)
         {
@@ -1076,7 +1081,8 @@ impl Engine {
         // A session that was gone back to by a load, told no message of the person and was not one that failed to tell, was made and never spoken to: it has had no first turn, so the note of the
         // first turn is still owed to it (`with_instructions_note`). A fork, and a session that is only gone on from (`session/resume`: it tells none of what was said), has had its turns.
         // An agent that only resumes tells nothing of what was said, so the wire cannot say that nothing was: the Thread's own record does (`Options::unspoken`), and a person's message that the agent did tell outweighs it.
-        self.resumed_unprompted = (loaded && self.opts.resume.is_some() && self.opts.fork.is_none() && replay_failed.is_none() && !self.replay_told_person)
+        // A return that the window holds the rows of tells none of the session either (`rows_held`): the silence says nothing of it, and it has had its turns.
+        self.resumed_unprompted = (loaded && !self.rows_held && self.opts.resume.is_some() && self.opts.fork.is_none() && replay_failed.is_none() && !self.replay_told_person)
             || (self.opts.unspoken && self.opts.resume.is_some() && self.opts.fork.is_none() && !self.replay_told_person);
         // What could not be read of the history is said once, after its rows (`waits.rs`).
         if loaded {
@@ -1326,6 +1332,14 @@ impl Engine {
                 self.window(out, chat::Event::Note { text: words.to_string(), bad: false });
             }
             return;
+        }
+        // A return to a session of which the window holds every row (`rows_held`) that the agent would not open is no end of the Thread: a new session is begun in its place, and nothing is said here. The window
+        // knows it from the session that it is told it has (`Event::Hello` names another than the one that it asked for), and says so in its own words, and tells the new session all that was said.
+        if self.rows_held && self.opts.resume.is_some() && self.opts.fork.is_none() && !self.waking && !failure.wants_signing_in() {
+            self.rows_held = false;
+            self.replaying = false;
+            self.opts.resume = None;
+            return self.new_session(out);
         }
         // A fork at a message that the bridge could not place (no message has that text, or not so many of them) is never made into a fork of the whole session, which would keep what the person
         // cut away, nor into a new session that knows nothing of it: the Thread ends and says so, and the session it came from is as it was.

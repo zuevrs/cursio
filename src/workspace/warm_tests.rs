@@ -1,6 +1,7 @@
 //! The rule of the warm adapter as data (`warm::plan`): what starts one, what does not, what is held for the Thread opened last, and one test for each reason to let
 //! one go. The rule reads no clock and no window, so every test says the time as a number and nothing waits.
 use super::warm::*;
+use crate::memory::pressure::Pressure;
 use crate::sessions::Product;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -20,13 +21,15 @@ fn folder() -> PathBuf {
     PathBuf::from("/work/app")
 }
 
-/// The cards as the first commit of this change leaves them for the tests of the rule: a time for Claude Code, OpenCode and (so that a third agent can be
+/// The cards as the first commit of this change leaves them for the tests of the rule: a time for Claude Code, OpenCode, Cursor Agent and (so that a third and a fourth agent can be
 /// told apart from the limit) Codex, none for omp.
 fn card(product: Product) -> Option<Duration> {
     if product == CLAUDE {
         Some(Duration::from_millis(530))
     } else if product == OPENCODE {
         Some(Duration::from_millis(2500))
+    } else if product == CURSOR {
+        Some(Duration::from_millis(1310))
     } else if product == CODEX {
         Some(Duration::from_millis(900))
     } else {
@@ -71,11 +74,12 @@ struct Scene {
     stamp: u64,
     cool: Vec<(Product, Duration)>,
     last: Option<Last>,
+    machine: Machine,
 }
 
 impl Scene {
     fn at(now: u64) -> Scene {
-        Scene { now, on: true, front: Front::Here, panes: Vec::new(), held: Vec::new(), stamp: 7, cool: Vec::new(), last: None }
+        Scene { now, on: true, front: Front::Here, panes: Vec::new(), held: Vec::new(), stamp: 7, cool: Vec::new(), last: None, machine: Machine::default() }
     }
 
     fn plan(&self) -> Vec<Action> {
@@ -99,6 +103,7 @@ impl Scene {
             last: self.last.as_ref(),
             // The first Thread of a window is `warm_first_tests`'s: none of these scenes has one.
             first: None,
+            machine: self.machine,
         };
         plan(&world)
     }
@@ -155,7 +160,7 @@ fn the_card_must_say_the_wait_is_worth_a_process() {
         let last = opened(CLAUDE, 490);
         for (panes, last) in [(&screens[..], None), (&threads[..], last.as_ref())] {
             let world =
-                World { now: secs(500), on: true, front: Front::Here, panes, held: &[], card: &card, on_screen: &|_| false, stamp_now: &stamp_now, cool_until: &[], last, first: None };
+                World { now: secs(500), on: true, front: Front::Here, panes, held: &[], card: &card, on_screen: &|_| false, stamp_now: &stamp_now, cool_until: &[], last, first: None, machine: Machine::default() };
             assert_eq!(plan(&world).is_empty(), !starts, "a card that says {ms} ms, for {panes:?}");
         }
     }
@@ -574,6 +579,8 @@ fn world_with_only(why: Why) -> Scene {
             scene.held = vec![held_for_last(CLAUDE, ready_since(450))];
             scene.last = opened(OPENCODE, 490);
         }
+        // The system says it is about to end programs: nothing is held, whatever else is so.
+        Why::Pressure => scene.machine = Machine { pressure: Pressure::Critical, memory: 0 },
     }
     scene
 }
@@ -634,4 +641,136 @@ fn a_dead_adapter_is_told_before_anything_else_about_it() {
     let mut scene = Scene::at(500);
     scene.held = vec![Held { alive: false, ..held(CLAUDE, ready_since(450)) }];
     assert_eq!(scene.plan(), [drop_for(CLAUDE, Why::Gone)]);
+}
+
+// ---- what the machine says: how short of memory it is, and how much it has
+
+const GIB: u64 = 1 << 30;
+
+fn machine(pressure: Pressure, gib: u64) -> Machine {
+    Machine { pressure, memory: gib * GIB }
+}
+
+/// A window with a quiet screen of each agent in `wanted` (so each asks for an adapter), `held` already held for as many (answered, and started a hundred seconds ago), on a machine that says
+/// `pressure` and has `gib` GiB of memory.
+fn on_machine(pressure: Pressure, gib: u64, wanted: &[Product], held_for: &[Product]) -> Scene {
+    let mut scene = Scene::at(500);
+    scene.machine = machine(pressure, gib);
+    scene.panes = wanted.iter().map(|agent| screen(*agent, 5)).collect();
+    scene.held = held_for.iter().map(|agent| Held { began: secs(400), ..held(*agent, ready_since(450)) }).collect();
+    scene
+}
+
+#[test]
+fn the_most_that_may_be_held_in_all_follows_the_pressure_and_the_memory_of_the_machine() {
+    // What the system says, how much memory the machine has (bytes), and how many may be held in all.
+    let table: &[(Pressure, u64, usize)] = &[
+        (Pressure::Normal, 0, 2),
+        (Pressure::Normal, 8 * GIB, 2),
+        (Pressure::Normal, 16 * GIB, 2),
+        (Pressure::Normal, 32 * GIB - 1, 2),
+        (Pressure::Normal, 32 * GIB, 3),
+        (Pressure::Normal, 48 * GIB, 3),
+        (Pressure::Normal, 64 * GIB - 1, 3),
+        (Pressure::Normal, 64 * GIB, 4),
+        (Pressure::Normal, 128 * GIB, 4),
+        (Pressure::Normal, 4096 * GIB, 4),
+        (Pressure::Warn, 0, 2),
+        (Pressure::Warn, 16 * GIB, 2),
+        (Pressure::Warn, 32 * GIB, 2),
+        (Pressure::Warn, 64 * GIB, 2),
+        (Pressure::Warn, 4096 * GIB, 2),
+        (Pressure::Critical, 0, 0),
+        (Pressure::Critical, 16 * GIB, 0),
+        (Pressure::Critical, 64 * GIB, 0),
+        (Pressure::Critical, 4096 * GIB, 0),
+    ];
+    for (pressure, memory, most) in table {
+        assert_eq!(most_all(Machine { pressure: *pressure, memory: *memory }), *most, "{pressure:?}, {memory} bytes");
+    }
+    assert_eq!((MOST_ALL, MOST_WITH_ROOM, MOST_PER_AGENT), (2, 4, 1));
+}
+
+#[test]
+fn what_is_started_and_what_is_let_go_of_follows_the_machine() {
+    // Four agents that have a number in their card, each with a quiet screen: the slowest to answer is asked for first.
+    let all = [CLAUDE, OPENCODE, CURSOR, CODEX];
+    let in_order = [OPENCODE, CURSOR, CODEX, CLAUDE];
+    let starts = |agents: &[Product]| agents.iter().map(|agent| start(*agent)).collect::<Vec<Action>>();
+    // Two screens of one agent, which is one adapter however much room there is: for the one that has been quiet the longer.
+    let mut twice = on_machine(Pressure::Normal, 128, &[CLAUDE], &[]);
+    twice.panes.push(Pane { folder: PathBuf::from("/work/other"), ..screen(CLAUDE, 9) });
+    let for_the_other = vec![Action::Start { product: CLAUDE, folder: PathBuf::from("/work/other"), for_last: false }];
+    let cases: Vec<(&str, Scene, Vec<Action>)> = vec![
+        ("room, 16 GiB: the two in all", on_machine(Pressure::Normal, 16, &all, &[]), starts(&in_order[..2])),
+        ("room, memory not known: the two in all", on_machine(Pressure::Normal, 0, &all, &[]), starts(&in_order[..2])),
+        ("room, 32 GiB: a third", on_machine(Pressure::Normal, 32, &all, &[]), starts(&in_order[..3])),
+        ("room, 64 GiB: a fourth", on_machine(Pressure::Normal, 64, &all, &[]), starts(&in_order)),
+        ("room, 64 GiB, two held: the rest fill the places", on_machine(Pressure::Normal, 64, &all, &[OPENCODE, CURSOR]), starts(&in_order[2..])),
+        ("room, 64 GiB, all four held: nothing more", on_machine(Pressure::Normal, 64, &all, &in_order), Vec::new()),
+        ("room, 128 GiB, two screens of one agent: still one for an agent", twice, for_the_other),
+        ("short, 64 GiB: the two in all, as without the memory", on_machine(Pressure::Warn, 64, &all, &[]), starts(&in_order[..2])),
+        ("short, 64 GiB, two held: nothing more", on_machine(Pressure::Warn, 64, &all, &[OPENCODE, CURSOR]), Vec::new()),
+        ("about to end programs: none is started", on_machine(Pressure::Critical, 64, &all, &[]), Vec::new()),
+        (
+            "about to end programs: every one that is held goes, and none is started in its place",
+            on_machine(Pressure::Critical, 64, &all, &[OPENCODE]),
+            vec![drop_for(OPENCODE, Why::Pressure)],
+        ),
+    ];
+    for (what, scene, wanted) in cases {
+        assert_eq!(scene.plan(), wanted, "{what}");
+    }
+}
+
+#[test]
+fn what_is_over_what_the_machine_may_hold_is_let_go_of_the_one_wanted_least_lately_first() {
+    // Four held, each for a screen that was written to this long ago (5, 10, 20 and 40 s): the longer ago, the less lately it was wanted.
+    let mut scene = Scene::at(500);
+    scene.panes = vec![screen(OPENCODE, 5), screen(CURSOR, 10), screen(CODEX, 20), screen(CLAUDE, 40)];
+    scene.held = [OPENCODE, CURSOR, CODEX, CLAUDE].map(|agent| Held { began: secs(400), ..held(agent, ready_since(450)) }).to_vec();
+    scene.machine = machine(Pressure::Normal, 64);
+    assert_eq!(scene.plan(), [], "with room all four stay");
+    scene.machine = machine(Pressure::Warn, 64);
+    assert_eq!(scene.plan(), [drop_for(CLAUDE, Why::Pressure), drop_for(CODEX, Why::Pressure)], "the first word of trouble leaves two: the two wanted most lately");
+    scene.machine = machine(Pressure::Critical, 64);
+    assert_eq!(scene.plan(), [CLAUDE, CODEX, CURSOR, OPENCODE].map(|agent| drop_for(agent, Why::Pressure)), "the last word lets go of every one at once, the one wanted least lately first");
+    // A Thread of the agent that runs wants its adapter now, and the Thread opened last wanted its own when it was opened: the screen that nobody has written to for longest goes first.
+    let mut scene = Scene::at(500);
+    scene.panes = vec![thread(CLAUDE), screen(OPENCODE, 100), screen(CODEX, 50)];
+    scene.last = opened(CLAUDE, 495);
+    scene.held = vec![
+        Held { began: secs(400), ..held_for_last(CLAUDE, ready_since(450)) },
+        Held { began: secs(400), ..held(OPENCODE, ready_since(450)) },
+        Held { began: secs(400), ..held(CODEX, ready_since(450)) },
+    ];
+    scene.machine = machine(Pressure::Warn, 16);
+    assert_eq!(scene.plan(), [drop_for(OPENCODE, Why::Pressure)], "three are held and two may be: the screen quiet the longest");
+    // One that is let go of for another reason is told for that reason, and the rest for the machine.
+    scene.machine = machine(Pressure::Critical, 16);
+    scene.held[2].alive = false;
+    assert_eq!(scene.plan(), [drop_for(CODEX, Why::Gone), drop_for(OPENCODE, Why::Pressure), drop_for(CLAUDE, Why::Pressure)]);
+}
+
+#[test]
+fn an_agent_whose_card_gives_no_time_is_never_held_whatever_the_machine_says() {
+    for pressure in [Pressure::Normal, Pressure::Warn, Pressure::Critical] {
+        for gib in [0, 16, 32, 64, 256] {
+            let mut scene = Scene::at(500);
+            scene.machine = machine(pressure, gib);
+            scene.panes = vec![screen(OMP, 30), thread(OMP)];
+            scene.last = opened(OMP, 490);
+            assert_eq!(scene.plan(), [], "{pressure:?}, {gib} GiB: omp answers at once");
+        }
+    }
+}
+
+#[test]
+fn the_system_is_asked_the_first_time_and_then_once_in_ten_seconds() {
+    assert!(reading_is_due(None, secs(0)), "never asked");
+    for (now_ms, due) in [(100_000u64, false), (100_001, false), (109_999, false), (110_000, true), (110_001, true), (500_000, true)] {
+        assert_eq!(reading_is_due(Some(secs(100)), Duration::from_millis(now_ms)), due, "{now_ms} ms, asked at 100 s");
+    }
+    assert!(!reading_is_due(Some(secs(100)), secs(50)), "a clock that stands before the last asking is no reason to ask");
+    assert_eq!(READ_EVERY, secs(10));
 }
