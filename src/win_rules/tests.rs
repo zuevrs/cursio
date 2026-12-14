@@ -1443,6 +1443,39 @@ fn every_chord_that_a_place_gives_chord_or_is_one_the_key_map_can_read() {
     assert!(unread.is_empty(), "a chord that the key map cannot read is left as the Mac's glyphs on a PC:\n{}", unread.join("\n"));
 }
 
+/// A place that writes the Mac's glyphs of a command's keys beside its id (`keys_or("close-pane", "⌘W")`) writes one of the chords that the table gives the command: the table is the master of
+/// what a place says, and glyphs that it does not bind say a key that does nothing.
+#[cfg(feature = "gui")]
+#[test]
+fn every_glyph_that_a_place_writes_beside_a_command_is_one_the_table_binds() {
+    let mut stray = Vec::new();
+    for source in program_sources(root()) {
+        for (at, (line, code)) in source.text.lines().zip(source.code.lines()).enumerate() {
+            if source.kept.get(at) != Some(&true) {
+                continue;
+            }
+            for call in ["keys_or(\"", "tip_keys(\""] {
+                for (found, _) in line.match_indices(call) {
+                    // `keys_or("id", "glyphs")`: the pieces between the quotes are the id, the comma, and the glyphs. A call that gives the words another way is not read.
+                    let mut pieces = line[found + call.len()..].split('"');
+                    let (Some(id), Some(between), Some(glyphs)) = (pieces.next(), pieces.next(), pieces.next()) else { continue };
+                    if between.trim() != "," || code.as_bytes().get(found) != line.as_bytes().get(found) {
+                        continue;
+                    }
+                    let Some(row) = crate::keymap::table::row_of(id) else { continue };
+                    let glyphs = unescaped(glyphs);
+                    let said = crate::keymap::chord::Chord::typed(&glyphs);
+                    let binds = row.default_chords().iter().filter_map(|word| crate::keymap::chord::Chord::parse(word)).any(|chord| Some(&chord) == said.as_ref());
+                    if !binds {
+                        stray.push(format!("{}:{}: `{glyphs}` is none of the keys that the table gives `{id}` (src/keymap/table.rs)", source.name, at + 1));
+                    }
+                }
+            }
+        }
+    }
+    assert!(stray.is_empty(), "a place that says keys by hand says the ones that the table binds:\n{}", stray.join("\n"));
+}
+
 /// A line that a place gives `file_words` has a form for Windows: the function says a line that it does not know as it was, and that would leave the Mac's word in a Windows window.
 #[cfg(feature = "gui")]
 #[test]

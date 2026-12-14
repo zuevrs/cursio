@@ -158,3 +158,8 @@ mod windows_keeps_tests;
 // A key put on a command that another command has: taken from it, both lines written together, and both given back by the way back.
 #[cfg(test)]
 mod remap_take_tests;
+// Four more Cyrillic layouts read the way the nine are, and the laws of the keys that need no window: what a place says of a command's keys, the groups of the page, the study of the layouts.
+#[cfg(test)]
+pub(crate) mod cyrillic_fixtures_tests;
+#[cfg(test)]
+mod key_laws_tests;

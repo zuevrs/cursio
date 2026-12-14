@@ -141,9 +141,15 @@ pub fn keys_or(id: &str, mac: &'static str) -> Option<&'static str> {
     keys_or_as(windows_keys(), id, mac)
 }
 
-/// `keys_or` for a window of a PC (`pc`) or not, so that one test says both.
+/// `keys_or` for a window of a PC (`pc`) or not, so that one test says both. A Mac keeps the place's words only while the keys are the ones that Cursio gives: once the file gave the
+/// command keys of its own the place says what the window binds now, as the palette does, so that a tooltip never names a key that no longer works.
 pub fn keys_or_as(pc: bool, id: &str, mac: &'static str) -> Option<&'static str> {
-    if pc { hint_as(true, id).map(kept) } else { Some(mac) }
+    if pc || changed(id) { hint_as(pc, id).map(kept) } else { Some(mac) }
+}
+
+/// Whether the file gave command `id` keys of its own (a list of none is a command with no key), so that the words that a place wrote for the keys that Cursio gives are no longer the keys.
+fn changed(id: &str) -> bool {
+    row_of(id).is_some_and(|row| LIVE.with(|live| given(row, &live.borrow().keys).is_some()))
 }
 
 /// `keys_or` for the keys of a tooltip, which `widgets::tip` takes as an owned text.
@@ -179,15 +185,16 @@ fn secondary_name_as(pc: bool) -> &'static str {
     kept(if pc { name.pc_words() } else { name.mac_glyphs() })
 }
 
-/// The keys of Go to tab `number` (1 to 9), as a row of the palette says them: the secondary key and the number on a Mac and on Linux (`⌘3`), and on a PC what the window binds
-/// for that tab (`Ctrl+3`, which `windows.rs` gives), or none where a person took the key away.
+/// The keys of Go to tab `number` (1 to 9), as a row of the palette says them: the secondary key and the number on a Mac and on Linux (`⌘3`) while the keys are the ones that Cursio gives,
+/// and what the window binds for that tab otherwise (on a PC `Ctrl+3`, which `windows.rs` gives), or none where a person took the key away.
 pub fn tab_keys(number: usize) -> Option<String> {
     tab_keys_as(windows_keys(), number)
 }
 
 /// `tab_keys` for a window of a PC (`pc`) or not, so that one test says both.
 fn tab_keys_as(pc: bool, number: usize) -> Option<String> {
-    if pc { hint_as(true, &format!("tab-{number}")) } else { Some(format!("{}{number}", Mods::secondary(false).mac_glyphs())) }
+    let id = format!("tab-{number}");
+    if pc || changed(&id) { hint_as(pc, &id) } else { Some(format!("{}{number}", Mods::secondary(false).mac_glyphs())) }
 }
 
 /// The keys of a place that has them on a Mac and no key on a PC (a key that only the Mac's window reads, and no chord of the key table stands for): on a Mac and on Linux the

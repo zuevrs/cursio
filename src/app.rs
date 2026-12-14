@@ -1083,6 +1083,9 @@ mod stop_agent_menu_tests;
 // The second chords of five commands (b3527 to b3531) in the keymap itself.
 #[cfg(all(test, feature = "offscreen"))]
 mod second_chords_keys_tests;
+// The laws of the keys over the keymap itself: one action to a chord in a context, every bound action a row or a field's, and the four Cyrillic layouts of the study.
+#[cfg(all(test, feature = "offscreen"))]
+mod key_laws_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {
