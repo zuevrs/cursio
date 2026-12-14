@@ -6,7 +6,8 @@
 //! stands as it did before the channel was read.
 
 use crate::vendors::update_feed::Channel;
-use std::path::Path;
+use crate::vendors::VendorSpec;
+use std::path::{Path, PathBuf};
 
 /// The largest settings file that is read: a settings file is a few hundred bytes, and one past this is not what the agent wrote.
 const MOST_BYTES: u64 = 1024 * 1024;
@@ -20,6 +21,12 @@ pub fn named_in(text: &str, key: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
     let word = value.as_object()?.get(key)?.as_str()?.trim();
     (!word.is_empty() && word.len() <= MOST_LETTERS && word.chars().all(|letter| letter.is_ascii_alphabetic())).then(|| word.to_ascii_lowercase())
+}
+
+/// The folder of an agent's own settings, as the pass and the look at the files read it. A build of the tests has none that exists (the home of the process is the person's, and no test reads it):
+/// a test that wants one gives its own (`agents::reach_on`, `reread::reread_in`).
+pub fn home_of(spec: &VendorSpec) -> PathBuf {
+    if cfg!(test) { PathBuf::from("/nonexistent/agent-home") } else { spec.current_home() }
 }
 
 /// Whether the settings file in `folder` (the agent's own) names the channel that trails the feed (`Channel::word`): none of the ways of saying nothing (see the top of the file) is a yes.

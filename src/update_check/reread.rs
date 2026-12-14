@@ -5,11 +5,14 @@
 //! stands there. So what is kept of an agent's version is kept FOR a file (`Record::agents_files`: where it is, how big it is and when it changed, the key that `catalogue_versions` keeps a version
 //! by), and `reread` looks at the file that the rule names now (`agents::find`) and reads the version again where that is not the file that the kept version was read from.
 //!
+//! The settings that name an agent's release channel (`channel`) are looked at with the file: a person who leaves the channel that held an offer back, while the window is open, has the offer that the
+//! channel hid again before the next day's pass. Going the other way needs the channel's page for its newest, which is the feed's to ask, and is left to that pass.
+//!
 //! Nothing of the feed is asked here and nothing of the day's look is touched (`Record::agents_answered`, `answered`): what `Checked ...` says is when the feed was looked at, and that does not change when a
 //! file does. The window runs this off its own thread (`workspace/update_reread.rs`).
 
-use super::{agents, way, Record};
-use crate::vendors::VendorId;
+use super::{agents, channel, way, Record};
+use crate::vendors::{VendorId, VendorSpec};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -57,6 +60,20 @@ impl Record {
         self.agents_files.retain(|entry| entry.split_once(' ').map(|(has, _)| has) != Some(key));
         self.agents_files.push(format!("{key} {word}"));
     }
+
+    /// Forgets the newest that the way of the agent with this key was held to (`agents_ways`): the way stays, and no limit is known, which is what the pass keeps for a copy of the agent's own installer
+    /// that no channel holds back (no entry at all).
+    pub fn drop_limit(&mut self, key: &str) {
+        let (came, limit) = self.way_of(key);
+        let limited = limit.is_some();
+        let Some(at) = self.agents_ways.iter().position(|entry| entry.split(' ').next() == Some(key)).filter(|_| limited) else { return };
+        match came.word() {
+            Some(word) => self.agents_ways[at] = format!("{key} {word}"),
+            None => {
+                self.agents_ways.remove(at);
+            }
+        }
+    }
 }
 
 /// The record after a pass: the file that each agent's version was read from, for the agents that the pass made a look of (`agents::learn_with`). An agent that has no look, or whose file could not be looked
@@ -84,11 +101,15 @@ pub struct Reread {
     pub file: String,
     /// The version that it says.
     pub installed: String,
+    /// The agent's own settings no longer name the channel whose newest held its offer back (`channel_left`): that limit goes with this (`Record::drop_limit`). The program was not started for it, and
+    /// `installed` is the version that was kept.
+    pub channel_left: bool,
 }
 
-/// The agents of `record` that have a look, whose version was not read from the file that the rule names now as it is now, read again, in the order of the record. The programs are those of `dirs`
-/// (`agents::find`), and an agent in `skip` (its update runs) is left alone. A program that says no version is not taken for one: it is left out, and is read again the next time. One at a time,
-/// `agents::PAUSE` apart, each given the time of every read of a version (`agents::read_at`); what it starts is bounded by the number of agents that there are.
+/// The agents of `record` that have a look, whose version was not read from the file that the rule names now as it is now, read again, in the order of the record, and those whose settings have left the
+/// channel that held their offer back (`channel_left`), which are not read. The programs are those of `dirs` (`agents::find`), and an agent in `skip` (its update runs) is left alone. A program that says
+/// no version is not taken for one: it is left out, and is read again the next time. One at a time, `agents::PAUSE` apart, each given the time of every read of a version (`agents::read_at`); what it
+/// starts is bounded by the number of agents that there are.
 pub fn reread(record: &Record, dirs: &[PathBuf], skip: &[&str]) -> Vec<Reread> {
     reread_by(record, dirs, skip, agents::PAUSE, |vendor, program| agents::read_at(vendor, program, dirs))
 }
@@ -101,7 +122,20 @@ pub(super) fn reread_by(
     pause: Duration,
     read: impl Fn(VendorId, &Path) -> Result<String, String>,
 ) -> Vec<Reread> {
+    reread_in(record, dirs, skip, pause, read, channel::home_of)
+}
+
+/// `reread_by` with the folder of each agent's own settings given, where a test stages a settings file of its own.
+pub(super) fn reread_in(
+    record: &Record,
+    dirs: &[PathBuf],
+    skip: &[&str],
+    pause: Duration,
+    read: impl Fn(VendorId, &Path) -> Result<String, String>,
+    home: impl Fn(&VendorSpec) -> PathBuf,
+) -> Vec<Reread> {
     let mut found: Vec<Reread> = Vec::new();
+    let mut read_one = false;
     for look in &record.agents {
         let Some(vendor) = crate::vendors::by_key(&look.key) else { continue };
         let spec = vendor.spec();
@@ -111,22 +145,39 @@ pub(super) fn reread_by(
         let Some(program) = crate::agents::find(spec.tui_binary, dirs) else { continue };
         let Some(stamp) = Stamp::of(&program) else { continue };
         let file = stamp.word();
+        let channel_left = has_left_its_channel(record, spec, &home);
         if record.file_of(spec.key) == Some(file.as_str()) {
+            if channel_left {
+                found.push(Reread { vendor, program, file, installed: look.installed.clone(), channel_left });
+            }
             continue;
         }
-        if !found.is_empty() && !pause.is_zero() {
+        if read_one && !pause.is_zero() {
             std::thread::sleep(pause);
         }
         let Ok(installed) = read(vendor, &program) else { continue };
-        found.push(Reread { vendor, program, file, installed });
+        read_one = true;
+        found.push(Reread { vendor, program, file, installed, channel_left });
     }
     found
+}
+
+/// Whether the settings in `home` (the agent's own folder) no longer name the channel that held the offer of this agent back: the record keeps a limit for a copy of the agent's own installer, which the
+/// pass made while the settings named the channel that trails the feed (`reach_on`), and the settings do not name it now (the key was changed or taken away). The channel's page is not asked: the offer
+/// that its newest limited is whole again, and the day's pass says what a channel that was joined holds.
+fn has_left_its_channel(record: &Record, spec: &VendorSpec, home: &impl Fn(&VendorSpec) -> PathBuf) -> bool {
+    let (came, limit) = record.way_of(spec.key);
+    if came != way::Came::Own || limit.is_none() {
+        return false;
+    }
+    spec.update_channel().is_some_and(|trailing| !channel::follows(&home(spec), &trailing))
 }
 
 /// The record after `found` was read: for each agent, the version that its copy says and the file that it was read from. A version that is another one is no more the pair that an update line left the agent
 /// on (`Record::unstick`). A COPY that is another one than the one the version was kept for (the place that was kept differs from the one read now) is a change of key: what was tried of the old copy
 /// (`Record::by_hand`) is not known of this one, and the way that came with it (`agents_ways`) is made again from its place, with no limit known (the feed was not asked). Where no file was kept (a record
-/// of an older build) nothing says that the copy changed, so what was tried and the way stay as they are until the pass of the day makes them again. The day's look is not touched.
+/// of an older build) nothing says that the copy changed, so what was tried and the way stay as they are until the pass of the day makes them again. An agent whose settings have left its channel loses
+/// the limit that the channel put on its offer. The day's look is not touched.
 pub fn apply(mut record: Record, found: &[Reread]) -> Record {
     for read in found {
         let key = read.vendor.spec().key;
@@ -135,6 +186,9 @@ pub fn apply(mut record: Record, found: &[Reread]) -> Record {
         if record.agents[at].installed != read.installed {
             record.agents[at].installed = read.installed.clone();
             record.unstick(key);
+        }
+        if read.channel_left {
+            record.drop_limit(key);
         }
         if moved {
             record.unstick(key);

@@ -4,10 +4,11 @@
 #![cfg(unix)]
 
 use super::agents::AgentLook;
-use super::reread::{Reread, Stamp, apply, learn_files, reread, reread_by};
+use super::reread::{Reread, Stamp, apply, learn_files, reread, reread_by, reread_in};
+use super::way::Came;
 use super::Record;
 use crate::testkit::stage;
-use crate::vendors::VendorId;
+use crate::vendors::{VendorId, VendorSpec};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -125,7 +126,7 @@ fn a_program_that_is_the_same_file_again_leaves_what_was_tried_where_it_is() {
     let program = claude(&dir, "2.1.2");
     let mut record = kept("2.1.2", "2.1.9", Some(&program));
     record.agents_by_hand.push("claude 2.1.9".into());
-    let again = Reread { vendor: VendorId::Claude, program: program.clone(), file: Stamp::of(&program).unwrap().word(), installed: "2.1.2".into() };
+    let again = Reread { vendor: VendorId::Claude, program: program.clone(), file: Stamp::of(&program).unwrap().word(), installed: "2.1.2".into(), channel_left: false };
     let after = apply(record.clone(), &[again]);
     assert_eq!(after, record, "nothing moved: nothing is changed");
 }
@@ -144,4 +145,73 @@ fn a_stamp_is_the_place_the_size_and_the_time_of_the_file_and_an_agent_with_no_l
     assert_eq!(record.agents_files.len(), 1, "{:?}", record.agents_files);
     assert_eq!(record.file_of("claude"), Some(stamp.word().as_str()));
     assert_eq!(record.file_of("codex"), None, "an agent with no look has no file kept");
+}
+
+/// The settings of Claude Code in `home`, naming `word` as the channel it follows (none: the key is not there), in the file and under the key that the card says.
+fn follow(home: &Path, word: Option<&str>) {
+    let channel = VendorId::Claude.spec().update_channel().expect("Claude Code has a channel that trails its feed");
+    std::fs::create_dir_all(home).unwrap();
+    let text = word.map_or_else(|| "{}".to_string(), |word| format!("{{\"{}\": \"{word}\"}}", channel.key));
+    std::fs::write(home.join(channel.file), text).unwrap();
+}
+
+#[test]
+fn an_offer_that_a_channel_held_back_is_whole_again_when_the_settings_leave_that_channel_and_no_program_is_started() {
+    let (dir, home) = (folder("channel-program"), folder("channel-home"));
+    let program = claude(&dir, "2.1.2");
+    let trailing = VendorId::Claude.spec().update_channel().expect("Claude Code has a channel that trails its feed").word;
+    // The pass was made while the settings named the channel that trails: it has what runs, and the feed names a newer version that no press would bring.
+    follow(&home, Some(trailing));
+    let mut record = kept("2.1.2", "2.1.9", Some(&program));
+    record.agents_ways.push("claude own 2.1.2".into());
+    assert_eq!((offers(&record), super::agents::held(&record).len()), (0, 1), "the channel has 2.1.2, which runs: nothing is offered, and the page says what the channel has");
+    let never = |_: VendorId, _: &Path| -> Result<String, String> { panic!("no program is started for a change of the settings") };
+    let at_home = |_: &VendorSpec| home.clone();
+    let dirs = std::slice::from_ref(&dir);
+    assert!(reread_in(&record, dirs, &[], Duration::ZERO, never, at_home).is_empty(), "the settings still name the channel: nothing moved");
+    // The person leaves it while the window is open: the key says the other channel, or is taken away.
+    for left in [Some("latest"), None] {
+        follow(&home, left);
+        let found = reread_in(&record, dirs, &[], Duration::ZERO, never, at_home);
+        assert_eq!(found.len(), 1, "{left:?}: {found:?}");
+        assert!(found[0].channel_left && found[0].installed == "2.1.2", "{left:?}: {found:?}");
+        let after = apply(record.clone(), &found);
+        assert_eq!(after.way_of("claude"), (Came::Own, None), "{left:?}: the limit of the channel that it has left is gone");
+        assert_eq!((offers(&after), super::agents::held(&after).len()), (1, 0), "{left:?}: 2.1.9 is out and nothing holds it back now");
+        assert_eq!((after.agents[0].installed.as_str(), after.file_of("claude")), ("2.1.2", record.file_of("claude")), "the version and the file are the ones that were kept");
+        assert!(reread_in(&after, dirs, &[], Duration::ZERO, never, at_home).is_empty(), "with the record mended there is nothing more to find");
+    }
+}
+
+#[test]
+fn a_limit_that_is_not_a_channels_and_a_channel_that_is_joined_are_left_to_the_pass_of_the_day() {
+    let (dir, home) = (folder("channel-bounds-program"), folder("channel-bounds-home"));
+    let program = claude(&dir, "2.1.2");
+    let trailing = VendorId::Claude.spec().update_channel().expect("Claude Code has a channel that trails its feed").word;
+    let never = |_: VendorId, _: &Path| -> Result<String, String> { panic!("no program is started for a change of the settings") };
+    let at_home = |_: &VendorSpec| home.clone();
+    let dirs = std::slice::from_ref(&dir);
+    // A copy that npm brought is held to what npm has, whatever the settings say.
+    follow(&home, Some("latest"));
+    let mut by_npm = kept("2.1.2", "2.1.9", Some(&program));
+    by_npm.agents_ways.push("claude npm 2.1.4".into());
+    assert!(reread_in(&by_npm, dirs, &[], Duration::ZERO, never, at_home).is_empty(), "the limit is npm's, and no channel put it there");
+    // A person who joins the channel that trails has no limit kept: what that channel has is the page's to say, which the pass of the day asks and this does not.
+    follow(&home, Some(trailing));
+    let plain = kept("2.1.2", "2.1.9", Some(&program));
+    assert!(reread_in(&plain, dirs, &[], Duration::ZERO, never, at_home).is_empty(), "no feed is asked here, so nothing is found for a channel that was joined");
+    assert_eq!(offers(&plain), 1);
+}
+
+#[test]
+fn dropping_a_limit_keeps_the_way_and_the_place_of_its_entry_and_leaves_the_other_agents_alone() {
+    let mut record = Record { agents_ways: vec!["codex brew".into(), "claude own 2.1.4".into(), "gemini npm 1.0.0".into()], ..Record::default() };
+    record.drop_limit("claude");
+    assert_eq!(record.agents_ways, ["codex brew", "gemini npm 1.0.0"], "a copy of the agent's own installer that nothing holds back has no entry");
+    record.drop_limit("gemini");
+    assert_eq!(record.agents_ways, ["codex brew", "gemini npm"], "the way of a copy that npm brought stays");
+    for key in ["gemini", "codex", "nobody"] {
+        record.drop_limit(key);
+    }
+    assert_eq!(record.agents_ways, ["codex brew", "gemini npm"], "where no limit is kept nothing changes");
 }

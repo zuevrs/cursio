@@ -197,8 +197,8 @@ pub fn look(curl: &OsStr, candidate: &Candidate) -> Look {
 pub fn facts(curl: &OsStr, candidate: &Candidate, found: &Look) -> Facts {
     let came = way::came_of(&candidate.program);
     let spec = candidate.vendor.spec();
-    // A test reads none of the person's own settings (the home of the process is theirs): the folder is one that is not there, and `reach_on` is given a folder of the test's own where one is wanted.
-    let folder = if cfg!(test) { PathBuf::from("/nonexistent/agent-home") } else { spec.current_home() };
+    // A test reads none of the person's own settings (`channel::home_of`), and `reach_on` is given a folder of the test's own where one is wanted.
+    let folder = super::channel::home_of(spec);
     let reach = if matches!(found, Look::Unread) { Reach::Open } else { reach_on(spec, came, &folder, |feed| ask_feed(curl, feed)) };
     Facts { came, reach }
 }
