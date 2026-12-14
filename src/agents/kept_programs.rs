@@ -156,7 +156,27 @@ fn look_now(wanted: &Wanted) -> Seen {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread has asked where a program is (`kept`, `kept_find_or_first_within`, `first_look`): a test of a window at rest counts them (`rest_asks_window_tests`), since in the app
+    /// each ask is a read from memory that starts the next look at the folders once the answer is a second old, and in a test, which keeps no table, it is a look at the folders itself.
+    static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread has asked where a program is (`READS`).
+#[cfg(test)]
+pub(crate) fn reads_here() -> usize {
+    READS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+fn counted() {
+    READS.with(|reads| reads.set(reads.get() + 1));
+}
+
 fn kept(wanted: Wanted) -> Seen {
+    #[cfg(test)]
+    counted();
     #[cfg(test)]
     let Some(table) = table() else { return look_now(&wanted) };
     #[cfg(not(test))]
@@ -192,6 +212,8 @@ pub(super) fn kept_find_or_first_within(name: &str, within: Duration) -> Seen {
     }
     let wanted = Wanted::Name(name.to_string());
     #[cfg(test)]
+    counted();
+    #[cfg(test)]
     let Some(table) = table() else { return look_now(&wanted) };
     #[cfg(not(test))]
     let table = &PROGRAMS;
@@ -206,6 +228,8 @@ pub fn kept_way(way: &str, endings: bool) -> Seen {
 /// The window's first look at its programs, made before its first frame: `binaries` are asked for together, on a thread of their own, and waited for for a moment at the most
 /// (`os_exec::dirs_within`); those that were found are the names it returns, as `installed` returned them. What had not come in by then is read as "not known yet" and comes in when it does.
 pub fn first_look(binaries: &[&str]) -> HashSet<String> {
+    #[cfg(test)]
+    counted();
     #[cfg(test)]
     let Some(table) = table() else { return super::installed(binaries, &super::search_dirs()) };
     #[cfg(not(test))]

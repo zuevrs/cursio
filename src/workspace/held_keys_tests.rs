@@ -112,6 +112,11 @@ fn a_held_backspace_that_has_emptied_the_line_does_not_leave_the_page_it_was_typ
 
 #[gpui_kit::test]
 fn a_held_key_of_the_palette_turns_it_on_once(cx: &mut TestAppContext) {
+    // MENDED to what holds on a PC that draws slowly: the table of keys (`key_repeat`) takes a press of a chord for the system's repeat only when it comes within `CHORD_CHAIN` of the last one, on the clock
+    // that motion reads, and that is the real one unless a test steps it. The draw of the palette that the first press opens took longer than that in a test binary on a Windows PC, so the repeat was read as
+    // a press of a hand and turned the search off again (the key is the palette's: the keymap gives the press to `TogglePalette` there as on a Mac). The test is of what a repeat is given to and not of
+    // how fast a window draws, so the clock is held and the gap between two presses is the one that the test makes.
+    let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = open(cx);
     the_system_repeats_keys(cx, handle);
 

@@ -273,6 +273,9 @@ struct Seen {
     /// How much REAL time had passed since the run began when each step ended, its draw included: the first is the frame drawn before step 1, the
     /// next is step 1, and so on. The library's animations read the real clock, so this is what tells how many steps one of them is owed.
     ended: Vec<Duration>,
+    /// (milliseconds, how many times) the window asked where a program is while the tasks and the timers of a step ran, before any frame was drawn for it: a timer that does that is
+    /// what makes the app look at the folders of the PATH again each second (the table of the answers asks for the next when a reader finds the last a second old).
+    read_by_tasks: Vec<(u64, usize)>,
 }
 
 impl Seen {
@@ -324,7 +327,7 @@ fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Work
     let now = Rc::new(Cell::new(0u64));
     let asks = watch_all(cx, workspace, &now);
     let step = Duration::from_secs_f64(1.0 / f64::from(hz));
-    let mut seen = Seen { told: Vec::new(), callbacks: Vec::new(), drawn: 0, rested: None, ended: Vec::new() };
+    let mut seen = Seen { told: Vec::new(), callbacks: Vec::new(), drawn: 0, rested: None, ended: Vec::new(), read_by_tasks: Vec::new() };
     let mut counted = 0usize;
     let (mut counted_not_screens, mut last_ask) = (0usize, 0u64);
     let mut over = false;
@@ -345,7 +348,12 @@ fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Work
                 });
             });
         }
+        let read_before = crate::agents::kept_programs::reads_here();
         park(cx)?;
+        let read_by_tasks = crate::agents::kept_programs::reads_here() - read_before;
+        if read_by_tasks > 0 {
+            seen.read_by_tasks.push((now.get(), read_by_tasks));
+        }
         let callbacks = cx.update_window(handle, |_, window, cx| window.simulate_next_frame(cx)).expect("the window is open");
         if callbacks > 0 {
             seen.callbacks.push((now.get(), callbacks));
@@ -440,6 +448,30 @@ fn a_thread_with_the_sessions_and_the_changes_open_and_a_person_who_does_nothing
     for (hz, seen) in at_both(cx, at_rest(), None, card::View::Changes, None) {
         rests(&seen, hz);
     }
+}
+
+/// A window at rest asks where no program is, and so starts no look at the folders of the PATH. The app reads where a program is from a table in memory, which asks the folders for the next answer
+/// on a thread of its own as soon as a reader finds the last one a second old (`os_exec::Kept::read`), so a task or a timer of a window that stands still and asks once a second keeps the folders
+/// being looked at for ever: on a Windows PC that look is twelve opens of a file for each folder of the PATH and each name (the `PATHEXT` endings). The draws of a window are the readers, and
+/// they come with the frames that something asked for; what is counted here is what the tasks and the timers ask, between the frames, once the panels are in.
+#[gpui_kit::test]
+fn a_thread_with_the_sessions_and_the_files_open_and_a_person_who_does_nothing_looks_for_no_program_after_600_ms(cx: &mut TestAppContext) {
+    if !crate::widgets::moves() || crate::widgets::step_mode() {
+        eprintln!("rest asks: this run does not show motion (a scripted run, or one that steps it by hand); nothing is counted");
+        return;
+    }
+    let _clock = crate::widgets::step_clock_in_test();
+    let _alone = crate::testkit::programs_first::alone();
+    let (guard, handle, workspace) = open(cx, at_rest(), None, card::View::Files);
+    let seen = run(cx, handle, &workspace, 60, None, false);
+    cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
+    let _ = park(cx);
+    drop(guard);
+    let seen = seen.unwrap_or_else(|why| panic!("on a display of 60 Hz {why}"));
+    let while_it_comes_up: usize = seen.read_by_tasks.iter().filter(|(at, _)| *at <= SETTLED_AFTER_MS).map(|(_, n)| n).sum();
+    eprintln!("rest asks: where a program is was asked {while_it_comes_up} times by the tasks of the first {SETTLED_AFTER_MS} ms and {:?} after that", seen.read_by_tasks.iter().filter(|(at, _)| *at > SETTLED_AFTER_MS).collect::<Vec<_>>());
+    let after: Vec<&(u64, usize)> = seen.read_by_tasks.iter().filter(|(at, _)| *at > SETTLED_AFTER_MS).collect();
+    assert!(after.is_empty(), "a window at rest asked where a program is, by its tasks and timers, after {SETTLED_AFTER_MS} ms (at these milliseconds, so many times): {after:?}");
 }
 
 #[gpui_kit::test]

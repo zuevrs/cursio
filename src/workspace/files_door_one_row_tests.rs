@@ -26,7 +26,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use crate::testkit::steps::{point_at, settle_clock as settle};
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+/// What a window of these tests holds while it is open: the lock of the windows, and a folder of its own for the programs that it looks for (`programs_first::alone`). A window asks where each of
+/// its agents' programs is at every frame, and a test has no table of the answers (the app reads them from memory), so each ask is a look in every folder of the computer's PATH for the name with
+/// each ending of `PATHEXT`: twelve opens of a file for each folder and each name on a Windows PC. These tests are about the head, and not about what the computer has.
+struct Held {
+    _lock: crate::probe::WindowGuard,
+    _alone: crate::testkit::programs_first::Alone,
+}
+
+type Scene = (Held, AnyWindowHandle, Entity<Workspace>);
 
 /// A newer version, as the notice tells it: the one line that is live in these windows.
 fn newer() -> Vec<update_notice::Newer> {
@@ -49,7 +57,7 @@ const THE_SIGNS: [&str; 5] = ["files", "bar-more", "chat-find-open", "pane-move-
 /// as the saved list of the bar's hidden buttons. The first pane is a Thread (a magnifier in its head, as his is). Mended to the new fact (his A1405, rule 8): the first head draws the button of
 /// the window's menu only while a line of that menu is live, so a newer version waits in this window (`newer`).
 fn open(cx: &mut TestAppContext, width: f32, panes: &[PaneId], hidden: &[&str], away: bool) -> Scene {
-    let guard = crate::probe::lock_window();
+    let guard = Held { _lock: crate::probe::lock_window(), _alone: crate::testkit::programs_first::alone() };
     let options = gpui_kit::WindowOptions {
         window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
             gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),

@@ -49,6 +49,13 @@ fn fate_of(boxes: &Drawn) -> Fate {
     if seen { Fate::Seen } else { Fate::Under(format!("light {lit:?}, window {body:?}")) }
 }
 
+/// The walk looks for the programs of the agents in a folder of its own and in none of the computer's: it is about where the rows are, and a window is drawn for each of them a few times. Every
+/// draw of the Agents and Tools pages asks where thirty programs are, which in a test (it has no table of what was found, as the app has) is a look in every folder of the PATH for each name
+/// with each ending of `PATHEXT`: twelve opens of a file for each folder and each name on a Windows PC (`programs_first::alone`).
+fn alone() -> crate::testkit::programs_first::Alone {
+    crate::testkit::programs_first::alone()
+}
+
 /// A window of this size on the page that the walk starts from, with the project chosen when the walk is of `This project`.
 pub(super) fn start(cx: &mut TestAppContext, config: &Config, size: (f32, f32), project: bool) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let guard = lock_window();
@@ -143,6 +150,7 @@ pub(super) enum Which<'a> {
 /// The rows that `which` names, each typed by its title and gone to in a window of this size. The lock of the windows is taken once, for the whole walk (`open`).
 pub(super) fn walk(cx: &mut TestAppContext, config: &Config, size: (f32, f32), project: bool, which: Which) -> Walk {
     let _guard = lock_window();
+    let _alone = alone();
     let mut walk = Walk::default();
     for (at, (page, title, _)) in every_row(cx, config, project).into_iter().enumerate() {
         let wanted = match which {
@@ -247,6 +255,7 @@ fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_the_narrow_fo
 fn the_search_lists_a_row_for_every_stripe_to_walk_and_a_hundred_and_fifty_or_more_of_them(cx: &mut TestAppContext) {
     // The stripes are every sixth row of this list: 199 rows at the time of the test. A list that shrinks to a few would walk nothing.
     let _guard = lock_window();
+    let _alone = alone();
     let rows = every_row(cx, &Config::default(), false);
     assert!(rows.len() > 150, "the search lists every page's rows: {}", rows.len());
     assert!(rows.len() >= STRIPES * 3, "{}", rows.len());
@@ -279,6 +288,7 @@ fn a_word_that_finds_what_is_behind_a_computers_row_goes_to_the_list_of_computer
     let mut tried = 0;
     // One hold of the lock for all the words, a fresh window for each (`open`).
     let _guard = lock_window();
+    let _alone = alone();
     for size in [WIDE, NARROW] {
         for word in page_words::BEHIND_A_COMPUTER_ROW.split(' ').filter(|word| word.chars().count() >= 3) {
             let (handle, view) = open(cx, &rich(), size, false);

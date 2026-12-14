@@ -820,6 +820,11 @@ pub fn on_path_within(name: &str) -> PathBuf {
 /// Where a program may be: the PATH of this process (its folders named from the root only: `path_dirs`), which for an app opened
 /// from the Dock is bare, and the places tools of this kind install to.
 pub fn search_dirs() -> Vec<PathBuf> {
+    // A test of a window that is about the window and not about the computer looks in its own folder alone (`testkit::programs_first::alone`).
+    #[cfg(test)]
+    if let Some(only) = crate::testkit::programs_first::only_these() {
+        return only;
+    }
     let dirs = search_dirs_of_the_process_by(true);
     // A test that is about a page and not about the computer puts stand-ins of its own first, for its own thread (`testkit::programs_first`).
     #[cfg(test)]
@@ -844,6 +849,10 @@ pub fn search_dirs_within() -> Vec<PathBuf> {
 /// left unread for this answer, the folders that are named without a look are all that is added from it (`node_dirs::node_tool_dirs`), and it is not asked a second time while the first question
 /// is out (`os_exec::asked_of_dirs`), so that nothing waits twice and no thread is added for each look. A home that answers gives the list that `search_dirs` gives.
 fn search_dirs_asked(within: Duration) -> Vec<PathBuf> {
+    #[cfg(test)]
+    if let Some(only) = crate::testkit::programs_first::only_these() {
+        return only;
+    }
     let dirs = search_dirs_asked_of(home_that_is_read(), within, |_| search_dirs_of_the_process_by(true));
     // A test that is about a page and not about the computer puts stand-ins of its own first, for its own thread (`testkit::programs_first`): this thread's, not the one that asked the home.
     #[cfg(test)]

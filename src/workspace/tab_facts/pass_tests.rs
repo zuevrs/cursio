@@ -87,6 +87,11 @@ fn the_window_asks_none_of_its_folders_how_they_stand_on_the_thread_that_draws(c
         ws.facts.asked_at = None;
         ws.facts.reading = None;
         ws.keep_facts(cx);
+        // And it is the only one. MENDED to what holds on a PC where starting a program takes a while (a Windows PC that scans each one it starts: the pass of three folders is a second of git): the next
+        // pass is due a second after this one began (`ASKED_EVERY`, the real clock), and by the time this one came back it was. It looked at the next three folders, and the look that the window makes
+        // of where its panes are (`PROJECTS_EVERY`) took away the projects that this test names by hand, so that the folders the pass had looked at were let go (`keep_facts`: a folder that no pane
+        // is in is not kept). The test is of the first pass: the clock of the passes is held after it.
+        ws.facts.asked_at = Some(Instant::now() + Duration::from_secs(3600));
     });
     assert_eq!(asked(), before, "forty folders were asked how they stand, and none of them by the thread that draws");
     cx.run_until_parked();

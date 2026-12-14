@@ -14,6 +14,8 @@ thread_local! {
     static FIRST: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     /// How many times this thread has asked for the folders that programs are looked for in (`put_first` is where each of those asks passes).
     static ASKED: Cell<usize> = const { Cell::new(0) };
+    /// How many of the holds of `alone` this thread has now.
+    static ALONE: Cell<usize> = const { Cell::new(0) };
 }
 
 /// How many times the lookups of this thread have asked for the folders that programs are looked for in (`agents::search_dirs` and `search_dirs_within`). On a computer that is not a test's
@@ -60,6 +62,40 @@ fn stand_in(folder: &Path, name: &str) {
     std::fs::write(folder.join(format!("{name}.cmd")), "@exit /b 0\r\n").unwrap();
 }
 
+/// A test of a window that looks for programs in a folder of its own and in no other: while it is held, `agents::search_dirs` is that folder (and the stand-ins that the test puts first)
+/// and nothing of the computer. A window asks where the programs of its agents are when it draws, and where a window has no table that is kept (a test has none) each ask is a
+/// look in every folder of the PATH for the name with each of the endings of `PATHEXT`: on a Windows PC that is twelve opens of a file for each folder and each name, and the two tests that
+/// never ended made ten to forty thousand calls to the file system each second (`lit_rows_walk`, `files_door_one_row_tests`). A test that is about the
+/// window and not about the computer's programs holds this, so that no draw of it reads a disk for them, and that the computer has `claude` on its PATH is not what it draws.
+pub struct Alone {
+    first: First,
+}
+
+impl Alone {
+    /// The folder that it looks in, with nothing in it unless the test puts stand-ins there.
+    pub fn folder(&self) -> &Path {
+        self.first.folder()
+    }
+}
+
+impl Drop for Alone {
+    fn drop(&mut self) {
+        ALONE.with(|held| held.set(held.get().saturating_sub(1)));
+    }
+}
+
+/// See `Alone`.
+pub fn alone() -> Alone {
+    let first = with(&[]);
+    ALONE.with(|held| held.set(held.get() + 1));
+    Alone { first }
+}
+
+/// The folders that a lookup of this thread is to be made in where the thread holds `alone`: the stand-ins and no other. None where it does not, and the lookup is as it always was.
+pub fn only_these() -> Option<Vec<PathBuf>> {
+    ALONE.with(|held| held.get() > 0).then(|| FIRST.with(|first| first.borrow().clone()))
+}
+
 /// `dirs` with the folders that this thread has put first before them. What `agents::search_dirs` hands out in a test.
 pub fn put_first(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
     ASKED.with(|asked| asked.set(asked.get() + 1));
@@ -86,6 +122,35 @@ mod tests {
         assert!(seen_by_another_thread.is_none(), "a test beside this one does not find it");
         drop(first);
         assert!(crate::agents::find(name, &crate::agents::search_dirs()).is_none(), "and when it lets go it is not found any more");
+    }
+
+    #[test]
+    fn a_test_that_looks_alone_is_given_its_own_folder_and_none_of_the_computers_until_it_lets_go() {
+        let alone = alone();
+        let own = vec![alone.folder().to_path_buf()];
+        assert_eq!(crate::agents::search_dirs(), own, "its own folder, and no other");
+        assert_eq!(crate::agents::search_dirs_within(), own, "the same for what the thread that draws asks");
+        let name = "programs-first-alone-and-first";
+        let first = with(&[name]);
+        assert_eq!(crate::agents::search_dirs(), [first.folder().to_path_buf(), alone.folder().to_path_buf()], "what it puts first is before its own folder, and still no folder of the computer's");
+        assert!(crate::agents::find(name, &crate::agents::search_dirs()).is_some_and(|found| found.starts_with(first.folder())));
+        drop(first);
+        assert!(crate::agents::find(name, &crate::agents::search_dirs()).is_none());
+        drop(alone);
+        let after = crate::agents::search_dirs();
+        assert!(!after.is_empty() && !after.contains(&own[0]), "and when it lets go the folders of the computer are looked in again, and its own is not one of them: {after:?}");
+    }
+
+    #[test]
+    fn two_holds_of_alone_end_with_the_last_and_the_thread_beside_is_not_held_by_either() {
+        let (one, two) = (alone(), alone());
+        assert_eq!(only_these(), Some(vec![two.folder().to_path_buf(), one.folder().to_path_buf()]));
+        drop(one);
+        assert!(only_these().is_some(), "the second still holds");
+        let beside = std::thread::spawn(only_these).join().unwrap();
+        assert_eq!(beside, None, "a test beside this one looks in the folders of the computer");
+        drop(two);
+        assert_eq!(only_these(), None);
     }
 
     #[test]

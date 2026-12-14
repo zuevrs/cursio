@@ -313,13 +313,18 @@ impl EndAsked {
 /// How long the row that was answered has to draw what it says before the panes end: the end waits for the server, up to ten seconds, and draws nothing while it does.
 const ROW_DRAWS_FIRST: Duration = Duration::from_millis(100);
 
-/// What the window does to open Cursio again once its panes ended and it quit: it hands the opening to a helper that outlives the app (`mac_install::open_again`). A function, so that a test puts its own and
-/// nothing ever starts an app.
+/// What the window does to open Cursio again once its panes ended and it quit: it hands the opening to a helper that outlives the app (`mac_install::open_again`, `win_install::reopen::open_again`). A function,
+/// so that a test puts its own and nothing ever starts an app.
 type Reopen = std::rc::Rc<dyn Fn() -> Result<(), String>>;
 
-/// The way back where this app can open itself again: on a Mac, in an app that can be replaced (`mac_install::here`), which is where an update starts the new build the same way. A build run from `target/`
-/// and every other system have none, and then the row `Session server` says that the person opens Cursio.
+/// The way back where this app can open itself again: on a Mac, in an app that can be replaced (`mac_install::here`), and on Windows, in an install that has the small program beside its builds
+/// (`win_install::beside::this_install`), which is where an update starts the new build the same way. A build run from `target/` and every other system have none, and then the row `Session server` says
+/// that the person opens Cursio.
 fn way_back() -> Option<Reopen> {
+    if let Some(install) = crate::win_install::beside::this_install() {
+        let programs = crate::win_install::reopen::Programs::of(&install);
+        return Some(std::rc::Rc::new(move || crate::win_install::reopen::open_again(&programs)));
+    }
     let app = crate::mac_install::here().app()?.to_path_buf();
     let programs = crate::mac_install::Programs::system();
     Some(std::rc::Rc::new(move || crate::mac_install::open_again(&programs, &app)))

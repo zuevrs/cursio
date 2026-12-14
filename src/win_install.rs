@@ -30,6 +30,9 @@ use std::time::{Duration, SystemTime};
 pub mod beside;
 #[cfg(test)]
 mod beside_tests;
+pub mod reopen;
+#[cfg(test)]
+mod reopen_tests;
 pub mod says;
 #[cfg(test)]
 mod says_tests;
