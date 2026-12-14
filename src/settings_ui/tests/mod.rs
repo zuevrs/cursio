@@ -122,3 +122,5 @@ mod agent_list_stand;
 mod tools_verdict;
 // What the row of an update says once a Reconnect now has an end: only for the press that stands, and never waiting after it.
 mod reconnect_ends;
+// The law of a press that acts: a table of the controls with where each asks, what it shows while it works and what it says when it did not work, read against the sources and the words.
+mod press_law;

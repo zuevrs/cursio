@@ -197,6 +197,9 @@ pub(super) struct LibraryPage {
     /// Whether the lines of the dry run (the exact paths) are shown under the sentence of the preview.
     details: bool,
     task: Option<gpui_kit::Task<()>>,
+    /// What a press that waits for its answer is doing (`Looking…` while the dry run is made or the agents are read, `Working…` while a change is made): the card of the change says
+    /// it where the answer will come, and it is let go when the lines are in.
+    working: Option<&'static str>,
     /// The block of the page that a button asked to see (the form, after the Add of a card): the page lays it out under the top
     /// of the window once, and the next frame leaves it where it is.
     bring: std::cell::Cell<Option<&'static str>>,
@@ -423,6 +426,7 @@ impl LibraryPage {
             picks: None,
             details: false,
             task: None,
+            working: None,
             bring: std::cell::Cell::new(None),
         }
     }
@@ -564,6 +568,7 @@ impl SettingsView {
             Ok(args) => {
                 let focus = self.library.name.read(cx).focus.clone();
                 window.focus(&focus, cx);
+                self.library.working = Some(tr!("Working\u{2026}"));
                 self.library.task = Some(cx.spawn_in(window, async move |this, cx| {
                     let (code, said, snap) = cx
                         .background_executor()
@@ -585,6 +590,7 @@ impl SettingsView {
                         }
                         this.library.apply_snapshot(snap);
                         this.library.task = None;
+                        this.library.working = None;
                         // The list of Customize is read again whatever its stamp says: the library and the agents' files just changed.
                         this.customize_changed();
                         if code == 0 {
@@ -610,6 +616,7 @@ impl SettingsView {
         let mut dry = args.clone();
         dry.push("--dry-run".to_string());
         self.library.said.clear();
+        self.library.working = Some(tr!("Looking\u{2026}"));
         // The look is above the lists, where the click was not: the page is brought to it.
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         let world = world_reader();
@@ -632,6 +639,7 @@ impl SettingsView {
                 this.library.details = false;
                 this.library.preview = Some(Preview { title, args, lines, changes, sentence });
                 this.library.task = None;
+                this.library.working = None;
                 cx.notify();
             });
         }));
@@ -647,6 +655,7 @@ impl SettingsView {
     }
 
     fn library_run(&mut self, args: Vec<String>, cx: &mut Context<Self>) {
+        self.library.working = Some(tr!("Working\u{2026}"));
         let world = world_reader();
         self.library.task = Some(cx.spawn(async move |this, cx| {
             let (said, snap) = cx
@@ -663,6 +672,7 @@ impl SettingsView {
                 this.library.said = told(&said);
                 this.library.apply_snapshot(snap);
                 this.library.task = None;
+                this.library.working = None;
                 this.customize_changed();
                 cx.notify();
             });
@@ -700,6 +710,7 @@ impl SettingsView {
         self.library.preview = None;
         // The list is above the lists of the library, where the click was not: the page is brought to it.
         self.scroll.set_offset(point(px(0.0), px(0.0)));
+        self.library.working = Some(tr!("Looking\u{2026}"));
         let world = world_reader();
         self.library.task = Some(cx.spawn(async move |this, cx| {
             let picks = cx
@@ -712,6 +723,7 @@ impl SettingsView {
             let _ = this.update(cx, |this, cx| {
                 this.library.picks = Some(picks);
                 this.library.task = None;
+                this.library.working = None;
                 cx.notify();
             });
         }));
@@ -784,6 +796,9 @@ impl SettingsView {
                 out.push_str(&format!("  library reader {}: none={none}\n", agent.word()));
             }
             out.push_str(&format!("  library give: {}\n", picks.give.iter().map(|agent| agent.word()).collect::<Vec<_>>().join(", ")));
+        }
+        if let Some(words) = self.library.working {
+            out.push_str(&format!("  library working: {words}\n"));
         }
         for (line, bad) in &self.library.said {
             out.push_str(&format!("  library said: {}{line}\n", if *bad { "! " } else { "" }));
@@ -973,6 +988,9 @@ impl SettingsView {
     pub(super) fn library_change_card(&self, cx: &mut Context<Self>) -> Option<Div> {
         if let Some(preview) = &self.library.preview {
             return Some(self.library_card(tr!("Look before it is done"), &preview.title, &preview.lines, Some(preview.changes), preview.sentence.as_deref(), cx));
+        }
+        if let Some(words) = self.library.working {
+            return Some(self.library_card(words, "", &[], None, None, cx));
         }
         if self.library.said.is_empty() {
             return None;
@@ -1250,6 +1268,10 @@ mod preview_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "library_page/broken_tests.rs"]
 mod broken_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "library_page/working_tests.rs"]
+mod working_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "library_page/pick_tests.rs"]
