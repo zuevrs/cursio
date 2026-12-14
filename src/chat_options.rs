@@ -6,7 +6,10 @@ use crate::chat;
 mod efforts;
 pub use efforts::ModelRange;
 mod chip_name;
-pub use chip_name::{chip_name, cut_in_middle};
+pub use chip_name::chip_name;
+// Read where the window cuts the name on a chip (`chat_ui::view_hunks`) and by the tests of that rule: a build with no window has no chip to cut and leaves it unused.
+#[allow(unused_imports)]
+pub use chip_name::cut_in_middle;
 
 /// Maximum character count on a footer setting chip before truncation with an ellipsis. It is the room of a chip where no row says how much there is (the lists, the rail's
 /// line); the model's chip in the card's row takes the room that its row has (`CHIP_ROOM`).
