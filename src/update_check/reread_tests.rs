@@ -12,12 +12,9 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// A folder of this test's own.
+/// A new empty folder of this test's own, taken away when the thread of the test ends, a pass or a failure alike.
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cursio-reread-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+    crate::testkit::scratch::fresh(&format!("reread-{name}"))
 }
 
 /// A `claude` in `dir` that says `says` for any word, run once so that the system's first look at it is not paid inside a read.

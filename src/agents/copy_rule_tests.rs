@@ -44,6 +44,34 @@ fn the_copy_the_shell_runs_is_taken_where_the_folders_have_it_and_the_first_of_t
     assert_eq!(find("opencode", &dirs), Some(first.clone()), "what a test said is taken back with its guard");
 }
 
+/// What the table that the window reads (`kept_programs::asked_in`) says is the program `opencode` for the folders `dirs`, from the folders themselves: the answer that `kept_find` hands the window.
+fn table_says(dirs: &[PathBuf]) -> Option<Seen> {
+    use super::kept_programs::{asked_in, look_in, Wanted};
+    let wanted = [(Wanted::Name("opencode".to_string()), None)];
+    asked_in(dirs, Duration::from_secs(20), &wanted, look_in).remove(0)
+}
+
+#[test]
+fn the_table_that_the_window_reads_takes_the_copy_the_shell_runs_where_the_folders_have_it() {
+    let scratch = Scratch::new("copy-rule-table");
+    let dir = scratch.create().to_path_buf();
+    let (one, two, outside) = (dir.join("one"), dir.join("two"), dir.join("outside"));
+    let (first, second, elsewhere) = (program(&one, "opencode"), program(&two, "opencode"), program(&outside, "opencode"));
+    let dirs = vec![one.clone(), two.clone()];
+    assert_eq!(table_says(&dirs), Some(Seen::At(first.clone())), "nothing said: the first copy of the folders");
+    {
+        let _said = say(&[("opencode", second.as_path())]);
+        assert_eq!(table_says(&dirs), Some(Seen::At(second.clone())), "the shell runs the second, and the window is told that one, as every other part is");
+        assert_eq!(table_says(&dirs[..1]), Some(Seen::At(first.clone())), "a copy in a folder that was not asked is not taken");
+    }
+    {
+        let _said = say(&[("opencode", elsewhere.as_path())]);
+        assert_eq!(table_says(&dirs), Some(Seen::At(first.clone())), "a copy that none of the asked folders has is not taken");
+    }
+    assert_eq!(table_says(&[outside.clone()]), Some(Seen::At(elsewhere)), "one folder, one copy");
+    assert_eq!(table_says(&[dir.join("nothing")]), Some(Seen::Missing), "every folder that answered and none has it");
+}
+
 #[test]
 fn a_way_the_shell_gave_that_is_gone_or_stands_outside_the_folders_is_no_copy_to_take() {
     let scratch = Scratch::new("copy-rule-gone");
