@@ -116,8 +116,11 @@ fn a_file_let_go_on_a_pane_is_typed_in_the_words_of_the_shell_the_pane_runs(cx: 
         let new = typed_after_a_drop(cx, Some(program));
         assert!(new.contains(spelling), "{program:?}: the name is spelt for the shell the pane runs: {new:?}");
     }
-    // The login shell names no program: the name is spelt for the shell that a new pane starts with.
+    // The login shell names no program, and an agent is no shell: the name is spelt for the shell that a new pane starts with.
     let default = crate::os_shell::typed_form().quote(&file.to_string_lossy()).expect("a name with no control character");
-    let new = typed_after_a_drop(cx, None);
-    assert!(new.contains(&default), "a pane that runs no program of its own is typed to as the default shell is: {new:?}");
+    let agent: &[&str] = &["claude"];
+    for program in [None, Some(agent)] {
+        let new = typed_after_a_drop(cx, program);
+        assert!(new.contains(&default), "{program:?}: a pane that runs no shell is typed to as the default shell is: {new:?}");
+    }
 }

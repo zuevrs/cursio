@@ -3801,8 +3801,8 @@ pub(crate) fn shell_quote(text: &str) -> Option<String> {
     shell_quote_in(None, text)
 }
 
-/// `shell_quote` for a pane that runs `program` (`Terminal::program`): in the quotes of that shell where the pane was asked to run one, and in those of a new pane's shell where it runs the login
-/// shell (`os_shell::typed_form_in`).
+/// `shell_quote` for a pane that runs `program` (`Terminal::program`): in the quotes of that shell where the pane was asked to run a shell, and in those of a new pane's shell where it runs the
+/// login shell or a program that is no shell (`os_shell::typed_form_in`).
 pub(crate) fn shell_quote_in(program: Option<&[String]>, text: &str) -> Option<String> {
     crate::os_shell::typed_form_in(program).quote(text)
 }

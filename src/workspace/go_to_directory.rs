@@ -19,7 +19,7 @@ fn not_here() -> String {
 }
 
 /// The line that takes the shell of a pane that runs `program` (`Terminal::program`; none for the login shell) into `folder`: `cd` with the name quoted for that shell
-/// (`os_shell::typed_form_in`), without the line break that runs it. None when the name of the folder holds a control character, which nothing is typed for.
+/// (`os_shell::typed_form_in`; the shell that a new pane starts with where `program` is no shell), without the line break that runs it. None when the name of the folder holds a control character, which nothing is typed for.
 pub(super) fn cd_command(folder: &Path, program: Option<&[String]>) -> Option<String> {
     let form = crate::os_shell::typed_form_in(program);
     Some(form.enter(&form.quote(&folder.to_string_lossy())?))

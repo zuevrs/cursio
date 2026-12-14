@@ -787,18 +787,27 @@ pub(crate) fn form_of(shell: &Path) -> &'static dyn Typed {
 
 /// The spelling of what is typed into a pane that runs `program` (`Terminal::program`: the program and its words that the pane was asked to run in place of the login shell): that of
 /// the shell the program is (a Git Bash pane is spelt for Git Bash where PowerShell is the default, a PowerShell pane for PowerShell where the login shell is another), and where the
-/// pane runs the login shell and so names no program, that of the shell a new pane starts with (`typed_form`). A program that is no shell has the spelling of POSIX, as `dialect_of` says.
+/// pane runs the login shell, or a program that is no shell of known words (an agent, an editor), that of the shell a new pane starts with (`typed_form`), as it was for every pane.
 pub(crate) fn typed_form_in(program: Option<&[String]>) -> &'static dyn Typed {
-    match program.and_then(<[String]>::first).filter(|first| !first.trim().is_empty()) {
-        Some(first) => form_of(Path::new(first)),
-        None => typed_form(),
-    }
+    typed_form_or(program, typed_form())
+}
+
+/// `typed_form_in` with the spelling for a pane that runs no shell of known words given as `otherwise`, so that a table can try each of them on any system.
+fn typed_form_or(program: Option<&[String]>, otherwise: &'static dyn Typed) -> &'static dyn Typed {
+    let shell = program.and_then(<[String]>::first).filter(|first| is_a_known_shell(&program_name(first)));
+    shell.map_or(otherwise, |first| form_of(Path::new(first)))
+}
+
+/// Whether the name of a program (`program_name`) is that of a shell whose words are known: the shells that the window knows by name (`procinfo::is_shell`), PowerShell and `cmd`
+/// wherever a pane is asked to run them, and `wsl`, which starts the POSIX shell of a distribution.
+fn is_a_known_shell(name: &str) -> bool {
+    matches!(name, "pwsh" | "powershell" | "cmd" | "wsl") || crate::procinfo::is_shell(name)
 }
 
 /// The spelling of what is typed into the shell that a new pane starts: on a Unix always the POSIX one, as every line was written before; on
 /// Windows that of the shell the pane is started with (`pty::user_shell`: the `SHELL` that Git Bash or MSYS set, else the first of PowerShell 7,
 /// Windows PowerShell and `cmd` that is there), so that a line typed into a Git Bash pane is not spelt for PowerShell. A pane that runs another
-/// program in place of that shell is spelt for that program (`typed_form_in`).
+/// shell in place of that one is spelt for that shell (`typed_form_in`).
 pub(crate) fn typed_form() -> &'static dyn Typed {
     #[cfg(unix)]
     {
