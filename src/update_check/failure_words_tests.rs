@@ -1,7 +1,8 @@
 //! What a download that failed says and whether the page of the release is a second way after it: each failure has its own sentence, which reads back as that failure, and only a failure of the way to
 //! the file leaves a download by hand something to get round.
 
-use super::download::{Failure, by_hand_page, words_by_hand_helps};
+use super::download::{Failure, by_hand_page, stopped_shown, words_by_hand_helps, words_shown};
+use super::now;
 
 /// Every failure of a download, once, with the words of the system where it carries them, and whether the page of the release helps after it.
 fn every_failure() -> Vec<(Failure, bool)> {
@@ -59,5 +60,19 @@ fn the_page_of_the_release_is_made_only_of_a_repository_and_a_version_that_read_
     }
     for repo in ["", "cursio", "a b/c", "../x/y", "zuevrs/cursio/extra", "zuevrs/"] {
         assert_eq!(by_hand_page(repo, "0.1.0-alpha.13"), None, "{repo:?} is no repository");
+    }
+}
+
+#[test]
+fn a_failure_of_the_road_is_said_once_after_the_update_stopped_and_every_other_failure_as_it_is() {
+    for (failure, _) in every_failure() {
+        let words = failure.words();
+        let after_the_stop = stopped_shown(&words);
+        match &failure {
+            // The stop has said that the download did not finish: what is left is what went wrong and which way.
+            Failure::Net(why) => assert_eq!(after_the_stop, now::reason_shown(why), "{words:?}"),
+            _ => assert_eq!(after_the_stop, words_shown(&words), "{words:?}"),
+        }
+        assert!(!after_the_stop.starts_with("The download did not finish"), "{after_the_stop:?} says again what the stop said");
     }
 }

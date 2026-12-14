@@ -269,6 +269,16 @@ fn ask_version_within(version_args: Option<&[&str]>, program: &Path, within: Dur
     }
 }
 
+/// The reason of a program that is here and cannot be run (`Probe::Broken`) for a screen that has said already that it cannot be run: the words that begin it, `it could not be run:`, are left off, so that the
+/// two lines do not say the same twice. Any other reason (it ended with a code, it did not answer in time) says what no line before it does, and is given whole, as is a reason that has nothing after those words.
+pub fn broken_cause(why: &str) -> &str {
+    let said_already = tr_f!("it could not be run: {}", "");
+    match why.strip_prefix(said_already.as_str()) {
+        Some(cause) if !cause.trim().is_empty() => cause,
+        _ => why,
+    }
+}
+
 /// Whether a program that was found runs, and nothing else: the page of the agents asks this of each program that it lists (`catalogue_ask_runs`) so that it says `Installed` only of one that did,
 /// and says why of one that did not. `Ok` is a program that ran, with the version where it said one; `Err` is why it did not, in words that go after a colon: it could not be run (what the
 /// system said of it, `io_words::why_not_run`, or how it ended), or it did not answer in the time that a program is given for its version. Nothing is asked of it but its version, within five seconds.
@@ -706,6 +716,8 @@ mod tests {
     mod by_shell;
     // A program that is here and cannot be run, and the sign-in that nothing can be said of then.
     mod broken;
+    // The reason that the first screen says under the line that says a program cannot be run.
+    mod broken_cause;
     // A Mac with many agents: a few programs are asked at a time, the agents used lately first.
     mod many_agents;
     // A program that is asked its version and nothing else, for the page of the agents: it ran, or why it did not.

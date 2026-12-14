@@ -1148,7 +1148,7 @@ impl Render for WelcomeView {
                         .line_height(px(18.0))
                         .text_color(theme.danger)
                         .child(no_widow(&plan::cannot_run_what(&agents)))
-                        .child(no_widow(&crate::thread_states::capitalised(&why))),
+                        .child(no_widow(&crate::thread_states::capitalised(crate::firstrun::broken_cause(&why)))),
                     move || format!("welcome-cannot-run-{slug}"),
                 )
                 .into_any_element(),

@@ -279,7 +279,7 @@ impl Workspace {
         match standing {
             Standing::Whole(zip) => self.update_inside_open(zip, cx),
             Standing::Failed(words) => {
-                self.update_inside_failed(crate::update_check::download::words_shown(&words), cx);
+                self.update_inside_failed(crate::update_check::download::stopped_shown(&words), cx);
                 self.update_inside_by_hand(crate::update_check::download::words_by_hand_helps(&words));
             }
             _ => self.update_inside_failed(tr!("the download did not come, so try again in a minute").to_string(), cx),

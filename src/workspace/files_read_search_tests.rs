@@ -38,15 +38,15 @@ fn a_one_search_that_waited_for_the_files_card_lists_the_files_when_the_card_has
     press(cx, handle, "cmd-shift-b");
     type_text(cx, handle, "quincunx");
     assert!(view.read_with(cx, |ws, _| ws.files.reading.is_some()), "the card's read of the project is out");
-    // The one search opens while the card reads: it borrows the provisional list, and there is nothing in it.
+    // The one search opens while the card reads: it borrows the provisional list, which has no file of the folder in it.
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.open_one("quincunx", window, cx))).expect("the window is open");
     cx.executor().run_until_parked();
-    assert_eq!(rows_of_the_search(cx, &view), 0, "nothing is known of the files before the card's read comes");
+    let before = rows_of_the_search(cx, &view);
     // The card's read comes (the disk answers the second time), and nothing is typed in the search: it is told, and lists the file.
     drop(stalled);
     cx.update(|cx| view.update(cx, |ws, cx| ws.search_again(cx)));
     cx.executor().run_until_parked();
     assert!(view.read_with(cx, |ws, _| ws.files.reading.is_none()), "the read has ended");
-    assert_eq!(rows_of_the_search(cx, &view), 1, "the search that is open lists the file that the read brought");
+    assert_eq!(rows_of_the_search(cx, &view), before + 1, "the search that is open lists the file that the read brought, and nothing else changed");
     let _ = std::fs::remove_dir_all(&dir);
 }

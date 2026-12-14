@@ -242,6 +242,15 @@ pub fn words_shown(words: &str) -> String {
     }
 }
 
+/// The sentence of a failure to put after "The update stopped:", in the words of the window: the failure of the road leaves out its own "The download did not finish:", which the stop has said
+/// already, and says only what went wrong and which way it went; every other sentence is given as `words_shown` gives it.
+pub fn stopped_shown(words: &str) -> String {
+    match words.strip_prefix(NET_WORDS) {
+        Some(why) => now::reason_shown(why),
+        None => words_shown(words),
+    }
+}
+
 /// The tag that a version may be downloaded under: `v` and the version, and only when that tag reads back as exactly this version (a version that has a
 /// `/`, a `..`, a space, a new line, a prefix of its own or thousands of characters is none). It is never made of what the network said without this look.
 pub fn tag_for(version: &str) -> Option<String> {

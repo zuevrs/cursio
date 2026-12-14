@@ -29,11 +29,12 @@ fn an_update_that_stopped_says_that_update_tries_again_unless_the_reason_says_it
 
 #[test]
 fn an_update_that_stopped_on_a_certificate_sends_a_mac_to_its_clock_and_any_other_road_failure_to_update() {
-    let road = |why: &str| update_failed_words(&format!("The download did not finish: {why}"));
+    // MENDED to the new fact: the card is given the reason of a failure of the road without its own "The download did not finish:" (`download::stopped_shown`), which the stop says already.
+    let road = |why: &str| update_failed_words(why);
     let step = if cfg!(target_os = "macos") { "Check the date and time of this Mac" } else { "Press Update to try again" };
-    assert_eq!(road("the certificate was not accepted (direct)"), format!("The update stopped: The download did not finish: the certificate was not accepted (direct). {step}."));
-    assert_eq!(road("no answer in time (direct)"), "The update stopped: The download did not finish: no answer in time (direct). Press Update to try again.");
-    assert_eq!(road("the secure connection failed (direct)"), "The update stopped: The download did not finish: the secure connection failed (direct). Press Update to try again.");
+    assert_eq!(road("the certificate was not accepted (direct)"), format!("The update stopped: the certificate was not accepted (direct). {step}."));
+    assert_eq!(road("no answer in time (direct)"), "The update stopped: no answer in time (direct). Press Update to try again.");
+    assert_eq!(road("the secure connection failed (direct)"), "The update stopped: the secure connection failed (direct). Press Update to try again.");
 }
 
 #[test]
