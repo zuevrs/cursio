@@ -557,7 +557,7 @@ impl Workspace {
         let Some(pick) = self.pick.as_mut() else { return };
         match event.keystroke.key.as_str() {
             key @ ("down" | "tab" | "j" | "up" | "k" | "home" | "end" | "pageup" | "pagedown") => {
-                pick.cursor = pick_cursor(key, pick.cursor, pick.choices.len());
+                pick.cursor = pick_cursor(key, pick.cursor, pick.choices.len(), event.is_held);
             }
             "enter" => {
                 let at = pick.cursor;
@@ -579,11 +579,16 @@ impl Workspace {
     }
 }
 
-/// Where a key that moves in the list of agents leaves its cursor: the arrows (and Tab, J and K) a place at a time and stopping at the ends, the end keys and the pages as `controls::step` has them.
-fn pick_cursor(key: &str, at: usize, len: usize) -> usize {
-    match key {
-        "down" | "tab" | "j" => (at + 1).min(len.saturating_sub(1)),
-        "up" | "k" => at.saturating_sub(1),
+/// Where a key that moves in the list of agents leaves its cursor: the arrows (and Tab, J and K) a place at a time, coming round at the ends as the arrows of every list do and
+/// stopping there while the key is `held` (`controls::walk`), the end keys and the pages as `controls::step` has them.
+fn pick_cursor(key: &str, at: usize, len: usize, held: bool) -> usize {
+    let arrow = match key {
+        "tab" | "j" => "down",
+        "k" => "up",
+        other => other,
+    };
+    match arrow {
+        "down" | "up" => controls::walk(arrow, at, len, held).unwrap_or(at),
         _ => controls::step(at, key, len, controls::PAGE),
     }
 }
@@ -592,17 +597,22 @@ fn pick_cursor(key: &str, at: usize, len: usize) -> usize {
 mod tests {
     use super::*;
 
+    // Mended to the NEW fact: the arrows of this list stopped at its ends, and now come round there as the arrows of every list do (`controls::walk`). A key that is held
+    // still stops, and the pages stop at the ends as they do everywhere.
     #[test]
-    fn the_list_of_agents_goes_a_place_at_a_time_to_its_ends_and_by_pages_and_stops_there() {
-        // (key, from, to) in a list of twenty-five agents.
+    fn the_list_of_agents_goes_a_place_at_a_time_comes_round_at_its_ends_for_a_press_and_stops_there_for_a_held_key() {
+        // (key, from, to) in a list of twenty-five agents, for a key that is pressed.
         for (key, at, to) in [
             ("down", 0, 1),
-            ("down", 24, 24),
+            ("down", 24, 0),
             ("tab", 3, 4),
+            ("tab", 24, 0),
             ("j", 3, 4),
+            ("j", 24, 0),
             ("up", 3, 2),
-            ("up", 0, 0),
+            ("up", 0, 24),
             ("k", 3, 2),
+            ("k", 0, 24),
             ("home", 9, 0),
             ("end", 9, 24),
             ("pagedown", 9, 19),
@@ -610,9 +620,14 @@ mod tests {
             ("pageup", 9, 0),
             ("pageup", 19, 9),
         ] {
-            assert_eq!(pick_cursor(key, at, 25), to, "{key} from {at}");
+            assert_eq!(pick_cursor(key, at, 25, false), to, "{key} from {at}");
         }
-        assert_eq!(pick_cursor("end", 0, 0), 0, "a list of none has only the place 0");
+        // The same keys held: a finger that stays on a key is not thrown round and round.
+        for (key, at, to) in [("down", 3, 4), ("down", 24, 24), ("tab", 24, 24), ("j", 24, 24), ("up", 0, 0), ("k", 0, 0), ("up", 3, 2)] {
+            assert_eq!(pick_cursor(key, at, 25, true), to, "{key} held from {at}");
+        }
+        assert_eq!(pick_cursor("end", 0, 0, false), 0, "a list of none has only the place 0");
+        assert_eq!(pick_cursor("down", 0, 0, false), 0, "and no arrow takes it anywhere");
     }
 
     #[test]

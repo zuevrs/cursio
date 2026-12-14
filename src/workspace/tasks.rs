@@ -516,7 +516,7 @@ impl Workspace {
             }
             (Some(Dialog::Cleanup(_)), key @ ("up" | "down" | "home" | "end" | "pageup" | "pagedown")) => {
                 cx.stop_propagation();
-                self.cleanup_step(key, cx);
+                self.cleanup_step(key, event.is_held, cx);
             }
             (Some(Dialog::Cleanup(_)), "space") => {
                 cx.stop_propagation();

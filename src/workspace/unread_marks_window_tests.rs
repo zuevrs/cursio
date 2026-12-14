@@ -13,6 +13,7 @@ use super::*;
 use crate::config::{NewTabOpens, TabsLayout};
 use crate::mark::Status;
 use crate::palette::{Choice, Command};
+use crate::reasons::{Reason, Spot};
 use crate::workspace::pane_view::HeaderMenuDo;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -296,6 +297,29 @@ fn the_key_and_the_row_of_the_palette_mark_the_pane_in_front_and_the_mark_waits_
     assert!(offered(cx, &view, Command::MarkAsUnread), "and the pane can be marked again");
     run(cx, handle, &view, Command::MarkAsUnread);
     assert!(flagged(cx, &view, A) && marked(cx, &view, A), "the row of the palette does what the key does");
+}
+
+/// What the pane says in its corner now, if anything.
+fn note_of(cx: &mut TestAppContext, view: &Entity<Workspace>, pane: PaneId) -> Option<String> {
+    cx.update(|cx| view.read(cx).panes.get(&pane).and_then(|entry| entry.note.as_ref().map(|note| note.text.clone())))
+}
+
+#[gpui_kit::test]
+fn the_key_says_why_where_the_pane_cannot_be_marked_as_unread_and_the_palette_lists_no_row_there(cx: &mut TestAppContext) {
+    let _front = Front::window();
+    let (_guard, handle, view) = open(cx, &[&[A], &[B]], None);
+    cx.update(crate::app::bind_keys);
+    with(cx, handle, &view, |ws, window, cx| ws.focus_current(window, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes(handle, "cmd-alt-u");
+    cx.run_until_parked();
+    frames(cx, handle);
+    assert!(flagged(cx, &view, A), "the first press marks the pane");
+    // The pane rings now: a second press has nothing to do, and the key says why in the pane's corner.
+    cx.simulate_keystrokes(handle, "cmd-alt-u");
+    cx.run_until_parked();
+    assert_eq!(note_of(cx, &view, A), Some(Reason::UnreadAlready.at(Spot::Notice).to_string()), "the key was heard, and the pane says why it did nothing");
+    assert!(!offered(cx, &view, Command::MarkAsUnread), "and the palette has no row for a pane that is marked");
 }
 
 #[gpui_kit::test]

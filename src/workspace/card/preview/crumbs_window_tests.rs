@@ -127,12 +127,16 @@ fn the_arrows_move_in_the_list_and_enter_reads_the_file_and_escape_puts_the_list
     cx.simulate_keystrokes(handle, "down");
     settle(cx, handle);
     assert_eq!(open_crumbs(cx, &opened), "crumbs open: beta.rs | 3 files | row 2");
+    // Mended to the NEW fact: the last row used to stay the last and the first the first; the arrows come round at the ends as those of every list do.
     cx.simulate_keystrokes(handle, "down");
     settle(cx, handle);
-    assert_eq!(open_crumbs(cx, &opened), "crumbs open: beta.rs | 3 files | row 2", "the last row stays the last");
-    cx.simulate_keystrokes(handle, "up up up");
+    assert_eq!(open_crumbs(cx, &opened), "crumbs open: beta.rs | 3 files | row 0", "from the last row down comes round to the first");
+    cx.simulate_keystrokes(handle, "up");
     settle(cx, handle);
-    assert_eq!(open_crumbs(cx, &opened), "crumbs open: beta.rs | 3 files | row 0", "and the first stays the first");
+    assert_eq!(open_crumbs(cx, &opened), "crumbs open: beta.rs | 3 files | row 2", "and up from the first comes round to the last");
+    cx.simulate_keystrokes(handle, "up up");
+    settle(cx, handle);
+    assert_eq!(open_crumbs(cx, &opened), "crumbs open: beta.rs | 3 files | row 0");
     assert!(said(cx, &opened).contains("beta words"), "no key of the list moved the file");
 
     cx.simulate_keystrokes(handle, "escape");

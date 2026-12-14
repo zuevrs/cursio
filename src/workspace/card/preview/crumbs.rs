@@ -142,12 +142,12 @@ pub(super) fn start_row(files: &[Beside], current: &Path) -> usize {
     files.iter().position(|file| file.path == current).unwrap_or(0)
 }
 
-/// Where a key takes the lit row of a list of `len` rows that stands on `at`: one row, a page, or all the way to an end. None for a key that moves nothing.
-pub(super) fn moved_row(key: &str, at: usize, len: usize) -> Option<usize> {
+/// Where a key takes the lit row of a list of `len` rows that stands on `at`: one row (round to the other end from the first or the last, as the arrows of every list do, unless the
+/// key is `held`), a page, or all the way to an end. None for a key that moves nothing.
+pub(super) fn moved_row(key: &str, at: usize, len: usize, held: bool) -> Option<usize> {
     let last = len.checked_sub(1)?;
     Some(match key {
-        "down" => (at + 1).min(last),
-        "up" => at.saturating_sub(1),
+        "down" | "up" => crate::controls::walk(key, at, len, held)?,
         "pagedown" => (at + PAGE).min(last),
         "pageup" => at.saturating_sub(PAGE),
         "home" => 0,
@@ -408,7 +408,7 @@ impl Workspace {
         match event.keystroke.key.as_str() {
             "escape" => self.crumbs_close(cx),
             "enter" => self.crumbs_open_sibling(row, window, cx),
-            key => match moved_row(key, row, len) {
+            key => match moved_row(key, row, len, event.is_held) {
                 Some(to) => self.crumbs_point_at(to, true, cx),
                 None => return false,
             },
@@ -536,6 +536,8 @@ mod tests {
         assert_eq!(listing.files[0].name, "f00000.txt", "what is kept is the first by name");
     }
 
+    // Mended to the NEW fact: the arrows of this list stopped at its ends (the last row stayed the last, the first the first), and now come round there as the arrows
+    // of every list do; a key that is held still stops, and the pages stop as they do everywhere.
     #[test]
     fn a_list_opens_on_the_file_that_is_read_and_the_keys_stay_inside_it() {
         let files: Vec<Beside> = ["a", "b", "c", "d"].iter().map(|name| Beside { name: name.to_string(), path: PathBuf::from(format!("/p/{name}")) }).collect();
@@ -543,15 +545,17 @@ mod tests {
         assert_eq!(start_row(&files, Path::new("/p/zzz")), 0, "a file the list does not have: the first row");
         assert_eq!(start_row(&[], Path::new("/p/c")), 0);
 
-        assert_eq!(moved_row("down", 1, 4), Some(2));
-        assert_eq!(moved_row("down", 3, 4), Some(3), "the last row stays the last");
-        assert_eq!(moved_row("up", 0, 4), Some(0), "and so does the first");
-        assert_eq!(moved_row("up", 3, 4), Some(2));
-        assert_eq!(moved_row("home", 3, 4), Some(0));
-        assert_eq!(moved_row("end", 0, 4), Some(3));
-        assert_eq!(moved_row("pagedown", 0, 40), Some(PAGE));
-        assert_eq!(moved_row("pageup", 3, 40), Some(0));
-        assert_eq!(moved_row("down", 0, 0), None, "no rows, nothing to move");
-        assert_eq!(moved_row("a", 0, 4), None, "a letter moves nothing");
+        assert_eq!(moved_row("down", 1, 4, false), Some(2));
+        assert_eq!(moved_row("down", 3, 4, false), Some(0), "from the last row down comes round to the first");
+        assert_eq!(moved_row("up", 0, 4, false), Some(3), "and up from the first comes round to the last");
+        assert_eq!(moved_row("down", 3, 4, true), Some(3), "a key that is held stops at the last row");
+        assert_eq!(moved_row("up", 0, 4, true), Some(0), "and at the first");
+        assert_eq!(moved_row("up", 3, 4, false), Some(2));
+        assert_eq!(moved_row("home", 3, 4, false), Some(0));
+        assert_eq!(moved_row("end", 0, 4, false), Some(3));
+        assert_eq!(moved_row("pagedown", 0, 40, false), Some(PAGE));
+        assert_eq!(moved_row("pageup", 3, 40, false), Some(0));
+        assert_eq!(moved_row("down", 0, 0, false), None, "no rows, nothing to move");
+        assert_eq!(moved_row("a", 0, 4, false), None, "a letter moves nothing");
     }
 }

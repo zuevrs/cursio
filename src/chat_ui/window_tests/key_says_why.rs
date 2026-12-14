@@ -1,11 +1,13 @@
 //! A key of the field that finds nothing to do says why, in a quiet note of the Thread, and is not silent: Command-/ (Control-/ on a PC) where the chip of the model opens no menu, Shift-Command-/
-//! where the agent has no level of how much it thinks, Command-. where it has no mode, and Shift-Command-I where no message can be taken back; so does a press on a link that opens nothing. The
+//! where the agent has no level of how much it thinks, Command-. where it has no mode, and Shift-Command-I where no message can be taken back; so does a press on a link that opens nothing, and a picture or a file that is given to a Thread of another Computer. The
 //! words are the ones that the typed command or the arrow under a message already says (`chat_offer::refused_by_key`, `reasons`), so that a key and its twin never disagree; pressed twice, a key
 //! says it once (`quiet_once`). What the tests compare is the table's own sentence and never a wording of it.
 
 use super::model_agent_tabs::press;
 use super::*;
 use crate::reasons::{Reason, Spot};
+use gpui_kit::{ClipboardItem, Image, ImageFormat};
+use std::path::PathBuf;
 
 /// The keyboard in the field, as it is when a person presses a key in the Thread.
 fn keyboard_in_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
@@ -101,4 +103,19 @@ fn a_press_on_a_link_that_opens_nothing_says_why_once_and_a_file_that_is_not_the
     assert_eq!(said_since(cx, &terminal, &before), [Reason::LinkNotOpened.at(Spot::Note)], "a scheme that is not started says so, once");
     press_link(cx, "file:///no/such/folder/anywhere.rs");
     assert_eq!(said_since(cx, &terminal, &before), [Reason::LinkNotOpened.at(Spot::Note), Reason::FileNotThere.at(Spot::Note)], "a file that is not there says that");
+}
+
+#[gpui_kit::test]
+fn a_picture_pasted_or_a_file_dropped_on_a_thread_of_another_computer_says_why_it_goes_nowhere_once(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    cx.update(|cx| view.update(cx, |view, _| view.local = false));
+    let before = said(cx, &terminal);
+    let screenshot = Image::from_bytes(ImageFormat::Png, vec![0x89, b'P', b'N', b'G', 1, 2, 3]);
+    cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(&screenshot)));
+    let heard = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.paste_picture(window, cx))).unwrap();
+    assert!(heard, "a picture and no words is the picture's paste, and it is heard where it can go nowhere");
+    assert_eq!(said_since(cx, &terminal, &before), [Reason::NoFilesToAnotherComputer.at(Spot::Note)], "the paste says why");
+    // A file that is dropped on the field is told the same, and the line is not said twice in a row.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.drop_paths(&[PathBuf::from("/tmp/one.png")], window, cx))).unwrap();
+    assert_eq!(said_since(cx, &terminal, &before), [Reason::NoFilesToAnotherComputer.at(Spot::Note)], "the drop says the same once");
 }

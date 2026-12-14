@@ -40,6 +40,22 @@ impl Workspace {
         self.read_mark_of(pane, cx) == Some(Mark::Unread)
     }
 
+    /// Why the pane cannot be marked as unread now, for the key to say where it does nothing: none where it can be (and where there is no pane). The reasons are the three of `read_mark_of`:
+    /// the pane rings already, the agent is at work, or the agent has a state of its own that is no ring (it asks, or it failed); and a page of a new tab, which has nothing to mark.
+    pub(in crate::workspace) fn why_not_unread(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<crate::reasons::Reason> {
+        use crate::reasons::Reason;
+        self.panes.get(&pane)?;
+        match self.read_mark_of(pane, cx) {
+            Some(Mark::Unread) => None,
+            Some(Mark::Read) => Some(Reason::UnreadAlready),
+            None => Some(match self.agents(cx).into_iter().find(|agent| agent.key.1 == pane).map(|agent| agent.look) {
+                None => Reason::UnreadBlankTab,
+                Some(rail::Look::Working) => Reason::UnreadAtWork,
+                Some(_) => Reason::UnreadNeedsYou,
+            }),
+        }
+    }
+
     /// The line of the menu of the pane's head for the mark that it can be given (`menus::mark_line`: the bell for the ring that is put out, the bell with its dot for the one that is lit again).
     pub(in crate::workspace) fn read_line(&self, pane: PaneId, cx: &gpui_kit::App) -> Option<crate::workspace::menus::MenuLine> {
         self.read_mark_of(pane, cx).map(|mark| crate::workspace::menus::mark_line(mark == Mark::Read))

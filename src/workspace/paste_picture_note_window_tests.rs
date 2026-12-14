@@ -7,6 +7,7 @@
 use super::float_window_tests::{open, run};
 use super::paste_picture::PICTURE_NOT_PASTED;
 use super::*;
+use crate::reasons::{Reason, Spot};
 use gpui_kit::{AnyWindowHandle, ClipboardItem, Image, ImageFormat, TestAppContext};
 
 fn screenshot() -> Image {
@@ -101,13 +102,19 @@ fn a_pane_with_no_program_is_a_plain_shell_and_is_told_nothing_either(cx: &mut T
     assert!(sent_to(cx, &workspace, 1).is_empty());
 }
 
+// Mended to the NEW fact: a window of another Computer used to say nothing of the picture on this Mac's clipboard, since the line about a program that
+// takes no picture would have been about the wrong thing. It now says its own line, the reason none goes there, and still types nothing.
 #[gpui_kit::test]
-fn a_window_of_another_computer_says_nothing_of_this_macs_clipboard(cx: &mut TestAppContext) {
+fn a_window_of_another_computer_says_why_a_picture_from_this_macs_clipboard_goes_nowhere_and_types_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window_running(cx, "zq-agent");
     cx.update(|cx| workspace.update(cx, |ws, _| ws.machine = Some("build-box".to_string())));
     copy_picture(cx);
     cx.simulate_keystrokes(handle, "cmd-v");
-    assert_eq!(note_of(cx, &workspace, 1), None, "the agent there reads its own computer's clipboard, and the line would be about the wrong one");
+    assert_eq!(
+        note_of(cx, &workspace, 1),
+        Some((Reason::NoFilesToAnotherComputer.at(Spot::Notice).to_string(), false)),
+        "the agent there reads its own computer's clipboard: the pane says so, quietly, and not with the line of a program that takes no picture"
+    );
     assert!(sent_to(cx, &workspace, 1).is_empty());
 }
 

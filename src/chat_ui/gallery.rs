@@ -212,15 +212,14 @@ impl PictureGallery {
         if modifiers.platform || modifiers.control || modifiers.alt {
             return;
         }
-        let (lit, row, last) = (self.lit, self.columns.get().max(1), self.pictures.len().saturating_sub(1));
+        // The arrows come round at the ends as those of every list do, and a key that is held stops there (`controls::walk`).
+        let (lit, row, count, held) = (self.lit, self.columns.get().max(1), self.pictures.len(), event.is_held);
         match event.keystroke.key.as_str() {
             "escape" => self.close(window, cx),
-            "left" => self.light(lit.saturating_sub(1), cx),
-            "right" => self.light(lit + 1, cx),
-            "up" => self.light(lit.saturating_sub(row), cx),
-            "down" => self.light(lit + row, cx),
+            key @ ("left" | "right") => self.light(crate::controls::walk(key, lit, count, held).unwrap_or(lit), cx),
+            key @ ("up" | "down") => self.light(tile_in_column(key, lit, row, count, held), cx),
             "home" => self.light(0, cx),
-            "end" => self.light(last, cx),
+            "end" => self.light(count.saturating_sub(1), cx),
             "enter" | "space" => self.show_lit(cx),
             _ => return,
         }
@@ -240,6 +239,24 @@ impl PictureGallery {
         };
         let name = if name.is_empty() { tr!("Picture").to_string() } else { name };
         crate::graphemes::head(&name, 60).to_string()
+    }
+}
+
+/// The tile that Up or Down takes the keys to from the tile `at`, in a grid of `count` tiles with `row` of them to a line: the next one of its column, which is the tile a whole line
+/// away. From the last tile of the column Down comes round to the first and from the first Up to the last, as the arrows of every list do, unless the key is `held`: it stops there. A last
+/// line that is short has no tile in some columns, so those columns end a line sooner.
+fn tile_in_column(key: &str, at: usize, row: usize, count: usize, held: bool) -> usize {
+    let Some(last) = count.checked_sub(1) else { return 0 };
+    let row = row.max(1);
+    let at = at.min(last);
+    let top = at % row;
+    let bottom = at + (last - at) / row * row;
+    match key {
+        "down" if at < bottom => at + row,
+        "down" => if held { at } else { top },
+        "up" if at > top => at - row,
+        "up" => if held { at } else { bottom },
+        _ => at,
     }
 }
 
@@ -371,5 +388,34 @@ impl Render for PictureGallery {
                 .child(div().relative().flex_1().min_h_0().w_full().child(body)),
             || "gallery".to_string(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tile_in_column;
+
+    #[test]
+    fn up_and_down_walk_the_column_of_a_tile_and_come_round_at_its_ends_unless_the_key_is_held() {
+        // Ten tiles, four to a line: [0 1 2 3] [4 5 6 7] [8 9]. The columns of 2 and 3 end a line sooner than those of 0 and 1.
+        for (key, at, held, to) in [
+            ("down", 0, false, 4),
+            ("down", 4, false, 8),
+            ("down", 8, false, 0),
+            ("down", 6, false, 2),
+            ("up", 2, false, 6),
+            ("up", 0, false, 8),
+            ("up", 5, false, 1),
+            ("down", 8, true, 8),
+            ("down", 6, true, 6),
+            ("up", 0, true, 0),
+            ("left", 5, false, 5),
+        ] {
+            assert_eq!(tile_in_column(key, at, 4, 10, held), to, "{key} from {at}, held {held}");
+        }
+        // A grid of one tile to a line is a plain list, and a gallery of none has no place to go.
+        assert_eq!(tile_in_column("down", 2, 1, 3, false), 0);
+        assert_eq!(tile_in_column("up", 0, 1, 3, false), 2);
+        assert_eq!(tile_in_column("down", 0, 4, 0, false), 0);
     }
 }

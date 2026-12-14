@@ -7,12 +7,15 @@
 //! b907 the pane says so once, in its corner, with the one way that is left: the picture's file dropped on the pane types its path.
 
 use super::*;
+use crate::reasons::{Reason, Spot};
 
 impl Workspace {
     /// The pane `id` was asked to paste and the clipboard has a picture and no words: where its program is an agent (`pane_runs_agent`), Ctrl+V is
     /// typed for it, in the words of the screen's own mode. A Thread's field has its own paste and is not asked.
     pub(super) fn paste_picture_into_agent(&mut self, id: PaneId, cx: &mut Context<Self>) {
         if self.machine.is_some() {
+            // The picture is on this clipboard and the agent there reads its own computer's: nothing is typed, and the pane says why.
+            self.say(id, Reason::NoFilesToAnotherComputer.at(Spot::Notice).to_string(), false, cx);
             return;
         }
         let Some(pane) = self.panes.get(&id) else { return };

@@ -270,6 +270,9 @@ impl Workspace {
         };
         if self.can_mark_unread(pane, cx) {
             self.mark_pane_unread(pane, cx);
+        } else if let Some(why) = self.why_not_unread(pane, cx) {
+            // The palette lists the row only where it can be marked, so this is the key's own press: it says why it did nothing.
+            self.say_plain_here(why.at(crate::reasons::Spot::Notice).to_string(), cx);
         }
     }
 

@@ -1284,8 +1284,9 @@ impl ChatView {
                 // A file that is dragged over the field lifts its fill by the design's one wash (6 per cent of the text), as the card of a question that takes files does
                 // (`ask_dock`); the edge stays what it is, and nothing moves. It is no outline of the accent's colour any more, and no thicker line.
                 this.drag_over::<ExternalPaths>(move |style, _, _, _| ask_card::dropping(style, theme))
-                    .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| this.drop_paths(dropped.paths(), window, cx)))
             })
+            // A Thread on another Computer takes no files, and the drop says why (`drop_paths`).
+            .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| this.drop_paths(dropped.paths(), window, cx)))
             .child(inside)
             .child(outline)
             .on_children_prepainted(self.card_listener());

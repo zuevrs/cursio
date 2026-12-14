@@ -1,5 +1,6 @@
 use super::field::offers_at;
 use super::*;
+use crate::reasons::{Reason, Spot};
 use crate::widgets::TipBeside as _;
 use gpui_kit::{Bounds, Edges, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, MouseMoveEvent, Pixels, anchored, deferred, point};
 use crate::design::{Form, Lit, Shaped};
@@ -255,7 +256,12 @@ impl ChatView {
             return true;
         }
         if !self.local {
-            return false;
+            // Words paste as words (the field's own paste); a picture or files with no words have no road to an agent on another Computer, and the key says so where it would do nothing.
+            let alone = cx.read_from_clipboard().is_some_and(|item| item.text().is_none() && (paths_on(&item).is_some() || picture_on(&item).is_some()));
+            if alone {
+                self.quiet_once(Reason::NoFilesToAnotherComputer.at(Spot::Note), cx);
+            }
+            return alone;
         }
         let item = cx.read_from_clipboard();
         if let Some(paths) = item.as_ref().and_then(paths_on) {
@@ -303,6 +309,10 @@ impl ChatView {
 
     /// Paths that were dropped on the field: files go along with the message, a folder is its path in the words, as a paste of one is.
     pub(super) fn drop_paths(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        if !self.local {
+            self.quiet_once(Reason::NoFilesToAnotherComputer.at(Spot::Note), cx);
+            return;
+        }
         let (folders, files): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|path| path.is_dir());
         if !folders.is_empty() {
             let words = path_words(&folders);

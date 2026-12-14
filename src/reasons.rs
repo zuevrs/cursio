@@ -71,6 +71,16 @@ table! {
     LinkNotOpened: [Note] tr_const!("That link was not opened: Cursio opens web, mail and file links only");
     /// A press on a link of a Thread to a file that is not there to show: it is gone, or it is on another Computer than this one.
     FileNotThere: [Note] tr_const!("That file was not opened: it is gone, or it is on another Computer");
+    /// A file or a picture dropped on the field of a Thread, or a picture pasted into a Thread or a Terminal pane, in a window that shows another Computer: the files are here and the agent is there.
+    NoFilesToAnotherComputer: [Note, Notice] tr_const!("This window shows another Computer, so pictures and files cannot go to it");
+    /// Option-Command-U over a pane that rings already: an agent that finished while nobody looked, or a pane that was marked. The mark is on.
+    UnreadAlready: [Notice] tr_const!("This pane is already marked as unread");
+    /// Option-Command-U over an agent at work: it has said nothing yet that could be read.
+    UnreadAtWork: [Notice] tr_const!("The agent is at work: mark it as unread once it has said something");
+    /// Option-Command-U over an agent that asks the person something or has failed, and does not ring: what it is in is its own mark.
+    UnreadNeedsYou: [Notice] tr_const!("The agent waits for you or has failed: there is nothing to mark as unread");
+    /// Option-Command-U over the page of a new tab: nothing was chosen on it.
+    UnreadBlankTab: [Notice] tr_const!("A new tab has nothing to mark as unread until something is started in it");
 }
 
 impl Reason {
