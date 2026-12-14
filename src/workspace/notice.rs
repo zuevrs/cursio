@@ -20,7 +20,7 @@
 //! line's time (`Ebb`), so that a person who wants the Undo sees it. It stands where it is while the pointer is on the line, as the line does, goes
 //! on from there when the pointer leaves, and has run out when the line goes. A run that wants no motion has none.
 
-use super::notice_card::{BUTTON_MOST, CROSS, Face, GO, Handler, Stand, card, come, go, in_place, is_long, look_at, over, shut_words, stack, width_of};
+use super::notice_card::{BUTTON_MOST, CROSS, Face, GO, Handler, Stand, card, come, go, in_place, is_long, look_at, over, quiet_link, shut_words, stack, width_of};
 #[cfg(test)]
 use super::notice_card::HEIGHT;
 use super::pill::{AFTER_POINTER, Timer};
@@ -36,6 +36,9 @@ const READ: Duration = Duration::from_secs(8);
 /// long enough for a hand to find a button, where the two and a half seconds of any other words were not. The key that takes the archive back
 /// outlives the line by two seconds (`session_archive_history::KEYS_FOR`).
 pub(super) const UNDO_LINE: Duration = Duration::from_secs(5);
+
+/// The room that the controls of a line that has `Use new` and a link beside its button take at its end (`Action::room`): the two buttons in one well, and the words of the link.
+const ALSO_ROOM: f32 = 290.0;
 
 // ---- what the line is -----------------------------------------------------------------------------------------------------
 
@@ -58,6 +61,18 @@ pub(super) enum Action {
     UndoArchiveMany { entries: Vec<(String, card::Archiving)> },
     /// Puts the keys that were set on a command in the palette back as the file had them (`Workspace::undo_key_remap`): the lines of `[keys]` that the press changed, each as it was.
     UndoKeys { before: crate::keymap::remap::Lines },
+    /// The default keys that an update changed are asked about once (`shortcut_change.rs`): this is its first button, `Keep previous`; `Use new` and the link to the list stand beside it (`also`).
+    ShortcutsChanged,
+    /// Takes the answer to that back: the keys as the file had them and the record of shipped keys as it was (`keymap::shipped::undo`).
+    UndoShortcutChange,
+}
+
+/// A control that stands beside the button of a line: what it says, what a script calls it, and whether it is a link (quiet words) and not a button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Also {
+    pub label: &'static str,
+    pub probe: &'static str,
+    pub link: bool,
 }
 
 impl Action {
@@ -65,8 +80,28 @@ impl Action {
     pub fn label(&self) -> &'static str {
         match self {
             Action::RemoveWorktree(_) => tr!("Remove worktree"),
-            Action::UndoArchive { .. } | Action::UndoArchiveMany { .. } | Action::UndoBranches { .. } | Action::UndoKeys { .. } => tr!("Undo"),
+            Action::UndoArchive { .. } | Action::UndoArchiveMany { .. } | Action::UndoBranches { .. } | Action::UndoKeys { .. } | Action::UndoShortcutChange => tr!("Undo"),
             Action::CancelClone(_) => tr!("Stop"),
+            Action::ShortcutsChanged => tr!("Keep previous"),
+        }
+    }
+
+    /// The controls that stand beside the button, in the order they are drawn after it: the line that asks about changed shortcuts has `Use new` and a link to the list on the Keyboard page.
+    pub fn also(&self) -> Vec<Also> {
+        match self {
+            Action::ShortcutsChanged => vec![
+                Also { label: tr!("Use new"), probe: "shortcut-change-use", link: false },
+                Also { label: tr!("Show list"), probe: "shortcut-change-list", link: true },
+            ],
+            _ => Vec::new(),
+        }
+    }
+
+    /// The room that the controls of the line take at the end of it, which what the words may have is what is left of the card (`is_long`).
+    pub fn room(&self) -> f32 {
+        match self {
+            Action::ShortcutsChanged => ALSO_ROOM,
+            _ => BUTTON_MOST,
         }
     }
 
@@ -78,11 +113,23 @@ impl Action {
             Action::UndoBranches { .. } => "branch-cleanup-undo",
             Action::CancelClone(_) => "open-repository-stop",
             Action::UndoKeys { .. } => "key-remap-undo",
+            Action::ShortcutsChanged => "shortcut-change-keep",
+            Action::UndoShortcutChange => "shortcut-change-undo",
         }
     }
 
-    /// Every name that `probe` gives, so that the registry forgets the ones that the line that is up has not got.
-    pub const PROBES: [&'static str; 5] = ["window-notice-action", "session-archive-undo", "branch-cleanup-undo", "open-repository-stop", "key-remap-undo"];
+    /// Every name that `probe` and `also` give, so that the registry forgets the ones that the line that is up has not got.
+    pub const PROBES: [&'static str; 9] = [
+        "window-notice-action",
+        "session-archive-undo",
+        "branch-cleanup-undo",
+        "open-repository-stop",
+        "key-remap-undo",
+        "shortcut-change-keep",
+        "shortcut-change-undo",
+        "shortcut-change-use",
+        "shortcut-change-list",
+    ];
 }
 
 /// What the pointer has done to a line that is held while it is on it (`Notice::holds`). A new line starts with neither: a pointer that
@@ -733,13 +780,15 @@ impl Workspace {
 
     /// The button was pressed: what it does is done, and the line is over (what it says next, if it says anything, is the line of what
     /// was done).
-    fn notice_press(&mut self, cx: &mut Context<Self>) {
+    fn notice_press(&mut self, nth: usize, cx: &mut Context<Self>) {
         match self.notices.press() {
             Some(Action::RemoveWorktree(path)) => self.remove_kept_worktree(path, cx),
             Some(Action::UndoArchive { key, before }) => self.undo_session_archive(&key, before, cx),
             Some(Action::UndoArchiveMany { entries }) => self.undo_sessions_archive(entries, cx),
             Some(Action::UndoBranches { machine, root, batch }) => self.undo_branch_cleanup(machine, root, batch, cx),
             Some(Action::UndoKeys { before }) => self.undo_key_remap(before, cx),
+            Some(Action::ShortcutsChanged) => self.shortcut_change_press(nth, cx),
+            Some(Action::UndoShortcutChange) => self.undo_shortcut_change(cx),
             // The clone ends by itself in a moment and its words come then (`open_repo.rs`).
             Some(Action::CancelClone(cancel)) => cancel.stop(),
             None => {}
@@ -852,8 +901,8 @@ impl Workspace {
         match self.notices.shown() {
             Some(notice) => {
                 // A button that the line has not got is not where it was last drawn: a script that clicks its name must not find a stale box.
-                let own = notice.action.as_ref().map(Action::probe);
-                Action::PROBES.iter().filter(|name| Some(**name) != own).for_each(|name| probe::forget_exact(name));
+                let own: Vec<&str> = notice.action.iter().flat_map(|action| std::iter::once(action.probe()).chain(action.also().into_iter().map(|one| one.probe))).collect();
+                Action::PROBES.iter().filter(|name| !own.contains(*name)).for_each(|name| probe::forget_exact(name));
                 if !(notice.ebbs() && widgets::moves()) {
                     probe::forget_exact("window-notice-ebb");
                 }
@@ -865,7 +914,12 @@ impl Workspace {
                     cx,
                     area.w,
                     self.theme,
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.notice_press(cx)),
+                    {
+                        let weak = cx.weak_entity();
+                        move |nth: usize, _: &ClickEvent, _: &mut Window, cx: &mut gpui_kit::App| {
+                            let _ = weak.update(cx, |this, cx| this.notice_press(nth, cx));
+                        }
+                    },
                     cx.listener(|this, _: &ClickEvent, _, cx| this.notice_away(cx)),
                     cx.listener(move |this, on: &bool, _, cx| this.notice_pointed(id, *on, cx)),
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.notice_opened(id, !open, cx)),
@@ -890,7 +944,7 @@ impl Workspace {
                     cx,
                     area.w,
                     self.theme,
-                    |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
+                    |_: usize, _: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
                     cx.listener(|this, _: &ClickEvent, _, cx| this.notice_kept_away(cx)),
                     |_: &bool, _: &mut Window, _: &mut gpui_kit::App| {},
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.notice_kept_opened(!open, cx)),
@@ -976,7 +1030,7 @@ fn going_lines(going: &[Going], kept: bool, cx: &gpui_kit::App, area_width: f32,
                 cx,
                 area_width,
                 theme,
-                |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
+                |_: usize, _: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
                 |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
                 |_: &bool, _: &mut Window, _: &mut gpui_kit::App| {},
                 |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
@@ -998,7 +1052,7 @@ fn line(
     cx: &gpui_kit::App,
     area_width: f32,
     theme: Theme,
-    press: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    press: impl Fn(usize, &ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     away: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     pointed: impl Fn(&bool, &mut Window, &mut gpui_kit::App) + 'static,
     toggle: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
@@ -1007,24 +1061,56 @@ fn line(
     let width = width_of(area_width);
     let whole = notice.raw.as_deref().unwrap_or(notice.text.as_str());
     // The room that the words have on their line is what is left of the card when its cross and its button have theirs: a sentence that fits is not offered to be opened, which would open nothing.
-    let long = is_long(cx, whole, width, if notice.stays() { CROSS } else { 0.0 } + if notice.action.is_some() { BUTTON_MOST } else { 0.0 });
+    let long = is_long(cx, whole, width, if notice.stays() { CROSS } else { 0.0 } + notice.action.as_ref().map_or(0.0, Action::room));
     // A click on the button is not also a click on the words, which put the line away. The button stands in a well of its own, so that it
     // is not read as the last words of the sentence.
+    let press: std::rc::Rc<dyn Fn(usize, &ClickEvent, &mut Window, &mut gpui_kit::App)> = std::rc::Rc::new(press);
     let button = notice.action.as_ref().map(|action| {
-        let name = if going.is_some() { "window-notice-going-action" } else { action.probe() };
-        let chip = controls::chip(name, action.label(), theme).on(Tone::Sunken).bright(true);
-        // The picture of a line that went is no control: a script that asks for the button's name finds the live line's, never this one, and a press on it is the live line's press, so it has no handler
-        // of its own (one that stops the press would keep it from the button of the line that took its place, which stands under this one for the time of its going).
-        let chip = if going.is_some() {
-            chip.into_any_element()
-        } else {
+        // One control at the end of the line, the `nth` of them (0 is the button of the line itself). The picture of a line that went is no control: a script that asks for a name finds the live
+        // line's, never this one, and a press on it is the live line's press, so it has no handler of its own (one that stops the press would keep it from the button of the line that took its
+        // place, which stands under this one for the time of its going).
+        let chip = |nth: usize, name: &'static str, label: &'static str, bright: bool| -> gpui_kit::AnyElement {
+            let chip = controls::chip(name, label, theme).on(Tone::Sunken).bright(bright);
+            if going.is_some() {
+                return chip.into_any_element();
+            }
+            let press = press.clone();
             let chip = chip.on_click(move |event, window, cx| {
                 cx.stop_propagation();
-                press(event, window, cx);
+                press(nth, event, window, cx);
             });
             probe::named(chip, || name.to_string()).into_any_element()
         };
-        div().flex_none().shaped(Form::Chip).tone(&theme, Tone::Sunken).child(chip).into_any_element()
+        let also = action.also();
+        let name = if going.is_some() { "window-notice-going-action" } else { action.probe() };
+        let buttons_also: Vec<(usize, &Also)> = also.iter().enumerate().filter(|(_, one)| !one.link).map(|(at, one)| (at + 1, one)).collect();
+        // A line with one button has it bright, as it always had; with two they are a pair in one well and the last is the bright one.
+        let mut buttons = vec![chip(0, name, action.label(), buttons_also.is_empty())];
+        buttons.extend(buttons_also.iter().map(|(nth, one)| chip(*nth, one.probe, one.label, true)));
+        let well = div().flex_none().shaped(Form::Chip).tone(&theme, Tone::Sunken).when(buttons.len() > 1, |well| well.flex().items_center()).children(buttons);
+        let links: Vec<gpui_kit::AnyElement> = also
+            .iter()
+            .enumerate()
+            .filter(|(_, one)| one.link)
+            .map(|(at, one)| {
+                let (nth, name) = (at + 1, one.probe);
+                let link = quiet_link(&theme, ("notice-also", nth), one.label);
+                if going.is_some() {
+                    return link.into_any_element();
+                }
+                let press = press.clone();
+                let link = link.on_click(move |event, window, cx| {
+                    cx.stop_propagation();
+                    press(nth, event, window, cx);
+                });
+                probe::named(link, || name.to_string()).into_any_element()
+            })
+            .collect();
+        if links.is_empty() {
+            well.into_any_element()
+        } else {
+            div().flex_none().flex().items_center().gap(px(design::MD)).children(links).child(well).into_any_element()
+        }
     });
     let (name, arrival) = match (going.is_some(), kept) {
         (true, true) => ("window-notice-kept-going", "window-notice-kept-going-in"),
@@ -1492,10 +1578,17 @@ mod tests {
         // MENDED to the new fact (b2510): the Undo of a key set in the palette is a kind of button too, so the list that pins `PROBES` has five.
         let keys = Action::UndoKeys { before: vec![("new-tab", None)] };
         let all = [remove("/p/w"), undo("claude:a"), branches, stop, keys];
-        for action in &all {
+        // MENDED to the new fact (the line about shortcuts that an update changed): its two kinds of button are in the list, and so are the two controls that stand beside the first of them
+        // (`Use new` and the link to the list), so the list is a name for each kind of button and for each control that stands beside one.
+        let (asks, takes_back) = (Action::ShortcutsChanged, Action::UndoShortcutChange);
+        let beside: Vec<&str> = asks.also().iter().map(|also| also.probe).collect();
+        for action in all.iter().chain([&asks, &takes_back]) {
             assert!(Action::PROBES.contains(&action.probe()), "{} is not in PROBES, and a stale box of it would stay in the registry", action.probe());
         }
-        assert_eq!(Action::PROBES.len(), all.len(), "one name for each kind of button");
+        for name in &beside {
+            assert!(Action::PROBES.contains(name), "{name} is not in PROBES, and a stale box of it would stay in the registry");
+        }
+        assert_eq!(Action::PROBES.len(), all.len() + 2 + beside.len(), "one name for each kind of button, and one for each control that stands beside one");
         assert_ne!(all[0].probe(), all[1].probe());
         assert_eq!((all[2].probe(), all[2].label()), ("branch-cleanup-undo", "Undo"), "the Undo of a clean-up of branches has a name of its own");
         assert_eq!((all[3].probe(), all[3].label()), ("open-repository-stop", "Stop"), "the button of a clone that goes on (b873) has a name of its own");
@@ -1762,7 +1855,7 @@ mod window_tests {
                             cx,
                             self.area.w,
                             kit::theme(),
-                            move |_, _, _| pressed.set(pressed.get() + 1),
+                            move |_, _, _, _| pressed.set(pressed.get() + 1),
                             move |_, _, _| away.set(away.get() + 1),
                             cx.listener(move |stage, on: &bool, _, cx| {
                                 stage.notices.pointed(id, *on);

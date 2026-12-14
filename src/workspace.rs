@@ -2091,6 +2091,10 @@ mod ended_place_judges_tests;
 mod list_ends_tests;
 // A double press on a bare place of a head fills the window with the panel, or zooms the pane: what makes one (its windows are tested in `card/head_press_window_tests.rs`).
 mod head_press;
+// The line at the foot that asks about default keys an update changed, and Undo for the answer (`keymap::shipped`).
+mod shortcut_change;
+#[cfg(all(test, feature = "offscreen"))]
+mod shortcut_change_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

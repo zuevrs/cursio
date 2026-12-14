@@ -161,8 +161,9 @@ pub(crate) const RENAMED: &[(&str, &str)] = &[
     ("Exit code", "Exit code banner"),
     ("Limit resets", "Limit reset banner"),
     ("Build", "Version"),
-    // The row that puts Cursio into the agents said Bring in; the palette and the first screen say Set up.
-    ("Bring in agents", "Set up agents"),
+    // The row that puts Cursio into the agents said Bring in; the palette and the first screen say Set up. Mended to the new fact: it is the first line of the card of the list of agents now, a line of
+    // the list and no row of the page, so the older title finds the list that holds it.
+    ("Bring in agents", "Agents on this computer"),
     // The Terminal and Keyboard pages: the menu of completions, the key that answers the agents that wait, and the keys of the panes, which one voice now names.
     ("Tab menu", "Completion menu"),
     ("Answer agents", "Answer waiting agents"),

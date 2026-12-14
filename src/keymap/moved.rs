@@ -46,8 +46,8 @@ pub struct Moved {
 }
 
 /// The default keys that moved since the last release (`0.1.0-alpha.5`), from the history of `table.rs` and `windows.rs` (`git log -S` over them, and the key tables of that release
-/// against these): a key that a command had and has no more. A command that only GAINED a key is not a move, and a command that is new has nothing to keep. Empty is a true answer for a
-/// release that moved none; the next release that moves one adds its lines here and keeps these, which a person who skipped a version is still owed.
+/// against these): a key that a command had and has no more. A command that only GAINED a key is not a move, and a command that is new has nothing to keep. The five lines are the moves
+/// of the release before the record of shipped keys (`shipped.rs`), which finds a move by itself from then on and needs no line: they stay for the person who comes from `0.1.0-alpha.5`.
 ///
 /// - Close tab was Shift-Command-W on a Mac and is Option-Command-W: Shift-Command-W closes the window now. A PC's Close tab is the same (`Alt+Shift+W`, `Ctrl+F4`), so nothing moved there.
 /// - Next tab and Previous tab had Control-Tab and Control-Shift-Tab beside their other key, and the two are the list of recent agents now (`recent-agents`, `least-recent-agents`): on a Mac
@@ -197,31 +197,38 @@ pub fn keep(one: &Moved, keys: &KeysConfig) -> Vec<(&'static str, Option<Vec<Str
     let mut list = vec![old.clone()];
     let same = edit::same_token(&old);
     list.extend(edit::tokens_of(row, &now).into_iter().filter(|token| edit::same_token(token) != same));
-    put_keys(&mut now, row, &list);
     let mut changed: Vec<&'static Row> = vec![row];
-    // The key is the person's choice for this command now: whoever else has it gives it up, as the Keyboard page takes a key from the command that has it.
+    own(&mut now, row, &list, &KeysConfig::default(), &mut changed);
+    // The commands that give the key up come first and the one that takes it last, in the order that the Keyboard page writes a key it takes from another command.
+    changed.rotate_left(1);
+    changed.into_iter().map(|row| (row.id, edit::stored(row, &now, &edit::tokens_of(row, &now)))).collect()
+}
+
+/// `list` becomes the person's own keys for `row` in `now`, and the key is the person's choice for this command now: whoever else has it gives it up, as the Keyboard page takes a key from the
+/// command that has it. A command that `protected` has a line of its own for gives nothing up (`shipped.rs` passes the person's file: a key the person set is never taken). The commands that gave
+/// a key up are added to `changed`, after the ones that are there.
+pub(super) fn own(now: &mut KeysConfig, row: &'static Row, list: &[Token], protected: &KeysConfig, changed: &mut Vec<&'static Row>) {
+    put_keys(now, row, list);
     for _ in 0..MOST_ROUNDS {
-        let found = edit::clashes(&now).into_iter().find_map(|(a, b, chord)| {
-            if a.id == row.id {
-                Some((b, chord))
+        let found = edit::clashes(now).into_iter().find_map(|(a, b, chord)| {
+            let other = if a.id == row.id {
+                b
             } else if b.id == row.id {
-                Some((a, chord))
+                a
             } else {
-                None
-            }
+                return None;
+            };
+            (!protected.rows.contains_key(other.id)).then_some((other, chord))
         });
         let Some((other, chord)) = found else { break };
         // The clash names the key as the commands are compared (`same_key`), so the keys of the other command are compared so too.
         let taken = edit::same_token(&Token::Chord(chord));
-        let rest: Vec<Token> = edit::tokens_of(other, &now).into_iter().filter(|token| edit::same_token(token) != taken).collect();
-        put_keys(&mut now, other, &rest);
+        let rest: Vec<Token> = edit::tokens_of(other, now).into_iter().filter(|token| edit::same_token(token) != taken).collect();
+        put_keys(now, other, &rest);
         if !changed.iter().any(|done| done.id == other.id) {
             changed.push(other);
         }
     }
-    // The commands that give the key up come first and the one that takes it last, in the order that the Keyboard page writes a key it takes from another command.
-    changed.rotate_left(1);
-    changed.into_iter().map(|row| (row.id, edit::stored(row, &now, &edit::tokens_of(row, &now)))).collect()
 }
 
 /// What the card says of a move, in the words of the window: the question, what the two buttons say, and for each command that gives the old key up when it is kept, one line that says so.

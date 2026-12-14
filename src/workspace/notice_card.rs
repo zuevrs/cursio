@@ -32,7 +32,7 @@ pub(super) const WIDTH_MOST: f32 = 640.0;
 /// How high what an opened card holds is at the most before it scrolls.
 pub(super) const OPEN_MOST: f32 = 300.0;
 /// The size of the second line of a card and of the words that open it.
-const SMALL: f32 = 11.5;
+pub(super) const SMALL: f32 = 11.5;
 /// What stands on the line of a card beside its title, whatever the card is: the room at both ends, the mark, and the gap between the mark and the words. A cross (`CROSS`), a button
 /// (`BUTTON_MOST`) and the name of a plugin before the title take more, and the caller adds them.
 const BESIDE: f32 = 2.0 * design::MD + controls::ICON + design::SM;
@@ -176,6 +176,12 @@ fn split_open(text: &str) -> (&str, Option<&str>) {
         Some((first, rest)) => (first, Some(rest)),
         None => (text, None),
     }
+}
+
+/// Words of a card that are a link and not a button: the quiet words of the disclosure (`Show full message`), for a line whose button has another way beside it (`Show list`). A click on them is
+/// not also a click on the card, which puts it away; the caller gives the press.
+pub(super) fn quiet_link(theme: &Theme, id: impl Into<ElementId>, words: &'static str) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div().id(id).flex_none().cursor_pointer().text_size(px(SMALL)).text_color(theme.text_dim).lit_shaped(theme, Lit::Link).child(words)
 }
 
 /// The card: a floating frame of step 1 (`design::POP`: a popup's corner, which on 28 points is a capsule, the one ring and the tight shadow) that is `HEIGHT` high with one line, with the mark

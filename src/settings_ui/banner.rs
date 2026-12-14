@@ -17,6 +17,8 @@ pub(super) struct Banner {
     pub(super) title: SharedString,
     /// The lines under the title, one each.
     pub(super) words: Vec<SharedString>,
+    /// Lines under the words that are drawn already (a list whose parts stand in columns, `shortcut_change.rs`), one row each.
+    pub(super) rows: Vec<AnyElement>,
     /// What can be done about it, each made already (a button, a link), in the order they stand at the end of the strip.
     pub(super) actions: Vec<AnyElement>,
 }
@@ -54,7 +56,8 @@ impl SettingsView {
             // The lines of what is wrong stand one under the other with no gap (they are one text of 18 high lines); the 8 is between them and the title.
             .children((!banner.words.is_empty()).then(|| {
                 div().flex().flex_col().children(banner.words.into_iter().map(|line| div().text_size(px(13.0)).line_height(px(18.0)).text_color(theme.text_dim).child(line)))
-            }));
+            }))
+            .children((!banner.rows.is_empty()).then(|| div().flex().flex_col().children(banner.rows)));
         let acts = (!banner.actions.is_empty()).then(|| div().flex_none().flex().flex_wrap().items_center().gap(px(controls::SM)).children(banner.actions));
         named(
             div().w_full().flex_none().mt(px(controls::SM)).flex().flex_wrap().items_start().justify_between().gap(px(controls::SM)).child(words).children(acts),
@@ -74,6 +77,7 @@ impl SettingsView {
             ink: self.theme.danger,
             title: title.into(),
             words: lines.into_iter().map(SharedString::from).collect(),
+            rows: Vec::new(),
             actions: vec![self.config_link("keys-banner-config", Tone::Ground, false, None, cx)],
         }))
     }

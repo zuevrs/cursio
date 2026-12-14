@@ -288,7 +288,7 @@ impl Places {
     }
 
     /// A home of a test's own, with a library of its own in it.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "offscreen"))]
     pub(crate) fn under(home: &std::path::Path) -> Places {
         Places {
             library: Library::at(home.join("library")),
@@ -749,6 +749,19 @@ pub(super) struct SetUp {
 impl SettingsView {
     pub(super) fn setup_places(&self) -> Places {
         self.setup.places.clone().unwrap_or_else(|| Places::current().beside(self.front.as_ref().map(|front| front.root.clone())))
+    }
+
+    /// For a picture, in a scripted run: the page takes the folders of the agents under this run's own home for the person's, so that the sheets that write in them open and write as they do
+    /// in a window that is not a trial (a scripted run keeps its data apart, and they refuse there). Only a home that a scripted run made is taken, for nothing else is safe to write in.
+    #[cfg(feature = "offscreen")]
+    pub fn stage_agent_folders(&mut self) -> bool {
+        let Some(home) = crate::os_paths::home_var().map(std::path::PathBuf::from) else { return false };
+        let words = home.to_string_lossy();
+        if !(words.contains("/cursio-shot") || words.contains("/cursio-rr.")) {
+            return false;
+        }
+        self.setup.places = Some(Places::under(&home));
+        true
     }
 
     /// A test's clock for what a press came to: the page keeps it for ten minutes, and a test does not wait for them.

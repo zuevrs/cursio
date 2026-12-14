@@ -989,3 +989,5 @@ mod list_ends;
 mod drawn_lines;
 // What a row says after a press that starts work, button by button: the press is taken at once and each end of the work puts the row in a state of its own.
 mod press_truth;
+// The quiet strip of the Keyboard page about default keys that an update changed: the list with the old and the new key side by side, the same two answers as the line at the foot of the window, and Undo.
+mod shortcut_change;

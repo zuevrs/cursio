@@ -389,6 +389,35 @@ mod tests {
     }
 
     #[test]
+    fn the_picture_and_the_setting_say_the_same_place_for_every_value() {
+        use config::NoticePosition::{BottomCenter, BottomLeft, BottomRight, TopCenter, TopLeft, TopRight};
+        let all = [TopLeft, TopCenter, TopRight, BottomLeft, BottomCenter, BottomRight];
+        // A match with no wildcard: a value that is added to the setting stops this test from compiling until it is listed above, and so until the picture is asked for a place for it.
+        for value in all {
+            match value {
+                TopLeft | TopCenter | TopRight | BottomLeft | BottomCenter | BottomRight => {}
+            }
+        }
+        assert_eq!(PLACES.len(), all.len(), "the picture has a place for each value and no more");
+        for value in all {
+            let at = PLACES.iter().position(|(place, _)| *place == value).unwrap_or_else(|| panic!("{value:?} has no place in the picture"));
+            assert_eq!(PLACES.iter().filter(|(place, _)| *place == value).count(), 1, "{value:?} has more than one place in the picture");
+            // Where the place stands on the small screen is where the value says the line stands: the row, and the column.
+            let (left, top, across, down) = place_box(at);
+            let (x, y) = (left + across / 2.0, top + down / 2.0);
+            assert_eq!(y < SCREEN.1 / 2.0, value.at_top(), "{value:?} stands in the {} half of the picture", if value.at_top() { "upper" } else { "lower" });
+            assert_eq!(x < SCREEN.0 / 3.0, value.at_left(), "{value:?} stands in the {} third of the picture", if value.at_left() { "left" } else { "other" });
+            assert_eq!(x > SCREEN.0 * 2.0 / 3.0, value.at_right(), "{value:?} stands in the {} third of the picture", if value.at_right() { "right" } else { "other" });
+            if !value.at_left() && !value.at_right() {
+                assert!((x - SCREEN.0 / 2.0).abs() < 1.0, "{value:?} stands in the middle column of the picture, and its box is at {x}");
+            }
+            // The word that names the place, which the probe of its press is made of, is the word the file has for the value.
+            let named = probe::slug(PLACES[at].1, || String::new());
+            assert_eq!(named, value.word().replace('_', "-"), "{value:?} is named {named:?} in the picture");
+        }
+    }
+
+    #[test]
     fn the_columns_fit_the_narrowest_card() {
         // A window of 350 points gives a card of 280 (seen in the picture of 2026-10-31); the name and four columns must fit it.
         let least = NAME_LEAST + CELL * WAYS.len() as f32 + controls::SM * 2.0;

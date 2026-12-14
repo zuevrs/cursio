@@ -653,9 +653,9 @@ impl SettingsView {
 
 // ---- what is drawn ----------------------------------------------------------------------------------------------------------------
 
-/// How a step stands in the list of the sheet.
+/// How a step stands in the list of the sheet (the sheet that brings Cursio in marks its agents the same way).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mark {
+pub(super) enum Mark {
     /// Not begun.
     Todo,
     /// Running now.
@@ -730,7 +730,7 @@ impl SettingsView {
     }
 
     /// A step's mark: a round badge, filled by how it ended.
-    fn leave_badge(&self, mark: Mark) -> Div {
+    pub(super) fn leave_badge(&self, mark: Mark) -> Div {
         let theme = self.theme;
         let badge = div().size(px(20.0)).flex_none().flex().items_center().justify_center().shaped(Form::Round);
         match mark {

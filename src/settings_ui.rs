@@ -236,6 +236,8 @@ mod language_tests;
 mod banner;
 // A path that a person types is asked of the disk on a thread of its own: a mount that does not answer holds no key.
 mod typed_paths;
+// The quiet strip of the Keyboard page about default keys that an update changed, with the same two answers as the line at the foot of the window (`keymap::shipped`).
+mod shortcut_change;
 
 /// What the bar's popover of the automations asks `SettingsView::show_schedules` for when it wants the empty form and not the form of a
 /// template (whose place in `schedule_form::TEMPLATES` is what it is asked for otherwise).
@@ -4663,6 +4665,8 @@ impl SettingsView {
         // `More` stands above the long list, so that the prefix, the presets and the line that puts every key back are not a hundred rows down.
         items.push(self.calm_more(calm::MoreFold { id: keyboard_page::MORE_ID }, more, cx));
         items.extend(commands_items);
+        // The default keys that an update changed wait for an answer in a quiet strip, below the one for a fault (`shortcut_change.rs`).
+        items.splice(0..0, self.shortcut_change_banner(cx));
         // What the file got wrong in its keys is said once, in a banner that opens the page, above its first row (b3525).
         items.splice(0..0, self.keys_problems_banner(cx));
         calm::drawn_named(items, &keyboard_page::DRAWN_ROWS)
@@ -5255,7 +5259,6 @@ impl SettingsView {
                     (catalogue_page::more::PALETTE_AGENTS, String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),
                     (catalogue_page::profiles_card::PROFILES, String::new(), catalogue_page::profiles_card::PROFILES_WORDS, more),
                     (catalogue_page::find::FIND_AGENT, String::new(), catalogue_page::find::FIND_AGENT_WORDS, more),
-                    (tr!(bring_in_sheet::TITLE), tr!(bring_in_sheet::ABOUT).to_string(), bring_in_sheet::WORDS, more),
                     (tr!(leave::AGENTS_TITLE), tr!(leave::AGENTS_ABOUT).to_string(), leave::AGENTS_WORDS, more),
                 ]);
                 entries

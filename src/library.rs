@@ -137,7 +137,7 @@ pub struct Folders {
 }
 
 impl Folders {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "offscreen"))]
     pub fn under(home: &Path) -> Folders {
         Folders {
             claude: Agent::Claude.spec().default_home_in(home),

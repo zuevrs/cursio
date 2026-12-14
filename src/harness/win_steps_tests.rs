@@ -19,7 +19,7 @@ const QUICK_TERMINAL: &str = "the quick terminal is a panel of a Mac's alone so 
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 138] = [
+const STEPS: [(&str, &str); 140] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -130,6 +130,9 @@ const STEPS: [(&str, &str); 138] = [
     ("services_ask", WORKS),
     ("services_attach", FILE_ADDRESS),
     ("settingsagent", WORKS),
+    // Mended to the new fact: the table is 140 rows, not 139, with `settingsagentfolders`, which gives the page of the agents the folders under the run's own home so that the sheets that write there
+    // open; it reads and sets a folder of the run only, and has not been run on a PC yet.
+    ("settingsagentfolders", WORKS),
     ("settingsautomation", WORKS),
     ("settingscatalogue", WORKS),
     ("settingsfield", WORKS),
@@ -143,6 +146,9 @@ const STEPS: [(&str, &str); 138] = [
     ("settingsterminalcommand", WORKS),
     ("settingstype", WORKS),
     ("sever", WORKS),
+    // Mended to the new fact: the table is 139 rows, not 138, with `shortcutchange`, which gives the data folder of an offscreen run a record of an older version so that the line about changed keys asks; the
+    // record is a file of Cursio's own and nothing of the system takes part, and the step has not been run on a PC yet.
+    ("shortcutchange", WORKS),
     ("shot", WORKS),
     ("shotr", WORKS),
     ("show", WORKS),

@@ -35,7 +35,7 @@ pub(super) const CURSIO_IN: &str = tr_const!("Cursio in the agent");
 pub(super) const AGENT_LIST: &str = tr_const!("Agents on this computer");
 
 /// What the list is found by in a search, besides its title: the words of an agent's page and of what can be done with it.
-pub(super) const AGENT_LIST_WORDS: &str = "agents list catalogue set up setup your my about hooks hook skill skills teach teaching taught cursio library welcome first run thread threads terminal opens as enter default start new check update updates newer version out sign in sign-in signin login install homepage claude codex gemini cursor opencode omp pi grok goose ready needs one step not installed failed account details command about use heard";
+pub(super) const AGENT_LIST_WORDS: &str = "agents list catalogue set up setup your my about hooks hook skill skills teach teaching taught cursio library welcome first run thread threads terminal opens as enter default start new check update updates newer version out sign in sign-in signin login install homepage claude codex gemini cursor opencode omp pi grok goose ready needs one step not installed failed account details command about use heard bring in all every put into extension status";
 
 /// The agents that Sign in was pressed for. The sign-in is gone through in a tab, away from the settings, so the next time the
 /// page is opened each of them is asked again, which is how the chip learns that it is done.

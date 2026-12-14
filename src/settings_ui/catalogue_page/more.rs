@@ -374,8 +374,8 @@ impl SettingsView {
         let search_threads = self.switch("search-threads", config.search_threads(), Pick::SearchThreads, cx);
         inside.push(words_named(self.calm_says(tr!(SEARCH_THREADS), Some(SharedString::from(search_threads_about())), SEARCH_THREADS_WORDS, search_threads), "settings-words-search-threads"));
         // The agents of the person's own: the form of one, the programs that are followed, the ones the palette starts, the profiles and the finder (the two cards that stood under the group above the fold), the line that
-        // says the agents on another computer are set up there, the way in to every agent at once and the way out of every agent at once, which stands last: it undoes what the rows above and the page's Set up did, and
-        // the question each asks is its own sheet (`bring_in_sheet.rs`, `leave.rs`).
+        // says the agents on another computer are set up there, and the way out of every agent at once, which stands last: it undoes what the page's Set up did (the way in to every agent at once is the first line of
+        // the list), and the question it asks is its own sheet (`leave.rs`).
         inside.push(calm::part_title(tr!(YOURS_PART), &theme));
         inside.push(Item::Block { label: tr!(ADD_AGENT), #[cfg(test)] words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
         inside.push(Item::Block { label: tr!(PROGRAMS), #[cfg(test)] words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });
@@ -386,7 +386,6 @@ impl SettingsView {
         if !self.config.machines.is_empty() {
             inside.push(Item::Block { label: "", #[cfg(test)] words: "", body: self.agent_page_computers_line(cx) });
         }
-        inside.push(self.bring_in_row(cx));
         inside.push(self.leave_agents_row(cx));
         self.calm_more(calm::MoreFold { id: ADVANCED_AGENTS }, inside, cx)
     }

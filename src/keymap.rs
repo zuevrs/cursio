@@ -34,6 +34,7 @@ pub mod run_commands;
 pub mod scripts;
 pub mod scripts_run;
 pub mod send;
+pub mod shipped;
 pub mod system;
 pub mod table;
 pub mod taps;
@@ -147,3 +148,6 @@ mod menu_quiet_tests;
 // What the words and the files of the engine say of keys, asked of the table (they were asked in the tests of `os_words` and `config`).
 #[cfg(test)]
 mod engine_words_tests;
+// The record of the default keys that the last version run shipped, what an update changed of them, and what the two answers write.
+#[cfg(test)]
+mod shipped_tests;

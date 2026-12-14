@@ -89,6 +89,11 @@
 //! answer_save [PATH]   answer the oldest dialog for a new file that the app asked for (Export Thread..., Save on a card that shows a picture
 //!                     or a table) with where to keep it: a folder keeps the name that the app suggested, any other path is the file itself;
 //!                     with none, the dialog is cancelled. A scripted run never opens the system's panel for it either, so it waits for this step
+//! settingsagentfolders   gives Settings, Agents the folders under this run's home as the person's own, so that the sheet that sets up every agent and the one that takes Cursio out open
+//!                     and write there as in a window that is not a trial (a scripted run keeps its data apart, and they refuse); only a home that a scripted run made is taken; offscreen runs only
+//! shortcutchange      stages the ask about default keys that an update changed: the data folder is given a record of an older version in which `find`, `hide` and `quit-and-end-sessions`
+//!                     had other keys, and the window reads it as it does at a start, so the line at the foot asks (`Keep previous`, `Use new`) and the Keyboard page keeps its strip; a
+//!                     config with `[keys]` that gives another command the key `cmd-f` makes the list mark that the new key is shared; offscreen runs only
 //! diagevent KIND WORDS   puts one event into the stream of the Diagnostics page's Events card, as an event of that kind that happens now (`window`, `link`, `agent` or `call`;
 //!                     WORDS is the rest of the line); offscreen runs only
 //! diaggpu BUSY NAME:PART...   says what the GPU does, so that the page's GPU card shows the same on every Mac: BUSY is the whole percent the device is busy (or `none`), and each
@@ -2532,6 +2537,32 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     let _ = window.update(cx, |_, window, cx| {
                         if let Some(workspace) = front(&shell, cx) {
                             workspace.update(cx, |workspace, cx| workspace.ring(window, cx));
+                        }
+                    });
+                }
+                // The sheets of Settings, Agents that write in the folders of the agents: this run's home is given to the page as the person's (it keeps its data apart, and they refuse there).
+                #[cfg(feature = "offscreen")]
+                "settingsagentfolders" => {
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, _, cx| {
+                            view.update(cx, |view, cx| {
+                                if !view.stage_agent_folders() {
+                                    eprintln!("cursio: the home of this run was not made by a scripted run, so the folders of the agents are left alone");
+                                }
+                                cx.notify();
+                            })
+                        });
+                    } else {
+                        eprintln!("cursio: no settings to stage the folders of the agents in");
+                    }
+                }
+                // The line at the foot about default keys that an update changed, and the strip of the Keyboard page: the data folder of the run is given a record of an older version, as
+                // the start after such an update finds it.
+                #[cfg(feature = "offscreen")]
+                "shortcutchange" => {
+                    let _ = window.update(cx, |_, _, cx| {
+                        if let Some(workspace) = front(&shell, cx) {
+                            workspace.update(cx, |workspace, cx| workspace.stage_shortcut_change(cx));
                         }
                     });
                 }

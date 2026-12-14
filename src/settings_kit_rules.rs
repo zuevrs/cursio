@@ -127,7 +127,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // drawn while it is off, and the row that stood twice is once, so the fold has 34 rows, 37 -> 34.
     // Mended to the new fact: the row that brings Cursio into every agent that is here stands just above the row that takes it out, so the fold has 35 rows, 34 -> 35.
     // Mended to the new fact (the Agents page was simplified: rows were cut and renamed): the fold has 33 rows, 35 -> 33.
-    ("Agents", "fold agents", 33, "the fold More holds the lines of the note, the caps of helpers, Undo, Threads, restarts, how many Threads work at once and search, the switch of the visuals, three forms, and the two rows that bring Cursio into every agent and take it out of every agent: the Agents page's own item splits it"),
+    // Mended to the new fact: the row that sets every agent up is the first line of the card of the list of agents, no row of this fold, so the fold has 32 rows, 33 -> 32.
+    ("Agents", "fold agents", 32, "the fold More holds the lines of the note, the caps of helpers, Undo, Threads, restarts, how many Threads work at once and search, the switch of the visuals, three forms, and the row that takes Cursio out of every agent: the Agents page's own item splits it"),
     // Mended to the new fact (b3783): the Browser's rows (how it stands, the panel, the search engine, the zoom, the browsers found, the profile) left `More` for a card of their own under a head, six rows, and `More` keeps four
     // (the pointer to the key for the screen, `Try pointing`, Claude Code's limits and the switch of where the agent runs): both are within the rule, so the line that listed `fold tools` at ten is taken out.
     // New fact (b2780) and mended (b2837): the page had one switch of its own, `Show what's left` (key `limits_left`), alone under the cards of the plans that it turns, and so was a card of one row. The row

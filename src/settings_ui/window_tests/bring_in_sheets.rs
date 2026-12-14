@@ -1,14 +1,15 @@
-//! The sheet that brings Cursio into every agent that is here (`bring_in_sheet.rs`), in GPUI's test platform: its row in More, what it says before it writes, what a press writes and to which
-//! agents, a second press, and the window that keeps its data apart. Every window has the files of the agents in a home of the test's own (`Places::under`): no test edits a real agent's file
-//! or starts an agent.
+//! The sheet that brings Cursio into every agent that is here (`bring_in_sheet.rs`), in GPUI's test platform: its line at the top of the list, what it says before it writes, what a press writes and
+//! to which agents, each agent's own step, an agent that fails, the way out that its last line opens, a second press, and the window that keeps its data apart. Every window has the files of
+//! the agents in a home of the test's own (`Places::under`) and the sheets that take Cursio out run on a stand-in machine: no test edits a real agent's file or starts an agent.
 
 use super::agent_list::{entries_named, home_of, put_in};
-use super::agents_calm::{open_more, press_into};
+use super::agents_calm::press_into;
 use super::*;
 use crate::catalogue::State;
-use crate::settings_ui::leave::stand_in_tests::tree;
+use crate::settings_ui::leave::stand_in_tests::{Stand, tree};
 use crate::vendors::VendorId;
 use agents_page::Places;
+use std::sync::Arc;
 
 /// A window on the Agents page with these agents in its list, each in the state given, and the files of the agents in a home that the test made.
 struct Room {
@@ -27,12 +28,13 @@ fn the_room(cx: &mut TestAppContext, name: &str, agents: &[(&str, State)]) -> Ro
     let (guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let listed = agents.iter().map(|(name, state)| (entries_named(&[*name]).remove(0), state.clone())).collect();
     put_in(cx, handle, &view, listed, &home);
+    // The sheet that takes Cursio out runs on a stand-in, so that the line at the foot of this one never reaches the real server, login item or lists of this computer.
+    cx.update(|cx| view.update(cx, |view, _| view.leave_machine(Arc::new(Stand::new(&home)))));
     Room { _guard: guard, handle, view, home }
 }
 
-/// The sheet opened by its button, which stands in the fold More, as a hand does it.
+/// The sheet opened by its button, which stands at the top of the list, as a hand does it.
 fn open_sheet(cx: &mut TestAppContext, room: &Room) {
-    open_more(cx, room.handle, &room.view);
     press_into(cx, room.handle, &room.view, "bring-in-open");
     cx.run_until_parked();
     drawn(cx, room.handle);
@@ -62,17 +64,30 @@ fn settings_of(room: &Room, folder: &str) -> std::path::PathBuf {
     room.home.join(folder).join("settings.json")
 }
 
+// Mended to the new fact: the row stood in the fold More, just above the one that takes Cursio out; it is the first line of the card of the list of agents now, a line of the list and not a row of the page
+// (the page may list seven rows before More, and the list is one of them), so a search for what it says finds the list, on the page at rest, and only the way out stays behind More.
 #[gpui_kit::test]
-fn the_row_stands_in_the_fold_more_just_above_the_row_that_takes_cursio_out_and_a_search_finds_it(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
-    let rows = cx.update(|cx| view.read(cx).searchable_of(Page::Agents));
+fn the_first_line_of_the_list_opens_the_sheet_and_a_search_for_it_finds_the_list_and_the_way_out_stays_behind_more(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() {
+        return;
+    }
+    let room = the_room(cx, "bring-in-row", &[("Claude Code", State::Ready)]);
+    let rows = cx.update(|cx| room.view.read(cx).searchable_of(Page::Agents));
     let at = |title: &str| rows.iter().position(|row| row.0 == title).unwrap_or_else(|| panic!("the page lists {title:?} for a search"));
-    let mine = at(crate::settings_ui::bring_in_sheet::TITLE);
-    assert_eq!(rows[mine].3, Some(ADVANCED_AGENTS), "behind the fold More, which a search opens on the hit");
-    assert_eq!(mine + 1, at(leave::AGENTS_TITLE), "just above the row that takes Cursio out");
-    assert!(!drawn(cx, handle).has("bring-in-open"), "the button of the row is behind More, shut at rest");
-    open_more(cx, handle, &view);
-    assert!(drawn(cx, handle).has("bring-in-open"), "and on the page once More is open");
+    let list = at(crate::settings_ui::catalogue_page::AGENT_LIST);
+    assert_eq!(rows[list].3, None, "on the page itself, not behind the fold More");
+    assert_eq!(rows[at(leave::AGENTS_TITLE)].3, Some(ADVANCED_AGENTS), "the way out is behind More still");
+    assert!(list < at(leave::AGENTS_TITLE));
+    for typed in ["set up all agents", "bring in my agents", "put cursio into every agent"] {
+        let hits = super::agent_list::found(cx, room.handle, &room.view, typed);
+        assert!(hits.iter().any(|hit| *hit == format!("agents/{}", crate::settings_ui::catalogue_page::AGENT_LIST)), "{typed:?} finds the list that has the line: {hits:?}");
+    }
+    // The search is put away again: what is drawn now is the page at rest.
+    cx.update_window(room.handle, |_, window, cx| room.view.update(cx, |view, cx| view.search.update(cx, |field, cx| field.clear(window, cx)))).expect("the window is open");
+    let boxes = drawn(cx, room.handle);
+    assert!(boxes.has("bring-in-open"), "the button of the line is on the page at rest, with More shut: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("agent-page-list"), "in the card of the list");
+    assert!(!boxes.has("leave-agents-open"), "and the way out is not");
 }
 
 #[gpui_kit::test]
@@ -146,8 +161,9 @@ fn a_press_brings_cursio_into_the_agents_that_are_ticked_only_and_a_second_look_
     assert_eq!(tree(&room.home), before, "a second press has nothing to change");
 }
 
+// Mended to the new fact: an agent that said it wants signing in is listed (unticked, so that the person chooses); only an agent that is not here is left out.
 #[gpui_kit::test]
-fn an_agent_that_is_known_to_be_signed_out_or_is_not_here_is_not_offered(cx: &mut TestAppContext) {
+fn an_agent_that_wants_signing_in_is_listed_unticked_and_one_that_is_not_here_is_not_listed(cx: &mut TestAppContext) {
     if !crate::testkit::links::allowed() {
         return;
     }
@@ -155,11 +171,29 @@ fn an_agent_that_is_known_to_be_signed_out_or_is_not_here_is_not_offered(cx: &mu
     open_sheet(cx, &room);
     let seen = said_of(cx, &room);
     assert!(seen.contains(&format!("{}: ticked; ", key(VendorId::Claude))), "{seen}");
-    // Mended to the new fact: the dump of the window says an agent's key in other lines too (`catalogue codex: not found`), so what is looked for is the sheet's own line for an agent: its key at the
-    // head of a line that is indented by four spaces.
-    for agent in [VendorId::Gemini, VendorId::Codex] {
-        assert!(!seen.contains(&format!("\n    {}: ", key(agent))), "{} is not offered: {seen}", key(agent));
-    }
+    assert!(seen.contains(&format!("{}: unticked; needs sign-in; ", key(VendorId::Gemini))), "{seen}");
+    // The dump of the window says an agent's key in other lines too (`catalogue codex: not found`), so what is looked for is the sheet's own line for an agent: its key at the head of a line
+    // that is indented by four spaces.
+    assert!(!seen.contains(&format!("\n    {}: ", key(VendorId::Codex))), "{} is not here, so it is not listed: {seen}", key(VendorId::Codex));
+    assert!(seen.contains("sets up: 1"), "the press goes to the one agent that is ticked: {seen}");
+    // The person may tick it, and the count follows the ticks.
+    press(cx, &room, "bring-in-tick-gemini");
+    assert!(said_of(cx, &room).contains("sets up: 2"), "{}", said_of(cx, &room));
+    press(cx, &room, "bring-in-tick-gemini");
+    assert!(said_of(cx, &room).contains("sets up: 1"), "{}", said_of(cx, &room));
+    // Pressed as it stands, the press leaves the agent that wants signing in alone.
+    press(cx, &room, "bring-in-go");
+    let seen = said_of(cx, &room);
+    assert!(seen.contains(&format!("{}: in", key(VendorId::Claude))) && !seen.contains(&format!("{}: in", key(VendorId::Gemini))), "{seen}");
+    assert!(!settings_of(&room, ".gemini").exists(), "the agent that wants signing in was not touched");
+    // Opened again, it is still listed for the person to tick, and it is written once ticked.
+    press(cx, &room, "bring-in-close");
+    open_sheet(cx, &room);
+    assert!(said_of(cx, &room).contains(&format!("{}: unticked; needs sign-in; ", key(VendorId::Gemini))), "{}", said_of(cx, &room));
+    press(cx, &room, "bring-in-tick-gemini");
+    press(cx, &room, "bring-in-go");
+    assert!(said_of(cx, &room).contains(&format!("{}: in", key(VendorId::Gemini))), "{}", said_of(cx, &room));
+    assert!(settings_of(&room, ".gemini").exists());
 }
 
 #[gpui_kit::test]
@@ -199,4 +233,104 @@ fn escape_does_not_put_the_sheet_away_while_the_files_are_written_and_does_when_
     assert!(said_of(cx, &room).contains("bring-in sheet: done"), "{}", said_of(cx, &room));
     hit_key(cx, &room, "escape");
     assert!(!said_of(cx, &room).contains("bring-in sheet"), "once the files are written, Escape puts the sheet away");
+}
+
+/// A folder that nobody may write in while the guard lives, so that a step that writes there fails the way a locked folder does. None where the user may write there all the same (a superuser),
+/// for no step can fail this way then.
+#[cfg(unix)]
+struct Locked(std::path::PathBuf);
+
+#[cfg(unix)]
+impl Locked {
+    fn new(folder: &std::path::Path) -> Option<Locked> {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let held = Locked(folder.to_path_buf());
+        let probe = folder.join(".probe");
+        if std::fs::write(&probe, "x").is_ok() {
+            let _ = std::fs::remove_file(&probe);
+            return None;
+        }
+        Some(held)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Locked {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn an_agent_whose_step_fails_says_why_under_its_own_name_and_the_others_are_in(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() {
+        return;
+    }
+    let room = the_room(cx, "bring-in-one-fails", &[("Claude Code", State::Ready), ("Gemini CLI", State::Ready)]);
+    let Some(_locked) = Locked::new(&room.home.join(".gemini")) else { return };
+    open_sheet(cx, &room);
+    assert!(said_of(cx, &room).contains("sets up: 2"), "{}", said_of(cx, &room));
+    press(cx, &room, "bring-in-go");
+    let seen = said_of(cx, &room);
+    assert!(seen.contains("bring-in sheet: done") && seen.contains("steps ended: 2 of 2"), "both steps ended, the second after the first: {seen}");
+    assert!(seen.contains(&format!("{}: in", key(VendorId::Claude))), "the agent whose step went well is in: {seen}");
+    assert!(seen.contains(&format!("{}: not in: ", key(VendorId::Gemini))), "the agent whose step failed says so under its own name: {seen}");
+    let boxes = drawn(cx, room.handle);
+    for name in ["bring-in-step-claude", "bring-in-step-gemini", "bring-in-verdict-claude", "bring-in-verdict-gemini"] {
+        assert!(boxes.has(name), "{name}: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    }
+    let claude = std::fs::read_to_string(settings_of(&room, ".claude")).unwrap();
+    assert!(claude.contains("cursio"), "a step that failed does not undo the one before it: {claude}");
+}
+
+#[gpui_kit::test]
+fn the_last_line_names_the_way_out_and_opens_its_sheet_in_the_place_of_this_one_and_writes_nothing(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() {
+        return;
+    }
+    let room = the_room(cx, "bring-in-way-out", &[("Claude Code", State::Ready)]);
+    let before = tree(&room.home);
+    open_sheet(cx, &room);
+    assert!(drawn(cx, room.handle).has("bring-in-way-out"), "the sheet that asks has the line that opens the way out");
+    press(cx, &room, "bring-in-way-out");
+    let seen = said_of(cx, &room);
+    assert!(!seen.contains("bring-in sheet"), "this sheet is put away: {seen}");
+    assert!(seen.contains("leave sheet: agents"), "and the sheet that takes Cursio out of the agents is open: {seen}");
+    assert_eq!(tree(&room.home), before, "nothing was written, and nothing was taken out");
+    press(cx, &room, "leave-close");
+    assert!(!said_of(cx, &room).contains("leave sheet"), "{}", said_of(cx, &room));
+    // After a press that wrote, the sheet that says what came of it has the same line.
+    open_sheet(cx, &room);
+    press(cx, &room, "bring-in-go");
+    assert!(drawn(cx, room.handle).has("bring-in-way-out"), "the sheet that is done keeps the line");
+}
+
+#[gpui_kit::test]
+fn the_sheet_says_that_it_turns_on_the_start_note_while_an_agent_that_carries_it_is_ticked_and_the_note_is_off(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() {
+        return;
+    }
+    // Claude Code takes the note in its skill; Gemini CLI has no skill, so a press that goes to it alone turns nothing of Cursio's own on.
+    let room = the_room(cx, "bring-in-note", &[("Claude Code", State::Ready), ("Gemini CLI", State::Found)]);
+    assert!(!cx.update(|cx| room.view.read(cx).config.tell_agents), "the note is off to begin with");
+    open_sheet(cx, &room);
+    assert!(drawn(cx, room.handle).has("bring-in-note"), "the press would turn the note on, so the sheet says so");
+    press(cx, &room, "bring-in-tick-claude");
+    assert!(!drawn(cx, room.handle).has("bring-in-note"), "with the agent that carries it left out, nothing is turned on");
+    press(cx, &room, "bring-in-tick-claude");
+    assert!(drawn(cx, room.handle).has("bring-in-note"));
+    let picked = Rc::new(RefCell::new(Vec::<String>::new()));
+    let heard = picked.clone();
+    let _listening = cx.update(|cx| {
+        cx.subscribe(&room.view, move |_, event: &SettingsEvent, _| {
+            if let SettingsEvent::Pick(pick) = event {
+                heard.borrow_mut().push(format!("{pick:?}"));
+            }
+        })
+    });
+    press(cx, &room, "bring-in-go");
+    assert!(picked.borrow().iter().any(|pick| pick.contains("TellAgents(true)")), "and the press turned it on, as the sheet said: {:?}", picked.borrow());
 }

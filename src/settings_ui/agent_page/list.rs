@@ -179,6 +179,11 @@ impl SettingsView {
         let folded = here > 0 && !self.catalogue.agent_page.missing_shown;
         let hidden = if here > 0 { lines.iter().filter(|row| foldable(row)).count() } else { 0 };
         let mut parts: Vec<AnyElement> = Vec::new();
+        // The first line is the one for all the agents of the list: it sets them up in one step (`bring_in_sheet.rs`). It is a line of the list and not a row of the page, so a search for what it says
+        // finds the list by the words of the list (`AGENT_LIST_WORDS`).
+        if let Item::Row(row) = self.bring_in_row(cx) {
+            parts.push(self.calm_line(row, false));
+        }
         for row in lines.iter().filter(|row| !(folded && foldable(row))) {
             parts.push(self.agent_list_line(row, cx));
         }
