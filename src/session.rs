@@ -607,6 +607,16 @@ const TURN_AGAIN: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(1
 #[cfg(test)]
 const TURN_AGAIN: [Duration; 3] = [Duration::from_millis(30), Duration::from_millis(100), Duration::from_millis(300)];
 
+/// What is left of the wait for a server of another build that was asked to turn, or said that it begins, at `since`: `TURN_LASTS` from then, and a moment more, so that `turn_unanswered` says it is over at the
+/// moment that this runs out. None where nothing is waited for: a server of this build, and a wait that never began.
+#[cfg(any(feature = "gui", test))]
+pub(crate) fn wait_left(since: Option<Instant>, now: Instant, build: &crate::remote::Build) -> Option<Duration> {
+    if *build == crate::remote::Build::Same {
+        return None;
+    }
+    Some((since? + TURN_LASTS).saturating_duration_since(now) + Duration::from_millis(1))
+}
+
 /// What the row of About says, after `The server could not update itself:`, of a server that was asked to turn and said nothing (`turn_unanswered`): the panes were never touched, and nothing was told.
 #[cfg(any(feature = "gui", test))]
 const NO_ANSWER: &str = tr_const!("it did not answer, and goes on as it was");
@@ -1925,33 +1935,47 @@ impl Session {
     }
 
     /// How the server stands with turning into this window's build, for the `Server` row of About: the panes keep running through all of it. A server that was asked, or said that it begins, and has
-    /// said nothing for `TURN_LASTS` is not turning, and the row says so (`turn_unanswered`); a word of it that comes later is the one that is told.
-    #[cfg(any(feature = "gui", test))]
+    /// said nothing for `TURN_LASTS` is not turning, and the row says so (`turn_unanswered`); a word of it that comes later is the one that is told. The turn alone, for a test.
+    #[cfg(test)]
     pub fn turn(&self) -> Turn {
         self.turn_at(Instant::now())
     }
 
     /// `turn` as it stands at the moment `now`, which a test gives.
-    #[cfg(any(feature = "gui", test))]
+    #[cfg(test)]
     pub(crate) fn turn_at(&self, now: Instant) -> Turn {
+        self.turn_waiting_at(now).0
+    }
+
+    /// What the window reads of the turn as it is drawn: `turn_waiting_at` now.
+    #[cfg(any(feature = "gui", test))]
+    pub fn turn_waiting(&self) -> (Turn, Option<Duration>) {
+        self.turn_waiting_at(Instant::now())
+    }
+
+    /// `turn_at`, and with it what is left of the wait when `Turning` is only what a server that has said nothing is waited for (`wait_left`): nothing else says that the wait is over, so the page that shows
+    /// it is drawn again at that moment. None where nothing is waited for.
+    #[cfg(any(feature = "gui", test))]
+    pub(crate) fn turn_waiting_at(&self, now: Instant) -> (Turn, Option<Duration>) {
         let turning = &self.shared.turning;
         let build = self.server_build_against(crate::BUILD);
+        let waited_for = |since: Option<Instant>| {
+            if turn_unanswered(since, now, &build) { (Turn::Refused(tr!(NO_ANSWER).to_string()), None) } else { (Turn::Turning, wait_left(since, now, &build)) }
+        };
         if turning.on.load(Ordering::Acquire) {
-            let began = *lock(&turning.since);
-            return if turn_unanswered(began, now, &build) { Turn::Refused(tr!(NO_ANSWER).to_string()) } else { Turn::Turning };
+            return waited_for(*lock(&turning.since));
         }
         if let Some(why) = lock(&turning.refused).clone() {
-            return Turn::Refused(why);
+            return (Turn::Refused(why), None);
         }
         if turning.done.load(Ordering::Acquire) {
-            return Turn::Done;
+            return (Turn::Done, None);
         }
         // Asked, and not answered yet: a server that is of another build and was asked is about to begin, for as long as a turn takes.
         if turning.asked.load(Ordering::Acquire) > 0 && build != crate::remote::Build::Same {
-            let asked = *lock(&turning.asked_at);
-            return if turn_unanswered(asked, now, &build) { Turn::Refused(tr!(NO_ANSWER).to_string()) } else { Turn::Turning };
+            return waited_for(*lock(&turning.asked_at));
         }
-        Turn::Rest
+        (Turn::Rest, None)
     }
 
     /// Tells the server that the pane floats over its tab, or no more: the word it keeps for `cursio ps` and for a window that comes up later.

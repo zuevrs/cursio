@@ -3,7 +3,7 @@
 //! `Updates` (`updates_page.rs`); the settings file, the logs and the resets are `Diagnostics`. What the page says of a newer version is what the window's check found and kept in `update.json`
 //! (`update_check.rs`); the page reads that file when the window opens and when General, About, Agents or Updates is opened, and never while it is drawn. The Agents page is told what that file says of
 //! the agents the same way (`About::agents`). What the window's session says of the server that holds the panes is in memory and is read as the page is drawn (`About::read_server_again`): a wait for a
-//! server that said nothing runs out while the page is open.
+//! server that said nothing runs out while the page is open, and one timer draws the page again when it does (`SettingsView::watch_the_server_wait`).
 
 use super::*;
 use super::about_server_log::ServerLog;
@@ -17,6 +17,7 @@ use crate::update_check::{self, Record};
 use crate::welcome::stand::Stand;
 use crate::workspace::update_told::Told;
 use gpui_kit::ClipboardItem;
+use std::time::Duration;
 
 /// What the row `Update automatically` says under its title while its step is `Look for updates`: what is asked, of whom and when (once a day at the start, and when a person presses `Check now`). The
 /// Welcome says the same in a line of its own.
@@ -332,9 +333,9 @@ pub(super) fn quit_line(panes: usize, quit: &str, end: &str) -> Option<String> {
     })
 }
 
-/// What the page reads of the server that holds the window's panes, whenever it is asked (`Workspace::server_reader`): what holds them, how that server stands with turning into this build in place, and
-/// whether it says that it can.
-pub(super) type ServerRead = Rc<dyn Fn() -> (Holder, Turn, bool)>;
+/// What the page reads of the server that holds the window's panes, whenever it is asked (`Workspace::server_reader`): what holds them, how that server stands with turning into this build in place, whether
+/// it says that it can, and what is left of the wait for a server that said nothing (none where nothing is waited for).
+pub(super) type ServerRead = Rc<dyn Fn() -> (Holder, Turn, bool, Option<Duration>)>;
 
 /// What the page knows of the versions.
 pub(super) struct About {
@@ -398,6 +399,9 @@ pub(super) struct About {
     /// Where the page reads `server`, `turn` and `turns` again each time it is drawn (`SettingsView::follow_server`). A server that was asked to turn and said nothing is waited for a while and no longer, and
     /// what a window told the page once would say `turning` for as long as the window lives. None where nothing follows the server (a page that was only told). The page keeps it when it is read again.
     pub(super) follows: Option<ServerRead>,
+    /// The one timer that draws the page again when the wait for a server that said nothing runs out (`SettingsView::watch_the_server_wait`): there while a wait is on, and let go when it ends. A page that
+    /// is read again has none, and the next draw starts it where it is needed.
+    pub(super) wait_timer: Option<Task<()>>,
 }
 
 impl About {
@@ -434,6 +438,7 @@ impl About {
             log: ServerLog::default(),
             inside: Told::default(),
             follows: None,
+            wait_timer: None,
         };
         if !on || !update_check::agents_half_runs(repo.is_some(), update_check::own_run()) {
             return none(installed);
@@ -452,7 +457,7 @@ impl About {
         let stamp = std::env::current_exe().ok().and_then(|exe| official::stamp(&installed, &exe));
         // A build that is told no repository (a build of the source) has no release to be checked against, as one that holds no key has none.
         let official = official::standing(&record, &installed, stamp.as_deref(), on, repo.is_some() && signed::this_build_key().is_some());
-        About { installed, newer, agents, looks, newest_bad, stuck, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, ending: false, end_failed: None, log: ServerLog::default(), inside: Told::default(), follows: None }
+        About { installed, newer, agents, looks, newest_bad, stuck, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, ending: false, end_failed: None, log: ServerLog::default(), inside: Told::default(), follows: None, wait_timer: None }
     }
 
     /// `5 minutes ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
@@ -507,15 +512,34 @@ impl About {
     }
 
     /// Reads what holds the panes and how that server stands with turning into this build where the page follows it (`follows`), as the window's session says it now. Made as the page is drawn, and no
-    /// more than a few locks of the session: where the window told the page once, what it told stands.
-    pub(super) fn read_server_again(&mut self) {
-        let Some(read) = self.follows.clone() else {
-            return;
-        };
-        let (holder, turn, turns) = read();
+    /// more than a few locks of the session: where the window told the page once, what it told stands. What is left of the wait for a server that said nothing comes back, none where nothing is waited for.
+    pub(super) fn read_server_again(&mut self) -> Option<Duration> {
+        let read = self.follows.clone()?;
+        let (holder, turn, turns, wait_left) = read();
         self.server = Some(holder);
         self.turn = turn;
         self.turns = turns;
+        wait_left
+    }
+}
+
+/// What the page does about the timer that draws it again when the wait for a server that said nothing runs out, each time it is drawn.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Watch {
+    /// A wait is on and no timer is for it: one is started that ends with the wait.
+    Arm(Duration),
+    /// A timer is there and nothing is waited for any more (the server answered, or the wait ran out): it is let go.
+    Disarm,
+    /// A timer is there for the wait that is on, or there is neither: nothing to do.
+    Leave,
+}
+
+/// The decision of the timer, from whether one is there and what is left of the wait: a timer for each wait and none where nothing waits.
+pub(super) fn watch_the_wait(armed: bool, left: Option<Duration>) -> Watch {
+    match (armed, left) {
+        (false, Some(left)) => Watch::Arm(left),
+        (true, None) => Watch::Disarm,
+        _ => Watch::Leave,
     }
 }
 
@@ -630,12 +654,32 @@ impl SettingsView {
 
     /// The window gives the page the way to read what holds its panes and how that server stands with turning into this build in place (`Workspace::server_reader`): the page reads it now, and again each time
     /// it is drawn, so that a wait that runs out while the page is open is said (the rows `Server` and `Session server`). It stands in place of `set_server` and `set_server_turn`, which tell it once.
-    pub fn follow_server(&mut self, read: impl Fn() -> (Holder, Turn, bool) + 'static, cx: &mut Context<Self>) {
+    pub fn follow_server(&mut self, read: impl Fn() -> (Holder, Turn, bool, Option<Duration>) + 'static, cx: &mut Context<Self>) {
         let read: ServerRead = Rc::new(read);
-        let (holder, turn, turns) = read();
+        let (holder, turn, turns, _) = read();
         self.about.follows = Some(read);
         self.set_server(holder, cx);
         self.set_server_turn(turn, turns, cx);
+    }
+
+    /// Where a server was asked to turn and has said nothing, the page says `turning` for the wait and then what it says of a server that did not answer; nothing draws the page again when the wait runs out
+    /// (it is read as it is drawn), so one timer does, once, and is let go when nothing waits (`watch_the_wait`). It is the window's own clock for one moment and no loop: when it ends it asks for a draw, which
+    /// reads the session again and starts another only where a wait is still on.
+    pub(super) fn watch_the_server_wait(&mut self, left: Option<Duration>, cx: &mut Context<Self>) {
+        match watch_the_wait(self.about.wait_timer.is_some(), left) {
+            Watch::Arm(after) => {
+                self.about.wait_timer = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(after).await;
+                    this.update(cx, |this, cx| {
+                        this.about.wait_timer = None;
+                        cx.notify();
+                    })
+                    .ok();
+                }));
+            }
+            Watch::Disarm => self.about.wait_timer = None,
+            Watch::Leave => {}
+        }
     }
 
     /// The window tells the page how many of its panes run (`Workspace::panes_running`, b2275): where a server outlives the window the row `Server` says that `Quit` leaves them and what

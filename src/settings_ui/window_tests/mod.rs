@@ -997,3 +997,5 @@ mod shortcut_change;
 mod computers_set_up_ends;
 // One card for each agent: the accounts and the plan of an agent are parts of its card, and the two pages that held them are out of the list and open the page of the agents.
 mod one_card;
+// The Updates page while the wait for a server that said nothing runs out: one timer draws it again when the wait ends, and none runs while nothing waits.
+mod kept_answer_tests;

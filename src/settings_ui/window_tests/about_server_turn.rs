@@ -152,7 +152,13 @@ fn a_page_that_said_turning_says_that_nobody_answered_when_the_wait_runs_out_wit
     cx.update(|cx| {
         view.update(cx, |view, cx| {
             let (session, waited) = (session.clone(), waited.clone());
-            view.follow_server(move || (Holder::Server(session.server_build_against(crate::BUILD)), session.turn_at(asked + waited.get()), true), cx);
+            view.follow_server(
+                move || {
+                    let (turn, wait_left) = session.turn_waiting_at(asked + waited.get());
+                    (Holder::Server(session.server_build_against(crate::BUILD)), turn, true, wait_left)
+                },
+                cx,
+            );
         })
     });
     let boxes = drawn(cx, handle);

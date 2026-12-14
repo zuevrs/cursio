@@ -6002,8 +6002,9 @@ impl Render for SettingsView {
         probe::forget();
         let theme = self.theme;
         self.note_keyboard(window, cx);
-        // What holds the panes, and how that server stands with turning into this build, as the window's session says it now (`About::read_server_again`).
-        self.about.read_server_again();
+        // What holds the panes, and how that server stands with turning into this build, as the window's session says it now (`About::read_server_again`); a wait that is on has a timer that draws it again when it ends.
+        let wait_left = self.about.read_server_again();
+        self.watch_the_server_wait(wait_left, cx);
         if !self.sheet {
             self.dress_the_window(window);
         }

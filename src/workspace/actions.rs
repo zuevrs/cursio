@@ -1118,10 +1118,13 @@ impl Workspace {
     }
 
     /// What the rows `Server` and `Session server` of Settings say of the server that holds this window's panes, as a read that is made again each time it is asked: what holds them (`Session::holder`), how that
-    /// server stands with turning into this window's build in place (`Session::turn`), and whether it says that it can (`Session::server_turns`). A copy that was made when the Settings window was would say `turning`
-    /// for as long as the window lives, for the wait for a server that said nothing runs out while the page is open.
-    pub fn server_reader(&self) -> impl Fn() -> (crate::session::Holder, crate::session::Turn, bool) + 'static {
+    /// server stands with turning into this window's build in place (`Session::turn_waiting`, and with it what is left of the wait for a server that said nothing), and whether it says that it can (`Session::server_turns`).
+    /// A copy that was made when the Settings window was would say `turning` for as long as the window lives, for the wait for a server that said nothing runs out while the page is open.
+    pub fn server_reader(&self) -> impl Fn() -> (crate::session::Holder, crate::session::Turn, bool, Option<std::time::Duration>) + 'static {
         let session = self.session.clone();
-        move || (session.holder(), session.turn(), session.server_turns())
+        move || {
+            let (turn, wait_left) = session.turn_waiting();
+            (session.holder(), turn, session.server_turns(), wait_left)
+        }
     }
 }
