@@ -581,6 +581,9 @@ define_class!(
             let address = request.as_deref().map(request_address).unwrap_or_default();
             if let Navigation::NewTab(url) = model::navigation(&address, Place::NewWindow) {
                 self.ivars().events.push(Event::NewTab { from: self.ivars().tab, url });
+            } else if let Some(what) = model::window_refusal(&address, true) {
+                // The web view asks only for a window that a press brought (it blocks the rest itself and tells nobody), so the one thing to say is that the address is no page of the web.
+                self.ivars().events.push(Event::Refused { tab: self.ivars().tab, what });
             }
             None
         }

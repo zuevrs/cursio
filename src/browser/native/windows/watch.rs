@@ -153,7 +153,7 @@ impl Asked for ICoreWebView2NewWindowRequestedEventArgs {
 }
 
 /// What a handler does with a request of the page of `tab` for a window: it answers it as handled first, whatever comes of it (a window that the system opens by itself is one that the program cannot hold, so one that cannot be
-/// handled is the end of the web view), and then tells the window to open a tab where the plan says so (`nav::new_window`).
+/// handled is the end of the web view), and then tells the window to open a tab where the plan says so (`nav::new_window`), or why none is opened where a person is to be told (`nav::window_refusal`).
 fn on_window(args: &dyn Asked, tab: TabId) -> Option<Event> {
     if let Err(why) = args.handle() {
         return Some(Event::Down { why: format!("a window that a page of tab {tab} asked for could not be handled: {why}") });
@@ -165,7 +165,11 @@ fn on_window(args: &dyn Asked, tab: TabId) -> Option<Event> {
             return None;
         }
     };
-    nav::new_window(&uri, args.by_a_person()).map(|url| Event::NewTab { from: tab, url })
+    let by_a_person = args.by_a_person();
+    match nav::new_window(&uri, by_a_person) {
+        Some(url) => Some(Event::NewTab { from: tab, url }),
+        None => nav::window_refusal(&uri, by_a_person).map(|what| Event::Refused { tab, what }),
+    }
 }
 
 /// The handler of the requests of a page for a window of its own.
@@ -744,19 +748,26 @@ mod tests {
         assert!(request.handled.get(), "the system opens no window of its own");
     }
 
+    // Mended to the NEW fact: a window that a page opens by itself used to be dropped with no word (`None`); the window is now told why none opened.
     #[test]
-    fn a_window_that_a_page_opens_by_itself_is_handled_and_is_no_tab() {
+    fn a_window_that_a_page_opens_by_itself_is_handled_and_is_no_tab_and_the_window_is_told_why() {
         let request = Request::to("https://example.com/auto", false);
-        assert_eq!(on_window(&request, 4), None);
+        assert_eq!(on_window(&request, 4), Some(Event::Refused { tab: 4, what: Refusal::Popup }));
         assert!(request.handled.get());
     }
 
+    // Mended to the NEW fact: an address that leaves the web, asked for by a press, used to be dropped with no word; it says what a link that leaves the web says. A blank window stays quiet.
     #[test]
-    fn a_window_at_an_address_that_is_no_page_of_the_web_is_handled_and_is_no_tab() {
-        for uri in ["mailto:a@b.c", "about:blank", "javascript:alert(1)", "file:///C:/Windows/win.ini"] {
+    fn a_window_at_an_address_that_is_no_page_of_the_web_is_handled_and_is_no_tab_and_a_press_is_told_why() {
+        for uri in ["mailto:a@b.c", "javascript:alert(1)", "file:///C:/Windows/win.ini"] {
             let request = Request::to(uri, true);
-            assert_eq!(on_window(&request, 4), None, "{uri}");
+            assert_eq!(on_window(&request, 4), Some(Event::Refused { tab: 4, what: Refusal::Address }), "{uri}");
             assert!(request.handled.get(), "{uri}");
+        }
+        for uri in ["about:blank", ""] {
+            let request = Request::to(uri, true);
+            assert_eq!(on_window(&request, 4), None, "{uri:?}");
+            assert!(request.handled.get(), "{uri:?}");
         }
     }
 

@@ -431,6 +431,7 @@ fn refusal_words(what: Refusal) -> String {
         Refusal::Download(_) => tr!("A download was refused: downloads are not kept here").to_string(),
         Refusal::Address => tr!("That link leaves the web and was not followed").to_string(),
         Refusal::Unshowable => tr!("That file cannot be shown here and was not downloaded").to_string(),
+        Refusal::Popup => tr!("A window that the page opened by itself was blocked").to_string(),
     }
 }
 

@@ -14,6 +14,7 @@
 //! A WINDOW THAT A PAGE ASKS FOR (row 14). A page that asks for a window (a link with a target, `window.open`) is given none: the request is always answered as handled, so that the system opens no window of its own,
 //! and a tab of the window is opened at the address where a person asked for the window and the address is a page of the web (`new_window`). A page that opens windows by itself, with no gesture of a person,
 //! gets no tab (the system leaves it to the program to stop those; the Mac's web view does not give them), and nor does an address that is no page of the web (`window.open('mailto:...')`, `window.open()`).
+//! The person is told of the first (`Refusal::Popup`) and of a press that asked for an address that leaves the web (`Refusal::Address`), not of a blank window (`window_refusal`).
 //!
 //! A DOWNLOAD (row 15). A file that a page asks to save (a link that names the file, a server that says `attachment`) is refused, and so is one that the web view cannot show: the system turns that answer into a download
 //! too (measured: an archive or `application/octet-stream` with no word of saving from the server arrives as a download, ~10 ms after the navigation ends with status 9). The one handler of `watch` cancels it and the
@@ -36,6 +37,7 @@
 
 use super::super::Go;
 use super::super::model::{Navigation, Place, Refusal, allowed_page, navigation};
+pub(super) use super::super::model::window_refusal;
 use super::read::Reading;
 use super::web::its;
 use std::time::{Duration, Instant};

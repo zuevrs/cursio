@@ -161,6 +161,20 @@ pub fn navigation(address: &str, place: Place) -> Navigation {
     }
 }
 
+/// What a person is told of a window that a page asked for and that opens no tab: that the page opened it by itself, with no press of theirs behind it (only a system that tells the program of those asks),
+/// or that a press asked for an address that is no page of the web (`navigation`'s words for a link that leaves it). A blank window is not told of: pages ask for one to fill in themselves.
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
+pub fn window_refusal(address: &str, by_a_person: bool) -> Option<Refusal> {
+    if !by_a_person {
+        return Some(Refusal::Popup);
+    }
+    let blank = address.trim().is_empty() || address.trim() == "about:blank";
+    match navigation(address, Place::NewWindow) {
+        Navigation::NewTab(_) => None,
+        Navigation::Allow | Navigation::Cancel => (!blank).then_some(Refusal::Address),
+    }
+}
+
 /// Why a thing was not done for a page, which the window says in a line. Only a system's web view makes one (`Event::Refused`): the Mac's, and the one of Windows in the build that has it.
 #[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,6 +185,8 @@ pub enum Refusal {
     Address,
     /// A file that the web view cannot show and would hand over as a download.
     Unshowable,
+    /// A window that the page opened by itself, with no press of the person behind it.
+    Popup,
 }
 
 /// The steps the page zooms by, as a browser has them.

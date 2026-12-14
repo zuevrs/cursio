@@ -84,7 +84,7 @@ fn what_is_typed_in_the_address_field_is_not_lost_when_the_page_loads_or_fails(c
 #[cfg(target_os = "macos")]
 #[test]
 fn what_a_page_was_refused_is_said_as_one_plain_sentence() {
-    for what in [Refusal::Download("report.pdf".to_string()), Refusal::Download(String::new()), Refusal::Address, Refusal::Unshowable] {
+    for what in [Refusal::Download("report.pdf".to_string()), Refusal::Download(String::new()), Refusal::Address, Refusal::Unshowable, Refusal::Popup] {
         let words = refusal_words(what.clone());
         let first = words.chars().next().expect("words");
         assert!(first.is_uppercase() && !words.ends_with('.') && !words.contains(['_', '{', '}']) && words.chars().count() < 120, "{what:?}: {words:?}");

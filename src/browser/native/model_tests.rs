@@ -276,3 +276,17 @@ fn a_page_that_did_not_load_has_no_title_of_its_own_and_the_title_of_the_page_be
     page.apply(Change::Title("B".to_string()));
     assert_eq!(page.own_title(), "B", "a page that loads is called what it says again");
 }
+
+#[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
+#[test]
+fn a_window_that_a_page_opened_by_itself_is_told_and_a_press_that_leaves_the_web_is_told_and_a_blank_window_and_a_tab_are_not() {
+    for address in ["https://example.com/", "mailto:a@b.c", "about:blank", ""] {
+        assert_eq!(window_refusal(address, false), Some(Refusal::Popup), "{address:?}: nobody asked, whatever the address");
+    }
+    for address in ["mailto:a@b.c", "javascript:alert(1)", "file:///etc/hosts", "https://example.com@elsewhere.test/"] {
+        assert_eq!(window_refusal(address, true), Some(Refusal::Address), "{address:?}");
+    }
+    for address in ["https://example.com/a?b=c", "about:blank", "  about:blank  ", "", "  "] {
+        assert_eq!(window_refusal(address, true), None, "{address:?}: a tab opens, or the page asked for a blank window to fill in itself");
+    }
+}
