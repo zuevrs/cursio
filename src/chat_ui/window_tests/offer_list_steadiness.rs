@@ -91,3 +91,63 @@ fn skills_are_looked_for_when_none_were_read_and_again_for_another_folder_or_age
     assert!(skills_to_read(true, Some(&key(Some("/work/a"), "Codex")), &here), "another agent");
     assert!(skills_to_read(true, Some(&key(None, "Claude Code")), &here), "a Thread that had no folder and has one now");
 }
+
+/// A list of `rows` rows with the row `at` chosen, offered a moment after one that began at `was`.
+fn list_of(rows: usize, at: usize, was: Option<usize>) -> Offering {
+    let word = crate::chat_offer::Word { kind: crate::chat_offer::Kind::File, range: 0..1, typed: String::new() };
+    Offering::new(word, (0..rows).map(|ix| crate::chat_offer::Offer::File(format!("file-{ix}"))).collect(), vec![None; rows], at, was)
+}
+
+#[test]
+fn the_list_moves_only_as_far_as_the_chosen_row_needs_to_stay_in_sight_and_never_past_its_last_row() {
+    let mut offering = list_of(20, 0, None);
+    assert_eq!(offering.top, 0);
+    // Down: the list stands while the row is in sight, then goes one row at a time.
+    for at in 1..OFFERS_SHOWN {
+        offering.at = at;
+        offering.keep_in_sight();
+        assert_eq!(offering.top, 0, "row {at} is in sight");
+    }
+    for at in OFFERS_SHOWN..20 {
+        offering.at = at;
+        offering.keep_in_sight();
+        assert_eq!(offering.top, at + 1 - OFFERS_SHOWN, "row {at} is the last in sight");
+    }
+    // Up: it stands again while the row is in sight.
+    for at in (12..20).rev() {
+        offering.at = at;
+        offering.keep_in_sight();
+        assert_eq!(offering.top, 12, "row {at} is in sight");
+    }
+    offering.at = 3;
+    offering.keep_in_sight();
+    assert_eq!(offering.top, 3, "and goes up as far as the row that is chosen");
+    // A list that is shorter than what is in sight, and one that was further down than it is now.
+    assert_eq!(list_of(3, 2, Some(9)).top, 0);
+    assert_eq!(list_of(OFFERS_SHOWN + 2, 0, Some(7)).top, 0, "the row that is chosen is in sight at the top");
+    assert_eq!(list_of(OFFERS_SHOWN + 2, OFFERS_SHOWN + 1, Some(9)).top, 2, "and never so far down that the foot of the list is empty");
+}
+
+#[test]
+fn a_row_that_the_pointer_takes_the_choice_to_never_moves_the_list_under_it() {
+    for top in 0..=12 {
+        for at in top..top + OFFERS_SHOWN {
+            assert_eq!(list_of(20, at, Some(top)).top, top, "row {at} in a list that begins at row {top}");
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn the_pointer_takes_the_choice_to_the_row_it_is_on_and_a_row_that_is_gone_takes_nothing(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    terminal.update(cx, |terminal, _| terminal.cwd = Some(a_project("offers-pointer")));
+    write(cx, handle, &view, "see @");
+    let (rows, first) = offered(cx, &view);
+    assert!(rows.len() >= 4 && first == 0, "{rows:?}");
+    view.update(cx, |view, cx| view.offer_point(2, cx));
+    assert_eq!(offered(cx, &view).1, 2, "the choice is where the pointer is, and the list has the one chosen row");
+    view.update(cx, |view, cx| view.offer_point(rows.len() + 3, cx));
+    assert_eq!(offered(cx, &view).1, 2, "a row that is not in the list is not chosen by a pointer that was left behind by it");
+    view.update(cx, |view, cx| view.offer_step(1, cx));
+    assert_eq!(offered(cx, &view).1, 3, "and the arrow goes on from where the pointer put the choice");
+}

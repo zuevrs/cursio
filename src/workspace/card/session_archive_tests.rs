@@ -356,15 +356,31 @@ fn a_title_that_fits_the_room_of_the_pointed_row_is_not_cut_at_the_width_the_pan
     let pointed = at["session-title-0"][2];
     assert!(pointed >= text, "the title {title:?} needs {text} points and the pointed row leaves it {pointed}: it would be cut");
     assert!((pointed - text).abs() < 1.0, "a title that fits is as wide as its text ({text}) and not as wide as the room: {pointed}");
-    // the cover (build4_left_sidebar): the buttons lie over the end of the title's room and not over the words of a title that fits it:
-    // the fade of the cover begins after the last of its letters.
+    // The buttons lie over the end of the title's room and not over the words of a title that fits it. MENDED to the new fact: the cover had a fade of its own that began after the last letter
+    // (`COVER_FADE`); the buttons have nothing of their own under them now and the box of the words ends `TIME_GAP` before them (`calm::title_gives_way`).
     let (title_left, cover_left) = (at["session-title-0"][0], at["session-cover-0"][0]);
-    assert!(cover_left - calm::COVER_FADE >= title_left + text - 0.5, "the fade of the cover begins at {} and the title {title:?} ends at {}", cover_left - calm::COVER_FADE, title_left + text);
+    assert!(cover_left - calm::TIME_GAP >= title_left + text - 0.5, "the box of the words ends at {} and the title {title:?} ends at {}", cover_left - calm::TIME_GAP, title_left + text);
     assert!(
         !described(cx, &view).contains("session 0:") || line_of(&described(cx, &view), &title).contains(&title),
         "the title is said whole: {}",
         described(cx, &view)
     );
+}
+
+#[gpui_kit::test]
+fn a_title_longer_than_its_room_ends_before_the_buttons_of_the_pointed_row_and_only_of_that_row(cx: &mut TestAppContext) {
+    // The room that the buttons take is a margin that the row's hover says, and a margin is a matter of layout: the box of the words has to take it when the pointer comes, and not only paint
+    // as if it had, or the words run on under the buttons.
+    let long = "Refactor the parser so it keeps going after an error in the middle of a file";
+    let (_guard, handle, _view) = panel(cx, 244.0, vec![past("room-1", long, 60), past("room-2", long, 120)]);
+    settle(cx, handle);
+    let rest = spots(cx, handle, "session-")["session-title-0"][2];
+    point_at(cx, handle, "session-earlier-0");
+    let at = spots(cx, handle, "session-");
+    let (title_left, title_width, cover_left) = (at["session-title-0"][0], at["session-title-0"][2], at["session-cover-0"][0]);
+    assert!(title_width < rest - 1.0, "the box of the words is {title_width} points wide while the buttons are shown and {rest} at rest: it gave no room");
+    assert!(title_left + title_width <= cover_left - calm::TIME_GAP + 0.5, "the words end at {} and the buttons begin at {cover_left}", title_left + title_width);
+    assert!((at["session-title-1"][2] - rest).abs() < 0.5, "the row that is not pointed at keeps the width it had at rest ({rest}): {}", at["session-title-1"][2]);
 }
 
 #[gpui_kit::test]

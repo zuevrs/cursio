@@ -1,16 +1,16 @@
 //! What the panels beside the panes are made of, in Calm's terms. A row is a tone and its words: the pointer lights it, and
 //! nothing is drawn round it. What a row can be asked is in the slot at its end, where the row's meta was; the slot keeps the width
 //! of the meta, so a row does not move when it is pointed at (the buttons of a session row lie over the end of its title instead:
-//! `covering_slot`). A line that says something went wrong is one line with one thing to do.
+//! `slot_over_title`). A line that says something went wrong is one line with one thing to do.
 //! The panels at the left and the right, and the lists of both, take these and write no stroke and no alpha of their own.
 
 use super::*;
-use crate::design::{self, Lit, Tone};
+use crate::design::{self, Lit};
 use gpui_kit::{AnyView, App, FontWeight};
 use crate::design::{Form, Shaped};
 
 /// What the slot at the end of a row that keeps its buttons in it (`slot`: a changed file's) holds: the room of two icon buttons and the gap between them, whichever of them the row has. A
-/// session's row has no such floor: its buttons lie over the end of its title (`covering_slot`).
+/// session's row has no such floor: its buttons lie over the end of its title (`slot_over_title`).
 pub(super) const SLOT: f32 = 2.0 * controls::ICON_BUTTON + design::XS;
 /// The most a row's meta may take of its slot before it is cut with an ellipsis (a folder's name, "Working 11s").
 pub(super) const META_MOST: f32 = 76.0;
@@ -69,15 +69,9 @@ pub(super) fn list_row(id: impl Into<ElementId>, height: f32, theme: Theme) -> S
     row_frame(id, height).lit_shaped(&theme, Lit::Row)
 }
 
-/// The row of `list_row` for a row that lays a piece of its own tone over its end while it is pointed at (`covering_slot`): its tone comes up and goes down with the pointer as
-/// that of every row does, and `shown` is told how far it has come at each frame and holds the colour that it comes up over, which the piece reads, so that the piece is the colour
-/// of the row at every step and is never a block against a row that is still coming up to it. Where motion is not wanted the tone comes at once, and the piece's with it.
-pub(super) fn list_row_with_cover(id: impl Into<ElementId>, height: f32, theme: Theme, shown: &controls::LitNow) -> Stateful<gpui_kit::Div> {
-    controls::fade_hover_telling(row_frame(id, height), &theme, Tone::Raised, true, shown)
-}
-
-/// What a row of a list is before it is lit by the pointer: its height, its room, its corners and the hand over it.
-fn row_frame(id: impl Into<ElementId>, height: f32) -> Stateful<gpui_kit::Div> {
+/// What a row of a list is before it is lit by the pointer: its height, its room, its corners and the hand over it. A row that may be the picked one says its fill first
+/// (`Lit::has_pick`) and is lit after (`Surface::lit_shaped`), for the pointer to lay nothing over a pick.
+pub(super) fn row_frame(id: impl Into<ElementId>, height: f32) -> Stateful<gpui_kit::Div> {
     // A session's row (taller than a changed file's, which is as tall as a file of the tree) is the list's one row: its inset and the gap after its mark are the tab's (`row_boxes`).
     let session = height > change_row_height();
     let (space, gap, inset) = if session { (ROW_SPACE, ROW_GAP, ROW_INSET) } else { (0.0, design::SM, design::SM) };
@@ -153,55 +147,31 @@ fn actions_in(actions: Vec<gpui_kit::AnyElement>) -> gpui_kit::Div {
     div().absolute().top_0().right_0().h_full().flex().items_center().gap(px(design::XS)).children(actions)
 }
 
-/// How wide the fade is at the start of the cover (`covering_slot`): the end of a title goes into the tone of the row over this much, so
-/// that the buttons do not cut it off. It is the gap that a title keeps from the slot, so the fade lies where the title's room has
-/// ended and a title that fits that room (`title_room` of the pointed slot) is never touched by it.
-pub(super) const COVER_FADE: f32 = ROW_GAP;
-
-/// The slot at the end of a session row when its buttons cover the end of the title (build4_left_sidebar): the meta at rest, and, while the
-/// row of `group` is pointed at, or has the keyboard's ring (`ringed`), the buttons as ONE piece in the tone that the row has then, laid
-/// over the end of the title with a short fade at its start. The slot keeps the width it has at rest, so the title keeps its room and
-/// nothing moves; the meta gives way to the buttons. The buttons are laid out all the while and clear until they are shown, as those of
-/// `slot` are (a script presses one by its name), and the piece is named `session-cover-N` for the tests and the scripts.
-///
-/// The piece is the colour of the row at every step. Where the row eases (`widgets::moves`) that is what its wash is showing, which `shown` tells (`list_row_with_cover` made the
-/// row with it): the row and the piece lay the same fill through the same function, with the same level, whole, over the colour that `shown` holds (the row's own fill when it is picked
-/// or has the ring, the panel's otherwise), so the piece hides the end of the title and is never brighter than the row. Where the row does not ease, its tone comes with the pointer at
-/// once, and so does the piece's.
-pub(super) fn covering_slot(
-    meta: gpui_kit::AnyElement,
-    actions: Vec<gpui_kit::AnyElement>,
-    group: SharedString,
-    ix: usize,
-    ringed: bool,
-    theme: Theme,
-    shown: &controls::LitNow,
-) -> gpui_kit::Div {
-    // The tone of the row under the pointer, under the pointer and the hand's press, and with the ring and no pointer: the piece takes the
-    // one that the row has, or its edge would show against the row.
-    let (pointed, pressed) = (design::hover(&theme, Tone::Raised), design::pressed(&theme, Tone::Raised));
-    let picked = design::selected(&theme, Tone::Raised);
-    let at_rest = if ringed { picked } else { pointed };
-    let eased = crate::widgets::moves();
-    let veil = |tone: Hsla| {
-        gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(design::fade(tone, 0.0), 0.0), gpui_kit::linear_color_stop(tone, 1.0))
-    };
-    let fade = div().id(("session-cover-fade", ix)).flex_none().w(px(COVER_FADE)).h_full();
-    let fade = if eased {
-        fade.child(controls::cover_veil(shown, &theme, Tone::Raised))
-    } else {
-        fade.bg(veil(at_rest)).group_hover(group.clone(), move |style| style.bg(veil(pointed))).group_active(group.clone(), move |style| style.bg(veil(pressed)))
-    };
-    let buttons = div().id(("session-cover", ix)).flex_none().h_full().flex().items_center().gap(px(design::XS));
-    let buttons = if eased {
-        buttons.child(controls::cover_plate(shown, &theme, Tone::Raised))
-    } else {
-        buttons.bg(at_rest).group_hover(group.clone(), move |style| style.bg(pointed)).group_active(group.clone(), move |style| style.bg(pressed))
-    };
-    let buttons = buttons.children(actions);
-    let piece = div().absolute().top_0().right_0().h_full().flex().items_center().child(fade).child(probe::named(buttons, move || format!("session-cover-{ix}")));
+/// The slot at the end of a session row when its buttons lie over the end of the title (build4_left_sidebar): the meta at rest, and, while the row of `group` is pointed at, or has the
+/// keyboard's ring (`ringed`), the buttons as ONE piece, named `session-cover-N` for the tests and the scripts, laid over the end of the row with nothing of its own under them: the
+/// row's wash is the only fill there is, over any ground, and the title gives way to the buttons by fading its last letters (`title_gives_way`) and is never covered. The slot keeps the width
+/// it has at rest, so nothing moves; the meta gives way to the buttons. The buttons are laid out all the while and clear until they are shown, as those of `slot` are (a script presses one
+/// by its name).
+pub(super) fn slot_over_title(meta: gpui_kit::AnyElement, actions: Vec<gpui_kit::AnyElement>, group: SharedString, ix: usize, ringed: bool) -> gpui_kit::Div {
+    let buttons = div().id(("session-cover", ix)).flex_none().h_full().flex().items_center().gap(px(design::XS)).children(actions);
+    let piece = div().absolute().top_0().right_0().h_full().flex().items_center().child(probe::named(buttons, move || format!("session-cover-{ix}")));
     let meta = div().child(meta);
     session_end(if ringed { slot_of(meta.opacity(0.0), piece) } else { slot_of(when_not_pointed(meta, group.clone()), when_pointed(piece, group)) })
+}
+
+/// The words of a session row while its buttons are shown: the box of the words ends `TIME_GAP` before the buttons, `extra` points (what the buttons reach beyond the slot at rest) sooner than
+/// it ended at rest, and the words that no longer fit fade out over their last letters (`tab_title::faded`). It is so while the row of `group` is pointed at, and all the while where the row
+/// is `ringed` (the buttons are shown with no pointer). The box has an id of its own: the margin is a matter of layout, and a style that a group's hover says reaches the layout only through the state
+/// that an element with an id keeps (an element with none reads it in painting, when the boxes are laid already, and the words would run on under the buttons).
+pub(super) fn title_gives_way(words: gpui_kit::Div, ix: usize, group: SharedString, extra: f32, ringed: bool) -> Stateful<gpui_kit::Div> {
+    let words = words.id(("session-words", ix));
+    if extra <= 0.0 {
+        words
+    } else if ringed {
+        words.mr(px(extra))
+    } else {
+        words.group_hover(group, move |style| style.mr(px(extra)))
+    }
 }
 
 /// The end of a row, as wide as what it holds at rest.
@@ -210,7 +180,7 @@ fn slot_of(meta: gpui_kit::Div, actions: gpui_kit::Div) -> gpui_kit::Div {
 }
 
 /// The end of a session's row: `TIME_GAP` from the title (the row's own gap after the mark is `ROW_GAP`, so the end takes the difference as a margin). The buttons that come over it are laid over
-/// the end of the title and keep their own width (`covering_slot`), so it has no floor of its own.
+/// the end of the title's room and keep their own width (`slot_over_title`), so it has no floor of its own.
 fn session_end(end: gpui_kit::Div) -> gpui_kit::Div {
     end.ml(px(TIME_GAP - ROW_GAP))
 }

@@ -295,6 +295,8 @@ impl Offer {
             self,
             Offer::Command(_) | Offer::Skill(_) | Offer::Hint(_) | Offer::Settings(_) | Offer::Builtin(_) | Offer::Window(_) | Offer::TerminalOnly(_) | Offer::Context(_) | Offer::Agent(_)
         )
+            // What a model or a mode is for is a sentence, and a column of them cut to three words each says nothing: the picked row has it. The levels of thinking keep theirs, which are a word.
+            || matches!(self, Offer::Pick(pick) if pick.what != setting_notes::WHAT_THINKING)
     }
 
     /// What the row says after its name: the facts of the row on every row, and the sentence of one that has a sentence (`note_is_sentence`) only where it is `picked`. The word that a

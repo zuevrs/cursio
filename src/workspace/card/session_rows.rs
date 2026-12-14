@@ -1834,9 +1834,9 @@ impl Workspace {
     /// long ago it was, or, in the list of all folders, which folder it was in; or, for a session that its agent worked on again after
     /// it was archived, a quiet "Back". Among the rows of open tabs (the list of tabs) the meta has the clock before it (`past_mark`),
     /// which an open tab at rest does not have. The whole row goes back to it. While it is pointed at (or a key has it), the buttons lie over the
-    /// end of the title as one piece in the tone of the row, with a short fade at its start, and the age gives way to them: Archive, Pin
+    /// end of the row as one piece with nothing of its own under it, and the age gives way to them: Archive, Pin
     /// and the menu (the three dots, which the right button opens too), as many as the panel has room for (`session_buttons`); the rest,
-    /// "Open as thread" and the name among them, are in that menu. The title keeps the room it has at rest. No tooltip lies on the row
+    /// "Open as thread" and the name among them, are in that menu. The title's last letters fade out where the buttons begin (`calm::title_gives_way`). No tooltip lies on the row
     /// unless its title is cut short by the buttons, or the session is back and says why: then it says the title whole, beside the
     /// panel, with what else there is to tell of the session.
     #[allow(clippy::too_many_arguments)]
@@ -1950,6 +1950,8 @@ impl Workspace {
         let cut = title_width > room;
         let group: SharedString = format!("session-row-{ix}").into();
         let row_buttons_held = self.row_buttons_held(window);
+        // How far the buttons of a pointed row reach beyond the slot at rest: the title's box is that much shorter while they are shown (`calm::title_gives_way`), and not while they are held back.
+        let reach_beyond_rest = if row_buttons_held { 0.0 } else { (slot_pointed - rest).max(0.0) };
         let words = match field {
             Some(field) => field,
             None => {
@@ -1962,25 +1964,21 @@ impl Workspace {
                     .gap(px(design::XS))
                     .when(pinned, |line| line.child(div().flex_none().child(glyph(assets::PIN, controls::ICON_SMALL, theme.text_faint))))
                     .child(probe::named(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            // A title that does not fit its box ends in an ellipsis, as the title of a tab's row does: the same cut for both rows of the list.
-                            .text_ellipsis()
-                            .text_size(px(title_size))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(ink)
-                            .child(SharedString::from(title.clone())),
+                        // A title that does not fit its box fades out over its last letters, as the title of a tab's row does: the same cut for both rows of the list, and the cut that the
+                        // buttons make when they come over the end of the row (`calm::title_gives_way`), where nothing is laid over the words.
+                        div().min_w_0().overflow_hidden().whitespace_nowrap().child(super::super::tab_title::faded(
+                            SharedString::from(title.clone()),
+                            title_size,
+                            gpui_kit::FontWeight::MEDIUM,
+                            ink,
+                        )),
                         move || format!("session-title-{ix}"),
                     ));
                 let subtitle = show.subtitle();
                 match under {
-                    None => title_line.flex_1().into_any_element(),
+                    None => calm::title_gives_way(title_line.flex_1(), ix, group.clone(), reach_beyond_rest, row_focused).into_any_element(),
                     // The title and, under it, the quiet line in the ink of the row's other words: what the person switched on, and the agent and the model.
-                    Some(said) => div()
-                        .flex_1()
-                        .min_w_0()
+                    Some(said) => calm::title_gives_way(div().flex_1().min_w_0(), ix, group.clone(), reach_beyond_rest, row_focused)
                         .flex()
                         .flex_col()
                         .child(title_line)
@@ -2060,15 +2058,14 @@ impl Workspace {
                 .into_any_element(),
             });
         }
-        // How far the row's own tone has come, over what the row is before the pointer comes (the tone of a row that is picked or has the ring, or else the panel's), for the piece of
-        // the buttons that lies over its end to be that colour at every step.
-        let (own, rest) = (chosen || row_focused, if chosen || row_focused { crate::design::selected(&theme, crate::design::Tone::Raised) } else { crate::design::fill(&theme, crate::design::Tone::Panel) });
-        let shown = controls::LitNow::over(rest, own);
-        let row = calm::list_row_with_cover(("session-earlier", ix), calm::session_row_height() + self.session_quiet_room(), theme, &shown)
-            .group(group.clone())
-            .on_hover(cx.listener(move |this, on: &bool, _, _| this.row_pointed(ix, *on)))
+        // The fill of a row that is picked or has the ring is said before the wash, which the pointer then lays nothing over (`Lit::has_pick`): the row is the one fill, the pick's, and the
+        // buttons come over its end with nothing of their own under them.
+        let row = calm::row_frame(("session-earlier", ix), calm::session_row_height() + self.session_quiet_room())
             .when(chosen, |row| super::picked_row(row, theme))
             .when(row_focused, |row| ringed_stop(row, theme))
+            .lit_shaped(&theme, Lit::Row)
+            .group(group.clone())
+            .on_hover(cx.listener(move |this, on: &bool, _, _| this.row_pointed(ix, *on)))
             .child(super::session_badge(crate::mark::auto_rgb(name), face, None, theme))
             .child(words)
             .when(!naming, |row| {
@@ -2080,12 +2077,12 @@ impl Workspace {
                     calm::meta_words(meta.clone(), theme.text_faint)
                 };
                 // The slot keeps the width it has at rest: the buttons of a pointed row (or of one that a key has) lie over the end of the
-                // title as one piece in the tone of the row (`calm::covering_slot`), and the title keeps its room. While the buttons are held
+                // title as one piece with nothing of its own under it (`calm::slot_over_title`), and the title gives way to them. While the buttons are held
                 // back (`row_buttons_held`) the pointed row keeps its meta, and the buttons are there and clear.
                 let slot = if row_buttons_held {
                     calm::slot_held(meta_at_rest, actions)
                 } else {
-                    calm::covering_slot(meta_at_rest, actions, group.clone(), ix, row_focused, theme, &shown)
+                    calm::slot_over_title(meta_at_rest, actions, group.clone(), ix, row_focused)
                 };
                 let row = row
                     .child(slot)

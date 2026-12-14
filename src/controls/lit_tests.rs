@@ -63,6 +63,20 @@ fn only_a_row_leaves_room_and_the_room_is_less_than_the_padding_it_comes_off() {
 }
 
 #[test]
+fn only_a_list_can_hold_a_pick_and_what_can_is_bare_at_rest_so_that_a_fill_said_before_the_kind_is_a_pick() {
+    for theme in themes() {
+        for kind in Lit::ALL {
+            if kind.has_pick() {
+                assert!(matches!(kind, Lit::Row | Lit::Menu), "{kind:?}: a pick lives in a list of rows");
+                let fills = kind.fills(&theme).expect("a row is lit by a fill");
+                assert_eq!(fills.fill.a, 0.0, "{kind:?}: it is bare at rest, so that a fill it has when `lit` is said is the pick's and not its own");
+            }
+        }
+    }
+    assert!(Lit::ALL.into_iter().any(Lit::has_pick), "the rows of a list are the kinds that hold a pick");
+}
+
+#[test]
 fn the_corner_of_a_row_runs_concentric_with_the_card_it_stands_in_and_a_menu_rows_with_the_popup() {
     let row = Lit::Row.look().form;
     assert_eq!(row.corner(), row.within(Form::Panel.corner().points(), Lit::Row.room()), "a row `room` points in from a card");
@@ -75,7 +89,7 @@ mod window {
     use super::super::hover_fade_tests::stage::Screen;
     use super::*;
     use crate::controls::own_press;
-    use crate::design::Surface as _;
+    use crate::design::{Surface as _, Tone};
     use gpui_kit::{Corners, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _, TestAppContext, div, point, px};
 
     /// A row 300 by 40 with a control 60 by 24 at its end, 12 from the edge, as the column of the stage puts it at (20, 20): the control is drawn at 248 to 308 across and 28 to 52 down.
@@ -134,6 +148,63 @@ mod window {
         screen.frame();
         assert!(screen.frame_after(5).is_empty(), "a press on the row is the row's: its press fill is drawn and the wash gives way to it");
         screen.button(BESIDE_IT.0, BESIDE_IT.1, false);
+    }
+
+    /// A thing of `kind` that is picked: the fill of the pick is said before the kind is, as the places say it.
+    fn picked(theme: Theme, kind: Lit) -> gpui_kit::AnyElement {
+        div().id("lit-picked").w(px(300.0)).h(px(40.0)).cursor_pointer().selected_tone(&theme, Tone::Raised).lit(&theme, kind).into_any_element()
+    }
+
+    fn the_pointer_lays_nothing_over_a_pick(cx: &mut TestAppContext, kind: Lit) {
+        let _guard = crate::probe::lock_window();
+        assert!(crate::widgets::moves(), "the test binary wants motion");
+        let theme = Theme::new(Appearance::Dark);
+        let mut screen = Screen::open(cx, move || vec![picked(theme, kind)]);
+        screen.pointer_to(BESIDE_IT.0, BESIDE_IT.1);
+        screen.frame();
+        assert!(screen.frame_after(600).is_empty(), "{kind:?}: a pick that is pointed at is the pick and no third fill: the pointer lays nothing over what it is filled with");
+    }
+
+    #[gpui_kit::test]
+    fn the_pointer_lays_nothing_over_a_row_that_is_picked(cx: &mut TestAppContext) {
+        the_pointer_lays_nothing_over_a_pick(cx, Lit::Row);
+    }
+
+    #[gpui_kit::test]
+    fn the_pointer_lays_nothing_over_a_row_of_a_menu_that_is_picked(cx: &mut TestAppContext) {
+        the_pointer_lays_nothing_over_a_pick(cx, Lit::Menu);
+    }
+
+    /// One thing of every kind of the table in a column, 200 by 30, with 30 between them: the column of the stage puts the first at (20, 20).
+    fn every_kind(theme: Theme) -> Vec<gpui_kit::AnyElement> {
+        Lit::ALL.into_iter().enumerate().map(|(ix, kind)| div().id(("lit-kind", ix)).w(px(200.0)).h(px(30.0)).cursor_pointer().lit(&theme, kind).into_any_element()).collect()
+    }
+
+    #[gpui_kit::test]
+    fn every_kind_is_lit_with_what_the_table_says_of_it_and_is_clear_again_when_the_pointer_goes(cx: &mut TestAppContext) {
+        let _guard = crate::probe::lock_window();
+        assert!(crate::widgets::moves(), "the test binary wants motion");
+        let theme = Theme::new(Appearance::Dark);
+        let mut screen = Screen::open(cx, move || every_kind(theme));
+        for (ix, kind) in Lit::ALL.into_iter().enumerate() {
+            let centre = (120.0, 35.0 + 60.0 * ix as f32);
+            screen.pointer_to(centre.0, centre.1);
+            screen.frame();
+            let lit = screen.frame_after(600);
+            match kind.fills(&theme) {
+                None => assert!(lit.is_empty(), "{kind:?}: an ink has no fill to lay: {lit:?}"),
+                Some(fills) => {
+                    assert_eq!(lit.len(), 1, "{kind:?}: one fill, the pointer's: {lit:?}");
+                    if kind.look().fill == LitFill::Wash {
+                        assert_eq!(lit[0].1, fills.hover, "{kind:?}: the wash of the window, whole at the end of its time");
+                    }
+                    assert_eq!(lit[0].2, Corners::all(px(kind.look().form.corner().points())), "{kind:?}: and in the corner of its kind");
+                }
+            }
+            screen.pointer_to(1.0, 1.0);
+            screen.frame();
+            assert!(screen.frame_after(600).is_empty(), "{kind:?}: and nothing is laid when the pointer has gone");
+        }
     }
 
     #[gpui_kit::test]

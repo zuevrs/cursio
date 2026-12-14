@@ -664,8 +664,31 @@ struct Offering {
     /// Which of the rows is one of the commands that only the window has (`slash_doors`), row by row: it stands among the window's own and choosing it runs it, though its row is of the
     /// shape that the agent's are.
     doors: Vec<Option<slash_doors::Door>>,
-    /// The row that is chosen.
+    /// The row that is chosen: the arrows move it and so does the pointer, so that the list has ONE lit row.
     at: usize,
+    /// The first of the rows that are in sight. It moves only as far as the chosen row needs to stay in sight, so a pointer that takes the choice to another row of the list never
+    /// scrolls the list under itself.
+    top: usize,
+}
+
+impl Offering {
+    /// The list for `rows`, with the row `at` chosen and in sight. `was` is where the list began when the same word was offered a moment ago, which it keeps while the chosen row is in it.
+    fn new(word: chat_offer::Word, rows: Vec<Offer>, doors: Vec<Option<slash_doors::Door>>, at: usize, was: Option<usize>) -> Offering {
+        let mut offering = Offering { word, rows, doors, at, top: was.unwrap_or(0) };
+        offering.keep_in_sight();
+        offering
+    }
+
+    /// The first row in sight moves the least that is needed for the chosen row to be in sight, and never beyond what leaves the last row at the foot.
+    fn keep_in_sight(&mut self) {
+        let last = self.rows.len().saturating_sub(OFFERS_SHOWN);
+        self.top = self.top.min(last);
+        if self.at < self.top {
+            self.top = self.at;
+        } else if self.at >= self.top + OFFERS_SHOWN {
+            self.top = self.at + 1 - OFFERS_SHOWN;
+        }
+    }
 }
 
 /// A file that goes along with the message that is being written.

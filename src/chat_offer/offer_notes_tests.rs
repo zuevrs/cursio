@@ -81,3 +81,20 @@ fn the_picked_row_of_a_command_of_the_windows_own_says_what_it_does_where_the_ta
     let current = Offer::Pick(Pick { id: "model".to_string(), value: "m1".to_string(), title: "M1".to_string(), note: String::new(), current: true, what: "Model" });
     assert_eq!(current.badge_shown(true), current.badge(), "the value that is on says so whether it is picked or not");
 }
+
+fn pick_of(what: &'static str, note: &str) -> Offer {
+    Offer::Pick(Pick { id: "setting".to_string(), value: "v".to_string(), title: "Title".to_string(), note: note.to_string(), current: false, what })
+}
+
+#[test]
+fn what_a_model_or_a_mode_is_for_is_said_by_the_picked_row_alone_and_the_levels_of_thinking_keep_theirs() {
+    for what in [setting_notes::WHAT_MODEL, setting_notes::WHAT_MODE] {
+        let row = pick_of(what, "Best for the hardest problems");
+        assert!(row.note_is_sentence(), "{what}: what a value is for is a sentence");
+        assert_eq!(row.note_shown(false), "", "{what}: a column of them says nothing, so a row that is not picked is its name");
+        assert_eq!(row.note_shown(true), row.note(), "{what}: and the picked row says what it is for");
+    }
+    let level = pick_of(setting_notes::WHAT_THINKING, "Longer");
+    assert!(!level.note_is_sentence(), "a level of thinking is a word");
+    assert_eq!((level.note_shown(false), level.note_shown(true)), (level.note(), level.note()), "and it is said on every row");
+}

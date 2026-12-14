@@ -1,9 +1,9 @@
 //! The title of a tab in the strip: a name and, quietly after it, where it is, on one line, and where the words are longer than the room they have their last letters fade out into
 //! the chip, where a plain cut ended them with three dots. Words that fit are drawn as they are.
 //!
-//! The Sessions rows lay a veil of their own tone over the end of a title (`card::calm::covering_slot`), and that works where a row has ONE tone. A chip has none: the tab in front is a
-//! gradient of two see-through tones (`design::picked_pill`), the one under the pointer is a wash that comes and goes (`controls::lit_on`), and on the Glass nothing under it is solid, so a
-//! veil could not be told from the fill it lies on and showed as a patch in the moments between. The letters carry the fade themselves: each one that stands in the last stretch of the room
+//! A veil of a tone laid over the end of a title does not work on a row whose fill is see-through (the tab in front is a gradient of two see-through tones, `design::picked_pill`, the one
+//! under the pointer is a wash that comes and goes, `controls::lit_on`, and on the Glass nothing under it is solid), so it could not be told from the fill it lies on and showed as a patch in the
+//! moments between; the Sessions rows had one and now draw their titles by this line too. The letters carry the fade themselves: each one that stands in the last stretch of the room
 //! is drawn the less clear the nearer the end it is, which is the same on every fill and in every state. How much room the words have is known only to the layout, so the line measures itself
 //! in the frame that draws it, and nothing is a frame late. It keeps the whole words (the tab's tip and card say them); only what is drawn is faded. A name that ends in a number
 //! (`Claude Code 2`) keeps the number whole at its end and fades the letters before it (`number_tail`): in a strip of twelve tabs the room of each is a few letters, and the end is
@@ -320,6 +320,12 @@ pub(super) fn exchanging(place: &'static str, tab: u64, words: &SharedString, ix
             layer.opacity(1.0 - way).top(px(-height * way))
         });
     div().relative().min_w_0().flex_shrink(1.0).h(px(height)).overflow_hidden().child(coming).child(going).into_any_element()
+}
+
+/// One line of words that fades out over its last letters where the room it is given is short, for a place that sets and names a title of its own (a session's row): the room is the box it
+/// stands in, so a box that is made shorter (the buttons of a row come over its end) takes letters from the end of the words and covers nothing.
+pub(super) fn faded(words: SharedString, size: f32, weight: FontWeight, ink: Hsla) -> gpui_kit::AnyElement {
+    FadedLine::new(words, size, weight, ink).into_any_element()
 }
 
 /// The line of a name and what is quietly said after it, `size` points high, `gap` points apart, as `name_and_rest::name_and_rest` draws it, and the same pieces by the same names

@@ -1,7 +1,7 @@
 //! The fill of what is pointed at comes and goes (`hover_fade`): the level of it at any moment, as data, and what a window draws of it. The numbers of the
 //! spring are pinned in `design/springs_tests.rs`; here is only what the fill does with them, and that it ends on the colour of the recipe.
 
-use super::hover_fade::{Wash, step_between};
+use super::hover_fade::{Wash, press_of, step_between};
 use crate::design::springs::{self, Glide};
 use crate::widgets;
 use std::time::{Duration, Instant};
@@ -121,6 +121,25 @@ fn where_motion_is_not_wanted_the_level_is_at_the_end_at_once_and_no_frame_is_as
         wash.point(false, start);
         assert_eq!((wash.level(start), wash.wants_frame(start)), (0.0, false), "and clear at the very moment it goes");
     });
+}
+
+#[test]
+fn the_press_of_a_wash_is_the_windows_press_in_the_same_ink_and_a_whole_colour_or_none_has_no_press_to_derive() {
+    use crate::theme::{Appearance, Theme};
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        let theme = Theme::new(appearance);
+        let wash = crate::design::wash(&theme);
+        let press = press_of(wash).expect("a wash has a press");
+        let own = crate::design::press(&theme);
+        assert_eq!((press.h, press.s, press.l), (own.h, own.s, own.l), "the same ink");
+        assert!((press.a - own.a).abs() < 1e-5, "and the very step that the window gives a press: {} and {}", press.a, own.a);
+        // A wash of another strength has a press that keeps the proportion, and never less than it began with.
+        let stronger = gpui_kit::Hsla { a: wash.a * 2.0, ..wash };
+        assert!(press_of(stronger).is_some_and(|pressed| pressed.a > stronger.a));
+    }
+    let whole = gpui_kit::Hsla { a: 1.0, ..crate::design::wash(&Theme::new(Appearance::Dark)) };
+    assert_eq!(press_of(whole), None, "a whole colour is no wash: a place that has one says its press itself");
+    assert_eq!(press_of(gpui_kit::Hsla { a: 0.0, ..whole }), None, "and a fill of nothing has none");
 }
 
 /// The pictures of a window: the lit fill of a thing that is given the eased fill, drawn by the window's own way of drawing (the pointer is found by the hit test

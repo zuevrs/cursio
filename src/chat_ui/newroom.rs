@@ -584,7 +584,7 @@ impl ChatView {
     /// The list of offers is `list_height` tall for the rows it shows (the same ones `offers_list` draws), when one is open.
     pub(super) fn open_list_height(&self) -> Option<f32> {
         let offering = self.offering.as_ref()?;
-        let top = if offering.at < OFFERS_SHOWN { 0 } else { offering.at + 1 - OFFERS_SHOWN };
+        let top = offering.top;
         // A head stands over each part of the list where it has more than one, and over the earlier Threads (see `Section::parted`), as
         // `offers_list` draws them.
         let sections = slash_doors::sections(&offering.rows, &offering.doors);

@@ -11,9 +11,8 @@
 //! so that a control is told what it is on (`on`) where that is not a pane. One ring for where the keyboard is (`focus_ring`)
 //! and one look for what cannot be used (`DISABLED`). No control here has a stroke of its own.
 //!
-//! Where motion is wanted (`widgets::moves`) the fill of what is pointed at fades in and out over `FADE_HOVER` (`lit`), or, for a row, a choice or a popover's
-//! row that is filled with a tone of the ladder, on the table's own spring for what only changes its strength (`fade_hover`, asked for as
-//! `Surface::eased_hover_tone`), and
+//! Where motion is wanted (`widgets::moves`) the fill of what is pointed at fades in and out on the table's own spring for what only changes its strength (`lit`, and for a tab or an icon
+//! button `lit_on`; for a row, a choice or a popover's row that is filled with a tone of the ladder `fade_hover`, asked for as `Surface::eased_hover_tone`), and
 //! a sheet fades in over `FADE_SHEET` and rises `RISE_SHEET` points into its place (`arrive`), and a popover or a menu mounts in `MOUNT`
 //! from `MOUNT_RISE` points below (`mount`). Where it is not, the fill is the plain hover style of the element, and nothing here asks
 //! for a frame of its own.
@@ -132,8 +131,6 @@ pub const MENU_ROW: f32 = MENU_PITCH - KIT_MENU_GAP;
 /// How tall a key cap is.
 pub const CAP: f32 = 18.0;
 
-/// How long the fill of what is pointed at takes to come and to go.
-pub const FADE_HOVER: Duration = widgets::Motion::FAST;
 /// How long a sheet or a menu takes to come up, and how far below its place it starts: a few points, which the eye takes
 /// for where it came from and does not follow, as it would a slide.
 pub const FADE_SHEET: Duration = widgets::Motion::FAST;
@@ -204,50 +201,40 @@ pub fn focus_ring(theme: &Theme) -> Vec<BoxShadow> {
 
 // ---- the fade of what is pointed at ------------------------------------------------------------------------------------
 
-/// Whether the pointer is on an element, and how clear its fill was when that last changed: what the fade of the fill is drawn from. The time is the motion clock's (`widgets::now`), which a scripted
-/// run moves by hand, and not the wall's.
+/// Whether the pointer is on an element, and how far its fill has come: what the fade of the fill is drawn from. The fill is a move on the table's spring for what only changes its strength
+/// (`springs::FADE`, as every other fill of the window), which turns where it is when the pointer turns. The time is the motion clock's (`widgets::now`), which a scripted run moves by hand,
+/// and not the wall's.
 #[derive(Default)]
 struct Hover {
-    on: bool,
-    /// When the pointer last came or went, which is when the fade that is going on began.
-    since: Option<Instant>,
-    /// How clear the fill was at that moment: a fade that is turned on its way goes on from there, and never begins again from one end of it.
-    from: f32,
+    wash: Option<hover_fade::Wash>,
 }
 
 impl Hover {
     /// Takes what the pointer does, at the motion clock. Whether it was news.
     fn set(&mut self, on: bool) -> bool {
-        if self.on == on {
+        let now = widgets::now();
+        let wash = self.wash.get_or_insert_with(|| hover_fade::Wash::resting(false, now));
+        if wash.is_on() == on {
             return false;
         }
-        let now = widgets::now();
-        self.from = self.clear_at(now);
-        self.on = on;
-        self.since = Some(now);
+        wash.point(on, now);
         true
+    }
+
+    /// Whether the pointer is on the element, as it was last told.
+    fn on(&self) -> bool {
+        self.wash.as_ref().is_some_and(hover_fade::Wash::is_on)
     }
 
     /// Whether the fade that began at the last change is still going, at the motion clock.
     fn fading(&self) -> bool {
-        self.since.is_some_and(|since| widgets::now().saturating_duration_since(since) < FADE_HOVER)
+        self.wash.as_ref().is_some_and(|wash| wash.moving(widgets::now()))
     }
 
-    /// How much of the fade that began at the last change is done at `now`, 0 to 1.
-    fn done_at(&self, now: Instant) -> f32 {
-        self.since.map_or(1.0, |since| (now.saturating_duration_since(since).as_secs_f32() / FADE_HOVER.as_secs_f32()).min(1.0))
-    }
-
-    /// How clear the fill is at `now`: from how clear it was when the pointer last came or went, to where that move ends (whole when it came, none when it went).
+    /// How clear the fill is at `now`: from where it was when the pointer last came or went, to where that move ends (whole when it came, none when it went).
     fn clear_at(&self, now: Instant) -> f32 {
-        self.from + (fade_opacity(self.on, 1.0) - self.from) * self.done_at(now)
+        self.wash.as_ref().map_or(0.0, |wash| wash.level(now))
     }
-}
-
-/// How clear the fill is when `done` of its fade is done: it comes (`on`) or it goes.
-pub fn fade_opacity(on: bool, done: f32) -> f32 {
-    let done = done.clamp(0.0, 1.0);
-    if on { done } else { 1.0 - done }
 }
 
 /// The same for an element that stands on another tone than a pane (a tab on the ground, a row of a menu).
@@ -326,7 +313,7 @@ fn lit_with(
     let hover = window.use_keyed_state(ElementId::NamedChild(Arc::new(key.clone()), "lit".into()), cx, |_, _| Hover::default());
     let (on, fading, clear) = {
         let hover = hover.read(cx);
-        (hover.on, hover.fading(), hover.clear_at(widgets::now()))
+        (hover.on(), hover.fading(), hover.clear_at(widgets::now()))
     };
     let wash = div().absolute().top_0().left_0().size_full().rounded_by(corner).bg(hovered);
     let el = el.hover(|style| style).active(move |style| style.bg(pressed)).on_hover(move |now, _, cx| {
@@ -377,7 +364,7 @@ fn lit_face(el: Stateful<Div>, key: ElementId, corner: Corner, fills: (Hsla, Hsl
     let hover = window.use_keyed_state(ElementId::NamedChild(Arc::new(key.clone()), "lit".into()), cx, |_, _| Hover::default());
     let (on, fading, clear) = {
         let hover = hover.read(cx);
-        (hover.on, hover.fading(), hover.clear_at(widgets::now()))
+        (hover.on(), hover.fading(), hover.clear_at(widgets::now()))
     };
     let wash = face(pad, corner).bg(hovered);
     let el = el.hover(|style| style).on_hover(move |now, _, cx| {
@@ -824,7 +811,8 @@ impl RenderOnce for IconButton {
         let picture_id = ElementId::NamedChild(Arc::new(self.id.clone()), "picture".into());
         let el = if pointed.is_some() { self.el.group(box_group.clone()) } else { self.el };
         let fills = if self.lifted {
-            (design::selected(&theme, self.on), design::pressed(&theme, self.on))
+            // On something that is lit already the button's states are washes laid over it, which show on any fill: a solid tone worked out for the bare row is the colour of the row's own wash.
+            (design::wash(&theme), design::press(&theme))
         } else {
             (fill_on(State::Hover, &theme, self.on), fill_on(State::Pressed, &theme, self.on))
         };
@@ -2385,7 +2373,7 @@ mod segment_glide;
 // The fill of what is pointed at, eased in and out over the pointer's coming and going (`Surface::eased_hover_tone`).
 mod hover_fade;
 pub use hover_fade::{
-    LitNow, cover_plate, cover_veil, fade_fill, fade_fill_inked, fade_fill_over, fade_fill_with_press, fade_hover, fade_hover_telling, fade_hover_with, fade_hover_with_press, lit,
+    fade_fill, fade_fill_inked, fade_fill_over, fade_fill_with_press, fade_hover, fade_hover_with, fade_hover_with_press, lit,
     lit_shaped, own_press,
 };
 // The line between two groups of a menu of the library, and the row that says where it stands so that the line can be drawn (`PopupCorner`).
@@ -2549,28 +2537,15 @@ mod tests {
     }
 
     #[test]
-    fn a_fill_fades_in_when_the_pointer_comes_and_out_when_it_goes() {
-        assert_eq!((fade_opacity(true, 0.0), fade_opacity(true, 1.0)), (0.0, 1.0));
-        assert_eq!((fade_opacity(false, 0.0), fade_opacity(false, 1.0)), (1.0, 0.0));
-        // Past its time it is at an end; and in and out are one way, seen from the two ends.
-        assert_eq!((fade_opacity(true, 9.0), fade_opacity(false, 9.0)), (1.0, 0.0));
-        for step in 0..=10 {
-            let done = step as f32 / 10.0;
-            assert!((fade_opacity(true, done) + fade_opacity(false, done) - 1.0).abs() < 1e-6);
-        }
-        assert_eq!((FADE_HOVER, FADE_SHEET), (widgets::Motion::FAST, widgets::Motion::FAST));
-    }
-
-    #[test]
     fn a_hover_that_does_not_change_is_not_news_and_does_not_start_a_fade() {
         // Mended to the new fact (b3826): the fade has no counter any more to tell one fade from the next (GPUI's animation wanted an id for each; the model is read at the motion clock now), so what is held
         // is the news and the start of the fade: the same again is no news and does not begin another.
+        let _guard = crate::probe::lock_window();
         let mut hover = Hover::default();
         assert!(!hover.set(false) && !hover.fading());
         assert!(hover.set(true) && hover.fading());
-        let began = hover.since;
-        assert!(!hover.set(true) && hover.since == began);
-        assert!(hover.set(false));
+        assert!(!hover.set(true) && hover.on(), "the same again is no news and does not turn the move");
+        assert!(hover.set(false) && !hover.on());
     }
 
     #[test]

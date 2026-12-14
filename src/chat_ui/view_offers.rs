@@ -1,7 +1,7 @@
 use super::field::offers_at;
 use super::*;
 use crate::widgets::TipBeside as _;
-use gpui_kit::{Bounds, Edges, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels, anchored, deferred, point};
+use gpui_kit::{Bounds, Edges, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId, MouseMoveEvent, Pixels, anchored, deferred, point};
 use crate::design::{Form, Lit, Shaped};
 
 /// How many chips the row of suggestions has at the most: three files, or two files and the command that failed (`active_suggestions`).
@@ -559,13 +559,10 @@ impl ChatView {
         let before = self.offering.take();
         self.offering = match word {
             Some(word) if !rows.is_empty() => {
-                let at = before
-                    .as_ref()
-                    .filter(|was| was.word == word)
-                    .and_then(|was| was.rows.get(was.at))
-                    .and_then(|chosen| rows.iter().position(|row| row == chosen))
-                    .unwrap_or(0);
-                Some(Offering { word, rows, doors, at })
+                let was = before.as_ref().filter(|was| was.word == word);
+                let at = was.and_then(|was| was.rows.get(was.at)).and_then(|chosen| rows.iter().position(|row| row == chosen)).unwrap_or(0);
+                let top = was.map(|was| was.top);
+                Some(Offering::new(word, rows, doors, at, top))
             }
             _ => None,
         };
@@ -1031,6 +1028,19 @@ impl ChatView {
         if let Some(offering) = self.offering.as_mut() {
             let count = offering.rows.len() as isize;
             offering.at = (offering.at as isize + by).rem_euclid(count.max(1)) as usize;
+            offering.keep_in_sight();
+            cx.notify();
+        }
+    }
+
+    /// The pointer is on the row at `at` of the list as it was drawn: that row is the chosen one, so the list has one lit row and the Return that follows takes the row that is lit. The list
+    /// does not scroll for it (the row is in sight).
+    pub(super) fn offer_point(&mut self, at: usize, cx: &mut Context<Self>) {
+        if let Some(offering) = self.offering.as_mut()
+            && offering.at != at
+            && at < offering.rows.len()
+        {
+            offering.at = at;
             cx.notify();
         }
     }
@@ -1049,7 +1059,7 @@ impl ChatView {
     /// stands over the field, so it is one thing and not two, and taking the chip out leaves nothing of it behind (the agent opens the file by the
     /// words). What a mention names goes along with the message as a pill, once it is read; so does a skill of another agent, as its file.
     pub(super) fn offer_accept(&mut self, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Offering { word, rows, doors, at: chosen }) = self.offering.take() else {
+        let Some(Offering { word, rows, doors, at: chosen, .. }) = self.offering.take() else {
             return;
         };
         let Some(offer) = rows.get(at.unwrap_or(chosen)).cloned() else {
@@ -1152,7 +1162,7 @@ impl ChatView {
         if manage.is_none() {
             forget_named("chat-offers-manage");
         }
-        let top = if offering.at < OFFERS_SHOWN { 0 } else { offering.at + 1 - OFFERS_SHOWN };
+        let top = offering.top;
         // A quiet head over each part of the list, where it has more than one, and over the earlier Threads under the files (see `Section::parted`).
         let sections = slash_doors::sections(&offering.rows, &offering.doors);
         let parted = slash_doors::parted(&sections);
@@ -1204,12 +1214,16 @@ impl ChatView {
                     .gap(px(ROW_GAP))
                     .shaped(Form::Chip)
                     .cursor_pointer()
-                    .when(chosen, |this| this.selected_tone(&theme, Tone::Floating))
+                    // The pick is the wash, the one fill of a row that is lit in any list (the model menu's rows have no other), and not the heavier fill of a thing that is picked for good: the pointer and the
+                    // arrows move it, and it is gone when they go. Said before the kind so that the pointer lays nothing over it (`Lit::has_pick`).
+                    .when(chosen, |this| this.bg(design::wash(&theme)))
                     .lit_shaped(&theme, Lit::Menu)
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
                         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
                     })
+                    // The pointer takes the choice with it: the list has ONE lit row, the one that the arrows and the pointer last chose, and the Return that follows takes it.
+                    .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| this.offer_point(at, cx)))
                     .on_click({
                         // The row that is drawn is the row that is taken, wherever the list has put it by the time the press is heard (b4844).
                         let pressed = offer.clone();
@@ -1217,15 +1231,23 @@ impl ChatView {
                     })
                     .when(tip_hint.is_some(), move |this| this.tooltip(widgets::tip_rows_of(tip_rows, tip_hint, theme)))
                     // What kind of thing it is, as the pill of a mention shows it: the kind is told by the picture and not by a word.
-                    .child(div().flex_none().child(glyph(offer_icon(offer), crate::controls::ICON_SMALL, dim(theme))))
+                    // A value of a setting (a model, a mode, a level of thinking) is no command: the picture of one on every row says nothing, so the row begins with its name.
+                    .when(!matches!(offer, Offer::Pick(_)), |this| this.child(div().flex_none().child(glyph(offer_icon(offer), crate::controls::ICON_SMALL, dim(theme)))))
                     .child(name_box)
                     // Whose a skill is: Claude, Cursor, Codex, omp or the project's: a small word, as the folder of a file is, and no pill of its own. A command of the agent's own screen says what
                     // choosing it does on the chosen row only: the heading of its group says the rest, and six rows that say it each would be a column of the same words.
-                    .children(offer.badge_shown(chosen).filter(|_| chosen || !matches!(offer, Offer::TerminalOnly(_))).map(|badge| div().flex_none().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(badge.to_string()))))
+                    .children(
+                        offer
+                            .badge_shown(chosen)
+                            .filter(|_| !matches!(offer, Offer::Pick(_)) && (chosen || !matches!(offer, Offer::TerminalOnly(_))))
+                            .map(|badge| div().flex_none().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(badge.to_string()))),
+                    )
                     .children(tail)
                     .when(!thread, |this| {
                         this.child(div().flex_1().min_w_0().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(note)))
-                    }),
+                    })
+                    // What is in use now is a check at the end of the row, as it is in the menu of the model chip, and never a word beside the name.
+                    .children(matches!(offer, Offer::Pick(pick) if pick.current).then(|| div().flex_none().child(glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.text)))),
                 move || format!("offer-{at}"),
             )
             .into_any_element());

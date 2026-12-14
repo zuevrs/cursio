@@ -388,14 +388,15 @@ pub fn pressed_over(theme: &Theme, fill: Hsla) -> Hsla {
 /// The eight kinds of thing that light under the pointer, and nothing else: a place that lights says which of them it is (`Surface::lit`) and takes the rest from `Lit::look`, so how the
 /// window lights a kind is ONE row of the table below and a change of it is one change.
 ///
-/// The language is four sentences. The unit that is lit is the ROW, the whole of it, a trailing control included: its fill lies under everything the row holds, and a control in the row
+/// The language is five sentences. The unit that is lit is the ROW, the whole of it, a trailing control included: its fill lies under everything the row holds, and a control in the row
 /// lights a tile of its own only while the pointer is ON that control (a control in a lit row stops the press, so a press on it is not the row's). The fill is the text's ink, see-through, at
-/// `HOVER_STEP` (`wash`), so it reads over any ground (a card, the Glass, a row that is picked) and is the same step in Cursor's and in Rex Beta's (6.7 to 8 per cent); a press puts `press` in
+/// `HOVER_STEP` (`wash`), so it reads over any ground (a card, the Glass) and is the same step in Cursor's and in Rex Beta's (6.7 to 8 per cent); a press puts `press` in
 /// its place. It comes and goes on `springs::FADE` where motion is wanted and is the plain hover where it is not (`widgets::moves`), and what is lit never changes its size or its place.
 /// A row inside a card or a popover leaves `room` between its fill and the edge of what holds it, and keeps its words where they were by taking that room off its own padding.
+/// A thing that is picked keeps its fill and the pointer lays nothing over it: a row or a menu row that is picked and pointed at is the picked row (`Lit::has_pick`), never a third look.
 ///
-/// A fill that has to be ONE whole colour (a piece that lies over a row and must be the colour the row is at every step, `LitNow`) is the wash taken over what is under it (`hover`); that
-/// is the same colour, which a test holds, and not a second language.
+/// A piece that lies over a row and has to look like it (the end of a title under the buttons of a row) does not paint a colour of its own: it is a mask of the row's words, which fade out
+/// where the buttons come (`workspace::tab_title`), so there is ONE fill on the row, the wash.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lit {
     /// A row of a list on a page or a card (Settings, the sessions, the side list, a tray): the whole row, its trailing control inside.
@@ -466,6 +467,12 @@ impl Lit {
     /// The room between the fill of this kind and the edge of what holds it.
     pub const fn room(self) -> f32 {
         self.look().room
+    }
+
+    /// Whether a thing of this kind that has a fill of its own when it is lit is the one that is picked: the row of a list and the row of a menu are bare at rest, so the fill they have is
+    /// their pick's, and the pointer lays nothing over it. A card has a fill of its own and is lit over it, and a button steps from its own.
+    pub const fn has_pick(self) -> bool {
+        matches!(self, Lit::Row | Lit::Menu)
     }
 
     /// The fills of a kind that has one, as the quiet button has them (`Fills`): what it is laid while the pointer is on it (`hover`) and what it has while the button is down (`pressed`). A wash
