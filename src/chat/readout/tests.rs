@@ -67,7 +67,8 @@ fn a_count_as_large_as_a_number_can_be_is_a_share_far_past_full_and_not_nothing(
 #[test]
 fn the_reading_is_the_last_good_one_by_this_table() {
     // (what is told of the case, what is held, what is doubted, what the agent says, what else is known) and what the ring says after it and what it doubts.
-    let table: Vec<(&str, Option<Usage>, Doubt, Usage, Moment, Option<Usage>, Doubt)> = vec![
+    type Case = (&'static str, Option<Usage>, Doubt, Usage, Moment, Option<Usage>, Doubt);
+    let table: Vec<Case> = vec![
         ("the first count is believed", None, NONE, usage(5_000, 200_000), PLAIN, Some(usage(5_000, 200_000)), NONE),
         ("a window with no count in it stands as a window that waits for one", None, NONE, usage(0, MILLION), PLAIN, Some(usage(0, MILLION)), NONE),
         ("a request that begins says a count of nothing and the count held stands", Some(usage(74_000, MILLION)), NONE, usage(0, MILLION), PLAIN, Some(usage(74_000, MILLION)), NONE),
