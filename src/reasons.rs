@@ -1,0 +1,115 @@
+//! Why a press that does nothing says so, in ONE sentence each.
+//!
+//! A key, a drop, a paste, a send or a palette command that a state refuses must not be silent: it says why in one sentence, where the
+//! eye already is (the second line of a quiet palette row, the note of a Thread, the notice of the window, the foot of a page), and where
+//! there is one thing to do it says that too. This is the table of those sentences, one row for each state that is said through it
+//! (`Reason`), with the spots that show it (`Spot`): the Russian window finds its words in `i18n/ru.tsv` by the English sentence, as it
+//! does for every text.
+//!
+//! A refusal that is the meaning of a control (an arrow at the end of a list that stops) stays quiet and has no row. Older sentences of
+//! the same kind sit next to the state that makes them (`float::CAP_WORDS`, `ask::NO_AGENT`): they have the same form and are not
+//! moved. A state that is added goes in this table first, and its test is the one at the foot: each row has a sentence of its own, the
+//! Russian window has its words for it, it says more than a bare "not available", and it is one line.
+
+use crate::i18n;
+
+/// Where the eye already is when a press does nothing: the spot that says the reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Spot {
+    /// The note under the field of a Thread.
+    Note,
+    /// The notice line of the window, at the foot of the pane that has the keyboard.
+    Notice,
+}
+
+/// The rows of the table: the name of the state, the spots that say it, and its sentence in English (the key of its Russian row). The
+/// sentence is written through `tr_const!` where the row stands, for the checks that keep the table of a language and the code together.
+macro_rules! table {
+    ($($(#[$doc:meta])* $name:ident: [$($spot:ident),+] $english:expr;)*) => {
+        /// A state that refuses a press, and with it the sentence that says why.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(crate) enum Reason {
+            $($(#[$doc])* $name,)*
+        }
+
+        impl Reason {
+            /// Every row, for the test that walks the table.
+            #[cfg(test)]
+            pub(crate) const ALL: &'static [Reason] = &[$(Reason::$name,)*];
+
+            /// The sentence in English, which is also the key of its Russian row.
+            fn english(self) -> &'static str {
+                match self {
+                    $(Reason::$name => $english,)*
+                }
+            }
+
+            /// The spots that say it: a state that is said in two spots (a key and a palette row) is one row, so that the two say the same words.
+            fn spots(self) -> &'static [Spot] {
+                match self {
+                    $(Reason::$name => &[$(Spot::$spot),+],)*
+                }
+            }
+        }
+    };
+}
+
+table! {
+    /// Command-/ over a Thread whose chip opens no menu (a label, or one list where one agent only is ready), and the palette's `Change model, effort or mode` given a key over a pane with none.
+    NoModelMenu: [Note, Notice] tr_const!("There is no model menu to open here");
+}
+
+impl Reason {
+    /// The sentence in the language of the window, as it is said at `spot`. The spot is one that the table lists for the state, which a debug build checks, so that a state is not said
+    /// somewhere that the table does not know.
+    pub(crate) fn at(self, spot: Spot) -> &'static str {
+        debug_assert!(self.spots().contains(&spot), "{self:?} is said at {spot:?}, which the table does not list for it");
+        i18n::text(self.english())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::i18n::Lang;
+    use crate::testkit::i18n::forced;
+    use std::collections::BTreeSet;
+
+    /// The most characters that a sentence has, in either language: what the narrowest spot that says one shows on a line without wrapping it.
+    const ONE_LINE: usize = 100;
+
+    /// What a refusal that says nothing says: the words that tell a person that it is refused and not why.
+    const BARE: &[&str] = &["not available", "unavailable", "disabled", "not allowed", "not possible", "nothing happened", "refused", "error", "failed"];
+
+    fn russian(english: &'static str) -> &'static str {
+        let _speaking = forced::speak(Lang::Ru);
+        i18n::text(english)
+    }
+
+    #[test]
+    fn every_reason_is_a_sentence_of_its_own_that_says_more_than_a_bare_refusal() {
+        let mut seen = BTreeSet::new();
+        for &reason in Reason::ALL {
+            let english = reason.english();
+            assert!(seen.insert(english), "{reason:?} says what another row of the table says: {english}");
+            assert!(english.split_whitespace().count() >= 4, "{reason:?} is a bare word or two and not a reason: {english}");
+            let plain = english.trim().trim_end_matches('.').to_lowercase();
+            assert!(!BARE.contains(&plain.as_str()), "{reason:?} says only that it is refused: {english}");
+        }
+    }
+
+    #[test]
+    fn every_reason_has_its_russian_words_and_both_are_one_sentence_on_one_line() {
+        for &reason in Reason::ALL {
+            let english = reason.english();
+            let words = russian(english);
+            assert_ne!(words, english, "{reason:?} has no Russian row in i18n/ru.tsv: {english}");
+            for (language, text) in [("English", english), ("Russian", words)] {
+                let text = text.trim();
+                assert!(text.chars().count() <= ONE_LINE, "{reason:?} is more than a line in {language}: {text}");
+                assert!(!text.contains('\n'), "{reason:?} runs over two lines in {language}: {text}");
+                assert!(!text.ends_with('.') && !text.contains(". ") && !text.contains('!'), "{reason:?} is more than one sentence, or ends with a stop, in {language}: {text}");
+            }
+        }
+    }
+}

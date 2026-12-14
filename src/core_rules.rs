@@ -57,7 +57,7 @@ const CORE: &[&str] = &[
     "os_paths", "os_process", "os_pty", "os_query", "os_shell", "os_socket", "os_time", "os_token", "os_words", "osc", "outside",
     "pane_arrange", "pane_tape", "peer", "pipe_drain", "plugin_build", "plugin_check", "plugin_cmd", "plugin_host", "plugin_included",
     "plugin_install", "plugin_proto", "plugin_scaffold", "plugin_scenes", "plugin_toast", "plugins", "pricing",
-    "procinfo", "profiles", "program_status", "progress", "project", "projects", "pty", "refusal_words", "remarks",
+    "procinfo", "profiles", "program_status", "progress", "project", "projects", "pty", "reasons", "refusal_words", "remarks",
     "remote", "remote_update", "remote_windows", "report", "resize_look", "running", "runs", "schedule",
     // `schedule_check` runs the free check of an Automation (a program, read by what it printed) and `schedule_make` reads `cursio automation add|edit|remove` and writes the config: the scheduler, the session
     // server and the command line ask for them, and neither draws or reads a window.

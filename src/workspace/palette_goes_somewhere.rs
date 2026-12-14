@@ -6,6 +6,7 @@
 //! where no press of it could do anything: where a press does something in some state, its question says yes in that state.
 
 use super::*;
+use crate::reasons::{Reason, Spot};
 
 /// What waits for the person, as far as a window can tell it: what the rows `Answer the waiting agent` and `Go to the waiting agent` are listed by.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -117,7 +118,7 @@ impl Workspace {
     pub(in crate::workspace) fn open_the_model_menu(&mut self, cx: &mut Context<Self>) {
         match self.thread_with_a_model_menu(cx) {
             Some(chat) => chat.update(cx, |chat, cx| chat.ask_model_menu_by_key(cx)),
-            None => self.say_plain_here(tr!("There is no model menu to open here").to_string(), cx),
+            None => self.say_plain_here(Reason::NoModelMenu.at(Spot::Notice).to_string(), cx),
         }
     }
 }

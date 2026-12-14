@@ -1554,6 +1554,9 @@ mod os_words_pages_tests;
 mod read_later;
 // `cursio automation add|edit|remove`: what an agent asks of the person, and what a person's own command writes to the config.
 mod schedule_make;
+// Why a press that does nothing says so: one table of the sentences, with the places that say them, and the test that keeps its form.
+#[cfg(any(feature = "gui", test))]
+mod reasons;
 
 #[cfg(test)]
 mod tests {

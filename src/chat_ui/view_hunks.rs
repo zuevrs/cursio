@@ -1,4 +1,5 @@
 use super::*;
+use crate::reasons::{Reason, Spot};
 use gpui_kit::RenderOnce;
 use std::rc::Rc;
 
@@ -454,6 +455,11 @@ impl ChatView {
     /// not taken back for what is written in the field. A Thread whose chip does not open that menu (a label, or one list where one agent only is ready) has nothing to open. The palette's
     /// row `Change model, effort or mode` asks it the same way, and only over a Thread whose chip does (`foot_opens_a_menu`).
     pub fn ask_model_menu_by_key(&mut self, cx: &mut Context<Self>) {
+        if !self.foot_opens_a_menu(cx) {
+            let words = Reason::NoModelMenu.at(Spot::Note);
+            self.terminal.update(cx, |terminal, cx| terminal.note(words, cx));
+            return;
+        }
         self.row.model_by_key.set(true);
         self.want_model_menu();
         cx.notify();

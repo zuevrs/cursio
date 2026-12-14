@@ -106,6 +106,8 @@ const UI: &[&str] = &[
     "src/family.rs",
     // Lowered out of `family` (the crate cut, item 2).
     "src/refusal_words.rs",
+    // The table of the sentences that a press that does nothing says.
+    "src/reasons.rs",
     "src/waiting.rs",
     "src/session.rs",
     "src/config_edit.rs",
