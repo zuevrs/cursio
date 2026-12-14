@@ -875,7 +875,7 @@ mod read_words;
 mod shell_words;
 #[cfg(test)]
 pub(crate) use here::forced;
-// What the line of OpenCode is read from: the copy of the program that `Line::here` asks (`agents::copies_tests` says which one that is).
+// What the line of OpenCode is read from for a thread that may wait: the copy of the program that `Line::asked` finds (`agents::copies_tests` says which one that is).
 #[cfg(test)]
 pub(crate) use here::program as program_here;
 #[cfg(test)]

@@ -4,6 +4,8 @@
 //! `--session` and `--prompt` and nothing else: `--model` and `--agent` belong to `opencode run`, so a screen begun with either printed an error and ended; and `opencode attach` is
 //! gone, a second screen onto a server being `--server URL --session ID`. The card is a table of facts and cannot say which of the two programs a person has, so it says the 1 line and
 //! this file sets it aside, the way `cursor::kind` does for Cursor Agent: read from the program's own `--version` line, kept for the file that said it, and never asked on the window's thread.
+//! Where the program is comes from the kept answer of the folders (`agents::kept_find`) for the window, for a walk of the PATH is held for half a minute by a folder on a share that is gone:
+//! only a thread that is not the window's and may wait walks the folders (`Line::asked`).
 //!
 //! The words that only the 1 line takes (`--model`, the mode's `--agent`) go on a screen's line only where the program that will run is READ as the 1 line (`flags_go_on_the_line`). A
 //! program that is not read (nothing kept for the file as it is now, a program that says no version, or none that reads, or none in time, one that is not found, a screen on another computer)
@@ -15,6 +17,7 @@
 //! (the port is fixed). Cursio stops none of it and puts no `--standalone` on a line, which would keep a screen from sharing what the service keeps.
 
 use super::{Line, SPEC};
+use crate::agents::Seen;
 use crate::chat::Setting;
 use crate::vendors::join::Door;
 use crate::vendors::{VendorId, VendorSpec};
@@ -108,7 +111,7 @@ fn kept_in() -> PathBuf {
     crate::config::data_dir().join("opencode-program-line.json")
 }
 
-/// The program that `opencode` names on this computer, where it is.
+/// The program that `opencode` names on this computer, where it is: the folders of the PATH are walked for it, so only a thread that is not the window's asks this (`Line::asked`).
 pub(crate) fn program() -> Option<PathBuf> {
     crate::agents::find(SPEC.tui_binary, &crate::agents::search_dirs())
 }
@@ -124,6 +127,14 @@ pub(super) fn kept_with(file: &Path, program: &Path, ask: impl FnOnce() -> Optio
 pub(super) fn learn(file: &Path, program: &Path, within: Duration) -> Option<Line> {
     let args = SPEC.version_args.unwrap_or(&["--version"]);
     kept_with(file, program, || crate::catalogue::version_of_binary_within(program, args, within))
+}
+
+/// The line kept for `program` as its file is now, asked for a blink at the most (`stuck_disk::looked_in`): the file of the lines is in Cursio's own folder and the program's file is looked at,
+/// and either may be on a share that is gone. None where the look did not answer, else what `kept_with` says (none where nothing is kept).
+fn kept_line_within(program: &Path) -> Option<Option<Line>> {
+    let (file, program) = (kept_in(), program.to_path_buf());
+    let asked = file.clone();
+    crate::stuck_disk::looked_in("opencode_program", &file, move || kept_with(&asked, &program, || None))
 }
 
 fn remember(line: Option<Line>) {
@@ -150,13 +161,16 @@ fn ask_in_the_background(program: PathBuf) {
 /// What the window makes of the facts it has about the program, before the program has said anything.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Known {
-    /// Settled for now: the line the program is READ as for the file as it is, and none where there is no program in the folders Cursio looks in.
+    /// Settled for now: the line the program is READ as for the file as it is, and none where every folder that is looked in has answered and none has the program.
     Is(Option<Line>),
     /// The program is there and nothing is kept for the file as it is now (the first look, a kept answer that is a day old, a file that changed since it was kept, a program that said
     /// nothing last time): it is asked in the background, and nothing is read of it until it has said.
     Ask(PathBuf),
     /// The program is being asked now, by an ask that was begun before: nothing new is known, and no second ask is begun.
     Asking,
+    /// The folders of the PATH, or the file that keeps the line, have not answered yet: nothing is read, no program is run and nothing is kept, so that the next look asks again. It is not
+    /// "no program": nobody has said that it is not there.
+    NotYet,
 }
 
 impl Known {
@@ -164,24 +178,26 @@ impl Known {
     pub(super) fn read(&self) -> Option<Line> {
         match self {
             Known::Is(line) => *line,
-            Known::Ask(_) | Known::Asking => None,
+            Known::Ask(_) | Known::Asking | Known::NotYet => None,
         }
     }
 }
 
-/// The facts that the window has about the program, as what it makes of them: `asking` says whether a thread is asking the program now, `program` finds where it is (it is not looked for while
-/// it is asked) and `kept` is what the answer kept for that file is READ as, and none where nothing is kept for the file as it is now. A plain function of what it is handed, so that a test
-/// says every state and no folder is read and no program is started.
-pub(super) fn known_of(asking: bool, program: impl FnOnce() -> Option<PathBuf>, kept: impl FnOnce(&Path) -> Option<Line>) -> Known {
+/// The facts that the window has about the program, as what it makes of them: `asking` says whether a thread is asking the program now, `seen` says where the program is (it is not looked for
+/// while it is asked) and `kept` is what the answer kept for that file is READ as: none where the file that keeps it did not answer, else the line, or none where nothing is kept for the file as
+/// it is now. A plain function of what it is handed, so that a test says every state and no folder is read and no program is started.
+pub(super) fn known_of(asking: bool, seen: impl FnOnce() -> Seen, kept: impl FnOnce(&Path) -> Option<Option<Line>>) -> Known {
     if asking {
         return Known::Asking;
     }
-    let Some(program) = program() else {
-        return Known::Is(None);
-    };
-    match kept(&program) {
-        Some(line) => Known::Is(Some(line)),
-        None => Known::Ask(program),
+    match seen() {
+        Seen::Missing => Known::Is(None),
+        Seen::NotKnownYet => Known::NotYet,
+        Seen::At(program) => match kept(&program) {
+            Some(Some(line)) => Known::Is(Some(line)),
+            Some(None) => Known::Ask(program),
+            None => Known::NotYet,
+        },
     }
 }
 
@@ -193,9 +209,19 @@ struct Look {
     last: Option<Line>,
 }
 
-/// Looks at what is known of the program without waiting: what was found a minute ago, or else what the kept version says for the file as it is, and where nothing is kept the question is
-/// put to the program in the background so that the next look has an answer.
-fn look() -> Look {
+impl Look {
+    /// The line for a question that is asked of every window (`Line::here`): the line that is READ now, else what was read last, else the 1 line. While the program is asked again (a kept answer
+    /// is trusted for a day, and a window that stood open longer finds it gone) what was known goes on being said: a door that is begun in those seconds is not given the 1 line's words for a
+    /// program that was of the 2 line a moment ago. Only a window that knew nothing says the 1 line.
+    fn line(&self) -> Line {
+        self.now.or(self.last).unwrap_or(Line::One)
+    }
+}
+
+/// Looks at what is known of the program without waiting for the program: what was found a minute ago, or else what `known_of` makes of where it is (`seen`) and of the line kept for its file
+/// (`kept`). Where nothing is kept the question is put to the program in the background so that the next look has an answer; where the folders or the file did not answer nothing is kept at all,
+/// and the next look asks them again.
+fn look_by(seen: impl FnOnce() -> Seen, kept: impl FnOnce(&Path) -> Option<Option<Line>>) -> Look {
     let memo = MEMO.lock().ok().and_then(|memo| *memo);
     if let Some((at, copy, line)) = memo
         && at.elapsed() < MEMO_FOR
@@ -204,7 +230,7 @@ fn look() -> Look {
         return Look { now: line, last: line };
     }
     let last = memo.and_then(|(_, _, line)| line);
-    let known = known_of(ASKING.load(Ordering::Acquire), program, |program| kept_with(&kept_in(), program, || None));
+    let known = known_of(ASKING.load(Ordering::Acquire), seen, kept);
     let now = known.read();
     match known {
         Known::Is(_) => {
@@ -215,14 +241,26 @@ fn look() -> Look {
             ask_in_the_background(program);
             Look { now, last }
         }
-        Known::Asking => Look { now, last },
+        Known::Asking | Known::NotYet => Look { now, last },
     }
+}
+
+/// What the window knows of the program now, for the thread that draws it: where the program is comes from the kept answer of the folders (`agents::kept_find`), which a folder on a share that is
+/// gone cannot hold, and the line kept for its file is looked at for a blink at the most (`kept_line_within`). No folder of the PATH is walked and no program is run on the caller's thread.
+fn look() -> Look {
+    look_by(|| crate::agents::kept_find(SPEC.tui_binary), kept_line_within)
+}
+
+/// `look` for a thread that is not the window's and may wait for the folders of the PATH (`Line::asked`): they are walked for the program and the file that keeps its line is read in `file`, as the
+/// window's own look was made before it was made from memory.
+fn look_walking(file: &Path) -> Look {
+    look_by(|| program().map_or(Seen::Missing, Seen::At), |program| Some(kept_with(file, program, || None)))
 }
 
 impl Line {
     /// The line of the OpenCode that is on this computer, as far as it is READ now and without waiting, and none while it is not known (`Known`): nothing kept for the file as it is now
-    /// and the question out, a program that says no version that reads, or none in time, one that is not found. What decides whether the words of the 1 line go on a screen's line
-    /// (`flags_go_on_the_line`), beside `here`, which says a line for every question. Nothing is run on the caller's thread.
+    /// and the question out, the folders or the file of lines not answering yet, a program that says no version that reads, or none in time, one that is not found. What decides whether the words
+    /// of the 1 line go on a screen's line (`flags_go_on_the_line`), beside `here`, which says a line for every question. Nothing is run on the caller's thread, and no folder of the PATH is walked by it.
     pub(crate) fn known_here() -> Option<Line> {
         if cfg!(test) {
             return FORCED.with(|forced| forced.get());
@@ -232,15 +270,24 @@ impl Line {
 
     /// The line of the OpenCode that is on this computer, as far as it is known now and without waiting: what the kept version says for the file as it is, and while that is not known
     /// what this window knew last, or the 1 line (what Cursio was made for) where it knew nothing, with the question put to the program in the background so that the next time has an
-    /// answer. It is a line for every question, and so no proof of what a program is: what goes on a screen's line only for the 1 line asks `known_here`. Nothing is run on the caller's thread.
+    /// answer. It is a line for every question, and so no proof of what a program is: what goes on a screen's line only for the 1 line asks `known_here`. Nothing is run on the caller's thread,
+    /// and no folder of the PATH is walked by it: a share that is gone would hold the window for as long as it takes to answer (`Line::asked` is for a thread that may wait).
     pub(crate) fn here() -> Line {
         if cfg!(test) {
             return FORCED.with(|forced| forced.get()).unwrap_or(Line::One);
         }
-        // While the program is asked again (a kept answer is trusted for a day, and a window that stood open longer finds it gone) what was known goes on being said: a door that is begun in
-        // those seconds is not given the 1 line's words for a program that was of the 2 line a moment ago. Only a window that knew nothing says the 1 line.
-        let look = look();
-        look.now.or(look.last).unwrap_or(Line::One)
+        look().line()
+    }
+
+    /// `here` for a thread that is not the window's and may wait for the folders of the PATH: the program that starts an agent (`acp::cli::agent_env`) is one of its own for each Thread, so
+    /// nothing has asked the folders before it does, and what it needs in its first moments is the line kept for the program's file. The folders are walked here and the kept line is read, as the
+    /// window did before its look was made from memory; a program that has none kept is asked in the background, and what was known is said meanwhile. Nothing in a test: it is what the test
+    /// forced (`forced`).
+    pub(crate) fn asked() -> Line {
+        if cfg!(test) {
+            return Line::here();
+        }
+        look_walking(&kept_in()).line()
     }
 }
 
@@ -290,5 +337,84 @@ mod tests {
         std::fs::write(&helpful, b"not run, but it prints its help").unwrap();
         assert_eq!(kept_with(&file, &helpful, || Some("USAGE".to_string())), None);
         assert_eq!(kept_with(&file, &helpful, || panic!("the kept answer is used")), None);
+    }
+
+    /// What `look` and `look_walking` keep is the process's, and a test that calls them reads and writes it: it holds this lock and clears what is kept first, so that a test beside it that calls
+    /// them too neither fills it nor finds it filled (what is kept is not looked for again, and the walk that a test counts would never be made). Nothing outside these tests touches it:
+    /// `Line::here` says what a test forced.
+    fn own_memory() -> std::sync::MutexGuard<'static, ()> {
+        static HELD: Mutex<()> = Mutex::new(());
+        let held = HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *MEMO.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        held
+    }
+
+    fn something_is_kept() -> bool {
+        MEMO.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some()
+    }
+
+    /// The window asks which line is here when it draws a pane of OpenCode, builds a screen's line and opens a card, and it never walks the folders of the PATH on its own thread: a folder on a
+    /// share that is gone holds the walk for as long as the share does, and the window stands still. Where the program is comes from the kept answer of the folders (`agents::kept_find`), and
+    /// `look` is what `Line::here` and `Line::known_here` run (a test of them says what it forced).
+    #[test]
+    fn the_window_reads_the_line_with_no_walk_of_the_folders_on_its_own_thread() {
+        use crate::testkit::agents::kept_programs::stand_in::{DeadFolder, HELD_FOR};
+        use crate::testkit::programs_first::asked_by_this_thread;
+        let _own = own_memory();
+        // The folders of the PATH hold their question for seconds, as a share that is gone does: the thread that reads is told nothing of the program until they have said.
+        let _dead = DeadFolder::in_path();
+        let before = asked_by_this_thread();
+        let began = Instant::now();
+        for _ in 0..20 {
+            assert_eq!(look().now, None, "nothing is known of the program yet, and that is no line");
+            assert_eq!(look().line(), Line::One, "while nothing is known the line is the 1 line, which is what Cursio was made for");
+        }
+        let took = began.elapsed();
+        assert!(took < crate::testkit::slack_below(Duration::from_secs(2), HELD_FOR), "forty looks waited {took:?} for folders that hold their question for {HELD_FOR:?}");
+        assert_eq!(asked_by_this_thread(), before, "the folders of the PATH were walked on the thread that reads");
+        assert!(!something_is_kept(), "what is not known yet is not kept as an answer, so that the next look asks again");
+
+        // The folders say that none has the program: that is settled, kept like any answer, and read with no walk either.
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
+        while !something_is_kept() {
+            assert!(Instant::now() < until, "the answer of the folders never reached the look");
+            let _ = look();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!((look().now, look().line()), (None, Line::One), "a program that is not there is read as no line, and said as the 1 line");
+        assert_eq!(asked_by_this_thread(), before, "the folders of the PATH were walked on the thread that reads, once they had answered");
+    }
+
+    /// The program that starts an agent is one of its own for each Thread and no window waits on it (`Line::asked`): it walks the folders for the program (the stand-in is a program that a test
+    /// puts first, and the walk is counted), and it is given the line that is kept for the file that it found, which a read from memory has not got in the first moments of such a program.
+    #[test]
+    fn a_thread_that_may_wait_walks_the_folders_and_is_given_the_line_kept_for_the_program_it_finds() {
+        use crate::testkit::programs_first::{asked_by_this_thread, with};
+        let _own = own_memory();
+        let stand_in = with(&["opencode"]);
+        let found = program().expect("the stand-in is the first program of that name that this thread finds");
+        assert!(found.starts_with(stand_in.folder()), "{found:?}");
+        let file = crate::testkit::scratch::fresh("opencode-asked").join("opencode-program-line.json");
+        // What a real run kept for the file (`opencode v2.4.5` is what OpenCode 2 prints for its version): nothing is run for it now.
+        assert_eq!(kept_with(&file, &found, || Some("opencode v2.4.5".to_string())), Some(Line::Two));
+        let before = asked_by_this_thread();
+        let said = look_walking(&file);
+        assert!(asked_by_this_thread() > before, "the thread that may wait is the one that walks the folders for the program");
+        assert_eq!((said.now, said.line()), (Some(Line::Two), Line::Two), "it is told the line that is kept for the file that its walk found");
+    }
+
+    #[test]
+    fn the_look_at_the_kept_line_is_held_for_a_blink_by_a_folder_that_does_not_answer_and_not_after() {
+        let folder = kept_in().parent().expect("the file of lines is in a folder").to_path_buf();
+        let place = crate::stuck_disk::place_of("opencode_program", &folder);
+        let release = crate::testkit::stuck_disk::hold_out(&place);
+        let began = Instant::now();
+        for _ in 0..20 {
+            assert_eq!(kept_line_within(Path::new("/usr/local/bin/opencode")), None, "a folder that does not answer says nothing");
+        }
+        let took = began.elapsed();
+        assert!(took < crate::testkit::slack_for(Duration::from_secs(2)), "twenty looks waited {took:?} for a folder that does not answer");
+        drop(release);
+        crate::testkit::stuck_disk::until_back(&place);
     }
 }

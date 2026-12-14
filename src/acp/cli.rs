@@ -507,9 +507,10 @@ const OPENCODE_TWO: &[(&str, &str)] = &[("OPENCODE_CLIENT", "acp")];
 pub(super) fn agent_env(program: &str, set: impl Fn(&str) -> bool) -> Vec<(&'static str, &'static str)> {
     // The name is the program's with the ending of a program taken off (`opencode.cmd` is what npm makes on Windows, and `opencode.exe` its own build).
     let table: &[(&str, &str)] = match Path::new(program).file_name().and_then(|name| name.to_str()).map(crate::vendors::without_program_extension) {
-        // The line of the program on this computer, as it was last asked (`vendors::opencode::Line::here`); the 1 line where it is not known yet.
+        // The line of the program on this computer, as it was last asked (`vendors::opencode::Line::asked`: this start is a program of its own for each Thread and no window waits on it, so it
+        // may walk the folders); the 1 line where it is not known yet.
         Some(name) if name.eq_ignore_ascii_case("opencode") => {
-            if crate::vendors::opencode::Line::here().is_two() { OPENCODE_TWO } else { OPENCODE_ONE }
+            if crate::vendors::opencode::Line::asked().is_two() { OPENCODE_TWO } else { OPENCODE_ONE }
         }
         // Droid is not to update itself in the middle of a session: the two variables that its registry entry gives with its line (its card holds them).
         Some(name) if name.eq_ignore_ascii_case("droid") => crate::vendors::droid::START_ENV,

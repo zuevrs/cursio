@@ -8,6 +8,7 @@ use super::here::{Known, flags_go_on_the_line, forced, known_of};
 #[cfg(unix)]
 use super::here::{kept_with, learn};
 use super::two_line_tests::{HERE, SESSION, picks};
+use crate::agents::Seen;
 use crate::sessions::Product;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
@@ -99,22 +100,30 @@ fn a_version_that_does_not_read_is_read_as_no_line_where_the_plugin_file_takes_i
     assert_eq!(Line::read(Some("opencode v2.5.0")), Some(Line::Two), "the whole first line that the program prints is read");
 }
 
+/// Where the program is comes as what the folders have said (`Seen`: found, not there, or not said yet) and the line kept for it as what the file of lines said (none where it did not answer). The
+/// two that have not said yet read as no line and are not settled, so the next look asks again; every other row is as it was.
 #[test]
 fn what_the_window_makes_of_the_facts_about_the_program_is_a_line_only_where_one_is_kept_for_the_file() {
     let program = PathBuf::from("/usr/local/bin/opencode");
-    let nothing_to_look_for = || -> Option<PathBuf> { panic!("a program that is being asked is not looked for") };
-    let nothing_to_look_at = |_: &Path| -> Option<Line> { panic!("a file is not looked at while the program is being asked") };
+    let nothing_to_look_for = || -> Seen { panic!("a program that is being asked is not looked for") };
+    let nothing_to_look_at = |_: &Path| -> Option<Option<Line>> { panic!("a file is not looked at while the program is being asked") };
     assert_eq!(known_of(true, nothing_to_look_for, nothing_to_look_at), Known::Asking);
-    let none_found = known_of(false, || None, |_| panic!("a program that is not found has no file to look at"));
+    let none_found = known_of(false, || Seen::Missing, |_| panic!("a program that is not found has no file to look at"));
     assert_eq!(none_found, Known::Is(None), "it is settled that nothing is read of a program that is not there");
-    let kept = known_of(false, || Some(program.clone()), |file| {
+    let kept = known_of(false, || Seen::At(program.clone()), |file| {
         assert_eq!(file, program.as_path(), "the line is looked for the program that was found");
-        Some(Line::One)
+        Some(Some(Line::One))
     });
     assert_eq!(kept, Known::Is(Some(Line::One)));
-    let not_kept = known_of(false, || Some(program.clone()), |_| None);
-    assert_eq!(not_kept, Known::Ask(program));
-    for unknown in [Known::Asking, Known::Is(None), not_kept] {
+    let not_kept = known_of(false, || Seen::At(program.clone()), |_| Some(None));
+    assert_eq!(not_kept, Known::Ask(program.clone()));
+    // The folders have not said where the program is (nobody has asked them yet, or one of them does not answer): that is not "no program", and nothing is run or kept for it.
+    let unheard = known_of(false, || Seen::NotKnownYet, |_| panic!("a program that nobody found has no file to look at"));
+    assert_eq!(unheard, Known::NotYet);
+    // The file that keeps the lines did not answer: the program is not asked while it has not, for what it said would be put into a file that is not there to be read.
+    let silent = known_of(false, || Seen::At(program), |_| None);
+    assert_eq!(silent, Known::NotYet);
+    for unknown in [Known::Asking, Known::Is(None), not_kept, unheard, silent] {
         assert_eq!(unknown.read(), None, "{unknown:?}");
     }
     assert_eq!(kept.read(), Some(Line::One));
@@ -130,7 +139,7 @@ fn stand_in(dir: &Path, name: &str, prints: &str) -> PathBuf {
 /// What the window knows of the program at `program` (none: it is not found) the first time it looks, with the answers that `file` keeps.
 #[cfg(unix)]
 fn first_look(file: &Path, program: Option<&Path>) -> Known {
-    known_of(false, || program.map(Path::to_path_buf), |program| kept_with(file, program, || None))
+    known_of(false, || program.map_or(Seen::Missing, |program| Seen::At(program.to_path_buf())), |program| Some(kept_with(file, program, || None)))
 }
 
 /// Writes the stand-in `name` and asks it, as the thread that asks in the background does: what it is read as, and the answer is kept in `file` where there is one.
@@ -171,7 +180,10 @@ fn every_state_of_what_is_known_of_the_program_has_the_line_that_its_program_tak
     let first = first_look(&file, Some(&fresh));
     assert_eq!(first, Known::Ask(fresh.clone()));
     check("nothing kept yet", first.read(), the_sessions_line());
-    check("an ask is running", known_of(true, || Some(fresh.clone()), |_| None).read(), the_sessions_line());
+    check("an ask is running", known_of(true, || Seen::At(fresh.clone()), |_| Some(None)).read(), the_sessions_line());
+    // The folders of the PATH have not said where the program is (a share that is gone holds them), or the file that keeps the lines has not answered: nothing is read of it.
+    check("the folders have not said yet", known_of(false, || Seen::NotKnownYet, |_| panic!("nothing was found to look at")).read(), the_sessions_line());
+    check("the file of lines has not answered", known_of(false, || Seen::At(fresh.clone()), |_| None).read(), the_sessions_line());
 
     // The file changed since the version was kept (upgraded in place): what was kept says nothing of the file as it is, and the new program is as yet unread.
     let (moved, learned) = asked(&dir, &file, "moved", "1.19.6", enough);

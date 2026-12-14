@@ -6,12 +6,21 @@
 //! would be found by all of them. What is put first here is kept by the thread of the test, which is the thread that the window of a test is drawn on.
 //! The programs do nothing (they end at once with no output) and are never an agent; they are there to be found.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 
 thread_local! {
     /// The folders of the stand-ins that this thread has put first, the latest first.
     static FIRST: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+    /// How many times this thread has asked for the folders that programs are looked for in (`put_first` is where each of those asks passes).
+    static ASKED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many times the lookups of this thread have asked for the folders that programs are looked for in (`agents::search_dirs` and `search_dirs_within`). On a computer that is not a test's
+/// each ask is a walk of every folder of the PATH, which a folder on a share that is gone holds for half a minute: a test of a thread that must not wait for one reads this before and after,
+/// and the asks of other threads do not count.
+pub fn asked_by_this_thread() -> usize {
+    ASKED.with(Cell::get)
 }
 
 /// The stand-ins of one test: while it is held they are found first, and when it is dropped they are no longer found.
@@ -53,6 +62,7 @@ fn stand_in(folder: &Path, name: &str) {
 
 /// `dirs` with the folders that this thread has put first before them. What `agents::search_dirs` hands out in a test.
 pub fn put_first(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+    ASKED.with(|asked| asked.set(asked.get() + 1));
     FIRST.with(|first| {
         let mut all = first.borrow().clone();
         all.extend(dirs);

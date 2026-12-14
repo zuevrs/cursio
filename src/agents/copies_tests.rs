@@ -44,13 +44,14 @@ fn shell_runs(shell: &Path) -> PathBuf {
 }
 
 /// The copy that each part of Cursio that reads, starts or updates an agent's program takes, by what it is called here and by the call that it makes (the same call, over the folders that the thread of
-/// this test has): the card's look (`update_check::agents::candidates`), the line of OpenCode that is on the computer (`Line::here`, which asks `opencode::here::program`), the start of a Thread's adapter
+/// this test has): the card's look (`update_check::agents::candidates`), the line of OpenCode that is on the computer for a thread that may wait (`Line::asked`, which asks `opencode::here::program`; the
+/// window's own `Line::here` reads where the program is from the kept answer of the folders, which takes the same copy: `kept_programs::asked_in`), the start of a Thread's adapter
 /// (`acp/cli.rs` `agent_command`, which takes `on_path(&argv[0])`) and the update that Cursio runs (`workspace/agent_update.rs` `agent_update_in_place`, which takes `find(tui_binary, &dirs)`).
 fn takes(dirs: &[PathBuf]) -> Vec<(&'static str, PathBuf)> {
     let card = VendorId::OpenCode.spec().tui_binary;
     vec![
         ("the card's look", crate::update_check::agents::candidates(dirs).into_iter().find(|found| found.vendor == VendorId::OpenCode).expect("the card finds a program").program),
-        ("Line::here", crate::vendors::opencode::program_here().expect("Line::here finds a program")),
+        ("Line::asked", crate::vendors::opencode::program_here().expect("Line::asked finds a program")),
         ("the Thread's start", on_path(card)),
         ("the update run", find(card, dirs).expect("the update finds a program")),
     ]
