@@ -101,7 +101,9 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
             "side-eye" => sidebar::eye_words(false),
             _ => button.words,
         };
-        let keys = if button.key.is_empty() { None } else { crate::keymap::live::hint(button.key) };
+        // The funnel is no choice and has no key in the table of buttons: its line names the key that turns the filter over, as its tip does.
+        let key = if id == "side-eye" { "toggle-activity" } else { button.key };
+        let keys = if key.is_empty() { None } else { crate::keymap::live::hint(key) };
         // The files' button wears the sign of the edge its panel stands at (build314): a panel at the left of the panes is the left panel's sign.
         let icon = if id == "files" { super::bar::files_sign(facts.files_left) } else { away_icon(id) };
         let mut made = line(label, id, MoreDo::Button(id), icon, true, None, keys);

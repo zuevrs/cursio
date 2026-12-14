@@ -8675,6 +8675,20 @@ ssh has been there	вы подключались туда по ssh
 agent ai coding	агент ии программирование кодинг
 New Tab: {name}	Новая вкладка: {name}
 shell terminal console prompt	оболочка терминал консоль приглашение
+Default shell · {place}	Оболочка по умолчанию · {place}
+WSL ({name})	WSL ({name})
+default	по умолчанию
+linux distribution distro	linux линукс дистрибутив дистро
+Remapped {command} to {keys}, taken from {other}	Для команды «{command}» задано сочетание {keys}, оно отнято у команды «{other}»
+Windows switches the language with Win+Space	Windows переключает язык ввода сочетанием Win+Пробел
+Windows keeps the Windows key for itself	Windows оставляет клавишу Windows себе
+Windows switches windows with Alt+Tab	Windows переключает окна сочетанием Alt+Tab
+Windows keeps Ctrl+Alt+Del for itself	Windows оставляет Ctrl+Alt+Del себе
+Windows shows its list of running programs with Ctrl+Shift+Esc	Windows показывает список запущенных программ сочетанием Ctrl+Shift+Esc
+Windows goes to the next window with Alt+Esc	Windows переходит к следующему окну сочетанием Alt+Esc
+Windows opens the Start menu with Ctrl+Esc	Windows открывает меню «Пуск» сочетанием Ctrl+Esc
+Windows closes the window with Alt+F4	Windows закрывает окно сочетанием Alt+F4
+Windows opens the window menu with Alt+Space	Windows открывает меню окна сочетанием Alt+Пробел
 machine computer remote ssh server host	машина компьютер удалённый сервер хост
 Connect to {shown}	Подключиться к {shown}
 Switch to {shown}	Переключиться на {shown}

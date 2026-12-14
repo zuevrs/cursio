@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 pub(crate) mod profile;
 // The shells that a PC has, to open a new tab in (b2507): the rows `New Tab: SHELL` of the palette and the lines of the `+` menu. The window is the only caller.
 pub(crate) mod list;
+// The distributions of WSL, as more rows of that list (`New Tab: WSL (Ubuntu)`), and the marks that a tab opened in one says.
+pub(crate) mod wsl;
 
 /// How the line of a shell is written and handed over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,14 +89,26 @@ fn can_be_started(shell: &Path) -> bool {
 /// The system folder of this Windows (`C:\Windows\System32`), where `SystemRoot` says it is.
 #[cfg(windows)]
 fn system_dir() -> PathBuf {
-    std::env::var_os("SystemRoot").map(PathBuf::from).filter(|root| root.is_absolute()).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("System32")
+    system_dir_in(&|name| std::env::var_os(name))
+}
+
+/// `system_dir` for the environment that `var` says, so that the list of the shells of a PC (`list::installed`) can be tried against a table of its own.
+#[cfg(windows)]
+fn system_dir_in(var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    var("SystemRoot").map(PathBuf::from).filter(|root| root.is_absolute()).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("System32")
 }
 
 /// `cmd.exe` of this Windows: the one `ComSpec` names where it names a file by its whole path, else the one in the system folder. It is the
 /// program that makes a junction (`os_fs::link_folder`), and the last of the shells a pane falls back to.
 #[cfg(windows)]
 pub fn cmd_program() -> PathBuf {
-    std::env::var_os("ComSpec").map(PathBuf::from).filter(|spec| spec.is_absolute()).unwrap_or_else(|| system_dir().join("cmd.exe"))
+    cmd_program_in(&|name| std::env::var_os(name))
+}
+
+/// `cmd_program` for the environment that `var` says.
+#[cfg(windows)]
+fn cmd_program_in(var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    var("ComSpec").map(PathBuf::from).filter(|spec| spec.is_absolute()).unwrap_or_else(|| system_dir_in(var).join("cmd.exe"))
 }
 
 /// The first of the three that is there, in the order of what a person on Windows wants to find: the new PowerShell, the one every
@@ -815,6 +829,12 @@ mod hook_shells_tests;
 /// The line of more than one command typed into PowerShell (b1552).
 #[cfg(test)]
 mod joiner_tests;
+/// The list of the shells that a new tab can open: the one a pane starts with stands first and says so, and the finder reads a PATH and the folders of Windows and starts nothing.
+#[cfg(test)]
+mod shell_default_tests;
+/// The distributions of WSL as rows of that list: the names that `wsl.exe -l -q` printed in each coding it writes, when the list is asked, and how a tab in one starts.
+#[cfg(test)]
+mod wsl_tests;
 /// The line of a schedule, which ends its pane with its program: a shim of npm is read before the exit.
 #[cfg(test)]
 mod exit_shim_tests;

@@ -40,6 +40,7 @@ pub mod table;
 pub mod taps;
 pub mod typeahead_keys;
 pub mod windows;
+pub mod windows_keeps;
 
 pub use windows::bindings;
 
@@ -151,3 +152,9 @@ mod engine_words_tests;
 // The record of the default keys that the last version run shipped, what an update changed of them, and what the two answers write.
 #[cfg(test)]
 mod shipped_tests;
+// The keys that Windows keeps for itself, refused with their reason when a person records one for a command (the Keyboard page and the palette's `Set shortcut`).
+#[cfg(test)]
+mod windows_keeps_tests;
+// A key put on a command that another command has: taken from it, both lines written together, and both given back by the way back.
+#[cfg(test)]
+mod remap_take_tests;

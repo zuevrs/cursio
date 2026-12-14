@@ -953,6 +953,11 @@ pub(super) fn eye_tip_hint() -> &'static str {
     tr!("Right-click: what the list keeps")
 }
 
+/// The key that the tip of the eye names beside its words: the one that turns the filter over, as the window binds it now.
+pub(super) fn eye_tip_key() -> Option<String> {
+    crate::keymap::live::tip_keys("toggle-activity", "\u{2325}\u{2318}I")
+}
+
 /// What the list of the closed tabs says when there is none to bring back.
 const NONE_CLOSED: &str = tr_const!("No tab was closed lately");
 
@@ -3164,7 +3169,7 @@ impl Workspace {
                 .selected(activity)
                 // No tip over the menu of the eye while it is open.
                 .when(self.sidebar.menu.is_none(), |btn| {
-                    btn.tooltip(widgets::tip(eye_words(activity), Some(eye_tip_hint()), None, theme))
+                    btn.tooltip(widgets::tip(eye_words(activity), Some(eye_tip_hint()), eye_tip_key(), theme))
                 })
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_activity(cx)))
                 // The order of the list: `Group by` (`eye_group`). A left press is what it always was.

@@ -2,7 +2,7 @@
 //!
 //! The row that is lit has a quiet `Set shortcut` chip when the command can be given a key, and `⌘↵` does what the chip does: the chip becomes a well that says `Press the keys…`, the
 //! next press is the key, and the window says what came of it at the foot of the window with Undo (`PaletteEvent::Remap`). What a press can be is the Keyboard page's rules
-//! (`keymap::edit::hear`): Esc leaves it, a key the system keeps or that a pane needs for itself is refused with the reason, a key that another command has is not taken from it.
+//! (`keymap::edit::hear`): Esc leaves it, a key the system keeps or that a pane needs for itself is refused with the reason, a key that another command has is taken from it and given back by the Undo, unless the command cannot be changed.
 //! What the file keeps and what it kept before is `keymap::remap`, which the page uses too.
 
 use super::*;
@@ -86,13 +86,21 @@ impl Palette {
             Heard::Chord(chord) => {
                 let keys = crate::keymap::live::keys();
                 let at = (!edit::tokens_of(row, &keys).is_empty()).then_some(0);
-                let taken = edit::taken_by(cx, row, press);
-                match remap::put(row, &keys, at, chord, taken) {
+                // The commands that this press runs now, and which of their keys it is: a key that is theirs is taken from them (and given back by the Undo of the line at the foot).
+                let holders = edit::holders(cx, row, press);
+                let (token, pressed) = (edit::Token::Chord(chord.clone()), crate::keymap::chord::Chord::new(edit::mods_of(press), &press.key));
+                let runs = |held: &edit::Token| edit::runs_on(held, &token, &pressed, layout.as_ref());
+                match remap::put(row, &keys, at, chord, &holders, &runs) {
                     Outcome::Same => self.stop_recording_key(cx),
                     Outcome::Taken(other) => self.refuse_key(tr_f!("Taken by {command}", command = other.title()), cx),
                     Outcome::Remapped(done) => {
                         self.stop_recording_key(cx);
-                        cx.emit(PaletteEvent::Remap { now: done.now, before: done.before, words: done.words });
+                        // What the key costs is said in the same line, as the Keyboard page says it under the row: the system's own key on a Mac, or a key that the programs in a pane are given.
+                        let words = match crate::keymap::reserved::care(&token).or_else(|| edit::care(&token)) {
+                            Some(cost) => format!("{}. {cost}", done.words),
+                            None => done.words,
+                        };
+                        cx.emit(PaletteEvent::Remap { now: done.now, before: done.before, words });
                     }
                 }
                 true

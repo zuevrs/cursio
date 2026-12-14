@@ -18,7 +18,7 @@ pub(super) fn four(root: &Path) -> Vec<ListedShell> {
         std::fs::create_dir_all(&dir).expect("a folder for the shell");
         let program = dir.join(file);
         std::fs::write(&program, b"").expect("a file for the shell");
-        ListedShell { name: name.to_string(), program, args: args.iter().map(|word| word.to_string()).collect() }
+        ListedShell { name: name.to_string(), program, args: args.iter().map(|word| word.to_string()).collect(), default: false, distribution: None }
     };
     vec![
         make("PowerShell", &["PowerShell", "7"], "pwsh.exe", &[]),
@@ -116,4 +116,20 @@ fn new_terminal_is_the_login_shell_still_where_a_pc_has_shells_to_list(cx: &mut 
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::NewTerminal, window, cx))).expect("the window is open");
     assert_eq!(tabs(cx, &workspace), 2);
     assert_eq!(front(cx, &workspace), Some(None), "the setting `terminal_command` is what New Terminal runs, and with none it is the login shell: no shell of the list is");
+}
+
+#[gpui_kit::test]
+fn no_row_says_it_is_the_default_shell_where_terminal_command_names_what_a_new_terminal_runs(cx: &mut TestAppContext) {
+    let root = Scratch::new("shell-tab-default-mark");
+    root.create();
+    let (_guard, _handle, workspace) = window(cx, quiet_workspace);
+    let mut shells = four(&root);
+    shells[1].default = true;
+    let _on = ShellsOnThisPc::new(shells);
+    let marked = |cx: &mut TestAppContext| -> Vec<String> { workspace.read_with(cx, |ws, _| ws.shells_here().into_iter().filter(|shell| shell.default).map(|shell| shell.name).collect()) };
+    assert_eq!(marked(cx), ["Windows PowerShell"], "with the login shell as it is, the row that the finder marked says so");
+    workspace.update(cx, |ws, _| ws.config.terminal_command = "nu --login".to_string());
+    assert!(marked(cx).is_empty(), "a new Terminal runs the program that the person named, so no shell of the list is the one that a new tab starts with");
+    workspace.update(cx, |ws, _| ws.config.terminal_command = "  ".to_string());
+    assert_eq!(marked(cx), ["Windows PowerShell"], "a setting with nothing in it names nothing");
 }

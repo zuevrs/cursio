@@ -12,10 +12,10 @@ use std::rc::Rc;
 use crate::testkit::steps::{press_keys as press, settle};
 
 /// What the window asked the shell to write, in order: the `[keys]` lines of each pick of keys.
-type Writes = Rc<RefCell<Vec<crate::keymap::remap::Lines>>>;
+pub(super) type Writes = Rc<RefCell<Vec<crate::keymap::remap::Lines>>>;
 
 /// A window of one tab with the app's keys, and what it asks the shell to write.
-fn open(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, Writes) {
+pub(super) fn open(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, Writes) {
     let (guard, handle, view) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);
@@ -38,7 +38,7 @@ fn open(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle,
     (guard, handle, view, writes)
 }
 
-fn palette_says(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
+pub(super) fn palette_says(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     cx.update(|cx| view.read(cx).palette.as_ref().map(|palette| palette.read(cx).describe(cx))).unwrap_or_else(|| "no palette".to_string())
 }
 
@@ -46,12 +46,12 @@ fn recording(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<Comman
     cx.update(|cx| view.read(cx).palette.as_ref().and_then(|palette| palette.read(cx).recording_key_for()))
 }
 
-fn the_line(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
+pub(super) fn the_line(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     cx.update(|cx| view.read(cx).notice_report())
 }
 
 /// The one search, asked for `Next tab`, with that row lit.
-fn light_next_tab(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+pub(super) fn light_next_tab(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
     cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.open_one("next tab", window, cx))).expect("the window is open");
     settle(cx, handle);
     let said = palette_says(cx, view);

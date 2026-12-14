@@ -7064,10 +7064,18 @@ fn spawn_the_shell(cwd: Option<&std::path::Path>, size: Size, extra: &[(&str, St
     }
     // A program in place of the login shell (`terminal_command`). One that cannot start (it went away since the window looked) is no dead pane: the
     // login shell starts, as it does for a pane that was asked for no program.
-    if let Some(words) = spec.program_to_run()
-        && let Ok(spawned) = pty::spawn_program(words, cwd, size, extra)
-    {
-        return Ok(spawned);
+    if let Some(words) = spec.program_to_run() {
+        // A tab that was opened in a distribution of WSL says its marks as the login shell of a WSL pane does; any other program is started as it was said.
+        let started = match crate::os_shell::wsl::marked(words, spec.shell_integration) {
+            Some(marked) => {
+                let more: Vec<(&str, String)> = extra.iter().cloned().chain(marked.env.iter().map(|(name, value)| (name.as_str(), value.clone()))).collect();
+                pty::spawn_program(&marked.words, cwd, size, &more)
+            }
+            None => pty::spawn_program(words, cwd, size, extra),
+        };
+        if let Ok(spawned) = started {
+            return Ok(spawned);
+        }
     }
     pty::spawn(cwd, size, extra, spec.history_at_once, spec.shell_integration)
 }

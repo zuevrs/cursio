@@ -284,6 +284,10 @@ pub fn hear(press: &Keystroke, layout: Option<&Layout>) -> Heard {
         "shift" | "control" | "alt" | "platform" | "function" | "fn" => return Heard::Waiting,
         _ => {}
     }
+    // A key that Windows keeps for itself (the Windows key and what is pressed with it, Alt and Tab, Control and Alt and Delete) never reaches a command of the window, or is the system's own for every window.
+    if let Some(why) = super::windows_keeps::why(super::windows::windows_keys(), key, mods) {
+        return Heard::Refused(why);
+    }
     // On a PC, Control with Alt and a character is the AltGr key typing it: the person's text, which the table keeps clear of (rule 4 of `windows.rs`). Recorded as the chord of the letter it sits on
     // (`ctrl-alt-q` for the `@` of a German keyboard) it would take that character away from every program, in every pane and field of the window.
     if super::windows::windows_keys() && altgr_types(press) {
@@ -314,6 +318,13 @@ fn hold_words(pc: bool) -> &'static str {
     })
 }
 
+/// Whether a program in a pane is given this chord as one of its own keys: Control with a letter, and Option (Alt) alone. On a PC the window's own keys are Control with Shift (rule 1 of
+/// `windows.rs`) and Alt with Shift (rule 2), which no program in a pane is given, so a chord with Shift in it is none of these there.
+fn is_given_to_a_pane(chord: &Chord) -> bool {
+    let window_key_of_a_pc = super::windows::windows_keys() && chord.mods.shift;
+    !chord.mods.cmd && !window_key_of_a_pc && ((chord.mods.ctrl && chord.is_char_key()) || (chord.mods.alt && !chord.mods.ctrl))
+}
+
 /// What a chord costs the programs in a pane, in a sentence, when it is one that they use: Control with a letter is what a shell and an editor are
 /// given, and Option alone is how a shell moves by a word. The window takes the key, so the program no longer gets it.
 pub fn care(token: &Token) -> Option<String> {
@@ -321,7 +332,7 @@ pub fn care(token: &Token) -> Option<String> {
     if let Token::Sequence(chords) = token {
         let first = chords.first()?;
         let plain = !first.mods.cmd && !first.mods.ctrl && !first.mods.alt && first.is_char_key();
-        let costly = !first.mods.cmd && ((first.mods.ctrl && first.is_char_key()) || (first.mods.alt && !first.mods.ctrl));
+        let costly = is_given_to_a_pane(first);
         return (costly || plain).then(|| {
             tr_f!(
                 "{} starts a sequence, so a shell or an editor in a pane gets it after a short wait, or when the next key is none of the sequence's",
@@ -331,7 +342,7 @@ pub fn care(token: &Token) -> Option<String> {
     }
     // The key after the prefix is a plain key and goes to no program: the prefix before it is what costs a key, and that is said once, under the prefix.
     let Token::Chord(chord) = token else { return None };
-    let costly = !chord.mods.cmd && ((chord.mods.ctrl && chord.is_char_key()) || (chord.mods.alt && !chord.mods.ctrl));
+    let costly = is_given_to_a_pane(chord);
     costly.then(|| {
         tr_f!(
             "{} is a key that a shell or an editor in a pane uses too. The window takes it, so the program does not get it",

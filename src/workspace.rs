@@ -649,6 +649,9 @@ mod calm_list_head_tests;
 // The key of the funnel of the tab list: Option-Command-I and, on a PC, Control-Shift-I (b2515).
 #[cfg(all(test, feature = "offscreen"))]
 mod activity_key_tests;
+// The same key on a PC with a PC's keys bound: it reaches the command, no other command has it, and the tip of the funnel names it.
+#[cfg(all(test, feature = "offscreen"))]
+mod activity_pc_key_tests;
 // The Sessions and the Projects have no button where the list of tabs holds them, and keep it everywhere else (`build297_sessions_in_the_list`, his A857, R5).
 #[cfg(all(test, feature = "offscreen"))]
 mod chrome_doors_tests;
@@ -809,6 +812,9 @@ mod terminal_program;
 mod keybinding_pick_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod key_remap_tests;
+// The same, when the key is another command's: both lines are written, the foot names the command that lost the key, and Undo gives both back.
+#[cfg(all(test, feature = "offscreen"))]
+mod key_take_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod version_copy_tests;
 #[cfg(all(test, feature = "offscreen"))]

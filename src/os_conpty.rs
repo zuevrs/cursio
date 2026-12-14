@@ -110,6 +110,9 @@ mod display_tests;
 mod matrix_tests;
 #[cfg(all(test, windows))]
 mod resize_loss_tests;
+// A right-aligned prompt and a table of box drawing in true colour, on a console that is resized (the grid's half of what a shell draws).
+#[cfg(all(test, windows))]
+mod right_prompt_tests;
 #[cfg(all(test, windows))]
 mod leak_tests;
 

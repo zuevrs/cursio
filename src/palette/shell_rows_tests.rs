@@ -5,7 +5,7 @@ use super::*;
 use crate::os_shell::list::ListedShell;
 
 fn listed(name: &str, program: &str, args: &[&str]) -> ListedShell {
-    ListedShell { name: name.to_string(), program: PathBuf::from(program), args: args.iter().map(|word| word.to_string()).collect() }
+    ListedShell { name: name.to_string(), program: PathBuf::from(program), args: args.iter().map(|word| word.to_string()).collect(), default: false, distribution: None }
 }
 
 /// The four shells that a PC with PowerShell 7 and Git can have, in the order of the list.
@@ -75,4 +75,28 @@ fn a_shell_is_found_by_its_name_by_the_name_of_its_file_and_by_what_it_is() {
         assert_eq!(found(query).len(), 4, "{query}");
     }
     assert_eq!(found("zsh"), Vec::<String>::new());
+}
+
+fn wsl(name: &str) -> ListedShell {
+    ListedShell {
+        name: format!("WSL ({name})"),
+        program: PathBuf::from(r"C:\Windows\System32\wsl.exe"),
+        args: vec!["-d".to_string(), name.to_string()],
+        default: false,
+        distribution: Some(name.to_string()),
+    }
+}
+
+#[test]
+fn the_shell_that_a_new_tab_starts_with_is_found_by_the_word_default_and_a_distribution_of_wsl_by_the_word_linux() {
+    let mut shells = four();
+    shells[1].default = true;
+    shells.push(wsl("Ubuntu"));
+    let rows: Vec<Entry> = shells.iter().map(Entry::shell).collect();
+    let has = |row: &Entry, word: &str| row.keywords.split_whitespace().any(|each| each == word);
+    assert_eq!(rows.iter().map(|row| has(row, "default")).collect::<Vec<_>>(), [false, true, false, false, false], "only the default shell is found by its being the default");
+    assert_eq!(rows.iter().map(|row| has(row, "linux")).collect::<Vec<_>>(), [false, false, false, false, true], "only a distribution is found by its being Linux");
+    let first = |query: &str| rank(&rows, query).first().map(|hit| rows[hit.entry].title.clone());
+    assert_eq!(first("default").as_deref(), Some("New Tab: Windows PowerShell"));
+    assert_eq!(first("linux").as_deref(), Some("New Tab: WSL (Ubuntu)"));
 }

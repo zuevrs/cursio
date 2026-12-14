@@ -37,11 +37,16 @@ fn remapped(outcome: Outcome) -> remap::Remapped {
     }
 }
 
+/// `remap::put` for a key that no other command has.
+fn alone(row: &'static super::table::Row, keys: &KeysConfig, at: Option<usize>, chord: Chord) -> Outcome {
+    remap::put(row, keys, at, chord, &[], &|_| false)
+}
+
 #[test]
 fn a_key_put_over_the_first_key_is_what_the_file_keeps_and_the_way_back_is_what_it_kept() {
     let row = row_of("new-tab").expect("the row of New tab");
     let file = KeysConfig::default();
-    let done = remapped(remap::put(row, &file, Some(0), chord("ctrl-t"), None));
+    let done = remapped(alone(row, &file, Some(0), chord("ctrl-t")));
     assert_eq!(done.now, vec![("new-tab", Some(words(&["ctrl-t"])))], "the key takes the place of the first one");
     assert_eq!(done.before, vec![("new-tab", None)], "the file had no line for it: the way back takes the line out");
     let after = written(file.clone(), &done.now);
@@ -52,7 +57,7 @@ fn a_key_put_over_the_first_key_is_what_the_file_keeps_and_the_way_back_is_what_
 #[test]
 fn a_key_that_is_added_stands_beside_the_keys_the_command_has() {
     let row = row_of("new-tab").expect("the row of New tab");
-    let done = remapped(remap::put(row, &KeysConfig::default(), None, chord("alt-cmd-j"), None));
+    let done = remapped(alone(row, &KeysConfig::default(), None, chord("alt-cmd-j")));
     let kept = done.now[0].1.clone().expect("the command has words in the file now");
     assert!(kept.len() >= 2 && kept.contains(&"alt-cmd-j".to_string()), "the table's key is still there beside it: {kept:?}");
 }
@@ -61,7 +66,7 @@ fn a_key_that_is_added_stands_beside_the_keys_the_command_has() {
 fn the_way_back_of_a_command_that_had_a_line_is_that_line() {
     let row = row_of("new-tab").expect("the row of New tab");
     let file = keys(&[("new-tab", &["cmd-shift-x"])]);
-    let done = remapped(remap::put(row, &file, Some(0), chord("ctrl-t"), None));
+    let done = remapped(alone(row, &file, Some(0), chord("ctrl-t")));
     assert_eq!(done.before, vec![("new-tab", Some(words(&["cmd-shift-x"])))], "what the file had is what is written back");
     assert_eq!(written(written(file.clone(), &done.now), &done.before), file);
 }
@@ -71,7 +76,7 @@ fn a_command_that_gets_the_tables_own_key_back_is_put_back_whole_and_its_line_go
     let row = row_of("new-tab").expect("the row of New tab");
     let file = keys(&[("new-tab", &["cmd-shift-x"])]);
     let own = Chord::parse(row.default_chords()[0]).expect("the table's key is a chord");
-    let done = remapped(remap::put(row, &file, Some(0), own, None));
+    let done = remapped(alone(row, &file, Some(0), own));
     assert_eq!(done.now, vec![("new-tab", None)], "the table's own keys are not written");
     assert_eq!(done.before, vec![("new-tab", Some(words(&["cmd-shift-x"])))]);
 }
@@ -80,22 +85,24 @@ fn a_command_that_gets_the_tables_own_key_back_is_put_back_whole_and_its_line_go
 fn the_key_the_command_has_already_changes_nothing() {
     let row = row_of("new-tab").expect("the row of New tab");
     let own = Chord::parse(row.default_chords()[0]).expect("the table's key is a chord");
-    assert_eq!(remap::put(row, &KeysConfig::default(), Some(0), own, None), Outcome::Same);
+    assert_eq!(alone(row, &KeysConfig::default(), Some(0), own), Outcome::Same);
     // One that it has in another place of its list is the same.
     let two = keys(&[("new-tab", &["cmd-t", "alt-cmd-j"])]);
-    assert_eq!(remap::put(row, &two, Some(0), chord("alt-cmd-j"), None), Outcome::Same);
+    assert_eq!(alone(row, &two, Some(0), chord("alt-cmd-j")), Outcome::Same);
 }
 
+// Mended to the new fact: a key that another command has is taken from it (`remap_take_tests`), and what is kept from the command that has it is one that the page does not change.
 #[test]
-fn a_key_that_another_command_has_is_not_taken_from_it() {
-    let (row, other) = (row_of("new-tab").expect("New tab"), row_of("next-tab").expect("Next tab"));
-    assert_eq!(remap::put(row, &KeysConfig::default(), Some(0), chord("ctrl-t"), Some(other)), Outcome::Taken(other), "nothing is written, and the other command is named");
+fn a_key_that_a_command_that_cannot_be_changed_has_is_not_taken_from_it() {
+    let (row, other) = (row_of("new-tab").expect("New tab"), row_of("quote-selection").expect("Quote the selection"));
+    assert!(!other.rebindable, "the page does not change this row");
+    assert_eq!(remap::put(row, &KeysConfig::default(), Some(0), chord("ctrl-t"), &[other], &|_| true), Outcome::Taken(other), "nothing is written, and the other command is named");
 }
 
 #[test]
 fn the_words_name_the_command_and_the_key_and_the_same_words_come_from_every_way_in() {
     let row = row_of("new-tab").expect("the row of New tab");
-    let done = remapped(remap::put(row, &KeysConfig::default(), Some(0), chord("ctrl-t"), None));
+    let done = remapped(alone(row, &KeysConfig::default(), Some(0), chord("ctrl-t")));
     let key = super::edit::Token::Chord(chord("ctrl-t")).glyphs();
     assert!(done.words.contains(row.title()) && done.words.contains(&key), "{:?} says {:?} and {key:?}", done.words, row.title());
     assert_eq!(done.words, remap::words(row, &super::edit::Token::Chord(chord("ctrl-t"))), "the Keyboard page says it with the same function");

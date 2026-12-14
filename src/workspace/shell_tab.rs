@@ -50,17 +50,25 @@ impl Workspace {
         if self.machine.is_some() {
             return Vec::new();
         }
-        installed()
+        let mut shells = installed();
+        // A new Terminal runs the program that `terminal_command` names where it names one, so no shell of the list is the one that a new tab starts with then: none says it is the default.
+        if !self.config.terminal_command.trim().is_empty() {
+            for shell in &mut shells {
+                shell.default = false;
+            }
+        }
+        shells
     }
 
     /// A shell of the palette or of the menu of the plus was picked: a new Terminal tab that runs it, in the folder of the pane in front. A list can be a while old: a program that is
     /// gone since it was made is said in a line of the window and no tab is made of it (never a dead pane, as `terminal_program` has it).
     pub(super) fn open_shell_tab(&mut self, shell: &ListedShell, window: &mut Window, cx: &mut Context<Self>) {
         if !shell.program.is_file() {
-            self.notice(tr_f!("{name} was not found at {place}, so no tab was opened", name = shell.name.as_str(), place = shell.detail()), true, cx);
+            self.notice(tr_f!("{name} was not found at {place}, so no tab was opened", name = shell.name.as_str(), place = shell.place()), true, cx);
             return;
         }
         let cwd = self.current_directory(cx);
-        self.open_tab_with_program(cwd, None, Some(shell.words()), window, cx);
+        let words = shell.words_in(cwd.as_deref());
+        self.open_tab_with_program(cwd, None, Some(words), window, cx);
     }
 }

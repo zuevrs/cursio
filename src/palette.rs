@@ -3170,13 +3170,21 @@ impl Entry {
     }
 
     /// A shell that this PC has (`os_shell::list`, b2507): `New Tab: PowerShell`, with the place of its program under it. A person finds it by what it is called, by the name of its
-    /// file (`pwsh`, `cmd`, `bash`) and by what it is (`shell`, `terminal`); `New Tab` is in the title, so it is found by that too.
+    /// file (`pwsh`, `cmd`, `bash`) and by what it is (`shell`, `terminal`, and `default` or `linux` where it is the default shell or a distribution of WSL); `New Tab` is in the title, so it is found by that too.
     pub fn shell(shell: &crate::os_shell::list::ListedShell) -> Entry {
         let title = tr_f!("New Tab: {name}", name = shell.name.as_str());
         let words = found_by_title(found_by(tr_const!("shell terminal console prompt")), &title, tr_const!("New Tab: {name}"), &[("name", &shell.name)]);
+        let mut keywords = format!("{words} {}", shell.stem());
+        // The shell that a new tab starts with is found by being the default, and a distribution of WSL by being Linux.
+        if shell.default {
+            keywords = format!("{keywords} {}", found_by(tr_const!("default")));
+        }
+        if shell.distribution.is_some() {
+            keywords = format!("{keywords} {}", found_by(tr_const!("linux distribution distro")));
+        }
         Entry {
             choice: Choice::Shell(shell.clone()),
-            keywords: format!("{words} {}", shell.stem()),
+            keywords,
             title,
             detail: Some(shell.detail()),
             urgent: false,
@@ -8326,6 +8334,9 @@ mod rebind_foot_tests;
 // A key set on a command where the command stands in the list: `⌘↵`, the chip and the well, Esc, a refused press, and what the window is told (b2510).
 #[cfg(all(test, feature = "offscreen"))]
 mod key_recorder_tests;
+// The same, when the key is another command's: it is taken from that command and both are written; on a PC a key that Windows keeps is refused.
+#[cfg(all(test, feature = "offscreen"))]
+mod key_take_tests;
 // The character that the AltGr key of a PC types is text in a list of the palette, and no Control-N or Control-P.
 #[cfg(all(test, feature = "offscreen"))]
 mod altgr_tests;

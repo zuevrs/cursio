@@ -23,6 +23,10 @@ pub(crate) struct ListedShell {
     pub program: PathBuf,
     /// The words after the program: none, but for Git Bash, which is a login shell that reads what a terminal's bash reads.
     pub args: Vec<String>,
+    /// Whether a pane that is asked for no program starts this shell (`with_default_first`): its row stands first and says so (a window whose `terminal_command` names a program leaves the mark off).
+    pub default: bool,
+    /// The name of the distribution of WSL that this row starts (`wsl.exe -d NAME`), none for a shell of Windows.
+    pub distribution: Option<String>,
 }
 
 impl ListedShell {
@@ -31,15 +35,50 @@ impl ListedShell {
         std::iter::once(self.program.to_string_lossy().into_owned()).chain(self.args.iter().cloned()).collect()
     }
 
-    /// The second line of the row of the shell: the place of its program, as a person reads a place (`os_paths::shown`).
-    pub(crate) fn detail(&self) -> String {
+    /// What a tab that opens in `folder` is started with: `words`, and for a distribution of WSL the folder as `--cd FOLDER`, so that the shell in it begins in the project and not in the
+    /// home folder of the distribution. A folder that is not there, or none, is not asked for. Any other shell is given the folder where it is started, and is told nothing.
+    pub(crate) fn words_in(&self, folder: Option<&std::path::Path>) -> Vec<String> {
+        let mut words = self.words();
+        if let Some(distribution) = &self.distribution
+            && let Some(folder) = folder.filter(|folder| folder.is_dir())
+        {
+            words.push("--cd".to_string());
+            // A project that stands inside this distribution (`\\wsl.localhost\Ubuntu\home\me\project`) is entered by the path that the distribution has for it.
+            words.push(linux_path_in(folder, distribution).unwrap_or_else(|| folder.to_string_lossy().into_owned()));
+        }
+        words
+    }
+
+    /// The place of its program, as a person reads a place (`os_paths::shown`).
+    pub(crate) fn place(&self) -> String {
         crate::os_paths::shown(&self.program)
+    }
+
+    /// The second line of the row of the shell: the place of its program (for a distribution of WSL, with the words that name it), and in front of it, for the shell that a new pane starts
+    /// with, that it is the default.
+    pub(crate) fn detail(&self) -> String {
+        let start = match &self.distribution {
+            Some(name) => format!("{} -d {name}", self.place()),
+            None => self.place(),
+        };
+        if self.default { tr_f!("Default shell · {place}", place = start) } else { start }
     }
 
     /// The name of the program's file, without its ending (`pwsh`, `cmd`, `bash`): a word that finds the row besides its name.
     pub(crate) fn stem(&self) -> String {
         self.program.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
     }
+}
+
+/// The path that a distribution of WSL has for a folder that stands inside it, when the folder is a share of that distribution (`\\wsl.localhost\Ubuntu\home\me\project` is `/home/me/project` to
+/// `Ubuntu`): none for a folder that is anywhere else, which `wsl.exe` is asked for as it is.
+pub(super) fn linux_path_in(folder: &std::path::Path, distribution: &str) -> Option<String> {
+    let text = folder.to_string_lossy();
+    let lower = text.to_ascii_lowercase();
+    let prefix = [r"\\wsl.localhost\", r"\\wsl$\"].into_iter().find(|prefix| lower.starts_with(*prefix))?;
+    let rest = &text[prefix.len()..];
+    let (name, below) = rest.split_once('\\').unwrap_or((rest, ""));
+    name.eq_ignore_ascii_case(distribution).then(|| format!("/{}", below.trim_matches('\\').replace('\\', "/")))
 }
 
 /// The words that Git Bash is started with: the login shell that Windows Terminal, VS Code and Git's own window start it as, which reads `/etc/profile` (and so
@@ -55,9 +94,22 @@ fn listed(pwsh: Option<PathBuf>, powershell: Option<PathBuf>, cmd: Option<PathBu
         .filter_map(|(program, args)| {
             let program = program?;
             let name = profile_name(&program.to_string_lossy())?;
-            Some(ListedShell { name, program, args: args.iter().map(|word| word.to_string()).collect() })
+            Some(ListedShell { name, program, args: args.iter().map(|word| word.to_string()).collect(), default: false, distribution: None })
         })
         .collect()
+}
+
+/// The list with the shell that a new pane starts with in front, and marked: `default` is the name that shell has in the list (`profile_name` of `pty::user_shell`: the `SHELL` that
+/// Git Bash and MSYS set, else the first of PowerShell 7, Windows PowerShell and `cmd`). The others keep their order. A name that no shell of the list has (an MSYS bash, a program that
+/// people know by no name) marks none, and the list is as it was.
+#[cfg(any(windows, test))]
+pub(super) fn with_default_first(mut shells: Vec<ListedShell>, default: Option<&str>) -> Vec<ListedShell> {
+    if let Some(at) = default.and_then(|name| shells.iter().position(|shell| shell.name == name)) {
+        let mut first = shells.remove(at);
+        first.default = true;
+        shells.insert(0, first);
+    }
+    shells
 }
 
 /// The `bash.exe` of Git for Windows, where one stands. Looked for in the folders where its setup puts it (`win_git::folders`, whose `cmd` is below the
@@ -80,19 +132,33 @@ fn git_bash(var: impl Fn(&str) -> Option<std::ffi::OsString>, git: Option<&std::
         .find(|file| file.is_file() && profile_name(&file.to_string_lossy()).as_deref() == Some("Git Bash"))
 }
 
+/// The shells of a PC that is given as values: the folders of its PATH (where `pwsh` is looked for, with the endings that Windows runs), what its environment says (`SystemRoot` and `ComSpec`
+/// for the two shells of Windows, and the folders of the setups of Git), the `git.exe` that was found and the name of its default shell. Nothing is started: each shell is a file that is
+/// there or is not, so one that was taken away is not offered, and none is run to ask its version. The default shell stands first (`with_default_first`).
+#[cfg(windows)]
+pub(super) fn found_in(dirs: &[PathBuf], var: impl Fn(&str) -> Option<std::ffi::OsString>, git: Option<&std::path::Path>, default: Option<&str>) -> Vec<ListedShell> {
+    let powershell = super::system_dir_in(&var).join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+    let cmd = super::cmd_program_in(&var);
+    let shells = listed(
+        crate::agents::find("pwsh", dirs),
+        powershell.is_file().then_some(powershell),
+        cmd.is_file().then_some(cmd),
+        git_bash(&var, git),
+    );
+    with_default_first(shells, default)
+}
+
 /// The shells that this PC has: PowerShell 7 where the PATH has `pwsh` (as `default_shell` asks), the Windows PowerShell and the `cmd` of Windows where they are
 /// files, and Git Bash where `git_bash` finds one. Each call looks at the disk again, so a shell that was installed since the last one is in the list.
 pub(crate) fn installed() -> Vec<ListedShell> {
     #[cfg(windows)]
     {
-        let powershell = super::system_dir().join("WindowsPowerShell").join("v1.0").join("powershell.exe");
-        let cmd = super::cmd_program();
-        listed(
-            crate::agents::find("pwsh", &crate::agents::search_dirs()),
-            powershell.is_file().then_some(powershell),
-            cmd.is_file().then_some(cmd),
-            git_bash(|name| std::env::var_os(name), crate::disk::git().as_deref()),
-        )
+        let default = profile_name(&crate::pty::user_shell());
+        let shells = found_in(&crate::agents::search_dirs(), |name| std::env::var_os(name), crate::disk::git().as_deref(), default.as_deref());
+        // The distributions of WSL stand after the shells of Windows: `wsl.exe` is asked for them once, and not at all where it is not on the PATH. A test never asks it.
+        #[cfg(not(test))]
+        let shells = [shells, super::wsl::listed()].concat();
+        shells
     }
     // Nothing is found on a Mac or a Linux, and the list says so in the same words as a PC that has none.
     #[cfg(not(windows))]
@@ -205,7 +271,13 @@ mod tests {
             assert!(!shell.detail().is_empty() && !shell.stem().is_empty(), "{shell:?}");
         }
         let order = ["PowerShell", "Windows PowerShell", "Command Prompt", "Git Bash"];
-        let at: Vec<usize> = shells.iter().map(|shell| order.iter().position(|name| *name == shell.name).expect("one of the four")).collect();
+        // Mended to the new fact: the shell that a new pane starts with stands first and is marked (`with_default_first`); the others keep the order of the four, each once.
+        assert!(shells.iter().skip(1).all(|shell| !shell.default), "only the first can be the default: {shells:?}");
+        let at: Vec<usize> = shells
+            .iter()
+            .filter(|shell| !shell.default)
+            .map(|shell| order.iter().position(|name| *name == shell.name).expect("one of the four"))
+            .collect();
         assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "in the order of the four, each once: {shells:?}");
         // A Windows has two of them, always; any other system has none.
         if cfg!(windows) {

@@ -10,16 +10,16 @@ use std::{cell::RefCell, rc::Rc};
 
 /// What the window that listens to the palette hears, in order.
 #[derive(Clone, Debug, PartialEq)]
-enum Heard {
+pub(super) enum Heard {
     Remap { now: crate::keymap::remap::Lines, before: crate::keymap::remap::Lines, words: String },
     Run(Choice),
     Dismiss,
 }
 
-type Hearing = Rc<RefCell<Vec<Heard>>>;
+pub(super) type Hearing = Rc<RefCell<Vec<Heard>>>;
 
 /// A palette of these rows in a window of the test platform, the first row lit, and what it tells the window.
-fn open(cx: &mut TestAppContext, entries: Vec<Entry>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Palette>, Hearing) {
+pub(super) fn open(cx: &mut TestAppContext, entries: Vec<Entry>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Palette>, Hearing) {
     let guard = crate::probe::lock_window();
     let (handle, palette) = cx.update(|cx| {
         gpui_kit::init(cx);
@@ -41,7 +41,7 @@ fn open(cx: &mut TestAppContext, entries: Vec<Entry>) -> (crate::probe::WindowGu
 }
 
 /// `⌘↵` on the first row.
-fn begin(cx: &mut TestAppContext, handle: AnyWindowHandle, palette: &Entity<Palette>) {
+pub(super) fn begin(cx: &mut TestAppContext, handle: AnyWindowHandle, palette: &Entity<Palette>) {
     begin_at(cx, handle, palette, 0);
 }
 
@@ -58,15 +58,15 @@ fn light(cx: &mut TestAppContext, handle: AnyWindowHandle, palette: &Entity<Pale
 }
 
 /// A key as a person presses it, through the window's own dispatch: the interceptors first, then the bindings.
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.update_window(handle, |_, window, cx| window.dispatch_keystroke(crate::testkit::keys::parse(keys).expect("a keystroke"), cx)).expect("the window is open");
 }
 
-fn recording(cx: &mut TestAppContext, palette: &Entity<Palette>) -> Option<Command> {
+pub(super) fn recording(cx: &mut TestAppContext, palette: &Entity<Palette>) -> Option<Command> {
     cx.update(|cx| palette.read(cx).recording_key_for())
 }
 
-fn refused(cx: &mut TestAppContext, palette: &Entity<Palette>) -> Option<String> {
+pub(super) fn refused(cx: &mut TestAppContext, palette: &Entity<Palette>) -> Option<String> {
     cx.update(|cx| palette.read(cx).key_recording.as_ref().and_then(|now| now.refused.clone()))
 }
 
@@ -124,16 +124,17 @@ fn a_plain_key_is_refused_with_its_reason_and_the_recording_stays_for_the_next_p
     assert!(matches!(heard.borrow().as_slice(), [Heard::Remap { .. }]), "the press after the refused one is the key: {:?}", heard.borrow());
 }
 
+// Mended to the new fact (`key_take_tests`): a key that a command of the table has is taken from it, so the key here is one of a command that the Keyboard page does not change.
 #[gpui_kit::test]
-fn a_key_that_another_command_has_is_refused_and_says_which(cx: &mut TestAppContext) {
+fn a_key_that_a_command_that_cannot_be_changed_has_is_refused_and_says_which(cx: &mut TestAppContext) {
     let (_guard, handle, palette, heard) = open(cx, vec![Entry::command(Command::NextTab)]);
     // The app's keys are bound, so that what a press runs is found by asking the keymap.
     cx.update(crate::app::bind_keys);
     begin(cx, handle, &palette);
-    press(cx, handle, "cmd-t");
+    press(cx, handle, "shift-f10");
     assert_eq!(recording(cx, &palette), Some(Command::NextTab), "the key is not taken from the command that has it, and the recording goes on");
     let why = refused(cx, &palette).expect("the well says why");
-    assert!(why.contains(crate::keymap::table::row_of("new-tab").expect("the row").title()), "it names the command that has the key: {why:?}");
+    assert!(why.contains(crate::keymap::table::row_of("context-menu").expect("the row").title()), "it names the command that has the key: {why:?}");
     assert!(heard.borrow().is_empty(), "nothing was set: {:?}", heard.borrow());
 }
 

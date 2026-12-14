@@ -79,14 +79,7 @@ impl OnWindows {
 /// a message, lists none. Only Windows asks for it, and the tests, which read it on every system.
 #[cfg(any(windows, test))]
 pub fn wsl_distributions(printed: &[u8]) -> Vec<String> {
-    let text = match printed {
-        [0xFF, 0xFE, rest @ ..] => utf16(rest, false),
-        [0xFE, 0xFF, rest @ ..] => utf16(rest, true),
-        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
-        // No mark: a letter and a zero byte after it is UTF-16 (little-endian) with an ASCII name first, which is what `wsl.exe` writes.
-        [first, 0, ..] if *first != 0 => utf16(printed, false),
-        _ => String::from_utf8_lossy(printed).into_owned(),
-    };
+    let text = wsl_text(printed);
     let mut names = Vec::new();
     for line in text.lines() {
         let line = line.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}' || c == '\0');
@@ -101,6 +94,20 @@ pub fn wsl_distributions(printed: &[u8]) -> Vec<String> {
         names.push(name.to_string());
     }
     names
+}
+
+/// What `wsl.exe` printed, as text: UTF-16 (little-endian with a mark, big-endian with a mark, or little-endian with none, which is what the program writes) or UTF-8 (with a mark or
+/// without). A lone byte at the end, which no unit is made of, is dropped, and so is nothing else.
+#[cfg(any(windows, test))]
+pub fn wsl_text(printed: &[u8]) -> String {
+    match printed {
+        [0xFF, 0xFE, rest @ ..] => utf16(rest, false),
+        [0xFE, 0xFF, rest @ ..] => utf16(rest, true),
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        // No mark: a letter and a zero byte after it is UTF-16 (little-endian) with an ASCII name first, which is what `wsl.exe` writes.
+        [first, 0, ..] if *first != 0 => utf16(printed, false),
+        _ => String::from_utf8_lossy(printed).into_owned(),
+    }
 }
 
 #[cfg(any(windows, test))]
@@ -128,15 +135,23 @@ fn wsl_listed() -> bool {
 /// found is a computer without WSL, which is where it says the same as one that has no distribution.
 #[cfg(all(windows, not(test)))]
 fn ask_wsl() -> bool {
+    match ask_wsl_list(crate::agents::on_path("wsl.exe"), std::time::Duration::from_secs(3)) {
+        Some(Ok(out)) => !wsl_distributions(&out.stdout).is_empty(),
+        Some(Err(error)) => error.kind() != std::io::ErrorKind::NotFound,
+        None => true,
+    }
+}
+
+/// `wsl.exe -l -q`, run from `program` with no console window and nothing to read, and given `limit` to answer: what it printed, or why it could not be started, or none where it did
+/// not answer in time (it is left to end by itself). The one place that starts the program to ask for the list: the card of an agent that needs WSL asks it (`ask_wsl`), and so does the
+/// list of the shells of a new tab (`os_shell::wsl`).
+#[cfg(all(windows, not(test)))]
+pub fn ask_wsl_list(program: std::path::PathBuf, limit: std::time::Duration) -> Option<std::io::Result<std::process::Output>> {
     let (told, heard) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = told.send(crate::os_exec::command(crate::agents::on_path("wsl.exe")).args(["-l", "-q"]).stdin(std::process::Stdio::null()).output());
+        let _ = told.send(crate::os_exec::command(program).args(["-l", "-q"]).stdin(std::process::Stdio::null()).output());
     });
-    match heard.recv_timeout(std::time::Duration::from_secs(3)) {
-        Ok(Ok(out)) => !wsl_distributions(&out.stdout).is_empty(),
-        Ok(Err(error)) => error.kind() != std::io::ErrorKind::NotFound,
-        Err(_) => true,
-    }
+    heard.recv_timeout(limit).ok()
 }
 
 /// `OnWindows::words` where this program runs on Windows, and nothing elsewhere.
