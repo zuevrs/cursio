@@ -37,6 +37,12 @@ fn plain(product: Product) -> String {
     product.terminal(Some(SESSION)).expect("a screen")
 }
 
+/// The line of a screen of OpenCode begun on this computer whose program is read as the 1 line: the only line whose screen takes `--agent` (`vendors::opencode::here`).
+fn opencode_line(picks: &[Setting]) -> String {
+    let _one = crate::vendors::opencode::forced(crate::vendors::opencode::Line::One);
+    Product::OpenCode.terminal_with_in(Some(SESSION), picks, Some("/work/app")).expect("a screen")
+}
+
 const CLAUDE: [&str; 6] = ["default", "acceptEdits", "plan", "bypassPermissions", "dontAsk", "auto"];
 
 #[test]
@@ -77,9 +83,11 @@ fn the_screen_of_cursor_agent_begins_in_plan_or_ask_and_its_own_agent_mode_is_no
 #[test]
 fn the_screen_of_opencode_begins_with_the_agent_of_its_thread_by_name_unless_it_is_its_first() {
     let modes = ["build", "plan", "my-reviewer"];
-    assert_eq!(line(Product::OpenCode, &in_mode("plan", &modes)), with(Product::OpenCode, "--agent plan"));
-    assert_eq!(line(Product::OpenCode, &in_mode("my-reviewer", &modes)), with(Product::OpenCode, "--agent my-reviewer"), "its modes are the names of its agents, a person's own too");
-    assert_eq!(line(Product::OpenCode, &in_mode("build", &modes)), plain(Product::OpenCode), "the first of its agents is the one that it begins with");
+    // Mended to the new fact: `line` begins a screen on another computer, whose program is not read, and OpenCode's `--agent` goes only on the line of a program read as the 1 line.
+    assert_eq!(opencode_line(&in_mode("plan", &modes)), with(Product::OpenCode, "--agent plan"));
+    assert_eq!(opencode_line(&in_mode("my-reviewer", &modes)), with(Product::OpenCode, "--agent my-reviewer"), "its modes are the names of its agents, a person's own too");
+    assert_eq!(opencode_line(&in_mode("build", &modes)), plain(Product::OpenCode), "the first of its agents is the one that it begins with");
+    assert_eq!(line(Product::OpenCode, &in_mode("plan", &modes)), plain(Product::OpenCode), "a program that is not read is given the session's line");
 }
 
 #[test]
@@ -87,7 +95,7 @@ fn a_name_that_is_not_a_plain_word_never_reaches_the_line() {
     let hostile = ["-p", "--dangerously-skip-permissions", "a b", "plan; rm -rf ~", "$(id)", "`id`", "plan\nbuild", "x'y", "", "default"];
     for name in hostile {
         let modes = ["build", name];
-        assert_eq!(line(Product::OpenCode, &in_mode(name, &modes)), plain(Product::OpenCode), "{name:?}");
+        assert_eq!(opencode_line(&in_mode(name, &modes)), plain(Product::OpenCode), "{name:?}");
     }
 }
 

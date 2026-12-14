@@ -481,9 +481,9 @@ impl Workspace {
             }
         };
         // Whether OpenCode here is of the 1 or the 2 line decides the words that begin its screen (`vendors::opencode::here`) and is asked of the program, which takes a moment: it is asked as soon
-        // as a pane of OpenCode is drawn, in the background, so that it is known when the switch is pressed and not begun by that press (a press that found nothing known typed the 1 line's words).
+        // as a pane of OpenCode is drawn, in the background, so that it is known when the switch is pressed and not begun by that press (a press that found nothing known types the session's line only).
         if product == sessions::Product::OpenCode {
-            let _ = crate::vendors::opencode::Line::here();
+            let _ = crate::vendors::opencode::Line::known_here();
         }
         Some(Switch {
             product,

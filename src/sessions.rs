@@ -604,7 +604,8 @@ impl Product {
         let spec = self.spec();
         let level_forced = cwd.is_some_and(|cwd| crate::vendors::forced_effort::forced_effort_in(spec, cwd).is_some());
         // The model, the level and the mode of the Thread, in the words of the program that is on the computer that runs the screen (Cursor Agent has two: `vendors::cursor::kind`; OpenCode has two, and the 2
-        // takes neither the model nor the mode on its line: `vendors::opencode::here`). OpenCode's own program on another computer is out of reach, so a screen there is written for its card as it stands.
+        // takes neither the model nor the mode on its line, so they go on it only where its program is read as the 1 line: `vendors::opencode::here`). OpenCode's own program on another computer is out of
+        // reach, so a screen there is the session's line and nothing else.
         let words = spec.screen_words_on(picks, level_forced, cwd.is_some(), kind);
         if words.is_empty() {
             return Some(line);

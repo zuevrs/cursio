@@ -198,8 +198,8 @@ pub static SPEC: VendorSpec = VendorSpec {
         takes_provider_keys: true,
         ..super::first_hour::FirstScreen::STANDARD
     },
-    // The 1 line's. OpenCode 2's own screen has no `--model` (nor `--agent`: both are flags of `opencode run`), so a line that begins a screen on this computer asks `terminal_model_flag_here`
-    // and `screen_words`, which set this and the mode flag below aside where the program is of the 2 line (`here.rs`).
+    // The 1 line's. OpenCode 2's own screen has no `--model` (nor `--agent`: both are flags of `opencode run`), so a line that begins a screen asks `screen_words_on` and
+    // `terminal_model_flag_read`, which set this and the mode flag below aside wherever the program is not READ as the 1 line (`here.rs`).
     terminal_model_flag: Some("--model"),
     session: super::session_facts::SessionFacts {
         // OpenCode's screen takes `--session` for the id of the session to go on with (it is in its help).
@@ -661,7 +661,8 @@ enum PluginForm {
 /// them apart asks `Line::of` and none reads a number of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Line {
-    /// Up to 1.99: what Cursio was made for, and what a program that cannot be asked, or does not say a version, is taken for.
+    /// Up to 1.99: what Cursio was made for, and what `Line::of` and `Line::here` take a program for that cannot be asked or does not say a version. The words that only this line
+    /// takes go on a screen's line only where the program is READ as this line (`Line::known_here`), never where it is taken for it.
     One,
     /// From 2.0.0.
     Two,
@@ -674,10 +675,17 @@ impl Line {
     /// know. The window keeps and asks the first line as it is (`here`), and a name in front of the number is no reason to read none: the first word that reads as a version
     /// is the version (`update_check::agents::installed_in`). It is a plain function of a string, so that a test says it on both sides of the line and no program starts.
     pub(crate) fn of(version: Option<&str>) -> Line {
+        Line::read(version).unwrap_or(Line::One)
+    }
+
+    /// The line that `version` is read as, and none where it does not read as a version at all: no answer, an empty one, a word, or the first row of the help page that a
+    /// program prints for a flag it does not know. `of` is this with the 1 line for what is not read; a flag that only the 1 line takes is put on no line for what is not
+    /// read (`here::flags_go_on_the_line`).
+    pub(crate) fn read(version: Option<&str>) -> Option<Line> {
         let major = version
             .and_then(|said| crate::update_check::agents::installed_in(said).or_else(|| update_version::from_tag(said)))
-            .and_then(|version| version.split(|sign: char| !sign.is_ascii_digit()).next().and_then(|major| major.parse::<u32>().ok()));
-        if major.is_some_and(|major| major >= 2) { Line::Two } else { Line::One }
+            .and_then(|version| version.split(|sign: char| !sign.is_ascii_digit()).next().and_then(|major| major.parse::<u32>().ok()))?;
+        Some(if major >= 2 { Line::Two } else { Line::One })
     }
 
     /// Whether it is the 2 line.
@@ -871,3 +879,5 @@ pub(crate) use here::forced;
 mod tui_tests;
 #[cfg(test)]
 mod two_line_tests;
+#[cfg(test)]
+mod screen_line_tests;

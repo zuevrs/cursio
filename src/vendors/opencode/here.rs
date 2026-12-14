@@ -1,10 +1,14 @@
-//! The line of OpenCode that is on this computer (`Line::here`), and what its 2 line changes about how its own screen is begun and joined.
+//! The line of OpenCode that is on this computer (`Line::here`, and `Line::known_here` where it is read), and what its 2 line changes about how its own screen is begun and joined.
 //!
 //! OpenCode 2 keeps the protocol that a Thread talks and changes the program around it. Its top-level `--help` (2.4.4) lists `--standalone`, `--server URL`, `--auto`, `--continue`,
 //! `--session` and `--prompt` and nothing else: `--model` and `--agent` belong to `opencode run`, so a screen begun with either printed an error and ended; and `opencode attach` is
 //! gone, a second screen onto a server being `--server URL --session ID`. The card is a table of facts and cannot say which of the two programs a person has, so it says the 1 line and
-//! this file sets it aside where the program that is on the computer is of the 2 line, the way `cursor::kind` does for Cursor Agent: read from the program's own `--version` line, kept
-//! for the file that said it, and never asked on the window's thread.
+//! this file sets it aside, the way `cursor::kind` does for Cursor Agent: read from the program's own `--version` line, kept for the file that said it, and never asked on the window's thread.
+//!
+//! The words that only the 1 line takes (`--model`, the mode's `--agent`) go on a screen's line only where the program that will run is READ as the 1 line (`flags_go_on_the_line`). A
+//! program that is not read (nothing kept for the file as it is now, a program that says no version, or none that reads, or none in time, one that is not found, a screen on another computer)
+//! is given the session's line, `--session ID`, which both lines take and which goes on with the model and the agent that the session had: a line that names a flag the program does not
+//! know prints its help and ends.
 //!
 //! What a start of the 2 line leaves behind is not ours to take away: its own screen begins a service of its own (`opencode serve --service`, on 127.0.0.1 port 49374) when none runs,
 //! and the service stays after the pane is closed, until `opencode service stop`, shared by every screen of one home. A second program under ANOTHER home cannot begin while it runs
@@ -23,8 +27,8 @@ use std::time::{Duration, Instant};
 /// program does.
 const MEMO_FOR: Duration = Duration::from_secs(60);
 
-/// What `Line::here` found, and when.
-static MEMO: Mutex<Option<(Instant, Line)>> = Mutex::new(None);
+/// What `Line::here` found, and when: the line that the program is READ as, and none where it was not (no program, or one that said no version that reads).
+static MEMO: Mutex<Option<(Instant, Option<Line>)>> = Mutex::new(None);
 
 /// Whether a thread is asking the program now: one at a time, however often `Line::here` is asked while it runs.
 static ASKING: AtomicBool = AtomicBool::new(false);
@@ -40,39 +44,62 @@ thread_local! {
 /// starts a real program.
 pub(crate) const JOIN_TWO: Door = Door::Server { attach: &["--server", "{address}", "--session", "{id}"], password: None };
 
+/// THE RULE for the words of OpenCode's own screen that the 2 line's top-level help does not list (`--model`, the mode's `--agent`, and any other flag that the card's tables would add):
+/// they go on a line only where the program that will run is READ as the 1 line. `known` is what the window read of the program for the file as it is now (`Line::known_here`), and none
+/// while that is not known: nothing kept yet and the question out, the file changed since it was kept, a program that says no version, or none that reads, or none in time, a program that
+/// is not found, a screen on another computer. For all of those the line is the session's (`--session ID`) and nothing else: both lines take it, and the session goes on with the model and
+/// the agent that it had. A line that says less costs the person a menu; a line that names a flag the program does not know prints the program's help and ends.
+pub(super) fn flags_go_on_the_line(known: Option<Line>) -> bool {
+    known == Some(Line::One)
+}
+
 impl VendorSpec {
-    /// Whether this is OpenCode's card and the program on this computer is of its 2 line: the one place where the card's table of the 1 line is set aside.
+    /// Whether this is OpenCode's card and the program on this computer is of its 2 line, as far as the window knows or takes it to be (`Line::here`): where the card's table of the 1
+    /// line is set aside for the door of a second screen and for the model of a Thread that is begun.
     fn on_the_two_line(&self) -> bool {
         self.id == VendorId::OpenCode && Line::here().is_two()
     }
 
-    /// The flag that starts this agent's own screen with a model: the card's, but none for OpenCode's 2 line, whose screen has no `--model` (it is a flag of `opencode run`). A helper
-    /// started in a Terminal pane with a model is then told the card has no flag for it, which is true of the program that is on the computer.
+    /// Whether the words that only the 1 line takes are kept off this card's line: it is OpenCode's, and the program that will run is not READ as the 1 line (`flags_go_on_the_line`).
+    /// `here` says the screen begins on THIS computer, whose program can be asked; the program on another computer is out of reach and is never read from here.
+    fn keeps_the_flags_of_the_1_line_off(&self, here: bool) -> bool {
+        self.id == VendorId::OpenCode && !flags_go_on_the_line(if here { Line::known_here() } else { None })
+    }
+
+    /// The flag that starts this agent's own screen with a model, as far as the window knows or takes the program to be: the card's, but none for OpenCode's 2 line, whose screen has no
+    /// `--model` (it is a flag of `opencode run`). It answers whether a model can be carried into a start at all; the words of a screen's line are `screen_words_on`'s, and a helper's
+    /// line is `terminal_model_flag_read`'s.
     pub fn terminal_model_flag_here(&self) -> Option<&'static str> {
         if self.on_the_two_line() { None } else { self.terminal_model_flag }
     }
 
+    /// The flag that puts a model on the line of this agent's own screen: the card's, but none for OpenCode wherever the program that will run is not READ as the 1 line
+    /// (`flags_go_on_the_line`). A helper started in a Terminal pane with a model is then told the card has no flag for it, and its line is the program alone.
+    pub fn terminal_model_flag_read(&self) -> Option<&'static str> {
+        if self.keeps_the_flags_of_the_1_line_off(true) { None } else { self.terminal_model_flag }
+    }
+
     /// The words after the program that begin this agent's own screen with what the Thread picked: the model and the level (`terminal_picks`) and the mode (`session_picks`).
-    /// `here` says the screen begins on THIS computer, whose program can be asked; a screen on another computer is written for the card as it stands, its program being out of
-    /// reach. On the 2 line neither the model nor the mode goes on the line (it has no `--model` and no `--agent`), so the screen takes the agent's own picker, and the session that
-    /// it goes on with (`--session ID`) holds the model and the agent that were in force.
+    /// `here` says the screen begins on THIS computer, whose program can be asked; the program of a screen on another computer is out of reach and is never read. OpenCode's model and
+    /// mode go on the line only where its program is READ as the 1 line (`flags_go_on_the_line`): else the screen takes the agent's own picker, and the session that it goes on with
+    /// (`--session ID`) holds the model and the agent that were in force.
     pub fn screen_words(&self, picks: &[Setting], level_forced: bool, here: bool) -> Vec<String> {
         self.screen_words_on(picks, level_forced, here, crate::vendors::cursor::kind::here())
     }
 
     /// `screen_words` for a screen on the computer whose `cursor-agent` is the program of `kind` (`vendors::cursor::kind::on`).
     pub fn screen_words_on(&self, picks: &[Setting], level_forced: bool, here: bool, kind: crate::vendors::cursor::kind::ProgramKind) -> Vec<String> {
-        let two = here && self.on_the_two_line();
-        let flag = if two { None } else { self.terminal_model_flag };
-        let mut words = self.terminal_picks.words_in(flag, picks, level_forced);
-        if !two {
-            // The mode comes in the words of the program that is on the computer that runs the screen (Cursor Agent has two: `vendors::cursor::kind`).
-            words.extend(self.mode_words_for(kind, picks));
+        if self.keeps_the_flags_of_the_1_line_off(here) {
+            return Vec::new();
         }
+        let mut words = self.terminal_picks.words_in(self.terminal_model_flag, picks, level_forced);
+        // The mode comes in the words of the program that is on the computer that runs the screen (Cursor Agent has two: `vendors::cursor::kind`).
+        words.extend(self.mode_words_for(kind, picks));
         words
     }
 
-    /// The door of a second screen onto a session that runs: the card's, but OpenCode's 2 line has the door of `JOIN_TWO`.
+    /// The door of a second screen onto a session that runs: the card's, but OpenCode's 2 line has the door of `JOIN_TWO`. It puts no pick of a Thread on a line, and a program that is
+    /// not read has no line that both lines take, so it follows what the window knows or takes the program to be (`Line::here`).
     pub fn join_here(&self) -> Door {
         if self.on_the_two_line() { JOIN_TWO } else { self.join }
     }
@@ -91,19 +118,20 @@ fn program() -> Option<PathBuf> {
     crate::agents::find(SPEC.tui_binary, &crate::agents::search_dirs())
 }
 
-/// What the version kept for `program` in `file` says its line is, and none where nothing is kept for the file as it is now. `ask` is run for a program that has no answer kept
-/// (and its answer is kept); where it says none nothing is run and nothing is kept, which is how the kept line is looked at and nothing more.
-fn kept_with(file: &Path, program: &Path, ask: impl FnOnce() -> Option<String>) -> Option<Line> {
-    crate::catalogue::said_once(file, program, ask).map(|said| Line::of(Some(&said)))
+/// What the version kept for `program` in `file` is READ as, and none where nothing is kept for the file as it is now or what is kept does not read as a version. `ask` is run for a
+/// program that has no answer kept (and its answer is kept); where it says none nothing is run and nothing is kept, which is how the kept line is looked at and nothing more.
+pub(super) fn kept_with(file: &Path, program: &Path, ask: impl FnOnce() -> Option<String>) -> Option<Line> {
+    crate::catalogue::said_once(file, program, ask).and_then(|said| Line::read(Some(&said)))
 }
 
-/// What the line of `program` is, asking it for its version where no answer is kept for the file as it is now. Never run on the window's thread.
-fn learn(file: &Path, program: &Path) -> Line {
+/// What `program` is READ as, asking it for its version for up to `within` where no answer is kept for the file as it is now: none where it said none in time, or said what does not read as a
+/// version (a program that prints its help for a flag it does not know says `USAGE`). Never run on the window's thread.
+pub(super) fn learn(file: &Path, program: &Path, within: Duration) -> Option<Line> {
     let args = SPEC.version_args.unwrap_or(&["--version"]);
-    kept_with(file, program, || crate::catalogue::version_of_binary_within(program, args, crate::catalogue::VERSION_WITHIN)).unwrap_or(Line::One)
+    kept_with(file, program, || crate::catalogue::version_of_binary_within(program, args, within))
 }
 
-fn remember(line: Line) {
+fn remember(line: Option<Line>) {
     if let Ok(mut memo) = MEMO.lock() {
         *memo = Some((Instant::now(), line));
     }
@@ -116,7 +144,7 @@ fn ask_in_the_background(program: PathBuf) {
         return;
     }
     let started = std::thread::Builder::new().name("opencode-program-line".into()).spawn(move || {
-        remember(learn(&kept_in(), &program));
+        remember(learn(&kept_in(), &program, crate::catalogue::VERSION_WITHIN));
         ASKING.store(false, Ordering::Release);
     });
     if started.is_err() {
@@ -124,40 +152,99 @@ fn ask_in_the_background(program: PathBuf) {
     }
 }
 
+/// What the window makes of the facts it has about the program, before the program has said anything.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Known {
+    /// Settled for now: the line the program is READ as for the file as it is, and none where there is no program in the folders Cursio looks in.
+    Is(Option<Line>),
+    /// The program is there and nothing is kept for the file as it is now (the first look, a kept answer that is a day old, a file that changed since it was kept, a program that said
+    /// nothing last time): it is asked in the background, and nothing is read of it until it has said.
+    Ask(PathBuf),
+    /// The program is being asked now, by an ask that was begun before: nothing new is known, and no second ask is begun.
+    Asking,
+}
+
+impl Known {
+    /// The line that is READ: none for every state in which it is not known.
+    pub(super) fn read(&self) -> Option<Line> {
+        match self {
+            Known::Is(line) => *line,
+            Known::Ask(_) | Known::Asking => None,
+        }
+    }
+}
+
+/// The facts that the window has about the program, as what it makes of them: `asking` says whether a thread is asking the program now, `program` finds where it is (it is not looked for while
+/// it is asked) and `kept` is what the answer kept for that file is READ as, and none where nothing is kept for the file as it is now. A plain function of what it is handed, so that a test
+/// says every state and no folder is read and no program is started.
+pub(super) fn known_of(asking: bool, program: impl FnOnce() -> Option<PathBuf>, kept: impl FnOnce(&Path) -> Option<Line>) -> Known {
+    if asking {
+        return Known::Asking;
+    }
+    let Some(program) = program() else {
+        return Known::Is(None);
+    };
+    match kept(&program) {
+        Some(line) => Known::Is(Some(line)),
+        None => Known::Ask(program),
+    }
+}
+
+/// What this window knows of the program now, and what it knew last.
+struct Look {
+    /// The line the program is READ as for the file as it is now: none while that is not known.
+    now: Option<Line>,
+    /// What was read of it last, which `Line::here` goes on saying while the program is asked again.
+    last: Option<Line>,
+}
+
+/// Looks at what is known of the program without waiting: what was found a minute ago, or else what the kept version says for the file as it is, and where nothing is kept the question is
+/// put to the program in the background so that the next look has an answer.
+fn look() -> Look {
+    let memo = MEMO.lock().ok().and_then(|memo| *memo);
+    if let Some((at, line)) = memo
+        && at.elapsed() < MEMO_FOR
+    {
+        return Look { now: line, last: line };
+    }
+    let last = memo.and_then(|(_, line)| line);
+    let known = known_of(ASKING.load(Ordering::Acquire), program, |program| kept_with(&kept_in(), program, || None));
+    let now = known.read();
+    match known {
+        Known::Is(_) => {
+            remember(now);
+            Look { now, last: now }
+        }
+        Known::Ask(program) => {
+            ask_in_the_background(program);
+            Look { now, last }
+        }
+        Known::Asking => Look { now, last },
+    }
+}
+
 impl Line {
-    /// The line of the OpenCode that is on this computer, as far as it is known now and without waiting: what the kept version says for the file as it is, and while nothing is kept
+    /// The line of the OpenCode that is on this computer, as far as it is READ now and without waiting, and none while it is not known (`Known`): nothing kept for the file as it is now
+    /// and the question out, a program that says no version that reads, or none in time, one that is not found. What decides whether the words of the 1 line go on a screen's line
+    /// (`flags_go_on_the_line`), beside `here`, which says a line for every question. Nothing is run on the caller's thread.
+    pub(crate) fn known_here() -> Option<Line> {
+        if cfg!(test) {
+            return FORCED.with(|forced| forced.get());
+        }
+        look().now
+    }
+
+    /// The line of the OpenCode that is on this computer, as far as it is known now and without waiting: what the kept version says for the file as it is, and while that is not known
     /// what this window knew last, or the 1 line (what Cursio was made for) where it knew nothing, with the question put to the program in the background so that the next time has an
-    /// answer. Nothing is run on the caller's thread.
+    /// answer. It is a line for every question, and so no proof of what a program is: what goes on a screen's line only for the 1 line asks `known_here`. Nothing is run on the caller's thread.
     pub(crate) fn here() -> Line {
         if cfg!(test) {
             return FORCED.with(|forced| forced.get()).unwrap_or(Line::One);
         }
-        let last = MEMO.lock().ok().and_then(|memo| *memo);
-        if let Some((at, line)) = last
-            && at.elapsed() < MEMO_FOR
-        {
-            return line;
-        }
-        // While the program is asked again (a kept answer is trusted for a day, and a window that stood open longer finds it gone) what was known goes on being said: a screen that is
-        // begun in those seconds is not given the 1 line's words for a program that was of the 2 line a moment ago. Only a window that knew nothing says the 1 line.
-        let known = last.map_or(Line::One, |(_, line)| line);
-        if ASKING.load(Ordering::Acquire) {
-            return known;
-        }
-        let Some(program) = program() else {
-            remember(Line::One);
-            return Line::One;
-        };
-        match kept_with(&kept_in(), &program, || None) {
-            Some(line) => {
-                remember(line);
-                line
-            }
-            None => {
-                ask_in_the_background(program);
-                known
-            }
-        }
+        // While the program is asked again (a kept answer is trusted for a day, and a window that stood open longer finds it gone) what was known goes on being said: a door that is begun in
+        // those seconds is not given the 1 line's words for a program that was of the 2 line a moment ago. Only a window that knew nothing says the 1 line.
+        let look = look();
+        look.now.or(look.last).unwrap_or(Line::One)
     }
 }
 
@@ -194,12 +281,18 @@ mod tests {
         assert_eq!(kept_with(&file, &program, || Some("opencode v2.4.5".to_string())), Some(Line::Two));
         // What is kept answers the next ask, and nothing is run for it.
         assert_eq!(kept_with(&file, &program, || panic!("the kept answer is used")), Some(Line::Two));
-        // A program of the 1 line, and one that says nothing, are the 1 line; one that says nothing keeps nothing.
+        // A program of the 1 line is the 1 line. One that says nothing is read as none, not as the 1 line, and keeps nothing, so it is asked again.
         let old = dir.join("opencode-old");
         std::fs::write(&old, b"not run either").unwrap();
         assert_eq!(kept_with(&file, &old, || Some("1.19.6".to_string())), Some(Line::One));
         let mute = dir.join("opencode-mute");
         std::fs::write(&mute, b"not run at all").unwrap();
         assert_eq!(kept_with(&file, &mute, || None), None);
+        assert_eq!(kept_with(&file, &mute, || Some("1.19.6".to_string())), Some(Line::One), "nothing was kept for it, so it was asked again");
+        // What does not read as a version is read as none, and is kept as it was said: a program that prints its help page for `--version` is not asked again for a day.
+        let helpful = dir.join("opencode-helpful");
+        std::fs::write(&helpful, b"not run, but it prints its help").unwrap();
+        assert_eq!(kept_with(&file, &helpful, || Some("USAGE".to_string())), None);
+        assert_eq!(kept_with(&file, &helpful, || panic!("the kept answer is used")), None);
     }
 }

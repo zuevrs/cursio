@@ -1795,9 +1795,10 @@ pub struct RosterEntry {
     pub models: Option<Vec<String>>,
 }
 
-/// The command-line flag a Terminal helper takes for `--model`, where the agent's CLI has one on this computer (OpenCode's 2 line has none).
+/// The command-line flag a Terminal helper takes for `--model`, where the agent's CLI has one on this computer (OpenCode's has it only where its program is read as the 1 line: its
+/// 2 line has none, and a program that is not read yet is not told one).
 pub fn terminal_model_flag(vendor: crate::vendors::VendorId) -> Option<&'static str> {
-    vendor.spec().terminal_model_flag_here()
+    vendor.spec().terminal_model_flag_read()
 }
 
 fn known_models_for(vendor: crate::vendors::VendorId, home: Option<&Path>) -> Option<Vec<String>> {

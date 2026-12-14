@@ -129,6 +129,14 @@ mod tests {
         line.split_whitespace().collect()
     }
 
+    /// The line of `product`'s screen for `picks` begun on this computer, where an OpenCode is read as the 1 line: the one of its two lines whose screen takes `--model`, and only
+    /// where its program is read as that (`vendors::opencode::here`). The screens of the other agents do not ask where they begin.
+    fn begun_here(product: Product, session: Option<&str>, picks: &[Setting]) -> String {
+        let opencode = product == Product::OpenCode;
+        let _one = opencode.then(|| crate::vendors::opencode::forced(crate::vendors::opencode::Line::One));
+        product.terminal_with_in(session, picks, opencode.then_some("/work/app")).expect("the agent has a screen")
+    }
+
     #[test]
     fn claude_is_started_with_the_model_and_the_effort_of_its_thread_right_after_its_name() {
         let line = Product::Claude.terminal_with(Some("abc-1"), &claude_picks()).expect("the agent has a screen");
@@ -176,8 +184,9 @@ mod tests {
     /// line are Cursor Agent (its effort is inside the model word) and OpenCode.
     #[test]
     fn an_agent_whose_help_names_no_way_to_set_the_effort_is_started_with_the_model_only() {
+        // Mended to the new fact: OpenCode's screen takes `--model` only where its program is read as the 1 line, and `terminal_with` begins a screen on another computer.
         for product in [Product::OpenCode, Product::Cursor] {
-            let line = product.terminal_with(None, &claude_picks()).expect("the agent has a screen");
+            let line = begun_here(product, None, &claude_picks());
             assert_eq!(words(&line), [product.key(), "--model", "opus"], "{product:?}");
         }
     }
@@ -207,7 +216,7 @@ mod tests {
         assert_eq!(Product::Codex.terminal_with(Some("abc-1"), &[]), Product::Codex.terminal(Some("abc-1")));
         // Cursor Agent and OpenCode have no such key: the level of their Thread is not on their line.
         for product in [Product::OpenCode, Product::Cursor] {
-            let line = product.terminal_with(None, &picks("high")).expect("a screen");
+            let line = begun_here(product, None, &picks("high"));
             assert_eq!(words(&line), [product.key(), "--model", "M"], "{product:?}");
         }
     }

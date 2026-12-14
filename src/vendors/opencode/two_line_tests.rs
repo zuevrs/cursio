@@ -11,9 +11,9 @@ use crate::vendors::draft_frame::{Held, look, read};
 use crate::vendors::join::Door;
 use crate::vendors::{VendorId, all};
 
-const SESSION: &str = "ses_2a0f";
+pub(super) const SESSION: &str = "ses_2a0f";
 /// A folder on this computer: a screen that is given one begins here, and the line of the program that is on it is what the words are written for.
-const HERE: Option<&str> = Some("/work/app");
+pub(super) const HERE: Option<&str> = Some("/work/app");
 
 fn setting(id: &str, category: &str, current: &str, values: &[&str]) -> Setting {
     let choices = values.iter().map(|value| Choose { value: value.to_string(), name: value.to_string(), note: String::new(), group: String::new() }).collect();
@@ -21,7 +21,7 @@ fn setting(id: &str, category: &str, current: &str, values: &[&str]) -> Setting 
 }
 
 /// A Thread of OpenCode on `model`, in the mode `plan` of its agents.
-fn picks() -> Vec<Setting> {
+pub(super) fn picks() -> Vec<Setting> {
     vec![setting("model", "model", "glm-5.3-flash", &["glm-5.3-flash", "big-pickle"]), setting("mode", "mode", "plan", &["build", "plan"])]
 }
 
@@ -35,9 +35,16 @@ fn door_words(door: Door) -> (&'static [&'static str], Option<&'static str>) {
 // ---- the line that begins the screen ---------------------------------------------------------------
 
 #[test]
-fn a_screen_of_the_1_line_begins_with_the_model_and_the_agent_of_its_thread_and_one_of_the_2_line_with_neither() {
-    let one = Product::OpenCode.terminal_with_in(Some(SESSION), &picks(), HERE).expect("a screen");
-    assert_eq!(one, format!("opencode --model glm-5.3-flash --agent plan --session {SESSION}"), "what a program that says no version is taken for");
+fn a_screen_begins_with_the_model_and_the_agent_of_its_thread_only_where_its_program_is_read_as_the_1_line() {
+    // Mended to the new fact (the table is `screen_line_tests.rs`): a program that said no version, or was not asked yet, was taken for the 1 line and given both flags, which a program
+    // of the 2 line does not take on its screen. Nothing said is nothing read, and a line that is not read is the session's.
+    let unread = Product::OpenCode.terminal_with_in(Some(SESSION), &picks(), HERE).expect("a screen");
+    assert_eq!(unread, format!("opencode --session {SESSION}"), "a program that is not read is given the session's line and nothing else");
+    {
+        let _one = forced(Line::One);
+        let one = Product::OpenCode.terminal_with_in(Some(SESSION), &picks(), HERE).expect("a screen");
+        assert_eq!(one, format!("opencode --model glm-5.3-flash --agent plan --session {SESSION}"), "a program that is read as the 1 line takes both");
+    }
     let _two = forced(Line::Two);
     let two = Product::OpenCode.terminal_with_in(Some(SESSION), &picks(), HERE).expect("a screen");
     assert_eq!(two, format!("opencode --session {SESSION}"), "the 2 line has neither flag on its own screen, so the session says the rest");
@@ -47,10 +54,11 @@ fn a_screen_of_the_1_line_begins_with_the_model_and_the_agent_of_its_thread_and_
 }
 
 #[test]
-fn a_screen_on_another_computer_is_written_for_the_card_because_its_program_cannot_be_asked_from_here() {
-    let _two = forced(Line::Two);
+fn a_screen_on_another_computer_is_the_sessions_line_because_its_program_cannot_be_read_from_here() {
+    // Mended to the new fact: it was written for the card as it stands, which is the 1 line's words, for a program that may be of the 2 line.
+    let _one = forced(Line::One);
     let there = Product::OpenCode.terminal_with_in(Some(SESSION), &picks(), None).expect("a screen");
-    assert_eq!(there, format!("opencode --model glm-5.3-flash --agent plan --session {SESSION}"));
+    assert_eq!(there, format!("opencode --session {SESSION}"), "what was read here is not what runs there");
 }
 
 #[test]
@@ -62,22 +70,33 @@ fn only_opencode_is_changed_by_its_line_and_the_model_flag_a_helper_is_started_w
             continue;
         }
         assert_eq!(card.terminal_model_flag_here(), card.terminal_model_flag, "{id:?}");
+        assert_eq!(card.terminal_model_flag_read(), card.terminal_model_flag, "{id:?}");
         assert_eq!(card.join_here(), card.join, "{id:?}");
     }
     assert_eq!(SPEC.terminal_model_flag_here(), None);
+    assert_eq!(SPEC.terminal_model_flag_read(), None);
     assert_eq!(crate::catalogue::terminal_model_flag(VendorId::OpenCode), None, "a helper started in a Terminal pane with a model is told that the card has no flag for it");
     drop(_two);
+    // Mended to the new fact: with nothing read the helper's flag was the card's `--model`, the 1 line's, and is none now. The question of whether a model can be carried into a start at all
+    // (`terminal_model_flag_here`) still answers with the card's flag, as it takes the program for the 1 line.
     assert_eq!(SPEC.terminal_model_flag_here(), Some("--model"));
-    assert_eq!(crate::catalogue::terminal_model_flag(VendorId::OpenCode), Some("--model"));
+    assert_eq!(SPEC.terminal_model_flag_read(), None);
+    assert_eq!(crate::catalogue::terminal_model_flag(VendorId::OpenCode), None, "a program that is not read is told no flag");
+    let _one = forced(Line::One);
+    assert_eq!(SPEC.terminal_model_flag_read(), Some("--model"));
+    assert_eq!(crate::catalogue::terminal_model_flag(VendorId::OpenCode), Some("--model"), "a program that is read as the 1 line takes it");
 }
 
 #[test]
-fn the_line_is_the_1_line_wherever_nothing_has_said_otherwise() {
+fn the_line_is_taken_for_the_1_line_wherever_nothing_has_said_otherwise_and_is_read_only_where_something_has() {
     assert_eq!(Line::here(), Line::One);
+    assert_eq!(Line::known_here(), None, "taken for the 1 line is not read as the 1 line");
     let _two = forced(Line::Two);
     assert_eq!(Line::here(), Line::Two);
+    assert_eq!(Line::known_here(), Some(Line::Two));
     drop(_two);
     assert_eq!(Line::here(), Line::One, "a test's say ends with it");
+    assert_eq!(Line::known_here(), None);
 }
 
 // ---- the door of a second screen -------------------------------------------------------------------

@@ -139,8 +139,12 @@ fn agent_roster_lists_all_nine_agents_with_version_form_sign_in_and_models() {
 #[test]
 fn terminal_model_flag_is_present_only_where_the_cli_has_one() {
     use crate::vendors::VendorId::*;
-    for vendor in [Claude, Codex, Omp, Pi, Cursor, OpenCode, Gemini, Grok, Antigravity, Devin] {
+    for vendor in [Claude, Codex, Omp, Pi, Cursor, Gemini, Grok, Antigravity, Devin] {
         assert_eq!(terminal_model_flag(vendor), Some("--model"), "{vendor:?}");
     }
     assert_eq!(terminal_model_flag(Dsh), None);
+    // Mended to the new fact: OpenCode has the flag only where its program is read as the 1 line, and nothing is read of it here until a test says so.
+    assert_eq!(terminal_model_flag(OpenCode), None);
+    let _one = crate::vendors::opencode::forced(crate::vendors::opencode::Line::One);
+    assert_eq!(terminal_model_flag(OpenCode), Some("--model"));
 }
