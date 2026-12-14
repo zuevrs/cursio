@@ -12,7 +12,8 @@
 //! sequence, and are kept as they were pressed (`Wait::held`); when the wait ends with no command (the next key is none of the sequence's, or the
 //! time is over) they are given back to the window, oldest first and then the press that ended it, each through `Window::dispatch_keystroke` with
 //! this interceptor standing aside (`GIVING_BACK`), so that the first chord alone does what it did. That is done after the press that ended the wait
-//! has been handled (`cx.defer`), in the window the wait was begun in. The prefix's wait is tmux's and gives nothing back.
+//! has been handled (`cx.defer`), in the window the wait was begun in. The prefix's wait is tmux's and gives nothing back. A sequence that begins with a letter is
+//! heard in a pane and not in a field: a letter that is typed into one (`modes::types_into_text`) is the field's, never held back and never taken for a command.
 //!
 //! The wait is the thread's, as everything of the keymap is (`live`): one window is one thread, and a person presses keys in one window.
 //! A double tap is heard in any window of Cursio, a terminal pane or not; a press that is in no window of Cursio is nobody's (see `taps`).
@@ -251,6 +252,8 @@ fn heard(keystroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
     let press = Chord::new(edit::mods_of(keystroke), &keystroke.key);
     let terminal = window.context_stack().iter().any(|context| context.contains("Terminal"));
     let layout = live::layout();
+    // A letter typed into a field is the field's, as it is to a key mode (`modes::types_into_text`): it begins no wait, and a wait that is on goes on with it as with any key.
+    let typing = modes::types_into_text(&press, |word| window.context_stack().iter().any(|context| context.contains(word)));
     let (elsewhere, mut todos, step) = WAIT.with(|wait| {
         let mut wait = wait.borrow_mut();
         // A press in another window ends a wait that was begun in this one: what the first window typed goes back to the first window.
@@ -260,7 +263,12 @@ fn heard(keystroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
             let held = std::mem::take(&mut wait.held);
             elsewhere = wait.window.map(|old| (old, todos_of(broken, held)));
         }
-        let (broken, step) = wait.machine.advance(&press, now, &armed, terminal, layout.as_deref());
+        let (broken, step) = if typing && !wait.machine.waiting(now) {
+            // No wait is on, or the one that was is over: it ends as `advance` would end it, and this letter is not the start of another.
+            (wait.machine.give_up(&armed, layout.as_deref()), Step::Pass)
+        } else {
+            wait.machine.advance(&press, now, &armed, terminal, layout.as_deref())
+        };
         let mut held = std::mem::take(&mut wait.held);
         let todos = match broken {
             Some(Broken::Replay(_)) => todos_of(broken, std::mem::take(&mut held)),

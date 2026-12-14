@@ -124,6 +124,56 @@ fn a_sequence_is_heard_wherever_the_keys_are_and_not_in_a_terminal_pane_only(cx:
     assert!(one.program().is_empty(), "{:?}", one.program());
 }
 
+/// A sequence that begins with a letter, and one that begins with Control, for the keyboard in a field.
+fn lettered() -> config::KeysConfig {
+    keys_with(None, &[("split-right", &["g>h"]), ("split-down", &["ctrl-a>d"])])
+}
+
+/// The letters that a person types into the field that has the keyboard are the field's: held back for no wait and taken for no command. A wait that began with Control goes on
+/// as it does anywhere.
+fn typed_into(cx: &mut TestAppContext, context: &'static str) {
+    let _guard = crate::probe::lock_window();
+    let _clock = widgets::step_clock_in_test();
+    let one = open(cx, &lettered(), context);
+    one.press(cx, "g");
+    assert_eq!(one.program(), ["g"], "{context}: the letter is typed at once, not held back");
+    assert!(listen::hint(one.handle).is_none(), "{context}: no wait is on");
+    one.press(cx, "h");
+    assert_eq!(one.program(), ["g", "h"], "{context}: and the letter after it");
+    assert!(one.ran().is_empty(), "{context}: the sequence did not run: {:?}", one.ran());
+    one.press(cx, "ctrl-a d");
+    assert_eq!(one.ran(), ["split down"], "{context}: a sequence that begins with Control is still heard");
+    assert_eq!(one.program(), ["g", "h"], "{context}: and its chords are not typed");
+}
+
+#[gpui_kit::test]
+fn the_letters_typed_into_the_palettes_search_run_no_sequence(cx: &mut TestAppContext) {
+    typed_into(cx, "Palette");
+}
+
+#[gpui_kit::test]
+fn the_letters_typed_into_a_field_run_no_sequence(cx: &mut TestAppContext) {
+    typed_into(cx, "Field");
+}
+
+#[gpui_kit::test]
+fn the_letters_typed_into_a_threads_field_run_no_sequence(cx: &mut TestAppContext) {
+    typed_into(cx, "Composer");
+}
+
+#[gpui_kit::test]
+fn a_sequence_that_begins_with_a_letter_is_still_heard_in_a_terminal_pane(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let _clock = widgets::step_clock_in_test();
+    let one = open(cx, &lettered(), "Terminal");
+    one.press(cx, "g");
+    assert!(listen::hint(one.handle).is_some(), "the letter waits for the next key in a pane");
+    assert!(one.program().is_empty(), "{:?}", one.program());
+    one.press(cx, "h");
+    assert_eq!(one.ran(), ["split right"]);
+    assert!(one.program().is_empty(), "{:?}", one.program());
+}
+
 #[gpui_kit::test]
 fn with_no_sequence_set_every_key_is_the_programs(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();

@@ -141,6 +141,16 @@ pub fn place(has: impl Fn(&str) -> bool) -> Place {
     }
 }
 
+/// Whether `press` types a character where the keyboard is: a letter, a digit, a sign or the space bar with no Control, Option or Command held (Shift is how a capital or a sign
+/// is typed), into a field or a sheet of the window's own or into a Thread's field. Such a press is the field's: it is no start of a sequence, so the letters of a word that is
+/// being typed are neither held back for a second and a half nor taken to run a command. A program's own screen in a pane is not a field of ours (`place`), and a sequence that begins
+/// with a letter is still heard there. `has` is the same question as `place` asks.
+pub fn types_into_text(press: &Chord, has: impl Fn(&str) -> bool) -> bool {
+    let held = press.mods;
+    let character = press.is_char_key() || press.key == "space";
+    character && !(held.ctrl || held.alt || held.cmd) && (place(&has) == Place::Text || has("Composer"))
+}
+
 impl Mode {
     /// What a press does while this mode is on. `layout` is the keyboard layout in use, for a key that the layout types another way.
     pub fn hear(&self, press: &Chord, place: Place, layout: Option<&Layout>) -> Heard {

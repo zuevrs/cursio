@@ -180,6 +180,16 @@ fn rows_from_top(history: usize, display_offset: usize) -> usize {
     history.saturating_sub(display_offset)
 }
 
+/// Where the bar says the page stands, in pixels above the top of the pane (a row is `row` high): the one end of the page while the pane shows the newest rows, however much is
+/// added, and otherwise the rows that the top of the view is from the top of the history. The bar shows when this changes, so it is what keeps it away while output arrives (a pane
+/// that looks back keeps what it looks at: a line that comes moves the view along with it and the distance stays) and brings it when a person moves about in the history.
+fn bar_offset(history: usize, display_offset: usize, row: f32) -> f32 {
+    if display_offset == 0 {
+        return -THE_END;
+    }
+    -(rows_from_top(history, display_offset) as f32 * row)
+}
+
 /// How far back into the history the pane is to look so that its top is
 /// `distance` pixels below the top of the history: the other way round.
 fn looked_back_for(history: usize, distance: f32, row: f32) -> usize {
@@ -200,14 +210,9 @@ impl ScrollbarHandle for HistoryBar {
         let (row, _) = self.painted.get();
         let term = self.term.lock();
         let grid = term.grid();
-        if grid.display_offset() == 0 {
-            // The end of the page is the end of it however much is added: it is
-            // one place for the bar (it clamps), and so the output that arrives
-            // does not make it show; only moving about in the history does.
-            return point(px(0.0), px(-THE_END));
-        }
-        let from_top = rows_from_top(grid.history_size(), grid.display_offset());
-        point(px(0.0), px(-(from_top as f32 * row)))
+        // The end of the page is the end of it however much is added: it is one place for the bar (it clamps), and so the output that arrives
+        // does not make it show; only moving about in the history does.
+        point(px(0.0), px(bar_offset(grid.history_size(), grid.display_offset(), row)))
     }
 
     fn set_offset(&self, offset: Point<Pixels>) {
@@ -3883,8 +3888,9 @@ pub(crate) fn needs_paste_confirm(text: &str, bracketed_paste: bool, paste_confi
 #[cfg(test)]
 mod tests {
     use super::{
-        Bounds, LinkHintPlace, PathBuf, agent_around, autoscroll_lines, drag_scroll_step, link_hint_place,
-        looked_back_for, point, px, quoted_paths, rows_from_top, set_agent_around, shell_quote, size,
+        Bounds, LinkHintPlace, PathBuf, agent_around, autoscroll_lines, bar_offset, drag_scroll_step,
+        link_hint_place, looked_back_for, point, px, quoted_paths, rows_from_top, set_agent_around, shell_quote,
+        size,
     };
 
     #[test]
@@ -4022,6 +4028,20 @@ mod tests {
         // Nothing to scroll, and an offset that is longer than the history, are both the top.
         assert_eq!(rows_from_top(0, 0), 0);
         assert_eq!(rows_from_top(10, 25), 0);
+    }
+
+    #[test]
+    fn the_bar_does_not_move_while_output_arrives_and_does_when_a_person_moves_in_the_history() {
+        // At the newest rows the page stands at its end, however long the history grows: nothing for the bar to show.
+        assert_eq!(bar_offset(100, 0, 17.0), bar_offset(5000, 0, 17.0));
+        assert_eq!(bar_offset(0, 0, 17.0), bar_offset(100, 0, 17.0));
+        // A pane that looks back keeps what it looks at: a line that arrives lengthens the history and moves the view by the same, so the top of the view stays as far from the top.
+        assert_eq!(bar_offset(300, 40, 17.0), bar_offset(301, 41, 17.0));
+        assert_eq!(bar_offset(300, 40, 17.0), bar_offset(340, 80, 17.0));
+        // A person who goes one row further back, or comes one row forward, moves it; and coming back to the end is a move too.
+        assert_ne!(bar_offset(300, 40, 17.0), bar_offset(300, 41, 17.0));
+        assert_ne!(bar_offset(300, 40, 17.0), bar_offset(300, 39, 17.0));
+        assert_ne!(bar_offset(300, 1, 17.0), bar_offset(300, 0, 17.0));
     }
 
     #[test]

@@ -6,6 +6,7 @@
 
 use super::composer_and_bar::frames_of;
 use super::edit_and_revert::{click_named, the_edit_of, three_turns};
+use super::message_time::size_to;
 use super::plan_answer::{asked, plan_turn, settled};
 use super::send_flip::{at_work, pressed, say, say_now};
 use super::*;
@@ -65,6 +66,23 @@ fn nothing_chosen_command_return_sends_the_message_too_when_no_turn_is_at_work(c
 #[gpui_kit::test]
 fn nothing_chosen_shift_return_writes_a_line_and_sends_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, idle());
+    let told = keyed(cx, handle, &view, "first", end_of("first"), "shift-enter");
+    assert!(told.is_empty(), "{told:?}");
+    assert_eq!(held(cx, &view), "first\n");
+}
+
+/// The keys are the keyboard's and not the pane's: a pane of a narrow window is no touch screen, where Return would write a line. Only what the settings say (`send_with`) decides it.
+#[gpui_kit::test]
+fn return_sends_in_a_narrow_pane_as_it_does_in_a_wide_one(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, idle());
+    size_to(cx, handle, 560.0, 700.0);
+    assert_eq!(pressed(cx, handle, &view, "first", &[], "enter"), vec![say("first")]);
+}
+
+#[gpui_kit::test]
+fn shift_return_writes_a_line_in_a_narrow_pane_as_it_does_in_a_wide_one(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, idle());
+    size_to(cx, handle, 560.0, 700.0);
     let told = keyed(cx, handle, &view, "first", end_of("first"), "shift-enter");
     assert!(told.is_empty(), "{told:?}");
     assert_eq!(held(cx, &view), "first\n");

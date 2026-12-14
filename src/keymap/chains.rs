@@ -300,7 +300,8 @@ impl Machine {
         (broken, self.begin(press, now, armed, terminal, layout))
     }
 
-    /// What the first press of a wait is: the prefix in a terminal pane, or the first chord of a sequence anywhere.
+    /// What the first press of a wait is: the prefix in a terminal pane, or the first chord of a sequence anywhere, but for a letter typed into a field, which the listener
+    /// never gives to the machine as a first press (`modes::types_into_text`).
     fn begin(&mut self, press: &Chord, now: Instant, armed: &Armed, terminal: bool, layout: Option<&Layout>) -> Step {
         let prefix = armed.prefix.as_ref().is_some_and(|prefix| is_prefix(prefix, press, layout));
         if prefix && !terminal {

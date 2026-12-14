@@ -244,6 +244,25 @@ fn the_places_are_told_from_the_contexts_of_the_element_that_has_the_keyboard() 
     }
 }
 
+#[test]
+fn a_character_typed_into_a_field_is_the_fields_and_no_other_key_is() {
+    let typed = |word: &str, contexts: &[&str]| modes::types_into_text(&chord(word), |name| contexts.contains(&name));
+    let fields: [&[&str]; 4] =
+        [&["Workspace", "Palette", "Input"], &["Workspace", "Field"], &["Workspace", "Input"], &["Workspace", "Chat", "Composer", "Input"]];
+    for contexts in fields {
+        for word in ["g", "shift-g", "7", "space"] {
+            assert!(typed(word, contexts), "{word} in {contexts:?}");
+        }
+        for word in ["ctrl-g", "alt-g", "cmd-g", "ctrl-shift-g", "enter", "tab", "escape", "backspace", "left", "f5"] {
+            assert!(!typed(word, contexts), "{word} in {contexts:?} is a key and types nothing");
+        }
+    }
+    // Where nothing is typed to by the window: the panes, a program's own screen, the bare window.
+    for contexts in [&["Workspace"][..], &["Workspace", "Terminal"], &["Workspace", "Terminal", "Raw"], &["Workspace", "Chat"]] {
+        assert!(!typed("g", contexts), "g in {contexts:?}");
+    }
+}
+
 fn step(switch: &mut Switch, modes: &Modes, word: &str) -> Pressed {
     switch.press(modes, &chord(word), Place::Free, None)
 }
