@@ -696,10 +696,11 @@ pub fn page_address(typed: &str) -> Result<String, String> {
 }
 
 /// The pages that the panel does not open, in the field and for the viewer alike: the computer's own files (the page would be given them) and
-/// what is made of script. A line that BEGINS with one of them is refused whatever follows it: `file: how to open one` is not a search.
+/// what is made of script. A line that BEGINS with one of them is refused whatever follows it: `file: how to open one` is not a search. A path
+/// of files is one of them however it is written: a drive path (`C:\x`) and a share path (`\\host\share`) are no scheme and no host, and are not words either.
 fn refuse_other_pages(typed: &str) -> Result<(), String> {
     let begins = |prefix: &str| typed.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix));
-    if begins("file:") {
+    if begins("file:") || super::is_file_path(typed) {
         return Err(FILES_REFUSED.to_string());
     }
     if begins("data:") || begins("javascript:") {

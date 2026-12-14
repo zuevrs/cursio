@@ -69,6 +69,12 @@ pub(super) struct StartKept {
 }
 
 impl StartKept {
+    /// How the entry with this id and name stood when the look was made: not found where the look has no such entry.
+    fn state_of(&self, id: &str, name: &str) -> catalogue::State {
+        let place = self.merged.entries.iter().position(|one| one.id == id && one.name == name);
+        place.map_or(catalogue::State::NotFound, |place| self.states[place].clone())
+    }
+
     /// Makes the look `by` older, for a test that is not to wait a second for the row to look again.
     #[cfg(test)]
     pub(super) fn age(&mut self, by: Duration) {
@@ -634,8 +640,8 @@ impl Workspace {
             .collect()
     }
 
-    /// The agents of the window's list (`start_rows`: switched on in the menu of `+`, here and with a card of Cursio's), each with whether the window knows that it asks to sign in (the word `Sign in` of its row, or an
-    /// agent that said so: `signed_out_names`). What the foot of the tab list (`list_limits.rs`) and the window's own asking of the plans (`limits::at_hand`) need to know of who is on; the look is the
+    /// The agents of the window's list (`start_rows`: switched on in the menu of `+`, here and with a card of Cursio's), each with whether the window knows that it asks to sign in (its state says it waits for a sign-in, or
+    /// it said so itself: `signed_out_names`; `on_by_state`). What the foot of the tab list (`list_limits.rs`) and the window's own asking of the plans (`limits::at_hand`) need to know of who is on; the look is the
     /// list's own, kept for a second. A build for a test has no agent on until the test says so (`on_in_test`): what is installed on the computer that runs it must not change what a test draws.
     pub(super) fn agents_on(&self) -> Vec<(String, bool)> {
         #[cfg(test)]
@@ -643,9 +649,9 @@ impl Workspace {
         #[cfg(not(test))]
         {
             let list = self.start_rows(None, Lit::Shell);
-            let signed_out = self.signed_out_names(&self.start_kept.borrow().merged.entries);
-            let asks = |row: &agent_list::AgentRow| row.word == tr!("Sign in") || signed_out.iter().any(|who| agents::same_agent(who, &row.name));
-            list.rows.iter().filter(|row| row.word.is_empty() || row.word == tr!("Sign in")).map(|row| (row.name.clone(), asks(row))).collect()
+            let kept = self.start_kept.borrow();
+            let signed_out = self.signed_out_names(&kept.merged.entries);
+            on_by_state(&list.rows, &|row| kept.state_of(&row.id, &row.name), &signed_out)
         }
     }
 
@@ -667,10 +673,7 @@ impl Workspace {
             *kept = StartKept { at: Some(Instant::now()), merged, states, screens: self.screen_lines() };
         }
         let kept = &*kept;
-        let state_of = |entry: &catalogue::Entry| {
-            let place = kept.merged.entries.iter().position(|one| one.id == entry.id && one.name == entry.name);
-            place.map_or(catalogue::State::NotFound, |place| kept.states[place].clone())
-        };
+        let state_of = |entry: &catalogue::Entry| kept.state_of(&entry.id, &entry.name);
         let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
         // No agent is in use and none was used last for the order of the list: it is the order of the page and does not move with a press.
         let menu = self.agent_menu_here(&kept.merged.entries);
@@ -1225,6 +1228,22 @@ pub(super) fn model_goes_along(entry: &catalogue::Entry, model: &str) -> bool {
     let spec = vendor.spec();
     crate::chat_ui::agent_tabs::carries(spec.terminal_model_flag.is_some(), crate::small_jobs::is_listed(spec.key, model))
 }
+
+/// The agents of a list of rows that are on, each with whether it asks to sign in: an agent is on where it is ready, only found, or waits for a sign-in (one whose check failed is not),
+/// and it asks where its state says so or where it said so itself (`signed_out`, by its name). Decided from how the agent stood and never from the word of its row, which is said in the
+/// person's own language and for the eye.
+fn on_by_state(rows: &[AgentRow], state_of: &dyn Fn(&AgentRow) -> catalogue::State, signed_out: &[String]) -> Vec<(String, bool)> {
+    rows.iter()
+        .filter_map(|row| match state_of(row) {
+            catalogue::State::NeedsSignIn => Some((row.name.clone(), true)),
+            catalogue::State::Ready | catalogue::State::Found => Some((row.name.clone(), signed_out.iter().any(|who| agents::same_agent(who, &row.name)))),
+            catalogue::State::Failed(_) | catalogue::State::NotFound => None,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod on_tests;
 
 // What a test says is on (`on_in_test`), for the window of its own thread: a build for a test has none on until it is said, so that what is installed on the computer that runs the test does not change what it draws.
 #[cfg(test)]

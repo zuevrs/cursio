@@ -3,10 +3,13 @@
 use super::*;
 use crate::config::SearchEngine;
 
-/// Every kind of line that the field refuses: nothing, a control character alone, the computer's own files (in the three ways they are written), what is made of script, a scheme that is no
-/// page, and a search that is too long to be sent.
+/// Every kind of line that the field refuses: nothing, a control character alone, the computer's own files (in the ways they are written, with a drive or a share too), what is made of script, a scheme
+/// that is no page, and a search that is too long to be sent.
 fn refused() -> Vec<String> {
-    let mut lines: Vec<String> = ["", "   ", "\u{7}", "file:///etc/hosts", "FILE:notes.txt", "file: how to open one", "data:text/html,hi", "javascript:alert(1)", "mailto:a@b.c", "chrome://settings", "ftp://host/x"]
+    let mut lines: Vec<String> = [
+        "", "   ", "\u{7}", "file:///etc/hosts", "FILE:notes.txt", "file: how to open one", r"C:\Users\me\a.html", r"\\host\share", "data:text/html,hi", "javascript:alert(1)", "mailto:a@b.c", "chrome://settings",
+        "ftp://host/x",
+    ]
         .into_iter()
         .map(str::to_string)
         .collect();

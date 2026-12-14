@@ -4,7 +4,7 @@
 //! reads the address that the field comes to, and nothing opens it.
 
 use super::*;
-use crate::browser::address;
+use crate::browser::{address, is_file_path};
 
 /// The address of the engine that a file which names none gives the field: DuckDuckGo, as it always was (`SearchEngine::default`; the test below holds them together).
 const SEARCH_ADDRESS: &str = "https://duckduckgo.com/?q=";
@@ -195,6 +195,63 @@ fn files_and_script_are_refused_whatever_else_is_typed_with_them_and_are_never_s
     // A colon is not a scheme where a phrase has it, or a port.
     assert_eq!(typed_address("rust: the book").as_deref(), Ok(search("rust%3A+the+book").as_str()));
     assert_eq!(typed_address("a:1 b").as_deref(), Ok(search("a%3A1+b").as_str()));
+}
+
+/// `(typed, whether it is the path of a file of a computer)`: a drive path and a share path are, in every way a person writes them, and nothing that is an address or words to look for is.
+const PATHS: &[(&str, bool)] = &[
+    (r"C:\x", true),
+    (r"c:\Users\me\a.html", true),
+    ("C:/x", true),
+    ("d:/notes/a.html", true),
+    (r"C:\", true),
+    ("C:", true),
+    // A space in a path does not make it words to look for.
+    (r"C:\Program Files\app\index.html", true),
+    (r"\\host\share", true),
+    (r"\\host\share\a b.html", true),
+    (r"\\?\C:\x", true),
+    ("  C:\\x  ", true),
+    // What a person writes as an address, and words, are not paths: a port is not a drive, a scheme of two letters or more is no drive, and a path of this system is searched as it was.
+    ("c:5000", false),
+    ("c:5000/a", false),
+    ("localhost:3000", false),
+    ("example.com", false),
+    ("https://x", false),
+    ("ab:\\x", false),
+    ("rust: the book", false),
+    ("a:b", false),
+    ("/path", false),
+    ("a\\b", false),
+];
+
+#[test]
+fn a_drive_path_and_a_share_path_are_files_refused_as_file_pages_are_and_never_taken_for_a_scheme_or_searched_for() {
+    let mut wrong: Vec<String> = Vec::new();
+    for &(typed, is_path) in PATHS {
+        let typed_trimmed = typed.trim();
+        if is_file_path(typed_trimmed) != is_path {
+            wrong.push(format!("{typed:?}: is_file_path says {}", !is_path));
+        }
+        let field = typed_address(typed);
+        let command = address(typed);
+        let viewer = page_address(typed);
+        if is_path {
+            let refused = Err(FILES_REFUSED.to_string());
+            if field != refused {
+                wrong.push(format!("{typed:?}: the field came to {field:?}"));
+            }
+            if command != refused {
+                wrong.push(format!("{typed:?}: the command came to {command:?}"));
+            }
+            // The viewer asks for no space before it asks what the line is, so a path with one is refused for that.
+            if viewer.is_ok() || (!typed_trimmed.contains(' ') && viewer != refused) {
+                wrong.push(format!("{typed:?}: the viewer came to {viewer:?}"));
+            }
+        } else if field == Err(FILES_REFUSED.to_string()) || command == Err(FILES_REFUSED.to_string()) {
+            wrong.push(format!("{typed:?}: refused as a file, and it is none"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} rows are wrong:\n{}", wrong.len(), PATHS.len(), wrong.join("\n"));
 }
 
 #[test]

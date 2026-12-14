@@ -1423,6 +1423,14 @@ pub fn refused_scheme(said: &str) -> Option<&str> {
     said.strip_suffix(SCHEME_NOT_OPENED)
 }
 
+/// Whether a typed line (already trimmed) is the path of a file of the computer and no address: a drive path (`C:\x`, `C:/x`, `C:`) or a share path (`\\host\share`). The letter of a drive is no scheme
+/// and the host of a share is no host, so such a line is neither a page nor words to search for: it is a file, which the panel does not open (`stream::FILES_REFUSED`).
+pub fn is_file_path(typed: &str) -> bool {
+    let mut chars = typed.chars();
+    let drive = matches!((chars.next(), chars.next(), chars.next()), (Some(letter), Some(':'), None | Some('\\' | '/')) if letter.is_ascii_alphabetic());
+    drive || typed.starts_with("\\\\")
+}
+
 /// An address as a person would type it.
 pub fn address(typed: &str) -> Result<String, String> {
     let typed = typed.trim();
@@ -1434,6 +1442,10 @@ pub fn address(typed: &str) -> Result<String, String> {
         if lower.starts_with(scheme) {
             return Ok(typed.to_string());
         }
+    }
+    // A drive is not a scheme, and a share is not a host: both are files, as `file:` says.
+    if is_file_path(typed) {
+        return Err(stream::FILES_REFUSED.to_string());
     }
     if let Some((scheme, _)) = typed.split_once(':') {
         // `localhost:8080` and `example.com:3000` are not schemes.
