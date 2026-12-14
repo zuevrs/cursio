@@ -1025,6 +1025,9 @@ pub struct Tip {
     voyage: Rc<RefCell<tip_travel::Voyage>>,
     /// A picture under its words, drawn again each time the card is (`tip_picture`).
     picture: Option<Rc<dyn Fn() -> gpui_kit::AnyElement>>,
+    /// Whether the pointer had not moved since a press when the card was first due (`press_watch`): a control that was pressed while this was on its way says nothing until the
+    /// pointer has been off it. Asked once, when the card is first due.
+    after_press: Option<bool>,
 }
 
 impl Tip {
@@ -1055,6 +1058,7 @@ impl Tip {
             follows: false,
             voyage: Rc::default(),
             picture: None,
+            after_press: None,
         }
     }
 
@@ -1086,9 +1090,15 @@ impl Drop for Tip {
 }
 
 impl Render for Tip {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.gate.as_ref().is_some_and(|(gate, admitted)| !gate.get().speaks(*admitted)) {
             // The list that the element opened is open (or was when this was built): the list says what the element is.
+            crate::probe::forget_exact("tooltip");
+            return div().into_any_element();
+        }
+        if *self.after_press.get_or_insert_with(|| press_watch::unmoved_since_press(window, cx)) {
+            // The control was pressed while this card was on its way (GPUI takes back one that is up, and not one that is not yet), and the pointer has not moved since: what the control is
+            // is no news to a hand that has just used it. The card comes when the pointer has been away and rests on it again.
             crate::probe::forget_exact("tooltip");
             return div().into_any_element();
         }
@@ -2112,6 +2122,10 @@ pub(crate) use shimmer::painted_at as shimmer_painted_at;
 
 // A tooltip that follows another is the same card, moved on: one label glides along the bar and takes the size of what it says (`src/widgets/tip_travel.rs`, design42).
 mod tip_travel;
+
+// Where the pointer was when a button last went down in a window, so that a card that was on its way when a control was pressed is not drawn after it (`src/widgets/press_watch.rs`).
+mod press_watch;
+pub(crate) use press_watch::watch as watch_presses;
 
 // The row of the bar (or of the first head) and where the tip of what stands in it begins: on the panes' side of the row, never at the button's side (`src/widgets/bar_row.rs`).
 mod bar_row;
@@ -3310,6 +3324,7 @@ mod tests {
                 follows: false,
                 voyage: Rc::default(),
                 picture: None,
+                after_press: None,
             };
             let (_, cx) = cx.add_window_view(|_, _| Blank);
             let view = cx.new(|_| tip);
@@ -3394,6 +3409,7 @@ mod tests {
                 follows: false,
                 voyage: Rc::default(),
                 picture: None,
+                after_press: None,
             };
             let view = cx.new(|_| tip);
             for _ in 0..8 {
@@ -3466,6 +3482,7 @@ mod tests {
                     follows: false,
                     voyage: Rc::default(),
                     picture: None,
+                    after_press: None,
                 };
                 let view = cx.new(|_| tip);
                 let mut seen = false;
@@ -3664,6 +3681,9 @@ mod tip_travel_lock_tests;
 // The card of a tooltip, its rows and the run of tooltips (`src/widgets/tip_tests.rs`).
 #[cfg(test)]
 mod tip_tests;
+// What a press on a control does to the tooltip that is up or on its way (`src/widgets/tip_press_tests.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+mod tip_press_tests;
 // A mark's plate on a ground that is nearly its own colour (`Painted::off`).
 #[cfg(test)]
 mod plate_tests;

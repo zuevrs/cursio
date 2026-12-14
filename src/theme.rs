@@ -1376,6 +1376,7 @@ pub fn open_window<V: gpui_kit::Render>(
     build: impl FnOnce(&mut gpui_kit::Window, &mut gpui_kit::App) -> gpui_kit::Entity<V>,
 ) -> gpui_kit::Result<(gpui_kit::AnyWindowHandle, gpui_kit::Entity<V>)> {
     use gpui_kit::{AppContext as _, Styled as _};
+    crate::widgets::watch_presses(cx);
     let mut built = None;
     let window = cx.open_window(options, |window, cx| {
         let view = build(window, cx);

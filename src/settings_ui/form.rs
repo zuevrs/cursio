@@ -143,7 +143,15 @@ impl SettingsView {
                     window.focus(&focus, cx);
                     cx.stop_propagation();
                 })
-                .child(div().flex_1().min_w_0().whole_letters_of(text).child(Textarea::new(text).xsmall().appearance(false).bordered(false).text_size(px(12.5)).line_height(px(18.0))))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .relative()
+                        .whole_letters_of(text)
+                        .child(Textarea::new(text).xsmall().appearance(false).bordered(false).text_size(px(12.5)).line_height(px(18.0)))
+                        .child(area_wheel::ear(text.clone(), self.scroll.clone())),
+                )
                 .child(div().flex_none().flex().items_center().gap(px(2.0)).children(acts)),
             move || id.to_string(),
         )

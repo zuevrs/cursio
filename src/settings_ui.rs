@@ -243,6 +243,8 @@ mod typed_paths;
 mod shortcut_change;
 // The kit of forms: the row that holds a line to type, the actions inside its field, the line that tells how a thing stands.
 mod form;
+// The wheel over a text area of a page, which goes on to the page where the text is at its end (`src/settings_ui/area_wheel.rs`).
+mod area_wheel;
 // Every field of the window in one list, and the one way a script types into the field that has the keyboard (`settingstyping`).
 mod typing;
 

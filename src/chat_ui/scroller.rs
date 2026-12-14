@@ -78,6 +78,8 @@ pub(in crate::chat_ui) mod page;
 pub(in crate::chat_ui) mod reflow;
 pub(in crate::chat_ui) mod wheel;
 
+#[cfg(all(test, feature = "offscreen"))]
+mod growth_tests;
 #[cfg(test)]
 mod hints_tests;
 #[cfg(all(test, feature = "offscreen"))]

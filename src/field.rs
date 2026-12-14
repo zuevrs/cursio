@@ -336,4 +336,7 @@ mod tests {
 }
 
 #[cfg(all(test, feature = "offscreen"))]
+mod keys_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
 mod composition_tests;
