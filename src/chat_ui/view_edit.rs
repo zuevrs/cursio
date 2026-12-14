@@ -684,7 +684,7 @@ impl ChatView {
     pub(super) fn edit_commit(&mut self, ix: usize, words: String, files: Vec<String>, put_back: bool, force_overwrite: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let say = chat::Input::Say { text: words.clone(), files: files.clone() };
         if chat::too_long_to_say(&say) {
-            self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
+            self.terminal.update(cx, |terminal, cx| terminal.note(Reason::NotSentTooLong.at(Spot::Note), cx));
             return false;
         }
         if put_back {

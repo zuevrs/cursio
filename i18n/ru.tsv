@@ -6511,7 +6511,6 @@ Writing {raw_path} failed: {}	Не удалось записать {raw_path}: {
 # src/chat_ui.rs
 not sent: reconnecting	не отправлено: переподключение
 not sent: signing in	не отправлено: идёт вход
-not sent: too long	не отправлено: слишком длинное
 {name} is larger than {} MB, so it was not attached	{name}: больше {} МБ, файл не приложен
 {who} takes no pictures, so {name} was not attached	{who} не принимает картинки, поэтому не приложено: {name}
 {name} was not attached: {why}	{name} не приложен: {why}
@@ -6632,7 +6631,6 @@ Always run	Всегда выполнять
 Type your answer…	Введите ответ…
 Allow this and every later {} for this session, without asking	Разрешить это и все последующие {} в этой сессии без вопросов
 Subagent	Субагент
-Not sent: too long	Не отправлено: слишком длинное
 Not sent: signing in	Не отправлено: идёт вход
 Not sent: reconnecting	Не отправлено: переподключение
 # src/chat_ui/ask_dock/permit_words.rs
@@ -10099,3 +10097,4 @@ Last turn: {said}	Последний ход: {said}
 This agent has no other thinking level to go to	У этого агента нет другого уровня размышлений
 There is no message of yours to edit here	Здесь нет вашего сообщения, которое можно править
 A window that the page opened by itself was blocked	Окно, которое страница открыла сама, заблокировано
+Not sent: too long for one message, cut it or attach it as a file	Не отправлено: слишком длинное для одного сообщения, сократите его или приложите файлом

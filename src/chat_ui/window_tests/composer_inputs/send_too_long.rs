@@ -28,5 +28,5 @@ fn words_too_long_for_one_message_are_not_sent_and_stay_in_the_field_with_a_line
     assert!(cx.update(|cx| view.read(cx).draft(cx)) == text, "what was not sent is still in the field");
     assert!(cx.update(|cx| view.read(cx).files.is_empty()), "and no chip was made of it behind the person's back");
     let said = cx.update(|cx| notes(&terminal, cx));
-    assert!(said.iter().any(|note| note.contains("too long")), "the Thread says why nothing went: {said:?}");
+    assert!(said.iter().any(|note| note == crate::reasons::Reason::NotSentTooLong.at(crate::reasons::Spot::Note)), "the Thread says why nothing went, and what to do: {said:?}");
 }

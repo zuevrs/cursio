@@ -20,6 +20,8 @@ pub(crate) enum Spot {
     Note,
     /// The notice line of the window, at the foot of the pane that has the keyboard.
     Notice,
+    /// The line in red under the field of the card that asks the person something.
+    Card,
 }
 
 /// The rows of the table: the name of the state, the spots that say it, and its sentence in English (the key of its Russian row). The
@@ -63,6 +65,8 @@ table! {
     EditNeedsIdleAgent: [Note] tr_const!("The agent is at work: wait or stop it first");
     /// Shift-Command-I where no message of the person can be taken back: none was said yet, or the agent is not up.
     NothingToEdit: [Note] tr_const!("There is no message of yours to edit here");
+    /// A message of more than half of what the program takes as one command (`chat::too_long_to_say`), from the field, the box of an edit, a held first message or the card's answer: it stays in the field.
+    NotSentTooLong: [Note, Card] tr_const!("Not sent: too long for one message, cut it or attach it as a file");
 }
 
 impl Reason {

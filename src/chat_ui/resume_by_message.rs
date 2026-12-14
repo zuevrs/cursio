@@ -8,6 +8,7 @@
 //! strip over the field with the line that says why, and `Resume Thread` goes on with them later.
 
 use super::*;
+use crate::reasons::{Reason, Spot};
 
 /// What the empty field says under the band of an ended Thread: a message is the way back.
 pub(super) const RESUME_FIELD: &str = tr_const!("Send a message to resume this Thread");
@@ -64,7 +65,7 @@ impl ChatView {
             return;
         }
         if chat::too_long_to_say(&chat::Input::Say { text: text.clone(), files: files.clone() }) {
-            self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
+            self.terminal.update(cx, |terminal, cx| terminal.note(Reason::NotSentTooLong.at(Spot::Note), cx));
             return;
         }
         let session = self.terminal.read(cx).session().map(str::to_string);

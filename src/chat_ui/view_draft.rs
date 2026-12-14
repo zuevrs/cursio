@@ -1,4 +1,5 @@
 use super::*;
+use crate::reasons::{Reason, Spot};
 use crate::design::{Form, Shaped};
 
 /// The key that the draft of the Thread in the pane `pane` of `machine` (`""` is this computer) is kept under, whatever session it is in.
@@ -1355,7 +1356,7 @@ impl ChatView {
             let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, &text);
             let sent = if !ready {
                 if chat::too_long_to_say(&chat::Input::Say { text: outbound.clone(), files: files.clone() }) {
-                    self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
+                    self.terminal.update(cx, |terminal, cx| terminal.note(Reason::NotSentTooLong.at(Spot::Note), cx));
                     false
                 } else {
                     // The brief of a restart is not taken into the message yet: it goes with whichever message is told first (`flush_held`),
@@ -1554,7 +1555,7 @@ impl ChatView {
         }
         // What the program cannot take as one command is not sent: it would be dropped there, and the words would be gone from the field.
         if chat::too_long_to_say(input) {
-            self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
+            self.terminal.update(cx, |terminal, cx| terminal.note(Reason::NotSentTooLong.at(Spot::Note), cx));
             return false;
         }
         // A setting that the person sets is theirs (`model_change.rs`): the agent's telling it back is that pick and no fallback.
@@ -1568,7 +1569,7 @@ impl ChatView {
             return true;
         }
         let why = if self.terminal.read(cx).signing_in() { NOT_SENT_SIGNING_IN } else { NOT_SENT_RECONNECTING };
-        self.terminal.update(cx, |terminal, cx| terminal.note(why, cx));
+        self.terminal.update(cx, |terminal, cx| terminal.note(tr!(why), cx));
         false
     }
 }

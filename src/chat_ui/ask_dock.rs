@@ -17,6 +17,7 @@ use crate::controls::card_keys::{Keyboard, Moment, card_takes};
 use crate::whole_letters::WholeLetters as _;
 use super::ask_card::{self, Act, Always, Draft, Foot, Look, On, Press, Reply, Spec};
 use super::*;
+use crate::reasons::{Reason, Spot};
 use gpui_kit::component::input::{Input as MaskedLine, InputState};
 use gpui_kit::{KeyDownEvent, Keystroke};
 use std::rc::Rc;
@@ -966,7 +967,7 @@ impl ChatView {
     /// Why what was said could not go: it is too long, the agent is signing in, or the link is down.
     pub(super) fn ask_not_sent_why(&self, input: &chat::Input, cx: &App) -> &'static str {
         if chat::too_long_to_say(input) {
-            tr!("Not sent: too long")
+            Reason::NotSentTooLong.at(Spot::Card)
         } else if self.terminal.read(cx).signing_in() {
             tr!("Not sent: signing in")
         } else {

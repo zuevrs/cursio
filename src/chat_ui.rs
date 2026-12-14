@@ -649,7 +649,6 @@ const MOST_FILES: usize = 8;
 /// What the chat says when something the user did could not be said to the agent, and why (see `ChatView::tell`).
 const NOT_SENT_RECONNECTING: &str = tr_const!("not sent: reconnecting");
 const NOT_SENT_SIGNING_IN: &str = tr_const!("not sent: signing in");
-const NOT_SENT_TOO_LONG: &str = tr_const!("not sent: too long");
 /// The most commands or files that are offered while a message is written, and how many of them are in sight.
 const OFFERS_MOST: usize = 40;
 /// Eight, so that the empty `@` of a folder that has a terminal and earlier Threads shows all of the ways to name something it has (the diff, the branch, the terminal,
