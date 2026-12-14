@@ -11,7 +11,7 @@ fn found(key: &str, installed: &str, newest: &str) -> AgentLook {
 }
 
 fn jump(vendor: VendorId, installed: &str, newest: &str) -> Option<crate::vendors::update_feed::Major> {
-    Newer { vendor, installed: installed.into(), newest: newest.into() }.major()
+    Newer { vendor, installed: installed.into(), newest: newest.into(), give: crate::update_check::give::Give::Update }.major()
 }
 
 #[test]

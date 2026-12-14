@@ -292,7 +292,11 @@ fn a_failure_is_said_until_the_list_that_showed_it_is_shut_and_the_list_stays_op
     assert!(!row.1 && row.0 != "2.1.2 \u{2192} 2.1.9", "a failure is said in the place of the versions, with no Update (it has Open in Terminal): {row:?}");
     toggle_list(cx, &scene);
     assert!(runs_of(cx, &scene).is_empty(), "what was seen is let go of");
-    assert_eq!(row_of(cx, &scene, "Claude Code"), ("2.1.2 \u{2192} 2.1.9".to_string(), true), "the row has its Update again");
+    // Mended to the new fact (the message said `the row has its Update again`, and the same line that had just failed was offered to run in place again): the row is back with the versions, and its
+    // button is the Terminal's for this version, as the line that ran needed the person (`Record::by_hand`).
+    assert_eq!(row_of(cx, &scene, "Claude Code"), ("2.1.2 \u{2192} 2.1.9".to_string(), true), "the row is back with its versions and a button");
+    assert!(scene.2.read_with(cx, |ws, _| ws.agent_update_opens_a_tab("claude")), "the button is the Terminal's: the same line is not run in place again");
+    assert!(scene.2.read_with(cx, |ws, _| ws.update.rows.iter().any(|row| matches!(row.action, super::update_notice::Action::InTerminal { .. }))), "the row says so from the start");
     assert_eq!(ran(&scene.3), ["claude"]);
 }
 

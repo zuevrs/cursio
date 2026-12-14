@@ -10,6 +10,7 @@ use super::{AdapterFound, Another, Found, Newest, Place, Sessions};
 use crate::adapters;
 use crate::sessions::Homes;
 use crate::update_check::agents::{AgentLook, installed_in};
+use crate::update_check::give::can_give;
 use crate::vendors::{VendorId, VendorSpec};
 use crate::welcome;
 use std::io::Read as _;
@@ -55,6 +56,9 @@ pub struct Where {
     pub vars: Option<Vec<String>>,
     /// What the last check of updates found of each agent that has a feed (empty where the check is off).
     pub looks: Vec<AgentLook>,
+    /// The record that those looks were read from, for what is kept beside them: the way each copy came by and the newest that way is known to bring (`Record::way_of`), which say what can be given to
+    /// a copy (`give::can_give`). Empty where the check is off.
+    pub record: crate::update_check::Record,
 }
 
 impl Where {
@@ -63,6 +67,7 @@ impl Where {
     /// `update.json` is not told.
     pub fn here(updates: bool) -> Where {
         let home = crate::procinfo::home();
+        let record = if updates { kept_record(&crate::update_check::Record::path()) } else { crate::update_check::Record::default() };
         Where {
             dirs: crate::agents::search_dirs(),
             homes: Homes::here(),
@@ -71,7 +76,8 @@ impl Where {
             npm_cache: npm_cache(home.as_deref()),
             home,
             vars: None,
-            looks: if updates { kept_looks(&crate::update_check::Record::path()) } else { Vec::new() },
+            looks: record.agents.clone(),
+            record,
         }
     }
 
@@ -87,6 +93,7 @@ impl Where {
             npm_cache: Some(home.join(".npm")),
             vars: Some(Vec::new()),
             looks: Vec::new(),
+            record: crate::update_check::Record::default(),
         }
     }
 
@@ -120,15 +127,15 @@ fn npm_cache(home: Option<&Path>) -> Option<PathBuf> {
     home.map(|home| home.join(".npm"))
 }
 
-/// What `update.json` holds of the agents, read as it is and never mended: a file that cannot be read says nothing, and is not moved aside
+/// What `update.json` holds, read as it is and never mended: a file that cannot be read says nothing, and is not moved aside
 /// (`Record::load` does that, and this is a look that changes nothing).
-pub(super) fn kept_looks(file: &Path) -> Vec<AgentLook> {
+pub(super) fn kept_record(file: &Path) -> crate::update_check::Record {
     let mut bytes = Vec::new();
-    let Some(mut open) = std::fs::File::open(file).ok() else { return Vec::new() };
+    let Some(mut open) = std::fs::File::open(file).ok() else { return crate::update_check::Record::default() };
     if open.by_ref().take(MOST_READ).read_to_end(&mut bytes).is_err() {
-        return Vec::new();
+        return crate::update_check::Record::default();
     }
-    serde_json::from_slice::<crate::update_check::Record>(&bytes).map(|record| record.agents).unwrap_or_default()
+    serde_json::from_slice::<crate::update_check::Record>(&bytes).unwrap_or_default()
 }
 
 /// What is found of every card.
@@ -158,9 +165,9 @@ pub fn read(card: &VendorSpec, w: &Where) -> Found {
             cached: w.npm_cache.as_deref().and_then(|cache| in_npm_cache(cache, &adapter.package)),
         }),
         sessions: sessions_of(card, w),
-        update: w.looks.iter().find(|look| look.key == card.key && !look.installed.is_empty() && !look.newest.is_empty()).map(|look| Newest {
-            installed: look.installed.clone(),
-            newest: look.newest.clone(),
+        update: w.looks.iter().find(|look| look.key == card.key && !look.installed.is_empty() && !look.newest.is_empty()).map(|look| {
+            let (way, reach) = w.record.way_of(card.key);
+            Newest { installed: look.installed.clone(), newest: look.newest.clone(), give: can_give(card, way, &look.installed, &look.newest, reach) }
         }),
         folder: Some(folder),
     }

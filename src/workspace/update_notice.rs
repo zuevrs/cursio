@@ -36,6 +36,7 @@ use super::*;
 use crate::agent_update_run as run;
 use crate::controls::card_kit;
 use crate::design::{self, Surface as _, Tone, card as anatomy};
+use crate::update_check::give::{Cause, Give};
 use crate::update_check::{self, Record, Step};
 use crate::update_version;
 use crate::widgets::TipBeside as _;
@@ -285,6 +286,9 @@ pub(super) enum Action {
     /// A newer MAJOR line that the agent's own update line does not reach (`vendors::update_feed::Major`: OpenCode 1 and a 2 that is out): nothing is run. The button is `Open in Terminal`, which
     /// types `line` into a new tab and leaves it, Return never pressed, and the row says what the agent says that `line` does (`words`). `key` is the card's.
     TypeLine { key: &'static str, line: &'static str, words: &'static str },
+    /// An update that nothing runs here for this copy: the card has no line for the way it came (`Cause::Way`), or the line was run here and needed the person (`Cause::Tried`). The button is
+    /// `Open in Terminal` from the start, which types `line` into a new tab and leaves it, as it does for a jump to a newer major line. `key` is the card's.
+    InTerminal { key: &'static str, line: String, cause: Cause },
 }
 
 impl Action {
@@ -292,7 +296,7 @@ impl Action {
     pub(super) fn label(&self) -> Option<&'static str> {
         match self {
             Action::OpenPage(_) | Action::InWindow | Action::RunLine { .. } => Some(tr!("Update")),
-            Action::TypeLine { .. } => Some(tr!("Open in Terminal")),
+            Action::TypeLine { .. } | Action::InTerminal { .. } => Some(tr!("Open in Terminal")),
             Action::Told { .. } => None,
         }
     }
@@ -301,7 +305,7 @@ impl Action {
     fn key(&self) -> &'static str {
         match self {
             Action::OpenPage(_) | Action::InWindow => "app",
-            Action::RunLine { key, .. } | Action::Told { key } | Action::TypeLine { key, .. } => key,
+            Action::RunLine { key, .. } | Action::Told { key } | Action::TypeLine { key, .. } | Action::InTerminal { key, .. } => key,
         }
     }
 
@@ -309,7 +313,7 @@ impl Action {
     pub(super) fn agent(&self) -> Option<&'static str> {
         match self {
             Action::OpenPage(_) | Action::InWindow => None,
-            Action::RunLine { key, .. } | Action::Told { key } | Action::TypeLine { key, .. } => Some(key),
+            Action::RunLine { key, .. } | Action::Told { key } | Action::TypeLine { key, .. } | Action::InTerminal { key, .. } => Some(key),
         }
     }
 }
@@ -320,7 +324,7 @@ impl Action {
 pub(super) fn why_no_button(action: &Action) -> Option<&'static str> {
     match action {
         Action::Told { .. } => Some(tr!("Update in its own screen")),
-        Action::OpenPage(_) | Action::InWindow | Action::RunLine { .. } | Action::TypeLine { .. } => None,
+        Action::OpenPage(_) | Action::InWindow | Action::RunLine { .. } | Action::TypeLine { .. } | Action::InTerminal { .. } => None,
     }
 }
 
@@ -352,6 +356,7 @@ impl Newer {
             Action::InWindow => tr!("Update downloads it. You restart when you choose.").to_string(),
             Action::RunLine { line, .. } => tr_f!("Update runs `{line}`.", line = line),
             Action::TypeLine { line, words, .. } => tr_f!("`{line}` will {words}.", line = line, words = words),
+            Action::InTerminal { line, .. } => tr_f!("Open in Terminal types `{line}`.", line = line),
             Action::Told { .. } => tr!("Update it in its own screen.").to_string(),
         }
     }
@@ -371,10 +376,12 @@ impl Newer {
         format!("{} \u{2192} {}", self.installed, self.newest)
     }
 
-    /// What the row of a jump to a newer major line says in the place of its versions in the list: the versions, and what the agent says that its own line does. None for any other row.
+    /// What the row of a jump to a newer major line says in the place of its versions in the list: the versions, and what the agent says that its own line does; and for a copy that the card has no line
+    /// for, the versions and why the button is the Terminal's. None for any other row.
     pub(super) fn jump_words(&self) -> Option<String> {
         match &self.action {
             Action::TypeLine { line, words, .. } => Some(tr_f!("{versions} \u{b7} `{line}` will {words}.", versions = self.versions(), line = line, words = words)),
+            Action::InTerminal { cause: Cause::Way, .. } => Some(format!("{} \u{b7} {}", self.versions(), tr!(update_check::give::NO_LINE))),
             _ => None,
         }
     }
@@ -418,11 +425,16 @@ fn agent_rows(record: &Record) -> Vec<Newer> {
         .into_iter()
         .map(|found| {
             let spec = found.vendor.spec();
-            // A newer major line that the agent's own update line does not reach is typed for the person and never run (`Action::TypeLine`).
-            let action = match (found.major(), spec.update_line) {
-                (Some(major), _) => Action::TypeLine { key: spec.key, line: major.line, words: major.words },
-                (None, Some(line)) => Action::RunLine { key: spec.key, line },
-                (None, None) => Action::Told { key: spec.key },
+            // A newer major line that the agent's own update line does not reach is typed for the person and never run (`Action::TypeLine`), and so is the line of a copy that nothing runs for
+            // (`Action::InTerminal`): what can be given to the copy is `Newer::give`'s to say, and no row compares versions of its own.
+            let action = match (found.major(), found.give, spec.update_line) {
+                (Some(major), _, _) => Action::TypeLine { key: spec.key, line: major.line, words: major.words },
+                (None, Give::Terminal(cause), Some(_)) => {
+                    let typed = update_check::way::typed_for(spec, record.way_of(spec.key).0);
+                    Action::InTerminal { key: spec.key, line: typed.unwrap_or_default(), cause }
+                }
+                (None, _, Some(line)) => Action::RunLine { key: spec.key, line },
+                (None, _, None) => Action::Told { key: spec.key },
             };
             Newer { name: spec.display_name.to_string(), installed: found.installed, newest: found.newest, action }
         })
@@ -593,10 +605,18 @@ impl Notice {
         if !self.record.agents_stuck.is_empty() {
             record.agents_stuck = std::mem::take(&mut self.record.agents_stuck);
         }
-        // The words of a line that changed nothing are for the newest version that it could not take: a look that finds a newer one offers the agent afresh, and the words of the older pair go
-        // (one that is held while the pair is still the newest stays, as `agent_update_stuck` makes the rows again with it).
+        // So is what an update line that needed the person left (`Record::by_hand`): the same press would end the same way, so the button stays the Terminal's.
+        if !self.record.agents_by_hand.is_empty() {
+            record.agents_by_hand = std::mem::take(&mut self.record.agents_by_hand);
+        }
+        // The words of a line that changed nothing, or that needed the person, are for the newest version that it was tried for: a look that finds a newer one offers the agent afresh, and the words of the
+        // older pair go (one that is held while the pair is still the newest stays, as `agent_update_stuck` and `agent_update_by_hand` make the rows again with it).
         self.runs.retain(|run| {
-            !matches!(run.state, crate::agent_update_run::State::Stayed { .. }) || record.agents.iter().any(|look| look.key == run.key && record.is_stuck(run.key, &look.newest))
+            let tried = |newest: String| match run.state {
+                crate::agent_update_run::State::Stayed { .. } => record.is_stuck(run.key, &newest),
+                _ => record.is_by_hand(run.key, &newest),
+            };
+            !run.state.needs_the_person() || update_check::agents::offered(&record, run.key).is_some_and(tried)
         });
         // The version that ran last is told to the file only forward, by this window: a record that was cloned before it was told and comes
         // back from an ask must not take it back, or the card would come again at the next start.
@@ -824,7 +844,7 @@ impl Workspace {
                     // agent may have started to work while the one before was looked at, so each look waits as the first did, out of the same
                     // ten minutes; a pass that has to give up leaves no trace, and the next start makes it again.
                     let candidates = cx.background_executor().spawn(async move { update_check::agents::candidates(&agent_dirs) }).await;
-                    let mut looks = Vec::new();
+                    let (mut looks, mut ways) = (Vec::new(), Vec::new());
                     for candidate in candidates {
                         if !looks.is_empty() {
                             cx.background_executor().timer(update_check::agents::PAUSE).await;
@@ -846,19 +866,21 @@ impl Workspace {
                             }
                         }
                         let curl = program.clone();
-                        looks.push(
-                            cx.background_executor()
-                                .spawn(async move {
-                                    let found = update_check::agents::look(&curl, &candidate);
-                                    (candidate.vendor, found)
-                                })
-                                .await,
-                        );
+                        let (vendor, found, facts) = cx
+                            .background_executor()
+                            .spawn(async move {
+                                let found = update_check::agents::look(&curl, &candidate);
+                                let facts = update_check::agents::facts(&curl, &candidate, &found);
+                                (candidate.vendor, found, facts)
+                            })
+                            .await;
+                        looks.push((vendor, found));
+                        ways.push((vendor, facts));
                     }
                     // What was found is put into the record as the window has it now: what the person did while the looks went on (`Later`)
                     // is theirs and stays.
                     let _ = this.update(cx, |this, cx| {
-                        let record = update_check::agents::learn(this.update.record.clone(), &looks, update_check::now());
+                        let record = update_check::agents::learn_with(this.update.record.clone(), &looks, &ways, update_check::now());
                         this.update_learn(record, true, cx);
                     });
                 }
@@ -896,6 +918,12 @@ impl Workspace {
         }
         let changed = asked && record != self.update.record;
         self.update.learn(record);
+        // The words of a tab whose line changed nothing are for the version that it could not take, as those of a line that ran here are: a look that finds a newer one offers the agent afresh.
+        let kept = &self.update.record;
+        self.update.follows.retain(|follow| {
+            !matches!(follow.stage, update_check::follow::Stage::Over(update_check::follow::Ending::DidNotTake { .. }))
+                || update_check::agents::offered(kept, follow.key).is_some_and(|newest| kept.is_stuck(follow.key, &newest))
+        });
         if changed {
             self.update.record.save(&self.update.path);
         }
@@ -1088,8 +1116,8 @@ impl Workspace {
                 self.open_update_list(window, cx);
                 return;
             }
-            // The line of a jump to a newer major line is typed and left, as `Open in Terminal` does it: nothing runs here.
-            Action::TypeLine { .. } => {
+            // The line of a jump to a newer major line is typed and left, as `Open in Terminal` does it: nothing runs here. A copy that nothing runs for is the same.
+            Action::TypeLine { .. } | Action::InTerminal { .. } => {
                 self.update_terminal_press(at, window, cx);
                 return;
             }
@@ -1104,7 +1132,7 @@ impl Workspace {
     /// `Open in Terminal` on the row at `at`, which says that its update needs the person: the line is typed into a new tab and the tab is followed, as `Update` did before
     /// it ran in place (`agent_update`), and the list is put away.
     pub(super) fn update_terminal_press(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Action::RunLine { key, .. } | Action::TypeLine { key, .. }) = self.update_rows().get(at).map(|row| row.action.clone()) else { return };
+        let Some(Action::RunLine { key, .. } | Action::TypeLine { key, .. } | Action::InTerminal { key, .. }) = self.update_rows().get(at).map(|row| row.action.clone()) else { return };
         self.agent_update_open_in_terminal(key, true, window, cx);
         self.update_card_done();
         self.close_update_list(window, cx);
@@ -1132,8 +1160,9 @@ impl Workspace {
             Some(run::State::Done { .. }) => Tail::Done,
             Some(run::State::Failed { .. } | run::State::Stayed { .. } | run::State::NeedsTerminal(_)) => Tail::Terminal,
             _ if self.agent_update_waits(key) => Tail::Waiting,
-            // A jump to a newer major line has the Terminal from the start: nothing is run for it.
-            _ if matches!(row.action, Action::TypeLine { .. }) && self.agent_update_button(key) => Tail::Terminal,
+            // A jump to a newer major line has the Terminal from the start: nothing is run for it. So has a copy that no line of its card reaches, and one whose line changed nothing for this version
+            // while the list was open (the row is made again when it is shut).
+            _ if (matches!(row.action, Action::TypeLine { .. } | Action::InTerminal { .. }) || self.agent_update_is_stuck(key)) && self.agent_update_button(key) => Tail::Terminal,
             _ => Tail::Button,
         }
     }

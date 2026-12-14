@@ -310,6 +310,16 @@ fn claude_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
     crate::sessions::claude_registry(look)
 }
 
+/// The release channel that `claude update` follows (the key `autoUpdatesChannel` of the agent's `settings.json`: `latest`, which is the default, or `stable`): `stable` is a version about a week
+/// older than the one that `latest` names, so a person on it is not given the newest of the card's feed (`update_feed::Channel`). The `stable` file stands beside `latest` in the same
+/// download place that the feed reads, and its body is a version as plain as `latest`'s is.
+pub const CHANNEL: super::update_feed::Channel = super::update_feed::Channel {
+    file: "settings.json",
+    key: "autoUpdatesChannel",
+    word: "stable",
+    newest: "https://downloads.claude.ai/claude-code-releases/stable",
+};
+
 /// How Claude Code says No at a permission ask: its refusing offer begins with `No` (`No, and tell Claude what to do differently (esc)`). Its place
 /// in the list is not the card's to say: it is the fourth offer of 2.1.289, where the third is `Yes, and switch to auto mode`, and the third of the builds
 /// before it, so a number would be a Yes at one and a No at the other. The window finds the offer by this word on the helper's screen

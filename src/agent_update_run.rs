@@ -16,6 +16,8 @@ use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::update_check::follow;
+// How a copy came, and the line that updates a copy of that way, are told where the check is (`update_check/way.rs`): the check says which copies are offered an update at all.
+pub use crate::update_check::way::{came_of, line_for};
 
 /// How long one update may run before it is ended. An update fetches and unpacks one program, so a line that is still going after ten minutes is
 /// waiting for something, and a Terminal is the place to see what.
@@ -329,7 +331,7 @@ impl Needs {
             Needs::Permission => tr!("Update is not allowed to write where it is installed").to_string(),
             Needs::Time => tr_f!("Update took more than {}", crate::elapsed::span(WITHIN.as_secs())),
             Needs::Program => tr!("Update could not find the agent in your shell").to_string(),
-            Needs::Way => tr!("Update has no line for the way it was installed").to_string(),
+            Needs::Way => tr!(crate::update_check::give::NO_LINE).to_string(),
         }
     }
 }
@@ -450,49 +452,6 @@ pub fn is_npm_line(line: &str) -> bool {
 /// Whether `program` is a copy that Homebrew put on the computer: the place it stands in, with every link followed, is in a `Cellar` or a `Caskroom`. A program that cannot be looked at is not taken for one.
 pub fn is_from_brew(program: &Path) -> bool {
     std::fs::canonicalize(program).is_ok_and(|place| place.components().any(|part| matches!(part.as_os_str().to_str(), Some("Cellar" | "Caskroom"))))
-}
-
-/// How a copy of an agent came to stand where it does, as far as its place says: the way decides which line can update it, and a line that is another way's changes another copy, or none.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Came {
-    /// Homebrew's: its place, with every link followed, is in a `Cellar` or a `Caskroom`.
-    Homebrew,
-    /// npm's: a program of a package that stands under a `node_modules`, in whichever prefix (Homebrew's own node has its prefix at `/opt/homebrew`, a version manager has its own): it is npm that put it there.
-    Npm,
-    /// Any other: the agent's own installer (`~/.local/bin`), the folders of bun, pnpm and yarn, a download. The agent's own update line is the way.
-    Own,
-}
-
-/// `came_by` for the program at `program`: its place with every link followed, or where it was given when it cannot be looked at.
-pub fn came_of(program: &Path) -> Came {
-    came_by(&std::fs::canonicalize(program).unwrap_or_else(|_| program.to_path_buf()))
-}
-
-/// What a place says of how the program that stands in it came: a `Cellar` or a `Caskroom` is Homebrew's, a `node_modules` is npm's (the folders of bun, pnpm and yarn are not: their packages stand under a
-/// `node_modules` that they made, `npm install -g` would put a second copy beside it, and the agent's own line is the way there), and anything else is the agent's own.
-pub fn came_by(place: &Path) -> Came {
-    let parts: Vec<&str> = place.components().filter_map(|part| part.as_os_str().to_str()).collect();
-    if parts.iter().any(|part| matches!(*part, "Cellar" | "Caskroom")) {
-        Came::Homebrew
-    } else if parts.iter().any(|part| matches!(*part, ".bun" | "pnpm" | ".pnpm" | "yarn" | ".yarn")) {
-        Came::Own
-    } else if parts.contains(&"node_modules") {
-        Came::Npm
-    } else {
-        Came::Own
-    }
-}
-
-/// The line that updates a copy of the agent with this card that `came` put there: the card's own update line for a copy of its own installer, the card's npm way for a copy of npm's, and
-/// `brew upgrade` of what the card's way with brew installs for a copy of Homebrew's (`brew install NAME` is the card's, `brew upgrade NAME` updates what it put there). None where the card has no
-/// such way: nothing is guessed for it, and the row is the Terminal's.
-pub fn line_for(spec: &crate::vendors::VendorSpec, came: Came) -> Option<String> {
-    let way = |label: &str| spec.install.iter().find(|way| way.label == label).map(|way| way.line);
-    match came {
-        Came::Own => spec.update_line.map(str::to_string),
-        Came::Homebrew => way("brew").and_then(|install| install.strip_prefix("brew install ").map(|rest| format!("brew upgrade {rest}"))),
-        Came::Npm => way("npm").map(str::to_string),
-    }
 }
 
 /// What a row says of an agent whose copy came with Homebrew and whose card has only an npm line for an update: the line that would be run puts a second copy of the agent under npm and leaves

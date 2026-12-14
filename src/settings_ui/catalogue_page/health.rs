@@ -152,7 +152,7 @@ pub(in crate::settings_ui) fn found_for(read: &Found, state: &State, said: Optio
         }
         State::NotFound | State::Found | State::Failed(_) => {}
     }
-    found.update = newer.map(|newer| Newest { installed: newer.installed.clone(), newest: newer.newest.clone() });
+    found.update = newer.map(|newer| Newest { installed: newer.installed.clone(), newest: newer.newest.clone(), give: newer.give.clone() });
     found
 }
 

@@ -9,6 +9,7 @@ use super::*;
 use crate::testkit::scratch::Scratch;
 #[cfg(unix)]
 use crate::update_check::agents::AgentLook;
+use crate::update_check::give::{Cause, Give, Reason, Source};
 use crate::vendors::{self, VendorId};
 use crate::welcome::Standing as Hooks;
 #[cfg(unix)]
@@ -31,13 +32,13 @@ fn fine(card: &VendorSpec) -> Found {
         hooks: Some(if card.hooks.is_some() { Hooks::Done } else { Hooks::Itself }),
         adapter: Some(AdapterFound { disk: OnDisk::Installed { version: pin.or(Some("1.0.0".into())), trial: false }, cached: None }),
         sessions: Some(Sessions::Counted { n: 3, more: false }),
-        update: Some(Newest { installed: "1.2.3".into(), newest: "1.2.3".into() }),
+        update: Some(Newest { installed: "1.2.3".into(), newest: "1.2.3".into(), give: Give::Quiet(Reason::Nothing) }),
         folder: Some(PathBuf::from("/agent")),
     }
 }
 
 fn newer() -> Option<Newest> {
-    Some(Newest { installed: "2.1.2".into(), newest: "2.1.310".into() })
+    Some(Newest { installed: "2.1.2".into(), newest: "2.1.310".into(), give: Give::Update })
 }
 
 fn fact_of(card: &VendorSpec, found: Found, kind: Kind) -> Fact {
@@ -237,8 +238,24 @@ fn a_newer_version_is_attention_with_the_cards_update_line_only_where_the_card_h
         assert_eq!(fact_of(card, Found { update: None, ..fine(card) }, Kind::Update).grade, Grade::Unknown, "{}: not asked is not told", card.key);
     }
     let claude = VendorId::Claude.spec();
-    let current = Found { update: Some(Newest { installed: "2.1.310".into(), newest: "2.1.310".into() }), ..fine(claude) };
+    let current = Found { update: Some(Newest { installed: "2.1.310".into(), newest: "2.1.310".into(), give: Give::Quiet(Reason::Nothing) }), ..fine(claude) };
     assert_eq!(fact_of(claude, current, Kind::Update).grade, Grade::Ok, "the same version is not newer");
+}
+
+#[test]
+fn a_newer_version_that_the_way_of_the_copy_has_not_got_is_no_fault_and_says_where_it_stands() {
+    let claude = VendorId::Claude.spec();
+    let held = Give::Quiet(Reason::Behind { source: Source::Channel("stable"), have: "2.1.300".into(), newest: "2.1.310".into() });
+    let found = Found { update: Some(Newest { installed: "2.1.300".into(), newest: "2.1.310".into(), give: held }), ..fine(claude) };
+    let fact = fact_of(claude, found, Kind::Update);
+    assert_eq!(fact.grade, Grade::Ok, "nothing is asked of the person for a version that the way cannot bring yet");
+    assert!(fact.note.contains("2.1.300") && fact.note.contains("2.1.310"), "it says where the copy stands: {}", fact.note);
+    assert_eq!(fact.fix, None);
+    // A copy that no line of its card reaches is told as an update that is out, with the card's own line to show.
+    let no_line = Found { update: Some(Newest { installed: "2.1.2".into(), newest: "2.1.310".into(), give: Give::Terminal(Cause::Way) }), ..fine(claude) };
+    let fact = fact_of(claude, no_line, Kind::Update);
+    assert_eq!(fact.grade, Grade::Attention("2.1.310 is out".into()));
+    assert_eq!(fact.fix, claude.update_line.map(|_| Fix::ShowUpdateLine));
 }
 
 #[test]
@@ -509,10 +526,10 @@ fn the_look_that_the_check_kept_is_read_as_it_is_and_a_file_that_is_not_ours_is_
     let dir = scratch.create().to_path_buf();
     let file = dir.join("update.json");
     std::fs::write(&file, r#"{"agents":[{"key":"claude","installed":"2.1.2","newest":"2.1.310"}],"answered":7}"#).unwrap();
-    let looks = found::kept_looks(&file);
+    let looks = found::kept_record(&file).agents;
     assert_eq!((looks.len(), looks[0].key.as_str(), looks[0].newest.as_str()), (1, "claude", "2.1.310"));
     std::fs::write(&file, b"this is not json").unwrap();
-    assert!(found::kept_looks(&file).is_empty());
+    assert!(found::kept_record(&file).agents.is_empty());
     assert!(file.exists() && !dir.join("update.json.bad").exists(), "a look that changes nothing: the file stays where it is");
-    assert!(found::kept_looks(&dir.join("absent.json")).is_empty());
+    assert!(found::kept_record(&dir.join("absent.json")).agents.is_empty());
 }

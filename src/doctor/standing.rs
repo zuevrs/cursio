@@ -251,20 +251,21 @@ pub(crate) fn sample_look() -> Look {
 #[cfg(test)]
 pub(crate) fn sample_look_at(home: &str) -> Look {
     use crate::agents_health::Newest;
+    use crate::update_check::give::{Give, Reason};
     use crate::vendors::VendorId;
     let found = |id: VendorId| match id {
         VendorId::Claude => Found {
             here: true,
             version: Some("2.1.2".to_string()),
             hooks: Some(Is::Some(6, 9)),
-            update: Some(Newest { installed: "2.1.2".to_string(), newest: "2.1.9".to_string() }),
+            update: Some(Newest { installed: "2.1.2".to_string(), newest: "2.1.9".to_string(), give: Give::Update }),
             ..Found::default()
         },
         VendorId::Codex => Found {
             here: true,
             version: Some("0.5.1".to_string()),
             hooks: Some(Is::Untrusted),
-            update: Some(Newest { installed: "0.5.1".to_string(), newest: "0.5.1".to_string() }),
+            update: Some(Newest { installed: "0.5.1".to_string(), newest: "0.5.1".to_string(), give: Give::Quiet(Reason::Nothing) }),
             ..Found::default()
         },
         _ => Found::default(),

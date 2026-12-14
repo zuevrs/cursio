@@ -124,9 +124,16 @@ impl Says {
 }
 
 /// What stands under an agent's name where a newer version is out: the two versions. A jump to a newer major line says what the agent says that its line does, which a person reads before it is typed into a
-/// Terminal. The page of the agent says the same under its pointer here.
+/// Terminal, and so does a copy that no line of its card reaches (the words of `Give::words`). The page of the agent says the same under its pointer here.
 pub(super) fn newer_hint(newer: &AgentNewer) -> String {
-    if newer.major().is_some() { newer.sentence() } else { format!("{} \u{2192} {}", version_word(&newer.installed), version_word(&newer.newest)) }
+    if newer.major().is_some() {
+        return newer.sentence();
+    }
+    let versions = format!("{} \u{2192} {}", version_word(&newer.installed), version_word(&newer.newest));
+    match newer.give.words().filter(|_| newer.line.is_some()) {
+        Some(why) => format!("{versions} \u{b7} {why}"),
+        None => versions,
+    }
 }
 
 /// What the window says of an update of an agent that it follows, as the one word of the page: a line that runs is `Updating`, one that took has nothing left to say (the words say which
@@ -394,13 +401,16 @@ impl SettingsView {
                 AgentRow { says, hint: said.words.clone(), press, copy: (says == Says::Failed).then(|| said.words.clone()) }
             }
             (None, Some(newer)) => {
-                let press = newer.line.is_some().then_some(if newer.major().is_some() { Press::Terminal } else { Press::Update });
+                let press = newer.line.is_some().then_some(if newer.major().is_some() || newer.give.is_terminal() { Press::Terminal } else { Press::Update });
                 AgentRow { says: Says::Available, hint: newer_hint(newer), press, copy: None }
             }
             (None, None) => {
                 if let Some((_, still)) = self.about.stuck.iter().find(|(one, _)| *one == vendor) {
                     let press = vendor.spec().update_line.is_some().then_some(Press::Terminal);
                     return AgentRow { says: Says::NeedsYou, hint: crate::agent_update_run::still_on(version_word(still)), press, copy: None };
+                }
+                if let Some((_, words)) = self.about.held.iter().find(|(one, _)| *one == vendor) {
+                    return AgentRow { says: Says::Waiting, hint: words.clone(), press: None, copy: None };
                 }
                 match self.about.newest_bad.iter().find(|(one, _)| *one == vendor) {
                     Some((_, newest)) => AgentRow { says: Says::Waiting, hint: tr_f!("The newest, {newest}, is known not to work yet", newest = version_word(newest)), press: None, copy: None },
@@ -438,7 +448,7 @@ impl SettingsView {
             seen.push(newer.vendor);
             things.push(self.updates_agent(newer.vendor, Some(newer), cx));
         }
-        for (vendor, _) in &self.about.stuck {
+        for (vendor, _) in self.about.stuck.iter().chain(&self.about.held) {
             if !seen.contains(vendor) {
                 seen.push(*vendor);
                 things.push(self.updates_agent(*vendor, None, cx));
@@ -515,6 +525,7 @@ impl SettingsView {
         let runnable = |newer: &&AgentNewer| {
             newer.line.is_some()
                 && newer.major().is_none()
+                && !newer.give.is_terminal()
                 && self.about.said.iter().find(|said| said.key == newer.vendor.spec().key).is_none_or(|said| said.button && !said.terminal)
         };
         self.about.agents.iter().filter(runnable).count()

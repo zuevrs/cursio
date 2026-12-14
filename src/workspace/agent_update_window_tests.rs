@@ -188,7 +188,13 @@ fn open_in_terminal_types_the_line_into_a_new_tab_follows_it_and_the_row_says_up
     // The shell is back: the version is read again, and the agent still says 2.1.2.
     in_front(cx, &terminal, "zsh");
     assert_eq!(settled(cx, &scene), Stage::Over(Ending::DidNotTake { still: "2.1.2".into() }));
-    assert_eq!(row(cx, &scene), ("Still on 2.1.2: it did not take".to_string(), true), "it did not take: the row says so and may be pressed again");
+    // Mended to the new fact (a line typed in a tab that changed nothing is remembered as tried, as one that ran here is): the pair is kept at once, and with no list open the rows are made again
+    // without it, so the mark counts nothing and the press that is left is the Terminal's. The old pin said that the row stayed, `may be pressed again` with the line that had just done nothing.
+    assert!(scene.2.read_with(cx, |ws, _| ws.update.record.is_stuck("claude", "2.1.9")), "the window keeps that this version was tried");
+    assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 0, "and does not count it");
+    assert!(scene.2.read_with(cx, |ws, _| ws.agent_update_opens_a_tab("claude")), "the press for it is the Terminal's");
+    let said = scene.2.read_with(cx, |ws, _| ws.agent_update_said());
+    assert!(matches!(&said[..], [one] if one.key == "claude" && one.button && one.terminal), "the page is told that the button it has is the Terminal's: {said:?}");
 }
 
 #[cfg(unix)]
@@ -393,17 +399,21 @@ fn the_window_follows_no_tab_it_did_not_open_for_an_update(cx: &mut TestAppConte
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn the_row_of_an_update_that_ended_is_said_once_in_the_list_and_the_next_opening_has_the_row_as_it_was(cx: &mut TestAppContext) {
+fn the_row_of_an_update_that_ended_without_a_change_is_said_while_the_list_is_open_and_is_not_made_again_for_that_version_once_it_is_shut(cx: &mut TestAppContext) {
+    // Mended to the new fact (the name said that `the next opening has the row as it was`, with the line that had just changed nothing offered again): the list that is open keeps the row with what
+    // happened, and the list that is shut lets it go, and the row is not made again for the version that the line could not take (`Record::is_stuck`).
     let scene = open(cx, "once");
+    let (handle, workspace) = (scene.1, scene.2.clone());
     press(cx, &scene, 0);
     let (_, terminal) = the_tab(cx, &scene);
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_update_list(window, cx))).unwrap();
     runs_ended_without_a_change(cx, &scene, &terminal);
-    let (handle, workspace) = (scene.1, scene.2.clone());
-    // The list opens: it says what happened. It is shut, and the next time it opens the row says what it said before.
+    assert_eq!(row(cx, &scene), ("Still on 2.1.2: it did not take".to_string(), true), "the list that was open keeps the row, with the Terminal's button to press");
+    assert!(scene.2.read_with(cx, |ws, _| ws.update.record.is_stuck("claude", "2.1.9")));
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_update_list(window, cx))).unwrap();
-    assert_eq!(row(cx, &scene).0, "Still on 2.1.2: it did not take");
-    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_update_list(window, cx))).unwrap();
-    assert_eq!(row(cx, &scene), ("2.1.2 \u{2192} 2.1.9".to_string(), true));
+    assert!(scene.2.read_with(cx, |ws, _| ws.update.rows.is_empty()), "the row is let go of with the words, and is not made again");
+    assert!(follows(cx, &scene).is_empty(), "what was seen is let go");
+    assert!(scene.2.read_with(cx, |ws, _| ws.agent_update_opens_a_tab("claude")), "the pair stays: the press for it is the Terminal's");
 }
 
 /// The line runs and ends with the agent saying the version it said before.
@@ -640,10 +650,16 @@ fn an_end_that_came_too_early_is_put_right_when_the_program_is_found_on_the_new_
         in_front(cx, &terminal, "claude");
         in_front(cx, &terminal, "zsh");
         assert_eq!(settled(cx, &scene), Stage::Over(Ending::DidNotTake { still: "2.1.3".into() }));
+        assert!(scene.2.read_with(cx, |ws, _| ws.update.record.is_stuck("claude", "2.1.9")), "the end that was read too early is remembered as it is read");
         becomes(&scene.3, "2.1.9");
         pass(cx, follow::POLL_EVERY);
         assert_eq!(stage_of(cx, &scene), Stage::Over(Ending::Took { now: "2.1.9".into() }));
-        assert_eq!(row(cx, &scene), ("Now on 2.1.9".to_string(), false));
+        // Mended to the new fact: the pair that was kept for the early end is let go of when the agent is found on the new version (`Record::unstick`), and with no list open the rows are made again,
+        // so there is no row of an agent that is on the newest: the page is told what happened (the old pin read `Now on 2.1.9` in the row of the list).
+        assert!(!scene.2.read_with(cx, |ws, _| ws.update.record.is_stuck("claude", "2.1.9")), "the agent took: nothing is remembered as tried");
+        assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 0, "nothing is newer");
+        let said = scene.2.read_with(cx, |ws, _| ws.agent_update_said());
+        assert!(matches!(&said[..], [one] if one.key == "claude" && !one.button), "the page says that it took: {said:?}");
     }
 }
 

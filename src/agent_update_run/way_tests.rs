@@ -2,6 +2,7 @@
 //! No test here runs a line.
 
 use super::*;
+use crate::update_check::way::{came_by, Came};
 use crate::vendors::VendorId::{self, Antigravity, Claude, Codex, Devin, Droid, Gemini, Omp, OpenCode, Pi};
 
 /// The place of a program with every link followed, the agent it belongs to, and the line that updates it (none: no line of the card does, and the row is the Terminal's).

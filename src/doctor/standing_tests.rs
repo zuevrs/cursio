@@ -5,6 +5,7 @@
 use super::standing::{AgentStanding, Hooks, Look, PluginLine, away, report_text, sample_look};
 use crate::agents_health::{Found, Kind, Newest};
 use crate::plugin_proto::{PluginStatus, PluginSummary};
+use crate::update_check::give::{Give, Reason};
 use crate::vendors::VendorId;
 use crate::welcome::Standing as Is;
 
@@ -17,7 +18,10 @@ fn here(version: &str, hooks: Option<Is>, update: Option<(&str, &str)>) -> Found
         here: true,
         version: Some(version.to_string()),
         hooks,
-        update: update.map(|(installed, newest)| Newest { installed: installed.to_string(), newest: newest.to_string() }),
+        update: update.map(|(installed, newest)| {
+            let give = if crate::update_version::is_newer(installed, newest) { Give::Update } else { Give::Quiet(Reason::Nothing) };
+            Newest { installed: installed.to_string(), newest: newest.to_string(), give }
+        }),
         ..Found::default()
     }
 }

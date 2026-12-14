@@ -19,6 +19,20 @@ pub struct Major {
     pub words: &'static str,
 }
 
+/// An agent whose own update follows a release channel that the person chose, one of which trails the newest version that its feed names (Claude Code: `stable` is about a week behind `latest`): the
+/// feed's own newest is then not what `Update` can bring, and the row must not promise it. The choice is read from the agent's own settings file, the key and nothing else of it, and Cursio never
+/// writes it. Where the file does not name the trailing channel, or there is no file, nothing is known and the feed's newest stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Channel {
+    /// The settings file of the agent, below its folder, and the key of it that holds the choice.
+    pub file: &'static str,
+    pub key: &'static str,
+    /// The word of that key for the channel that trails the feed, which is also what a row says of it.
+    pub word: &'static str,
+    /// The page of the same feed whose body is the newest version of that channel, read as a `Feed::Text` is.
+    pub newest: &'static str,
+}
+
 /// Where one agent's newest version is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Feed {

@@ -6195,6 +6195,10 @@ Update runs `{line}`.	«Обновить» запускает `{line}`.
 {versions} · `{line}` will {words}.	{versions} · `{line}` по словам самого агента: «{words}».
 The newest, {newest}, has this too, so an update does not help until a newer one is checked.	В самой новой версии, {newest}, это тоже есть, так что обновление не поможет, пока не проверена более новая.
 {out}. `{line}` will {words}.	{out}. `{line}` по словам самого агента: «{words}».
+Open in Terminal types `{line}`.	«Открыть в Терминале» набирает `{line}`.
+Homebrew has {have}; {newest} is out	В Homebrew версия {have}, а вышла {newest}
+npm has {have}; {newest} is out	В npm версия {have}, а вышла {newest}
+Its {channel} channel has {have}; {newest} is out	В его канале {channel} версия {have}, а вышла {newest}
 # The update that runs where Update is pressed: the row says how it goes (src/agent_update_run.rs, src/workspace/agent_update.rs)
 Updating	Обновляем
 Updating {at} of {of}	Обновляем {at} из {of}

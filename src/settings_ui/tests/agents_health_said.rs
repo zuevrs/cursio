@@ -30,7 +30,7 @@ fn fine() -> Found {
 }
 
 fn newest() -> Option<Newest> {
-    Some(Newest { installed: "2.1.2".into(), newest: "2.1.310".into() })
+    Some(Newest { installed: "2.1.2".into(), newest: "2.1.310".into(), give: crate::update_check::give::Give::Update })
 }
 
 fn said(vendor: VendorId, found: &Found, head: Head) -> Option<(Kind, String, Option<Fix>)> {
@@ -118,8 +118,8 @@ fn what_the_page_knows_is_laid_over_what_the_look_at_the_computer_found() {
     assert_eq!(found_for(&Found { signed_in: Some(true), ..read.clone() }, &State::Failed("no answer".into()), None, None).signed_in, Some(true), "a failed check changes nothing");
     // The newer version is the one that the About page's record says, which the head draws: none there is none here.
     assert_eq!(found_for(&read, &State::Found, None, None).update, None);
-    let record = about_page::AgentNewer { vendor: VendorId::Claude, installed: "2.1.2".into(), newest: "2.1.9".into(), line: None };
-    assert_eq!(found_for(&read, &State::Found, None, Some(&record)).update, Some(Newest { installed: "2.1.2".into(), newest: "2.1.9".into() }));
+    let record = about_page::AgentNewer { vendor: VendorId::Claude, installed: "2.1.2".into(), newest: "2.1.9".into(), line: None, give: crate::update_check::give::Give::Update };
+    assert_eq!(found_for(&read, &State::Found, None, Some(&record)).update, Some(Newest { installed: "2.1.2".into(), newest: "2.1.9".into(), give: crate::update_check::give::Give::Update }));
 }
 
 #[test]

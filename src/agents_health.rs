@@ -239,11 +239,13 @@ impl Health {
     }
 }
 
-/// The newest version that the last check of updates kept for an agent, and the version that ran when it looked.
+/// The newest version that the last check of updates kept for an agent, the version that ran when it looked, and what can be given to that copy (`give::can_give`): the page says `is out` only where
+/// something can bring it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Newest {
     pub installed: String,
     pub newest: String,
+    pub give: crate::update_check::give::Give,
 }
 
 /// What of an adapter was found on this computer.
@@ -535,9 +537,11 @@ fn update(card: &VendorSpec, found: &Found) -> Fact {
         return not_here(Kind::Update);
     }
     match &found.update {
-        Some(Newest { installed, newest }) if crate::update_version::is_newer(installed, newest) => {
+        Some(Newest { installed, newest, give }) if give.is_offered() => {
             Fact::attention(Kind::Update, format!("{newest} is out"), format!("{newest} is out, you have {installed}")).with(card.update_line.map(|_| Fix::ShowUpdateLine))
         }
+        // Behind, and nothing that this copy comes by has the newest yet: the fact says where it stands and asks nothing of the person.
+        Some(Newest { give, .. }) if give.words().is_some() => Fact::new(Kind::Update, Grade::Ok, give.words().unwrap_or_default()),
         Some(Newest { installed, .. }) => Fact::new(Kind::Update, Grade::Ok, format!("{installed} is the newest")),
         None if card.update_feed.is_asked_here() => Fact::new(Kind::Update, Grade::Unknown, "Not looked at yet, or the check is off"),
         None => Fact::new(Kind::Update, Grade::Unknown, "Its card names no place to ask"),

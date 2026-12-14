@@ -9,8 +9,10 @@
 //! before a byte of it is read. Nothing here is a window: the window's side (when to look, who waits for whom) is
 //! `workspace/update_notice.rs`, and every rule here has a literal test, the programs being stand-ins that a test stages itself.
 
+use super::give::{can_give, offered_newest, Cause, Give, Reason};
+use super::way::{self, Came};
 use super::{ask, asks_due, transport, Answer, Record, DAY};
-use crate::vendors::{update_feed::{self, Feed}, VendorId};
+use crate::vendors::{update_feed::{self, Feed}, VendorId, VendorSpec};
 use crate::{catalogue, update_version};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
@@ -63,6 +65,25 @@ pub enum Look {
     Silent { installed: String },
     /// Both are read.
     Told { installed: String, newest: String },
+}
+
+/// What a look found of the COPY that it looked at, besides its versions (`Look`): how it came to stand where it does (`way::came_of`), and what its way is known to bring. They are kept in the
+/// record (`Record::agents_ways`) and `give::can_give` asks them with the versions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Facts {
+    pub came: Came,
+    pub reach: Reach,
+}
+
+/// What is known of the newest version that the way of a copy brings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reach {
+    /// Nothing that is known limits it: what the feed names stands.
+    Open,
+    /// The copy follows a channel that trails the feed (`update_feed::Channel`), and this is the newest that channel names.
+    Is(String),
+    /// The copy follows such a channel and its page said nothing this time: what the look before found of it stands, and none is believed where there was none.
+    Unsaid,
 }
 
 /// The version in the line that a program prints for `--version`: the first word of it that reads as one (`2.1.2 (Claude Code)`,
@@ -170,6 +191,33 @@ pub fn look(curl: &OsStr, candidate: &Candidate) -> Look {
     }
 }
 
+/// What the look at one candidate found of the copy: how it came, and the newest that its way brings where that may trail the feed: one request for the page of the package that npm brings a copy of
+/// npm's from (where the card's feed is not that package), or for the channel's page of a copy of the agent's own installer whose settings name the channel that trails (`update_feed::Channel`).
+/// An agent whose version was not read is not looked at further.
+pub fn facts(curl: &OsStr, candidate: &Candidate, found: &Look) -> Facts {
+    let came = way::came_of(&candidate.program);
+    let spec = candidate.vendor.spec();
+    // A test reads none of the person's own settings (the home of the process is theirs): the folder is one that is not there, and `reach_on` is given a folder of the test's own where one is wanted.
+    let folder = if cfg!(test) { PathBuf::from("/nonexistent/agent-home") } else { spec.current_home() };
+    let reach = if matches!(found, Look::Unread) { Reach::Open } else { reach_on(spec, came, &folder, |feed| ask_feed(curl, feed)) };
+    Facts { came, reach }
+}
+
+/// What is known of the newest version that a copy of this way brings, for an agent whose folder is `folder`, asked with `ask` (one request at the most):
+/// - a copy of npm's follows the package that the card's way with npm installs (`way::npm_package`), whose page is asked where the card's feed is another place (a GitHub release comes before its package
+///   does), and not where the feed is that very package;
+/// - a copy of the agent's own installer follows the channel that its settings name, and where that is the one that trails the feed (`update_feed::Channel`) the channel's page is asked.
+///
+/// Any other way, any other agent, and a settings file that names no such channel say nothing is limited. A page that said nothing is `Unsaid`.
+pub(super) fn reach_on(spec: &VendorSpec, came: Came, folder: &Path, ask: impl FnOnce(Feed) -> Option<String>) -> Reach {
+    let page = match (came, way::npm_package(spec), spec.update_channel()) {
+        (Came::Npm, Some(package), _) if spec.update_feed != Feed::Npm(package) => Feed::Npm(package),
+        (Came::Own, _, Some(channel)) if super::channel::follows(folder, &channel) => Feed::Text(channel.newest),
+        _ => return Reach::Open,
+    };
+    ask(page).map_or(Reach::Unsaid, Reach::Is)
+}
+
 /// Why a version could not be read, in words that go after a colon (`io_words`: lower case, no full stop): the card has no way to ask for it,
 /// the program did not start or did not answer in time, it ended with an error, or it said something that has no version in it.
 pub const NO_WAY: &str = "this agent has no known way to say it";
@@ -266,12 +314,39 @@ pub fn learn(mut record: Record, looks: &[(VendorId, Look)], now: u64) -> Record
     record
 }
 
-/// An agent that has a newer version out: its card, the version that runs and the newest.
+/// `learn`, and with the versions what each look found of the copy (`facts`): the ways that the record keeps are made again from them, for the agents that the pass found (`Record::agents_ways`).
+/// A copy of the agent's own installer with nothing known to limit it has no entry, which is what a record of an older build says of every agent.
+pub fn learn_with(record: Record, looks: &[(VendorId, Look)], found: &[(VendorId, Facts)], now: u64) -> Record {
+    let mut record = learn(record, looks, now);
+    let before = std::mem::take(&mut record.agents_ways);
+    for (vendor, facts) in found {
+        let key = vendor.spec().key;
+        if !record.agents.iter().any(|look| look.key == key) {
+            continue;
+        }
+        let kept = || before.iter().find(|entry| entry.split(' ').next() == Some(key)).and_then(|entry| entry.split(' ').nth(2)).map(str::to_string);
+        let reach = match &facts.reach {
+            Reach::Open => None,
+            Reach::Is(newest) => Some(newest.clone()),
+            Reach::Unsaid => kept(),
+        };
+        match (facts.came.word(), reach) {
+            (None, None) => {}
+            (Some(word), None) => record.agents_ways.push(format!("{key} {word}")),
+            (word, Some(reach)) => record.agents_ways.push(format!("{key} {} {reach}", word.unwrap_or("own"))),
+        }
+    }
+    record
+}
+
+/// An agent that has a newer version out: its card, the version that runs, the newest, and what can be given to the copy (`give::can_give`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Newer {
     pub vendor: VendorId,
     pub installed: String,
     pub newest: String,
+    /// `Update` or `Open in Terminal`: the other answers are not rows.
+    pub give: Give,
 }
 
 impl Newer {
@@ -288,40 +363,72 @@ pub fn jump_of(vendor: VendorId, installed: &str, newest: &str) -> Option<update
     vendor.spec().update_major.filter(|_| update_version::is_newer_major(installed, newest))
 }
 
-/// The agents of a record that have a newer version out, in the order of the Agents page: the ones whose card still names a place for its
-/// newest version (a record that an older build kept may name an agent that has none) and whose two versions say that one is newer, and not the ones whose update line ran to its end and left
-/// the agent where it was while that version was the newest (`Record::is_stuck`: a line that cannot take it is not offered again for that version), and not the ones whose
-/// newest version is itself one that their card knows not to work (`catalogue::update_mends`: an update would give the same fault back, so there is nothing to offer, and the Agents page
-/// says so in a line of its own). Every other agent has no entry and no error. The notice's rows, the Agents page's lines and the count on its entry are all made from this.
-pub fn newer(record: &Record) -> Vec<Newer> {
-    in_page_order()
-        .filter_map(|vendor| {
-            let spec = vendor.spec();
-            let look = record.agents.iter().find(|look| look.key == spec.key)?;
-            (spec.update_feed.is_told()
-                && update_version::is_newer(&look.installed, &look.newest)
-                && !record.is_stuck(spec.key, &look.newest)
-                && catalogue::update_mends(spec, Some(&look.newest)))
-            .then(|| Newer { vendor, installed: look.installed.clone(), newest: look.newest.clone() })
-        })
-        .collect()
+/// What a record says of one agent that it has a look of and whose card names a place for its newest version (a record that an older build kept may name an agent that has none): the two versions, what
+/// can be given to the copy (`give::can_give`, with the way that the look found for it and what was tried of it), and whether the pair was tried and left the agent where it was. The ONE place
+/// that puts the versions and the way together: the notice's rows, the Agents page's lines, the count on its entry, `Update all`, the mark and the doctor are all made from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer {
+    pub vendor: VendorId,
+    pub installed: String,
+    pub newest: String,
+    pub give: Give,
+    /// The update line ran to its end and left the agent where it was while this was the newest (`Record::is_stuck`): a line that cannot take it is not offered again for that version.
+    pub kept: bool,
 }
 
-/// The agents that `newer` leaves out because their update line ran to its end and left them where they were (`Record::is_stuck`), while their newest version is still the one that was
-/// tried: a row of the Updates page says so and sends the person to a Terminal, where the line that did nothing is not offered again. A newer version that is out later has no entry here, and
-/// `newer` has it.
+/// The offer of one agent: none where the record has no look of it or its card names no place for its newest version.
+pub fn offer_of(record: &Record, vendor: VendorId) -> Option<Offer> {
+    let spec = vendor.spec();
+    let look = record.agents.iter().find(|look| look.key == spec.key)?;
+    if !spec.update_feed.is_told() {
+        return None;
+    }
+    let (came, reach) = record.way_of(spec.key);
+    let mut give = can_give(spec, came, &look.installed, &look.newest, reach);
+    // What a press gives is the version that the way brings (`give::offered_newest`), and what was tried is kept for that version (the pairs of `Record::stick` and `Record::by_hand`): a feed that
+    // moves on while the way stays where it was does not bring a row back for a line that has just done nothing. A line that was run in place and needed the person stays the Terminal's for the version it
+    // was tried for, whether or not the words of that run are held.
+    let newest = offered_newest(spec, came, &look.installed, &look.newest, reach);
+    if give == Give::Update && record.is_by_hand(spec.key, &newest) {
+        give = Give::Terminal(Cause::Tried);
+    }
+    let kept = record.is_stuck(spec.key, &newest);
+    Some(Offer { vendor, installed: look.installed.clone(), newest, give, kept })
+}
+
+/// The version that a press of the agent with this key is for in `record` (`Offer::newest`): the one that is kept when the line changed nothing or needed the person. None where the record has no offer
+/// of it.
+pub fn offered(record: &Record, key: &str) -> Option<String> {
+    offer_of(record, crate::vendors::by_key(key)?).map(|offer| offer.newest)
+}
+
+/// The offers of a record that are rows, in the order of the Agents page, with the ones that are not of the same kind left out by `keep`: those whose newest version is itself one that their card knows
+/// not to work (`catalogue::update_mends`: an update would give the same fault back, so there is nothing to offer, and the Agents page says so in a line of its own) are not among them.
+fn offers_where(record: &Record, keep: impl Fn(&Offer) -> bool) -> Vec<Offer> {
+    in_page_order().filter_map(|vendor| offer_of(record, vendor)).filter(|offer| keep(offer) && catalogue::update_mends(offer.vendor.spec(), Some(&offer.newest))).collect()
+}
+
+fn newer_of(offer: Offer) -> Newer {
+    Newer { vendor: offer.vendor, installed: offer.installed, newest: offer.newest, give: offer.give }
+}
+
+/// The agents of a record that have a newer version out that can be offered to the copy that runs, in the order of the Agents page: `Update` for a copy whose way has a line, `Open in Terminal` for
+/// one whose way has none, and not the ones whose update line ran to its end and left the agent where it was while that version was the newest (`Offer::kept`), and not the ones whose way is known to
+/// bring nothing newer yet (`held`). Every other agent has no entry and no error. The notice's rows, the Agents page's lines and the count on its entry are all made from this.
+pub fn newer(record: &Record) -> Vec<Newer> {
+    offers_where(record, |offer| offer.give.is_offered() && !offer.kept).into_iter().map(newer_of).collect()
+}
+
+/// The agents that `newer` leaves out because their update line ran to its end and left them where they were (`Offer::kept`), while their newest version is still the one that was tried: a row of
+/// the Updates page says so and sends the person to a Terminal, where the line that did nothing is not offered again. A newer version that is out later has no entry here, and `newer` has it.
 pub fn stuck(record: &Record) -> Vec<Newer> {
-    in_page_order()
-        .filter_map(|vendor| {
-            let spec = vendor.spec();
-            let look = record.agents.iter().find(|look| look.key == spec.key)?;
-            (spec.update_feed.is_told()
-                && update_version::is_newer(&look.installed, &look.newest)
-                && record.is_stuck(spec.key, &look.newest)
-                && catalogue::update_mends(spec, Some(&look.newest)))
-            .then(|| Newer { vendor, installed: look.installed.clone(), newest: look.newest.clone() })
-        })
-        .collect()
+    offers_where(record, |offer| offer.give.is_offered() && offer.kept).into_iter().map(newer_of).collect()
+}
+
+/// The agents that have a newer version out and are offered nothing for it, because the way their copy came by is known to bring no newer one yet (`Reason::Behind`): the Updates page says what the way
+/// has, and nothing else counts or lists them.
+pub fn held(record: &Record) -> Vec<Offer> {
+    offers_where(record, |offer| matches!(offer.give, Give::Quiet(Reason::Behind { .. })))
 }
 
 /// The whole look on a record in hand, with no window: when it is `due`, each candidate in `dirs` is looked at in turn with `pause`
@@ -331,14 +438,16 @@ pub fn check(curl: &OsStr, dirs: &[PathBuf], record: Record, now: u64, pause: Du
     if !due(&record, now) {
         return record;
     }
-    let mut looks = Vec::new();
+    let (mut looks, mut found) = (Vec::new(), Vec::new());
     for candidate in candidates(dirs) {
         if !looks.is_empty() && !pause.is_zero() {
             std::thread::sleep(pause);
         }
-        looks.push((candidate.vendor, look(curl, &candidate)));
+        let seen = look(curl, &candidate);
+        found.push((candidate.vendor, facts(curl, &candidate, &seen)));
+        looks.push((candidate.vendor, seen));
     }
-    learn(record, &looks, now)
+    learn_with(record, &looks, &found, now)
 }
 
 /// `check` on what `path` holds, keeping what came there: the whole of a look as the tests run it.

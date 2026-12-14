@@ -305,7 +305,7 @@ fn an_agent_with_a_newer_version_has_its_row_and_update_goes_to_the_window_and_u
         })
         .detach();
     });
-    let newer = |vendor: VendorId, line: &'static str| AgentNewer { vendor, installed: "1.0.0".to_string(), newest: "1.1.0".to_string(), line: Some(line) };
+    let newer = |vendor: VendorId, line: &'static str| AgentNewer { vendor, installed: "1.0.0".to_string(), newest: "1.1.0".to_string(), line: Some(line), give: crate::update_check::give::Give::Update };
     cx.update(|cx| {
         view.update(cx, |view, cx| {
             view.about.agents = vec![newer(VendorId::Claude, "claude update")];
@@ -483,7 +483,7 @@ fn the_card_shows_seven_rows_at_most_and_the_agents_that_are_up_to_date_and_do_n
     // An agent that has something to say is never put behind: it goes to the head of the list and stays in the card, and one of the quiet ones that were in it goes behind `More` in its place.
     cx.update(|cx| {
         view.update(cx, |view, cx| {
-            view.about.agents = vec![AgentNewer { vendor: VendorId::Grok, installed: "1.0.0".to_string(), newest: "1.1.0".to_string(), line: Some("grok update") }];
+            view.about.agents = vec![AgentNewer { vendor: VendorId::Grok, installed: "1.0.0".to_string(), newest: "1.1.0".to_string(), line: Some("grok update"), give: crate::update_check::give::Give::Update }];
             cx.notify();
         })
     });

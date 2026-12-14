@@ -5,6 +5,7 @@
 //! `agent`). No real `curl`, no real agent, no network and no environment is read: the programs and the places they are searched in are given.
 
 use super::agents::*;
+use super::give::Give;
 use super::latest_url;
 use super::{Record, DAY};
 #[cfg(unix)]
@@ -537,7 +538,7 @@ fn an_agent_whose_newest_version_is_inside_the_window_of_its_card_has_no_newer_v
     let card = VendorId::Gemini.spec().known_bad[0];
     let (inside, outside) = (card.from, card.before);
     let rows = |installed: &str, newest: &str| newer(&Record { agents: vec![found("gemini", installed, newest)], ..Record::default() });
-    let one = |installed: &str, newest: &str| Newer { vendor: VendorId::Gemini, installed: installed.into(), newest: newest.into() };
+    let one = |installed: &str, newest: &str| Newer { vendor: VendorId::Gemini, installed: installed.into(), newest: newest.into(), give: Give::Update };
     assert!(rows("0.60.0", inside).is_empty(), "behind, and the newest is the first version of the window");
     assert!(rows(inside, "0.72.1").is_empty(), "behind inside the window, and the newest is inside it too");
     assert_eq!(rows(inside, outside), [one(inside, outside)], "the newest is the first version out of the window: an update mends it");
@@ -562,7 +563,7 @@ fn the_agents_that_have_a_newer_version_are_the_ones_whose_two_versions_say_so_i
         ],
         ..Record::default()
     };
-    let older = |vendor: VendorId, installed: &str, newest: &str| Newer { vendor, installed: installed.into(), newest: newest.into() };
+    let older = |vendor: VendorId, installed: &str, newest: &str| Newer { vendor, installed: installed.into(), newest: newest.into(), give: Give::Update };
     // Mended to the new fact (the real look of 2026-11-21): dsh has a feed, so its newer version is a row, after Gemini CLI where the Agents page has it; the card with no feed that this
     // line named was dsh.
     assert_eq!(

@@ -1097,6 +1097,9 @@ mod agent_update_in_place_tests;
 // What the window tells the Settings window of the versions while an update runs, and what a line that changed nothing leaves behind (the mark, the count, the press).
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_update_told_tests;
+// What the window offers for a copy that its card's lines cannot reach or its way has not got yet, and what a line that needed the person leaves behind.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_update_reach_tests;
 // `/upgrade` in a Thread: the same update, begun by the Thread, and the lines that the Thread says of it.
 #[cfg(all(test, feature = "offscreen", unix))]
 mod agent_update_thread_tests;

@@ -55,7 +55,7 @@ pub(super) fn back_to_the_agent(cx: &mut TestAppContext, handle: AnyWindowHandle
 
 /// What the check found of one agent, with the line its card updates it by.
 pub(super) fn newer(vendor: VendorId, installed: &str, newest: &str) -> AgentNewer {
-    AgentNewer { vendor, installed: installed.into(), newest: newest.into(), line: vendor.spec().update_line }
+    AgentNewer { vendor, installed: installed.into(), newest: newest.into(), line: vendor.spec().update_line, give: crate::update_check::give::Give::Update }
 }
 
 /// The file that an agent makes for itself the first time it runs and that its hooks go into, with a key of its own in it as a person's has: Devin's `config.json` and Hermes Agent's

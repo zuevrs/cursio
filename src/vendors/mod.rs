@@ -2592,6 +2592,15 @@ impl VendorSpec {
             _ => refusal::NO_REFUSAL,
         }
     }
+
+    /// The release channel of this agent's own update that trails the newest version of its feed, where it has one (`update_feed::Channel`: Claude Code's `stable`). A method and not a field of the
+    /// card, as `terminal_stop` and `refusal` are, so that the cards that have none are not touched by it.
+    pub const fn update_channel(&self) -> Option<update_feed::Channel> {
+        match self.id {
+            VendorId::Claude => Some(claude::CHANNEL),
+            _ => None,
+        }
+    }
 }
 
 impl VendorId {

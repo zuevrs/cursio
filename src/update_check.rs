@@ -36,15 +36,18 @@
 //! `repo_from`) and has literal tests; what is run is `ask` and `run`, tested on a stand-in `curl` that is a script of the test's own.
 
 pub mod agents;
+pub mod channel;
 pub mod download;
 pub mod feed;
 pub mod follow;
+pub mod give;
 pub mod now;
 pub mod official;
 pub mod retry;
 pub mod route;
 pub mod signed;
 pub mod transport;
+pub mod way;
 
 use crate::{atomic_file, update_version};
 use serde::{Deserialize, Serialize};
@@ -256,6 +259,13 @@ pub struct Record {
     /// `KEY VERSION` of each agent whose update line ran to its end and left it on the version it was on (one entry for each agent): that newest version is not offered again, and the
     /// next one that is out is (`stick`, `is_stuck`; `agents::newer` leaves such a pair out).
     pub agents_stuck: Vec<String>,
+    /// `KEY WAY` or `KEY WAY VERSION` of each agent whose copy the last look found to be one that its own installer's line does not simply update: `brew` or `npm` for the way it came
+    /// (`way::Came::word`; an entry with another word is the agent's own), and after it the newest version that way is known to bring where that is not the feed's (`give::can_give`).
+    /// None for an agent that came by its own installer with nothing known of a limit: a record that says nothing about it is the old behaviour.
+    pub agents_ways: Vec<String>,
+    /// `KEY VERSION` of each agent whose update line was run in place while that version was the newest, and needed the person (a password, an answer, a place it may not write, or it failed): the
+    /// button of that pair is `Open in Terminal` from then on, whether or not the words of the run are held (`by_hand`, `is_by_hand`). One entry for each agent; a newer version is offered afresh.
+    pub agents_by_hand: Vec<String>,
     /// The version of Cursio that ran last, as this file last heard it from the window: the first start of another version shows `What's new`
     /// once (`workspace/whats_new.rs`), and a start with none here (the first ever, or a file that could not be read) shows nothing and writes it.
     pub last_run_version: String,
@@ -297,6 +307,8 @@ impl Record {
         record.agents.truncate(crate::vendors::VendorId::ALL.len());
         record.agents_shown.truncate(crate::vendors::VendorId::ALL.len());
         record.agents_stuck.truncate(crate::vendors::VendorId::ALL.len());
+        record.agents_ways.truncate(crate::vendors::VendorId::ALL.len());
+        record.agents_by_hand.truncate(crate::vendors::VendorId::ALL.len());
         // The words of a failed download are drawn on the About page: one line, cut by whole letters, with no control character in it.
         record.download_words.retain(|letter| !letter.is_control());
         record.download_words = crate::graphemes::head(&record.download_words, 200).to_string();
@@ -328,6 +340,34 @@ impl Record {
     pub fn stick(&mut self, key: &str, newest: &str) {
         self.agents_stuck.retain(|stuck| stuck.split_once(' ').map(|(has, _)| has) != Some(key));
         self.agents_stuck.push(format!("{key} {newest}"));
+    }
+
+    /// Forgets what `stick` kept of the agent with this key, and says whether there was something: the agent has moved to another version since the line that was said to change nothing ended (a tab
+    /// whose end was read too early), so that is no more what is known of it.
+    pub fn unstick(&mut self, key: &str) -> bool {
+        let before = self.agents_stuck.len();
+        self.agents_stuck.retain(|stuck| stuck.split_once(' ').map(|(has, _)| has) != Some(key));
+        self.agents_stuck.len() != before
+    }
+
+    /// Whether the update line of the agent with this key, run in place while `newest` was the newest, needed the person: its button is `Open in Terminal` for that version.
+    pub fn is_by_hand(&self, key: &str, newest: &str) -> bool {
+        self.agents_by_hand.iter().any(|by_hand| by_hand.split_once(' ') == Some((key, newest)))
+    }
+
+    /// Keeps that the update line of the agent with this key needed the person while `newest` was the newest. One entry for each agent: a newer version that comes later is offered afresh.
+    pub fn by_hand(&mut self, key: &str, newest: &str) {
+        self.agents_by_hand.retain(|by_hand| by_hand.split_once(' ').map(|(has, _)| has) != Some(key));
+        self.agents_by_hand.push(format!("{key} {newest}"));
+    }
+
+    /// How the copy of the agent with this key came and the newest version its way is known to bring, as the last look kept them (`agents_ways`): the agent's own installer and none known where
+    /// the file says nothing, which is what a record of an older build is. A version that is no version (a file that someone changed) is none.
+    pub fn way_of(&self, key: &str) -> (way::Came, Option<&str>) {
+        let Some(entry) = self.agents_ways.iter().find(|entry| entry.split(' ').next() == Some(key)) else { return (way::Came::Own, None) };
+        let mut words = entry.split(' ').skip(1);
+        let came = words.next().map_or(way::Came::Own, way::Came::from_word);
+        (came, words.next().filter(|reach| update_version::is_version(reach)))
     }
 
     /// The version that is newer than `installed`, when the last answer named one.
@@ -500,3 +540,9 @@ mod modes_tests;
 // A failed look is never the last word: the pauses before the next, the record that it is made for, and a network that is down at the first ask and up at the second.
 #[cfg(test)]
 mod look_again_tests;
+// What an update can be given to a copy: the one function every offer asks, the table of the cards' ways, and what a record makes of it.
+#[cfg(test)]
+mod give_tests;
+// The release channel that the person follows, and the one page that is asked for what a way brings.
+#[cfg(test)]
+mod channel_tests;

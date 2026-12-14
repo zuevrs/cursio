@@ -11,6 +11,7 @@ use crate::catalogue::Entry;
 use crate::remote::Build;
 use crate::session::{Holder, Turn};
 use crate::update_check::download::{self, Standing};
+use crate::update_check::give::Give;
 use crate::update_check::official::{self, Verdict};
 use crate::update_check::signed::{self, Trust};
 use crate::update_check::{self, Record};
@@ -174,6 +175,8 @@ pub(super) struct AgentNewer {
     pub(super) newest: String,
     /// The line that updates it, which the page's `Update` types into a new tab (none: told, with no button).
     pub(super) line: Option<&'static str>,
+    /// What can be given to the copy that runs (`update_check::give::can_give`): `Update` where a line of its card reaches it, and the Terminal's where none does or where the line needed the person.
+    pub(super) give: Give,
 }
 
 impl AgentNewer {
@@ -214,6 +217,12 @@ impl AgentNewer {
         update_check::agents::stuck(record).into_iter().map(|found| (found.vendor, found.installed)).collect()
     }
 
+    /// The agents of `record` that are out of reach of a newer version that is out: the way that their copy came by is known to have no newer one than it has (`Give::Quiet`), each with the words that say
+    /// where it stands (`Homebrew has 1.2.3; 1.2.4 is out`). The page says them in the place of an `Update` that would change nothing.
+    pub(super) fn held_in(record: &Record) -> Vec<(crate::vendors::VendorId, String)> {
+        update_check::agents::held(record).into_iter().filter_map(|found| found.give.words().map(|words| (found.vendor, words))).collect()
+    }
+
     /// The agents of `record` that the look found a newer version of, in the order of the Agents page, each with the line that its card updates it by (none: it is told and
     /// has no button). `About::read` takes them from the file of the check, and a test takes them from a record that a look of its own made.
     pub(super) fn found_in(record: &Record) -> Vec<AgentNewer> {
@@ -221,7 +230,7 @@ impl AgentNewer {
             .into_iter()
             .map(|found| {
                 let major = found.major();
-                AgentNewer { vendor: found.vendor, installed: found.installed, newest: found.newest, line: major.map(|major| major.line).or(found.vendor.spec().update_line) }
+                AgentNewer { vendor: found.vendor, installed: found.installed, newest: found.newest, line: major.map(|major| major.line).or(found.vendor.spec().update_line), give: found.give }
             })
             .collect()
     }
@@ -353,6 +362,9 @@ pub(super) struct About {
     /// The agents that are behind and whose update line ran to its end and left them where they were (`update_check::agents::stuck`), each with the version that runs: the page does not offer the same
     /// press again, it says so and sends the person to a Terminal. The window tells the page this too (`SettingsView::agent_versions`), so that the page is as true as the window is.
     pub(super) stuck: Vec<(crate::vendors::VendorId, String)>,
+    /// The agents that are behind and that nothing the page could press brings the newest to: the way their copy came by is known to have no newer version than it has, each with the words that say so
+    /// (`update_check::give::Give::words`). The page says them in the place of an `Update` that would change nothing.
+    pub(super) held: Vec<(crate::vendors::VendorId, String)>,
     /// Whether the path of the settings file was copied by the page's button since the page was opened: the button says `Copied` then. `read`
     /// starts it again, and the page is read whenever it is opened, so a page that is opened again says `Copy path` again.
     pub(super) path_copied: bool,
@@ -419,6 +431,7 @@ impl About {
             looks: Vec::new(),
             newest_bad: Vec::new(),
             stuck: Vec::new(),
+            held: Vec::new(),
             path_copied: false,
             version_copied: false,
             checked: None,
@@ -449,6 +462,7 @@ impl About {
         let looks = record.agents.clone();
         let newest_bad = AgentNewer::newest_bad_in(&record);
         let stuck = AgentNewer::stuck_in(&record);
+        let held = AgentNewer::held_in(&record);
         let standing = match Record::path().parent() {
             Some(root) if repo.is_some() => download::standing(&record, &installed, root),
             _ => Standing::Nothing,
@@ -457,7 +471,7 @@ impl About {
         let stamp = std::env::current_exe().ok().and_then(|exe| official::stamp(&installed, &exe));
         // A build that is told no repository (a build of the source) has no release to be checked against, as one that holds no key has none.
         let official = official::standing(&record, &installed, stamp.as_deref(), on, repo.is_some() && signed::this_build_key().is_some());
-        About { installed, newer, agents, looks, newest_bad, stuck, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, ending: false, end_failed: None, log: ServerLog::default(), inside: Told::default(), follows: None, wait_timer: None }
+        About { installed, newer, agents, looks, newest_bad, stuck, held, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, ending: false, end_failed: None, log: ServerLog::default(), inside: Told::default(), follows: None, wait_timer: None }
     }
 
     /// `5 minutes ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
@@ -782,6 +796,7 @@ impl SettingsView {
             self.about.looks = record.agents.clone();
             self.about.newest_bad = AgentNewer::newest_bad_in(record);
             self.about.stuck = AgentNewer::stuck_in(record);
+            self.about.held = AgentNewer::held_in(record);
         }
         cx.notify();
     }

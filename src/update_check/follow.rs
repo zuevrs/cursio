@@ -166,9 +166,10 @@ pub struct Said {
 }
 
 impl Said {
-    /// What the follow of the agent with this key says at this stage; none while the line only waits for Return, where the row says what it always did.
+    /// What the follow of the agent with this key says at this stage; none while the line only waits for Return, where the row says what it always did. A line that ended in the tab and left the agent
+    /// where it was is not offered again for that version, so the button that stays is the Terminal's (`Open in Terminal`), as for a line that ended so in the window.
     pub fn of(key: &'static str, stage: &Stage) -> Option<Said> {
-        Some(Said { key, words: stage.sentence()?, button: stage.has_button(), terminal: false })
+        Some(Said { key, words: stage.sentence()?, button: stage.has_button(), terminal: matches!(stage, Stage::Over(Ending::DidNotTake { .. })) })
     }
 }
 
