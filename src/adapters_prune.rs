@@ -170,13 +170,36 @@ pub(crate) fn old_folders(home: &Path, in_use: &BTreeSet<String>) -> Vec<PathBuf
     old
 }
 
-/// Takes the old folders away and says how many went. Nothing goes while the running programs cannot be listed, and never a folder that one runs from: it is asked for the moment of
-/// the removal, not for the moment that a person saw the button.
-pub(crate) fn remove_old(home: &Path) -> usize {
-    let Some(used) = in_use(home) else { return 0 };
-    let gone = old_folders(home, &used).into_iter().filter(|path| fs::remove_dir_all(path).is_ok()).count();
+/// What a removal of the old folders came to: how many went, and why one stayed (the first cause, in the words that go after a colon), or why none could be taken where the running programs
+/// could not be listed. None where nothing is left that should have gone.
+pub(crate) struct Removed {
+    pub(crate) gone: usize,
+    pub(crate) why: Option<String>,
+}
+
+/// Why nothing is taken away where the running programs cannot be listed: a folder that one runs from must not go, and there is no telling which.
+const UNLISTED: &str = tr_const!("Cursio could not tell which versions are in use");
+
+/// Takes the old folders away and says how many went and, where one stayed, why. Nothing goes while the running programs cannot be listed, and never a folder that one runs from: it is asked
+/// for the moment of the removal, not for the moment that a person saw the button.
+pub(crate) fn remove_old_told(home: &Path) -> Removed {
+    let Some(used) = in_use(home) else { return Removed { gone: 0, why: Some(tr!(UNLISTED).to_string()) } };
+    let (mut gone, mut why) = (0, None);
+    for path in old_folders(home, &used) {
+        match fs::remove_dir_all(&path) {
+            Ok(()) => gone += 1,
+            Err(error) => {
+                why.get_or_insert_with(|| crate::io_words::why(&error));
+            }
+        }
+    }
     for adapter in known() {
         forget_warmed(home, &adapter);
     }
-    gone
+    Removed { gone, why }
+}
+
+/// Takes the old folders away and says how many went.
+pub(crate) fn remove_old(home: &Path) -> usize {
+    remove_old_told(home).gone
 }

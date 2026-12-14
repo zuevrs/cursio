@@ -95,6 +95,9 @@ pub(super) struct Diagnostics {
     pub(super) asked: Option<Reset>,
     /// The resets that were done since the page was last looked at: their buttons say `Done`.
     pub(super) done: Vec<Reset>,
+    /// Why the last `Remove old versions` left some of them where they were (the cause, in the words that go after a colon): the line of the adapters says so in place of its own until the button is pressed
+    /// again or the page is looked at again.
+    pub(super) removal_failed: Option<String>,
 }
 
 /// How the count of the folder that Cursio keeps stands: out (it is made in the background), or in.
@@ -102,6 +105,8 @@ pub(super) struct Diagnostics {
 pub(super) enum Kept {
     Counting,
     Counted(crate::storage::Usage),
+    /// The old versions are being taken away (`Remove old versions` was pressed): the count that stood is kept until the new one is in.
+    Removing(crate::storage::Usage),
 }
 
 /// How a line is inked: quiet for what is as it is, good for what works, care for what the person may look at.
@@ -134,8 +139,8 @@ enum Control {
     ShowData,
     /// `Copy path` on the file that the settings are kept in.
     SettingsFile,
-    /// The size of the adapters, and `Remove old versions` beside it where there are versions that nothing runs from and that are not the newest.
-    Adapters { text: String, probe: String, remove: bool },
+    /// The size of the adapters, and `Remove old versions` beside it where there are versions that nothing runs from and that are not the newest; the button says it is at work while they are taken away.
+    Adapters { text: String, probe: String, remove: bool, removing: bool },
     /// `Check again`: the computer is looked at again.
     Again,
     /// `Copy diagnostics`, once there is a look to copy.
@@ -173,11 +178,12 @@ enum Part {
 /// What Cursio keeps on this computer: the row that says how much disk its own folder takes and where it is (it goes in the card, and so does the row of the adapters while some of their versions are
 /// old), then the kinds in it (behind `More`). The only thing here that deletes is `Remove old versions` on the adapters; for the rest it tells, and `Show folder` is how a person goes to what they
 /// want to clear.
-fn storage_parts(kept: Kept) -> (Vec<Part>, Vec<Part>) {
+fn storage_parts(kept: Kept, removal_failed: Option<&str>) -> (Vec<Part>, Vec<Part>) {
     let row = |title, detail: Option<(String, Ink)>, words, control| Part::Row(Planned { title, detail, words, control });
     match kept {
         Kept::Counting => (vec![row(tr!(KEPT_TITLE), Some((tr!(COUNTING).to_string(), Ink::Quiet)), STORAGE_WORDS, Control::ShowData)], Vec::new()),
-        Kept::Counted(usage) => {
+        Kept::Counted(usage) | Kept::Removing(usage) => {
+            let removing = matches!(kept, Kept::Removing(_));
             let folder = crate::os_paths::shown(&crate::config::data_dir());
             let whole = crate::storage::words(usage.total);
             let said = if usage.more_than { tr_f!("At least {size} in {folder}", size = whole, folder = folder) } else { tr_f!("{size} in {folder}", size = whole, folder = folder) };
@@ -190,11 +196,15 @@ fn storage_parts(kept: Kept) -> (Vec<Part>, Vec<Part>) {
             let kind = |title: &'static str, about: &'static str, words: &'static str, bytes: u64, probe: &str| {
                 row(tr!(title), Some((tr!(about).to_string(), Ink::Quiet)), words, Control::Word { text: size(bytes), ink: Ink::Quiet, probe: probe.to_string() })
             };
-            // The adapters say how much of them is old versions, where some are, and then have the button that takes them away.
+            // The adapters say how much of them is old versions, where some are, and then have the button that takes them away. Where the last press left some of them, the line says why in its place.
             let old = usage.old_adapters > 0;
-            let about = if old { tr_f!("{size} of old versions that nothing uses", size = crate::storage::words(usage.old_adapters)) } else { tr!(ADAPTERS_ABOUT).to_string() };
-            let control = Control::Adapters { text: size(usage.adapters), probe: "diagnostics-storage-adapters".to_string(), remove: old };
-            let adapters = row(tr!(ADAPTERS_TITLE), Some((about, Ink::Quiet)), ADAPTERS_WORDS, control);
+            let about = match removal_failed {
+                Some(why) if old => (tr_f!("Old versions were not removed: {why}", why = why), Ink::Care),
+                _ if old => (tr_f!("{size} of old versions that nothing uses", size = crate::storage::words(usage.old_adapters)), Ink::Quiet),
+                _ => (tr!(ADAPTERS_ABOUT).to_string(), Ink::Quiet),
+            };
+            let control = Control::Adapters { text: size(usage.adapters), probe: "diagnostics-storage-adapters".to_string(), remove: old, removing };
+            let adapters = row(tr!(ADAPTERS_TITLE), Some(about), ADAPTERS_WORDS, control);
             let mut kinds = vec![
                 kind(CHECKPOINTS_TITLE, CHECKPOINTS_ABOUT, CHECKPOINTS_WORDS, usage.checkpoints, "diagnostics-storage-checkpoints"),
                 kind(PICTURES_TITLE, PICTURES_ABOUT, PICTURES_WORDS, usage.pictures, "diagnostics-storage-pictures"),
@@ -274,6 +284,7 @@ impl SettingsView {
         // A question that was left open, and what was done, belong to the page as it was: the page begins again.
         self.diagnostics.asked = None;
         self.diagnostics.done.clear();
+        self.diagnostics.removal_failed = None;
         self.diagnostics_plugins_changed();
         if cfg!(test) {
             return;
@@ -367,26 +378,45 @@ impl SettingsView {
     }
 
     /// `Remove old versions` on the adapters: the versions that no program runs from and that are not the newest of their agent are taken away on a thread of their own (a few hundred
-    /// megabytes of small files), and the folder is counted again when that is done. The page keeps what it said until the new count is in.
+    /// megabytes of small files), and the folder is counted again when that is done. The page keeps what it said until the new count is in, and the button says that it is at work and waits.
     fn diagnostics_remove_old(&mut self, cx: &mut Context<Self>) {
+        if !self.diagnostics_removal_begins(cx) {
+            return;
+        }
         // A test never touches the folder that Cursio keeps (as the count above is not made in a test): what goes is tested on a folder of its own (`adapters_prune_tests.rs`).
         if cfg!(test) {
             return;
         }
         self.diagnostics.counting = Some(cx.spawn(async move |this, cx| {
-            let usage = cx
+            let (removed, usage) = cx
                 .background_executor()
                 .spawn(async move {
-                    crate::adapters::remove_old(&crate::adapters::home());
-                    crate::storage::measure(&crate::config::data_dir())
+                    let removed = crate::adapters::prune::remove_old_told(&crate::adapters::home());
+                    (removed, crate::storage::measure(&crate::config::data_dir()))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.diagnostics.counting = None;
-                this.diagnostics.storage = Some(Kept::Counted(usage));
-                cx.notify();
+                this.diagnostics_removal_ends(removed.why, usage, cx);
             });
         }));
+    }
+
+    /// The press on `Remove old versions` is taken: the count that stands is kept and says that it is being worked on, so that the button waits and a second press starts nothing. False where there is no
+    /// count to work from, or the old versions are being taken away already.
+    fn diagnostics_removal_begins(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(Kept::Counted(usage)) = self.diagnostics.storage else { return false };
+        self.diagnostics.removal_failed = None;
+        self.diagnostics.storage = Some(Kept::Removing(usage));
+        cx.notify();
+        true
+    }
+
+    /// The old versions are taken away and the folder is counted again: the new count stands, and where some of them stayed the line of the adapters says why.
+    pub(super) fn diagnostics_removal_ends(&mut self, why: Option<String>, usage: crate::storage::Usage, cx: &mut Context<Self>) {
+        self.diagnostics.removal_failed = why;
+        self.diagnostics.storage = Some(Kept::Counted(usage));
+        cx.notify();
     }
 
     /// The page as planned from what the last look found (or the line that says it is looking): the rows of its card, and what stands behind `More`.
@@ -434,7 +464,7 @@ impl SettingsView {
         // What Cursio keeps on the disk, once the count was asked for (the page asks when it is opened): the whole is in the card and each kind that a person may want to clear is behind `More`.
         let mut kinds = Vec::new();
         if let Some(kept) = self.diagnostics.storage {
-            let (rows, parts) = storage_parts(kept);
+            let (rows, parts) = storage_parts(kept, self.diagnostics.removal_failed.as_deref());
             card.extend(rows);
             kinds = parts;
         }
@@ -571,11 +601,12 @@ impl SettingsView {
                 || "about-copy-settings-path".to_string(),
             )
             .into_any_element(),
-            Control::Adapters { text, probe, remove } => {
+            Control::Adapters { text, probe, remove, removing } => {
                 let size = named(div().text_size(px(13.0)).text_color(self.diagnostics_ink(Ink::Quiet)).child(SharedString::from(text)), move || probe).into_any_element();
                 let button = remove.then(|| {
                     named(
-                        widgets::button("diagnostics-storage-remove-old", tr!(REMOVE_OLD), Kind::Secondary, theme)
+                        widgets::button("diagnostics-storage-remove-old", if removing { tr!("Removing\u{2026}") } else { tr!(REMOVE_OLD) }, Kind::Secondary, theme)
+                            .disabled(removing)
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.diagnostics_remove_old(cx))),
                         || "diagnostics-storage-remove-old".to_string(),
                     )
@@ -675,6 +706,7 @@ impl SettingsView {
         let stored = match self.diagnostics.storage {
             None => String::new(),
             Some(Kept::Counting) => "  diagnostics storage: counting\n".to_string(),
+            Some(Kept::Removing(usage)) => format!("  diagnostics storage: removing old versions ({} old)\n", crate::storage::words(usage.old_adapters)),
             Some(Kept::Counted(usage)) => format!(
                 "  diagnostics storage: total {}; checkpoints {}; pictures {}; web {}; adapters {} (old {}); updates {}; everything else {}; at least: {}\n",
                 crate::storage::words(usage.total),

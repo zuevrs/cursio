@@ -10144,3 +10144,6 @@ This pane is already marked as unread	Эта панель уже отмечен�
 The agent is at work: mark it as unread once it has said something	Агент работает: отметьте его непрочитанным, когда он что-нибудь скажет
 The agent waits for you or has failed: there is nothing to mark as unread	Агент ждёт вас или завершился с ошибкой: отмечать непрочитанным нечего
 A new tab has nothing to mark as unread until something is started in it	В новой вкладке нечего отмечать непрочитанным, пока в ней ничего не запущено
+Removing…	Удаляем…
+Old versions were not removed: {why}	Старые версии не удалены: {why}
+Cursio could not tell which versions are in use	Cursio не смог определить, какие версии используются

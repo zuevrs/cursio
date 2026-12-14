@@ -102,6 +102,41 @@ fn the_adapters_have_a_button_that_removes_old_versions_only_where_there_are_old
 }
 
 #[gpui_kit::test]
+fn the_button_that_removes_old_versions_waits_while_they_go_and_the_line_says_why_where_some_stayed(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    counted(cx, handle, &view, Kept::Counted(found()));
+    let storage = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).diagnostics.storage);
+    let quiet = detail_of(&rows(cx, &view), "Agent adapters");
+    // The button is taken into view of the window first, as a person scrolls to it.
+    let press = |cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>| {
+        super::cursor_rows::into_view(cx, handle, view, "diagnostics-storage-remove-old");
+        click(cx, handle, "diagnostics-storage-remove-old");
+    };
+    // The press is taken: the count that stood is kept, as one that is being worked on, and the button is still the one place of it.
+    press(cx, handle, &view);
+    assert_eq!(storage(cx), Some(Kept::Removing(found())));
+    assert!(drawn(cx, handle).has("diagnostics-storage-remove-old"), "the button stays where it was and says that it is at work");
+    assert_eq!(detail_of(&rows(cx, &view), "Agent adapters"), quiet, "the line is what it was while they go");
+    // A second press while they go starts nothing.
+    press(cx, handle, &view);
+    assert_eq!(storage(cx), Some(Kept::Removing(found())));
+    // They went, and one stayed: the new count stands, and the line says why in place of its own.
+    let after = Usage { old_adapters: 50 * MB, ..found() };
+    cx.update(|cx| view.update(cx, |view, cx| view.diagnostics_removal_ends(Some("permission was denied".to_string()), after, cx)));
+    drawn(cx, handle);
+    assert_eq!(storage(cx), Some(Kept::Counted(after)));
+    let stayed = detail_of(&rows(cx, &view), "Agent adapters");
+    assert!(stayed.contains("permission was denied") && stayed != quiet, "{stayed}");
+    assert!(drawn(cx, handle).has("diagnostics-storage-remove-old"), "what stayed can be tried again");
+    // Pressing again takes the old reason away, and a removal that left nothing old has no button and the plain line.
+    press(cx, handle, &view);
+    assert_eq!(storage(cx), Some(Kept::Removing(after)));
+    cx.update(|cx| view.update(cx, |view, cx| view.diagnostics_removal_ends(None, Usage { old_adapters: 0, ..found() }, cx)));
+    let done = detail_of(&rows(cx, &view), "Agent adapters");
+    assert!(!done.contains("permission was denied") && !drawn(cx, handle).has("diagnostics-storage-remove-old"), "{done}");
+}
+
+#[gpui_kit::test]
 fn a_count_that_stopped_short_says_at_least(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
     counted(cx, handle, &view, Kept::Counted(Usage { more_than: true, ..found() }));

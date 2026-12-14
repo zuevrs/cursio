@@ -153,6 +153,38 @@ fn a_home_with_one_version_of_each_has_nothing_old_and_a_home_that_is_not_there_
 
 #[cfg(unix)]
 #[test]
+fn a_removal_counts_what_went_and_says_nothing_where_every_old_folder_went() {
+    let scratch = Scratch::new("adapters-remove-old-told");
+    let home = scratch.create().to_path_buf();
+    for name in ["claude-7.99.0", "claude-7.113.0", "claude-7.115.1"] {
+        made(&home, name);
+    }
+    write_pointer(&home, "claude", "current", "claude-7.115.1").unwrap();
+    let told = super::prune::remove_old_told(&home);
+    assert_eq!((told.gone, told.why), (2, None));
+    assert!(!home.join("claude-7.99.0").is_dir() && !home.join("claude-7.113.0").is_dir() && home.join("claude-7.115.1").is_dir());
+}
+
+/// A home whose own folder cannot be written lets none of its folders go. A user that may write anyway (root) takes them all, and then there is nothing to say: the test holds for both.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_stayed_says_why() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("adapters-remove-old-stayed");
+    let home = scratch.create().to_path_buf();
+    for name in ["claude-7.99.0", "claude-7.113.0", "claude-7.115.1"] {
+        made(&home, name);
+    }
+    write_pointer(&home, "claude", "current", "claude-7.115.1").unwrap();
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o555)).unwrap();
+    let told = super::prune::remove_old_told(&home);
+    fs::set_permissions(&home, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(told.gone == 0, told.why.is_some(), "a folder that stayed is said, and where every one went there is nothing to say");
+    assert!(told.why.as_deref().is_none_or(|why| !why.trim().is_empty()), "the cause is words");
+}
+
+#[cfg(unix)]
+#[test]
 fn old_versions_go_but_the_one_that_a_running_program_was_started_from_stays_with_its_mark_of_a_first_run() {
     let scratch = Scratch::new("adapters-remove-old");
     let home = scratch.create().to_path_buf();
