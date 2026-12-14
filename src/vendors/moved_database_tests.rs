@@ -11,12 +11,23 @@ use std::path::{Path, PathBuf};
 /// The reader of one agent's files: given the way that its variable names, what the reader finds.
 type Reads = fn(&Path) -> PathBuf;
 
+/// The home that holds the folder of an agent whose variable names the home and not the folder (Gemini CLI's `GEMINI_CLI_HOME` and Droid's `FACTORY_HOME_OVERRIDE`): the place that the word names.
+fn home_of(folder: PathBuf) -> PathBuf {
+    folder.parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
 /// What each variable that the login shell is asked for moves: its word, the agent, and the reader that Cursio finds that agent's files through. The place is the way that the word names, as it is.
-const READS: [(&str, &str, Reads); 5] = [
+const READS: [(&str, &str, Reads); 11] = [
     ("CLAUDE_CONFIG_DIR", "Claude Code", |_| crate::install::agent_folder("CLAUDE_CONFIG_DIR", ".claude")),
     ("CODEX_HOME", "Codex", |_| crate::vendors::codex::codex_folder()),
     ("OMP_CODING_AGENT_DIR", "omp", |_| crate::vendors::omp::omp_folder_from(&crate::procinfo::home().unwrap_or_default(), crate::moved_homes::var_os, None)),
     ("PI_CODING_AGENT_DIR", "pi", |_| crate::plugins::Which::Pi.folder()),
+    ("GEMINI_CLI_HOME", "Gemini CLI", |_| home_of(crate::vendors::gemini::gemini_folder())),
+    ("GROK_HOME", "Grok", |_| crate::vendors::grok::grok_folder()),
+    ("HERMES_HOME", "Hermes", |_| crate::vendors::hermes_hooks::hermes_folder()),
+    ("OPENCODE_CONFIG_DIR", "OpenCode", |_| crate::plugins::Which::OpenCode.folder()),
+    ("FACTORY_HOME_OVERRIDE", "Droid", |_| home_of(crate::vendors::droid::droid_folder())),
+    ("CURSOR_CONFIG_DIR", "Cursor Agent", |_| crate::cursor_store::base_of(crate::cursor_store::own_folder(), crate::procinfo::home()).unwrap_or_default()),
     // OpenCode's word names a file, which has to be there to be read.
     ("OPENCODE_DB", "OpenCode", |moved| {
         std::fs::create_dir_all(moved.parent().expect("a file has a folder")).expect("a folder for the database");

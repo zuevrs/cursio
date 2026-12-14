@@ -78,7 +78,8 @@ pub(crate) fn opened_in_test() -> Vec<PathBuf> {
 /// The folder of Gemini CLI on this computer: `.gemini` in the home that `GEMINI_CLI_HOME` names, as the program treats that variable (`gemini::gemini_folder` reads it so), else `.gemini` in the person's own home.
 pub(crate) fn home() -> Option<PathBuf> {
     let spec = Product::Gemini.spec();
-    let home = match super::forced_effort::environment("GEMINI_CLI_HOME").filter(|root| !root.is_empty()) {
+    let moved = super::forced_effort::environment("GEMINI_CLI_HOME").or_else(|| crate::moved_homes::from_the_shell("GEMINI_CLI_HOME").and_then(|way| way.into_string().ok()));
+    let home = match moved.filter(|root| !root.is_empty()) {
         Some(root) => spec.default_home_in(Path::new(&root)),
         None => spec.home_given(|_| None, crate::procinfo::home()),
     };

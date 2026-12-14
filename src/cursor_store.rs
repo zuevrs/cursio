@@ -121,7 +121,12 @@ impl Bases {
 /// folder. None where there is neither.
 #[cfg(not(test))]
 pub fn base() -> Option<PathBuf> {
-    base_of(std::env::var_os("CURSOR_CONFIG_DIR"), crate::procinfo::home())
+    base_of(own_folder(), crate::procinfo::home())
+}
+
+/// What `CURSOR_CONFIG_DIR` says where Cursio runs: the process's own word, else the one that the person's login shell exports (a window that was opened from the Dock has none of its own, `moved_homes`).
+pub(crate) fn own_folder() -> Option<std::ffi::OsString> {
+    crate::moved_homes::var_os("CURSOR_CONFIG_DIR")
 }
 
 pub(crate) fn base_of(own: Option<std::ffi::OsString>, home: Option<PathBuf>) -> Option<PathBuf> {
@@ -132,7 +137,7 @@ pub(crate) fn base_of(own: Option<std::ffi::OsString>, home: Option<PathBuf>) ->
 /// the variable where Cursio runs, and `base` otherwise. The screen is never given the account's folder, so the two can be apart.
 #[cfg(not(test))]
 pub fn thread_base() -> Option<PathBuf> {
-    let own = std::env::var_os("CURSOR_CONFIG_DIR").filter(|own| !own.is_empty());
+    let own = own_folder().filter(|own| !own.is_empty());
     let account = own.is_none().then(|| crate::accounts::active_dir(crate::sessions::Product::Cursor)).flatten();
     thread_base_of(account, base())
 }

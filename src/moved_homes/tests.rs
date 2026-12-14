@@ -52,6 +52,16 @@ fn the_names_that_are_asked_are_each_a_variable_that_a_card_documents_and_a_plai
     }
 }
 
+#[test]
+fn every_variable_that_a_card_names_for_the_folder_of_its_agent_is_asked_of_the_shell() {
+    // The other way round from the test above: a card that gains a variable for its folder is not left out, or a window that was opened from the Dock would look for that agent in the default folder.
+    for vendor in crate::vendors::all() {
+        for name in vendor.spec().config_env_vars {
+            assert!(HOMES.contains(name), "{name} moves the folder of an agent (its card names it) and is not asked of the login shell");
+        }
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_shell_that_exports_a_moved_home_gives_it_for_each_of_the_variables() {

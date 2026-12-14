@@ -921,7 +921,7 @@ pub fn gemini(report: &Value) -> Verdict {
 /// Where Gemini CLI keeps its things: `.gemini` in the folder it is told to
 /// treat as home (`GEMINI_CLI_HOME`), or in the home of the user.
 pub fn gemini_folder() -> PathBuf {
-    match std::env::var_os("GEMINI_CLI_HOME").filter(|path| !path.is_empty()) {
+    match crate::moved_homes::var_os("GEMINI_CLI_HOME").filter(|path| !path.is_empty()) {
         Some(root) => PathBuf::from(root).join(".gemini"),
         None => procinfo::home().unwrap_or_default().join(".gemini"),
     }

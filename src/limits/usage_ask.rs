@@ -173,7 +173,7 @@ fn here(which: Which) -> bool {
 
 #[cfg(not(test))]
 fn grok_home() -> PathBuf {
-    VendorId::Grok.spec().home_given(|name| std::env::var_os(name), crate::procinfo::home())
+    VendorId::Grok.spec().home_given(crate::moved_homes::var_os, crate::procinfo::home())
 }
 
 #[cfg(test)]

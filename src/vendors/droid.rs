@@ -133,7 +133,7 @@ pub const HOME_VARIABLE: super::HomeVariable = super::HomeVariable::Parent;
 
 /// Where Droid keeps its settings, its hooks and its list of servers: `.factory` below the home that `FACTORY_HOME_OVERRIDE` names, else below the person's home.
 pub fn droid_folder() -> PathBuf {
-    SPEC.home_given(|name| std::env::var_os(name), crate::procinfo::home())
+    SPEC.home_given(crate::moved_homes::var_os, crate::procinfo::home())
 }
 
 // ---- the Stop -------------------------------------------------------------------------------
