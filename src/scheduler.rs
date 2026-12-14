@@ -1104,6 +1104,59 @@ impl<L> Lines<L> {
     }
 }
 
+impl<L: Send> Lines<L> {
+    /// What each of `machines` answers to `ask`, every machine at the same time: its line is taken from the lines that are open or opened with `connect` when there is none, and `ask`
+    /// is put to it. A computer that does not answer (an ssh that waits ten seconds for a computer that is switched off) holds up its own answer and no other's, where the machines
+    /// asked one after the other would hold up each of the ones after it for as long as the ones before it waited. A line that answered is kept for the next look; one that could not be
+    /// opened, or whose question failed, is let go of, as a dead line is (`call`), and the next look opens a new one. A machine that is named twice is asked once.
+    fn ask_all<T: Send>(
+        &mut self,
+        machines: &[Option<String>],
+        connect: impl Fn(Option<&str>) -> Result<L, String> + Sync,
+        ask: impl Fn(&mut L) -> Result<T, String> + Sync,
+    ) -> Vec<(String, Result<T, String>)> {
+        let mut each: Vec<(String, Option<&str>, Option<L>)> = Vec::new();
+        for machine in machines {
+            let key = machine.clone().unwrap_or_default();
+            if each.iter().any(|(named, ..)| *named == key) {
+                continue;
+            }
+            let line = self.open.remove(&key);
+            each.push((key, machine.as_deref(), line));
+        }
+        let (connect, ask) = (&connect, &ask);
+        let answered: Vec<(String, Option<L>, Result<T, String>)> = std::thread::scope(|scope| {
+            let threads: Vec<_> = each
+                .into_iter()
+                .map(|(key, machine, line)| {
+                    scope.spawn(move || {
+                        let mut line = match line {
+                            Some(line) => Ok(line),
+                            None => connect(machine),
+                        };
+                        let answer = match &mut line {
+                            Ok(line) => ask(line),
+                            Err(error) => Err(error.clone()),
+                        };
+                        let kept = if answer.is_ok() { line.ok() } else { None };
+                        (key, kept, answer)
+                    })
+                })
+                .collect();
+            threads.into_iter().filter_map(|thread| thread.join().ok()).collect()
+        });
+        answered
+            .into_iter()
+            .map(|(key, line, answer)| {
+                if let Some(line) = line {
+                    self.open.insert(key.clone(), line);
+                }
+                (key, answer)
+            })
+            .collect()
+    }
+}
+
 impl Live {
     pub fn new(config: Config, socket: PathBuf) -> Live {
         Live {
@@ -1124,20 +1177,6 @@ impl Live {
     pub fn configure(&mut self, config: Config) {
         self.config = config;
     }
-
-    fn line(&mut self, machine: Option<&str>) -> Result<&mut Line, String> {
-        let (socket, config) = (&self.socket, &self.config);
-        self.lines.get(machine.unwrap_or_default(), || connect_line(socket, config, machine))
-    }
-
-    fn panes_of(&mut self, machine: Option<&str>) -> Result<Vec<PaneInfo>, String> {
-        let panes = self.line(machine).and_then(control::panes_of);
-        if panes.is_err() {
-            // Asked again from the start next time.
-            self.lines.forget(machine.unwrap_or_default());
-        }
-        panes
-    }
 }
 
 impl Host for Live {
@@ -1145,9 +1184,13 @@ impl Host for Live {
         self.listed.clear();
         // A server with nothing to wait for must not be kept up by the connection that looks at it.
         self.lines.keep_only(machines);
-        for machine in machines {
-            if let Ok(panes) = self.panes_of(machine.as_deref()) {
-                self.listed.insert(machine.clone().unwrap_or_default(), panes);
+        // Every machine is looked at at the same time: a Computer that is off makes its ssh wait out its time, and the ones that are on are not kept waiting for it. A machine that cannot be looked
+        // at is not listed, and its line is asked for again from the start next time.
+        let (socket, config) = (&self.socket, &self.config);
+        let answers = self.lines.ask_all(machines, |machine| connect_line(socket, config, machine), control::panes_of);
+        for (machine, panes) in answers {
+            if let Ok(panes) = panes {
+                self.listed.insert(machine, panes);
             }
         }
         // The first time a pane is seen is what it already said: only what it says after is a turn that ended.
@@ -1512,6 +1555,8 @@ mod clock_back_tests;
 
 #[cfg(test)]
 mod lines_tests;
+#[cfg(test)]
+mod lines_at_once_tests;
 
 #[cfg(test)]
 mod shells_tests;

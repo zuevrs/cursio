@@ -289,6 +289,7 @@ fn open_target_from(cwd: &Path, said: &str, home: &Path) -> Option<(PathBuf, Opt
     if path.is_empty() || path.starts_with(':') {
         return None;
     }
+    let path = without_verbatim(path);
     // `~/notes.md` is `notes.md` below the home folder: a shell would say so, and an answer that links `[~/.zshrc](~/.zshrc)` means that file. Only where the home folder is a whole path.
     let below_home;
     let path = match crate::os_paths::tilde_below(path) {
@@ -302,6 +303,13 @@ fn open_target_from(cwd: &Path, said: &str, home: &Path) -> Option<(PathBuf, Opt
         path.to_path_buf()
     } else if cwd.as_os_str().is_empty() {
         return None;
+    } else if let Some((drive, rest)) = drive_relative(path) {
+        // `C:notes.md` is a name below the current folder of the drive C: the Thread's own folder where that is on C, and else the root of C, which is the current folder of a drive that a program that
+        // was started in `D:\proj` has never been in. Joined as it stands it is `C:notes.md` itself, which the system reads against the folder that Cursio is in, and that is no place of the Thread.
+        match drive_of(cwd) {
+            Some(own) if own.eq_ignore_ascii_case(&drive) => cwd.join(rest),
+            _ => PathBuf::from(format!("{drive}:{}", std::path::MAIN_SEPARATOR)).join(rest),
+        }
     } else {
         cwd.join(path)
     };
@@ -312,6 +320,41 @@ fn open_target_from(cwd: &Path, said: &str, home: &Path) -> Option<(PathBuf, Opt
         return None;
     }
     Some((whole, line))
+}
+
+/// A path of a drive in the long form that Windows gives a path (`\\?\C:\Users\me\a.rs`: what `canonicalize` says of one, and what a program prints of it) is the path of the drive: the prefix is taken off, so that
+/// the file is the one that the Thread's folder is a folder of (`C:\Users\me`) and not another path to it. The prefix before anything that is no drive (`\\?\UNC\server\share`, `\\.\pipe\x`) is left, and what is no
+/// path of that form is as it was.
+pub(super) fn without_verbatim(path: &str) -> &str {
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) if matches!(rest.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic()) => rest,
+        _ => path,
+    }
+}
+
+/// The drive and the rest of a path that has a drive and no root (`C:notes.md`, `C:..\a.rs`), as Windows reads one: a name below the current folder of that drive. None for every other path, and for
+/// every path on a system that has no drives.
+fn drive_relative(path: &Path) -> Option<(char, PathBuf)> {
+    use std::path::{Component, Prefix};
+    if path.has_root() {
+        return None;
+    }
+    let mut parts = path.components();
+    let Some(Component::Prefix(prefix)) = parts.next() else { return None };
+    let Prefix::Disk(letter) = prefix.kind() else { return None };
+    Some((char::from(letter), parts.as_path().to_path_buf()))
+}
+
+/// The letter of the drive that a path is on, when it has one.
+fn drive_of(path: &Path) -> Option<char> {
+    use std::path::{Component, Prefix};
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => Some(char::from(letter)),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 /// The words without a line number at their end, and the number: `src/a.rs:12:5` is `src/a.rs` and 12.

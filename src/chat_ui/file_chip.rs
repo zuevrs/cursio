@@ -137,7 +137,8 @@ fn is_blank_of_a_name(ch: char) -> bool {
 /// (`app/[id]/page.tsx`, `app/(auth)/login.tsx`, `pages/[...slug].tsx`): that is how a router names a folder or a file. A `#` that no line follows is a letter of the name where an extension ends the word and
 /// none stands before the `#` (`notes#1.md`; `page.md#install` is a place in a page).
 pub(super) fn file_ref(code: &str) -> Option<FileRef<'_>> {
-    let code = code.trim();
+    // The long form of a path of a drive (`\\?\C:\Users\me\a.rs`) is that path, which its `?` would turn away.
+    let code = turn::without_verbatim(code.trim());
     if code.len() < 3 || code.len() > MOST_WORD || code.contains("://") || code.contains("::") || code.starts_with(['-', '$']) {
         return None;
     }

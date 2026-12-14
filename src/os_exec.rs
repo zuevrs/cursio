@@ -596,4 +596,31 @@ mod tests {
         // of its own, so the line that says it differs from theirs whatever the console of this test is.
         assert_ne!(console_of(Command::new(&exe)), own, "the way to tell a console with no window from the others does not tell");
     }
+
+    /// A bare name is run from the PATH and the places of the system and from nowhere else: a program that lies in the folder that the child is to work in is the project's to read and no program of
+    /// ours to run (a checkout that holds a `git.exe`, an `npm.cmd` or a `node.exe`; a command prompt would run it, which is why the lookup is Cursio's and not the system's). The child is started in the
+    /// folder that holds the programs, by the name alone, with or without its ending, and nothing starts.
+    #[cfg(windows)]
+    #[test]
+    fn a_bare_name_is_not_run_from_the_folder_that_the_child_works_in() {
+        use std::process::Stdio;
+        let root = Scratch::new("os-exec-planted");
+        root.create();
+        let project = root.join("project");
+        std::fs::create_dir(&project).unwrap();
+        let name = format!("cursio-planted-{}", std::process::id());
+        std::fs::copy(crate::testkit::stage_windows::system_program("whoami.exe"), project.join(format!("{name}.exe"))).unwrap();
+        std::fs::write(project.join(format!("{name}.cmd")), "@echo planted\r\n").unwrap();
+        for program in [name.clone(), format!("{name}.exe"), format!("{name}.cmd")] {
+            let started = command(&program).current_dir(&project).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+            match started {
+                Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{program}: {error}"),
+                Ok(mut child) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("{program} was run from the folder that the child works in, by its bare name");
+                }
+            }
+        }
+    }
 }

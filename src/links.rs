@@ -23,6 +23,8 @@ pub mod apps;
 #[cfg(test)]
 mod apps_tests;
 #[cfg(test)]
+mod drive_address_tests;
+#[cfg(test)]
 mod why_not_opened_tests;
 #[cfg(test)]
 mod never_opened_tests;

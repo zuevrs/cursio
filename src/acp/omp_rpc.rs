@@ -4045,6 +4045,9 @@ fn send_lines(output: std::process::ChildStdout, send: &std::sync::mpsc::Sender<
 
 impl Drop for StdioMcpClient {
     fn drop(&mut self) {
+        // The server and what it started go together: a server that is named by `npx` is a script of npm (`npx.cmd` through `cmd` on Windows) that started it, and ending the script alone left the
+        // server running with nobody to say a word to it. The server leads a group of its own (`spawn_within`), so it is the leader's number that names every program of it.
+        let _ = crate::os_process::kill_hard_group(self.child.id() as crate::os_process::Pid);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -4064,6 +4067,8 @@ impl StdioMcpClient {
         for (k, v) in env_pairs {
             cmd.env(k, v);
         }
+        // The server leads a group of its own, so that it and what it starts are ended together (`Drop`).
+        crate::os_process::own_group(&mut cmd);
         // The reason alone: `configure_mcp_servers` says which server it is, in a line of the Thread (b2948).
         let mut child = cmd.spawn().map_err(|e| crate::io_words::why(&e))?;
         let stdin = child.stdin.take().ok_or_else(|| "missing MCP stdin".to_string())?;
@@ -7067,6 +7072,10 @@ mod tool_server_path_tests;
 /// A tool server that takes a question and does not answer it (b4835).
 #[cfg(test)]
 mod tool_server_silent_tests;
+
+/// A tool server that is a script is ended with what it started when its client goes (Windows: `npx.cmd`).
+#[cfg(test)]
+mod tool_server_group_tests;
 
 /// What the Thread is told of the helpers that the roster let go of (b2673).
 #[cfg(test)]

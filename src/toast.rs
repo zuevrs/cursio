@@ -220,4 +220,17 @@ mod tests {
         let pinned = "name = \"gpui-pre-windows\"\nversion = \"0.3.10\"\n";
         assert!(lock.contains(pinned), "Cargo.lock no longer pins `gpui-pre-windows` at 0.3.10: read `toast_document` again, then change the version here");
     }
+
+    /// A backslash in front of a `$`, a `%` or an `&` is a letter of the words: no layer between what a program said and what the toast shows reads it as the escape of a shell (a toast that was
+    /// made by a line of PowerShell lost it, and showed `C:$Recycle.Bin` and `100%` for what was written `C:\$Recycle.Bin` and `100\%`). The words of a banner are the characters that came (`notify_verb::plain`),
+    /// and they are the text of the document as they are, but for the letters that XML cannot hold (`escaped`: the `&` is `&amp;`, and the backslash before it stays).
+    #[test]
+    fn a_backslash_before_a_dollar_a_percent_or_an_ampersand_is_a_letter_of_the_words() {
+        let words = r"C:\$Recycle.Bin 100\% done \& more \$HOME %PATH%";
+        assert_eq!(crate::notify_verb::plain(words, TEXT_LETTERS), words, "the words of a banner keep their backslashes");
+        let shown = r"C:\$Recycle.Bin 100\% done \&amp; more \$HOME %PATH%";
+        let toast = xml(words, words, &[("go", words)]);
+        assert_eq!(toast.matches(&format!("<text>{shown}</text>")).count(), 2, "{toast}");
+        assert!(toast.contains(&format!(r#"<action content="{shown}" arguments="go"/>"#)), "{toast}");
+    }
 }

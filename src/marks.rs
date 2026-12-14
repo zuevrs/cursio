@@ -186,11 +186,12 @@ pub fn windows_folder(text: &[u8]) -> Option<String> {
 }
 
 /// The folder that the path of a `file:` address names on Windows, where the drive is the first part of the path (`/C:/Users/me`: what a shell
-/// says in `OSC 7` and a program in a link): `C:\Users\me`. None for a path that does not begin with a drive, which a program reads as it is.
+/// says in `OSC 7` and a program in a link): `C:\Users\me`. A path that an agent writes with the backslashes of Windows behind the `file:///` that it put in front (`/C:\Users\me`, or
+/// `/C:%5CUsers%5Cme` once the escapes are read) is the same folder. None for a path that does not begin with a drive, which a program reads as it is.
 pub fn drive_folder(path: &str) -> Option<String> {
     let rest = path.strip_prefix('/')?;
     let bytes = rest.as_bytes();
-    if bytes.len() < 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes.get(2).is_some_and(|&byte| byte != b'/') {
+    if bytes.len() < 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' || bytes.get(2).is_some_and(|&byte| !matches!(byte, b'/' | b'\\')) {
         return None;
     }
     let mut folder = rest.replace('/', "\\");
@@ -593,6 +594,19 @@ mod tests {
         assert_eq!(drive_folder("/D:/").as_deref(), Some(r"D:\"));
         assert_eq!(drive_folder("/C:/my proj/\u{43f}").as_deref(), Some("C:\\my proj\\\u{43f}"));
         for path in ["/tmp/x", "/", "", "C:/x", "/C/x", "/CD:/x", "/1:/x", "/C:x", "//server/share"] {
+            assert_eq!(drive_folder(path), None, "{path}");
+        }
+    }
+
+    /// An agent that writes the address of a file of Windows puts `file:///` in front of the path as it has it, with its backslashes (`file:///C:\Users\me\a.rs`): the drive is still the first part of the
+    /// path and the rest is the folder, as it is with slashes. A colon that no separator of either kind follows is still no drive.
+    #[test]
+    fn a_path_of_an_address_with_the_backslashes_of_windows_after_its_drive_is_the_folder_that_it_says() {
+        assert_eq!(drive_folder(r"/C:\Users\me").as_deref(), Some(r"C:\Users\me"));
+        assert_eq!(drive_folder(r"/c:\x/y\z").as_deref(), Some(r"c:\x\y\z"), "the two kinds of separator in one path");
+        assert_eq!(drive_folder(r"/D:\").as_deref(), Some(r"D:\"));
+        assert_eq!(drive_folder("/C:\\my proj\\\u{43f}").as_deref(), Some("C:\\my proj\\\u{43f}"));
+        for path in [r"\C:\x", r"/C:x\y", r"/CD:\x", r"/1:\x", r"/C\x"] {
             assert_eq!(drive_folder(path), None, "{path}");
         }
     }

@@ -93,6 +93,8 @@ mod existing_tests;
 #[cfg(test)]
 mod setup_shim_tests;
 #[cfg(test)]
+mod setup_powershell_exit_tests;
+#[cfg(test)]
 mod says_yes_tests;
 
 #[cfg(all(test, feature = "gui"))]
