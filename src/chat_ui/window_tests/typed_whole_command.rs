@@ -52,9 +52,9 @@ fn fork_typed_where_no_message_is_written_yet_says_so_when_return_takes_its_row_
         assert_eq!(view.read(cx).draft(cx), "/fork", "the words stay in the field: nothing was done with them");
         assert!(view.read(cx).offers().is_none());
         assert!(said_so().is_empty(), "nothing was said to the agent: {:?}", said_so());
-        // Return over the words that stayed is the sent line: the same answer, and the Thread does not say the same line twice.
+        // Mended to the new fact: Return over the words that stayed is the sent line, and a press that does nothing says why each time it is made, so the reason stands in the Thread again.
         view.update(cx, |view, cx| view.send(window, cx));
-        assert_eq!(quiet_notes(&terminal, cx), [reason.clone()], "the same reason is not put in the Thread again");
+        assert_eq!(quiet_notes(&terminal, cx), [reason.clone(), reason.clone()], "the same press says the same reason again");
         assert_eq!(view.read(cx).draft(cx), "/fork");
         assert!(said_so().is_empty(), "nothing was said to the agent: {:?}", said_so());
     })
@@ -73,9 +73,33 @@ fn a_command_that_cannot_run_typed_with_a_file_in_the_message_says_why_and_is_no
         assert_eq!(quiet_notes(&terminal, cx), [reason.clone()], "the Thread says why");
         assert_eq!(view.read(cx).draft(cx), "/fork", "the words stay");
         assert_eq!(view.read(cx).files.len(), 1, "and so does the file");
+        // Return again over the words and the file that stayed is the same press: the Thread says why again.
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(quiet_notes(&terminal, cx), [reason.clone(), reason.clone()], "the same press says the same reason again, with a file as without one");
+        assert_eq!(view.read(cx).files.len(), 1, "the file is still there");
     })
     .unwrap();
     assert!(said_so().is_empty(), "the line is no words for the agent: {:?}", said_so());
+}
+
+#[gpui_kit::test]
+fn return_pressed_again_over_a_command_that_cannot_run_says_why_each_time_and_does_nothing_else(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = claude(cx, 0);
+    let (seen, _listening) = watch_events(&view, cx);
+    let reason = why(&view, "/fork", cx);
+    forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        write_and_send(&view, "/fork", window, cx);
+        assert_eq!(quiet_notes(&terminal, cx), [reason.clone()], "the first Return says why");
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(quiet_notes(&terminal, cx), [reason.clone(), reason.clone()], "the second says it again: a press that does nothing says why each time");
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(quiet_notes(&terminal, cx), [reason.clone(), reason.clone(), reason.clone()], "and the third");
+        assert_eq!(view.read(cx).draft(cx), "/fork", "the words stay in the field through all of them");
+    })
+    .unwrap();
+    assert!(said_so().is_empty(), "nothing was said to the agent: {:?}", said_so());
+    assert!(seen.borrow().is_empty(), "nothing was started, branched or opened: {:?}", seen.borrow());
 }
 
 #[gpui_kit::test]
