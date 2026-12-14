@@ -2101,6 +2101,8 @@ mod head_press;
 mod shortcut_change;
 #[cfg(all(test, feature = "offscreen"))]
 mod shortcut_change_tests;
+// Which rows of the palette are about the automations, and where each is listed (the list over a window with a tab, the picker where one exists, the runs where one is news).
+mod automation_rows;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

@@ -127,11 +127,10 @@ pub(super) fn plan(facts: &Facts) -> Calm {
     if !hosted {
         bar.extend((0..facts.plugins.len()).map(Slot::Plugin));
     }
-    let said = facts.usage.is_some_and(|usage| usage.words().is_some());
-    // The ring is always there where the agent says how big its window is, and it is the one door to the card of the context: the menu of the model has no row for it. What an
-    // agent says of its cost and no more is the words of the same button (`cursor::usage_ring`), so the cost has its place too and no agent loses it with the row.
-    let known = facts.usage.and_then(chat::Usage::percent).is_some();
-    if known || said {
+    // The ring is there where the agent says something that it can read: what the context holds, counted, against the window it named, or what the session cost. A window that was named and never
+    // counted is an empty ring, and it is not drawn (`Usage::ring_words`). It is the one door to the card of the context: the menu of the model has no row for it. What an agent says of its cost
+    // and no more is the words of the same button (`cursor::usage_ring`), so the cost has its place too and no agent loses it with the row.
+    if facts.usage.is_some_and(|usage| usage.ring_words().is_some()) {
         bar.push(Slot::Ring);
     }
     if hosted {

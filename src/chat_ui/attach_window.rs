@@ -90,8 +90,30 @@ fn row(view: &WeakEntity<ChatView>, words: String, name: String, pick: Option<Se
     })
 }
 
-/// The rows under the three of the `+`, where the capture is on and the Thread can keep a file of this Mac: the window behind Cursio, and a list of the others. Where there is no other
-/// window the rows are there and dimmed, so that a person who switched the capture on is told that there is nothing to take.
+/// What the list under the three rows of the `+` is made of, for the number of windows of other apps that can be taken: the one dimmed line that says there is none, the row of the window behind
+/// Cursio alone, or that row and the submenu of the others. A row is there where it does something, so no line is dimmed that only repeats another, and the submenu is there only where there
+/// is a window besides the first to choose from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Lines {
+    /// No other window: the one dimmed line that tells a person who switched the capture on that there is nothing to take.
+    Nothing,
+    /// One window: the row that takes it, and nothing to choose between.
+    One,
+    /// Two or more: the row of the first, and `Choose another window` for the others.
+    Several,
+}
+
+/// The lines for `windows` windows offered.
+pub(super) fn lines(windows: usize) -> Lines {
+    match windows {
+        0 => Lines::Nothing,
+        1 => Lines::One,
+        _ => Lines::Several,
+    }
+}
+
+/// The rows under the three of the `+`, where the capture is on and the Thread can keep a file of this Mac: the window behind Cursio, and a list of the others. Where there is no other window one line
+/// is there and dimmed, so that a person who switched the capture on is told that there is nothing to take; where there is one, its row stands alone (`lines`).
 pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     if !view.read_with(cx, |this, _| this.takes_window()).unwrap_or(false) {
         return menu;
@@ -99,12 +121,11 @@ pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, window: &mut Wi
     let Some(windows) = offered() else { return menu };
     let menu = menu.separator();
     let Some((first, rest)) = windows.split_first() else {
-        let menu = menu.item(row(view, tr!("No other window to attach").to_string(), "chat-attach-window".to_string(), None).disabled(true));
-        return menu.item(row(view, tr!("Choose another window").to_string(), "chat-attach-choose".to_string(), None).disabled(true));
+        return menu.item(row(view, tr!("No other window to attach").to_string(), "chat-attach-window".to_string(), None).disabled(true));
     };
     let menu = menu.item(row(view, attach_words(first), "chat-attach-window".to_string(), Some(first.clone())));
-    if rest.is_empty() {
-        return menu.item(row(view, tr!("Choose another window").to_string(), "chat-attach-choose".to_string(), None).disabled(true));
+    if lines(windows.len()) != Lines::Several {
+        return menu;
     }
     let (rest, view) = (rest.to_vec(), view.clone());
     menu.submenu(tr!("Choose another window"), window, cx, move |sub, _, _| {
@@ -138,3 +159,5 @@ impl ChatView {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod lines_tests;

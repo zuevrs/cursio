@@ -42,18 +42,15 @@ fn the_tip_and_the_tray_of_a_turn_say_the_same_at_every_request_that_begins() {
 }
 
 #[test]
-fn a_window_that_the_agent_said_with_no_count_is_not_said_to_be_empty() {
+fn a_window_that_the_agent_said_with_no_count_has_no_ring_until_a_count_is_said() {
     let mut log = chat::ChatLog::default();
     assert!(after(&mut log, chat::Event::Settings { items: Vec::new() }).is_none(), "nothing said, nothing shown");
-    let (tip, tray) = after(&mut log, said(0, MILLION)).expect("the window is said");
-    let none_yet = tr!("Not said by the agent yet");
-    assert_eq!((tip.head.as_str(), tray.of.as_str()), (none_yet, none_yet));
-    assert_eq!(tray.full, None, "no share of a window that nothing is counted in");
-    assert!(tray.pieces.is_empty() && tray.rows.is_empty(), "no number that the agent did not say: {tray:?}");
+    // Mended to the new fact: a window with no count in it was a ring that waited, with the tip `Not said by the agent yet`; that is an empty readout, and the ring and its tip are not made for it.
+    assert!(after(&mut log, said(0, MILLION)).is_none(), "the window is said and no count is: no ring");
     // Agents that say the count of nothing all the while stay as they are; one that says a count is a ring that fills.
-    assert_eq!(after(&mut log, said(0, MILLION)).map(|(_, tray)| tray.of), Some(none_yet.to_string()));
+    assert!(after(&mut log, said(0, MILLION)).is_none());
     let (tip, tray) = after(&mut log, said(50_000, MILLION)).expect("a count");
-    assert_ne!(tip.head, none_yet);
+    assert_ne!(tip.head, tr!("Not said by the agent yet"));
     let five = 5u64;
     assert_eq!(tray.full.as_deref(), Some(tr_f!("{percent}% full", percent = five).as_str()));
     assert!(!tray.pieces.is_empty());
@@ -64,7 +61,8 @@ fn what_a_session_cost_is_a_row_of_the_tray_even_where_the_count_is_not_said() {
     let mut log = chat::ChatLog::default();
     let (tip, tray) = after(&mut log, paid(0, MILLION, 0.31)).expect("a cost and a window");
     assert!(tray.rows.iter().any(|row| row.probe == "chat-usage-cost"));
-    assert!(tip.dim.iter().any(|line| line.contains("0.31")), "{tip:?}");
+    // Mended to the new fact: a window with no count has no share to say, so the cost is the headline of the tip (it was a line under `Not said by the agent yet`).
+    assert!(tip.head.contains("0.31"), "{tip:?}");
 }
 
 #[test]

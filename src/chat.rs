@@ -1259,7 +1259,7 @@ impl Cost {
 }
 
 impl Usage {
-    /// Whether the agent has said how many tokens its context holds: a count of nothing is no count (`readout::hold`), and a window with no count in it is a ring that waits for one.
+    /// Whether the agent has said how many tokens its context holds: a count of nothing is no count (`readout::hold`), and a window with no count in it has no ring to draw (`ring_words`).
     pub fn counted(&self) -> bool {
         self.used > 0
     }
@@ -1277,6 +1277,20 @@ impl Usage {
     /// What a chip says: the context, and the cost after it, or whichever of them there is. Nothing when there is neither.
     pub fn words(&self) -> Option<String> {
         let parts: Vec<String> = [self.context_words(), self.cost.as_ref().and_then(Cost::words)].into_iter().flatten().collect();
+        (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+    }
+
+    /// The share of the window that the ring of the context draws: only where the agent has counted what its context holds. A window that was named and never counted (Gemini CLI says `used: 0`
+    /// all the while) is an empty ring at nothing, and an empty readout is not drawn; the card says what the agent has said of it (`percent`).
+    pub fn ring_percent(&self) -> Option<u64> {
+        self.percent().filter(|_| self.counted())
+    }
+
+    /// What the chip of the ring says: the counted share of the context, and the cost after it, or whichever of them there is. Nothing for a window that was not counted and has no cost to speak of
+    /// either: there is no ring then.
+    pub fn ring_words(&self) -> Option<String> {
+        let share = self.ring_percent().map(|percent| format!("{percent}% of {}", compact(self.size)));
+        let parts: Vec<String> = [share, self.cost.as_ref().and_then(Cost::words)].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
     }
 }

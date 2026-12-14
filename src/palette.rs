@@ -1034,6 +1034,10 @@ pub enum Command {
     /// or who does not see the button. It is listed over a Thread, and while nothing runs there the row is quiet and says so (`Show::Off`); the Edit menu has the same line. It has no key of its own:
     /// Escape is the field's.
     StopAgent,
+    /// The list of the automations, as the popover over the panes that the line `Automations` of the window's menu opens: what is coming up and the runs of lately. That menu is not drawn in a
+    /// window whose list of tabs has an edge while nothing waits (`one_row::window_door_is_drawn`), so this row is the door to the list that is always there. It is listed over a window that has
+    /// a tab, as the list of notices is: the window with none draws no popover. It has no key of its own.
+    ShowAutomations,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1150,6 +1154,7 @@ impl Command {
         Command::InsertRecentPath,
         Command::GoToRecentDirectory,
         Command::SaveSelectionAsPrompt,
+        Command::ShowAutomations,
         Command::RunSchedule,
         Command::ShowScheduleRuns,
         Command::ZoomPane,
@@ -1742,6 +1747,7 @@ impl Command {
             Command::MovePaneUp => tr_const!("Move pane up"),
             Command::MovePaneDown => tr_const!("Move pane down"),
             Command::StopAgent => tr_const!("Stop the agent"),
+            Command::ShowAutomations => tr_const!("Show automations"),
         }
     }
 
@@ -2164,7 +2170,8 @@ impl Command {
             | Command::MovePutAwayWindows
             | Command::NavButtons
             | Command::RestartShell
-            | Command::StopAgent => return None,
+            | Command::StopAgent
+            | Command::ShowAutomations => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
@@ -2748,6 +2755,7 @@ impl Command {
             Command::MovePaneUp => tr_const!("move pane up north swap shift side place arrange reorder pass beside split window"),
             Command::MovePaneDown => tr_const!("move pane down south swap shift side place arrange reorder pass beside split window"),
             Command::StopAgent => tr_const!("stop cancel interrupt halt abort end kill escape esc agent thread turn running working answer reply generating"),
+            Command::ShowAutomations => tr_const!("automation automations schedule schedules scheduled list cron timer job jobs coming up recent runs standing agents window menu popover"),
         }
     }
 }
@@ -6036,6 +6044,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Command(Command::MuteTab) => return "palette-mute-tab".to_string(),
         // `ctl palette-stop-agent`: the row that stops the Thread in front by name, running or not (it is quiet while nothing runs); not counted among the commands either.
         Choice::Command(Command::StopAgent) => return "palette-stop-agent".to_string(),
+        // `ctl palette-show-automations`: the row that opens the list of the automations; not counted among the commands either, so that the names of the rows after it do not move.
+        Choice::Command(Command::ShowAutomations) => return "palette-show-automations".to_string(),
         Choice::Scheme(_) => "scheme",
         Choice::Style(_) => "style",
         Choice::Pick { .. } => "value",
@@ -6988,11 +6998,12 @@ mod tests {
         }
         // schedule -> automation
         for query in ["schedule", "schedules", "scheduled", "automation", "automations"] {
-            for title in ["Run an automation\u{2026}", "Show automation runs"] {
+            for title in ["Show automations", "Run an automation\u{2026}", "Show automation runs"] {
                 finds(query, title);
             }
         }
         finds("cron", "Run an automation\u{2026}");
+        finds("cron", "Show automations");
         // an old title that is typed whole (the query has no blanks, as the palette takes it) finds the row that took its place
         for (typed, title) in [
             ("New Chat", "New Thread"),
@@ -7020,9 +7031,12 @@ mod tests {
         }
         // and what is typed in the window's own words is a title and ranks as one (Thread has its capital: fix6_thread_capital)
         assert_eq!(scheme_titles(&entries, "new thread").first().map(String::as_str), Some("New Thread"));
-        let mut automations: Vec<String> = scheme_titles(&entries, "automations").into_iter().take(2).collect();
-        automations.sort();
-        assert_eq!(automations, ["Run an automation\u{2026}", "Show automation runs"], "the two rows of the automations come first");
+        // Mended to the new fact: the list of the automations has a row of its own (`Show automations`), and its title has the whole word, so it comes first; the two rows that were first come after it.
+        let found = scheme_titles(&entries, "automations");
+        assert_eq!(found.first().map(String::as_str), Some("Show automations"), "the list of the automations comes first: {found:?}");
+        let mut rows: Vec<String> = found.into_iter().skip(1).take(2).collect();
+        rows.sort();
+        assert_eq!(rows, ["Run an automation\u{2026}", "Show automation runs"], "the two rows of the runs come next");
         // the old titles are gone from the list
         for old in ["New Chat", "New Chat with...", "Add a Chat Agent...", "Run a Schedule...", "Show Schedule Runs", "Quit and End All Sessions"] {
             assert!(Command::ALL.iter().all(|command| command.title() != old), "{old}");
@@ -8441,3 +8455,6 @@ mod whole_title_tests;
 // A row of the settings that was renamed is found by the name it had, in the palette as in the search of the settings.
 #[cfg(test)]
 mod renamed_doors_tests;
+
+#[cfg(test)]
+mod names_table_tests;

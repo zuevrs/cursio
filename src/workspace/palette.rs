@@ -1198,6 +1198,17 @@ impl Workspace {
                     Command::SleepIdleTabs => front.is_some_and(|tab| self.panes.keys().any(|id| *id != tab.focused && self.can_be_put_to_sleep(*id, cx))),
                     // The list is drawn over the panes of a window that has a tab: the window with none draws no overlay (`empty_window::NOT_HEARD`).
                     Command::Notices => front.is_some(),
+                    // The rows about the automations stand where they do something: the list over a window that has a tab, the picker where there is an automation to run, and the card of the runs
+                    // where a run is news (`automation_rows`).
+                    Command::ShowAutomations | Command::RunSchedule | Command::ShowScheduleRuns => automation_rows::listed(
+                        **command,
+                        automation_rows::Facts {
+                            tab: front.is_some(),
+                            automations: self.config.schedules.list.len(),
+                            news: !self.run_news().is_empty(),
+                            elsewhere: self.machines.read(cx).chips.len() > 1,
+                        },
+                    ),
                     // A Terminal's screen is what it reads: a Thread and the Browser have none, and a Windows palette has no such panel (`Command::only_on_a_mac`).
                     Command::QuickLook => {
                         command.listed_when(crate::os_words::windows_words())

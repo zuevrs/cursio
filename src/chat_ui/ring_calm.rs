@@ -18,7 +18,7 @@ pub(super) fn takes(shown: &chat::Usage, said: &chat::Usage, age: Duration) -> b
     if shown == said {
         return false;
     }
-    // The first count after none is what a ring that waits was waiting for.
+    // The first count after none is what the ring is drawn from (`Usage::ring_words`): nothing waits for it.
     if !shown.counted() && said.counted() {
         return true;
     }

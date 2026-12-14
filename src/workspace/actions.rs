@@ -472,6 +472,8 @@ impl Workspace {
             Command::GoToRecentDirectory => self.open_recent_directories(window, cx),
             Command::ShowKeyboardShortcuts => self.open_key_help(window, cx),
             Command::SaveSelectionAsPrompt => self.save_selection_as_prompt(window, cx),
+            // The line `Automations` of the window's menu, for the window that has no such menu in sight (`one_row::window_door_is_drawn`).
+            Command::ShowAutomations => self.toggle_schedules(window, cx),
             Command::RunSchedule => self.open_schedules(window, cx),
             Command::JoinSession => self.open_join(window, cx),
             Command::ShowScheduleRuns => cx.emit(WorkspaceEvent::ScheduleRuns),

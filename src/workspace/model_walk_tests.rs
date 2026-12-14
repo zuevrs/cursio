@@ -152,7 +152,7 @@ const ONLY_DRAWN: &str = "draws the sheet of the design's parts over the window:
 const A_DIALOG: &str = "asks the system for a folder with a dialog of its own (what is chosen is the OpenFolder event of the walk)";
 const A_FILE_DIALOG: &str = "asks the system for a file, or for a place to write one, with a dialog of its own, which the walk cannot answer: the file is one of the person's disk, and no file outside the test's home is read or written";
 const A_MENU: &str = "opens the menu of Customize View over the window, as the right press on the bar does: a menu is no part of the model";
-const A_LIST: &str = "opens the list of the notices over the window, as the update mark opens its list: a list is no part of the model";
+const A_LIST: &str = "opens the list of the notices, or of the automations, over the window, as the update mark opens its list: a list is no part of the model";
 const A_PANE_MODE: &str = "puts the Terminal pane in front into copy mode, a state of that pane's view and its screen that no part of the model reads, and the walk's stand-in pane keeps nothing to go over";
 const THE_MENU_BAR: &str = "stands in for a line of the Mac's menu bar and is listed on Windows only: it moves the real window, asks the shell or starts an editor, and nothing of the model moves";
 const THE_WINDOW_ITSELF: &str = "asks the system to take the whole window to full screen and back: a window of the test platform only notes it, and nothing of the model moves";
@@ -357,7 +357,7 @@ fn part_of(command: Command) -> Part {
         CloseWindow => Part::Out(ENDS_THE_WINDOW),
         // Fill the window with the files panel (b3556) is a way of drawing the panel (`files_fill.rs`): the panes are laid out where they were.
         FilesFill => Part::Out(OVER_THE_PANES),
-        Notices => Part::Out(A_LIST),
+        Notices | ShowAutomations => Part::Out(A_LIST),
         // The pane in front takes a mode of its own keyboard (copy mode): that is the view's state and the screen's, and a stand-in pane keeps nothing to go over.
         CopyMode => Part::Out(A_PANE_MODE),
         // The ten lines of the palette for it (b4267): each is the same state of the pane's view.

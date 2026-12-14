@@ -7,7 +7,7 @@
 //! anyway what the function must know of the moment: that the person asked for a compaction or a clear, that the agent says it compacted, that the session is another one, that the model changed.
 //!
 //! The window and the engine run the SAME `Readout` over the SAME events, so what the engine keeps for a window that comes later is what the windows that were there show. A count that was never
-//! said is not made up: before the first report the ring says nothing, and a window said with no count is a ring that waits for one (`Usage::counted`).
+//! said is not made up: before the first report the ring says nothing, and a window said with no count is no ring until a count is said (`Usage::ring_words`).
 
 use super::{Event, Setting, Usage, compaction_words};
 

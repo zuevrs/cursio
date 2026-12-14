@@ -94,18 +94,14 @@ pub(in crate::chat_ui) struct TipWords {
 pub(in crate::chat_ui) fn tip_of(usage: &chat::Usage) -> Option<TipWords> {
     let cost = usage.cost.as_ref().and_then(chat::Cost::words);
     let mut dim = Vec::new();
-    let Some(percent) = usage.percent() else {
+    // A window and no count has no share to say (`Usage::ring_percent`): `0%` would be a number made up (`chat::readout`), and the ring is not drawn for it; with a cost, the cost is the headline.
+    let Some(percent) = usage.ring_percent() else {
         let cost = cost?;
         if usage.used > 0 {
             dim.push(tr_f!("{} tokens", chat::compact(usage.used)));
         }
         return Some(TipWords { head: tr_f!("{cost} so far", cost = cost), dim });
     };
-    // A window and no count: the agent has not said how much it holds yet, and `0%` would be a number made up (`chat::readout`).
-    if !usage.counted() {
-        dim.extend(cost.map(|cost| tr_f!("{cost} so far", cost = cost)));
-        return Some(TipWords { head: tr!("Not said by the agent yet").to_string(), dim });
-    }
     dim.push(tr_f!("{used} / {size} tokens", used = chat::compact(usage.used), size = chat::compact(usage.size)));
     dim.extend(cost.map(|cost| tr_f!("{cost} so far", cost = cost)));
     Some(TipWords { head: tr_f!("{percent}% context used", percent = percent), dim })
@@ -433,7 +429,8 @@ pub(in crate::chat_ui) fn usage_menu(
 type RingTip = Box<dyn Fn(&mut Window, &mut App) -> gpui_kit::AnyView>;
 
 /// What the session has used of its context, as a ring in the bar of the card (`slots`) that is as full as the context is: its tip says how full and how much of how much
-/// (`22% context used` over `64.5k / 300k tokens`) and what it cost; a click opens the tray. The ring is always there where the agent says how big its window is, grey while there is
+/// (`22% context used` over `64.5k / 300k tokens`) and what it cost; a click opens the tray. The ring is there where the agent has counted what its context holds against the window it named (one that named
+/// its window and never counted it has none, `Usage::ring_words`), grey while there is
 /// plenty and the colour of a warning as the context fills up (`ring_ink`); it draws no number. An agent that says what it cost and not how much it holds has the cost in words in place
 /// of the ring. The button is a round one as high as the bar, with the ring in it. A Claude Thread whose prompt cache can be spoken of (`cache`) has its tip say so under the tokens
 /// (`cache_hint`), and its tray the numbers of its last turn (`turn`).
@@ -449,15 +446,15 @@ pub(in crate::chat_ui) fn usage_ring(
     gap: f32,
     cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
-    let Some((usage, words)) = usage.and_then(|usage| usage.words().map(|words| (usage, words))) else {
+    let Some((usage, words)) = usage.and_then(|usage| usage.ring_words().map(|words| (usage, words))) else {
         forget_named("chat-usage");
         forget_named("chat-context-ring");
         return None;
     };
     let theme = live.get();
     let ground = pane(theme);
-    let color = ring_ink(usage.percent().map_or(RingTone::Calm, ring_tone), theme);
-    let mark = match usage.percent() {
+    let color = ring_ink(usage.ring_percent().map_or(RingTone::Calm, ring_tone), theme);
+    let mark = match usage.ring_percent() {
         Some(percent) => named(div().flex().items_center().child(widgets::ring(percent.min(100) as u32, super::super::slots::RING, color)), || "chat-context-ring-mark".to_string()).into_any_element(),
         None => super::super::cards::chip_words(SharedString::from(words)).text_color(color).into_any_element(),
     };
@@ -465,7 +462,7 @@ pub(in crate::chat_ui) fn usage_ring(
     // how full the window is, and its box is as high as the controls beside it (`slots::HEIGHT`).
     let look = ButtonCustomVariant::new(cx).color(ground.opacity(0.0)).foreground(color).hover(theme.pill_hover).active(crate::design::press(&theme));
     // The ring by itself is a round button; the words of a cost are what make it wider.
-    let bare = usage.percent().is_some();
+    let bare = usage.ring_percent().is_some();
     let button = Button::new("chat-usage-menu")
         .custom(look)
         .compact()
@@ -492,3 +489,5 @@ pub(in crate::chat_ui) fn usage_ring(
 mod tests;
 #[cfg(test)]
 mod holds;
+#[cfg(test)]
+mod empty_ring_tests;

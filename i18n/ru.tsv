@@ -8281,6 +8281,7 @@ Save selection as prompt…	Сохранить выделенное как пр�
 Run an automation…	Запустить автоматизацию…
 Show automation runs	Показать запуски автоматизаций
 New standing agent	Новый постоянный агент
+Show automations	Показать автоматизации
 Talk to {name}	Поговорить с {name}
 Opens its latest Thread, or starts a new one in its folder	Открывает его последний Тред или начинает новый в его папке
 {name} cannot be started as a Thread here, so nothing was opened	{name} нельзя запустить здесь как Тред, поэтому ничего не открыто
@@ -8498,7 +8499,8 @@ recent folder directory cd change go lately jump switch	недавняя пап�
 library prompt snippet template save keep selected selection copy remember name store reuse	библиотека промпт сниппет шаблон сохранить выделенное копировать запомнить имя хранить повторно использовать
 automation automations schedule schedules scheduled runaschedule job timer cron every daily now start trigger run by hand	автоматизация автоматизации расписание по расписанию задание таймер каждый ежедневно сейчас запустить вручную
 automation automations schedule schedules scheduled showscheduleruns runs inbox history done failed needs you rail card unread results	автоматизация автоматизации запуски входящие история готово сбой ждёт вас боковая полоса карточка непрочитанные результаты
-standing agent newstandingagent create make add recurring repeat repeating background by itself daily hourly weekly cron timer job schedule automation automations form	постоянный агент новый создать сделать добавить повторяющийся повтор фоновый сам по расписанию ежедневно ежечасно еженедельно таймер задание автоматизация автоматизации форма
+standing agent newstandingagent create make add recurring repeat repeating background by itself daily hourly weekly cron timer job schedule automation automations form	постоянный агент новый создать сделать добавить повторяющийся повтор фоновый сам расписание по расписанию ежедневно ежечасно еженедельно таймер задание автоматизация автоматизации форма
+automation automations schedule schedules scheduled list cron timer job jobs coming up recent runs standing agents window menu popover	автоматизация автоматизации расписание расписания по расписанию список таймер задание задания ближайшие недавние запуски постоянные агенты меню окна
 zoom maximize maximise enlarge fullscreen full screen focus pane fill tab expand	развернуть увеличить во весь экран полный экран фокус панель заполнить вкладка
 unzoom restore minimize minimise shrink back pane split layout zoomed	вернуть размер восстановить свернуть уменьшить обратно панель разделение раскладка развёрнутая
 break move pane out tab own separate detach new tab split off	вынести переместить панель в отдельную вкладку своя отдельная отсоединить новая вкладка отделить
@@ -8600,7 +8602,7 @@ unarchive session thread agent chat bring back restore show fold undo archived a
 install update when idle updates newer new version download restart relaunch upgrade later quiet agents working stop finished wait waiting accept cursio	установить обновление в простое обновления новая версия скачать перезапуск позже тихо агенты работают остановить завершено ждать принять
 split pane divide shape wide tall fit best auto automatic right down	разделить панель форма широкая высокая подходящий лучший авто автоматически вправо вниз
 copy settings file path config file settings path toml where is the config folder location clipboard paste edit open find cursio	скопировать путь к файлу настроек путь к настройкам конфигурация файл где папка конфигурации расположение буфер обмена вставить править открыть найти
-check for updates update updates newer new version look now latest release github download available upgrade cursio	проверить обновления обновление новая версия посмотреть сейчас последний выпуск скачать доступно
+check for updates update updates newer new version look now latest release github download available upgrade cursio	проверить обновления обновление обновить новая версия посмотреть сейчас последний выпуск скачать доступно
 toggle show hide model under threads thread rows list rows vertical tabs list sessions panel second line agent name claude codex sonnet opus switch	переключить показать скрыть модель под тредами строки тредов список вертикальные вкладки панель сессий вторая строка имя агента
 toggle use colour color calm file icons files tree changes list tint type language extension glyph quiet grey gray settings appearance	переключить цветные спокойные значки файлов дерево список изменений оттенок тип язык расширение глиф тихо серый настройки внешний вид
 toggle activity eye only what the agents do every tab all tabs vertical tabs list filter agents working busy running show hide sidebar side	переключить активность глаз только что делают агенты каждая вкладка все вкладки вертикальные вкладки список фильтр агенты работают заняты показать скрыть боковая панель
