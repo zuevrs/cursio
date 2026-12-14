@@ -1332,8 +1332,9 @@ impl Theme {
     }
 
     /// The quiet words and the faintest, which are not chosen but worked out, once for every theme, from what they lie on: the faintest
-    /// are `ink` at the alpha that reads `FAINT_LEAST` on every surface (`ink_surfaces`; starting from 44 per cent, so that a theme
-    /// with room gets no more than before), the quiet ones at 4.6 on every surface, a press included, and then further out until they
+    /// are `ink` at the alpha that reads `FAINT_LEAST` on every surface (`ink_surfaces`, and in a light look the middle of the picked
+    /// tab's pill as well, `faint_on_the_pill`; starting from 44 per cent, so that a theme with room gets no more than before), the
+    /// quiet ones at 4.6 on every surface, a press included, and then further out until they
     /// are `DIM_OVER_FAINT` times as far from the surface as the faintest are. `ink` is black or white for Cursio's two looks and the
     /// text's own colour for the others. Call it once the surfaces are set.
     fn inked(mut self, ink: Hsla) -> Theme {
@@ -1342,6 +1343,7 @@ impl Theme {
         let every: Vec<Hsla> = held.iter().chain(&pressed).copied().collect();
         let faint = firm(ink, &held, 0.44, FAINT_LEAST);
         let faint = firm(faint, &pressed, faint.a, FAINT_PRESSED_LEAST);
+        let faint = self.faint_on_the_pill(faint);
         let dim = firm(ink, &every, if dark { 0.62 } else { 0.60 }, DIM_LEAST);
         self.text_dim = apart(dim, faint, &every);
         self.text_faint = faint;
@@ -1942,8 +1944,8 @@ mod tests {
     #[test]
     fn cursio_light_has_its_quiet_words_raised_so_that_the_faintest_could_come_up_to_four_and_a_half() {
         let (light, dark) = (Theme::light(), Theme::dark());
-        // The faintest was 44 per cent of black and 3 : 1: the owner's floor takes it to about 55; the quiet words were 60 per cent and
-        // would have been 1.26 times as far out as the faintest, and are raised until they are 1.3.
+        // The faintest was 44 per cent of black and 3 : 1: the owner's floor takes it to about 55, and to about 58 where the picked tab's pill is read too; the quiet words
+        // were 60 per cent and would have been 1.26 times as far out as the faintest, and are raised until they are 1.3.
         assert!(light.text_faint.a > 0.50 && light.text_faint.a < 0.60, "light faint {}", light.text_faint.a);
         assert!(light.text_dim.a > 0.60, "light dim is raised from 60 per cent: {}", light.text_dim.a);
         assert!(dark.text_faint.a > 0.44 && dark.text_faint.a < 0.60, "dark faint {}", dark.text_faint.a);

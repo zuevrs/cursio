@@ -282,6 +282,72 @@ fn the_picture_of_a_button_at_rest_in_a_light_look_reads_at_least_what_a_dark_lo
     }
 }
 
+/// The middle of the pill of the picked tab in a look that is not the Glass, where the faintest words of a picked row stand: over the terminal's ground, as the table of the pairs reads it (`theme::tests::picked_pairs`).
+fn pill_middle(theme: &Theme) -> Hsla {
+    theme.picked_pill_over(to_hsla(theme.term.bg))
+}
+
+#[test]
+fn the_faintest_words_of_every_light_look_read_the_floor_on_the_pill_of_the_picked_tab() {
+    let mut wrong = Vec::new();
+    for scheme in lights() {
+        let theme = Theme::from_scheme(scheme);
+        let read = reads_least(theme.text_faint, &[pill_middle(&theme)]);
+        if read < FAINT_LEAST {
+            wrong.push(format!("{}: the faintest words read {read:.2} to 1 on the pill of the picked tab (least {FAINT_LEAST})", scheme.name));
+        }
+    }
+    assert!(wrong.is_empty(), "the faintest words of a light look on the pill of the picked tab:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_faintest_words_are_held_on_the_pill_by_their_alpha_only_and_by_no_more_than_it_takes_and_a_dark_look_is_not_touched() {
+    let mut wrong = Vec::new();
+    for scheme in lights() {
+        let theme = Theme::from_scheme(scheme);
+        let pill = [pill_middle(&theme)];
+        // The ink rule starts the faintest at 44 per cent of the ink, which no light look reads on its pill.
+        let weak = Hsla { a: 0.44, ..theme.text_faint };
+        let held = theme.faint_on_the_pill(weak);
+        if (held.h, held.s, held.l) != (weak.h, weak.s, weak.l) {
+            wrong.push(format!("{}: the colour of the ink was moved, and not only how much of it there is", scheme.name));
+        }
+        let read = reads_least(held, &pill);
+        if read < FAINT_LEAST {
+            wrong.push(format!("{}: {:.2} of the ink still reads {read:.2} to 1 on the pill", scheme.name, held.a));
+        }
+        // It stops at the first step that reads: the step before it is under the floor.
+        if held.a > weak.a && reads_least(Hsla { a: held.a - 0.02, ..held }, &pill) >= FAINT_LEAST {
+            wrong.push(format!("{}: {:.2} of the ink is more than the floor takes", scheme.name, held.a));
+        }
+        // An ink that reads there already is left as it is.
+        if theme.faint_on_the_pill(theme.text_faint) != theme.text_faint {
+            wrong.push(format!("{}: an ink that reads on the pill was moved", scheme.name));
+        }
+    }
+    for scheme in darks() {
+        let theme = Theme::from_scheme(scheme);
+        let weak = Hsla { a: 0.44, ..theme.text_faint };
+        if theme.faint_on_the_pill(weak) != weak {
+            wrong.push(format!("{}: a dark look takes none of it, and its faintest words were moved", scheme.name));
+        }
+    }
+    assert!(wrong.is_empty(), "the rule that holds the faintest words on the pill of the picked tab:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_light_look_that_is_not_in_the_catalogue_is_held_to_the_same_floor_on_the_pill() {
+    let base = lights().into_iter().find(|scheme| matches!(scheme.chrome, Chrome::Derived { .. })).expect("a light look that is worked out from its colours");
+    // Four papers and inks that no look of the catalogue has: a warm one, a cool one, a grey one and a near-white one.
+    for (bg, fg) in [(0xf4efe6, 0x2b2a26), (0xe6edf4, 0x1d2733), (0xdadde2, 0x15181d), (0xfbfbfb, 0x3b3b3b)] {
+        let made = Scheme { id: "made-up", name: "Made up", term: TermPalette { bg: c(bg), fg: c(fg), ..base.term }, ..*base };
+        let theme = Theme::from_scheme(&made);
+        assert_eq!(theme.appearance, Appearance::Light, "{bg:06x}: a light look");
+        let read = reads_least(theme.text_faint, &[pill_middle(&theme)]);
+        assert!(read >= FAINT_LEAST, "{bg:06x}: the faintest words read {read:.2} to 1 on the pill of the picked tab (least {FAINT_LEAST})");
+    }
+}
+
 #[test]
 fn the_mark_of_a_tab_that_is_not_picked_reads_in_both_looks_of_cursio_and_a_light_look_keeps_more_of_it() {
     let (dark, light) = (Theme::from_scheme(schemes::default_for(Appearance::Dark)), Theme::from_scheme(schemes::default_for(Appearance::Light)));

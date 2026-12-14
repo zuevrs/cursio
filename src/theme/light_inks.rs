@@ -65,4 +65,15 @@ impl Theme {
         let lifted = firm(dim, &grounds, rest.a, REST_LEAST_LIGHT);
         Hsla { a: lifted.a.min(dim.a).max(rest.a), ..lifted }
     }
+
+    /// The faintest ink `faint`, which `inked` has made read `FAINT_LEAST` on every surface that `ink_surfaces` lists, made more of itself in the same small steps until it reads `FAINT_LEAST` on the middle of
+    /// the pill of the picked tab as well, where the faintest words of a picked row stand (`picked_pill_over`). That pill is what `design::picked_look` draws, the ground taken towards the text until it is
+    /// `OPEN_TAB_LEAST` from the bar, and it is deeper than the white at 92 per cent that the list holds in its place (`pill_active`), so a light look that read 4.5 on all of those read 4.3 to 4.4 there. An ink that
+    /// reads there already is left as it is, and one rule serves every light look, one that is added later too. A dark look takes none of it.
+    pub(super) fn faint_on_the_pill(&self, faint: Hsla) -> Hsla {
+        if self.appearance == Appearance::Dark {
+            return faint;
+        }
+        firm(faint, &[self.picked_pill_over(to_hsla(self.term.bg))], faint.a, FAINT_LEAST)
+    }
 }
