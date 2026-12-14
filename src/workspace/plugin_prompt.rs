@@ -11,6 +11,7 @@
 //!   shown the window looks at the server now and then (`plugin_prompt_look`), and a card whose question the server does not tell again is over.
 
 use super::*;
+use crate::controls::card_keys::{self, Keyboard, Moment, card_takes};
 use crate::palette::{Ask, Palette, Pick};
 use crate::plugin_proto::prompt::{PromptAnswer, PromptSpec};
 
@@ -70,6 +71,11 @@ impl Workspace {
             shown.heard = true;
             return;
         }
+        // Where the keyboard is as the card comes, before anything moves it: in the page that this card takes the place of, or in a field of the window that may hold what the person is writing. A card does not
+        // take the keyboard from words that are being written (`card_keys`).
+        let in_page = self.palette.as_ref().is_some_and(|page| page.read(cx).focus_handle(cx).contains_focused(window, cx));
+        let keyboard = if in_page { Keyboard::Card { used: false } } else { card_keys::keyboard_now(window, cx) };
+        let writing_in = window.focused(cx).filter(|_| !card_takes(keyboard, Moment::Arrives { modal: true }));
         // A question that took the card is the one that is open: an older one that is still shown was ended by the server, with nothing for this window to say.
         self.plugin_state.prompts.shown = None;
         if self.palette.is_some() {
@@ -107,6 +113,7 @@ impl Workspace {
             }
         };
         self.show_palette(palette.clone(), window, cx);
+        palette.update(cx, |palette, cx| palette.came_up_by_itself(writing_in, window, cx));
         let look = cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(LOOK_EVERY).await;

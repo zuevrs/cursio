@@ -4,6 +4,7 @@
 use crate::agents::{Agent, Form};
 use crate::assets;
 use crate::controls;
+use crate::controls::card_keys::{Keyboard, Moment, card_takes};
 use crate::design::{self, Lit, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::probe;
@@ -4311,6 +4312,9 @@ pub struct Palette {
     treed: Vec<tree::Treed>,
     /// The row of the best match of the words typed in a tree: the rows come in the order of the tree and not of the match, so the light goes there.
     best: Option<usize>,
+    /// Set while this page is a card that came up by itself over what the person was doing (a plugin's question, `came_up_by_itself`): whether the keyboard was used in it since, by a key that
+    /// reached it or a click. A Return answers it, and a Tab takes the row that is lit, only then (`controls::card_keys`). None for a page that the person opened.
+    card_used: Option<bool>,
     _subscription: Subscription,
     /// What hears the Tab key before any key binding does (`tab_taken`): it lives as long as the palette.
     _tab: Subscription,
@@ -4743,6 +4747,7 @@ impl Palette {
             navigator: false,
             treed: Vec::new(),
             best: None,
+            card_used: None,
             _subscription: subscription,
             _tab: tab,
         };
@@ -4807,6 +4812,28 @@ impl Palette {
     pub fn restored(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_handle(cx).focus(window, cx);
         self.reveal = true;
+        cx.notify();
+    }
+
+    /// This page is a card that came up by itself over what the person was doing (a plugin's question): no key was used in it yet, so a Return is not its answer (`card_used`). When `leave_keyboard_with`
+    /// is a field that held words, the keyboard goes back to it, as the person was writing there and the next keys, and the Return that sends them, are the field's; Tab and a click give the card the keyboard.
+    pub fn came_up_by_itself(&mut self, leave_keyboard_with: Option<FocusHandle>, window: &mut Window, cx: &mut Context<Self>) {
+        self.card_used = Some(false);
+        if let Some(field) = leave_keyboard_with {
+            field.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// The keyboard was used in a card that came up by itself: a key reached it, or a click came into it. A click or Tab with the keyboard elsewhere brings it in as well.
+    fn card_used_by_hand(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.card_used.is_none() {
+            return;
+        }
+        self.card_used = Some(true);
+        if !self.focus_handle(cx).contains_focused(window, cx) {
+            self.focus_handle(cx).focus(window, cx);
+        }
         cx.notify();
     }
 
@@ -5435,6 +5462,12 @@ impl Palette {
     /// list stays for the next word. A palette that is a line asked for has no rows, and Tab is left to the keys of the window there. True when the
     /// key is used up.
     fn tab_taken(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // A card that came up by itself left the keyboard with a field that held words: Tab is the key that gives the card the keyboard (`card_keys`), and with it there, the first Tab only uses the card
+        // and the next one takes the row that is lit, as a Return does.
+        if self.card_used.is_some() && (!self.focus_handle(cx).contains_focused(window, cx) || self.card_used == Some(false)) {
+            self.card_used_by_hand(window, cx);
+            return true;
+        }
         if self.ask.is_some() || !self.focus_handle(cx).contains_focused(window, cx) {
             return false;
         }
@@ -5540,6 +5573,17 @@ impl Palette {
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let m = &keystroke.modifiers;
+        // A card that came up by itself is answered by a Return only once a key of its own was used in it, and not by one that is held down; a key that reaches it is that use (`controls::card_keys`).
+        if let Some(used) = self.card_used {
+            if keystroke.key != "enter" {
+                if keystroke.key != "escape" {
+                    self.card_used = Some(true);
+                }
+            } else if !card_takes(Keyboard::Card { used }, Moment::Return { held: event.is_held }) {
+                cx.stop_propagation();
+                return;
+            }
+        }
         // A line that is asked for is answered with Enter, and has no rows to move over.
         if let Some((what, state)) = &self.ask
             && keystroke.key == "enter"
@@ -6700,6 +6744,8 @@ impl Render for Palette {
                     .elevated(&theme, measure::PANEL)
                     .p_0()
                     .children(probe::mark(|| "palette-card".to_string()))
+                    // A click inside is the keyboard used there, for a card that came up by itself, whatever it lands on.
+                    .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, window, cx| this.card_used_by_hand(window, cx)))
                     // A click inside is not a click outside.
                     .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
                         cx.stop_propagation()

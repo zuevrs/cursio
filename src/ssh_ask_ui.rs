@@ -7,6 +7,7 @@
 //! dropped by the window.
 
 use crate::assets;
+use crate::controls::card_keys::{self, Keyboard, Moment, card_takes};
 use crate::design;
 use crate::field::{Field, FieldEvent};
 use crate::probe::named;
@@ -20,6 +21,7 @@ use gpui_kit::{
     MouseButton, MouseDownEvent, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use crate::design::{Form, Shaped};
+use std::cell::Cell;
 
 /// What the card asks of the window.
 pub enum AskEvent {
@@ -91,6 +93,11 @@ pub struct AskView {
     /// What a secret is typed in; it is drawn for a question of that kind only.
     typed: Entity<Field>,
     _typing: Subscription,
+    /// Whether the keyboard was used in the card since it came up: a key typed in it, a click, Tab. A Return answers only then, so that the Return of a person who was
+    /// writing as the card came up is not the answer (`card_keys`).
+    used: Cell<bool>,
+    /// Hears Tab before the key bindings do, and gives the card the keyboard when a field that holds words kept it as the card came up.
+    _tab: Subscription,
     /// The key that the question asks to trust, when it is ssh's first meeting with a host: the card is the one of a key then.
     key: Option<HostKey>,
     /// The fingerprint was copied: its button says so.
@@ -99,8 +106,24 @@ pub struct AskView {
 
 impl AskView {
     pub fn new(question: Question, theme: Theme, mono: SharedString, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // Before anything takes the keyboard: a person who is writing keeps it (`card_keys`).
+        let keyboard = card_keys::keyboard_now(window, cx);
         let typed = cx.new(|cx| Field::secret(tr!("Your answer"), theme, 13.0, window, cx));
-        let typing = cx.subscribe(&typed, |_, _, _: &FieldEvent, cx| cx.notify());
+        // What is typed in the card is the keyboard used there.
+        let typing = cx.subscribe(&typed, |this, _, _: &FieldEvent, cx| {
+            this.used.set(true);
+            cx.notify();
+        });
+        let (mine, this) = (window.window_handle(), cx.weak_entity());
+        let tab = cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            if key.key != "tab" || key.modifiers.modified() || window.window_handle() != mine {
+                return;
+            }
+            if this.update(cx, |card, cx| card.tab_taken(window, cx)).unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        });
         let key = if question.kind == Kind::Confirm { HostKey::of(&question.text) } else { None };
         let view = AskView {
             focus: cx.focus_handle(),
@@ -109,10 +132,14 @@ impl AskView {
             question,
             typed,
             _typing: typing,
+            used: Cell::new(false),
+            _tab: tab,
             key,
             copied: false,
         };
-        view.take_keyboard(window, cx);
+        if card_takes(keyboard, Moment::Arrives { modal: true }) {
+            view.grab_keyboard(window, cx);
+        }
         view
     }
 
@@ -120,8 +147,14 @@ impl AskView {
         &self.question
     }
 
-    /// The keyboard goes to the field of a secret, and to the card for the other kinds, where Escape is heard.
+    /// The keyboard goes to the card on purpose (a click in it, Tab, the menu that brings it back): it is used from then on, and a Return answers.
     pub fn take_keyboard(&self, window: &mut Window, cx: &mut App) {
+        self.used.set(true);
+        self.grab_keyboard(window, cx);
+    }
+
+    /// The keyboard goes to the field of a secret, and to the card for the other kinds, where Escape is heard.
+    fn grab_keyboard(&self, window: &mut Window, cx: &mut App) {
         if self.question.kind == Kind::Secret {
             let focus = self.typed.read(cx).focus.clone();
             window.focus(&focus, cx);
@@ -184,6 +217,21 @@ impl AskView {
         self.key.as_ref()
     }
 
+    /// Whether the keyboard is in the card.
+    fn has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx) || self.typed.read(cx).focus.contains_focused(window, cx)
+    }
+
+    /// Tab with the keyboard outside the card: the card is the one that is up over the window, so the key is its own and the keyboard comes into it. True when the key is used up.
+    fn tab_taken(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.has_keyboard(window, cx) {
+            return false;
+        }
+        self.take_keyboard(window, cx);
+        cx.notify();
+        true
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
             "escape" => {
@@ -191,7 +239,10 @@ impl AskView {
                 cx.stop_propagation();
             }
             "enter" => {
-                self.submit(cx);
+                // The answer is what the person typed and sent: a Return before the card was used, or one that is held down, is not that.
+                if card_takes(Keyboard::Card { used: self.used.get() }, Moment::Return { held: event.is_held }) {
+                    self.submit(cx);
+                }
                 cx.stop_propagation();
             }
             _ => {}
@@ -348,10 +399,11 @@ impl Render for AskView {
             crate::controls::field_well(&theme, state)
                 .id("ssh-ask-field")
                 .cursor_text()
-                .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, window, cx| {
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    this.used.set(true);
                     window.focus(&focus, cx);
                     cx.stop_propagation();
-                })
+                }))
                 .child(div().flex_1().min_w_0().child(self.typed.clone())),
             || "ssh-ask-field".to_string(),
         );
@@ -408,3 +460,5 @@ impl Render for AskView {
 mod host_key_tests;
 #[cfg(all(test, unix))]
 mod away_tests;
+#[cfg(all(test, unix, feature = "offscreen"))]
+mod keys_tests;

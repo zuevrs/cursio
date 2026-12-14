@@ -13,6 +13,7 @@
 //! character is written there (`ask_key_target` says which keys those are), and so does a paste. The card stays up, with what was picked
 //! kept, until the message is sent; sending it lets the question go and the words go on as a steer (`ask_gives_way`).
 
+use crate::controls::card_keys::{Keyboard, Moment, card_takes};
 use crate::whole_letters::WholeLetters as _;
 use super::ask_card::{self, Act, Always, Draft, Foot, Look, On, Press, Reply, Spec};
 use super::*;
@@ -556,8 +557,15 @@ impl ChatView {
             field.set_secret(secret, window, cx);
             field.fill(&words, window, cx);
         });
+        // Where the keyboard is as the card comes: in the card (the next question of a set), in the field with nothing or with words in it, or somewhere else (`card_keys`).
+        let keyboard = match (had_the_keyboard, self.focus.is_focused(window), self.empty) {
+            (true, ..) => Keyboard::Card { used: false },
+            (false, false, _) => Keyboard::Elsewhere,
+            (false, true, true) => Keyboard::EmptyField,
+            (false, true, false) => Keyboard::Writing,
+        };
         match asked {
-            Some(spec) if had_the_keyboard || (self.empty && self.focus.is_focused(window)) => {
+            Some(spec) if card_takes(keyboard, Moment::Arrives { modal: false }) => {
                 let focus = self.ask_keyboard_place(&spec, cx);
                 window.focus(&focus, cx);
             }
@@ -1125,7 +1133,7 @@ impl ChatView {
     /// command run), and never by a key that is held down: the Enter that opened this thread from the Board goes on repeating while the card
     /// comes up under it, and must not run a command that nobody has read.
     fn permit_press(&mut self, spec: &Spec, held: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ask.draft.keys || held {
+        if !self.return_answers(held) {
             return;
         }
         let acts = spec.permit_acts();
@@ -1136,10 +1144,15 @@ impl ChatView {
     /// Shift and Return on a permission: `Always allow`, whatever button the keyboard is on, under the same two guards as `permit_press` (a key that was meant for something else
     /// as the card came up, and one that is held down, never let a command run, and never for good).
     fn permit_always(&mut self, held: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ask.draft.keys || held {
+        if !self.return_answers(held) {
             return;
         }
         self.ask_act(Act::Always, window, cx)
+    }
+
+    /// Whether a Return (or a Space) that reaches the card answers it: the keyboard was used in the card, and the key is not held down (`card_keys`).
+    fn return_answers(&self, held: bool) -> bool {
+        card_takes(Keyboard::Card { used: self.ask.draft.keys }, Moment::Return { held })
     }
 
     /// Tab (or Shift-Tab) with a permission waiting and the keyboard elsewhere in the chat: the keyboard goes into the card, to the

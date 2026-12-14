@@ -26,7 +26,7 @@ pub(super) fn line() -> PromptSpec {
     PromptSpec { title: "Branch name".into(), placeholder: "feature/".into(), value: "main".into(), timeout: 300, ..PromptSpec::default() }
 }
 
-fn list(multiple: bool) -> PromptSpec {
+pub(super) fn list(multiple: bool) -> PromptSpec {
     let item = |id: &str, title: &str| PromptItem { id: id.into(), title: title.into(), ..PromptItem::default() };
     PromptSpec {
         title: "Which one?".into(),
@@ -73,7 +73,8 @@ fn a_line_that_a_plugin_asks_is_drawn_in_the_one_search_with_the_plugins_name_an
     assert!(drawn.contains("Git tools") && drawn.contains("Branch name"), "who asks, and what: {drawn}");
     assert_eq!(shown(cx, &workspace), Some(7));
 
-    cx.simulate_keystrokes(handle, "enter");
+    // A Return answers a card only once the keyboard was used in it (`controls::card_keys`): the arrow is the person's first key, and the line that the plugin gave is what it answers with.
+    cx.simulate_keystrokes(handle, "down enter");
     cx.run_until_parked();
     assert_eq!(sent(cx, &workspace), [(7, PromptAnswer::Text { value: "main".into() })]);
     assert_eq!(card(cx, &workspace), None, "the card goes with the answer");
@@ -120,7 +121,8 @@ fn a_list_that_a_plugin_asks_is_answered_with_the_id_of_the_row_taken(cx: &mut T
 fn a_list_of_many_answers_with_the_ticked_rows_and_escape_after_ticks_is_still_cancelled(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open_window(cx);
     told(cx, handle, &workspace, 9, list(true));
-    cx.simulate_keystrokes(handle, "enter down down enter");
+    // The arrows go first: a Return ticks a row only once the keyboard was used in the card (`controls::card_keys`), so `down up` lights the first row again before it ticks.
+    cx.simulate_keystrokes(handle, "down up enter down down enter");
     assert!(sent(cx, &workspace).is_empty(), "a tick answers nothing");
     // The row that ends the list is one step on from the last row.
     cx.simulate_keystrokes(handle, "down enter");
@@ -128,7 +130,7 @@ fn a_list_of_many_answers_with_the_ticked_rows_and_escape_after_ticks_is_still_c
     assert_eq!(sent(cx, &workspace), [(9, PromptAnswer::Picked { ids: vec!["a".into(), "c".into()], text: None })]);
 
     told(cx, handle, &workspace, 10, list(true));
-    cx.simulate_keystrokes(handle, "enter escape");
+    cx.simulate_keystrokes(handle, "down up enter escape");
     cx.run_until_parked();
     assert_eq!(sent(cx, &workspace).last(), Some(&(10, PromptAnswer::Cancelled)), "what was ticked is not an answer unless it was given");
 }

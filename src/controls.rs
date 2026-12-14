@@ -2395,6 +2395,8 @@ pub use menu_rules::{MOST_IN_A_GROUP, balanced, grouped, menu_item, menu_rule_li
 mod press_face;
 // Which control a choice is drawn with (a track, a select, or chips in a flow), decided in one place from how many words it has and how wide they are, and the flow of chips itself.
 pub mod choice_shape;
+// Who takes the keyboard when a card comes up by itself, and who a Return belongs to: the one rule of the permission of an agent and of the questions of plugins and of ssh.
+pub mod card_keys;
 #[cfg(test)]
 #[path = "controls/segment_glide_tests.rs"]
 mod segment_glide_tests;
