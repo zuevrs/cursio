@@ -2650,7 +2650,7 @@ impl Command {
             Command::ToolbarHidden => tr_const!("toolbar hidden hide never top bar buttons chrome window lights traffic away reveal title row strip tabs sidebar"),
             Command::RevealToolbar => tr_const!("reveal toolbar show bring top bar buttons chrome window lights traffic glance peek hidden away title row strip tabs sidebar"),
             Command::JoinSession => tr_const!("join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same"),
-            Command::OpenSubscriptions => tr_const!("usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account accounts billing settings page"),
+            Command::OpenSubscriptions => tr_const!("usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account accounts login logout sign in out billing settings page"),
             Command::ChangeCursorStyle => tr_const!("cursor style shape block bar underline beam line box rounded auto program caret terminal"),
             Command::ChangeCursorTrailStyle => tr_const!("cursor trail style glide jump comet warp sweep blaze rainbow gradient frozen cells animation smear terminal caret"),
             Command::ChangeAnimationStyle => tr_const!("animation style motion move snappy natural off reduce speed swing bounce panes tabs interface"),
