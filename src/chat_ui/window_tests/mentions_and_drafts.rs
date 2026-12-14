@@ -1241,7 +1241,7 @@ fn a_level_or_a_mode_that_the_footer_no_longer_has_is_not_known_to_the_probe_any
 
 // Mended with build305 (the owner's A910, way C; it was `a_chip_of_the_model_that_is_wider_than_the_row_gives_up_how_much_it_thinks_first_and_then_its_name`): the chip of the model is in
 // the card's row and says less in a new order, the WHOLE chip (the mark, the name and how much it thinks), then the mark with the level, then the mark alone, each as the words of the
-// field would have less than their 160 (`field::TEXT_LEAST`); it is the level that stays and the name that goes first, and a name is never cut in half.
+// field would have less than their least (`field::TEXT_LEAST`); it is the level that stays and the name that goes first, and a name is never cut in half.
 #[gpui_kit::test]
 fn a_chip_of_the_model_that_is_wider_than_the_row_says_less_in_the_order_of_its_forms_and_never_half_of_itself(cx: &mut TestAppContext) {
     // The longest names that agents have: an omp model with its notes, and one of forty characters; each with a level that the agent says.
@@ -1283,7 +1283,7 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_says_less_in_the_order_of_its_
                 if let (Some(words), Some(level)) = (words, level) {
                     assert!(level.0 >= words.0 + words.2 - 0.5, "{name}: the level is after the name at {width}px: {level:?} {words:?}");
                 }
-                // The words of the field keep their 160 where the chip says more than its mark: the mark alone is the last that it gives up.
+                // The words of the field keep their least where the chip says more than its mark: the mark alone is the last that it gives up.
                 if let Some(input) = boxes.get("chat-input")
                     && (field.3 - field::ONE_ROW).abs() <= 0.5
                     && rank < 2

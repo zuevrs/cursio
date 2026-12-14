@@ -42,8 +42,8 @@ pub(super) const GAP: f32 = S1;
 pub(super) const RING: f32 = 14.0;
 /// How wide the overflow is: round, as high as the bar.
 pub(super) const MORE: f32 = HEIGHT;
-/// The least that the chip of the model is cut to where the room is short: its disc, the first letters of its name with an ellipsis,
-/// and the caret. A bar that cannot give it this much has a second row.
+/// The least that the chip of the model is cut to where the room is short: its disc and the start and the end of its name, with an
+/// ellipsis between them. A bar that cannot give it this much has a second row.
 pub(super) const MODEL_LEAST: f32 = 96.0;
 /// What a width is let go over by, so that a sum of fractions that comes to the width does not tip a control out of its row.
 const EPS: f32 = 0.01;
@@ -161,7 +161,7 @@ impl Slot {
 
 /// How the chip of the model is drawn in the card (the owner's A910): WHOLE (its mark, its name and how much it thinks), the MARK and the NAME only, or the MARK alone. The
 /// card says less of the model before it gives the words less than `field::TEXT_LEAST`, and it is the chip that says less, never the stacked card for one line of words. The sign of how much
-/// the model thinks goes first, then the name is cut by the room that is left (it ends in an ellipsis, down to `MODEL_LEAST`), and the mark alone is the last.
+/// the model thinks goes first, then the name is cut by the room that is left (an ellipsis ends it, or stands in its middle where it is an id, down to `MODEL_LEAST`), and the mark alone is the last.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Form {
     #[default]
@@ -174,7 +174,7 @@ pub(super) enum Form {
     Full,
 }
 
-/// How wide the two shorter chips of the model are, in points: `name` (the mark and the name, without how much it thinks) is none for a model that has no level to say, whose whole chip is that. `full` is how wide its chip is with the name whole, for a model
+/// How wide the two shorter chips of the model are, in points: `name` (the mark and the name, without how much it thinks and without the caret of its menu) is none for a chip that has neither to give up, whose whole chip is that. `full` is how wide its chip is with the name whole, for a model
 /// whose name is longer than its whole chip says it (`chat_options::ModelControl::chip_with_room`), and none for every other.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Short {
@@ -430,12 +430,10 @@ pub(super) fn one_row_for(width: f32, items: &[Item], short: Option<Short>, comp
     if matches!(chosen.1, Some((Form::Mark, _)))
         && let Some(short) = short
         && let Some(whole) = wide(Slot::Model)
+        && let Some(by_room) = cut_by(room(&(chosen.0, None)) - GAP - least, whole, short)
     {
-        let spare = room(&(chosen.0, None)) - GAP - least;
-        if spare + EPS >= MODEL_LEAST && spare + EPS < short.name.unwrap_or(whole) {
-            chosen = (chosen.0, Some((if short.name.is_some() { Form::Name } else { Form::Whole }, spare)));
-            cut = Some(spare);
-        }
+        chosen = (chosen.0, Some(by_room));
+        cut = Some(by_room.1);
     }
     let text = room(&chosen);
     let fits = text + EPS >= field::TEXT_FLOOR && items.iter().all(|item| is_of_the_row(item.slot));
@@ -454,6 +452,12 @@ pub(super) fn one_row_for(width: f32, items: &[Item], short: Option<Short>, comp
 fn grown(whole: f32, short: Option<Short>, most: f32) -> Option<(f32, bool)> {
     let full = short?.full.filter(|&full| full > whole + EPS)?;
     (most > whole + EPS).then(|| (full.min(most), full > most + EPS))
+}
+
+/// Where the chip would be its mark alone and `spare` points are free beside it: the chip with its name cut by that room (its mark and its name where the model says a level, which the chip
+/// leaves out, else its whole chip) and the room that it is cut to. None where the room is under what a name is known by (`MODEL_LEAST`), or holds the name as it is.
+fn cut_by(spare: f32, whole: f32, short: Short) -> Option<(Form, f32)> {
+    (spare + EPS >= MODEL_LEAST && spare + EPS < short.name.unwrap_or(whole)).then(|| (if short.name.is_some() { Form::Name } else { Form::Whole }, spare))
 }
 
 /// The bar of the STACKED card when every control of it stands in ONE row, the chips as whole as the room lets them be: the `+` and the mode at the left and the model, the ring, the voice and
@@ -480,6 +484,14 @@ pub(super) fn stacked_forms(width: f32, items: &[Item], short: Option<Short>, co
             chosen = (mode, Some((Form::Full, grown)));
             cut = needs_cut.then_some(grown);
         }
+    }
+    // And the name that does not fit is cut by the room beside the controls, as in the one row: the stacked card has the whole of this row for them, and the mark alone is not what it is left with.
+    if matches!(chosen.1, Some((Form::Mark, _)))
+        && let Some(short) = short
+        && let Some(by_room) = cut_by(width - held(&(chosen.0, None)) - GAP, whole, short)
+    {
+        chosen = (chosen.0, Some(by_room));
+        cut = Some(by_room.1);
     }
     let mut row: Vec<Slot> = Vec::new();
     row.extend(wide(Slot::Attach).map(|_| Slot::Attach));
@@ -566,7 +578,7 @@ pub(super) struct Entry {
     slot: Slot,
     element: AnyElement,
     listing: Option<Listing>,
-    /// The same control without the word of how much it thinks, for the chip of the model (`plan_with_bare`): measured every frame and
+    /// The same control without the word of how much it thinks and the caret of its menu, for the chip of the model (`plan_with_bare`): measured every frame and
     /// drawn in place of `element` only where the room is short.
     bare: Option<AnyElement>,
     /// The same control with its picture alone, for the chip of the access (`compact_helps`): drawn in place of `element` where that keeps more of the bar.
@@ -576,11 +588,14 @@ pub(super) struct Entry {
     mark: Option<AnyElement>,
     /// The chip of a model whose name is longer than `element` says it, with the name whole (`Form::Full`): drawn in place of `element` where the row has room for more of the name.
     full: Option<AnyElement>,
+    /// The chip of the model with its mark and its name alone, the name whole as the agent says it: drawn in place of `element` where the bar cuts the chip by the room that is left (`Plan::model`)
+    /// and it is not the chip with the name whole (`full`), so that the layout cuts the name itself, and not one that a count of letters has cut already.
+    cut: Option<AnyElement>,
 }
 
 impl Entry {
     pub(super) fn new(slot: Slot, element: AnyElement) -> Self {
-        Entry { slot, element, listing: None, bare: None, compact: None, name: None, mark: None, full: None }
+        Entry { slot, element, listing: None, bare: None, compact: None, name: None, mark: None, full: None, cut: None }
     }
 
     /// What the chip of a model with a long name is made as where its row has room for the name (`Form::Full`): the same control with the same names and the same menu (they share
@@ -590,7 +605,13 @@ impl Entry {
         self
     }
 
-    /// What the chip of the model is made as where the card gives the words the room (`one_row`): the mark with the name only (none for a model that says no level: its whole chip is that) and the
+    /// What the chip of the model is made as where the bar cuts it by the room that is left (`Plan::model`): the same control with the same names and the same menu, the name whole and nothing after it.
+    pub(super) fn with_cut(mut self, element: AnyElement) -> Self {
+        self.cut = Some(element);
+        self
+    }
+
+    /// What the chip of the model is made as where the card gives the words the room (`one_row`): the mark with the name only (without the bars and the caret; none for a chip that has neither) and the
     /// mark alone. The same control with the same names and the same menu (they share their state), saying less.
     pub(super) fn shorter(mut self, name: Option<AnyElement>, mark: AnyElement) -> Self {
         self.name = name;
@@ -781,8 +802,14 @@ impl Element for Bar {
             self.entries[ix].element = bare;
             sizes[ix] = self.entries[ix].element.layout_as_root(natural, window, cx);
         }
-        // A model that is still wider than its row is made as wide as the row, and says less of its name.
+        // A model that is still wider than its row is made as wide as the row, and says less of its name: the name alone, cut by the layout (in its middle where it is an id, `chat_options::cut_in_middle`). (The chip with the name whole, `Form::Full`, is
+        // cut by the layout as it is.)
         if let (Some(cut), Some(ix)) = (plan.model, at(Slot::Model)) {
+            if form != Form::Full
+                && let Some(name) = self.entries[ix].cut.take()
+            {
+                self.entries[ix].element = name;
+            }
             let room = size(AvailableSpace::Definite(gpui_kit::px(cut * factor)), AvailableSpace::MaxContent);
             sizes[ix] = self.entries[ix].element.layout_as_root(room, window, cx);
         }

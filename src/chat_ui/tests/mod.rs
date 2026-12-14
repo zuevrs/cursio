@@ -189,6 +189,8 @@ mod slash_upgrade_door;
 mod slash_servers_door;
 // The first menu of the model on the chip of an agent with one list or with nothing to choose, where the tabs are (his A994, b2224, b2257 and b2320).
 mod chip_opens_in_thread;
+// The tip of the model's chip: the key that opens the menu, the level with the key that goes to the next one on its row, and the name whole where the chip cut it.
+mod chip_tip;
 // The words of the live line stand 1200 ms before others take their place, and a change of verb rolls in over 300 ms (b2491, his A987a).
 mod live_line_hold;
 // No `Writing`: the line says no word while the agent's own text streams, and keeps its room (b2493, his A987a).

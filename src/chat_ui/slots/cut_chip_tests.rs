@@ -47,3 +47,21 @@ fn a_chip_that_has_no_shorter_forms_is_never_cut_by_the_row() {
     assert_eq!((row.form, row.plan.model), (Form::Whole, None), "{row:?}");
     assert!(row.text < field::TEXT_LEAST, "the words have less than their least and the row says so: {row:?}");
 }
+
+#[test]
+fn the_stacked_card_cuts_a_name_by_the_room_beside_its_controls_before_it_says_the_mark_alone() {
+    // The row holds the `+`, the voice and the send, and the chip with a gap before each: what is beside them is the room of the chip.
+    let at = |room: f32, short: Short| stacked_forms(room + 3.0 * HEIGHT + 3.0 * GAP, &items(), Some(short), None).expect("the four stand in the row");
+    for (short, form) in [(SAYS_A_LEVEL, Form::Name), (SAYS_NONE, Form::Whole)] {
+        let wide = if short.name.is_some() { 130.0 } else { 190.0 };
+        let (plan, said, _) = at(wide, short);
+        assert_eq!((said, plan.model), (form, None), "the chip as it stands fits: nothing is cut: {short:?}");
+        for room in [wide - 1.0, 120.0, MODEL_LEAST + 10.0, MODEL_LEAST] {
+            let (plan, said, _) = at(room, short);
+            assert_eq!(said, form, "{short:?} in {room}");
+            assert!(plan.model.is_some_and(|cut| (cut - room).abs() < 0.01), "the chip is made as wide as the room: {short:?} in {room}: {plan:?}");
+        }
+        let (plan, said, _) = at(MODEL_LEAST - 1.0, short);
+        assert_eq!((said, plan.model), (Form::Mark, None), "under what a name is known by, the mark is all that is said: {short:?}");
+    }
+}

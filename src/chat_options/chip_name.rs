@@ -2,9 +2,10 @@
 //!
 //! The chip is the one place that says which model the Thread runs on, and it stands in a row that has little room, so it says the NAME of the model and leaves the rest to the menu and the tip of the
 //! chip, which say it whole: the provider that an agent adds in brackets (`GLM-5.3-Flash (z.ai)`) or in front with a slash (`anthropic/claude-sonnet-4-5`) is not part of the name. Where the agent has two
-//! models of one name that only the provider tells apart, the chip keeps it, for it would say the same for both. A name that the room cannot hold is cut with an ellipsis (`short`).
+//! models of one name that only the provider tells apart, the chip keeps it, for it would say the same for both. A name that the room cannot hold is cut in its middle, with an ellipsis: the start of
+//! an id is what its models share (`claude-sonnet-4`) and its end is what tells one from another (`-20250514`, `-thinking`, `:free`), so a cut at the end would keep what every row says.
 
-use super::{CHIP_WORDS, is_usual, short};
+use super::{CHIP_WORDS, is_usual};
 
 /// The fewest letters of a name that is kept alone once its qualifier or its provider is taken off: `GLM (z.ai)` would be left with three, which is a word and no name, so it stays whole.
 const LEAST: usize = 4;
@@ -20,10 +21,16 @@ const PROVIDERS: &[&str] = &[
 const ADDRESS_ENDS: [&str; 9] = ["ai", "com", "io", "dev", "net", "app", "co", "org", "cloud"];
 
 /// The name of a model as the chip says it, among the names of the agent's models (`siblings`, the titles of its rows, the model's own among them): the provider in brackets at its end and the provider
-/// before a slash go unless another model of the agent has the same name without them, and the rest is cut at `room` letters. A qualifier that is no provider goes where the name is longer than
-/// the short chip says (`CHIP_WORDS`), as it always did. The agent's own `Default` says what it says.
+/// before a slash go unless another model of the agent has the same name without them, and what is left is cut to `room` letters in its middle, between whole clusters (`graphemes::middle`). A
+/// qualifier that is no provider goes where the name is longer than the short chip says (`CHIP_WORDS`), as it always did. The agent's own `Default` says what it says.
 pub fn chip_name(name: &str, siblings: &[&str], room: usize) -> String {
-    short(plain(name.trim(), siblings), room.max(1))
+    crate::graphemes::middle(plain(name.trim(), siblings), room.max(1))
+}
+
+/// Whether the layout cuts `words` in their middle where its row has less room than they ask: only a name longer than the short chip says (`CHIP_WORDS`), an id, which is told from the others by its
+/// end. A shorter name keeps its start, as the name of every chip did: `Claude Sonnet` and not `Claude S…t 4.5`, and not `Claude … 4.5`, which an Opus and a Sonnet are alike.
+pub fn cut_in_middle(words: &str) -> bool {
+    words.chars().count() > CHIP_WORDS
 }
 
 fn plain<'a>(own: &'a str, siblings: &[&str]) -> &'a str {

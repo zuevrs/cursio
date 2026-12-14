@@ -1,6 +1,6 @@
 //! What the chip of the model says of the model's name (`chip_name`): the provider is no part of it, unless the agent has two models that only it tells apart, and what is left is cut at the room.
 
-use super::{CHIP_ROOM, CHIP_WORDS, ModelControl, chip_name, fixtures, footer, short};
+use super::{CHIP_ROOM, CHIP_WORDS, ModelControl, chip_name, cut_in_middle, fixtures, footer};
 use crate::testkit::hostile;
 use serde_json::json;
 
@@ -55,14 +55,30 @@ fn two_models_that_only_the_provider_tells_apart_keep_it() {
 }
 
 #[test]
+fn only_a_name_longer_than_the_short_chip_is_cut_in_its_middle_by_the_room() {
+    // A name that the short chip holds whole keeps its start where its row cuts it: in their middle `Claude Opus 4.5` and `Claude Sonnet 4.5` would be the same `Claude … 4.5`.
+    let edge = "x".repeat(CHIP_WORDS);
+    for name in ["Claude Opus 4.5", "Claude Sonnet 4.5", "GLM-5.3-Flash", "gpt-5.2-codex", "Default (recommended)", edge.as_str()] {
+        assert!(!cut_in_middle(name), "{name}");
+    }
+    // An id that the short chip cuts is cut in its middle there, and by the room as well: its end is what tells it from the others.
+    let over = "x".repeat(CHIP_WORDS + 1);
+    for name in ["claude-sonnet-4-20250514-with-a-very-long-name-thinking", "DeepSeek V4.1 Flash 1M Context Preview", over.as_str()] {
+        assert!(cut_in_middle(name), "{name}");
+    }
+}
+
+#[test]
 fn the_provider_before_a_slash_goes_and_the_rest_is_cut_at_the_room() {
     let long = "anthropic/claude-sonnet-4-20250514-with-a-very-long-name-thinking";
     assert_eq!(chip_name("anthropic/claude-sonnet-4-5", &[], CHIP_WORDS), "claude-sonnet-4-5");
     assert_eq!(chip_name("openrouter/anthropic/claude-3.5-sonnet", &[], CHIP_ROOM), "claude-3.5-sonnet");
     assert_eq!(chip_name(long, &[], CHIP_ROOM), "claude-sonnet-4-20250514-with-a-very-long-name-thinking");
     let cut = chip_name(long, &[], CHIP_WORDS);
-    assert_eq!((cut.chars().count(), cut.ends_with('\u{2026}')), (CHIP_WORDS, true), "{cut}");
-    assert!(cut.starts_with("claude-sonnet-4-2"), "the model is what is left of the cut, not the provider: {cut}");
+    // Mended to the new fact: the cut is in the middle, so the start of the id (what the models of a family share) and its end (what tells them apart) both stay; it was at the end and kept
+    // `claude-sonnet-4-2`, which is what every row of the menu starts with.
+    assert_eq!((cut.chars().count(), cut.ends_with('\u{2026}')), (CHIP_WORDS, false), "{cut}");
+    assert!(cut.starts_with("claude-sonn") && cut.ends_with("e-thinking") && cut.contains('\u{2026}'), "the model is what is left of the cut, not the provider, and both of its ends are there: {cut}");
     // Two providers of one model keep theirs.
     let twins = ["openai/gpt-5.2-codex", "azure/gpt-5.2-codex"];
     assert_eq!(chip_name(twins[0], &twins, CHIP_WORDS), "openai/gpt-5.2-codex");
@@ -88,7 +104,7 @@ fn a_control_says_its_model_among_the_models_of_its_list_and_the_name_whole_wher
     assert_eq!(alone.chip, "Claude Sonnet 4.5");
     assert_eq!(alone.chip_with_room(), None, "the chip says as much of the name as the row could");
     let long = control_of(0, &["DeepSeek V4.1 Flash 1M Context Preview", "Opus 4.5"]);
-    assert_eq!(long.chip, short("DeepSeek V4.1 Flash 1M Context Preview", CHIP_WORDS));
+    assert_eq!(long.chip, crate::graphemes::middle("DeepSeek V4.1 Flash 1M Context Preview", CHIP_WORDS));
     assert_eq!(long.chip_with_room().as_deref(), Some("DeepSeek V4.1 Flash 1M Context Preview"));
 }
 
@@ -97,7 +113,9 @@ fn a_name_is_cut_between_whole_clusters_whatever_it_is_made_of() {
     hostile::each_cut(CHIP_ROOM + 4, |text, room| {
         if room > 0 {
             for name in [text.to_string(), format!("{text} (z.ai)")] {
-                hostile::assert_cut_whole(&name, room, &chip_name(&name, &[name.as_str()], room));
+                // What the chip says of the name, cut at the room, is a cut of what it says of it whole (the provider in brackets is no part of either).
+                let whole = chip_name(&name, &[name.as_str()], usize::MAX / 2);
+                hostile::assert_cut_ends(&whole, room, &chip_name(&name, &[name.as_str()], room));
             }
         }
     });

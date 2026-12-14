@@ -7,6 +7,9 @@
 //!
 //! The bars are the quiet ink of the chip while the level is where the agent usually works, and the ink of the name when the person has moved it away from there (`Bars::away`): the agent's own default,
 //! or the level that it recommends where it says one (`Stops::default`). An agent that names no level of its own has none to be away from, so its bars are always quiet.
+//!
+//! The level is told by the height of the bars as well as by their ink: the lit ones rise up the scale and the others stand as low stubs, so that how many of them stand up is the level, and `high` is
+//! told from `xhigh` by one bar that stands or does not, in the quiet ink as in the loud one (`heights`).
 
 use super::stops::Stops;
 use crate::chat_options::ModelControl;
@@ -66,11 +69,14 @@ pub fn sign_of(control: &ModelControl) -> Sign {
 }
 
 /// How wide a bar is and how far apart they stand, in points.
-const WIDE: f32 = 2.0;
+const WIDE: f32 = 3.0;
 const APART: f32 = 2.0;
-/// How tall the shortest bar is and the tallest, which reaches as high as a capital of the chip's words (`META`).
-const SHORTEST: f32 = 3.0;
-const TALLEST: f32 = 8.0;
+/// How tall the bars that are lit are, from the first to the last of the scale: the last reaches a little over a capital of the chip's words (`META`).
+const LIT_LOWEST: f32 = 5.0;
+const TALLEST: f32 = 10.0;
+/// How tall a bar that is not lit is: a stub, lower than the first that is lit.
+const STUB: f32 = 3.0;
+const _: () = assert!(STUB < LIT_LOWEST && LIT_LOWEST < TALLEST, "a stub is lower than every bar that is lit, and the lit ones rise");
 /// How far under the middle of the chip the feet of the bars stand: the baseline of the words, which is a little under the middle of their x-height (`field::lifted` puts that on the axis).
 const FOOT_UNDER_AXIS: f32 = 3.0;
 /// The room under the feet that puts them there where the box is centred on the axis: its middle is `BELOW / 2` under the middle of the bars.
@@ -79,11 +85,18 @@ const _: () = assert!(BELOW >= 0.0, "the feet are no further under the axis than
 /// How much of the ink the bars that are not lit keep: enough to see how many there are, and less than the lit ones by a clear step.
 const UNLIT: f32 = 0.4;
 
+/// How tall each bar stands, from the left: the lit ones rise along the whole scale (so that the same place on the chip is the same level wherever the chip is), and the ones that are not lit are
+/// stubs. How many of them stand up is the level, whatever ink the chip has in a theme that keeps its quiet words close to its background.
+pub fn heights(bars: Bars) -> Vec<f32> {
+    (0..bars.of)
+        .map(|at| if at < bars.lit { LIT_LOWEST + (TALLEST - LIT_LOWEST) * at as f32 / (bars.of - 1).max(1) as f32 } else { STUB })
+        .collect()
+}
+
 /// The bars, drawn in `ink` (the lit ones) and a fainter step of it (the others). They stand on one line with the words of the chip, their feet on its baseline.
 pub fn element(bars: Bars, ink: Hsla) -> Div {
     let mut row = div().flex().flex_row().flex_none().items_end().gap(px(APART)).h(px(TALLEST + BELOW)).pb(px(BELOW));
-    for at in 0..bars.of {
-        let tall = SHORTEST + (TALLEST - SHORTEST) * at as f32 / (bars.of - 1).max(1) as f32;
+    for (at, tall) in heights(bars).into_iter().enumerate() {
         let colour = if at < bars.lit { ink } else { ink.opacity(UNLIT) };
         row = row.child(div().w(px(WIDE)).h(px(tall)).flex_none().shaped(Form::Round).bg(colour));
     }

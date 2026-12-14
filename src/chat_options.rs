@@ -6,14 +6,14 @@ use crate::chat;
 mod efforts;
 pub use efforts::ModelRange;
 mod chip_name;
-pub use chip_name::chip_name;
+pub use chip_name::{chip_name, cut_in_middle};
 
 /// Maximum character count on a footer setting chip before truncation with an ellipsis. It is the room of a chip where no row says how much there is (the lists, the rail's
 /// line); the model's chip in the card's row takes the room that its row has (`CHIP_ROOM`).
 pub const CHIP_WORDS: usize = 22;
 
-/// The most letters that the name in the model's chip is made of where its row has room: a name that is longer than this (no row holds one) ends here with an ellipsis, between
-/// whole clusters. Where the row has less, the layout of the bar cuts the name at the room that is left (`chat_ui::slots`), so the count is no more the cut of a name that a row could hold.
+/// The most letters that the name in the model's chip is made of where its row has room: a name that is longer than this (no row holds one) is cut to this many letters, with an ellipsis in
+/// its middle, between whole clusters. Where the row has less, the layout of the bar cuts the name at the room that is left (`chat_ui::slots`), so the count is no more the cut of a name that a row could hold.
 pub const CHIP_ROOM: usize = 64;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -221,7 +221,7 @@ pub fn short(value: &str, most: usize) -> String {
 }
 
 /// The label on the model chip of a model that has no others to be told from (`chip_name` says what it keeps of the name): the provider in brackets or before a slash and, where the name is longer than
-/// a short chip says, any qualifier in brackets (the menu shows the full name on its row), then cut at `room` letters, between whole clusters and with an ellipsis, so that it fits the row that has
+/// a short chip says, any qualifier in brackets (the menu shows the full name on its row), then cut to `room` letters in its middle, between whole clusters and with an ellipsis, so that it fits the row that has
 /// that room: `CHIP_WORDS` for the short chip, `CHIP_ROOM` where the row has room for the name.
 pub fn model_chip_label(name: &str, room: usize) -> String {
     chip_name(name, &[], room)
@@ -1706,10 +1706,10 @@ mod tests {
         assert_eq!(model_chip_label("DeepSeek-V4.1-Flash (auto, off-peak)", CHIP_WORDS), "DeepSeek-V4.1-Flash");
         assert_eq!(model_chip_label("GLM-5.3-FlashX (llm-router)", CHIP_WORDS), "GLM-5.3-FlashX");
         assert_eq!(model_chip_label("Default (recommended)", CHIP_WORDS), "Default (recommended)");
-        // Mended to the new fact: the provider before a slash is no part of the name that the chip cuts (`chip_name`), so the cut is of the model's own id.
+        // Mended to the new fact: the provider before a slash is no part of the name that the chip cuts (`chip_name`), so the cut is of the model's own id, and the cut is in its middle.
         assert_eq!(
             model_chip_label("anthropic/claude-sonnet-4-20250514-with-a-very-long-name-thinking", CHIP_WORDS),
-            short("claude-sonnet-4-20250514-with-a-very-long-name-thinking", CHIP_WORDS)
+            crate::graphemes::middle("claude-sonnet-4-20250514-with-a-very-long-name-thinking", CHIP_WORDS)
         );
         // And the provider in brackets goes from a short name too, where it was kept when the name was no longer than the chip says.
         assert_eq!(model_chip_label("GLM-5.3-Flash (z.ai)", CHIP_WORDS), "GLM-5.3-Flash");

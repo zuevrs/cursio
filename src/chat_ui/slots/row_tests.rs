@@ -42,11 +42,11 @@ fn a_thread_at_rest_is_a_row_in_a_pane_of_700_and_the_words_have_all_that_the_co
 fn the_chip_says_less_before_the_words_have_less_than_their_least_and_the_row_is_a_row_down_to_the_floor() {
     let items = long_name();
     let at = |pane: f32| one_row(bar_in(pane), &items, Some(SHORTER), None);
-    // The whole chip (190) leaves the words their 160 from a bar of 446 (a pane of 494); the chip with its mark and its name (70) from a bar of 326 (a pane of 374); under that it is
-    // its mark alone (24), and the words have their floor of 88 from a bar of 208 (a pane of 256). Mended to the new fact (the controls are 24 and were 28, so each edge is 12 points
-    // of pane nearer, and the floor 16: three controls stand in the row beside the words and four beside the mark alone): they were 506, 386 and 272. The last control ends 4 in from the
-    // bar's room (`field::SEND_INSET`, his A1037g), and the words and the chip give those 4.
-    for (pane, form) in [(900.0, Form::Whole), (520.0, Form::Whole), (494.0, Form::Whole), (493.0, Form::Name), (400.0, Form::Name), (374.0, Form::Name), (373.0, Form::Mark), (300.0, Form::Mark), (290.0, Form::Mark)] {
+    // The whole chip (190) leaves the words their least (120) from a bar of 406 (a pane of 454); the chip with its mark and its name (70) from a bar of 286 (a pane of 334); under that it is
+    // its mark alone (24), and the words have their floor of 88 from a bar of 208 (a pane of 256). Mended to the new fact (the words keep 120 where they kept 160, so the two edges are 40
+    // points of pane nearer): they were 494 and 374. (Before that: the controls are 24 and were 28, so each edge is 12 points of pane nearer, and the floor 16: three controls stand in the
+    // row beside the words and four beside the mark alone.) The last control ends 4 in from the bar's room (`field::SEND_INSET`, his A1037g), and the words and the chip give those 4.
+    for (pane, form) in [(900.0, Form::Whole), (520.0, Form::Whole), (454.0, Form::Whole), (453.0, Form::Name), (400.0, Form::Name), (334.0, Form::Name), (333.0, Form::Mark), (300.0, Form::Mark), (290.0, Form::Mark)] {
         let row = at(pane);
         assert!(row.fits, "a pane of {pane} is a row: {row:?}");
         assert_eq!(row.form, form, "a pane of {pane}: {row:?}");
@@ -70,11 +70,13 @@ fn the_chip_says_less_before_the_words_have_less_than_their_least_and_the_row_is
 fn a_model_that_has_no_level_goes_from_its_whole_chip_to_its_mark() {
     let items = long_name();
     let none = Short { name: None, mark: HEIGHT, full: None };
-    let (wide, narrow) = (one_row(bar_in(700.0), &items, Some(none), None), one_row(bar_in(380.0), &items, Some(none), None));
+    // Mended to the new fact: the words keep 120 where they kept 160, so a pane of 380 leaves the chip the room to be cut at (116, over its least of 96) and the pane that is only
+    // for its mark is 340 (76 of room).
+    let (wide, narrow) = (one_row(bar_in(700.0), &items, Some(none), None), one_row(bar_in(340.0), &items, Some(none), None));
     assert_eq!((wide.form, narrow.form), (Form::Whole, Form::Mark), "{wide:?} {narrow:?}");
     // A name chip that is not shorter than the whole chip is no form of it.
     let same = Short { name: Some(190.0), mark: HEIGHT, full: None };
-    assert_eq!(one_row(bar_in(380.0), &items, Some(same), None).form, Form::Mark);
+    assert_eq!(one_row(bar_in(340.0), &items, Some(same), None).form, Form::Mark);
 }
 
 #[test]

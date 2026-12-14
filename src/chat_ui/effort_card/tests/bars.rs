@@ -1,7 +1,7 @@
 //! The bars of the chip of the model: how many there are and how many are lit, from the agent's own levels (`bars_of`). The tests hold what the chip says, never how it is drawn.
 
 use crate::chat_options::{self, ModelControl};
-use crate::chat_ui::effort_card::bars::{Bars, bars_of};
+use crate::chat_ui::effort_card::bars::{Bars, LEAST_BARS, MOST_BARS, bars_of, heights};
 use crate::testkit::chat_options::fixtures;
 use serde_json::Value;
 
@@ -86,4 +86,20 @@ fn the_longest_scale_that_has_a_track_shares_five_bars_among_its_levels_and_each
     let lit: Vec<usize> = words[1..].iter().map(|word| at(word).expect("a level in the scale").lit).collect();
     assert!(lit.windows(2).all(|pair| pair[0] <= pair[1]), "the higher the level, the more bars: {lit:?}");
     assert!(lit.iter().all(|&lit| (1..=5).contains(&lit)), "{lit:?}");
+}
+
+#[test]
+fn the_lit_bars_rise_and_the_others_are_lower_than_every_one_that_is_lit() {
+    for of in LEAST_BARS..=MOST_BARS {
+        for lit in 0..=of {
+            let tall = heights(Bars { of, lit, away: false });
+            assert_eq!(tall.len(), of, "one bar for each point of the scale: {of} bars, {lit} lit");
+            assert!(tall[..lit].windows(2).all(|pair| pair[0] < pair[1]), "each lit bar is higher than the one before it: {tall:?}");
+            let lowest_lit = tall[..lit].iter().copied().fold(f32::MAX, f32::min);
+            assert!(tall[lit..].iter().all(|&stub| stub < lowest_lit), "a bar that is not lit is lower than every bar that is: {tall:?}");
+        }
+        // A bar is as high as its place on the scale says, whatever the level is: a person reads the rise of the chip and not a scale of its own.
+        let (low, high) = (heights(Bars { of, lit: 2, away: false }), heights(Bars { of, lit: of, away: false }));
+        assert_eq!(low[..2], high[..2], "the first two of {of} bars stand as high at level two as at the top");
+    }
 }

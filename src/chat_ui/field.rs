@@ -85,8 +85,10 @@ pub(super) const PLUS_CIRCLE: f32 = CONTROLS;
 /// the height, in the stacked card; in the one row the box ends `SEND_INSET` further in, so the circle stands 12 from the right edge, where the `+`'s stands from the left one (his A1037g).
 pub(super) const SEND_CIRCLE: f32 = PLUS_CIRCLE;
 /// How much room the row tries to give the words, the kit's own padding at its sides included: the chip of the model says less (the mark and the level, then the mark
-/// alone: `slots::one_row`) before the words have less than this. It is the words of an empty field ("Ask anything, @ for files") and some more.
-pub(super) const TEXT_LEAST: f32 = 160.0;
+/// alone: `slots::one_row`) before the words have less than this. It is where Cursor's composer shortens the hint of an empty field to its short words, and it was 160 (the longest hint
+/// whole): a hint that does not fit says less (`narrow::Class`), the words that are written ask for what they need (`room_for_line`), and the name of the model, which stays in the card all
+/// the time, no longer gives way to the hint of an empty field.
+pub(super) const TEXT_LEAST: f32 = 120.0;
 /// The least room that the words keep in the row, whatever the chip says: the words of an empty field in a narrow pane ("Ask anything", about 85 points) and the kit's
 /// padding. A room under this is no row (`shape`): one line of words is never put in the stacked card for want of a few points above it (a pane of 300 points has the row
 /// with the model's mark alone and about 94 points of words), and it is stacked only where the words would be cut by the card's edge.
@@ -356,7 +358,7 @@ mod tests {
         let with_file = shape(1, true, wide);
         assert_eq!((with_file, card_height(with_file, 1, 1, LINE)), (Shape::Stacked, 72.0), "a file or a quote is over the text, so the card is stacked");
         // A room that is too short for the words, or none at all (the controls do not fit beside the words' floor): the old card, as it was. Mended to the new fact (A910):
-        // the floor is `TEXT_FLOOR` (the chip of the model says less before the words do), and the 160 of `TEXT_LEAST` is what the chip's forms try to give them.
+        // the floor is `TEXT_FLOOR` (the chip of the model says less before the words do), and `TEXT_LEAST` is what the chip's forms try to give them.
         for room in [Some(TEXT_FLOOR - 1.0), Some(0.0), Some(-20.0), None] {
             let narrow = shape(1, false, room);
             assert_eq!((narrow, rest_height(narrow)), (Shape::Stacked, 72.0), "a room of {room:?} is no row");
