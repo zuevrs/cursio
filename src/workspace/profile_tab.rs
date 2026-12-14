@@ -56,6 +56,12 @@ pub(super) struct ProfileLine {
     pub grey: bool,
 }
 
+/// The rows of the palette for the profiles: one for each that can be started from here, in the order of the file. A grey profile (its agent is not installed, or has no Thread here) has no
+/// row, for a press on it could only say so; its line in the menu of the `+` and the page of Settings, Agents say why.
+pub(super) fn rows(lines: &[ProfileLine]) -> Vec<Entry> {
+    lines.iter().filter(|line| !line.grey).map(|line| Entry::profile(&line.name, &line.detail)).collect()
+}
+
 impl Workspace {
     /// The profiles of the config for the menu of the plus, in the order of the file.
     pub(super) fn profile_lines(&self) -> Vec<ProfileLine> {
@@ -111,3 +117,6 @@ impl Workspace {
         }
     }
 }
+
+#[cfg(test)]
+mod rows_tests;

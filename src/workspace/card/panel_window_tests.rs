@@ -542,6 +542,9 @@ fn a_clean_branch_says_no_changes_and_which_branch_it_is_under_it(cx: &mut TestA
     let (_guard, handle, view) = window(cx, move |window, cx| clean(&root, window, cx));
     let seen = spots(cx, handle, "state-changes");
     assert!(seen.contains_key("state-changes-empty"), "the empty state of the list is drawn: {:?}", seen.keys().collect::<Vec<_>>());
+    // Nothing is listed, so no count stands over it and nothing is there to fold: the scope and the words under it are all the panel has to say.
+    let head = spots(cx, handle, "changes-");
+    assert!(head.contains_key("changes-scope") && !head.contains_key("changes-fold"), "a list with nothing in it has no fold: {:?}", head.keys().collect::<Vec<_>>());
     let said = view.read_with(cx, |ws, cx| {
         let mut out = String::new();
         ws.card_describe(View::Changes, &mut out, cx);

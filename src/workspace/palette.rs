@@ -925,6 +925,10 @@ impl Workspace {
             .into_iter()
             .map(|agent| Entry::agent(&if here { agents::opening_in(&self.config, agent) } else { agent }))
             .collect();
+        // The profiles that a person made, by their names, among the agents that can be started: a line of the menu of the `+` had no other door (`profile_tab::rows`).
+        if !self.config.profiles.is_empty() {
+            entries.extend(profile_tab::rows(&self.profile_lines()));
+        }
         // The agent in this pane, when it has both forms: the other one is a choice away (while one is opening, the one it came from).
         if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused)
             && let Some((agent, to)) = self.switch_offer(id, cx)
@@ -1209,6 +1213,8 @@ impl Workspace {
                             elsewhere: self.machines.read(cx).chips.len() > 1,
                         },
                     ),
+                    // What acts on the tab or the pane in front does nothing in a window with no tab, which does not hear the keys of these either (`palette/needs_a_tab.rs`).
+                    command if command.needs_a_tab() => front.is_some() && command.listed_when(crate::os_words::windows_words()),
                     // A Terminal's screen is what it reads: a Thread and the Browser have none, and a Windows palette has no such panel (`Command::only_on_a_mac`).
                     Command::QuickLook => {
                         command.listed_when(crate::os_words::windows_words())
@@ -1443,6 +1449,10 @@ impl Workspace {
             Choice::Tab(index) => self.select_tab_at(index, window, cx),
             Choice::Closed(index) => self.reopen_closed_tab(index, window, cx),
             Choice::Schedule(name) => self.run_schedule(name, cx),
+            // A profile that a person made: the Thread that the line of the `+` menu opens, or the line of the window that says why it cannot (`profile_tab.rs`).
+            Choice::Profile(name) => {
+                self.open_profile_tab(&name, window, cx);
+            }
             Choice::Forward { local, keep } => self.port_forward_picked(local, keep, cx),
             Choice::Revision { path, rev } => self.preview_open_at(&path, &rev, window, cx),
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),

@@ -419,6 +419,11 @@ impl Workspace {
                     .child(scope_choice("changes-scope-staged", tr!("Staged"), ReviewScope::StagedOnly, cx)),
                 || "changes-scope".to_string(),
             ));
+        // Nothing is listed and the filter left nothing out: there is no count to say and nothing to fold, and the words under the head say `No changes`. The robot's menu is the one thing
+        // of the head that does not depend on a file, so it keeps its place where it has an ask, and with none the head is not drawn at all.
+        let bare = rows.is_empty() && hidden == 0;
+        let ask = self.ask_agent_button(cx);
+        let head_has_nothing = bare && ask.is_none();
         let head = div()
             .flex_none()
             .h(px(GROUP))
@@ -428,7 +433,7 @@ impl Workspace {
             .items_center()
             .gap(px(design::SM))
             // A cut list's words are the longest the line has: where the panel is narrow they give way to the counts and the buttons.
-            .child({
+            .when(!bare, |head| {
                 let words = div()
                     .flex_none()
                     .when(head_made.cut, |words| words.flex_shrink(1.0).min_w_0().truncate())
@@ -436,16 +441,16 @@ impl Workspace {
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text_dim)
                     .child(SharedString::from(head_made.words));
-                if head_made.in_words { probe::named(words, || "changes-viewed-count".to_string()).into_any_element() } else { words.into_any_element() }
+                let words = if head_made.in_words { probe::named(words, || "changes-viewed-count".to_string()).into_any_element() } else { words.into_any_element() };
+                head.child(words).children(total.and_then(|(added, removed)| counts_text(Some(&diff::Count { added, removed, binary: false }), theme)))
             })
-            .children(total.and_then(|(added, removed)| counts_text(Some(&diff::Count { added, removed, binary: false }), theme)))
             .child(div().flex_1())
             .children(self.changes_filter_note(hidden, window, cx))
             .children(head_made.aside.map(|count| self.viewed_count_element(count)))
             // What can be asked of the agent is asked from the line of facts: one menu, of the asks that fit (the review of what is
             // listed is the first of them, when something is listed).
-            .children(self.ask_agent_button(cx))
-            .child(self.card_stop(
+            .children(ask)
+            .when(!bare, |head| head.child(self.card_stop(
                 "changes-fold",
                 probe::named(
                     controls::icon_button("changes-fold", if folded { assets::CHEVRONS_DOWN } else { assets::CHEVRONS_UP }, theme)
@@ -463,7 +468,7 @@ impl Workspace {
                     this.files.card.changes_folded = !this.files.card.changes_folded;
                     cx.notify();
                 },
-            ));
+            )));
         let picked = self.files.card.peek.as_ref().map(|peek| (peek.path.as_str(), peek.scope));
         // The Branch scope begins with where the branch stands (`branch_block`); it has one height, which the rows under it are placed by.
         let (branch_block, branch_h) = match (review_scope == ReviewScope::BranchVsBase).then(|| self.branch_panel_block(tree.root(), cx)).flatten() {
@@ -496,6 +501,7 @@ impl Workspace {
         list = match branch_line {
             Some(line) => list.child(line),
             None if commit_open => list,
+            None if head_has_nothing => list,
             None => list.child(head),
         };
         // A Task's folder says under that line how much room its Worktree takes (`tasks/clear_build.rs`); none for a folder that is not a Task's.
@@ -514,7 +520,7 @@ impl Workspace {
         }
         // The turns of the Thread in front: the picker, and under an older turn that was picked its files in place of the groups of git.
         let turns = if review_scope == ReviewScope::Uncommitted {
-            let begins = design::XS + controls::ICON_BUTTON + branch_h + GROUP + if has_banner { 36.0 } else { 0.0 };
+            let begins = design::XS + controls::ICON_BUTTON + branch_h + if head_has_nothing { 0.0 } else { GROUP } + if has_banner { 36.0 } else { 0.0 };
             self.turn_list(begins, width, window, cx)
         } else {
             None

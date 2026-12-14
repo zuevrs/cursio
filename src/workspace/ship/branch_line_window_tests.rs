@@ -71,10 +71,10 @@ fn the_other_two_scopes_keep_their_lists_and_the_branch_scope_that_is_not_told_w
     assert!(!names.contains_key("branch-line") && !names.contains_key("branch-view") && !names.contains_key("branch-rule"), "{:?}", names.keys().collect::<Vec<_>>());
     assert_eq!(line_of_the_scope(cx, &scene), None, "only the Branch scope has the line");
 
-    // Staged: the same list, with nothing staged in it.
+    // Staged: the list of the scope, with nothing staged in it: it says so, and has no fold to press (a list with nothing in it has none).
     click(cx, scene.handle, "changes-scope", "changes-scope-staged");
     cx.run_until_parked();
-    let names = show(cx, &scene, "", "changes-fold");
+    let names = show(cx, &scene, "", "state-changes-empty");
     assert!(!names.contains_key("branch-line") && !names.contains_key("branch-view"), "{:?}", names.keys().collect::<Vec<_>>());
 
     // The Branch scope again: the line is back, and the list is not.

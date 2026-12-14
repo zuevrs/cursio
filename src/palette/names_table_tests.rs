@@ -3,7 +3,7 @@
 //! Russian window, the Russian words and the English ones still. A cell is a word and the row that must be found by it, asked of the palette's own matcher (`rank`).
 //!
 //! Cells that failed before this table was written: the list of the automations had no row at all (an agent made an automation and nothing a person typed found the list), `обновить` did not find
-//! `Check for updates`, and `расписание` did not find `New standing agent`.
+//! `Check for updates`, `расписание` did not find `New standing agent`, and the plural `accounts` (`аккаунты`) did not find the page of usage and limits.
 use super::*;
 use crate::i18n::Lang;
 use crate::testkit::i18n::forced::speak;
@@ -38,7 +38,11 @@ const THINGS: &[Thing] = &[
     Thing { name: "a Computer", door: Command::AddComputer, english: &["computer"], older: &["machine", "remote", "ssh", "server"], russian: &["компьютер", "сервер"] },
     Thing { name: "Settings", door: Command::OpenSettings, english: &["settings"], older: &["preferences", "config"], russian: &["настройки"] },
     Thing { name: "Updates", door: Command::CheckForUpdates, english: &["update", "updates"], older: &["upgrade", "version", "newer"], russian: &["обновления", "обновить", "версия"] },
-    Thing { name: "Usage and limits", door: Command::OpenSubscriptions, english: &["usage", "limits"], older: &["subscriptions", "plan"], russian: &["лимиты", "тариф"] },
+    Thing { name: "Usage and limits", door: Command::OpenSubscriptions, english: &["usage", "limits", "account", "accounts"], older: &["subscriptions", "plan", "billing"], russian: &["лимиты", "тариф", "аккаунт", "аккаунты"] },
+    Thing { name: "Plugins", door: Command::OpenPlugins, english: &["plugins", "plugin"], older: &["extensions"], russian: &["плагины", "расширения"] },
+    Thing { name: "Diagnostics", door: Command::OpenDiagnostics, english: &["diagnostics"], older: &["doctor"], russian: &["диагностика"] },
+    Thing { name: "Permissions", door: Command::OpenPermissions, english: &["permissions"], older: &["privacy"], russian: &["разрешения"] },
+    Thing { name: "Customize", door: Command::OpenCustomize, english: &["customize", "skills", "mcp", "hooks", "rules"], older: &[], russian: &["настроить", "навыки"] },
     Thing { name: "Notices", door: Command::Notices, english: &["notices"], older: &["notifications", "messages"], russian: &["уведомления", "оповещения"] },
     Thing { name: "the Board", door: Command::ShowAllTabs, english: &["board"], older: &["kanban", "overview"], russian: &["доска", "обзор"] },
 ];

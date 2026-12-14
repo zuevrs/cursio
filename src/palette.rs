@@ -2650,7 +2650,7 @@ impl Command {
             Command::ToolbarHidden => tr_const!("toolbar hidden hide never top bar buttons chrome window lights traffic away reveal title row strip tabs sidebar"),
             Command::RevealToolbar => tr_const!("reveal toolbar show bring top bar buttons chrome window lights traffic glance peek hidden away title row strip tabs sidebar"),
             Command::JoinSession => tr_const!("join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same"),
-            Command::OpenSubscriptions => tr_const!("usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account billing settings page"),
+            Command::OpenSubscriptions => tr_const!("usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account accounts billing settings page"),
             Command::ChangeCursorStyle => tr_const!("cursor style shape block bar underline beam line box rounded auto program caret terminal"),
             Command::ChangeCursorTrailStyle => tr_const!("cursor trail style glide jump comet warp sweep blaze rainbow gradient frozen cells animation smear terminal caret"),
             Command::ChangeAnimationStyle => tr_const!("animation style motion move snappy natural off reduce speed swing bounce panes tabs interface"),
@@ -2962,13 +2962,16 @@ pub enum Choice {
     /// of the pane's programs (`workspace/palette.rs`). The window offers it only where something runs there. Never kept among what was picked lately (`key` is none):
     /// what runs is a thing of now.
     ShowRunning,
+    /// A profile that a person made in Settings, Agents (`Workspace::profile_lines`): a new Thread whose agent starts with the model, the effort and the mode that the profile names, as the line of
+    /// the menu of the `+` starts it (`profile_tab.rs`). Found by its name among the agents to start, and never kept among what was picked lately (`key` is none): a profile can be edited or taken away.
+    Profile(String),
 }
 
 impl Choice {
     /// What kind of thing it is, for the groups and the prefixes; none for what is not found by the one search.
     fn kind(&self) -> Option<Kind> {
         Some(match self {
-            Choice::Agent(_) | Choice::Switch { .. } => Kind::Agent,
+            Choice::Agent(_) | Choice::Switch { .. } | Choice::Profile(_) => Kind::Agent,
             Choice::Command(_)
             | Choice::Rebind(_)
             | Choice::Teach(_)
@@ -3173,6 +3176,22 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some(agent.command.clone()),
+            logo: None,
+        }
+    }
+
+    /// A profile that a person made (`Choice::Profile`): its name is the title and what it starts (the agent, the model, the effort and the mode) the line under it. A person finds it by its name, by the
+    /// agent it starts and by the word that Settings, Agents calls it by.
+    pub fn profile(name: &str, starts: &str) -> Entry {
+        Entry {
+            choice: Choice::Profile(name.to_string()),
+            title: name.to_string(),
+            detail: Some(starts.to_string()),
+            keywords: found_by(tr_const!("profile profiles preset start agent")),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
             logo: None,
         }
     }
@@ -6053,6 +6072,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Closed(_) => "closed",
         Choice::Prompt(_) => "prompt",
         Choice::Schedule(_) => "schedule",
+        // `ctl palette-profile-0`: the rows of the profiles, counted by themselves so that no agent's row changes its place when a profile is made.
+        Choice::Profile(_) => "profile",
         // `ctl palette-port-forward-0`: the rows of `Close a port forward...` and of `Keep a port forward...`, the lowest port there first.
         Choice::Forward { .. } => "port-forward",
         Choice::Revision { .. } => "revision",
@@ -6247,7 +6268,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Schedule(_) => assets::PLAY,
         Choice::Forward { .. } => assets::PLUG,
         Choice::Revision { .. } => assets::HISTORY,
-        Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
+        Choice::Teach(_) | Choice::Switch { .. } | Choice::Profile(_) => assets::BOT,
         // The two ways along a family go to an agent: the mark of an agent, not the sign of a git branch.
         Choice::Family { .. } => assets::BOT,
         Choice::PluginCommand { .. } | Choice::PluginPanel { .. } | Choice::KeyMode(_) => assets::ZAP,
@@ -8456,5 +8477,9 @@ mod whole_title_tests;
 #[cfg(test)]
 mod renamed_doors_tests;
 
+mod needs_a_tab;
+
 #[cfg(test)]
 mod names_table_tests;
+#[cfg(test)]
+mod profile_row_tests;
