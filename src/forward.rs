@@ -553,10 +553,11 @@ pub fn choose_local_port(machine: &str, remote: u16, forwards: &[ForwardConfig])
 }
 
 /// Ensures an SSH local port forward (`-L 127.0.0.1:local:127.0.0.1:remote`) is running for `remote` on `machine`,
-/// and returns the local port on `127.0.0.1`.
+/// and returns the local port on `127.0.0.1`. It is asked by the press that opens a port in the Browser, on the thread that draws the window, so the program that makes the tunnel is looked for in a moment
+/// at the most (`remote::program_within`).
 #[cfg(any(feature = "gui", test))]
 pub fn ensure_remote_port(machine: &MachineConfig, remote: u16, forwards: &[ForwardConfig]) -> Result<u16, String> {
-    ensure_remote_port_with(&remote::program(), UNIT, machine, remote, forwards)
+    ensure_remote_port_with(&remote::program_within(), UNIT, machine, remote, forwards)
 }
 
 #[cfg(any(feature = "gui", test))]
