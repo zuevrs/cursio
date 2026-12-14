@@ -170,7 +170,7 @@ pub fn lines_by(panes: &[Pane], rank: impl Fn(usize) -> u8) -> Vec<Line> {
 /// What the bar over a chat's field says of the panes that the chat started: how many, with no need to say from where (the bar is over
 /// the field of the thread that started them), so that the counts after it stay in sight when the bar is narrow.
 pub fn chat_words(count: usize) -> String {
-    tr_n!(count, "{n} agent started", "{n} agents started")
+    tr_n!(count, "{n} worker started", "{n} workers started")
 }
 
 /// How long the start of a helper's Thread goes on before its row says `Starting`: as long as the Thread's own line of the start waits (two seconds from the beginning of the start),
@@ -564,7 +564,7 @@ impl Bar {
         self.kids.iter().filter(words).enumerate().min_by_key(|(at, kin)| (kin.held.unwrap_or(u64::MAX), std::cmp::Reverse(*at))).map(|(_, kin)| kin)
     }
 
-    /// The head of the roster while the list under it is shut: where a pane asks, who asks and what (`3 agents started · reviewer asks: Run the tests?`, and
+    /// The head of the roster while the list under it is shut: where a pane asks, who asks and what (`3 workers started · reviewer asks: Run the tests?`, and
     /// `(+1)` for each other that asks), so that a person reads it without opening the list; as `head` says it where none does. The question is its first line,
     /// cut at `QUESTION_CUT` letters (a cut never goes inside a cluster of letters).
     pub fn folded_head(&self) -> String {
@@ -579,7 +579,7 @@ impl Bar {
 
 /// What the window says after `Close done` closed `count` helpers: how many, and where to find them (the Board keeps each, with Bring back).
 pub fn closed_words(count: usize) -> String {
-    tr_n!(count, "Closed {n} agent. Bring them back on the Board.", "Closed {n} agents. Bring them back on the Board.")
+    tr_n!(count, "Closed {n} worker. Bring them back on the Board.", "Closed {n} workers. Bring them back on the Board.")
 }
 
 /// A run with a key taken out of every word of the agent's own that it holds.
@@ -788,12 +788,12 @@ pub fn via_words(name: &str) -> String {
     tr_f!("via {name}", name = name)
 }
 
-/// What a row says for the panes under it when the person is asked to end all of them with it: `End this and the 2 agents it started`
+/// What a row says for the panes under it when the person is asked to end all of them with it: `End this and the 2 workers it started`
 /// (`2 it started` left the person to supply what the 2 are).
 pub fn end_words(kids: usize) -> String {
     match kids {
         0 => tr!("End this").to_string(),
-        kids => tr_n!(kids, "End this and the agent it started", "End this and the {n} agents it started"),
+        kids => tr_n!(kids, "End this and the worker it started", "End this and the {n} workers it started"),
     }
 }
 
@@ -845,6 +845,8 @@ mod run_tests;
 mod done_helper_tests;
 #[cfg(test)]
 mod stopped_tests;
+#[cfg(test)]
+mod zero_tests;
 
 #[cfg(test)]
 mod tests {

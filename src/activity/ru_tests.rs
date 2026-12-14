@@ -109,3 +109,24 @@ fn a_stop_is_known_by_the_english_of_the_engine_and_by_the_words_of_the_window()
     let said = said_words("Cancelled");
     assert!(!english_left(&said), "the window's own word for a stop: {said}");
 }
+
+#[test]
+fn the_word_over_a_question_an_approval_or_a_failure_that_is_too_long_for_its_line_is_in_russian() {
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    // What is asked or what went wrong is the agent's own words and is said as they were; the word that heads them, where they do not fit the first line of the card, is the window's.
+    let long = "Which of the three branches that the review named should the fix for the lexer go on, and should it be rebased first?";
+    for note in [Note::Asks(long.into()), Note::Approval(long.into())] {
+        let mut tracker = Tracker::default();
+        tracker.hear(Some(AgentState::Waiting), None, false, Some(note));
+        let doing = tracker.doing();
+        let view = View { state: Some(AgentState::Waiting), doing: Some(&doing), message: None, quiet: Duration::ZERO };
+        let card = view.card();
+        assert_eq!(card.more.as_deref(), Some(long), "the question is whole on the second line");
+        assert!(!card.head.is_empty() && !english_left(&card.head), "the head of a card that asks: {}", card.head);
+        let sentence = view.sentence();
+        assert!(sentence.ends_with(long) && !english_left(sentence.trim_end_matches(long)), "{sentence}");
+    }
+    let failed = View { state: Some(AgentState::Error), doing: None, message: Some(long), quiet: Duration::ZERO };
+    assert_eq!(failed.card().more.as_deref(), Some(long));
+    assert!(!english_left(&failed.card().head), "the head of a card that failed: {}", failed.card().head);
+}

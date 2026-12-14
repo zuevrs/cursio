@@ -72,13 +72,19 @@ pub(super) fn words(name: &str, ending: Ending, hold: Duration) -> String {
     }
 }
 
+/// The line that stands over what a command had printed when the hold stopped it. A window that reads the answer of a start (the pane that it made is printed after the words of the
+/// hold, not first) finds the pane after this line.
+pub const PRINTED_SO_FAR: &str = "What it had printed so far:";
+
 /// The result of a call that the hold stopped: what became of it and what to do (`words`), and what the command had printed so far when it printed
 /// something (it may name the pane that was started).
 pub(super) fn result(name: &str, ending: Ending, hold: Duration, printed: &str) -> Value {
     let mut words = words(name, ending, hold);
     let printed = printed.trim();
     if !printed.is_empty() {
-        words.push_str("\nWhat it had printed so far:\n");
+        words.push('\n');
+        words.push_str(PRINTED_SO_FAR);
+        words.push('\n');
         words.push_str(printed);
     }
     said(&words, false)

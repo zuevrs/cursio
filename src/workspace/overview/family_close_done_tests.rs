@@ -69,7 +69,7 @@ fn close_done_closes_the_helpers_that_are_done_and_leaves_those_that_ask_or_fail
     popover_kit::click(cx, opened.1, "chat-family-", "chat-family-close-done");
     cx.run_until_parked();
     assert_eq!(panes_of(cx, &opened), [1400, 1402, 1404], "the three that are done are closed; the one that asks and the one that failed stay, and so does the Manager");
-    assert_eq!(note_of(cx, &opened, manager).as_deref(), Some("Closed 3 agents. Bring them back on the Board."));
+    assert_eq!(note_of(cx, &opened, manager).as_deref(), Some("Closed 3 workers. Bring them back on the Board."));
     let tabs = cx.update(|cx| opened.2.read(cx).tabs.len());
     assert_eq!(tabs, 3, "a helper in a tab of its own closes the tab, as its x does");
 }
@@ -91,7 +91,7 @@ fn a_pane_that_was_in_the_list_and_is_not_done_any_more_is_not_closed(cx: &mut T
     cx.update_window(opened.1, |_, window, cx| opened.2.update(cx, |ws, cx| ws.close_done_helpers(manager, &[manager + 1, manager + 2, 9999], window, cx))).unwrap();
     cx.run_until_parked();
     assert_eq!(panes_of(cx, &opened), [1420, 1422], "the one that works again stays, and a pane number that is none of this Thread's is nobody's to close");
-    assert_eq!(note_of(cx, &opened, manager).as_deref(), Some("Closed 1 agent. Bring them back on the Board."));
+    assert_eq!(note_of(cx, &opened, manager).as_deref(), Some("Closed 1 worker. Bring them back on the Board."));
 }
 
 #[gpui_kit::test]

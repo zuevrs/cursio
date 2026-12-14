@@ -927,6 +927,7 @@ impl Workspace {
     /// What one agent waits for the user for, richest first (the chat's ask, omp's dialog, what the agent said of itself): the part of
     /// `waiting_items` that a card of the Board asks for its own agent, so that a card does not read every agent of the window.
     pub fn waiting_items_of(&self, agent: &rail::Agent, cx: &gpui_kit::App) -> Vec<crate::waiting::Item> {
+        use crate::deed_voice::Call;
         use crate::waiting::{self, Item, Kind, Route, Source};
         fn dressed(mut item: Item, agent: &rail::Agent) -> Item {
             item.agent = agent.name.clone();
@@ -940,9 +941,13 @@ impl Workspace {
         };
         let terminal = pane.terminal.read(cx);
         let key = agent.key.clone();
-        if let Some(ask) = terminal.chat().and_then(|chat| chat.asked()) {
+        let chat = terminal.chat();
+        if let Some(ask) = chat.and_then(|chat| chat.asked()) {
             let mut paragraphs = ask.title.split("\n\n").map(str::trim).filter(|part| !part.is_empty());
             let title = paragraphs.next().unwrap_or_default().to_string();
+            // A permission for a call of one agent to another is asked as the deed it is, in the words of every other place that says it (`deed_voice`).
+            let call = chat.filter(|_| ask.what == crate::chat::AskKind::Permission).and_then(|chat| Call::of_ask(&chat.items, ask));
+            let title = call.map_or(title, |call| call.asks());
             let mut item = Item::new(
                 key.clone(),
                 Source::Acp,
@@ -979,8 +984,18 @@ impl Workspace {
             items.push(dressed(item, agent));
         }
         if agent.look == rail::Look::Waiting {
-            let words = agent.message.clone().unwrap_or_else(|| rail::Look::Waiting.word().to_string());
-            let item = Item::new(key.clone(), Source::Status, Kind::of_words(&words), words, Route::Keys { pane: key.clone() });
+            // What an agent in a Terminal asks leave for is as its hooks told it, and a call of one agent to another is a permission for the deed it is whatever words it was said in.
+            let deed = rail::doing_of(&key).and_then(|(doing, _)| match doing.now {
+                Some(crate::activity::Now::Approval(what)) => Call::of_what(&what),
+                _ => None,
+            });
+            let item = match deed {
+                Some(call) => Item::new(key.clone(), Source::Status, Kind::Permission, call.asks(), Route::Keys { pane: key.clone() }),
+                None => {
+                    let words = agent.message.clone().unwrap_or_else(|| rail::Look::Waiting.word().to_string());
+                    Item::new(key.clone(), Source::Status, Kind::of_words(&words), words, Route::Keys { pane: key.clone() })
+                }
+            };
             items.push(dressed(item, agent));
         }
         items

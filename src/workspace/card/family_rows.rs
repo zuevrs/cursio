@@ -132,17 +132,20 @@ impl Workspace {
                 Some(match agents.iter().find(|agent| agent.key.1 == pane) {
                     Some(agent) => {
                         let name = self.family_name(agent);
+                        // What the queue of asks says of the pane has the last word on whether it needs the person, here as on the rail, the Board and the tabs: a helper that was
+                        // answered from another place is at work, not still asking.
+                        let look = rail::look_by_queue(agent.look, self.queue_view.get(&pane));
                         let said = detail_of(&name, agent);
-                        let said = match agent.look {
+                        let said = match look {
                             rail::Look::Waiting => asked::subagent_question_of(pane).or(said),
                             _ => said,
                         };
                         // A pane's own words are read by the person, but a key in them is taken out here as it is in the lines of the feed.
                         let said = said.map(|said| crate::report::redact(&said));
-                        let offers = (agent.look == rail::Look::Waiting).then(|| self.offers_of(pane, agent, cx)).flatten();
+                        let offers = (look == rail::Look::Waiting).then(|| self.offers_of(pane, agent, cx)).flatten();
                         // What it runs on, as its own Thread says it (a pane that is a Terminal has no Thread and says nothing).
                         let how = super::super::rail_agents::how_of(shown.terminal.read(cx));
-                        family::Kin { pane, name, look: agent.look, said, offers, how, mark: self.pane_tile(pane, &agents, cx), held: Some(agent.for_secs) }
+                        family::Kin { pane, name, look, said, offers, how, mark: self.pane_tile(pane, &agents, cx), held: Some(agent.for_secs) }
                     }
                     None => family::Kin {
                         pane,

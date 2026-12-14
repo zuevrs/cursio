@@ -49,6 +49,7 @@ mod completions;
 mod config;
 mod config_edit;
 mod control;
+mod deed_voice;
 mod diff;
 mod disk;
 mod doctor;

@@ -190,7 +190,7 @@ Light	Светлая
 Dark	Тёмная
 
 # The rail, the families, the Board and the managers (i18n_rail_a): the rows that `src/family/language_tests.rs` and `src/workspace/overview/board/language_tests.rs` ask for, one of each kind of text
-{n} agent started	Запущен {n} агент	Запущено {n} агента	Запущено {n} агентов
+{n} worker started	Запущен {n} воркер	Запущено {n} воркера	Запущено {n} воркеров
 via {name}	через {name}
 at least {sum}	не меньше {sum}
 Of the agents open now	Среди открытых сейчас агентов
@@ -2747,14 +2747,14 @@ All {ended} failed	Все {ended} с ошибкой
 All {ended} stopped	Все {ended} остановлены
 {done} done, {failed} failed	{done} готово, {failed} с ошибкой
 {} · {} asks: {question}{more}	{} · {} спрашивает: {question}{more}
-Closed {n} agent. Bring them back on the Board.	Закрыт {n} агент. Вернуть его можно на Доске.	Закрыто {n} агента. Вернуть их можно на Доске.	Закрыто {n} агентов. Вернуть их можно на Доске.
+Closed {n} worker. Bring them back on the Board.	Закрыт {n} воркер. Вернуть его можно на Доске.	Закрыто {n} воркера. Вернуть их можно на Доске.	Закрыто {n} воркеров. Вернуть их можно на Доске.
 Started	Запущено
 Ended	Завершено
 Starting	Запуск
 # src/family.rs
 Starting: {stage}	Запуск: {stage}
 End this	Завершить этого агента
-End this and the agent it started	Завершить этого агента и запущенного им агента	Завершить этого агента и запущенных им агентов	Завершить этого агента и запущенных им агентов
+End this and the worker it started	Завершить этого агента и запущенного им воркера	Завершить этого агента и запущенных им воркеров	Завершить этого агента и запущенных им воркеров
 Starting agents from an agent is turned off.	Запуск агентов из агента выключен.
 An agent that another agent started may not start agents of its own.	Агент, запущенный другим агентом, не может запускать собственных агентов.
 This agent is too far down a chain of agents to start another.	Этот агент слишком глубоко в цепочке агентов, чтобы запускать ещё одного.
@@ -2771,7 +2771,6 @@ This agent has {count} workers at work or still open, as many as it may.	У эт
 {count} stopped	остановлено: {count}
 nothing running	ничего не запущено
 {n} time	{n} раз	{n} раза	{n} раз
-agent {pane}	агент {pane}
 # src/rail/peek.rs
 {} finished	завершено: {}
 {name} and {} more	{name} и ещё {}

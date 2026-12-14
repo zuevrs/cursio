@@ -1715,11 +1715,8 @@ fn computer_notes(look: &Look) -> Option<AnyElement> {
 fn deed_el(look: &Look, object: &'static str, shows_input: bool, cx: &App) -> AnyElement {
     let (tool, ix, theme) = (look.tool, look.ix, look.theme);
     let deed = tools::deed_of(tool);
-    // A pane that is only a number is said as the Thread says a pane that has no name.
-    let who = deed.who.map(|who| match who.parse::<u32>() {
-        Ok(number) => tr_f!("pane {pane}", pane = number),
-        Err(_) => who,
-    });
+    // A pane that is only a number is said as the Thread says a pane that has no name, and as every other place says it (`deed_voice::who_words`).
+    let who = deed.who.as_deref().map(tools::who_words);
     let open = deed.pane.filter(|pane| look.view.read_with(cx, |this, cx| this.pane_is_there(*pane, cx)).unwrap_or(false));
     let who = who.map(|who| {
         let name = div().flex_none().max_w(px(220.0)).truncate().text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).child(SharedString::from(who.clone()));

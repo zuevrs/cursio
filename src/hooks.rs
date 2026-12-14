@@ -11,6 +11,7 @@
 
 use crate::activity::{Act, Note, Verb};
 use crate::config;
+use crate::deed_voice::Call;
 use crate::plugins;
 use crate::server;
 use crate::wire::{AgentState, Request, SubagentNote, tidy_message, tidy_said};
@@ -512,7 +513,11 @@ fn act_of(tool: &str, input: &Value, cwd: Option<&str>) -> Option<Act> {
         Verb::Search => said(&["pattern", "query"]).map(str::to_string),
         Verb::Fetch => said(&["url"]).map(|url| url.split("://").last().unwrap_or(url).split('/').next().unwrap_or(url).to_string()),
         Verb::Agent => said(&["subagent_type", "subagentType", "agent_type", "role"]).map(str::to_string),
-        Verb::Other => Some(name.trim_start_matches("mcp__").trim_start_matches("MCP:").replace("__", " ")),
+        // A call of one agent to another is kept as the call it is and who it is for (`deed_voice`), and the window says it in the words of the Thread's row.
+        Verb::Other => Some(match Call::of_hook(&name, &input) {
+            Some(call) => call.what(),
+            None => name.trim_start_matches("mcp__").trim_start_matches("MCP:").replace("__", " "),
+        }),
         Verb::Think => None,
     };
     Some(Act::new(verb, &what.unwrap_or_default()))
@@ -564,6 +569,10 @@ fn approval_of(tool: &str, input: &Value, cwd: Option<&str>) -> String {
     let Some(act) = act_of(tool, input, cwd) else {
         return format!("use {tool}");
     };
+    // A call of one agent to another is asked as the call (`Call::what`): it holds no word of a language, and the window words what is asked.
+    if act.verb == Verb::Other && Call::of_what(&act.what).is_some() {
+        return act.what;
+    }
     let what = match act.verb {
         Verb::Read | Verb::Edit => base(&act.what).to_string(),
         _ => act.what.clone(),

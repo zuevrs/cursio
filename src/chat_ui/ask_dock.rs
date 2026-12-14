@@ -336,11 +336,23 @@ pub(super) fn row(ask: &Ask, ix: usize, theme: Theme, view: &WeakEntity<ChatView
     let Some(answer) = &ask.answer else {
         return div().into_any_element();
     };
-    let kind = view
-        .read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| govern::call_of(&log.items, ix, &ask.title).map(|tool| tool.kind.clone())))
+    let (kind, deed) = view
+        .read_with(cx, |this, cx| {
+            let tool = this.terminal.read(cx).chat().and_then(|log| govern::call_of(&log.items, ix, &ask.title));
+            (tool.map(|tool| tool.kind.clone()), ask_card::deed_title(ask, tool))
+        })
         .ok()
-        .flatten()
         .unwrap_or_default();
+    let kind = kind.unwrap_or_default();
+    // What was asked is said as the card said it: a call of one agent to another as the deed it is (`deed_voice`).
+    let voiced;
+    let ask = match deed {
+        Some(title) => {
+            voiced = Ask { title, ..ask.clone() };
+            &voiced
+        }
+        None => ask,
+    };
     let from = view.read_with(cx, |this, cx| this.answered_from(ask.id, cx)).ok().flatten();
     let names = view.read_with(cx, |this, _| this.ask.names.get(&ask.id).cloned()).ok().flatten();
     let line = ask_card::line(ask, answer, &kind, from, names.as_deref(), theme);
@@ -487,7 +499,9 @@ impl ChatView {
                 offer: None,
                 covers: Some(govern::words_of_key(&key)),
             });
-        let mut spec = ask_card::spec_of(ask, &kind, child.then(|| tr!("Subagent").to_string()), always);
+        // A permission for a call of one agent to another is asked as the deed it is (`deed_voice`), as every other place says the call.
+        let voiced = ask_card::in_the_voice(ask, tool);
+        let mut spec = ask_card::spec_of(&voiced, &kind, child.then(|| tr!("Subagent").to_string()), always);
         // The file that the block names is said from the Thread's folder, as its rows say it; the title keeps the agent's words (b818).
         ask_card::files_from_folder(&mut spec.code, &self.folder_forms);
         // A plan that the agent said just before it asked is in the Thread as an answer already: the card does not set it a second time.
@@ -1228,8 +1242,9 @@ impl ChatView {
             && matches!(spec.foot, Foot::Permit { reject: Some(_), .. });
         // A banner has no block under its words, so it says the command in its question as the line that is left after an answer does: the
         // card's own question is the short one where its block has the command (`ask_card::permission_head`, b718).
-        let kind = self.terminal.read(cx).chat().and_then(|log| govern::call_of(&log.items, ix, &ask.title)).map(|tool| tool.kind.clone()).unwrap_or_default();
-        let question = ask_card::line_question(&ask, &kind);
+        let tool = self.terminal.read(cx).chat().and_then(|log| govern::call_of(&log.items, ix, &ask.title));
+        let kind = tool.map(|tool| tool.kind.clone()).unwrap_or_default();
+        let question = ask_card::line_question(&ask_card::in_the_voice(&ask, tool), &kind);
         // The command and the files that the line adds to the question are read from the left as the card's are: no character that turns a
         // line round (`wire::is_turning`, `ask_card::bidi_doors_tests`) stands in the line that a yes is pressed for.
         let details: Vec<crate::acp::Detail> = ask

@@ -951,6 +951,24 @@ pub(crate) fn line_words(said: &str, from: Option<String>) -> String {
     }
 }
 
+/// The title that a permission is asked in when it is for a call of one agent to another: the deed and who it is for, in the words of every other place that says the call
+/// (`deed_voice`), where the agent's own title of it is the name of a server and a tool. `tool` is the call that the permission is paired with. None for any other ask, which keeps
+/// the title that the agent gave it.
+pub(crate) fn deed_title(ask: &Ask, tool: Option<&crate::chat::Tool>) -> Option<String> {
+    if ask.what != AskKind::Permission || ask.shape.head.is_some() {
+        return None;
+    }
+    tool.and_then(crate::deed_voice::Call::of_tool).or_else(|| crate::deed_voice::Call::of_title(&ask.title)).map(|call| call.asks())
+}
+
+/// The ask as the card and the banner say it: with the title of `deed_title` where it has one.
+pub(crate) fn in_the_voice<'a>(ask: &'a Ask, tool: Option<&crate::chat::Tool>) -> std::borrow::Cow<'a, Ask> {
+    match deed_title(ask, tool) {
+        Some(title) => std::borrow::Cow::Owned(Ask { title, ..ask.clone() }),
+        None => std::borrow::Cow::Borrowed(ask),
+    }
+}
+
 /// The question as the line says it (the same words the card asked in). A set of questions is one ask that stands at the last of them when
 /// it is answered, so it is said as how many were asked: the answers, one for each, are what the line says after it.
 pub(crate) fn line_question(ask: &Ask, kind: &str) -> String {

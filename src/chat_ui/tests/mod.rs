@@ -372,3 +372,5 @@ mod waiting_row;
 mod agent_deed_row;
 // The model ids that a custom provider can have, through every place that holds one (ids down, places across): the row, the chip, the search, the pick read back, the lines of a screen and a helper.
 mod custom_model_ids;
+// A call of one agent to another is said by the Thread's row and live line, the rail, the Board, a tab, the card that asks, the banner and the queue from one table of words, for an agent in a Thread and for one in a Terminal.
+mod deed_one_voice;

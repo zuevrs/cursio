@@ -65,7 +65,13 @@ impl Workspace {
             return None;
         }
         let agents = self.agents(cx);
-        let asking = started.iter().filter(|helper| agents.iter().any(|agent| agent.key.1 == **helper && agent.look == rail::Look::Waiting)).count();
+        // The count is the one the Board and the tabs make: what the queue of asks says of a pane has the last word (`rail::look_by_queue`).
+        let asking = started
+            .iter()
+            .filter(|helper| {
+                agents.iter().any(|agent| agent.key.1 == **helper && rail::look_by_queue(agent.look, self.queue_view.get(*helper)) == rail::Look::Waiting)
+            })
+            .count();
         Some(HelperCount { helpers: started.len(), asking })
     }
 

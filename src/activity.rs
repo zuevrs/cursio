@@ -10,6 +10,7 @@
 
 use crate::acp::Detail;
 use crate::chat::{AskKind, Item, Tool, ToolState};
+use crate::deed_voice::Call;
 use crate::facts::{cut_chars, cut_middle};
 use crate::wire::AgentState;
 use serde::{Deserialize, Serialize};
@@ -140,8 +141,12 @@ impl Act {
         Act { verb, what: one_line(what, KEPT) }
     }
 
-    /// The act of a call in a chat: by its kind, and what its title says it was done to.
+    /// The act of a call in a chat: by its kind, and what its title says it was done to. A call of one agent to another is kept as the call it is (`deed_voice`), and said in
+    /// its words by every place that tells it (`going_words`).
     pub fn of_tool(tool: &Tool) -> Act {
+        if let Some(call) = Call::of_tool(tool) {
+            return Act::new(Verb::Other, &call.what());
+        }
         Act::new(Verb::of_kind(&tool.kind), &object_of(&tool.kind, &tool.title))
     }
 }
@@ -1105,7 +1110,10 @@ pub fn of_items(items: &[Item], working: bool) -> Doing {
             Item::Thought(_) => tally.note(Verb::Think),
             Item::Ask(ask) if ask.answer.is_none() => {
                 asks = Some(match ask.what {
-                    AskKind::Permission => Now::Approval(one_line(&ask.title, KEPT)),
+                    AskKind::Permission => match Call::of_ask(turn, ask) {
+                        Some(call) => Now::Approval(one_line(&call.what(), KEPT)),
+                        None => Now::Approval(one_line(&ask.title, KEPT)),
+                    },
                     AskKind::Question => Now::Asks(one_line(&ask.title, KEPT)),
                     AskKind::Plan => Now::Asks(tr!("approve the plan").to_string()),
                 });
@@ -1409,6 +1417,12 @@ fn going_words(act: &Act, same: u32, room: Option<usize>, chip: bool) -> String 
         // Russian puts a colon after the verb (`Чтение: 3 файла`), the count being in the case it has when it stands alone.
         return tr_f!("{verb} {things}", verb = verb, things = act.verb.several(same));
     }
+    // A call of one agent to another says the deed it is and who it is for, the same in every place and in either kind of agent (`deed_voice`).
+    if act.verb == Verb::Other
+        && let Some(call) = Call::of_what(&act.what)
+    {
+        return call.going(room, chip);
+    }
     let what = act.what.trim();
     let object: String = match act.verb {
         Verb::Think => return verb.to_string(),
@@ -1453,8 +1467,17 @@ fn now_words(now: &Now, size: Size) -> String {
         (Now::Asks(question), Size::Line) => asked(tr!("Needs you"), question, LINE),
         (Now::Asks(question), Size::Card) => asked(tr!("Needs you"), question, CARD_HEAD),
         (Now::Approval(_), Size::Chip) => tr!("Needs approval").to_string(),
-        (Now::Approval(what), Size::Line) => asked(tr!("Needs approval"), what, LINE),
-        (Now::Approval(what), Size::Card) => asked(tr!("Needs approval"), what, CARD_HEAD),
+        (Now::Approval(what), Size::Line) => asked(tr!("Needs approval"), &approval_words(what), LINE),
+        (Now::Approval(what), Size::Card) => asked(tr!("Needs approval"), &approval_words(what), CARD_HEAD),
+    }
+}
+
+/// What an approval asks, in words: the deed that a call of one agent to another is (`Start a worker Ada`, which the hooks and the chat both keep as `Call::what`, with no word of a
+/// language in it), and any other approval as it came (`run cargo test`).
+fn approval_words(what: &str) -> std::borrow::Cow<'_, str> {
+    match Call::of_what(what) {
+        Some(call) => call.asks().into(),
+        None => what.into(),
     }
 }
 
@@ -1611,13 +1634,16 @@ impl View<'_> {
             }
             Some(AgentState::Waiting) => {
                 let (word, text) = match self.live() {
-                    Some(Now::Approval(what)) => ("Needs approval", Some(what.as_str())),
-                    Some(Now::Asks(question)) => ("Needs you", Some(question.as_str())),
-                    _ => ("Needs you", self.message),
+                    Some(Now::Approval(what)) => {
+                        let words = approval_words(what);
+                        return Card::asking(tr!("Needs approval"), Some(words.as_ref()), head);
+                    }
+                    Some(Now::Asks(question)) => (tr!("Needs you"), Some(question.as_str())),
+                    _ => (tr!("Needs you"), self.message),
                 };
                 Card::asking(word, text, head)
             }
-            Some(AgentState::Error) => Card::asking("Failed", self.message, head),
+            Some(AgentState::Error) => Card::asking(tr!("Failed"), self.message, head),
             Some(AgentState::Done) => {
                 // What it ended with, under what it did.
                 let more = self.said(CARD_MORE);

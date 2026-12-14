@@ -5,6 +5,7 @@
 
 use crate::acp::{Detail, StepStatus};
 use crate::chat::{Item, Tool, ToolState};
+use crate::deed_voice::{self, Which};
 use std::collections::HashMap;
 
 /// The kind that says a call starts a child agent (see `acp::child`); the model that says what agents do names it too.
@@ -201,15 +202,15 @@ enum Named {
 /// `ReadMcpResourceTool` (its tools reference), omp's `agent_start`, and `todo_read` of the older Claude Code (the dialect's own list). No agent's list names a tool that reads a transcript or the
 /// todos in so many words: those two names are the plain ones that Cursor's own table calls them by (`readAgentTranscriptToolCall`, `readTodosToolCall`), kept in case one comes.
 const NAMED_CALLS: &[(Named, &[&str])] = &[
-    (Named::StartWorker, &["agentstart"]),
+    (Named::StartWorker, deed_voice::START_NAMES),
     (Named::ReadTodos, &["readtodos", "readtodo", "todoread", "gettodos"]),
-    (Named::CheckWorkers, &["agentlist", "listagents", "checkagents", "agentstatus", "getagentstatus"]),
-    (Named::StopWorker, &["agentstop", "stopagent", "closeagent", "killagent"]),
+    (Named::CheckWorkers, deed_voice::LIST_NAMES),
+    (Named::StopWorker, deed_voice::STOP_NAMES),
     (Named::ReadTranscript, &["readtranscript", "gettranscript", "agenttranscript", "readagenttranscript"]),
     (Named::ListResources, &["listmcpresources", "listresources", "listmcpresourcestool"]),
     (Named::ReadResource, &["readmcpresource", "readresource", "readmcpresourcetool"]),
     (Named::WriteToShell, &["writestdin", "writetoshell", "writeshell", "shellwrite"]),
-    (Named::TellWorker, &["agentprompt"]),
+    (Named::TellWorker, deed_voice::TELL_NAMES),
 ];
 
 /// What a named call says, by the state it is in: `Starting a worker` while it goes, `Started a worker` when it did (and when it did not: the row marks that in its own way, in the red of a
@@ -217,17 +218,11 @@ const NAMED_CALLS: &[(Named, &[&str])] = &[
 fn named_words(call: Named, state: ToolState) -> &'static str {
     use ToolState::{Done, Failed, Running, Stopped};
     match (call, state) {
-        (Named::StartWorker, Running) => tr!("Starting a worker"),
-        (Named::StartWorker, Stopped) => tr!("Start a worker"),
-        (Named::StartWorker, Done | Failed) => tr!("Started a worker"),
+        (Named::StartWorker, state) => Which::Start.words(state),
         (Named::ReadTodos, Running) => tr!("Reading todos"),
         (Named::ReadTodos, Stopped | Done | Failed) => tr!("Read todos"),
-        (Named::CheckWorkers, Running) => tr!("Checking workers"),
-        (Named::CheckWorkers, Stopped) => tr!("Check workers"),
-        (Named::CheckWorkers, Done | Failed) => tr!("Checked workers"),
-        (Named::StopWorker, Running) => tr!("Stopping a worker"),
-        (Named::StopWorker, Stopped) => tr!("Stop a worker"),
-        (Named::StopWorker, Done | Failed) => tr!("Stopped a worker"),
+        (Named::CheckWorkers, state) => Which::List.words(state),
+        (Named::StopWorker, state) => Which::Stop.words(state),
         (Named::ReadTranscript, Running) => tr!("Reading transcript"),
         (Named::ReadTranscript, Stopped | Done | Failed) => tr!("Read transcript"),
         (Named::ListResources, Running) => tr!("Listing resources"),
@@ -238,22 +233,19 @@ fn named_words(call: Named, state: ToolState) -> &'static str {
         (Named::WriteToShell, Running) => tr!("Writing to shell"),
         (Named::WriteToShell, Stopped) => tr!("Write to shell"),
         (Named::WriteToShell, Done | Failed) => tr!("Wrote to shell"),
-        (Named::TellWorker, Running) => tr!("Telling a worker"),
-        (Named::TellWorker, Stopped) => tr!("Tell a worker"),
-        (Named::TellWorker, Done | Failed) => tr!("Told a worker"),
+        (Named::TellWorker, state) => Which::Tell.words(state),
     }
 }
 
 /// Which of the calls that start, tell, stop or list agents a tool of Cursio's own server is (`agent_start`, `agent_prompt`, `agent_stop`, `agent_list` of the server that Cursio gives a
 /// Thread), by the way agents word a tool of a server (`mcp__cursio__agent_start`, `Tool: cursio/agent_start`). A tool of another server that has the same name is its server's, and none.
 fn own_deed(title: &str) -> Option<Named> {
-    let (server, tool) = server_of(title)?;
-    if server != crate::mcp_setup::NAME {
-        return None;
-    }
-    let name: String = tool.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
-    let (call, _) = NAMED_CALLS.iter().find(|(_, names)| names.contains(&name.as_str()))?;
-    matches!(call, Named::StartWorker | Named::TellWorker | Named::StopWorker | Named::CheckWorkers).then_some(*call)
+    Which::of_title(title).map(|which| match which {
+        Which::Start => Named::StartWorker,
+        Which::Tell => Named::TellWorker,
+        Which::Stop => Named::StopWorker,
+        Which::List => Named::CheckWorkers,
+    })
 }
 
 /// The verb and the object of the row of a call of one of Cursio's own tools that start, tell, stop or list agents, said as the deed that it is (`Started` `a worker`) in the words that the calls
@@ -279,50 +271,41 @@ pub struct Deed {
 /// What a call said of the agent it is for, from the line of what it was given (`given_for`) and, for a start, the number of the pane that it printed. Nothing for a call that is none of the tools above.
 pub fn deed_of(tool: &Tool) -> Deed {
     let given = |key: &str| tool.args.as_deref().and_then(|args| given_for(args, key));
-    match own_deed(&tool.title) {
-        Some(Named::StartWorker) => {
-            // Named, else by the program that it runs, as the first word of its command says.
-            let who = given("name").or_else(|| given("command").and_then(|command| command.split_whitespace().next().map(str::to_string)));
-            let printed = tool.details.iter().find_map(|detail| match detail {
-                Detail::Output(line) => Some(line.trim()),
-                _ => None,
-            });
-            Deed { who, pane: printed.filter(|line| line.chars().all(|c| c.is_ascii_digit())).and_then(|line| line.parse().ok()), work: given("prompt") }
-        }
-        Some(Named::TellWorker) => {
-            let who = given("pane");
-            Deed { pane: who.as_deref().and_then(|pane| pane.parse().ok()), who, work: given("prompt") }
-        }
-        Some(Named::StopWorker) => {
-            let who = given("pane");
-            Deed { pane: who.as_deref().and_then(|pane| pane.parse().ok()), who, work: None }
-        }
-        _ => Deed::default(),
+    let Some(which) = Which::of_title(&tool.title) else { return Deed::default() };
+    let who = deed_voice::who_given(which, given);
+    // A name is the agent's own and says no number: only a number opens its pane.
+    let numbered = who.as_deref().and_then(|pane| pane.parse().ok());
+    match which {
+        Which::Start => Deed { who, pane: printed_pane(&tool.details), work: given("prompt") },
+        Which::Tell => Deed { pane: numbered, who, work: given("prompt") },
+        Which::Stop => Deed { pane: numbered, who, work: None },
+        Which::List => Deed::default(),
     }
 }
 
-/// What the line that tells what a call was given (`acp::child::args_of`: `name: Ada, prompt: Fix the parser, +1 more`) says for `key`: the value as it was cut, none where the key is not in the
-/// line or has nothing after it. A key begins the line or follows a comma, and is a word and a colon; a comma inside a value is the value's own, and so is a colon. The `+N more` at the end is no key.
-pub fn given_for(args: &str, key: &str) -> Option<String> {
-    // Where each key is, and where its value begins.
-    let mut keys: Vec<(usize, &str, usize)> = Vec::new();
-    for start in std::iter::once(0).chain(args.match_indices(", ").map(|(at, _)| at + 2)) {
-        let Some((word, _)) = args[start..].split_once(": ") else { continue };
-        if !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            keys.push((start, word, start + word.len() + 2));
-        }
-    }
-    let at = keys.iter().position(|(_, word, _)| *word == key)?;
-    let from = keys[at].2;
-    let to = keys.get(at + 1).map_or(args.len(), |(next, _, _)| next.saturating_sub(2));
-    let value = args.get(from..to)?.trim();
-    // The last value is followed by `, +N more` where the line left keys out.
-    let value = match value.rfind(", +") {
-        Some(cut) if value[cut + 3..].strip_suffix(" more").is_some_and(|count| !count.is_empty() && count.chars().all(|c| c.is_ascii_digit())) => &value[..cut],
-        _ => value,
+/// The pane that a start made, from what it printed. A start says the pane's number alone on its first line; a start that waits and that the door held (`mcp::hold::PRINTED_SO_FAR`) says its own
+/// words first and the number after the line that tells what it had printed, so the number is read there too. Any other line that is only digits is no pane of the call's.
+fn printed_pane(details: &[Detail]) -> Option<u32> {
+    let mut lines = details.iter().filter_map(|detail| match detail {
+        Detail::Output(line) => Some(line.trim()),
+        _ => None,
+    });
+    let first = lines.next()?;
+    let number = if first == crate::mcp::hold::PRINTED_SO_FAR {
+        lines.next()?
+    } else if first.chars().all(|c| c.is_ascii_digit()) {
+        first
+    } else {
+        lines.skip_while(|line| *line != crate::mcp::hold::PRINTED_SO_FAR).nth(1)?
     };
-    (!value.is_empty()).then(|| value.to_string())
+    if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    number.parse().ok()
 }
+
+/// What the line that tells what a call was given says for a key (`deed_voice::given_for`, which the hooks of a Terminal agent read the same call by).
+pub use crate::deed_voice::{given_for, who_words};
 
 /// Which named call a tool is, if its title is no more than the name of one (omp's write to the device `xd://agent_start`: the title is `agent_start`, and what the call is for is beside it).
 /// The kind is `other`, that of a tool that nothing is known of; the writer to the input of a shell is the one name that the dialect puts with the commands (`execute`), and it is a
@@ -473,9 +456,9 @@ pub fn step_words(tool: &Tool) -> Option<String> {
         if computer_use(title) {
             return Some(tr!(USING_COMPUTER).to_string());
         }
-        // A call that starts, tells, stops or lists agents is said as the deed it is, as its row says it (`deed_words`).
-        if let Some((verb, object)) = deed_words(title, tool.state) {
-            return Some(format!("{verb} {object}"));
+        // A call that starts, tells, stops or lists agents is said as the deed it is and who it is for, as every place that says what an agent does says it (`deed_voice`).
+        if let Some(call) = deed_voice::Call::of_tool(tool) {
+            return Some(call.said(tool.state));
         }
         return Some(format!("{} {name} {} {server}", server_call_verb(tool.state), server_call_joint()));
     }
@@ -2064,6 +2047,8 @@ mod stopped_command_tests;
 mod attempted_tests;
 #[cfg(test)]
 mod deed_tests;
+#[cfg(test)]
+mod deed_pane_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

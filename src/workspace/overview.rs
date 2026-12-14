@@ -1616,3 +1616,7 @@ mod review_tests;
 #[path = "overview/placing_window_tests.rs"]
 mod placing_window_tests;
 
+/// What a button of a card can be done by without the pointer, and the buttons that have no key and no word yet (owed, and named there).
+#[cfg(test)]
+#[path = "overview/acts_reach_tests.rs"]
+mod acts_reach_tests;

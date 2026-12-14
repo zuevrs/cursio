@@ -293,7 +293,7 @@ pub fn lines(told: &[Told], now: Instant, name_of: impl Fn(u32) -> Option<String
             let name = name_of(event.pane)
                 .filter(|name| !name.trim().is_empty())
                 .or_else(|| Some(event.name.clone()).filter(|name| !name.is_empty()))
-                .unwrap_or_else(|| tr_f!("agent {pane}", pane = event.pane));
+                .unwrap_or_else(|| tr_f!("pane {pane}", pane = event.pane));
             Line {
                 n: event.n,
                 pane: event.pane,

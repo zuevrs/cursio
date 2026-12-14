@@ -18,9 +18,9 @@ fn a_shut_head_names_the_pane_that_asked_last_and_its_question() {
         ],
         None,
     );
-    assert_eq!(bar.folded_head(), "3 agents started \u{b7} reviewer asks: Run the tests before I merge?");
+    assert_eq!(bar.folded_head(), "3 workers started \u{b7} reviewer asks: Run the tests before I merge?");
     // The open head is as it was: the counts.
-    assert_eq!(bar.head(), "3 agents started \u{b7} 1 needs you, 1 failed, 1 done");
+    assert_eq!(bar.head(), "3 workers started \u{b7} 1 needs you, 1 failed, 1 done");
 }
 
 #[test]
@@ -30,7 +30,7 @@ fn of_two_that_ask_the_newer_question_is_named_and_the_other_is_counted() {
         None,
     );
     assert_eq!(bar.newest_question().map(|kin| kin.name.as_str()), Some("new"));
-    assert_eq!(bar.folded_head(), "2 agents started \u{b7} new asks: Delete the folder? (+1)");
+    assert_eq!(bar.folded_head(), "2 workers started \u{b7} new asks: Delete the folder? (+1)");
     // Panes that are not told how long they have asked are as old as each other: the later in the roster is the newer.
     let bar = Bar::new(vec![kin(4, "one", Look::Waiting, Some("A?"), None), kin(5, "two", Look::Waiting, Some("B?"), None)], None);
     assert_eq!(bar.newest_question().map(|kin| kin.name.as_str()), Some("two"));
@@ -54,11 +54,11 @@ fn a_question_is_one_line_cut_whole_and_a_cluster_of_letters_is_never_cut() {
     let long = "Which of the nine migrations should I run first, and should I take a copy of the database before it?";
     let bar = Bar::new(vec![kin(4, "reviewer", Look::Waiting, Some(long), None)], None);
     let head = bar.folded_head();
-    let question = head.strip_prefix("1 agent started \u{b7} reviewer asks: ").expect(&head);
+    let question = head.strip_prefix("1 worker started \u{b7} reviewer asks: ").expect(&head);
     assert!(question.ends_with('\u{2026}') && question.chars().count() <= QUESTION_CUT, "{question:?}");
     // The first line only, whatever follows it.
     let two = Bar::new(vec![kin(4, "reviewer", Look::Waiting, Some("Run it?\nIt takes an hour."), None)], None);
-    assert_eq!(two.folded_head(), "1 agent started \u{b7} reviewer asks: Run it?");
+    assert_eq!(two.folded_head(), "1 worker started \u{b7} reviewer asks: Run it?");
     // A family of emoji at the edge of the cut stays whole (`graphemes`).
     let family = format!("{}\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} and more words after it", "a".repeat(QUESTION_CUT - 3));
     let cut = Bar::new(vec![kin(4, "reviewer", Look::Waiting, Some(&family), None)], None).folded_head();

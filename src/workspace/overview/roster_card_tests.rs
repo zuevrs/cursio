@@ -132,6 +132,25 @@ fn a_terminal_manager_says_how_many_helpers_it_has_and_how_many_ask_and_a_helper
 }
 
 #[gpui_kit::test]
+fn a_helper_that_was_answered_from_another_place_is_at_work_in_the_roster_and_not_counted_as_asking(cx: &mut TestAppContext) {
+    use AgentState::*;
+    let manager = 61105;
+    let opened = window_with(cx, manager, &[Waiting, Waiting], PaneHeadShows::Always, false);
+    // The queue of asks says that the first helper was answered a moment ago, while its program still says that it waits: the Board and the tabs take it as at work, and so does the roster.
+    cx.update(|cx| {
+        opened.2.update(cx, |ws, _| {
+            ws.queue_view.insert(manager + 1, crate::waiting::Standing::Answered);
+        })
+    });
+    let (count, looks) = cx.update(|cx| {
+        let ws = opened.2.read(cx);
+        (ws.head_roster(manager, cx), ws.chat_family(manager, cx).kids.iter().map(|kin| (kin.pane, kin.look)).collect::<Vec<_>>())
+    });
+    assert_eq!(count, Some(HelperCount { helpers: 2, asking: 1 }), "only the helper that was not answered asks");
+    assert_eq!(looks, [(manager + 1, rail::Look::Working), (manager + 2, rail::Look::Waiting)]);
+}
+
+#[gpui_kit::test]
 fn a_manager_that_began_nothing_and_a_manager_that_shows_a_thread_have_no_chip(cx: &mut TestAppContext) {
     use AgentState::*;
     {
@@ -253,7 +272,7 @@ fn close_done_in_the_list_closes_the_tabs_of_the_helpers_that_are_done_and_leave
         (ws.tabs.len(), ws.panes[&manager].note.as_ref().map(|note| note.text.clone()))
     });
     assert_eq!(tabs, 3, "a helper in a tab of its own closes the tab, as its x does");
-    assert_eq!(note.as_deref(), Some("Closed 2 agents. Bring them back on the Board."), "and the window says where to find them");
+    assert_eq!(note.as_deref(), Some("Closed 2 workers. Bring them back on the Board."), "and the window says where to find them");
 }
 
 #[gpui_kit::test]

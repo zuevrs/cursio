@@ -22,32 +22,32 @@ fn manager_and_helper(lead: Option<Said>, build: Option<Said>) -> Cost {
 #[test]
 fn a_counted_noun_of_a_family_takes_the_form_of_its_count_in_each_language() {
     // English has the two forms it always had: one, and the rest (0 too).
-    assert_eq!([chat_words(1), chat_words(2), chat_words(0)], ["1 agent started", "2 agents started", "0 agents started"]);
-    assert_eq!(closed_words(1), "Closed 1 agent. Bring them back on the Board.");
-    assert_eq!(closed_words(4), "Closed 4 agents. Bring them back on the Board.");
-    assert_eq!([end_words(0), end_words(1), end_words(3)], ["End this", "End this and the agent it started", "End this and the 3 agents it started"]);
+    assert_eq!([chat_words(1), chat_words(2), chat_words(0)], ["1 worker started", "2 workers started", "0 workers started"]);
+    assert_eq!(closed_words(1), "Closed 1 worker. Bring them back on the Board.");
+    assert_eq!(closed_words(4), "Closed 4 workers. Bring them back on the Board.");
+    assert_eq!([end_words(0), end_words(1), end_words(3)], ["End this", "End this and the worker it started", "End this and the 3 workers it started"]);
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     for (count, words) in [
-        (1, "Запущен 1 агент"),
-        (2, "Запущено 2 агента"),
-        (4, "Запущено 4 агента"),
-        (5, "Запущено 5 агентов"),
-        (11, "Запущено 11 агентов"),
-        (21, "Запущен 21 агент"),
-        (22, "Запущено 22 агента"),
-        (25, "Запущено 25 агентов"),
+        (1, "Запущен 1 воркер"),
+        (2, "Запущено 2 воркера"),
+        (4, "Запущено 4 воркера"),
+        (5, "Запущено 5 воркеров"),
+        (11, "Запущено 11 воркеров"),
+        (21, "Запущен 21 воркер"),
+        (22, "Запущено 22 воркера"),
+        (25, "Запущено 25 воркеров"),
     ] {
         assert_eq!(chat_words(count), words);
     }
     // These two nouns had no row when this was written and were English still: mended to the new fact, which is the rows that the Russian words of the window brought.
     // The second says no number in its forms, as the English of its key has no hole to put one in.
-    for (count, words) in [(1, "Закрыт 1 агент. Вернуть его можно на Доске."), (4, "Закрыто 4 агента. Вернуть их можно на Доске."), (5, "Закрыто 5 агентов. Вернуть их можно на Доске."), (21, "Закрыт 21 агент. Вернуть его можно на Доске.")] {
+    for (count, words) in [(1, "Закрыт 1 воркер. Вернуть его можно на Доске."), (4, "Закрыто 4 воркера. Вернуть их можно на Доске."), (5, "Закрыто 5 воркеров. Вернуть их можно на Доске."), (21, "Закрыт 21 воркер. Вернуть его можно на Доске.")] {
         assert_eq!(closed_words(count), words);
     }
     assert_eq!(
         [end_words(0), end_words(1), end_words(3)],
-        ["Завершить этого агента", "Завершить этого агента и запущенного им агента", "Завершить этого агента и запущенных им агентов"]
+        ["Завершить этого агента", "Завершить этого агента и запущенного им воркера", "Завершить этого агента и запущенных им воркеров"]
     );
 }
 
