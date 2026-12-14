@@ -269,7 +269,8 @@ pub(in crate::chat_ui) fn body(tray: Tray, tone: RingTone, live: LiveTheme, door
                 let view = doors.view.clone();
                 // The button says the name that the agent compacts by, and presses it: Hermes Agent has `/compress` and no `/compact`.
                 let slash = if word == "compress" { "/compress" } else { "/compact" };
-                let press = move |cx: &mut App| drop(view.update(cx, |this, cx| this.say_again(format!("/{word}"), Vec::new(), cx)));
+                // The press that the palette's `Compact context` makes as well (`compact_by_name.rs`).
+                let press = move |cx: &mut App| drop(view.update(cx, |this, cx| this.tell_to_compact(word, cx)));
                 foot = foot.child(action("chat-usage-compact", tr!("Compact context"), slash, ready, theme, press, doors.menu.clone()));
                 buttons = true;
             }

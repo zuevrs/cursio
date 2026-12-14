@@ -437,7 +437,7 @@ mod json_tree;
 mod spelling;
 // `Resume at 18:40` on the limit line and what the line shows while it waits (b2064); the window's side is `workspace/limit_go_on/hand.rs`.
 mod resume_at;
-pub use resume_at::{ResumeState, Said};
+pub use resume_at::{ResumeOffer, ResumeState, Said};
 // What started a Thread that an Automation's run made, said in one muted line at the head of the strip under the field (`strip::started_by_words`); the window knows the run.
 mod started_by;
 // The commands that only the window has, where an agent's screen has them too (`/copy`, b2398): what the `/` menu lists of them and which of the words typed is one; what each does is `slash.rs`.
@@ -512,6 +512,9 @@ mod keys_let_go;
 // `Stop the agent` by name: the palette and the menu bar press the button's own Stop, and the one question of whether there is anything to stop.
 mod stop_by_name;
 pub(crate) use stop_by_name::StopDoor;
+// `Compact context` by name: the palette asks the ring's tray's own question and makes the tray's own press.
+mod compact_by_name;
+pub(crate) use compact_by_name::CompactDoor;
 // What the ring of the context shows while a turn runs: the reading of the log, taken in no oftener than once a second and not for a change under one in a hundred of the window.
 mod ring_calm;
 

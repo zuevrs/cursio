@@ -1227,6 +1227,10 @@ impl Workspace {
                     }
                     // The menu of the model's chip, over a Thread whose chip opens it (the key Command-/ opens nothing over any other).
                     Command::ChangeModel => command.listed_when(crate::os_words::windows_words()) && self.thread_with_a_model_menu(cx).is_some(),
+                    // What a Thread has a button for: `Resume at` of its limit line, only while the line offers it, and `Compact context` of the ring's tray, over a Thread whose agent has the command
+                    // (`resume_compact_doors.rs`).
+                    Command::ResumeAtReset => command.listed_when(crate::os_words::windows_words()) && self.resume_offer(cx).is_some(),
+                    Command::CompactContext => command.listed_when(crate::os_words::windows_words()) && self.compact_door(cx) != crate::chat_ui::CompactDoor::Nothing,
                     // The next pane that wants a look: where there is none the press goes nowhere.
                     Command::NextAttention => command.listed_when(crate::os_words::windows_words()) && self.next_wanted(cx).is_some(),
                     // What acts on the tab or the pane in front does nothing in a window with no tab, which does not hear the keys of these either (`palette/needs_a_tab.rs`).
@@ -1274,6 +1278,8 @@ impl Workspace {
                         Command::NewChat => self.new_thread_row(entry, cx),
                         // Quiet, with its reason, while the Thread in front has nothing to stop.
                         Command::StopAgent => self.stop_agent_entry(entry, cx),
+                        // Quiet, with its reason, while the ring's tray has its button waiting for the agent to be done.
+                        Command::CompactContext => self.compact_entry(entry, cx),
                         // Quiet, with its reason, where the pane in front cannot float or its tab keeps three floats.
                         Command::PopOutPane | Command::NewFloatingPane => self.float_entry(*command, entry),
                         // A new tab opens what `new_tab` says, and the row says which (the Settings row of that name says it too).

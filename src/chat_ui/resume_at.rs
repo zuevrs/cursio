@@ -48,6 +48,14 @@ pub(super) enum Line {
     Armed { at: String },
 }
 
+/// The stop that the line offers `Resume at` for: the row of its failure in the Thread, and the reset that the button would wait for (Unix seconds). The palette's row asks for it
+/// (`ChatView::resume_offer_by`) and presses it (`ChatView::press_resume`), so that it is the line's own button that it presses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResumeOffer {
+    pub row: usize,
+    pub resets_at: i64,
+}
+
 const CANCEL: &str = tr_const!("Cancel");
 
 /// The words of the button.
@@ -70,21 +78,43 @@ impl ChatView {
     /// said when the limit resets (`limit_resume::reset_of`, counted from the moment the stop was seen: a time that is not in the future is no time to wait for).
     pub(super) fn resume_line(&self, ix: usize, cx: &App) -> Option<Line> {
         let source = self.resume_source.as_ref()?;
+        self.resume_line_by(Some(ix), |thread, row, said| source(cx, thread, row, said), cx).map(|(_, line)| line)
+    }
+
+    /// The question of `resume_line`, with the window's answer given by `ask` (the stop's conversation, its row and what the Thread says of itself): the line asks it of the window through the
+    /// source while it draws, and the palette, which is the window's own, asks the window's function directly (`resume_offer_by`). `row` is the one stop that is wanted, or none for the stop
+    /// that the Thread stands at. The row of the stop comes with the line.
+    fn resume_line_by(&self, row: Option<usize>, ask: impl FnOnce(&str, usize, Said) -> ResumeState, cx: &App) -> Option<(usize, Line)> {
         let terminal = self.terminal.read(cx);
         let log = terminal.chat()?;
-        let stop = limit_resume::stop_of(log).filter(|stop| stop.row == ix)?;
+        let stop = limit_resume::stop_of(log).filter(|stop| row.is_none_or(|row| stop.row == row))?;
         let said = Said { stops: self.stops_pressed(), drafting: !self.draft(cx).trim().is_empty() };
-        match source(cx, &stop.thread, stop.row, said) {
-            ResumeState::Unavailable => None,
-            ResumeState::Armed(at) => Some(Line::Armed { at: limit_resume::clock_of(at) }),
+        let line = match ask(&stop.thread, stop.row, said) {
+            ResumeState::Unavailable => return None,
+            ResumeState::Armed(at) => Line::Armed { at: limit_resume::clock_of(at) },
             ResumeState::Free => {
-                let seen = self.stamps.get(&ix).copied().or_else(|| log.told_time(ix))?;
+                let seen = self.stamps.get(&stop.row).copied().or_else(|| log.told_time(stop.row))?;
                 let seen = i64::try_from(seen.duration_since(UNIX_EPOCH).ok()?.as_secs()).ok()?;
                 let told = crate::limits::shown().of(&stop.who).cloned();
                 let resets_at = limit_resume::reset_of(&stop.words, told.as_ref(), seen).filter(|at| *at > crate::limits::now())?;
-                Some(Line::Offer { at: limit_resume::clock_of(resets_at), resets_at })
+                Line::Offer { at: limit_resume::clock_of(resets_at), resets_at }
             }
+        };
+        Some((stop.row, line))
+    }
+
+    /// The stop that the limit line over this Thread offers the button `Resume at` for now, if it does: where `ask` (the window's answer, `Workspace::resume_state_of`) says the Thread may go on
+    /// by itself, nothing holds it, it is not asked for yet and the agent said when its limit resets. The palette lists `Resume when the limit resets` by it and presses it.
+    pub fn resume_offer_by(&self, ask: impl FnOnce(&str, usize, Said) -> ResumeState, cx: &App) -> Option<ResumeOffer> {
+        match self.resume_line_by(None, ask, cx)? {
+            (row, Line::Offer { resets_at, .. }) => Some(ResumeOffer { row, resets_at }),
+            (_, Line::Armed { .. }) => None,
         }
+    }
+
+    /// The press of the palette's `Resume when the limit resets`: the line's own press, for the stop that `resume_offer_by` found.
+    pub fn press_resume(&mut self, offer: ResumeOffer, cx: &mut Context<Self>) {
+        self.resume_press(offer.row, offer.resets_at, cx);
     }
 
     /// What the limit line of the newest failure says of it, in the words that the line has, for a test: the button, or the line that waits. None where it says nothing.
@@ -119,13 +149,15 @@ impl ChatView {
     }
 }
 
-/// An action of the line that is words and no box, as `more` is: the quiet ink, the ink of the text under the pointer, a Tab stop with its ring, and its own name.
+/// An action of the line that is words and no box, as `more` is: the quiet ink, the ink of the text under the pointer, a Tab stop with its ring, and its own name, and the
+/// tooltip (the words on one line and the line under them) where the action has one.
 /// The line is drawn while the Thread is drawn, so the Tab stop is asked of `this` and never of the Thread through its handle, which cannot be read then.
 #[allow(clippy::too_many_arguments)]
 fn quiet_action(
     id: &'static str,
     ix: usize,
     label: String,
+    tip: Option<(&'static str, &'static str)>,
     ink: gpui_kit::Hsla,
     theme: Theme,
     this: &ChatView,
@@ -147,6 +179,7 @@ fn quiet_action(
         .text_size(px(THREAD_META))
         .text_color(ink)
         .lit_shaped(&theme, Lit::Link)
+        .when_some(tip, |action, (words, more)| action.tooltip(widgets::tip(words, Some(more), None, theme)))
         .child(SharedString::from(label))
         .on_click(move |_: &ClickEvent, _, cx| {
             view.update(cx, |this, cx| press(this, cx)).ok();
@@ -154,15 +187,24 @@ fn quiet_action(
     named(crate::controls::key_stop(action, &handle, id, &theme), move || id.to_string()).into_any_element()
 }
 
+/// What a rest on `Resume at 18:40` says: what the window does for the Thread, and then what holds it back. These are the facts of `workspace/limit_go_on.rs`, said in the least words that keep them
+/// true; the line under `Continue after reset` in Settings (`page_words::LIMIT_GO_ON_ABOUT`) says the same in a line of 90 letters, so the two are changed together.
+fn resume_tip() -> (&'static str, &'static str) {
+    (
+        tr!("Sends \u{201c}continue\u{201d} once at the reset"),
+        tr!("At most six times a day, only in a safe or edit mode, never after a Stop, a draft or another account"),
+    )
+}
+
 /// The second action of a limit line: `Resume at 18:40`.
 pub(super) fn offer_button(ix: usize, at: &str, resets_at: i64, theme: Theme, this: &ChatView, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    quiet_action("chat-limit-resume", ix, offer_words(at), theme.text, theme, this, view, move |this, cx| this.resume_press(ix, resets_at, cx), cx)
+    quiet_action("chat-limit-resume", ix, offer_words(at), Some(resume_tip()), theme.text, theme, this, view, move |this, cx| this.resume_press(ix, resets_at, cx), cx)
 }
 
 /// What the line says while it waits: `Resuming at 18:40 · Cancel`. The words are the line's own ink, the rest is quiet.
 pub(super) fn armed_line(ix: usize, at: &str, theme: Theme, this: &ChatView, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let words = named(div().flex_none().text_color(theme.text).child(SharedString::from(armed_words(at))), || "chat-limit-resuming".to_string());
-    let cancel = quiet_action("chat-limit-resume-cancel", ix, tr!(CANCEL).to_string(), dim(theme), theme, this, view, |this, cx| this.resume_cancel(cx), cx);
+    let cancel = quiet_action("chat-limit-resume-cancel", ix, tr!(CANCEL).to_string(), None, dim(theme), theme, this, view, |this, cx| this.resume_cancel(cx), cx);
     div()
         .flex_none()
         .flex()

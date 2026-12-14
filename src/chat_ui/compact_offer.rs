@@ -97,7 +97,7 @@ impl ChatView {
     fn compact_now(&mut self, cx: &mut Context<Self>) {
         let last = self.memory.cache.last_response();
         let word = self.terminal.read(cx).chat().and_then(|log| crate::chat_offer::Talk::of(log, true).compact_word()).unwrap_or("compact");
-        if self.say_again(format!("/{word}"), Vec::new(), cx) {
+        if self.tell_to_compact(word, cx) {
             self.compact.answered = last;
         }
         cx.notify();

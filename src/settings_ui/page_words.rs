@@ -72,9 +72,10 @@ pub(super) const FOCUS_MUTE_ABOUT: &str = tr_const!("The tone of Sound stays sil
 pub(super) const VISUAL_BELL_ABOUT: &str = tr_const!("The pane flashes when a program rings its bell");
 pub(super) const VISUAL_BELL_WORDS: &str = "visual bell flash flashes beep sound the pane flashes when a program rings the bell terminal";
 pub(super) const FOCUS_MUTE_WORDS: &str = "focus do not disturb dnd sleep work quiet mute silent sound tone chime beep mac";
-/// The row of Notifications that lets a Thread go on by itself at the reset (`limit_go_on`, build137 t3): what it does, and the words that find it
-/// (what it leaves alone is in the reference and in the settings file's own words). It does not need the banners, so it stands outside the rows that hang under them.
-pub(super) const LIMIT_GO_ON_ABOUT: &str = tr_const!("A stopped Thread says continue by itself when its limit resets, if the agent said when");
+/// The row of Notifications that lets a Thread go on by itself at the reset (`limit_go_on`, build137 t3): what it does, and the words that find it. The line is the most that a line of 90 letters
+/// holds of what the window does and what holds it back; the tooltip of `Resume at` on the limit line (`chat_ui/resume_at.rs`) says all of it (the cap of six a day, a draft, another account), and the
+/// reference says the rest. It does not need the banners, so it stands outside the rows that hang under them.
+pub(super) const LIMIT_GO_ON_ABOUT: &str = tr_const!("Sends \u{201c}continue\u{201d} once at the reset, only in a safe or edit mode and never after a Stop");
 pub(super) const LIMIT_GO_ON_WORDS: &str = "limit reset rate usage quota hour week five stopped resume continue go on automatic automatically by itself overnight unattended";
 /// The row of Notifications that says in the Thread, once, that a window of a plan is near its end (`limit_near`, b2780): its title, what it does (the sentence says the number that `limits::near::NEAR_PERCENT`
 /// has, and a test holds the two together) and the words that find it. It is a line in the Thread and needs no banner, so it stands outside the rows that hang under them.

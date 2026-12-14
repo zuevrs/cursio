@@ -4352,7 +4352,7 @@ user@host, or a name from your ssh config	user@host или имя из ваше�
 Cursio connects when you open a tab, press Check or Try again, or turn on Watch	Cursio подключается, когда вы открываете вкладку, нажимаете «Проверить» или «Повторить» либо включаете «Следить»
 Open, and Allow or Deny for a short permission	«Открыть», а для короткого запроса разрешения — «Разрешить» или «Запретить»
 One banner, with Continue, when a Thread that stopped at its agent’s limit can go on	Один баннер с кнопкой «Продолжить», когда Тред, остановленный лимитом агента, может идти дальше
-A stopped Thread says continue by itself when its limit resets, if the agent said when	Остановленный Тред сам отправляет «continue», когда его лимит сбрасывается, если агент сказал когда
+Sends “continue” once at the reset, only in a safe or edit mode and never after a Stop	Отправляет «continue» один раз при сбросе, только в безопасном режиме или режиме правок и не после остановки
 Keep awake	Не давать засыпать
 Stops the Mac’s idle sleep while any agent is working. Closing the lid still sleeps it.	Не даёт Mac уйти в сон при простое, пока работает любой агент. Закрытие крышки всё равно усыпляет его.
 Name this Mac	Назвать этот Mac
@@ -7299,6 +7299,8 @@ Go to the end of the Thread	Перейти в конец Треда
 # src/chat_ui/resume_at.rs
 Resume at {at}	Возобновить в {at}
 Resuming at {at}	Возобновляем в {at}
+Sends “continue” once at the reset	Отправит «continue» один раз при сбросе
+At most six times a day, only in a safe or edit mode, never after a Stop, a draft or another account	Не чаще шести раз в день, только в безопасном режиме или режиме правок, не после остановки, черновика или другого аккаунта
 # src/chat_ui/resume_by_message.rs
 Send a message to resume this Thread	Отправьте сообщение, чтобы возобновить этот Тред
 Send a message to try again	Отправьте сообщение, чтобы повторить
@@ -9774,6 +9776,12 @@ stop cancel interrupt halt abort end kill escape esc agent thread turn running w
 Change model, effort or mode	Сменить модель, усилие или режим
 model models effort thinking reasoning level mode access permissions switch pick choose composer	модель модели усилие размышления рассуждение уровень режим доступ разрешения сменить выбрать переключить композер
 There is no model menu to open here	Здесь нет меню модели
+Resume when the limit resets	Продолжить, когда лимит сбросится
+resume continue go on limit limits reset resets rate quota usage stopped wait later again automatic automatically by itself thread agent	продолжить возобновить дальше лимит лимиты сброс сбросится квота использование остановлен ждать позже снова автоматически сам тред агент
+compact compress context window summarize summary shrink shorten tokens full long free up memory agent thread	сжать сжатие контекст окно суммировать сводка сократить уменьшить токены заполнен длинный освободить память агент тред
+The limit line of this Thread offers no Resume at now	Строка лимита этого Треда сейчас не предлагает «Возобновить в»
+The agent is at work or not ready: compact once it is done	Агент работает или не готов: сожмите контекст, когда он закончит
+There is no agent here with a command to compact its context	Здесь нет агента с командой сжатия контекста
 Focus Pane	Фокус на панель
 Resize Pane	Изменить размер панели
 Move Pane	Переместить панель

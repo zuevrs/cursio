@@ -81,6 +81,13 @@ table! {
     UnreadNeedsYou: [Notice] tr_const!("The agent waits for you or has failed: there is nothing to mark as unread");
     /// Option-Command-U over the page of a new tab: nothing was chosen on it.
     UnreadBlankTab: [Notice] tr_const!("A new tab has nothing to mark as unread until something is started in it");
+    /// The palette's `Resume when the limit resets` pressed (by a key that was given to the row) where the limit line of the Thread offers no `Resume at`: the Thread is not at a stop whose reset the
+    /// agent said, the page's switch has every Thread go on already, the agent may do everything without asking, or the Thread was asked already. The line offers nothing, and so does the row.
+    NoResumeOffered: [Notice] tr_const!("The limit line of this Thread offers no Resume at now");
+    /// The palette's `Compact context`, quiet in the list and pressed all the same, over a Thread whose agent can compact but is not up or has something at work: the ring's tray says it is waiting too.
+    CompactNeedsIdleAgent: [Notice] tr_const!("The agent is at work or not ready: compact once it is done");
+    /// The palette's `Compact context` pressed (by a key that was given to the row) where there is no agent to tell `/compact` or `/compress`: a pane that is no Thread, or an agent that has neither command.
+    NoAgentToCompact: [Notice] tr_const!("There is no agent here with a command to compact its context");
 }
 
 impl Reason {

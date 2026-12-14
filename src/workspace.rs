@@ -64,6 +64,8 @@ mod roster_frame;
 mod send;
 // `Stop the agent` by name: the palette's row and the Edit menu's line press the button's own Stop for the Thread in front.
 mod stop_door;
+// `Resume when the limit resets` and `Compact context` by name: the palette's rows press what the limit line and the ring's tray press for the Thread with the keyboard.
+mod resume_compact_doors;
 mod schedules;
 mod settings;
 mod ship;
@@ -1347,6 +1349,9 @@ mod leaving_switch_window_tests;
 // `Resume at 18:40` on the limit line goes on by itself at the reset (b2064): the window's side.
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_resume_hand_window_tests;
+// The palette's `Resume when the limit resets` and `Compact context`: listed where the limit line's button and the tray's row are, and pressed through the real keys.
+#[cfg(all(test, feature = "offscreen"))]
+mod resume_compact_doors_window_tests;
 // The clock is back in the strip: the button that opens the Sessions panel, first after the lights, and its line in the menu where a person hid it (`build_horizontal_sessions_door`, his A983b).
 #[cfg(all(test, feature = "offscreen"))]
 mod sessions_clock_window_tests;

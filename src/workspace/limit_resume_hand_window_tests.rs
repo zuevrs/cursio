@@ -9,14 +9,14 @@ use crate::chat::{Event, How, Input, Item};
 use gpui_kit::TestAppContext;
 
 /// The line a Thread of Claude Code is started with, as its pane has it: asks before it acts.
-const CLAUDE: &str = "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- npx -y @agentclientprotocol/claude-agent-acp";
+pub(super) const CLAUDE: &str = "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- npx -y @agentclientprotocol/claude-agent-acp";
 /// The same, with Cursio's own `--approve all`: every ask of the agent is answered for it.
-const CLAUDE_ALL: &str = "\"$CURSIO_BIN\" acp --name \"Claude Code\" --approve all -- npx -y @agentclientprotocol/claude-agent-acp";
+pub(super) const CLAUDE_ALL: &str = "\"$CURSIO_BIN\" acp --name \"Claude Code\" --approve all -- npx -y @agentclientprotocol/claude-agent-acp";
 
 /// A Thread at its limit (`resets in 2h`, the way on with Codex offered beside the retry), started as `line`. The scene is told its whole past before its window looks at it, and
 /// what was there then is not said to have come now (it has no time of its own: the view's stamps are made for what comes after it); so the stop that the line offers a time for comes again while the window looks,
 /// as it does when a person watches the agent run into its limit.
-fn at_the_limit_as(cx: &mut TestAppContext, name: &str, line: &str) -> Scene {
+pub(super) fn at_the_limit_as(cx: &mut TestAppContext, name: &str, line: &str) -> Scene {
     let scene = at_its_limit(cx, name, "Claude Code", &THREE, false, true);
     let terminal = cx.update(|cx| scene.ws.read(cx).panes[&PANE].terminal.clone());
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.started_as(line)));
@@ -31,20 +31,20 @@ fn at_the_limit_as(cx: &mut TestAppContext, name: &str, line: &str) -> Scene {
 }
 
 /// The window looks at its Threads at the time `now`, as its tick does.
-fn look(cx: &mut TestAppContext, scene: &Scene, now: i64) {
+pub(super) fn look(cx: &mut TestAppContext, scene: &Scene, now: i64) {
     scene.handle.update(cx, |_, window, cx| scene.ws.update(cx, |ws, cx| ws.look_at_limits_at(now, window, cx))).expect("the window is open");
     cx.run_until_parked();
 }
 
 /// The Threads that are waited for, and the reset of the one this scene has.
-fn reset_of_the_wait(cx: &mut TestAppContext, scene: &Scene) -> i64 {
+pub(super) fn reset_of_the_wait(cx: &mut TestAppContext, scene: &Scene) -> i64 {
     let waits = cx.update(|cx| scene.ws.read(cx).limit_waits.saved());
     assert_eq!(waits.len(), 1, "the stop is waited for: {waits:?}");
     waits[0].resets_at
 }
 
 /// How many times the Thread was told `continue` since the test began.
-fn continued() -> usize {
+pub(super) fn continued() -> usize {
     crate::chat_ui::ChatView::said_so().into_iter().filter(|said| matches!(said, Input::Say { text, .. } if text == "continue")).count()
 }
 
@@ -67,7 +67,7 @@ fn thread_of(cx: &mut TestAppContext, scene: &Scene) -> String {
 }
 
 /// Whether the window remembers that this Thread was asked for.
-fn armed(cx: &mut TestAppContext, scene: &Scene) -> bool {
+pub(super) fn armed(cx: &mut TestAppContext, scene: &Scene) -> bool {
     let thread = thread_of(cx, scene);
     cx.update(|cx| scene.ws.read(cx).limit_waits.go_on.is_armed(&thread))
 }

@@ -1045,6 +1045,12 @@ pub enum Command {
     /// The first menu of the model's chip, over the field of the Thread with the keyboard: the model, how much it thinks and the mode, as Command-/ opens it from the field
     /// (`ChatView::ask_model_menu_by_key`). It is listed where that chip opens the first menu and nowhere else (`Workspace::thread_with_a_model_menu`), and has no key of its own.
     ChangeModel,
+    /// `Resume at 18:40` of the limit line, by name: the Thread with the keyboard goes on by itself when its limit resets, as the press on that button makes it (`ChatView::press_resume`). It is listed
+    /// only while the line offers the button (`Workspace::resume_offer`, which asks the window what the line asks it), and has no key of its own.
+    ResumeAtReset,
+    /// `Compact context` of the ring's tray, by name: the agent of the Thread with the keyboard is told `/compact`, or `/compress` where that is its word, as the tray's button tells it
+    /// (`ChatView::compact_by_name`). It is listed where the agent has that command, and quiet with its reason while it cannot be answered now. It has no key of its own.
+    CompactContext,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1401,6 +1407,8 @@ impl Command {
         Command::MovePaneDown,
         Command::StopAgent,
         Command::ChangeModel,
+        Command::ResumeAtReset,
+        Command::CompactContext,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1757,6 +1765,8 @@ impl Command {
             Command::StopAgent => tr_const!("Stop the agent"),
             Command::ShowAutomations => tr_const!("Show automations"),
             Command::ChangeModel => tr_const!("Change model, effort or mode"),
+            Command::ResumeAtReset => tr_const!("Resume when the limit resets"),
+            Command::CompactContext => tr_const!("Compact context"),
         }
     }
 
@@ -2181,7 +2191,9 @@ impl Command {
             | Command::RestartShell
             | Command::StopAgent
             | Command::ShowAutomations
-            | Command::ChangeModel => return None,
+            | Command::ChangeModel
+            | Command::ResumeAtReset
+            | Command::CompactContext => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
@@ -2767,6 +2779,8 @@ impl Command {
             Command::StopAgent => tr_const!("stop cancel interrupt halt abort end kill escape esc agent thread turn running working answer reply generating"),
             Command::ShowAutomations => tr_const!("automation automations schedule schedules scheduled list cron timer job jobs coming up recent runs standing agents window menu popover"),
             Command::ChangeModel => tr_const!("model models effort thinking reasoning level mode access permissions switch pick choose composer"),
+            Command::ResumeAtReset => tr_const!("resume continue go on limit limits reset resets rate quota usage stopped wait later again automatic automatically by itself thread agent"),
+            Command::CompactContext => tr_const!("compact compress context window summarize summary shrink shorten tokens full long free up memory agent thread"),
         }
     }
 }
@@ -6078,6 +6092,10 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Command(Command::ShowAutomations) => return "palette-show-automations".to_string(),
         // `ctl palette-change-model`: the row that opens the menu of the model's chip over a Thread; not counted among the commands either, so that the names of the rows after it do not move.
         Choice::Command(Command::ChangeModel) => return "palette-change-model".to_string(),
+        // `ctl palette-resume-at-reset` and `ctl palette-compact-context`: the rows that press `Resume at` of the limit line and `Compact context` of the ring's tray over a Thread; not counted among the
+        // commands either, so that the names of the rows after them do not move.
+        Choice::Command(Command::ResumeAtReset) => return "palette-resume-at-reset".to_string(),
+        Choice::Command(Command::CompactContext) => return "palette-compact-context".to_string(),
         Choice::Scheme(_) => "scheme",
         Choice::Style(_) => "style",
         Choice::Pick { .. } => "value",
@@ -8500,3 +8518,6 @@ mod needs_a_tab;
 mod names_table_tests;
 #[cfg(test)]
 mod profile_row_tests;
+// `Resume when the limit resets` and `Compact context`: each in the list once, with no key of its own, found by its words, and a name in scripts that leaves the places of the other rows.
+#[cfg(test)]
+mod resume_compact_rows_tests;
