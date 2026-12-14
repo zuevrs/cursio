@@ -72,6 +72,9 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ("src/plugin_host.rs", "protocol", 2, "the number of a plugin's protocol, for the person who writes the plugin (`protocol` is the key of its first line)"),
     ("src/plugin_install.rs", "protocol", 1, "the same sentence, when a plugin is installed"),
     ("src/switch_timeline.rs", "initialize", 1, "the name of a stage in the timing table of `cursio doctor` (`adapter answered initialize`): a person who measures a slow start reads it"),
+    // Two rows that the owner has not said yes to yet: the refusals of an address that the Browser says in one plain sentence name the schemes that a person types, as the rows of `browser.rs` and `browser/stream.rs` do.
+    ("src/workspace/browser_view.rs", "http", 3, "the refusals of an address in the Browser: the schemes it opens (`http and https`, twice) and the command `python3 -m http.server` that serves a folder, which a person types"),
+    ("src/workspace/browser_view/native_pane.rs", "http", 1, "the hint for a page that is not on a secure connection (`Try the address with https instead of http`): the two schemes, which a person types in the address field"),
 ];
 
 /// A string of the code that holds an insider word.

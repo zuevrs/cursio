@@ -708,8 +708,9 @@ mod tests {
         assert_eq!(shown[0].said.as_deref(), Some("Run the tests?"));
         assert!(shown[0].there);
         assert_eq!((shown[1].name.as_str(), shown[1].words.as_str(), shown[1].ago.as_str()), ("reviewer", "Done in 4m", "6m ago"));
-        // A pane that the window has not (it was closed) is called what the line says, or by its number, and cannot be opened.
-        assert_eq!((shown[2].name.as_str(), shown[2].words.as_str(), shown[2].there), ("agent 4", "Ended", false));
+        // A pane that the window has not (it was closed) is called what the line says, or by its number, and cannot be opened. By its number it is a
+        // "pane" now (it was an "agent" before the calls between agents were said in one voice).
+        assert_eq!((shown[2].name.as_str(), shown[2].words.as_str(), shown[2].there), ("pane 4", "Ended", false));
         let remembered = lines(&told[1..2], at(base, 1060), |_| None, |_| false);
         assert_eq!(remembered[0].name, "builder");
         // The ring that was told was cut at what a ring keeps: so is what a window keeps.

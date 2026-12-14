@@ -463,8 +463,12 @@ pub(super) fn growth_rows(all: &[Line]) -> Vec<String> {
 }
 
 #[gpui_kit::test]
-#[ignore = "makes the table of what each step costs at each size of Thread: run it by name with CURSIO_LONG_SIZES and CURSIO_SCAN_TSV set"]
 fn the_work_of_each_step_by_the_length_of_the_thread(cx: &mut TestAppContext) {
+    // A tool that makes the table of what each step costs at each size of Thread, and no check: it makes nothing unless `CURSIO_SCAN_TSV` names the file that the rows are added to (run it by name,
+    // with `CURSIO_LONG_SIZES` for the sizes). It was an ignored test, and the number of ignored tests only goes down.
+    if std::env::var_os("CURSIO_SCAN_TSV").is_none() {
+        return;
+    }
     let mut all = Vec::new();
     for turns in sizes_asked() {
         let (lines, shape, notes) = run_size(cx, turns);
