@@ -82,11 +82,20 @@ fn the_screen_tools_of_cursio_and_a_computer_tool_of_any_server_are_computer_use
 fn the_row_of_a_call_says_using_computer_while_it_goes_and_used_computer_after_it_and_names_the_tool_that_has_a_name_of_its_own() {
     let at_work = computer(server_row("mcp__cursio__screen_click", Some("x: 1, y: 2"), ToolState::Running));
     assert_eq!(at_work, (using(), Some("screen_click".to_string())));
-    // Whatever ended it: the call went well, it went wrong, the person stopped it. The row says it was used.
-    for state in [ToolState::Done, ToolState::Failed, ToolState::Stopped] {
+    // The call went well, or the person stopped it: the row says it was used.
+    for state in [ToolState::Done, ToolState::Stopped] {
         assert_eq!(computer(server_row("Tool: cursio/screen_click", None, state)), (used(), Some("screen_click".to_string())), "{state:?}");
     }
     assert_ne!(using(), used());
+    // Mended to the new fact: a call that went wrong was no use of the computer, and its row says it was attempted, in the words of the one table of the failed verbs (`attempted_words`) that the
+    // row of every other call asks, whichever tool of the screen it is; only a call that failed says it.
+    let attempted = tools::attempted_words("computer", ToolState::Failed).expect("the table has words for a call of computer use that failed");
+    assert_ne!(attempted, used());
+    assert_eq!(computer(server_row("Tool: cursio/screen_click", None, ToolState::Failed)), (attempted, Some("screen_click".to_string())));
+    assert_eq!(computer(server_row("mcp__desk__computer", None, ToolState::Failed)), (attempted, None));
+    for state in [ToolState::Running, ToolState::Done, ToolState::Stopped] {
+        assert_eq!(tools::attempted_words("computer", state), None, "{state:?}: only a call that failed says it was attempted");
+    }
     // The tool that is the computer itself has no name of its own to say after the verb: the verb says it.
     assert_eq!(computer(server_row("mcp__desk__computer", Some("action: key"), ToolState::Done)), (used(), None));
     assert_eq!(computer(server_row("mcp__desk__computer_20250124", None, ToolState::Running)), (using(), None));

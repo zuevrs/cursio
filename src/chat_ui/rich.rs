@@ -1641,7 +1641,7 @@ pub(super) enum ServerRow {
     /// line that the answered card leaves and of the rows next to it. `names` (the server, the tool and what it was given, which the row used to say
     /// as its words) is the first line of what the row opens to, and is said nowhere else.
     Question { verb: &'static str, names: String },
-    /// A call of computer use (`tools::computer_use`, b3377): the row says what the call IS, `Using computer` while it goes and `Used computer` after it, then the name of the tool where it
+    /// A call of computer use (`tools::computer_use`, b3377): the row says what the call IS, `Using computer` while it goes and `Used computer` after it (`Computer use attempted` where it failed), then the name of the tool where it
     /// has one of its own (`screen_click` of Cursio's server; the tool that is the computer itself, `computer`, has none to say after the verb) and what it was given. Where the call carries a
     /// picture its card says what the picture is and where the pointer was (`computer_notes`).
     Computer { verb: &'static str, name: Option<String> },
@@ -1674,7 +1674,12 @@ pub(super) fn server_row(title: &str, args: Option<&str>, state: ToolState) -> S
             },
         },
         Some((_, name)) if tools::computer_use(title) => ServerRow::Computer {
-            verb: if state == ToolState::Running { tr!(tools::USING_COMPUTER) } else { tr!(tools::USED_COMPUTER) },
+            verb: match state {
+                ToolState::Running => tr!(tools::USING_COMPUTER),
+                // A call that did not come to anything was no use of the computer: the one table of the failed verbs says so, as it does for every other call.
+                ToolState::Failed => tools::attempted_words("computer", state).unwrap_or(tr!(tools::USED_COMPUTER)),
+                _ => tr!(tools::USED_COMPUTER),
+            },
             name: (!tools::is_the_computer(&name)).then_some(name),
         },
         Some((server, name)) => ServerRow::Tool { verb: tools::server_call_verb(state), server, name },

@@ -164,12 +164,17 @@ pub fn attempted_words(kind: &str, state: ToolState) -> Option<&'static str> {
         "move" => Some(tr!("Move attempted")),
         WEB_SEARCH => Some(tr!("Search the web attempted")),
         "call" => Some(tr!(CALL_ATTEMPTED)),
+        // A call of computer use is worded as what it is (`USED_COMPUTER`), and the one that failed is not told it was used: the row of it (`chat_ui::rich::server_row`) asks for this kind.
+        "computer" => Some(tr!(COMPUTER_ATTEMPTED)),
         _ => None,
     }
 }
 
 /// The verb of a call of a tool that did not come to anything, whether the agent worded the call as a call (`call`) or the row is the one of a tool of a server whose name is all it has.
 const CALL_ATTEMPTED: &str = tr_const!("Call attempted");
+
+/// The verb of a call of computer use that did not come to anything.
+const COMPUTER_ATTEMPTED: &str = tr_const!("Computer use attempted");
 
 /// The word between the tool and the server of a call of a tool of a server: `search_issues in github`.
 pub fn server_call_joint() -> &'static str {
