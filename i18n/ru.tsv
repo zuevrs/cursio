@@ -1258,10 +1258,8 @@ Not used: {why}. Cursio starts its own program.	Не используется: {
 Without a line here Cursio starts {line}.	Без строки здесь Cursio запускает {line}.
 
 # Settings: Customize (the sheet of what the agents can use), the Teach rows and the plugins (src/settings_ui/customize.rs, teach_page.rs, plugins_page.rs, catalogue_page.rs)
-What your agents can use, in one place.	Всё, чем могут пользоваться ваши агенты, — в одном месте.
-Cursio changes an agent's files only when you ask; the rest is read, never changed	Cursio меняет файлы агента, только когда вы просите; остальное только читается
 What your agents can use, in one place.	Что доступно вашим агентам — в одном месте.
-Cursio changes an agent's own files only when you give a thing, take it back, switch one of an agent's servers on or off or tell Codex to trust a program. Everything else on this page is read, never changed.	Cursio меняет собственные файлы агента, только когда вы что-то выдаёте, забираете, включаете или выключаете один из серверов агента или говорите Codex доверять программе. Всё остальное на этой странице только читается и никогда не меняется.
+Cursio changes an agent's files only when you ask; the rest is read, never changed	Cursio меняет файлы агента, только когда вы просите; остальное только читается
 Add skill	Добавить навык
 Add server	Добавить сервер
 Open folder	Открыть папку
@@ -9033,7 +9031,6 @@ Show it in Finder and drag it to the Trash yourself.	Покажите его в 
 This copy of Cursio is not an app that can be moved to the Trash from here. Delete the folder it runs from by hand.	Эта копия Cursio — не приложение, которое можно переместить в Корзину отсюда. Удалите папку, из которой она запущена, вручную.
 # The same two sheets on a PC (src/settings_ui/leave.rs, src/uninstall/pc.rs): the Recycle Bin, Explorer and the uninstaller of Windows Setup where a Mac has the Trash and Finder
 Remove Cursio from this PC	Удалить Cursio с этого ПК
-This window keeps its data in a folder of its own, so it leaves the folders of your agents and this PC as they are. Nothing is taken out here.	Это окно хранит данные в собственной папке, поэтому не трогает папки ваших агентов и этот ПК. Здесь ничего не убирается.
 Looking at what Cursio has set up on this PC…	Смотрим, что Cursio настроил на этом ПК…
 This takes Cursio out of your agents and off this PC, step by step. It ends the session server and every program in every pane, so save what you are doing first. Your settings and projects stay.	Cursio будет убран из ваших агентов и с этого ПК шаг за шагом. Это завершит сервер сессий и все программы во всех панелях, поэтому сначала сохраните свою работу. Ваши настройки и проекты останутся.
 Out of your agents, off this PC, panes ended, the app taken away; it asks first	Из агентов, с этого ПК, панели завершены, приложение убрано; сначала спросит
