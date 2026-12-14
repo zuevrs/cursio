@@ -3876,14 +3876,8 @@ impl SettingsView {
                         }
                         _ => "",
                     };
-                    // Over calm rows, a box that narrows them or a card the page made calm, the title is the calm group's: two words at most. Only a row made the old way keeps the
-                    // small label of its group, and so does a head that has a line of its own.
-                    let calm_group = about.is_empty() && !matches!(items.peek(), Some(Item::Row(row) | Item::Pointer(row)) if !row.calm);
-                    let words = if calm_group {
-                        calm::group_title(title, &theme).mt(px(if last == Laid::Nothing { 0.0 } else { calm::GROUP_GAP })).into_any_element()
-                    } else {
-                        rhythm::group_label(title, about, &theme).mt(px(room_over(last, Laid::Heading))).into_any_element()
-                    };
+                    // The name of a section is one drawing on every page: small, quiet, outside its card, with the line of what the section is for under it where the page has one.
+                    let words = rhythm::group_label(title, about, &theme).mt(px(room_over(last, Laid::Heading))).into_any_element();
                     let at = laid.len();
                     laid.push(if reading { reader::heading(words, SharedString::from(format!("settings-heading-{at}")), title, reader::GROUP_LEVEL) } else { words });
                     group = title;
@@ -4654,14 +4648,12 @@ impl SettingsView {
         let shortcut_detail =
             |which: Shortcut, does: &'static str| self.shortcut_detail(which, does).map(|(text, _)| text.to_string()).unwrap_or_default();
         match page {
-            // The four rows that stood at the end of Appearance, in the order the page draws them (`general_page.rs`); their words are those of the rows.
+            // The rows of the page, in the order the page draws them (`general_page.rs`); their words are those of the rows.
             Page::General => {
                 // The line that points to the Updates page opens the page and is no setting, so a search does not list it; the rows that follow it are the page's own.
                 let mut rows = Vec::new();
                 let more = Some(general_page::MORE_ID);
                 rows.extend([
-                    (tr!("New tab opens"), new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
-                    (tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT).to_string(), page_words::LANGUAGE_WORDS, None),
                     (
                         tr!("Open at login"),
                         self.login_item_detail(),
@@ -4669,6 +4661,8 @@ impl SettingsView {
                         None,
                     ),
                     (tr!("Window on launch"), tr!(general_page::LAUNCH_ABOUT).to_string(), general_page::LAUNCH_WORDS, None),
+                    (tr!("New tab opens"), new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
+                    (tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT).to_string(), page_words::LANGUAGE_WORDS, None),
                     {
                         // The row of the icon, in the words of the system: `Show app icon` on a Mac, the `Tray icon` on a PC (`general_page::icon_row_words`).
                         let (title, about, words) = general_page::icon_row_words();
@@ -5383,11 +5377,14 @@ impl SettingsView {
         rows
     }
 
-    /// What was found, as lines to pick from: one line for each row, its name with the letters that were looked for written stronger, and at the end of the line, quietly, the
-    /// name of its page. The one the keyboard is on is lit. A page that was found by what it is for (not by a row) says its lead where a row's page would stand.
+    /// What was found, as lines to pick from: one line for each row, its name with the letters that were looked for written stronger, at the end of the line, quietly, the
+    /// name of its page, and under the name the one line that the row says under it on its page, where it says one. The one the keyboard is on is lit. A page that was found by what
+    /// it is for (not by a row) says its lead where a row's page would stand.
     fn result_rows(&self, found: &[Found], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let mut out = Vec::new();
+        // One pitch for the whole list: a list where some hits say a line under their name and some say none is ragged, so every hit stands in the tall row as soon as one says a line.
+        let tall = found.iter().any(|hit| hit.title != hit.page.title() && !hit.detail.trim().is_empty());
         for (n, hit) in found.iter().enumerate() {
             let chosen = n == self.cursor;
             let title = hit.title;
@@ -5407,16 +5404,20 @@ impl SettingsView {
             // The page's own line: its name is what was found, so the quiet words at the end are what it is for.
             let by_lead = hit.title == hit.page.title();
             let quiet = if by_lead { hit.detail.clone() } else { SharedString::from(hit.page.title()) };
+            // What the row says under its name is said under it here too, in one line, so that a person sees why it was found and which of two like rows is meant; a page that was found
+            // by what it is for has said its words already, at the end of its line.
+            let under = (!by_lead).then(|| hit.detail.trim()).filter(|words| !words.is_empty()).map(|words| SharedString::from(words.to_string()));
             let line = div()
                 .id(("settings-result", n))
                 .w_full()
                 .flex_none()
-                .h(px(calm::row_height(false)))
+                .h(px(calm::row_height(tall)))
                 .px(px(controls::MD))
                 .shaped(Form::Control)
                 .flex()
-                .items_center()
-                .gap(px(controls::MD))
+                .flex_col()
+                .justify_center()
+                .gap(px(1.0))
                 .cursor_pointer()
                 .when(chosen, |line| line.bg(controls::active_fill(&theme)))
                 .when(!chosen, |line| controls::fade_fill(line, controls::hover_fill(&theme)))
@@ -5431,44 +5432,66 @@ impl SettingsView {
                 )
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
+                        .w_full()
                         .flex()
                         .items_center()
-                        .gap(px(controls::SM))
+                        .gap(px(controls::MD))
                         .child(
                             div()
+                                .flex_1()
                                 .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap(px(controls::SM))
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .text_size(px(calm::NAME_SIZE))
+                                        .line_height(px(calm::NAME_LINE))
+                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .text_color(theme.text)
+                                        .child(StyledText::new(SharedString::from(title)).with_highlights(marks)),
+                                )
+                                // A bare word that was found through its card says which card: the other "Size" is not this one.
+                                .when_some(hit.card, |title_line, card| {
+                                    title_line.child(named(
+                                        div().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(card),
+                                        move || format!("settings-result-{n}-card"),
+                                    ))
+                                }),
+                        )
+                        .child(named(
+                            div()
+                                .min_w_0()
+                                .max_w(px(if by_lead { 320.0 } else { 140.0 }))
                                 .overflow_hidden()
                                 .whitespace_nowrap()
                                 .text_ellipsis()
-                                .text_size(px(calm::NAME_SIZE))
-                                .line_height(px(calm::NAME_LINE))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .text_color(theme.text)
-                                .child(StyledText::new(SharedString::from(title)).with_highlights(marks)),
-                        )
-                        // A bare word that was found through its card says which card: the other "Size" is not this one.
-                        .when_some(hit.card, |title_line, card| {
-                            title_line.child(named(
-                                div().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(card),
-                                move || format!("settings-result-{n}-card"),
-                            ))
-                        }),
+                                .text_size(px(calm::HINT_SIZE))
+                                .line_height(px(calm::HINT_LINE))
+                                .text_color(theme.text_faint)
+                                .child(quiet),
+                            move || format!("settings-result-{n}-page"),
+                        )),
                 )
-                .child(named(
-                    div()
-                        .min_w_0()
-                        .max_w(px(if by_lead { 320.0 } else { 140.0 }))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_size(px(calm::HINT_SIZE))
-                        .line_height(px(calm::HINT_LINE))
-                        .text_color(theme.text_faint)
-                        .child(quiet),
-                    move || format!("settings-result-{n}-page"),
-                ))
+                .when_some(under, |line, words| {
+                    line.child(named(
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(px(calm::HINT_SIZE))
+                            .line_height(px(calm::HINT_LINE))
+                            .text_color(theme.text_dim)
+                            .child(words),
+                        move || format!("settings-result-{n}-line"),
+                    ))
+                })
                 .when_some(menu_at, |line, at| line.child(self.result_menu_layer(n, at, cx)));
             out.push(named(line, move || format!("settings-result-{n}")).into_any_element());
         }

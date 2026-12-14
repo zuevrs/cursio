@@ -559,9 +559,10 @@ Dock only	Только Dock
 Menu bar only	Только меню
 Menu bar only hides the Dock icon while the window is closed	Только в строке меню: значок в Dock скрыт, пока окно закрыто
 App icon artwork	Рисунок значка приложения
+Startup	При запуске
 Open at login	Открывать при входе
 Window on launch	Окно при запуске
-Off starts Cursio in the background; its icon or its shortcut brings the window	Если выключено, Cursio запускается в фоне; окно появляется по его значку или по сочетанию клавиш
+Off starts without a window; the icon or shortcut opens it	Выкл.: старт без окна; его откроет значок или сочетание клавиш
 Trackpad gestures	Жесты трекпада
 Pinch to zoom a pane, swipe to hide the tab list	Щипок масштабирует панель, а свайп скрывает список вкладок
 Display language	Язык интерфейса
@@ -837,7 +838,7 @@ a shell in a pane no longer gets it ({keys} means {meaning} there)	оболоч�
 a program in a pane no longer gets it	программа в панели её больше не получит
 Press {keys}, then the key of a command within a second and a half. While it is the prefix, {lost}: press it twice to send it	Нажмите {keys}, а затем клавишу команды не позже чем через полторы секунды. Пока это префикс, {lost}: нажмите её дважды, чтобы отправить
 None	Нет
-Anywhere	Везде
+Anywhere	В любом приложении
 Key modes	Режимы клавиш
 Sets of keys that are on for a while.	Наборы клавиш, которые включаются на время.
 Keys that run a program	Клавиши, которые запускают программу
@@ -8378,7 +8379,7 @@ Open in editor	Открыть в редакторе
 Ask the agent to commit	Попросить агента сделать коммит
 Ask the agent to commit and push	Попросить агента сделать коммит и отправить
 Ask the agent to open the pull request	Попросить агента открыть пулл-реквест
-Ask the agent to review	Попросить агента сделать ревью
+Ask the agent to review	Попросить агента проверить изменения
 Ask the agent to fix the comments	Попросить агента исправить замечания
 Ask the agent to resolve conflicts	Попросить агента разрешить конфликты
 Hand an issue or pull request to an agent…	Передать Issue или пулл-реквест агенту…

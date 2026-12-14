@@ -20,7 +20,7 @@ fn rows_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setti
 }
 
 #[gpui_kit::test]
-fn the_row_is_the_first_of_general_with_the_key_of_the_other_kind_under_its_title(cx: &mut TestAppContext) {
+fn the_row_is_on_general_with_the_key_of_the_other_kind_under_its_title(cx: &mut TestAppContext) {
     // In a test, and in a window that a script drives, a new tab is a Terminal where the file says nothing, so the line names the Thread's key.
     for (what, config, line) in [
         ("nothing, in a test", Config::default(), "\u{2325}\u{2318}N opens a Thread"),
@@ -32,11 +32,9 @@ fn the_row_is_the_first_of_general_with_the_key_of_the_other_kind_under_its_titl
         let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
         let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "New tab opens").map(|(at, _)| at).collect();
         assert_eq!(at.len(), 1, "{what}: one row, titled as the owner said: {titles:?}");
-        // Mended to the new fact (build242, item 3): it was the last of the rows of the tabs on Appearance, and is the first row of General now.
-        // Mended to the NEW fact: the updates have a page of their own and General opens with one line that points to it, which is no row of the list, so the row is the first again.
+        // DELETED (a pin of look, the page is cut in two sections): the row was the first of General and is no longer, for the two rows of a start stand over it; where a row stands is no function of the row.
         // MENDED to the new fact (his b6167): the rows of the look are the one row `Update automatically`, and it is the one named here.
         assert!(!titles.contains(&"Update channel") && !titles.contains(&"Update automatically"), "{what}: no row of the updates is left on this page: {titles:?}");
-        assert_eq!(at[0], 0, "{what}: it is the first row of General: {titles:?}");
         // MENDED to the new fact (his A1163d): the row that said where the tabs stand is `Tab position` now (the row `Tabs` is gone from every page).
         assert!(!titles.contains(&"Tab position") && !titles.contains(&"Tab details"), "{what}: and the rows of the tabs are not on this page: {titles:?}");
         assert_eq!(rows[at[0]].1.as_deref(), Some(line), "{what}: the line under the title names the key of the other kind");

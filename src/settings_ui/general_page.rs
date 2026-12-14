@@ -13,8 +13,8 @@ pub(super) const APP_ICON_ABOUT: &str = tr_const!("Menu bar only hides the Dock 
 pub(super) const GESTURES_ABOUT: &str = tr_const!("Pinch to zoom a pane, swipe to hide the tab list");
 /// What finds the row `Use trackpad gestures`, beside its title.
 pub(super) const GESTURES_WORDS: &str = "trackpad gestures pinch zoom swipe sidebar tab list touchpad two fingers";
-/// The line under `Show window on launch` (b3493): what off does, and what brings the window back.
-pub(super) const LAUNCH_ABOUT: &str = tr_const!("Off starts Cursio in the background; its icon or its shortcut brings the window");
+/// The line under `Show window on launch` (b3493): what off does, and what brings the window back. One short line, so that it stays on one in a language with longer words.
+pub(super) const LAUNCH_ABOUT: &str = tr_const!("Off starts without a window; the icon or shortcut opens it");
 /// What finds the row `Show window on launch`, beside its title.
 pub(super) const LAUNCH_WORDS: &str = "show window on launch startup start open background hidden hide no window quiet login";
 
@@ -69,13 +69,15 @@ pub(super) fn icon_row_words() -> (&'static str, &'static str, &'static str) {
 
 /// The name of the fold of General (`settings-advanced-general-more`): the rows that a person sets once and does not come back to.
 pub(super) const MORE_ID: &str = "general-more";
-/// The word over the rows that follow the line of the updates.
+/// The word over the two rows that say what happens when Cursio starts, the first of the page after the line of the updates.
+pub(super) const STARTUP_HEAD: &str = tr_const!("Startup");
+/// The word over the rows that follow them.
 pub(super) const HEAD: &str = tr_const!("App");
 
 impl SettingsView {
-    /// The rows of General, in the order they are read: the one line that says how Cursio stands and opens the Updates page (`updates_pointer`), then six rows (what a new tab is, the language of the
-    /// words, the login item, whether the window is shown when Cursio starts, the icon of the app and the sleep of the Mac) and behind `More` what is set once: the trackpad, the artwork of the
-    /// icon, the mask for a screen share and the three questions that a press that takes something away asks first (`ask_first.rs`).
+    /// The rows of General, in the order they are read: the one line that says how Cursio stands and opens the Updates page (`updates_pointer`), then two rows under `Startup` (the login item and
+    /// whether the window is shown when Cursio starts), four under `App` (what a new tab is, the language of the words, the icon of the app and the sleep of the Mac) and behind `More` what is set
+    /// once: the trackpad, the artwork of the icon, the mask for a screen share and the three questions that a press that takes something away asks first (`ask_first.rs`).
     pub(super) fn general_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let keep_awake = self.segments(
@@ -100,15 +102,16 @@ impl SettingsView {
         // Rex Beta's page opens with its app card; ours is one line that says how Cursio stands and opens the Updates page, where every update is (`updates_page.rs`). The rows that follow its
         // heading are the page's own.
         let mut items = vec![self.updates_pointer(cx)];
-        items.push(Item::Heading(tr!(HEAD)));
-        // The lines that say something the name cannot (the key of the other kind of tab, what the login item waits for, when a language is seen, what `Off` does, what the gestures are) are drawn;
+        // What happens when Cursio starts is a section of its own, over the rows of what the app is while it runs.
+        items.push(Item::Heading(tr!(STARTUP_HEAD)));
+        // The lines that say something the name cannot (what the login item waits for, what `Off` does, the key of the other kind of tab, when a language is seen) are drawn;
         // the line of the sleep of the Mac stays a tip, since its two words say it, and so does the line of the icon on a Mac: three words are as wide as the row lets them be, and a line cut
         // in the middle of a word was worse than none (on a PC the row is a switch, and its line says why the window may close while the program stays).
+        items.extend(calm::drawn(vec![self.login_item_item(cx), self.row(tr!("Window on launch"), tr!(LAUNCH_ABOUT), LAUNCH_WORDS, launch)]));
+        items.push(Item::Heading(tr!(HEAD)));
         items.extend(calm::drawn(vec![
             self.new_tab_item(cx),
             self.row(tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT), page_words::LANGUAGE_WORDS, language),
-            self.login_item_item(cx),
-            self.row(tr!("Window on launch"), tr!(LAUNCH_ABOUT), LAUNCH_WORDS, launch),
         ]));
         let icon = vec![self.app_icon_item(cx)];
         items.extend(if mac_only::windows_here() { calm::drawn(icon) } else { calm::calmed_all(icon) });

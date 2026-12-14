@@ -10,14 +10,14 @@ use super::*;
 /// The four rows, in the order General draws them.
 const THE_FOUR: [&str; 4] = ["New tab opens", "Show app icon", "Open at login", "Keep awake"];
 
-/// The rows that General draws now, in the order the page has them. Mended to the NEW fact (the page in the calm shape): six rows stand under the word `App`, after the line of the updates (`New tab
-/// opens`, `Display language`, `Open at login`, `Window on launch`, the icon, `Keep awake`) and the six that a person sets once are behind `More`: `Trackpad gestures`, `App icon artwork`, `Hide private
-/// info` and the three `Ask before` rows.
+/// The rows that General draws now, in the order the page has them. Mended to the NEW fact (the page in the calm shape): six rows stand in two sections, after the line of the updates (`Open at login` and
+/// `Window on launch` first, then `New tab opens`, `Display language`, the icon and `Keep awake`) and the six that a person sets once are behind `More`: `Trackpad gestures`, `App icon artwork`, `Hide
+/// private info` and the three `Ask before` rows. MENDED again (the page is cut in two sections): the two rows of a start come before the four of the app, and the table of the search is in that order too.
 const GENERAL: [&str; 12] = [
-    "New tab opens",
-    "Display language",
     "Open at login",
     "Window on launch",
+    "New tab opens",
+    "Display language",
     "Show app icon",
     "Keep awake",
     "Trackpad gestures",
@@ -65,8 +65,9 @@ fn the_settings_open_on_general_so_that_going_there_is_no_visit_and_going_to_app
 fn general_has_six_rows_under_app_after_the_updates_line_and_what_is_set_once_behind_more(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (titles, head) = rows_of(cx, handle, &view, Page::General);
-    // Mended to the new fact (the page in the calm shape): the word over the rows is `App`, and the rows that a person sets once are behind `More`, after the six.
-    assert_eq!(head, Some("App"), "the word over the rows");
+    // Mended to the new fact (the page in the calm shape): the rows that a person sets once are behind `More`, after the six. MENDED again (the page is cut in two sections): the word over the first of
+    // them is `Startup` (the second, `App`, is held by the test of the sections below).
+    assert_eq!(head, Some("Startup"), "the word over the first rows");
     // Mended to the new fact (his A1062f): the row `Display language` stands after the four, in the same group.
     // MENDED to the new fact (`hide_private`, his screen share): the switch `Hide private info` is the last row of that group, after the language.
     // MENDED to the new fact (the Updates page): the rows of the Software Update card went to the page `Updates`, and the one line that points to it is a pointer, no row, so the rows of `GENERAL`
@@ -79,6 +80,41 @@ fn general_has_six_rows_under_app_after_the_updates_line_and_what_is_set_once_be
         assert!(boxes.has(name), "{name} is drawn on General: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
     assert!(boxes.has("settings-row-new-tab-opens") && boxes.has("settings-row-keep-awake"), "the titles of the rows keep their names");
+}
+
+/// The rows of General under each word that stands over rows, in the order the page has them.
+fn sections_of_general(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(&'static str, Vec<&'static str>)> {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let mut sections: Vec<(&'static str, Vec<&'static str>)> = Vec::new();
+            for item in view.items(Page::General, window, cx) {
+                match item {
+                    Item::Heading(word) => sections.push((word, Vec::new())),
+                    Item::Row(row) => {
+                        if let Some(last) = sections.last_mut() {
+                            last.1.push(row.title);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            sections
+        })
+    })
+    .expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn the_two_rows_of_a_start_have_a_section_of_their_own_and_the_four_that_follow_have_the_next(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    let sections = sections_of_general(cx, handle, &view);
+    let rows: Vec<&[&str]> = sections.iter().map(|(_, rows)| rows.as_slice()).collect();
+    assert_eq!(
+        rows,
+        [&["Open at login", "Window on launch"][..], &["New tab opens", "Display language", "Show app icon", "Keep awake"][..]],
+        "what is done when Cursio starts is one section and what the app is while it runs the next: {sections:?}"
+    );
+    assert!(sections[0].0 != sections[1].0, "each section has a word of its own: {sections:?}");
 }
 
 #[gpui_kit::test]

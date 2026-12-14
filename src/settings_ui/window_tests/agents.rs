@@ -112,6 +112,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("settings-lead", "the one sentence under the page's title, one line, named for the tests of the head (design51, his A835): words, not a control"),
     // The page's name that stands, quietly, at the end of a found row: words, inside the row that takes the press.
     ("settings-result-*-page", "the name of the page of a found row, at the end of its line, inside the row of the result, which takes the press: words, not a control"),
+    ("settings-result-*-line", "the one line that a found row says under its name, inside the row of the result, which takes the press: words, not a control"),
     ("agents-profiles-about", "the line under `Profiles`, named for the test that says it stays in the column of the page in two lines at most (build170, p2): words, not a control; its button is agents-profile-add"),
     ("tools-restart-note", "the note under the card of the agents (when an agent finds the tools), named for the page's tests: words, not a control"),
     ("tools-agent-*", "the name and the word of where it stands, inside the row of an agent on the Tools page (tools-row-*), which takes the press"),

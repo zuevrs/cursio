@@ -58,6 +58,7 @@ mod preset_arrows;
 mod projects_page;
 mod refused_rule;
 mod rows_keyboard;
+mod search_lands;
 mod search_ranking;
 mod states_one_look;
 mod welcome_settings;

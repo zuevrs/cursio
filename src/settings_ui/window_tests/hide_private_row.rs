@@ -32,7 +32,8 @@ fn the_switch_is_behind_more_with_what_is_set_once_and_is_never_the_first_row_of
     assert!(behind.contains(&"Hide private info") && !before.contains(&"Hide private info"), "the row is behind More: {before:?} {behind:?}");
     assert_ne!(behind.first(), Some(&"Hide private info"), "the row is never the first of what is behind it: {behind:?}");
     assert!(before.len() >= 2, "rows of the page stand before it: {before:?}");
-    assert_eq!(items.iter().filter(|item| matches!(item, Item::Heading(_))).count(), 1, "the page has the card of the updates and one more, `App`");
+    // MENDED to the new fact (the page is cut in two sections): the words over the rows are two, `Startup` and `App`, after the card of the updates.
+    assert_eq!(items.iter().filter(|item| matches!(item, Item::Heading(_))).count(), 2, "the page has the card of the updates and two more, `Startup` and `App`");
 }
 
 #[gpui_kit::test]

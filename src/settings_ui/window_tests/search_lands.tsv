@@ -1,0 +1,39 @@
+# What a person may type in the search of the settings, the page it means and the row, with a tab between them (`window_tests/search_lands.rs`): the typed words find the row, and a press on the hit
+# takes the window to that page and lights that row. The words are the ones that other settings windows call a row by, written in our own.
+completion sound	notifications	Done sound
+ding	notifications	Done sound
+system notifications	notifications	Banners
+relaunch	agents	Resume agents
+continue working	agents	Resume agents
+restore windows	general	Window on launch
+reopen	general	Window on launch
+don't ask again	general	Ask before closing
+system tray icon	general	Show app icon
+high contrast	appearance	Theme
+manage themes	appearance	Scheme editor
+my themes	appearance	Your schemes
+intensity	appearance	Tint bars
+opaque	appearance	Interface style
+reduce transparency	appearance	Interface style
+font size	appearance	Interface size
+diff backgrounds	appearance	Diff colors
+editor font	terminal	Code font
+font size	terminal	Code size
+default environment	projects	New Task Worktree
+new agent environment	projects	New Task Worktree
+attribution	projects	Drop agent credit
+commit attribution	projects	Drop agent credit
+retention	projects	Most Worktrees
+storage	projects	Most room (GB)
+max size	projects	Most room (GB)
+free disk space	projects	Clean merged Tasks
+conversation density	agents	Thread detail
+new messages	agents	While working
+queued messages	agents	Send now
+manual send	agents	Send now
+user rules	agents	Custom instructions
+word wrap	agents	Wrap long lines
+sandbox	tools	What agents may do
+approvals	tools	What agents may do
+allowlist	tools	What agents may do
+update access	updates	Update channel

@@ -30,7 +30,8 @@ fn the_three_rows_are_the_last_of_general_behind_more_and_their_switches_are_dra
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (heads, titles) = general_of(cx, handle, &view);
     // Mended to the new fact (the page in the calm shape): the three rows are no card of their own, with a word over it, but the last three of what is behind `More`.
-    assert_eq!(heads, ["App"], "one word over the rows, and the three stand behind More, after the rows before them");
+    // MENDED to the new fact (the page is cut in two sections): the rows that stand over More have two words over them, `Startup` and `App`, and the three still stand behind More.
+    assert_eq!(heads, ["Startup", "App"], "a word over each of the two sections, and the three stand behind More, after the rows before them");
     assert!(titles.len() >= 7, "the rows that General had, and the three: {titles:?}");
     assert_eq!(titles[titles.len() - 3..], THE_THREE.map(|(title, _)| title), "the three, after the rows before them, in the order of the card");
     let boxes = drawn_to(cx, handle, &view, THE_THREE[0].1);

@@ -57,9 +57,10 @@ pub(crate) const ROOM_OVER_LABEL: f32 = controls::XL + controls::MD;
 pub(crate) const LABEL_TO_CARD: f32 = controls::SM;
 
 /// What stands over a group of a page: its name as a small label in the grey of the words under a row, outside the card and `MD` in from its edge (where
-/// the words of a row stand), and under it, when `about` is not empty, one line of what the group is for. Its boxes are known to the scripts as
-/// `settings-header-NAME` and `settings-about-NAME`, as the head of a form's is (`controls::settings_section_header`, which keeps the title of a form
-/// or of a kit, where a label would be too quiet).
+/// the words of a row stand), and under it, when `about` is not empty, one line of what the group is for: the size of the name and a fainter ink, so that it reads as the name's own
+/// and not as the line of a row. It is the one drawing of a section's name on every page of the settings: a page that holds more than one theme in a card gives each theme a
+/// `Heading`, and `lay_out` draws it here. Its boxes are known to the scripts as `settings-header-NAME` and `settings-about-NAME`, as the head of a form's is
+/// (`controls::settings_section_header`, which keeps the title of a form or of a kit, where a label would be too quiet).
 pub(crate) fn group_label(title: impl Into<SharedString>, about: impl Into<SharedString>, theme: &Theme) -> Div {
     let (title, about) = (title.into(), about.into());
     // The names are made of the English of the title, as the probe names of the rows are (`i18n::source`).
@@ -78,7 +79,7 @@ pub(crate) fn group_label(title: impl Into<SharedString>, about: impl Into<Share
         ))
         .when(!about.is_empty(), |label| {
             label.child(crate::probe::named(
-                div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(about),
+                div().text_size(px(LABEL_SIZE)).line_height(px(LABEL_LINE)).text_color(theme.text_faint).child(about),
                 move || about_name,
             ))
         })

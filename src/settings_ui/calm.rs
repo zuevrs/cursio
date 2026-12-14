@@ -295,11 +295,6 @@ pub(super) const RULE_INSET: f32 = controls::MD;
 /// The room the line under the name of a row that holds a line to type asks for before its field may stand beside it (`form::field_row`): more than a page of 680 leaves beside a field with its
 /// `Use` and `Reset` inside it (about 280), so the field goes under the words at every width and the line is never cut.
 pub(super) const FIELD_WORDS_ROOM: f32 = 360.0;
-/// The title of a group: 13 points on a line of 18, semibold; the room under it before the card is the one of every label of the settings (`rhythm::LABEL_TO_CARD`).
-pub(super) const GROUP_SIZE: f32 = 13.0;
-pub(super) const GROUP_LINE: f32 = 18.0;
-/// The room between one group and the next.
-pub(super) const GROUP_GAP: f32 = controls::XL;
 /// How wide the column of a page may be, with the page centred in the room that is left: Cursor's 42.5rem. A wider column only puts the name and its control
 /// farther apart.
 pub(super) const PAGE_MOST: f32 = 680.0;
@@ -431,23 +426,6 @@ pub(super) fn walk(from: Page, key: &str, open: bool, held: bool) -> Option<(Pag
 /// The line between two rows of a card.
 pub(super) fn rule(theme: &Theme) -> Div {
     div().absolute().top_0().left(px(RULE_INSET)).right(px(RULE_INSET)).h(px(1.0)).bg(design::line(theme, Tone::Card))
-}
-
-/// The title of a group of rows, over its card. Its box is known to the scripts as `settings-header-NAME`, as the label it replaces was.
-pub(super) fn group_title(title: &'static str, theme: &Theme) -> Div {
-    let slug = crate::probe::slug(crate::i18n::source(title), || "section".to_string());
-    div().w_full().flex_none().px(px(controls::MD)).child(crate::probe::named(
-        div()
-            .h(px(GROUP_LINE))
-            .flex()
-            .items_center()
-            .text_size(px(GROUP_SIZE))
-            .line_height(px(GROUP_LINE))
-            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .text_color(theme.text)
-            .child(title),
-        move || format!("settings-header-{slug}"),
-    ))
 }
 
 /// The title of a part of a fold: a quiet word over the rows that belong together, inside the one card that the fold is (a fold has no cards of its own, so a title is how a long
