@@ -129,7 +129,7 @@ fn a_reader_is_not_held_by_a_question_that_is_out_and_has_the_answer_when_it_com
     assert!(took < slack_for(Duration::from_millis(500)), "fifty reads of a table whose question is held took {took:?}");
     STAND.let_go();
     until_true("the answer is swapped in", || TABLE.read(&path, &named("claude")) == Some(1));
-    assert_eq!(STAND.swaps(), 1, "the swap told the window once");
+    until_true("the swap told the window", || STAND.swaps() == 1);
 }
 
 stand_in!(one_question);
@@ -167,6 +167,7 @@ fn a_path_that_changed_has_none_of_the_answers_of_the_old_one_and_a_late_answer_
     STAND.let_go();
     until_true("the new path is answered", || TABLE.read(&new, &named("claude")).is_some());
     assert_eq!(TABLE.read(&new, &named("claude")), Some(2), "what was asked of the old folders is no answer for these");
+    until_true("the swap of the new path told the window", || STAND.swaps() >= 1);
     assert_eq!(STAND.swaps(), 1, "the answer that was dropped asked for no repaint");
     assert_eq!(TABLE.read(&old, &named("claude")), None, "the old path has nothing kept: its answers went when the path moved");
 }
@@ -185,6 +186,7 @@ fn a_swap_asks_for_one_repaint_however_many_keys_it_brings_and_an_answer_that_sa
     assert_eq!(TABLE.read(&path, &named("pi")), None);
     STAND.let_go();
     until_true("all three are answered", || ["claude", "codex", "pi"].iter().all(|name| TABLE.read(&path, &named(name)).is_some()));
+    until_true("both swaps told the window", || STAND.swaps() >= 2);
     assert_eq!(STAND.keys_of_questions(), vec![vec![named("claude")], vec![named("codex"), named("pi")]]);
     assert_eq!(STAND.swaps(), 2, "one repaint for each swap, and not one for each key");
     // The folders are asked again and say what they said: nothing changed, the window is not asked to draw.
@@ -204,6 +206,7 @@ fn a_question_that_gets_no_answer_for_a_key_leaves_what_was_kept_for_it() {
     let path = named("path");
     assert_eq!(TABLE.read(&path, &named("claude")), None);
     until_true("the first answer is in", || TABLE.read(&path, &named("claude")) == Some(1));
+    until_true("the swap told the window", || STAND.swaps() == 1);
     // A folder of the PATH stops answering: the question says nothing, and the program is not missing for it.
     STAND.silent.store(true, Ordering::SeqCst);
     STAND.value.store(9, Ordering::SeqCst);
