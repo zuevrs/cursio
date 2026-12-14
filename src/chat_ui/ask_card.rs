@@ -804,6 +804,12 @@ pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>
     if kind == PLAN_CALL && is_an_identifier(title) {
         return tr!(PLAN_QUESTION).to_string();
     }
+    // A tool of an MCP server is asked as the row of the call says it once it ran (`Ran search_issues in github`): the tool and the server, and not the wire's one name of both (`mcp__github__search_issues`).
+    if kind != PLAN_CALL
+        && let Some((server, name)) = crate::chat_tools::server_of(title)
+    {
+        return tr_f!("Run {name} in {server}?", name = name, server = server);
+    }
     // A title that is no more than the name of the agent's tool (OpenCode's `bash`) says nothing of what is asked: the command is the question.
     if title.is_empty() || title == "a tool call" || (command.is_some() && is_tool_name(title)) {
         return match command {
@@ -2308,7 +2314,12 @@ pub(crate) fn skipped_permission_command(ask: &Ask) -> String {
     if let Some(cmd) = govern::command_of(&ask.details).map(first_line).filter(|cmd| !cmd.is_empty()) {
         return crate::chat_tools::clean_shell(cmd).to_string();
     }
-    crate::chat_tools::clean_shell(first_line(&ask.title).trim_end_matches('?')).to_string()
+    let title = first_line(&ask.title).trim_end_matches('?');
+    // A tool of an MCP server is left as the card asked it (`permission_question`): the tool and the server.
+    if let Some((server, name)) = crate::chat_tools::server_of(title) {
+        return format!("{name} {} {server}", crate::chat_tools::server_call_joint());
+    }
+    crate::chat_tools::clean_shell(title).to_string()
 }
 
 /// The kind of the call that asks for a plan to be approved (`ExitPlanMode` of Claude Code, the plan review of Codex).

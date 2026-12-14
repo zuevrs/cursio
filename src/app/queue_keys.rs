@@ -2,6 +2,7 @@
 //! Escape goes back to the field,
 //! Right changes the line,
 //! Command-Backspace (Control-Backspace on a PC) takes the line out of the queue,
+//! Shift-Up and Shift-Down move it one place up or down (the menu of the line has the same two),
 //! and Enter and Space say it now.
 //! They are bound in the context of the card that holds the lines, which only the handle of the lines has the keyboard in: no text field has this context, so the arrows of the field and its Enter are not in
 //! the way, and the lines' keys are nowhere else.
@@ -23,6 +24,8 @@ pub(super) fn queue_keys_as(pc: bool) -> Vec<KeyBinding> {
         on_the_lines(if pc { "ctrl-backspace" } else { "cmd-backspace" }, crate::actions::QueueRowRemove),
         on_the_lines("enter", crate::actions::QueueRowSend),
         on_the_lines("space", crate::actions::QueueRowSend),
+        on_the_lines("shift-up", crate::actions::QueueRowMoveUp),
+        on_the_lines("shift-down", crate::actions::QueueRowMoveDown),
     ]
 }
 
@@ -61,6 +64,8 @@ mod tests {
             ("cmd-backspace", crate::actions::QueueRowRemove.boxed_clone()),
             ("enter", crate::actions::QueueRowSend.boxed_clone()),
             ("space", crate::actions::QueueRowSend.boxed_clone()),
+            ("shift-up", crate::actions::QueueRowMoveUp.boxed_clone()),
+            ("shift-down", crate::actions::QueueRowMoveDown.boxed_clone()),
         ] {
             let ran = pressed(cx, words, "QueueRows").unwrap_or_else(|| panic!("{words} is bound in the card of the queue"));
             assert!(ran.partial_eq(action.as_ref()), "{words} runs {} and not {}", ran.name(), action.name());
@@ -78,6 +83,8 @@ mod tests {
             "cmd-backspace",
             "enter",
             "space",
+            "shift-up",
+            "shift-down",
         ] {
             for context in ["Composer > Input", "Offering > Input", "Input", "Terminal", "Workspace"] {
                 assert!(!pressed(cx, words, context).is_some_and(|ran| is_a_key_of_the_lines(ran.as_ref())), "{words} is not a key of the lines in {context}");

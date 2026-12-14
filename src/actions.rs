@@ -196,6 +196,9 @@ actions!(
         QueueRowEdit,
         QueueRowRemove,
         QueueRowSend,
+        // Shift-Up and Shift-Down with the keyboard on a line: it goes one place up or down among those that wait, as `Move up` and `Move down` in its menu take it.
+        QueueRowMoveUp,
+        QueueRowMoveDown,
         // The Shell menu's Split Left and Split Up: the pane that has the keyboard is split as Split Right and Split Down split it, and the new pane takes the place to its LEFT or ABOVE it
         // (`workspace/tab_ops.rs`: `split_before`). Split Left has Command-Shift-Left; Split Up has no key of its own (`keymap/table.rs`).
         SplitLeft,

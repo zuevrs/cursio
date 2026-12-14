@@ -3081,12 +3081,11 @@ pub(super) fn queue_menu(
     let view = view.clone();
     move |mut menu, _, _| {
         let mut rows = vec![(tr!("Edit"), "queue-edit")];
-        // The group of a row: the engine's queue ends where the messages that wait for the agent begin.
-        let (from, to) = if place >= first_held { (first_held, total) } else { (0, first_held) };
-        if place > from {
+        // The group of a row: the engine's queue ends where the messages that wait for the agent begin (the keys of the lines, Shift-Up and Shift-Down, go by the same rule).
+        if super::view_strips::queue_walk::moved_to(place, false, total, first_held).is_some() {
             rows.push((tr!("Move up"), "queue-up"));
         }
-        if place + 1 < to {
+        if super::view_strips::queue_walk::moved_to(place, true, total, first_held).is_some() {
             rows.push((tr!("Move down"), "queue-down"));
         }
         // The line becomes a question on the side where the Thread may have one and the line carries no files (the side's field takes words).

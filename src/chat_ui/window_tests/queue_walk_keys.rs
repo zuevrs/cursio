@@ -2,6 +2,7 @@
 //! Escape goes back to the field,
 //! Right takes a line back into the field,
 //! Command-Backspace takes it out of the queue,
+//! Shift-Up and Shift-Down move it one place,
 //! and Enter says it now.
 //! The keys are pressed as a hand presses them, through the window's own keymap; what is read is what stands on the screen (the line that is lit), where the keyboard is, and what the program was asked.
 //! The rule of where an arrow goes is `view_strips::queue_walk`'s own tests.
@@ -205,6 +206,29 @@ fn command_backspace_takes_the_lit_line_out_of_the_queue_and_lights_the_one_that
     assert!(waiting(cx, &terminal).is_empty());
     assert!(lit(&none).is_none());
     assert_eq!(keyboard(cx, handle, &view), "field", "with no line left the keyboard is the field's");
+}
+
+// ---- Shift-Up and Shift-Down --------------------------------------------------------------------
+
+#[gpui_kit::test]
+fn shift_up_and_shift_down_move_the_lit_line_one_place_and_the_keyboard_goes_with_it(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = opened(cx, three_wait());
+    press(cx, handle, "up");
+    forget_told();
+    let up = press(cx, handle, "shift-up");
+    assert_eq!(said_so(), [Input::QueueMove { from: 2, to: 1, text: Some("three".into()) }], "the program was asked to move the line that was lit, by its words");
+    assert_eq!(waiting(cx, &terminal), ["one", "three", "two"]);
+    assert_eq!(lit(&up), Some(1), "the keyboard went with the line: {:?}", names_with(&up, "chat-queue"));
+    assert_eq!(keyboard(cx, handle, &view), "lines");
+    press(cx, handle, "shift-up");
+    assert_eq!(waiting(cx, &terminal), ["three", "one", "two"]);
+    forget_told();
+    let top = press(cx, handle, "shift-up");
+    assert!(said_so().is_empty(), "nothing is above the first line, and nothing was asked: {:?}", said_so());
+    assert_eq!(lit(&top), Some(0));
+    let down = press(cx, handle, "shift-down");
+    assert_eq!(waiting(cx, &terminal), ["one", "three", "two"]);
+    assert_eq!(lit(&down), Some(1), "Shift-Down takes the line back down, and the keyboard stays on it");
 }
 
 // ---- Enter --------------------------------------------------------------------------------------

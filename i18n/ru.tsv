@@ -6596,6 +6596,7 @@ What you type is written to {file} in this folder. The agent is not shown it.	Т
 The agent is not signed in	Вход агента не выполнен
 Submit	Отправить ответы
 Run `{command}`?	Выполнить `{command}`?
+Run {name} in {server}?	Выполнить {name} в {server}?
 Use Cursio's question tool?	Использовать инструмент вопросов Cursio?
 Approve this plan?	Одобрить этот план?
 Run this command?	Выполнить эту команду?

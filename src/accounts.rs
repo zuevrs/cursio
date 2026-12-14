@@ -219,12 +219,22 @@ fn is_quota_warning(lower: &str) -> bool {
 }
 
 /// Whether the words say that the plan's own allowance is used up, as Claude words it: `You've hit your Opus limit`, `You've reached your
-/// spend limit`, `You're out of extra usage`, `Your org is out of usage`, a `seat type` or a `usage allocation` that does not allow the call.
+/// spend limit`, `You're out of extra usage`, `Your org is out of usage`, a `seat type` or a `usage allocation` that does not allow the call, a
+/// model that `requires usage credits`, an organization whose `prepaid balance is insufficient` and an account that `has no available quota`.
 /// `hit your` and `reached your` count only with `limit` in the same sentence (`you've hit your stride` is no limit), and the apostrophe of
 /// `you've` is not looked at, so the straight and the curly one are the same. The warning words (`approaching your limit`) are not here, and
 /// this is in the hard-error list of `is_quota_warning` too, so that a `warning` beside these words does not turn them back into a warning.
 fn says_limit_hit(lower: &str) -> bool {
-    ["out of extra usage", "out of usage", "seat type", "usage allocation"].iter().any(|words| lower.contains(words))
+    const WORDS: [&str; 7] = [
+        "out of extra usage",
+        "out of usage",
+        "seat type",
+        "usage allocation",
+        "requires usage credits",
+        "prepaid balance is insufficient",
+        "has no available quota",
+    ];
+    WORDS.iter().any(|words| lower.contains(words))
         || sentences(lower).any(|said| (said.contains("hit your") || said.contains("reached your")) && said.contains("limit"))
 }
 
@@ -1888,6 +1898,9 @@ mod within_tests;
 // And from memory, with no moment at all: a project's disk that holds its question holds no tick.
 #[cfg(test)]
 mod kept_answer_tests;
+// The refusals of an account that cannot pay for the call are limits too, and no warning word turns them back.
+#[cfg(test)]
+mod claude_credit_words_tests;
 
 #[cfg(test)]
 mod tests {

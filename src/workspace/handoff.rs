@@ -757,6 +757,8 @@ impl Workspace {
             tab.name = Some(if source.fork { handoff::forked_name(&source.name) } else { format!("{} \u{2190} {from}", target.label) });
         }
         if let (true, Some(pane)) = (target.chat, pane) {
+            // The level picked last for the agent is asked before the brief is said: what is said waits for the options that are chosen (`Terminal::picks_wait`).
+            self.ask_the_last_level(pane, target.product.name(), &line, window, cx);
             self.say_when_up(pane, prompt, unsent_brief_words(saved.as_deref()), window, cx);
         }
         // The original keeps its conversation as it was: a line says where the work went. A fork says so in the window's own words and leaves the conversation as it is, as a fork of an agent that

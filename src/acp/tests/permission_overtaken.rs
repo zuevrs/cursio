@@ -40,9 +40,10 @@ fn a_permission_whose_call_ended_is_taken_away_and_the_agent_is_answered_as_give
         talk.update(ends("t1", status));
         assert!(talk.asks_is_empty(), "{status}: the call ended, so nothing asks leave for it any more");
         let told = talk.heard();
+        // The call ran, so the window is told that the card is closed as answered (nothing said) and not as refused, which would say `Skipped` of a command that ran and hide its row.
         assert!(
-            told.iter().any(|event| matches!(event, chat::Event::Answered { id, ok: false, .. } if *id == ask)),
-            "{status}: the window is told that the card is closed: {told:?}"
+            told.iter().any(|event| matches!(event, chat::Event::Answered { id, label: None, ok: true } if *id == ask)),
+            "{status}: the window is told that the card is closed, as answered: {told:?}"
         );
         assert_eq!(answers_to(&talk, 40), [cancelled_outcome()], "{status}: the agent is answered once, as when the turn gives a question up");
 
@@ -105,4 +106,34 @@ fn a_question_that_waits_behind_is_taken_away_without_touching_the_one_in_front(
     talk.says(chat::Input::Answer { ask: first, choice: Some(2) });
     assert_eq!(answers_to(&talk, 40), [json!({"outcome": {"outcome": "selected", "optionId": "no"}})]);
     assert!(talk.asks_is_empty());
+}
+
+/// The permission that Claude Code's adapter sends for `ExitPlanMode`: the plan is in the call, and two offers.
+fn plan_request(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission", "params": {
+        "sessionId": "s1",
+        "toolCall": {
+            "toolCallId": "toolu_plan", "title": "Approve Plan", "kind": "switch_mode", "status": "pending",
+            "rawInput": {"plan": "1. Read the parser\n2. Split it in two"},
+        },
+        "options": [
+            {"optionId": "default", "name": "Yes, and manually approve edits", "kind": "allow_once"},
+            {"optionId": "plan", "name": "No, keep planning", "kind": "reject_once"},
+        ],
+    }})
+}
+
+#[test]
+fn a_plan_whose_call_failed_while_its_card_stood_is_not_closed_as_approved() {
+    for (status, left_planning) in [("completed", true), ("failed", false)] {
+        let mut talk = thread();
+        talk.hears(plan_request(50));
+        let (ask, ..) = ask_of(&talk.heard());
+        talk.update(ends("toolu_plan", status));
+        let told = talk.heard();
+        assert!(
+            told.iter().any(|event| matches!(event, chat::Event::Answered { id, label: None, ok } if *id == ask && *ok == left_planning)),
+            "{status}: the card of a plan says that the agent left planning only where its call completed: {told:?}"
+        );
+    }
 }

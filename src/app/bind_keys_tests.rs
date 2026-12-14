@@ -181,8 +181,10 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // on the stack, and the line that closes the offer is still where it was (line 311 of the file).
     // Mended again to the new fact in Control-G in the field of a Thread (it hands the draft to the person's editor): one line more, `ctrl-g` for it in the context of the field (`Composer > Input`), put at the
     // end of the list (the Peek context's `ctrl-g` for Go to line is another context): 430 + 1 = 431 on the stack, and the line that closes the offer is still where it was (line 311 of the file).
+    // Mended again to the new fact in the keys that move a line that waits for its turn (the context `QueueRows`): two lines more, `shift-up` and `shift-down`, put after the other keys of that context where
+    // the table binds them: 431 + 2 = 433, and the line that closes the offer is still where it was (line 311 of the file).
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 431);
+    assert_eq!(lines.len(), 433);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
     assert_eq!(lines[311], "escape\tcursio::OfferClose\tOffering > Input");
 }

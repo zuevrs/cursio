@@ -515,13 +515,7 @@ impl Workspace {
             terminal.update(cx, |terminal, cx| terminal.seed_chat_meta(entry.name.clone(), folder, cx));
         }
         self.chat_changed(pane, window, cx);
-        // The level of effort that the person picked last for this agent is where its new Thread starts: asked once the agent is up, and only where the Thread's own model offers it
-        // (`carry_options_into`, as for the options that a switch of agent carries over). A start that names its own effort asks for nothing here.
-        if let Some(card) = crate::vendors::by_name(&entry.name)
-            && let Some(level) = crate::small_jobs::asked_of_a_new_thread(card.spec().key, &line)
-        {
-            self.carry_options_into(pane, vec![level], window, cx);
-        }
+        self.ask_the_last_level(pane, &entry.name, &line, window, cx);
         if let Some(root) = root
             && self.projects.agents.note(&root, &entry.id)
         {
@@ -905,9 +899,7 @@ impl Workspace {
         if !said {
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
             let new_pane = self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &[], String::new(), None, None, window, cx);
-            if wish && let Some(new_pane) = new_pane {
-                self.want_model_menu(new_pane, cx);
-            }
+            self.switched_into(new_pane, &entry, &line, (wish, false), window, cx);
             return;
         }
         if let Some(to) = hand_off {
@@ -922,6 +914,29 @@ impl Workspace {
             return;
         }
         self.continue_in_place(pane, entry, line, cwd, wish, window, cx);
+    }
+
+    /// The level of effort that the person picked last for the agent `agent` is where its new Thread in `pane` starts: asked once the agent is up, and only where the Thread's own
+    /// model offers it (`carry_options_into`, as for the options that a switch of agent carries over). A start that names its own effort (`line`) asks for nothing here. Every door that
+    /// begins a Thread of an agent asks it, the switch of a Thread to another agent among them.
+    pub(super) fn ask_the_last_level(&mut self, pane: PaneId, agent: &str, line: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(card) = crate::vendors::by_name(agent)
+            && let Some(level) = crate::small_jobs::asked_of_a_new_thread(card.spec().key, line)
+        {
+            self.carry_options_into(pane, vec![level], window, cx);
+        }
+    }
+
+    /// The Thread that a switch of agent began in `pane`: the level picked last for its agent is asked (`ask_the_last_level`), and the first menu opens where the row that was pressed
+    /// carried no model (`wish`). A switch that goes back to a session of the agent's own (`resumes`) goes on at the level that session was left at.
+    fn switched_into(&mut self, pane: Option<PaneId>, entry: &catalogue::Entry, line: &str, (wish, resumes): (bool, bool), window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = pane else { return };
+        if !resumes {
+            self.ask_the_last_level(pane, &entry.name, line, window, cx);
+        }
+        if wish {
+            self.want_model_menu(pane, cx);
+        }
     }
 
     /// The first menu of the model of the Thread in `pane` is to open by itself when its chip is drawn (`ChatView::want_model_menu`).
@@ -1080,9 +1095,7 @@ impl Workspace {
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
             self.keep_visits(pane, visits, cx);
             let new_pane = self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
-            if wish && let Some(new_pane) = new_pane {
-                self.want_model_menu(new_pane, cx);
-            }
+            self.switched_into(new_pane, &entry, &line, (wish, false), window, cx);
             return;
         }
         let (branch_dir, handoffs_dir, to_name, from_for_file) = (cwd.clone(), crate::config::data_dir().join("handoffs"), entry.name.clone(), from_name.clone());
@@ -1166,6 +1179,7 @@ impl Workspace {
         };
         // What the Thread says of the start, as a quiet note: which session it is in, and when it was left, or why a new one was begun. An agent that was never in the Thread says nothing more than it always did.
         let told = plan.start.note(&entry.name, now, crate::os_time::utc_offset(std::time::SystemTime::now()));
+        let resumes = back_to.is_some();
         let new_pane = if let Some((go, asked)) = back_to {
             let trip = return_trip::Return {
                 key: return_trip::agent_key(&entry.name),
@@ -1198,9 +1212,7 @@ impl Workspace {
                 self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx)
             }
         };
-        if wish && let Some(new_pane) = new_pane {
-            self.want_model_menu(new_pane, cx);
-        }
+        self.switched_into(new_pane, &entry, &line, (wish, resumes), window, cx);
     }
 }
 

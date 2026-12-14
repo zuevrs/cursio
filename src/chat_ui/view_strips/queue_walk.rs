@@ -4,6 +4,7 @@
 //! Escape shuts the card and gives the keyboard back to the field without stopping the agent;
 //! Right takes the line back into the field to be changed (`queue_edit`);
 //! Command-Backspace (Control-Backspace on a PC) takes it out of the queue without telling the agent (`unqueue`, what the cross does);
+//! Shift-Up and Shift-Down move it one place up or down (`queue_move`, what `Move up` and `Move down` in its menu do), and the keyboard stays on it;
 //! and Enter or Space says it now (`queue_send_now`: `Steer` or `Send now`, the word at its right); a line that waits for the agent to come up has no turn to be put before, and the Thread says
 //! what it waits for.
 //!
@@ -32,6 +33,8 @@ pub(in crate::chat_ui) enum Key {
     Edit,
     Remove,
     Send,
+    MoveUp,
+    MoveDown,
 }
 
 /// Where an arrow goes.
@@ -54,6 +57,13 @@ pub(super) fn go(row: usize, down: bool, rows: usize) -> Goes {
         return Goes::To(row.saturating_sub(1).min(rows.saturating_sub(1)));
     }
     if row + 1 < rows { Goes::To(row + 1) } else { Goes::Field }
+}
+
+/// The place that the line at `place` goes to when it moves one place up or down among the `total` that wait, or none where it is at the end of its group: the lines from `first_held` on wait for the
+/// agent to come up and are moved among themselves, never into the queue of the agent, and those before them the other way round (the rule of `Move up` and `Move down` in the menu of a line).
+pub(in crate::chat_ui) fn moved_to(place: usize, down: bool, total: usize, first_held: usize) -> Option<usize> {
+    let (from, to) = if place >= first_held { (first_held, total) } else { (0, first_held) };
+    if down { (place + 1 < to).then_some(place + 1) } else { (place > from).then(|| place - 1) }
 }
 
 /// The row of the line that the keyboard is on among `words` (the words of each row, in order): the row with the same words that is nearest to where the keyboard was, or, where no row has them any
@@ -84,6 +94,8 @@ impl ChatView {
             .on_action(cx.listener(|this, _: &crate::actions::QueueRowEdit, window, cx| this.queue_walk_key(Key::Edit, window, cx)))
             .on_action(cx.listener(|this, _: &crate::actions::QueueRowRemove, window, cx| this.queue_walk_key(Key::Remove, window, cx)))
             .on_action(cx.listener(|this, _: &crate::actions::QueueRowSend, window, cx| this.queue_walk_key(Key::Send, window, cx)))
+            .on_action(cx.listener(|this, _: &crate::actions::QueueRowMoveUp, window, cx| this.queue_walk_key(Key::MoveUp, window, cx)))
+            .on_action(cx.listener(|this, _: &crate::actions::QueueRowMoveDown, window, cx| this.queue_walk_key(Key::MoveDown, window, cx)))
             .child(card)
             .into_any_element()
     }
@@ -164,6 +176,13 @@ impl ChatView {
                     self.quiet(tr!(crate::chat_ui::held::WAITS_FOR_THE_AGENT), cx);
                 }
             }
+            Key::MoveUp | Key::MoveDown => {
+                // The line goes where its menu would take it, and the keyboard goes with it: the walk knows a line by its words. At the end of its group the key does nothing.
+                if let Some(to) = moved_to(place, key == Key::MoveDown, rows.len(), first_held) {
+                    self.queue_move(place, to, cx);
+                    self.queue_walk = Some(On { row: to, text });
+                }
+            }
         }
         cx.notify();
     }
@@ -194,6 +213,21 @@ mod tests {
         assert_eq!(go(2, true, 3), Goes::Field, "no line under the last: the keyboard goes back to the field");
         assert_eq!(go(0, true, 1), Goes::Field);
         assert_eq!(go(5, false, 3), Goes::To(2), "a row that is past the last (the queue shrank) is brought in");
+    }
+
+    #[test]
+    fn a_line_moves_one_place_within_its_own_group_and_never_past_the_end_of_it() {
+        // Four lines: the first two are the agent's queue, the last two wait for the agent to come up.
+        assert_eq!(moved_to(0, false, 4, 2), None, "nothing above the first line");
+        assert_eq!(moved_to(0, true, 4, 2), Some(1));
+        assert_eq!(moved_to(1, false, 4, 2), Some(0));
+        assert_eq!(moved_to(1, true, 4, 2), None, "the last of the agent's queue does not go down among those that wait for the agent to come up");
+        assert_eq!(moved_to(2, false, 4, 2), None, "and the first of those does not go up into the queue");
+        assert_eq!(moved_to(2, true, 4, 2), Some(3));
+        assert_eq!(moved_to(3, true, 4, 2), None);
+        // Nothing waits for the agent to come up: one group.
+        assert_eq!(moved_to(2, true, 3, 3), None);
+        assert_eq!(moved_to(2, false, 3, 3), Some(1));
     }
 
     #[test]
