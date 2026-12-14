@@ -5,7 +5,10 @@
 use super::Seen;
 use super::kept_programs::stand_in::{DeadFolder, HELD_FOR};
 use super::kept_programs::{Wanted, asked_in, group_of, kept_find, kept_way, look_in};
+use crate::catalogue::{self, State};
+use crate::terminal_command::{Why, resolve_kept};
 use crate::testkit::{slack_below, slack_for};
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -138,4 +141,38 @@ fn a_name_with_a_place_in_it_is_nobodys_to_look_for_and_is_missing_without_a_que
     assert_eq!(kept_find("/usr/bin/anything"), Seen::Missing);
     assert_eq!(kept_find(""), Seen::Missing);
     assert!(!kept_find("a").is_missing() && !Seen::NotKnownYet.is_missing(), "not known yet is not missing");
+}
+
+#[test]
+fn an_agents_standing_is_read_with_no_wait_and_what_nobody_has_looked_for_stands_by_the_shell_alone() {
+    let _dead = DeadFolder::in_path();
+    let merged = catalogue::merged(&crate::config::Config::default());
+    let entry = merged.entries.iter().find(|entry| !entry.own).expect("an agent that Cursio knows");
+    let began = Instant::now();
+    let cold = catalogue::standing_kept(entry, &HashSet::new());
+    let told = catalogue::standing_kept(entry, &HashSet::from([entry.needs.clone()]));
+    let took = began.elapsed();
+    assert!(took < slack_below(Duration::from_secs(1), HELD_FOR), "two reads waited {took:?} for a folder that holds its question for {HELD_FOR:?}");
+    assert_eq!(cold, State::NotFound, "nobody has looked, and the person's shell found nothing");
+    assert_eq!(told, State::Found, "what the person's shell found is there whatever the folders say");
+}
+
+#[test]
+fn the_line_of_the_terminal_command_is_read_with_no_wait_and_says_the_program_as_it_was_typed_until_the_folders_answer() {
+    let _dead = DeadFolder::in_path();
+    let began = Instant::now();
+    let bare = resolve_kept("kept-dead-folder-shell", None);
+    let nowhere = resolve_kept("/folders-of-a-path/dead-way/shell", None);
+    let took = began.elapsed();
+    assert!(took < slack_below(Duration::from_secs(1), HELD_FOR), "two reads waited {took:?} for a folder that holds its question for {HELD_FOR:?}");
+    assert_eq!(bare, Ok(PathBuf::from("kept-dead-folder-shell")), "what nobody has looked for is the program as it was typed, never `not found`");
+    assert!(matches!(nowhere, Err(Why::NotFound(_))), "a way to no file is not found: {nowhere:?}");
+    #[cfg(unix)]
+    assert_eq!(resolve_kept("/bin/sh", None), Ok(PathBuf::from("/bin/sh")), "a way to a program is that program");
+    let until = Instant::now() + slack_for(Duration::from_secs(30));
+    while resolve_kept("kept-dead-folder-shell", None) == bare {
+        assert!(Instant::now() < until, "the answer never came in");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(matches!(resolve_kept("kept-dead-folder-shell", None), Err(Why::NotFound(_))), "the folders answered, and none has it");
 }

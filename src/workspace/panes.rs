@@ -138,7 +138,10 @@ impl Workspace {
         let binaries: Vec<&str> = candidates.iter().flat_map(Agent::programs).collect();
         // The folders of the PATH are asked together for a moment at most, for a share that is gone holds each look in it: the window must be on the screen before it is. What had not
         // answered by then is read as not known yet and comes in when it does (`agents::first_look`).
-        let found = agents::kept_programs::first_look(&binaries);
+        // What the lists of agents read when they draw (`catalogue::standing_kept`) is asked in the same look, so that none of them says "not installed" for the moment that nobody has looked.
+        let listed = crate::catalogue::programs_asked(&crate::catalogue::merged(&config).entries);
+        let looked = agents::kept_programs::first_look(&binaries.iter().copied().chain(listed.iter().map(String::as_str)).collect::<Vec<_>>());
+        let found: HashSet<String> = binaries.iter().filter(|name| looked.contains(**name)).map(|name| (*name).to_string()).collect();
 
         let extras = Extras {
             machines: state.machines.clone(),

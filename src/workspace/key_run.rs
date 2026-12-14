@@ -248,7 +248,7 @@ fn found_program(script: &Script, folder: Option<&Path>) -> Result<Vec<String>, 
     let Some(program) = words.first().cloned() else {
         return Err(Outcome::NotStarted(tr!("the line has no program in it").to_string()));
     };
-    match crate::terminal_command::resolve(&program, folder, &crate::agents::search_dirs()) {
+    match crate::terminal_command::resolve(&program, folder, &crate::agents::search_dirs_within()) {
         Ok(path) => {
             words[0] = path.to_string_lossy().into_owned();
             Ok(words)

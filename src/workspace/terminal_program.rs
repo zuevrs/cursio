@@ -15,7 +15,7 @@ impl Workspace {
         }
         let home = crate::procinfo::home();
         let home = home.as_deref().and_then(Path::to_str);
-        match crate::terminal_command::prepare(&self.config.terminal_command, home, cwd, &crate::agents::search_dirs()) {
+        match crate::terminal_command::prepare(&self.config.terminal_command, home, cwd, &crate::agents::search_dirs_within()) {
             Ok(program) => program,
             Err(why) => {
                 self.notice_error(why.words(), cx);

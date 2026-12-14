@@ -20,15 +20,6 @@ thread_local! {
     static PROGRAMS_ARE_IN: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The folders that a program is looked for in: the person's own (`agents::search_dirs`).
-fn programs_are_in() -> Vec<PathBuf> {
-    #[cfg(test)]
-    if let Some(dirs) = PROGRAMS_ARE_IN.with(|dirs| dirs.borrow().clone()) {
-        return dirs;
-    }
-    agents::search_dirs()
-}
-
 /// A test that holds this has no program on any path, until it is dropped.
 #[cfg(test)]
 pub(super) struct NoProgramsOnPath;
@@ -63,13 +54,22 @@ pub(super) fn rows(lines: &[ProfileLine]) -> Vec<Entry> {
 }
 
 impl Workspace {
+    /// How an agent stands for the menu of the plus, which is drawn again and again: by the programs of this Mac as the window last heard of them (`catalogue::standing_kept`), which waits for no
+    /// folder. A test that said where its programs are (`NoProgramsOnPath`) is asked of those folders, as it always was.
+    pub(super) fn standing_here(&self, entry: &catalogue::Entry) -> catalogue::State {
+        #[cfg(test)]
+        if let Some(dirs) = PROGRAMS_ARE_IN.with(|dirs| dirs.borrow().clone()) {
+            return catalogue::standing(entry, &dirs, &self.found);
+        }
+        catalogue::standing_kept(entry, &self.found)
+    }
+
     /// The profiles of the config for the menu of the plus, in the order of the file.
     pub(super) fn profile_lines(&self) -> Vec<ProfileLine> {
         if self.machine.is_some() {
             return Vec::new();
         }
         let merged = catalogue::merged(&self.config);
-        let dirs = programs_are_in();
         self.config
             .profiles
             .iter()
@@ -78,7 +78,7 @@ impl Workspace {
                 let name = card.spec().display_name;
                 let entry = merged.entries.iter().find(|entry| vendors::by_name(&entry.name) == Some(card));
                 let (detail, grey) = match entry {
-                    Some(entry) if entry.kind == EntryKind::Acp && catalogue::standing(entry, &dirs, &self.found).can_start() => (profile.summary(), false),
+                    Some(entry) if entry.kind == EntryKind::Acp && self.standing_here(entry).can_start() => (profile.summary(), false),
                     Some(entry) if entry.kind == EntryKind::Acp => (tr_f!("{name} is not installed here", name = name), true),
                     _ => (tr_f!("{name} has no Thread here", name = name), true),
                 };

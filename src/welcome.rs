@@ -146,16 +146,21 @@ pub fn standing_running(agent: Agent) -> Standing {
     standing_of(&hooked_of(agent).0, true)
 }
 
-/// How each of the agents stands on this Mac now. Changes nothing.
+/// How each of the agents stands on this Mac now, as the window asks it: a folder of the PATH that does not answer within a moment is left out of the look (`agents::search_dirs_within`), so that the
+/// first screen is never held by it. Changes nothing.
 pub fn look() -> Vec<Entry> {
-    look_with(&[])
+    look_among(&[], &agents::search_dirs_within())
 }
 
 /// The same, with some agents known to be here, as the ones that are running
 /// are, whether or not their programs are where programs are looked for.
 pub fn look_with(running: &[&str]) -> Vec<Entry> {
+    look_among(running, &agents::search_dirs())
+}
+
+fn look_among(running: &[&str], dirs: &[std::path::PathBuf]) -> Vec<Entry> {
     let words: Vec<&str> = Agent::all().iter().map(|agent| agent.word()).collect();
-    let programs = agents::installed(&words, &agents::search_dirs());
+    let programs = agents::installed(&words, dirs);
     Agent::all()
         .iter()
         .copied()

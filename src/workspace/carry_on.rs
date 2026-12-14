@@ -986,7 +986,7 @@ impl Workspace {
         if self.found.contains(binary) {
             return true;
         }
-        agents::installed(&[binary], &agents::search_dirs()).contains(binary)
+        agents::installed(&[binary], &agents::search_dirs_within()).contains(binary)
     }
 
     /// Applies `carry_on` decisions to the panes that were restored across tabs when the session server is new (`!same_server`).

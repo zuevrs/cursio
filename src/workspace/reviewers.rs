@@ -34,7 +34,7 @@ impl Workspace {
     pub(super) fn review_choices_for(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<Candidate> {
         let who = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat().map(|log| log.who.clone())).unwrap_or_default();
         let merged = catalogue::merged(&self.config);
-        let dirs = agents::search_dirs();
+        let dirs = agents::search_dirs_within();
         // Here and not known to be signed out: an agent that is only found (its card has no command to say) is listed as a ready one is (b4738 made the first screen's `ready` the stricter).
         let ready = crate::welcome::plan::served(&crate::firstrun::rows());
         choices_of(&merged.entries, &ready, &who, &|entry| catalogue::standing(entry, &dirs, &self.found).can_start())

@@ -153,6 +153,12 @@ fn runs(path: &Path) -> bool {
     crate::os_fs::is_executable(path)
 }
 
+/// The path that a name with a slash says: as it is from the root, else from the folder the pane starts in.
+fn way_of(program: &str, cwd: Option<&Path>) -> PathBuf {
+    let given = PathBuf::from(program);
+    if given.is_absolute() { given } else { cwd.map_or(given.clone(), |dir| dir.join(&given)) }
+}
+
 /// Where the program is: a name with a slash is the path it says (from the folder the pane starts in when it is not from the root), a bare name is
 /// the first of `dirs` that has it. A folder, a file that cannot run and a link to nothing are not programs.
 pub fn resolve(program: &str, cwd: Option<&Path>, dirs: &[PathBuf]) -> Result<PathBuf, Why> {
@@ -162,8 +168,7 @@ pub fn resolve(program: &str, cwd: Option<&Path>, dirs: &[PathBuf]) -> Result<Pa
     if !crate::os_exec::has_separator(program) {
         return crate::agents::find(program, dirs).ok_or_else(|| Why::NotFound(program.to_string()));
     }
-    let given = PathBuf::from(program);
-    let path = if given.is_absolute() { given } else { cwd.map_or(given.clone(), |dir| dir.join(&given)) };
+    let path = way_of(program, cwd);
     // Where programs are run by their ending (Windows), a way that has none is the file that one of the endings makes of it (`agent` is `agent.cmd`).
     let path = crate::os_exec::program_names(&path.to_string_lossy()).into_iter().map(PathBuf::from).find(|file| runs(file)).unwrap_or(path);
     match std::fs::metadata(&path) {
@@ -176,13 +181,40 @@ pub fn resolve(program: &str, cwd: Option<&Path>, dirs: &[PathBuf]) -> Result<Pa
 /// What a new Terminal pane runs: the program (as the path that was found, so that the server starts exactly that) and its words, or `None` where
 /// the text is empty and the login shell is wanted. An `Err` is the login shell and the one line of `Why::words`.
 pub fn prepare(text: &str, home: Option<&str>, cwd: Option<&Path>, dirs: &[PathBuf]) -> Result<Option<Vec<String>>, Why> {
+    prepare_by(text, home, |program| resolve(program, cwd, dirs))
+}
+
+/// `prepare` for a line that a draw of the window says (the row in Settings), which waits for no disk (`resolve_kept`).
+pub fn prepare_kept(text: &str, home: Option<&str>, cwd: Option<&Path>) -> Result<Option<Vec<String>>, Why> {
+    prepare_by(text, home, |program| resolve_kept(program, cwd))
+}
+
+fn prepare_by(text: &str, home: Option<&str>, resolve: impl FnOnce(&str) -> Result<PathBuf, Why>) -> Result<Option<Vec<String>>, Why> {
     let mut words = split(text, home)?;
     if words.is_empty() {
         return Ok(None);
     }
-    let found = resolve(&words[0], cwd, dirs)?;
+    let found = resolve(&words[0])?;
     words[0] = found.to_string_lossy().into_owned();
     Ok(Some(words))
+}
+
+/// `resolve` for a draw of the window, which waits for no disk: a bare name is where the window last heard of it (`agents::kept_find`), and a way that the person typed is asked of its own folder for a blink
+/// (`stuck_disk::looked_in`). What is not known yet, or what a folder that does not answer holds, is the program as it was typed, which is what the line says of it; the window is drawn again when it is known.
+pub fn resolve_kept(program: &str, cwd: Option<&Path>) -> Result<PathBuf, Why> {
+    if program.is_empty() {
+        return Err(Why::NotFound(String::new()));
+    }
+    if !crate::os_exec::has_separator(program) {
+        return match crate::agents::kept_find(program) {
+            crate::agents::Seen::At(path) => Ok(path),
+            crate::agents::Seen::Missing => Err(Why::NotFound(program.to_string())),
+            crate::agents::Seen::NotKnownYet => Ok(PathBuf::from(program)),
+        };
+    }
+    let path = way_of(program, cwd);
+    let (asked, from) = (program.to_string(), cwd.map(Path::to_path_buf));
+    crate::stuck_disk::looked_in("terminal-command", &path, move || resolve(&asked, from.as_deref(), &[])).unwrap_or(Ok(path))
 }
 
 #[cfg(test)]

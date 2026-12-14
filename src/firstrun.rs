@@ -52,7 +52,7 @@ pub struct Row {
 /// The rows now: where each program is (quick: a few `stat` calls) and how each one's hooks stand (a file read each). What the
 /// programs say of themselves is `Pending`, or what the session already knows.
 pub fn rows() -> Vec<Row> {
-    let dirs = agents::search_dirs();
+    let dirs = agents::search_dirs_within();
     let known = cache().lock().map(|known| known.clone()).unwrap_or_default();
     let mut rows: Vec<Row> = welcome::look()
         .into_iter()

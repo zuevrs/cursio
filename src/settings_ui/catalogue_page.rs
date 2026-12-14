@@ -200,7 +200,7 @@ impl CataloguePage {
     /// The catalogue as the config says it now, how each stands without asking, and what Check learned before.
     fn refresh(&mut self, config: &Config) {
         self.merged = catalogue::merged(config);
-        let dirs = agents::search_dirs();
+        let dirs = agents::search_dirs_within();
         self.seen = self.merged.entries.iter().map(|entry| (entry.id.clone(), catalogue::probe(entry, &dirs, &self.by_shell))).collect();
         self.checked = self
             .merged
@@ -234,7 +234,7 @@ impl CataloguePage {
     pub(super) fn launch_for(&self, product: crate::sessions::Product) -> Result<(Vec<String>, catalogue::Launch), String> {
         let entry = self.merged.entries.iter().filter(|entry| account_row::product_of(entry) == Some(product)).min_by_key(|entry| entry.own);
         let entry = entry.ok_or_else(|| tr!("it is not in the list of agents").to_string())?;
-        Ok((entry.command.clone(), catalogue::launch_of(entry, &crate::agents::search_dirs(), &self.by_shell)?))
+        Ok((entry.command.clone(), catalogue::launch_of(entry, &crate::agents::search_dirs_within(), &self.by_shell)?))
     }
 }
 
@@ -346,7 +346,7 @@ impl SettingsView {
             return;
         }
         // What the folders do not have: a name that the shell found before is asked again, and one that is gone from it is gone from the list.
-        let dirs = agents::search_dirs();
+        let dirs = agents::search_dirs_within();
         let wanted: HashSet<String> = self
             .catalogue
             .merged
@@ -434,7 +434,7 @@ impl SettingsView {
         if self.catalogue.status_busy || !(now || shell_due(self.catalogue.status_at, std::time::Instant::now())) {
             return;
         }
-        let dirs = agents::search_dirs();
+        let dirs = agents::search_dirs_within();
         let asks: Vec<(String, crate::firstrun::Check, std::path::PathBuf)> = self
             .catalogue
             .merged
@@ -516,7 +516,7 @@ impl SettingsView {
         if self.catalogue.runs_busy {
             return;
         }
-        let dirs = agents::search_dirs();
+        let dirs = agents::search_dirs_within();
         let asks: Vec<(String, Option<&'static [&'static str]>, std::path::PathBuf)> = self
             .catalogue
             .merged

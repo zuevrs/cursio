@@ -720,7 +720,7 @@ impl Workspace {
         self.update.see_mac();
         let repo = update_check::release_repo();
         let places = if update_check::agents_half_runs(repo.is_some(), update_check::own_run()) { crate::agents::search_dirs() } else { Vec::new() };
-        self.update_check_with(repo, crate::agents::on_path("curl").into_os_string(), Record::path(), places, cx);
+        self.update_check_with(repo, crate::agents::on_path_within("curl").into_os_string(), Record::path(), places, cx);
     }
 
     /// `start_update_check` with the repository, the program, the file and the places that agents are searched in given: a test's stand-in

@@ -44,7 +44,7 @@ impl Workspace {
             self.implement_plan_in_new_thread(from, draft, window, cx);
             return;
         }
-        if !crate::catalogue::standing(&entry, &crate::agents::search_dirs(), &self.found).can_start() {
+        if !crate::catalogue::standing(&entry, &crate::agents::search_dirs_within(), &self.found).can_start() {
             let line = entry.how_to_install.first().map(|hint| hint.command.clone());
             if let Some(line) = &line {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(line.clone()));

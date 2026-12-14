@@ -108,7 +108,7 @@ impl Workspace {
             return self.standing_cannot(name, cx);
         };
         let merged = catalogue::merged(&self.config);
-        let dirs = crate::agents::search_dirs();
+        let dirs = crate::agents::search_dirs_within();
         let Some(entry) = merged
             .entries
             .iter()

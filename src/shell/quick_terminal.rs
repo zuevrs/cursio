@@ -232,7 +232,7 @@ impl Shell {
         let cwd = workspace::start_directory();
         // The program that a new Terminal runs in place of the login shell, where the person set one; one that cannot run is the login shell and a line in the log.
         let home = crate::procinfo::home();
-        let program = match crate::terminal_command::prepare(&self.config.terminal_command, home.as_deref().and_then(std::path::Path::to_str), cwd.as_deref(), &crate::agents::search_dirs()) {
+        let program = match crate::terminal_command::prepare(&self.config.terminal_command, home.as_deref().and_then(std::path::Path::to_str), cwd.as_deref(), &crate::agents::search_dirs_within()) {
             Ok(program) => program,
             Err(why) => {
                 eprintln!("cursio: the quick terminal starts the login shell: {}", why.words());

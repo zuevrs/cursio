@@ -812,6 +812,11 @@ pub fn on_path(name: &str) -> PathBuf {
     find(name, &search_dirs()).unwrap_or_else(|| PathBuf::from(name))
 }
 
+/// `on_path` for the thread that draws the window: the folders that answered within a moment (`search_dirs_within`).
+pub fn on_path_within(name: &str) -> PathBuf {
+    find(name, &search_dirs_within()).unwrap_or_else(|| PathBuf::from(name))
+}
+
 /// Where a program may be: the PATH of this process (its folders named from the root only: `path_dirs`), which for an app opened
 /// from the Dock is bare, and the places tools of this kind install to.
 pub fn search_dirs() -> Vec<PathBuf> {

@@ -431,9 +431,8 @@ impl Workspace {
     /// (`agent_for_new_thread`), the rule that a new tab follows; an agent that asked to sign in in a Thread here and has said nothing since is passed over (`as_asked`).
     fn entry_for_new_thread_in(&self, dir: Option<&Path>, cx: &gpui_kit::App) -> Option<catalogue::Entry> {
         let merged = catalogue::merged(&self.config);
-        let dirs = agents::search_dirs();
         let signed_out = self.signed_out_here(&merged.entries, cx);
-        let state_of = |entry: &catalogue::Entry| as_asked(entry, catalogue::standing(entry, &dirs, &self.found), &signed_out);
+        let state_of = |entry: &catalogue::Entry| as_asked(entry, catalogue::standing_kept(entry, &self.found), &signed_out);
         let root = self.memory_key_of(dir);
         let last = root.as_deref().and_then(|root| self.projects.agents.of(root));
         let named = self.settings_in(dir).default_chat_agent;

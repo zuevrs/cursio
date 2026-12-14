@@ -205,6 +205,15 @@ impl Entry {
         }
         agents::find(word, dirs)
     }
+
+    /// Whether its program is where the window last heard of it (`program_in` for a draw, which asks no disk: `agents::kept_find`). A program that is not known yet is not said to be here.
+    pub fn program_kept(&self) -> bool {
+        let word = self.needs.as_str();
+        if crate::os_exec::has_separator(word) {
+            return matches!(agents::kept_way(&expand_home(word).to_string_lossy(), false), agents::Seen::At(_));
+        }
+        matches!(agents::kept_find(word), agents::Seen::At(_))
+    }
 }
 
 // ---- first-class ACP presets --------------------------------------------------------------------------------------------
@@ -1067,6 +1076,38 @@ pub fn probe(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) -> Sta
     }
 }
 
+/// `probe` as a draw of the window asks it: where the program is comes from what the window last heard of the folders (`agents::kept_find`), which waits for no disk, so that a folder on a share that is
+/// gone holds nothing that is drawn. A program that is not known yet is found where the person's shell found it (`by_shell`) and is not found otherwise, as `probe` says of a folder that did not answer;
+/// the answer comes in a moment and the window is drawn again with it.
+pub fn probe_kept(entry: &Entry, by_shell: &HashSet<String>) -> State {
+    if !entry.own
+        && let Some(preset) = preset_for(&entry.id)
+        && (matches!(agents::kept_find(preset.binary), agents::Seen::At(_)) || by_shell.contains(preset.binary))
+    {
+        return State::Found;
+    }
+    if entry.program_kept() || by_shell.contains(&entry.needs) {
+        State::Found
+    } else {
+        State::NotFound
+    }
+}
+
+/// The programs that `probe_kept` reads for these entries, so that the first look of a window can ask for them together with the others and no list says that an agent is not installed for the moment that
+/// nobody has looked.
+pub fn programs_asked(entries: &[Entry]) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for entry in entries {
+        if !entry.own && let Some(preset) = preset_for(&entry.id) {
+            words.push(preset.binary.to_string());
+        }
+        words.push(entry.needs.clone());
+    }
+    words.sort();
+    words.dedup();
+    words
+}
+
 /// One of the ways that an agent says it can be signed in to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Way {
@@ -1673,7 +1714,16 @@ pub fn found_ready_since(entry: &Entry, since: std::time::Instant) -> bool {
 
 /// How an agent stands: not found where its program is not, else what a check learned of it, else that it is found.
 pub fn standing(entry: &Entry, dirs: &[PathBuf], by_shell: &HashSet<String>) -> State {
-    let seen = probe(entry, dirs, by_shell);
+    standing_after(entry, probe(entry, dirs, by_shell))
+}
+
+/// `standing` as a draw of the window asks it: by what the window last heard of the folders (`probe_kept`), which waits for no disk.
+pub fn standing_kept(entry: &Entry, by_shell: &HashSet<String>) -> State {
+    standing_after(entry, probe_kept(entry, by_shell))
+}
+
+/// What a check of this run learned of `entry` where its program is `seen` to be here.
+fn standing_after(entry: &Entry, seen: State) -> State {
     if seen == State::NotFound {
         return seen;
     }

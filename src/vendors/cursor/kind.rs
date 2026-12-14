@@ -423,7 +423,8 @@ pub fn is_grok_here() -> bool {
     {
         return same;
     }
-    let dirs = crate::agents::search_dirs();
+    // The window asks this when it draws a list of agents, and a folder of the PATH that does not answer must not hold it: it is left out for this look (`search_dirs_within`) and the next look is in a minute.
+    let dirs = crate::agents::search_dirs_within();
     let same = match (crate::agents::find(SPEC.tui_binary, &dirs), crate::agents::find(VendorId::Grok.spec().tui_binary, &dirs)) {
         (Some(cursor), Some(grok)) => same_file(&cursor, &grok),
         _ => false,

@@ -34,7 +34,7 @@ impl SettingsView {
         }
         let home = crate::procinfo::home();
         let home = home.as_deref().and_then(Path::to_str);
-        match crate::terminal_command::prepare(text, home, None, &crate::agents::search_dirs()) {
+        match crate::terminal_command::prepare_kept(text, home, None) {
             Ok(Some(words)) => {
                 let program = Path::new(&words[0]).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| words[0].clone());
                 let line = std::iter::once(program).chain(words.iter().skip(1).cloned()).collect::<Vec<_>>().join(" ");

@@ -405,10 +405,9 @@ impl Workspace {
         }
         let root = self.memory_key_of(cwd);
         let merged = catalogue::merged(&self.config);
-        let dirs = agents::search_dirs();
         // An agent that asked to sign in in a Thread here, and has said nothing since, is not the one for the next (`as_asked`).
         let signed_out = self.signed_out_here(&merged.entries, cx);
-        let state_of = |entry: &catalogue::Entry| as_asked(entry, self.standing_in_window(entry, &dirs), &signed_out);
+        let state_of = |entry: &catalogue::Entry| as_asked(entry, self.standing_in_window(entry), &signed_out);
         let last = root.as_deref().and_then(|root| self.projects.agents.of(root));
         // The agent that the settings name is the one of the folder the Thread starts in: a project may say its own.
         let named = self.settings_in(cwd).default_chat_agent;
@@ -572,8 +571,7 @@ impl Workspace {
         let terminal = self.panes.get(&id)?.terminal.read(cx);
         let log = terminal.chat()?;
         let merged = catalogue::merged(&self.config);
-        let dirs = agents::search_dirs();
-        let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
+        let state_of = |entry: &catalogue::Entry| catalogue::standing_kept(entry, &self.found);
         let left_of = |entry: &catalogue::Entry| crate::limits::said_for(&entry.name).as_ref().and_then(crate::limits::left_words);
         let named = self.settings_of_pane(id, cx).default_chat_agent;
         // The agent that was used last in the folder of the Thread, which a new Thread there takes (`agent_for_new_thread`).
@@ -671,8 +669,7 @@ impl Workspace {
         let mut kept = self.start_kept.borrow_mut();
         if kept.at.is_none_or(|at| at.elapsed() >= START_KEEPS) {
             let merged = catalogue::merged(&self.config);
-            let dirs = agents::search_dirs_within();
-            let states = merged.entries.iter().map(|entry| catalogue::standing(entry, &dirs, &self.found)).collect();
+            let states = merged.entries.iter().map(|entry| catalogue::standing_kept(entry, &self.found)).collect();
             *kept = StartKept { at: Some(Instant::now()), merged, states, screens: self.screen_lines() };
         }
         let kept = &*kept;
@@ -730,7 +727,6 @@ impl Workspace {
         // way on (`Next::lifted`); the card that asks to sign in has no limit and does not read it.
         let lifted = crate::limits::said_for(&who).is_some_and(|said| continue_with::has_room(&said));
         let merged = catalogue::merged(&self.config);
-        let dirs = agents::search_dirs();
         let vendor_of = |entry: &catalogue::Entry| crate::vendors::by_name(&entry.name);
         // One candidate for each agent of the catalogue that speaks to a Thread and is one of the cards, but for the one the Thread is with.
         let candidates: Vec<(Candidate, &catalogue::Entry)> = merged
@@ -739,7 +735,7 @@ impl Workspace {
             .filter(|entry| entry.kind == EntryKind::Acp && !same_agent(entry, &who) && !catalogue::is_folded(entry))
             .filter_map(|entry| {
                 let agent = vendor_of(entry)?;
-                let (installed, signed_in) = continue_with::standing_of(&catalogue::standing(entry, &dirs, &self.found));
+                let (installed, signed_in) = continue_with::standing_of(&catalogue::standing_kept(entry, &self.found));
                 Some((Candidate { agent, installed, signed_in, full: continue_with::is_full(crate::limits::said_for(&entry.name).as_ref()) }, entry))
             })
             .collect();

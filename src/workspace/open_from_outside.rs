@@ -125,7 +125,7 @@ impl Workspace {
     fn open_agent_prompt(&mut self, agent: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) -> Said {
         let cannot = tr!("That link names an agent that cannot be started here, so nothing was opened.");
         let merged = catalogue::merged(&self.config);
-        let dirs = crate::agents::search_dirs();
+        let dirs = crate::agents::search_dirs_within();
         let entry = merged.entries.iter().find(|entry| {
             entry.kind == EntryKind::Acp
                 && Product::named(&entry.name).is_some_and(|product| product.key() == agent)

@@ -1018,9 +1018,11 @@ struct ToolEntry {
 /// What every agent has of Cursio's tools, as it is now: a row for every card, the ones on this Mac first (`tools_page::rows_of`).
 fn read_tools() -> Vec<ToolEntry> {
     let exe = std::env::current_exe().unwrap_or_default();
+    // Read on the thread that draws the page: a folder of the PATH that does not answer within a moment is left out of this look (`agents::search_dirs_within`).
+    let dirs = crate::agents::search_dirs_within();
     tools_page::rows_of(
         mcp_setup::every_card(),
-        |vendor| mcp_setup::program_of_card(vendor).is_some(),
+        |vendor| crate::agents::find(vendor.spec().tui_binary, &dirs).is_some(),
         |agent| mcp_setup::standing(mcp_setup::listed(agent), &exe),
     )
 }

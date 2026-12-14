@@ -1646,8 +1646,7 @@ impl Workspace {
             self.card_know_askers(cx);
         }
         let merged = catalogue::merged(&self.config);
-        let dirs = agents::search_dirs();
-        let state_of = |entry: &catalogue::Entry| self.standing_in_window(entry, &dirs);
+        let state_of = |entry: &catalogue::Entry| self.standing_in_window(entry);
         // How much of its plan an agent has left is what the rail and the card read last (nothing is read for this list): only Claude Code
         // and Codex tell, and not for a computer that is not this one, whose agents are not read from here.
         let local = self.machine.is_none();
@@ -1670,12 +1669,12 @@ impl Workspace {
         self.show_palette(palette, window, cx);
     }
 
-    /// How an agent stands for a Thread of this window: by the programs of this Mac and what Check learned here in a window of this Mac, and in the window of a Computer that has said which programs it has,
-    /// by those: the Thread is started there, and a check made on this Mac says nothing of the agent over there.
-    pub(super) fn standing_in_window(&self, entry: &catalogue::Entry, dirs: &[std::path::PathBuf]) -> catalogue::State {
+    /// How an agent stands for a Thread of this window: by the programs of this Mac as the window last heard of them (`catalogue::standing_kept`: a draw waits for no disk) and what Check learned here in a window
+    /// of this Mac, and in the window of a Computer that has said which programs it has, by those: the Thread is started there, and a check made on this Mac says nothing of the agent over there.
+    pub(super) fn standing_in_window(&self, entry: &catalogue::Entry) -> catalogue::State {
         match self.programs_there() {
             Some(there) => catalogue::probe(entry, &[], there),
-            None => catalogue::standing(entry, dirs, &self.found),
+            None => self.standing_here(entry),
         }
     }
 

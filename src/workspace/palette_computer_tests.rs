@@ -103,7 +103,9 @@ fn a_thread_in_a_window_on_a_computer_is_judged_by_what_that_computer_has(cx: &m
     let merged = catalogue::merged(&crate::config::Config::default());
     let entry_of = |vendor: VendorId| merged.entries.iter().find(|entry| crate::vendors::by_name(&entry.name) == Some(vendor)).cloned().expect("the agent is in the list");
     let (codex, gemini) = (entry_of(VendorId::Codex), entry_of(VendorId::Gemini));
-    let can_start = |cx: &mut TestAppContext, entry: &catalogue::Entry| cx.update(|cx| workspace.read(cx).standing_in_window(entry, &[]).can_start());
+    // This Mac has no program on any folder here (`NoProgramsOnPath`: the window reads where programs are, and a test says it is nowhere), so only what the window was told it has stands.
+    let _no_path = super::profile_tab::NoProgramsOnPath::new();
+    let can_start = |cx: &mut TestAppContext, entry: &catalogue::Entry| cx.update(|cx| workspace.read(cx).standing_in_window(entry).can_start());
     // On this Mac, which has no Gemini, there is none to start.
     assert!(!can_start(cx, &gemini));
     // On the Computer that has Gemini and has not Codex, the one is there to start and the other is not, whatever this Mac has.
