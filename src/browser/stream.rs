@@ -634,7 +634,18 @@ pub fn typing(strike: &Strike) -> Typing {
 
 /// The most letters that the field searches for. What is longer is a paste of a page and not a question, and is told so instead of being put
 /// into a line of that size on the wire to the viewer.
-const SEARCH_LETTERS: usize = 500;
+pub const SEARCH_LETTERS: usize = 500;
+
+/// What a typed line is refused with, in the words of a command line and the wire (`cursio browser open` and the agent's tool print them as they are). The window says
+/// each of them in its own words (`browser_view::typed_refusal_words`) and finds them by these, so a word changed here is changed there on purpose.
+pub const NO_ADDRESS: &str = "Type an address.";
+pub const FILES_REFUSED: &str = "Files of this computer are not opened from the panel: serve the folder (python3 -m http.server) and open that.";
+pub const SCRIPT_REFUSED: &str = "Only pages (http, https) are opened from the panel.";
+
+/// What a search of more than `SEARCH_LETTERS` letters is refused with.
+pub fn search_too_long() -> String {
+    format!("That is too long to search for: {SEARCH_LETTERS} letters at most.")
+}
 
 /// What the address field comes to when Enter is pressed, with the engine that is the default (DuckDuckGo): the answer is a page, a search or a
 /// reason, and which of the three does not depend on the engine (`typed_address_with` says it all).
@@ -653,7 +664,7 @@ pub fn typed_address(typed: &str) -> Result<String, String> {
 pub fn typed_address_with(typed: &str, engine: SearchEngine) -> Result<String, String> {
     let typed = typed.trim();
     if typed.is_empty() {
-        return Err("Type an address.".to_string());
+        return Err(NO_ADDRESS.to_string());
     }
     refuse_other_pages(typed)?;
     // A phrase, or a paste with a control character in it: words to look for, never a page.
@@ -675,7 +686,7 @@ pub fn typed_address_with(typed: &str, engine: SearchEngine) -> Result<String, S
 pub fn page_address(typed: &str) -> Result<String, String> {
     let typed = typed.trim();
     if typed.is_empty() {
-        return Err("Type an address.".to_string());
+        return Err(NO_ADDRESS.to_string());
     }
     if typed.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
         return Err("That is not an address: nothing is searched here, so type one, like example.com.".to_string());
@@ -689,10 +700,10 @@ pub fn page_address(typed: &str) -> Result<String, String> {
 fn refuse_other_pages(typed: &str) -> Result<(), String> {
     let begins = |prefix: &str| typed.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix));
     if begins("file:") {
-        return Err("Files of this computer are not opened from the panel: serve the folder (python3 -m http.server) and open that.".to_string());
+        return Err(FILES_REFUSED.to_string());
     }
     if begins("data:") || begins("javascript:") {
-        return Err("Only pages (http, https) are opened from the panel.".to_string());
+        return Err(SCRIPT_REFUSED.to_string());
     }
     Ok(())
 }
@@ -732,10 +743,10 @@ fn names_a_host(typed: &str) -> bool {
 fn search_address(words: &str, engine: SearchEngine) -> Result<String, String> {
     let tidy = words.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
     if tidy.is_empty() {
-        return Err("Type an address.".to_string());
+        return Err(NO_ADDRESS.to_string());
     }
     if tidy.chars().take(SEARCH_LETTERS + 1).count() > SEARCH_LETTERS {
-        return Err(format!("That is too long to search for: {SEARCH_LETTERS} letters at most."));
+        return Err(search_too_long());
     }
     let mut url = String::from(engine.address());
     for byte in tidy.bytes() {

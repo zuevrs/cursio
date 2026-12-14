@@ -1415,6 +1415,14 @@ pub struct Answer {
     pub text: String,
 }
 
+/// What `address` says of a scheme that is no page, after the scheme's name. `refused_scheme` is the way back from it, for a window that says it in its own words.
+const SCHEME_NOT_OPENED: &str = ": pages are not opened (http, https, file and data are)";
+
+/// The scheme that `address` refused, when `said` is what it said of it.
+pub fn refused_scheme(said: &str) -> Option<&str> {
+    said.strip_suffix(SCHEME_NOT_OPENED)
+}
+
 /// An address as a person would type it.
 pub fn address(typed: &str) -> Result<String, String> {
     let typed = typed.trim();
@@ -1434,7 +1442,7 @@ pub fn address(typed: &str) -> Result<String, String> {
             && scheme != "localhost"
             && !typed[scheme.len() + 1..].starts_with(|ch: char| ch.is_ascii_digit());
         if is_scheme {
-            return Err(format!("{scheme}: pages are not opened (http, https, file and data are)"));
+            return Err(format!("{scheme}{SCHEME_NOT_OPENED}"));
         }
     }
     if typed.contains(' ') {

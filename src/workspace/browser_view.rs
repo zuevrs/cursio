@@ -109,6 +109,9 @@ mod agent_first_tests;
 mod native_access_tests;
 #[cfg(test)]
 mod native_gates_tests;
+// The words of the field for a line that is no page and no search: each reason the command line gives is said in the window's own words, and no other is changed.
+#[cfg(test)]
+mod typed_refusal_tests;
 use area::Pick;
 pub(in crate::workspace) use native_pane::PageDo;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
@@ -626,6 +629,28 @@ pub(super) fn resolve_browser_address_in(
 ) -> Result<String, String> {
     let routed = crate::forward::route_browser_url(machine, forwards, typed)?;
     stream::typed_address_with(&routed, engine)
+}
+
+/// What the window says of a line that was typed and is no page and no search: the reasons of `stream::typed_address_with` are worded for a command line (which calls this window's pane
+/// the panel, and says that `file` and `data` pages open, as they do there), and here they are plain sentences of the Browser. A reason that is none of those (a forward that did not
+/// come up) is said as it came.
+pub(super) fn typed_refusal_words(said: &str) -> String {
+    if said == stream::NO_ADDRESS {
+        return tr!("Type an address or words to search for").to_string();
+    }
+    if said == stream::FILES_REFUSED {
+        return tr!("Files of this computer are not opened in the Browser: serve the folder (python3 -m http.server) and open that").to_string();
+    }
+    if said == stream::SCRIPT_REFUSED {
+        return tr!("Only web pages (http and https) are opened in the Browser").to_string();
+    }
+    if said == stream::search_too_long() {
+        return tr_f!("That is too long to search for: {letters} letters at most", letters = stream::SEARCH_LETTERS);
+    }
+    match browser::refused_scheme(said) {
+        Some(scheme) => tr_f!("{scheme} links are not opened in the Browser: only web pages (http and https) are", scheme = scheme),
+        None => said.to_string(),
+    }
 }
 
 /// The same with the engine that nothing names, which is what a test of the address reads.
@@ -1454,7 +1479,7 @@ impl Workspace {
                 Header::Said { ok, text } => {
                     if !ok {
                         self.browser.at.loading = false;
-                        self.browser_say(text, Notice::Trouble, cx);
+                        self.browser_say(typed_refusal_words(&text), Notice::Trouble, cx);
                     }
                 }
                 Header::Copied { text } => {
@@ -1872,7 +1897,7 @@ impl Workspace {
     fn browser_go(&mut self, typed: &str, by: By, window: &mut Window, cx: &mut Context<Self>) {
         let machine = self.machine.as_deref().and_then(|name| self.config.machine(name));
         match resolve_browser_address_in(machine, &self.config.forwards, self.config.browser_search, typed) {
-            Err(why) => self.browser_say(why, Notice::Trouble, cx),
+            Err(why) => self.browser_say(typed_refusal_words(&why), Notice::Trouble, cx),
             Ok(url) => self.browser_navigate_url(url, by, window, cx),
         }
     }

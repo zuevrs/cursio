@@ -1,7 +1,7 @@
 //! What the person's Browser pane never does, whatever a page says: it never loses what was typed in the address field when a page loads or fails, a page that did not load always has a card that
 //! says why and has both ways out (`Try again`, `Ask agent`) whatever the reason is and whoever gave it, and what a page was refused is said as one plain sentence. Logic and the window's own
 //! probes: no test here reads a size, a colour or a word of a look. A window of the test platform with a stand-in for the system's web view.
-use super::scene_tests::{the_field_has_the_keyboard, type_in_the_field, with_pages_seen};
+use super::scene_tests::{press, the_field_has_the_keyboard, type_in_the_field, with_pages_seen};
 use super::*;
 use crate::browser::native::model::Change;
 use crate::workspace::float_window_tests::settle;
@@ -90,4 +90,19 @@ fn what_a_page_was_refused_is_said_as_one_plain_sentence() {
         assert!(first.is_uppercase() && !words.ends_with('.') && !words.contains(['_', '{', '}']) && words.chars().count() < 120, "{what:?}: {words:?}");
     }
     assert!(refusal_words(Refusal::Download("report.pdf".to_string())).contains("report.pdf"), "a download that has a name says which");
+}
+
+#[gpui_kit::test]
+fn a_line_that_is_no_page_is_refused_in_the_windows_words_and_nothing_is_asked_for(cx: &mut TestAppContext) {
+    let (_guard, handle, ws, went) = with_pages_seen(cx, &[]);
+    for typed in ["mailto:a@b.c", "file:///etc/hosts", "data:text/html,hi"] {
+        cx.update(|cx| ws.update(cx, |ws, _| ws.browser.said = None));
+        let asked = went.to.borrow().len();
+        type_in_the_field(cx, handle, &ws, typed);
+        press(cx, handle, "enter");
+        let said = cx.update(|cx| ws.read(cx).browser.said.as_ref().map(|(text, _)| text.clone()));
+        let reason = crate::browser::stream::typed_address(typed).expect_err("a line that is refused");
+        assert_eq!(said, Some(crate::workspace::browser_view::typed_refusal_words(&reason)), "{typed:?} is refused in the window's words");
+        assert_eq!(went.to.borrow().len(), asked, "{typed:?}: no page is asked for");
+    }
 }

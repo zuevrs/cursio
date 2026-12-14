@@ -1829,6 +1829,11 @@ Take over browser control	Перехватить управление брауз
 Pauses the agent's browser actions while you use the page	Приостанавливает действия агента в браузере, пока вы работаете со страницей
 Take over	Перехватить
 Hand control back to the agent	Вернуть управление агенту
+Type an address or words to search for	Введите адрес или слова для поиска
+Files of this computer are not opened in the Browser: serve the folder (python3 -m http.server) and open that	Файлы этого компьютера в Браузере не открываются: запустите сервер для папки (python3 -m http.server) и откройте его адрес
+Only web pages (http and https) are opened in the Browser	В Браузере открываются только веб-страницы (http и https)
+That is too long to search for: {letters} letters at most	Слишком длинный запрос: не больше {letters} знаков
+{scheme} links are not opened in the Browser: only web pages (http and https) are	Ссылки {scheme} в Браузере не открываются: открываются только веб-страницы (http и https)
 # src/workspace/browser_view.rs
 Lets the agent drive the browser again	Агент снова сможет управлять браузером
 You have control	Управление у вас
