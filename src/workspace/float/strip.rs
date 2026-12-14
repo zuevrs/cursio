@@ -99,17 +99,20 @@ fn free_stretches(band: Rect, avoid: &[Rect]) -> Vec<(f32, f32)> {
 /// which a corner at the top stands under. All of the chips stand in ONE row, from the corner's end of the widest free stretch of the band (of two as wide, the stretch at the corner's
 /// own end), each as wide as `CHIP_W` and no less than the room that is left when they share it. The first chip is the one at the corner and the others follow it towards the other
 /// end, so that at a corner at the right the row is the one at the left read the other way round. When even the least width of them all does not fit, as many as fit stand in it and
-/// the last place, at the end that is far from the corner, is a `+N` chip for the others. None where there is nothing to put (no chip) or no room even for the `+N` chip.
+/// the last place, at the end that is far from the corner, is a `+N` chip for the others. Where the floats that are drawn leave no stretch that holds even the `+N` chip (two wide floats side
+/// by side, or one in a tab that is not much wider than it), the row stands over their feet: the chip is the only way back to a float that was put away, and a float's own way out, its head, is at
+/// its top and is never in a band that is 30 points above its foot. None where there is nothing to put (no chip) or the band itself has no room even for the `+N` chip.
 pub(in crate::workspace) fn plan_at(area: Rect, count: usize, avoid: &[Rect], corner: Corner, heads: f32) -> Option<Plan> {
     if count == 0 {
         return None;
     }
     let band = row_at(area, corner, heads);
     let at_left = corner.at_left();
-    let (left, right) = free_stretches(band, avoid).into_iter().max_by(|a, b| {
+    let widest = free_stretches(band, avoid).into_iter().filter(|(left, right)| right - left >= MORE_W).max_by(|a, b| {
         let by_width = (a.1 - a.0).total_cmp(&(b.1 - b.0));
         by_width.then(if at_left { b.0.total_cmp(&a.0) } else { a.0.total_cmp(&b.0) })
-    })?;
+    });
+    let (left, right) = widest.unwrap_or((band.x, band.right()));
     let room = right - left;
     let gaps = CHIP_GAP * (count - 1) as f32;
     // The box of the `at`-th chip in the row's own coordinates: the first at the corner's end of a row `row_w` wide, and each next one a chip and a gap further along.
@@ -467,7 +470,23 @@ mod tests {
     #[test]
     fn a_row_with_room_for_nothing_is_no_strip() {
         assert_eq!(plan(Rect::new(0.0, 0.0, 60.0, 600.0), 2, &[]), None, "36 points hold not even the `+N` chip");
-        assert_eq!(plan(area(), 1, &[Rect::new(0.0, 0.0, 1000.0, 740.0)]), None, "a float over the whole foot leaves none");
+    }
+
+    #[test]
+    fn a_float_over_the_whole_foot_does_not_take_the_strip_with_it() {
+        // Mended to the new fact (a float that is put away is never lost): this was the second line of `a_row_with_room_for_nothing_is_no_strip` and said that a float over the whole foot
+        // leaves no strip. The chip of a float that was put away is the only way back to it, so the row now stands over the float's foot, as far from its head as the float is tall.
+        let over = Rect::new(0.0, 0.0, 1000.0, 740.0);
+        let plan = plan(area(), 1, &[over]).expect("the chip is not lost under a float");
+        assert_eq!((plan.chips.len(), plan.more), (1, None));
+        assert!(plan.row.x >= INSET - 0.01 && plan.row.right() <= area().right() - INSET + 0.01, "inside the insets: {plan:?}");
+        // Two floats as wide as a float may be, side by side, leave no stretch either: three chips are all there, as chips or as the `+N` chip.
+        let wide = |corner| float_rect(area(), corner, Some(model::Size { w: model::MAX_W_SHARE, h: 0.4 }));
+        let both = [wide(Corner::BottomLeft), wide(Corner::BottomRight)];
+        let plan = plan_of(3, &both);
+        assert_eq!(plan.chips.len() + plan.more.map_or(0, |(count, _)| count), 3, "{plan:?}");
+        let heads: Vec<Rect> = both.iter().map(|float| Rect::new(float.x, float.y, float.w, model::HEAD)).collect();
+        assert!(placed(&plan).iter().all(|chip| heads.iter().all(|head| !crosses(*chip, *head))), "no chip stands over a head: {plan:?}");
     }
 
     #[test]

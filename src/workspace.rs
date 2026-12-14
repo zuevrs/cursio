@@ -2116,6 +2116,9 @@ mod kept_answer_tests;
 // The pane that closes or is parked gives the keyboard back to the pane the person came from (`move_pane::focus_after`).
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_return_window_tests;
+// What a floating pane never loses, for every room and arrangement: its place in the tab, its chip, its way back and its pane when the tiled ones are closed.
+#[cfg(all(test, feature = "offscreen"))]
+mod float_law_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
