@@ -94,10 +94,9 @@ impl Workspace {
             })
     }
 
-    /// Whether a run of an Automation of this computer waits on the person: a seat of it has a question that only the person can answer (`runs::Status::NeedsYou`). A run that ended, well or not, is
-    /// news and not a wait.
+    /// Whether a run of an Automation of this computer waits on the person (`runs_asking`).
     pub(in crate::workspace) fn a_run_needs_the_person(&self) -> bool {
-        self.run_news().iter().any(|run| run.status == crate::runs::Status::NeedsYou)
+        self.runs_asking() > 0
     }
 
     /// Whether the pane `id` is a Terminal: not a Thread, not a Browser and not the page of a new tab. The blocks of a shell (its prompts and what its commands printed) are a Terminal's.

@@ -5,7 +5,7 @@
 //!
 //! The rules (his A1405): a list that is out of the layout and has its edge (a hand put it away, or it hides) is brought by the pointer, by the corner's door, by its key and by the
 //! palette, and the foot of its drawer holds this same menu, so the menu has no line for the Sessions and none for the filter, and the first head draws no button of it while nothing in it is
-//! live. A newer version, or a problem that nobody has looked at, brings the button back with a dot for as long as it is live.
+//! live. A newer version, a problem that nobody has looked at, or a run of an Automation that needs the person brings the button back with a dot for as long as it is live.
 //!
 //! A child of the file of the one row's tests: its window, its helpers and its words.
 
@@ -160,7 +160,7 @@ fn a_window_of_windows_keeps_its_bar_and_the_button_in_it_with_a_list_that_is_pu
 
 /// What a window of a list that is out of the layout draws of the button of the first head and of its dots, by name.
 fn live_marks(seen: &std::collections::BTreeMap<String, [f32; 4]>) -> Vec<&'static str> {
-    ["bar-more", "update-mark-dot", "bar-more-notices-dot"].into_iter().filter(|name| seen.contains_key(*name)).collect()
+    ["bar-more", "update-mark-dot", "bar-more-notices-dot", "bar-more-runs-dot"].into_iter().filter(|name| seen.contains_key(*name)).collect()
 }
 
 /// A problem that nobody has looked at: the line of the foot said that something went wrong.
@@ -203,6 +203,185 @@ fn what_is_live_brings_the_button_of_the_first_head_back_with_a_dot_for_as_long_
             assert_eq!(live_marks(&boxes(cx, handle)), Vec::<&str>::new(), "{what}: once the problem has been looked at the button is gone again");
         }
     }
+}
+
+/// What else waits for the person in a cell of the table below, besides the runs.
+#[derive(Clone, Copy, Debug)]
+enum Else {
+    Nothing,
+    /// Something has a newer version.
+    Update,
+    /// A problem that nobody has looked at.
+    Problem,
+}
+
+/// The runs that are news for the person in a cell of the table below.
+#[derive(Clone, Copy, Debug)]
+enum Ran {
+    Nothing,
+    /// One that ended well: news, and no wait.
+    Finished,
+    /// One that failed: news, and no wait.
+    Failed,
+    /// One that waits on the person.
+    Asks,
+}
+
+/// A run of an Automation in the state `status`, as the server tells it among the news.
+fn a_run(status: crate::runs::Status) -> crate::runs::Run {
+    crate::runs::Run {
+        id: 1,
+        schedule: "nightly".into(),
+        started: 100,
+        finished: status.over().then_some(160),
+        status,
+        why: "schedule".into(),
+        seats: Vec::new(),
+        note: None,
+        read: false,
+    }
+}
+
+/// The window is put into the state of a cell: what else waits, and which runs are news.
+fn put_in(cx: &mut TestAppContext, workspace: &Entity<Workspace>, other: Else, ran: Ran) {
+    use crate::runs::Status;
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.update.rows = if matches!(other, Else::Update) { super::hidden::newer(1) } else { Vec::new() };
+            ws.notices_list.list.see_all();
+            let news = match ran {
+                Ran::Nothing => Vec::new(),
+                Ran::Finished => vec![a_run(Status::Done)],
+                Ran::Failed => vec![a_run(Status::Failed)],
+                Ran::Asks => vec![a_run(Status::NeedsYou)],
+            };
+            ws.on_runs(news, cx);
+            cx.notify();
+        })
+    });
+    if matches!(other, Else::Problem) {
+        a_problem(cx, workspace);
+    }
+}
+
+/// A cell of the table: what else waits, which runs are news, what the first head draws of the button and of its dot where the list has its edge, and in Zen (which has no list to bring and
+/// keeps the button), and why.
+struct Cell {
+    other: Else,
+    ran: Ran,
+    at_the_edge: &'static [&'static str],
+    in_zen: &'static [&'static str],
+    why: &'static str,
+}
+
+const NOTHING_DRAWN: &[&str] = &[];
+const BUTTON: &[&str] = &["bar-more"];
+const RUN_DOT: &[&str] = &["bar-more", "bar-more-runs-dot"];
+const UPDATE_DOT: &[&str] = &["bar-more", "update-mark-dot"];
+const PROBLEM_DOT: &[&str] = &["bar-more", "bar-more-notices-dot"];
+
+const CELLS: [Cell; 12] = [
+    Cell {
+        other: Else::Nothing,
+        ran: Ran::Nothing,
+        at_the_edge: NOTHING_DRAWN,
+        in_zen: BUTTON,
+        why: "nothing waits: the edge brings the list and the foot of its drawer holds the menu, so the head draws no button; Zen has no list to bring and keeps it",
+    },
+    Cell {
+        other: Else::Nothing,
+        ran: Ran::Finished,
+        at_the_edge: NOTHING_DRAWN,
+        in_zen: BUTTON,
+        why: "a run that finished is news, which the line Automations keeps: nobody is waited on, so it does not bring the button back",
+    },
+    Cell {
+        other: Else::Nothing,
+        ran: Ran::Failed,
+        at_the_edge: NOTHING_DRAWN,
+        in_zen: BUTTON,
+        why: "a run that failed is news too, and no wait",
+    },
+    Cell {
+        other: Else::Nothing,
+        ran: Ran::Asks,
+        at_the_edge: RUN_DOT,
+        in_zen: RUN_DOT,
+        why: "a run needs the person: the button comes back with the dot of a wait, which is the only place that says so while the list is put away",
+    },
+    Cell {
+        other: Else::Update,
+        ran: Ran::Nothing,
+        at_the_edge: UPDATE_DOT,
+        in_zen: UPDATE_DOT,
+        why: "a newer version brings the button back with the quiet green dot",
+    },
+    Cell { other: Else::Update, ran: Ran::Finished, at_the_edge: UPDATE_DOT, in_zen: UPDATE_DOT, why: "news of a run changes nothing of what the dot says" },
+    Cell { other: Else::Update, ran: Ran::Failed, at_the_edge: UPDATE_DOT, in_zen: UPDATE_DOT, why: "news of a run changes nothing of what the dot says" },
+    Cell {
+        other: Else::Update,
+        ran: Ran::Asks,
+        at_the_edge: RUN_DOT,
+        in_zen: RUN_DOT,
+        why: "what waits for the person is named before good news: the dot is the run's, the colour of a wait, and not the newer version's green",
+    },
+    Cell {
+        other: Else::Problem,
+        ran: Ran::Nothing,
+        at_the_edge: PROBLEM_DOT,
+        in_zen: PROBLEM_DOT,
+        why: "a problem that nobody has looked at brings the button back with its dot",
+    },
+    Cell { other: Else::Problem, ran: Ran::Finished, at_the_edge: PROBLEM_DOT, in_zen: PROBLEM_DOT, why: "news of a run changes nothing of what the dot says" },
+    Cell { other: Else::Problem, ran: Ran::Failed, at_the_edge: PROBLEM_DOT, in_zen: PROBLEM_DOT, why: "news of a run changes nothing of what the dot says" },
+    Cell {
+        other: Else::Problem,
+        ran: Ran::Asks,
+        at_the_edge: RUN_DOT,
+        in_zen: RUN_DOT,
+        why: "a run that waits on the person is named before a problem in the list of notices: the one dot says the run, and the menu has both lines",
+    },
+];
+
+// A run that needs the person had no door: the button of the first head came back for a newer version and for a problem that nobody had looked at, and not for it, so a window with its
+// list put away said nothing of an Automation that was asking. Where the list stands in the layout the first head carries none of the menu: its foot holds it and wears its dots.
+#[gpui_kit::test]
+fn a_run_that_needs_the_person_brings_the_button_of_the_first_head_back_where_the_list_has_its_edge_and_in_zen(cx: &mut TestAppContext) {
+    let mut wrong = Vec::new();
+    for list in [List::Hand, List::Hides, List::Hidden] {
+        let (_guard, handle, workspace) = scene_of(cx, 1000.0, TabsLayout::Vertical, list, TabsSide::Left, ChromeShows::Always);
+        for cell in &CELLS {
+            put_in(cx, &workspace, cell.other, cell.ran);
+            let drawn = live_marks(&boxes(cx, handle));
+            if drawn != cell.at_the_edge {
+                wrong.push(format!("the list is {list:?}, {:?}, {:?}: drew {drawn:?}, not {:?}, because {}", cell.other, cell.ran, cell.at_the_edge, cell.why));
+            }
+        }
+    }
+    {
+        let (_guard, handle, workspace) = scene_of(cx, 1000.0, TabsLayout::Vertical, List::Shown, TabsSide::Left, ChromeShows::Always);
+        boxes(cx, handle);
+        run(cx, handle, &workspace, Command::ZenMode);
+        assert!(cx.update(|cx| workspace.read(cx).zen_on()), "the window is in Zen");
+        for cell in &CELLS {
+            put_in(cx, &workspace, cell.other, cell.ran);
+            let drawn = live_marks(&boxes(cx, handle));
+            if drawn != cell.in_zen {
+                wrong.push(format!("Zen, {:?}, {:?}: drew {drawn:?}, not {:?}, because {}", cell.other, cell.ran, cell.in_zen, cell.why));
+            }
+        }
+    }
+    {
+        let (_guard, handle, workspace) = scene_of(cx, 1000.0, TabsLayout::Vertical, List::Shown, TabsSide::Left, ChromeShows::Always);
+        for cell in &CELLS {
+            put_in(cx, &workspace, cell.other, cell.ran);
+            let drawn = live_marks(&boxes(cx, handle));
+            if !drawn.is_empty() {
+                wrong.push(format!("the list stands in the layout, {:?}, {:?}: its foot holds the menu and wears the dot, so the first head draws none, and it drew {drawn:?}", cell.other, cell.ran));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

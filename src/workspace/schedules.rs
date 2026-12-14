@@ -88,6 +88,11 @@ impl Workspace {
         &self.runs.news
     }
 
+    /// How many of them wait on the person: a seat of the run has a question that only the person can answer (`runs::Status::NeedsYou`). A run that ended, well or not, is news and no wait.
+    pub(super) fn runs_asking(&self) -> usize {
+        self.runs.news.iter().filter(|run| run.status == runs::Status::NeedsYou).count()
+    }
+
     /// The person has read these runs: they are off the card at once, and the server is told (it keeps the saying for
     /// a connection that is down, and says it when it is back).
     pub fn read_runs(&mut self, ids: &[u64], cx: &mut Context<Self>) {

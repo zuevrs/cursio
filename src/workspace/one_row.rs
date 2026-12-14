@@ -657,10 +657,11 @@ impl Workspace {
         self.carries_window_lines(id) && self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.door)
     }
 
-    /// Whether a line of the window's menu is live: something has a newer version (`Updates available`), or a problem that nobody has looked at is in the list of notices (`Notices (N)`).
+    /// Whether a line of the window's menu is live, which is to say that something waits for the person: something has a newer version (`Updates available`), a problem that nobody has looked at
+    /// is in the list of notices (`Notices (N)`), or a run of an Automation needs the person (the line `Automations` says how many). A run that ended is news that the menu keeps and no wait.
     /// It is the one thing that brings the button of the menu back where the list has its edge (`window_door_is_drawn`).
     pub(super) fn window_menu_is_live(&self) -> bool {
-        self.update_mark_count() > 0 || self.notices_unseen() > 0
+        self.update_mark_count() > 0 || self.notices_unseen() > 0 || self.runs_asking() > 0
     }
 
     /// What the right group of the head of this pane holds for the window, its card being `card_width` wide: the room that the window's door and the door to Files and Changes take from the
@@ -717,23 +718,26 @@ impl Workspace {
         groups
     }
 
-    /// The quiet dot on the window's door of the first head while a line of its menu is live: something has a newer version (the quiet green of good news), or, with nothing newer, a problem that
-    /// nobody has looked at (the dot that the `...` of a pane wears for it). It is the way the one row says it, since its bar and the mark in it are not drawn (the list of what is newer is the first
-    /// line of the door's menu, and the list's drawer holds the mark in its foot). It is drawn with the door, which is drawn while the dot is (`window_door_is_drawn`). None where nothing is
-    /// live or the head draws no door.
+    /// The quiet dot on the window's door of the first head while a line of its menu is live: a run of an Automation needs the person (the colour of a wait), or something has a newer version (the
+    /// quiet green of good news), or, with neither, a problem that nobody has looked at (the dot that the `...` of a pane wears for it). It is the way the one row says it, since its bar and the mark
+    /// in it are not drawn (the list of what is newer is the first line of the door's menu, and the list's drawer holds the mark in its foot). It is drawn with the door, which is drawn while the dot
+    /// is (`window_door_is_drawn`). None where nothing is live or the head draws no door.
     pub(super) fn window_door_dot(&self, id: PaneId, group: &SharedString) -> Option<gpui_kit::AnyElement> {
         if !self.window_door_drawn(id) {
             return None;
         }
-        let (updates, unseen) = (self.update_mark_count(), self.notices_unseen());
-        if updates == 0 && unseen == 0 {
+        let (asking, updates, unseen) = (self.runs_asking(), self.update_mark_count(), self.notices_unseen());
+        if asking == 0 && updates == 0 && unseen == 0 {
             return None;
         }
-        // An update's dot is how the news stands, as the dots of the rail are: the quiet green of news that is good (`update_notice::render_update_mark`). Its name starts as the mark's rows do, so
-        // that `forget_names` lets go of it with them when nothing is newer any more. It is drawn exactly when the door under it is: with the head under the pointer, and always where the
-        // door waits for no group (a menu or a card of the head is open, the tools rest in sight, or the door is brought back by what is live), so the door is never drawn without the news
-        // it carries. A screen reader is told the words that the bar's mark gave it (`update_notice::mark_word`).
-        let (name, words, fill) = if updates > 0 {
+        // The dot is how the news stands, as the dots of the rail are, and what waits for the person is named before good news: a run that asks is the colour of a wait (`schedules_view::news_fill`),
+        // an update's is the quiet green of news that is good (`update_notice::render_update_mark`). The update's name starts as the mark's rows do, so that `forget_names` lets go of it with them
+        // when nothing is newer any more. It is drawn exactly when the door under it is: with the head under the pointer, and always where the door waits for no group (a menu or a card of the
+        // head is open, the tools rest in sight, or the door is brought back by what is live), so the door is never drawn without the news it carries. A screen reader is told the words that the
+        // bar's mark gave it (`update_notice::mark_word`), or what the line `Automations` says of a run that asks (`manager::needs_you_words`).
+        let (name, words, fill) = if asking > 0 {
+            ("bar-more-runs-dot", crate::manager::needs_you_words(asking), self.theme.waiting)
+        } else if updates > 0 {
             ("update-mark-dot", super::update_notice::mark_word(updates), self.theme.done)
         } else {
             ("bar-more-notices-dot", notices_list::menu_words(unseen), self.theme.waiting)

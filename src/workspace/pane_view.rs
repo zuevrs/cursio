@@ -1889,20 +1889,23 @@ impl Workspace {
         // in the group but for the door to Files and Changes (`files_door`; before the sign of Find), and the `...` of every head is the pane's menu (his A949k: one sign, one menu). It stands where the bar's `bar-more` stood and is
         // known to scripts by that name: the bar is not drawn in such a window, so the name is the head's alone.
         let window_door = self.window_door_drawn(id).then(|| {
-            // What is live (an update, a problem nobody has looked at) is why the door is drawn at all, so it does not wait for the pointer: it stays in sight with its dot, as the `...` does for a notice.
+            // What is live (a run that needs the person, an update, a problem nobody has looked at) is why the door is drawn at all, so it does not wait for the pointer: it stays in sight with its dot, as the `...` does for a notice.
             let live = self.window_menu_is_live();
             let door_group = if live { SharedString::from(controls::NO_GROUP) } else { buttons.clone() };
-            let (update, unseen) = (self.update_mark_count() > 0, self.notices_unseen());
+            let (asking, update, unseen) = (self.runs_asking(), self.update_mark_count() > 0, self.notices_unseen());
             let door = probe::named(
                 controls::icon_button(("bar-more", id), assets::LIST, theme)
                     .chrome()
                     .shown_with(door_group.clone())
                     .opens_list(menu_open)
-                    // The dot that the door wears says what it is in the line under its label, since the one row has no chip for it.
-                    .when(!menu_open && (update || unseen == 0), |btn| {
+                    // The dot that the door wears says what it is in the line under its label, since the one row has no chip for it. A run that needs the person is named first, as its dot is (`window_door_dot`).
+                    .when(!menu_open && asking == 0 && (update || unseen == 0), |btn| {
                         btn.tooltip(widgets::tip(tr!("Window menu"), update.then(|| tr!("Updates available")), None, theme))
                     })
-                    .when(!menu_open && !update && unseen > 0, |btn| btn.tooltip(widgets::tip_with(tr!("Window menu").to_string(), super::notices_list::menu_words(unseen), theme)))
+                    .when(!menu_open && asking == 0 && !update && unseen > 0, |btn| {
+                        btn.tooltip(widgets::tip_with(tr!("Window menu").to_string(), super::notices_list::menu_words(unseen), theme))
+                    })
+                    .when(!menu_open && asking > 0, |btn| btn.tooltip(widgets::tip_with(tr!("Window menu").to_string(), crate::manager::needs_you_words(asking), theme)))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         // Under the door and clear of it (`opens_from.rs`), and not at the pointer, which is on the door's own lower half.
