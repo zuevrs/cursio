@@ -50,7 +50,9 @@ fn a_skill_folder_with_no_skill_file_is_a_row_that_can_be_taken_away_after_a_loo
     drawn(cx, handle);
     let seen = said(cx, &view);
     assert!(seen.contains("library preview: ") && seen.contains("(apply offered)"), "{seen}");
-    assert!(seen.contains(&stand.home().join("library/skills/hollow").display().to_string()), "the path that goes is said before it goes: {seen}");
+    // The path is said as a person reads a place (`install::shown`: with the backslashes of a PC and the name of its folder of temporary files, as it is on a Mac), and not as a path is written in a program.
+    let hollow = crate::install::shown(&stand.home().join("library").join("skills").join("hollow"));
+    assert!(seen.contains(&hollow), "the path that goes is said before it goes: {seen}");
     assert!(stand.home().join("library/skills/hollow/notes.txt").is_file(), "the look took nothing away");
 
     // Apply takes the folder away, and only it.

@@ -17,10 +17,11 @@ fn world(name: &str) -> (Scratch, Places) {
     (root, places)
 }
 
-/// The agents whose hooks are a file of the agent's folder, that a Set up writes.
+/// The agents whose hooks are a file of the agent's folder, that a Set up writes. An agent whose hooks this computer does not offer (Hermes Agent on Windows: its standing is a trouble, not none) has no
+/// Set up that can fail here, so no run of it is taken back: the list is read from the computer, and a Mac, where every agent is offered, lists the same agents as before.
 fn with_hooks_file() -> Vec<welcome::Agent> {
     let (_root, places) = world("take-back-others-list");
-    welcome::Agent::all().iter().copied().filter(|agent| can_of(*agent).hooks && places.hooks_file(*agent).is_some()).collect()
+    welcome::Agent::all().iter().copied().filter(|agent| can_of(*agent).hooks && places.hooks_file(*agent).is_some() && no_hooks(&places, *agent)).collect()
 }
 
 fn no_hooks(places: &Places, agent: welcome::Agent) -> bool {

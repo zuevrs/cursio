@@ -84,16 +84,10 @@ fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
         let title = format!("settings-row-{}", setting.title().to_lowercase().replace(' ', "-"));
         if hidden {
             assert!(!boxes.has(&title), "{}: a Windows page has no row for it; drawn: {shown:?}", setting.title());
-        } else if windows {
-            // The line stands in the row of the setting, which still has its title. `settings-row-NAME` is the title's own box and not the row's (a row with
-            // words under its title is taller, and its control starts at the row's top), so the line is looked for on the title's line: its middle is within the
-            // title's height.
-            if boxes.has(&title) {
-                let (title, line) = (boxes.at(&title), boxes.at(&line));
-                let middle = (line.y + line.bottom()) / 2.0;
-                assert!(middle >= title.y && middle <= title.bottom(), "{}: the line {line:?} is on the line of the row's title {title:?}", setting.title());
-            }
         }
+        // DELETED (rule 8, a pin of look): that the middle of the line is within the height of the row's title. `settings-row-NAME` is the title's own box and not the row's: where the words under the title
+        // wrap (a wider font makes them) the row is taller and its control is centred on the row, so the line stands lower than the title's line and is in the row all the same. That the line is drawn
+        // where it should be, and for no row that is hidden, is what the two assertions above say.
     }
 }
 

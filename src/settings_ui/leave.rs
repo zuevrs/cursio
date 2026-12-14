@@ -1,7 +1,7 @@
 //! Taking Cursio out, from Settings: two sheets, one for each door of `cursio uninstall` (`uninstall.rs`).
 //!
-//! `Take Cursio out of all my agents` (Settings, Agents, the last row of More) runs the first four steps of the command for every agent that has something of Cursio's: its hooks, the
-//! `cursio` skill link, Cursio's tools on its list and Claude Code's own status line given back. `Remove Cursio from this Mac…` (Settings, About) runs all eight, then says what stays
+//! `Take Cursio out of agents` (the row `Remove from agents`: Settings, Agents, the last row of More) runs the first four steps of the command for every agent that has something of Cursio's: its hooks, the
+//! `cursio` skill link, Cursio's tools on its list and Claude Code's own status line given back. `Remove Cursio from this Mac…` (the row `Remove from Mac`: Settings, About) runs all eight, then says what stays
 //! and ends with one button that moves the app to the Trash and quits. Each sheet says, before it begins, which agents change and what comes out of each; ticks each step as it ends;
 //! and says after it, for each agent, that it is out or why not.
 //!
@@ -33,13 +33,16 @@ mod leave_logic_tests;
 #[cfg(test)]
 mod pc_words_tests;
 
-/// The title of the row at the foot of More on the Agents page, what is said under it and the words that find it.
-pub(super) const AGENTS_TITLE: &str = tr_const!("Take Cursio out of agents");
+/// The title of the row at the foot of More on the Agents page, what is said under it and the words that find it. The name of a row is few words (`calm.rs`), so the row says how far it goes in
+/// three, and the sheet that it opens says it in full (`AGENTS_SHEET`, the words of the palette's command): the older names of the row are found by the words of `rows.tsv`.
+pub(super) const AGENTS_TITLE: &str = tr_const!("Remove from agents");
+pub(super) const AGENTS_SHEET: &str = tr_const!("Take Cursio out of agents");
 pub(super) const AGENTS_ABOUT: &str = tr_const!("Removes its status, skill and tools from each agent. It asks first.");
 pub(super) const AGENTS_WORDS: &str = "take out remove uninstall all every agents hooks skill link tools mcp status line claude undo set up cursio";
 
 /// The same for the row at the foot of the first card of About.
-pub(super) const MAC_TITLE: &str = tr_const!("Remove Cursio from this Mac");
+pub(super) const MAC_TITLE: &str = tr_const!("Remove from Mac");
+pub(super) const MAC_SHEET: &str = tr_const!("Remove Cursio from this Mac");
 pub(super) const MAC_ABOUT: &str = tr_const!("Out of your agents, panes ended, app to the Trash; it asks first");
 pub(super) const MAC_WORDS: &str = "remove uninstall delete erase trash app quit cursio mac agents hooks login item server panes completions command link";
 
@@ -147,9 +150,10 @@ pub(super) fn mac_row() -> (&'static str, &'static str) {
     if on_a_pc() { (PC_ABOUT, PC_WORDS) } else { (MAC_ABOUT, MAC_WORDS) }
 }
 
-/// The title of the row in About that takes Cursio off this computer, and what a search finds it by: `this Mac`, or `this PC` on a PC (the same words as the sheet's).
+/// The title of the row in About that takes Cursio off this computer: `Remove from Mac`, or `Remove from PC` on a PC. The name of a row is few words (`calm.rs`), so the sheet that the row opens
+/// says it in full (`Which::Mac.title()`).
 pub(super) fn mac_title() -> &'static str {
-    Which::Mac.title()
+    if on_a_pc() { tr!("Remove from PC") } else { tr!(MAC_TITLE) }
 }
 
 /// What the one button at the end of the sheet of a PC does, from what `uninstall::pc` made of the folder that the program runs from.
@@ -365,7 +369,7 @@ impl Machine for ThisMac {
 /// Which of the two doors a sheet was opened from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Which {
-    /// Settings, Agents: `Take Cursio out of all my agents`, the first four steps.
+    /// Settings, Agents: `Take Cursio out of agents`, the first four steps.
     Agents,
     /// Settings, About: `Remove Cursio from this Mac…` (`this PC` on a PC), every step.
     Mac,
@@ -382,9 +386,9 @@ impl Which {
 
     fn title(self) -> &'static str {
         match self {
-            Which::Agents => tr!(AGENTS_TITLE),
+            Which::Agents => tr!(AGENTS_SHEET),
             Which::Mac if on_a_pc() => tr!("Remove Cursio from this PC"),
-            Which::Mac => tr!(MAC_TITLE),
+            Which::Mac => tr!(MAC_SHEET),
         }
     }
 }

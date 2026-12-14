@@ -3,11 +3,18 @@
 
 use super::keyboard_page::touch;
 use super::*;
-use crate::config::GlassAmount;
+use crate::config::{GlassAmount, InterfaceStyle};
+
+// MENDED to the new fact: the row hangs on the look of the interface (`hung.rs`: `Glass amount` is left out while the look is Classic, which is what a file that says nothing has) and stands behind `More`,
+// so these windows are opened on the Glass look, and the fold is opened where the row is looked for, as a person who wants the glass clearer does.
+fn glass() -> Config {
+    Config { interface_style: InterfaceStyle::Glass, ..Config::default() }
+}
 
 #[gpui_kit::test]
 fn a_press_on_an_arrow_picks_the_next_step_and_the_file_it_writes_moves_the_glass_that_way(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &glass());
+    open_more(cx, handle, &view, ADVANCED_APPEARANCE);
     let boxes = drawn(cx, handle);
     for name in ["glass-amount-down", "glass-amount-up", "settings-row-glass-amount"] {
         assert!(boxes.has(name), "{name} is on the Appearance page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("glass")).collect::<Vec<_>>());
@@ -32,7 +39,7 @@ fn a_press_on_an_arrow_picks_the_next_step_and_the_file_it_writes_moves_the_glas
 #[gpui_kit::test]
 fn an_arrow_at_the_end_of_the_steps_picks_nothing_and_the_other_one_goes_back(cx: &mut TestAppContext) {
     for (end, back) in [(GlassAmount::MOST, GlassAmount::MOST - 1), (GlassAmount::LEAST, GlassAmount::LEAST + 1)] {
-        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config { glass_amount: GlassAmount(end), ..Config::default() });
+        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config { glass_amount: GlassAmount(end), ..glass() });
         let (picked, _listening) = listen(cx, &view);
         touch(cx, handle, &view, "glass-amount-up");
         touch(cx, handle, &view, "glass-amount-down");
@@ -53,7 +60,7 @@ fn the_readout_says_the_number_the_file_has(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_search_finds_the_row_by_what_a_person_who_wants_the_glass_clearer_or_more_solid_would_type(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &glass());
     for query in ["glass amount", "transparency", "translucent", "see through", "blur", "opacity"] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {

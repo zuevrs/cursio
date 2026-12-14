@@ -551,9 +551,9 @@ Places	Места
 Accounts	Аккаунты
 New tab opens	Новая вкладка открывает
 Show app icon	Показывать значок приложения
-Dock and menu bar	Dock и строка меню
+Dock and menu bar	Dock и меню
 Dock only	Только Dock
-Menu bar only	Только строка меню
+Menu bar only	Только меню
 Menu bar only hides the Dock icon while the window is closed	Только в строке меню: значок в Dock скрыт, пока окно закрыто
 App icon artwork	Рисунок значка приложения
 Open at login	Открывать при входе
@@ -1047,7 +1047,7 @@ Match the head	Брать цвет заголовка
 The head wears it too; off keeps the head's own color	Заголовок тоже его носит; если выключено, у заголовка остаётся собственный цвет
 Match program background is off	«Брать фон программы» выключено
 Padding color	Цвет отступов
-Edge colors run on into the padding; Extend skips a lone cell, Extend always does not	Цвета краёв переходят в отступ; «Продлевать» пропускает одинокую ячейку, «Продлевать всегда» — нет
+Edge colors run on into the padding; Extend skips a lone cell	Цвета краёв переходят в отступ; «Продлевать» пропускает одинокую ячейку
 Extended palette	Расширенная палитра
 Colors 16 to 255 come from the look, not from xterm	Цвета с 16 по 255 берутся из оформления, а не из xterm
 Use Display P3	Использовать Display P3
@@ -8975,6 +8975,9 @@ Follow the project	Как в проекте
 Take out…	Убрать…
 Remove…	Удалить…
 Remove Cursio from this Mac	Удалить Cursio с этого Mac
+Remove from agents	Убрать из агентов
+Remove from Mac	Удалить с Mac
+Remove from PC	Удалить с ПК
 This window keeps its data in a folder of its own, so it leaves the folders of your agents and this Mac as they are. Nothing is taken out here.	Это окно хранит данные в собственной папке, поэтому не трогает папки ваших агентов и этот Mac. Здесь ничего не убирается.
 tools	инструменты
 status line	строка состояния

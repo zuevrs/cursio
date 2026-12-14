@@ -92,7 +92,15 @@ fn the_pinned() -> Option<AdapterFound> {
 #[gpui_kit::test]
 fn the_row_says_setting_up_while_its_adapter_is_fetched_and_says_why_where_it_could_not_be(cx: &mut TestAppContext) {
     let home = home_of("fetch-row");
-    let (_guard, handle, view, id) = the_row(cx, &home, "Codex", State::Ready);
+    // MENDED to the new fact: the row of an agent whose hooks are not in its home says `Needs setup` and not `Ready` (the first step of an agent is its hooks), so the home is set up as a person's is
+    // after `Set up` (`agents_update::the_page` does the same), and the row has no step before it says `Setting up…`.
+    let places = agents_page::Places::under(&home);
+    places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
+    for entry in entries_named(&["Codex"]) {
+        let agent = agents_page::follows(&entry).expect("Codex is an agent that Cursio sets up");
+        assert!(agents_page::change(&places, agent, false).is_empty(), "Codex is set up in the test's own home");
+    }
+    let (_guard, _handle, view, id) = the_row(cx, &home, "Codex", State::Ready);
     told(cx, &view, vec![(VendorId::Codex, Found { adapter: the_pinned(), ..fine("/codex") })]);
     let place = cx.update(|cx| view.read(cx).adapter_home());
     let seen = said(cx, &view);

@@ -143,7 +143,7 @@ pub(super) const MATCH_HEAD: (&str, &str) = (
     "match program head header title bar pane colour color editor vim neovim helix band padding follow own keep",
 );
 pub(super) const PADDING_COLOUR: (&str, &str) = (
-    tr_const!("Edge colors run on into the padding; Extend skips a lone cell, Extend always does not"),
+    tr_const!("Edge colors run on into the padding; Extend skips a lone cell"),
     "padding colour color band border edge extend always background carried cells status line panel pane terminal round screen lone single cell mark checks ghostty",
 );
 /// The row `Extended palette` (`extended_palette_dark` and `extended_palette_light`, b3499: a row for each family of looks until the two were made one): what it says under its title, and the words a

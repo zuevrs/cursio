@@ -142,7 +142,8 @@ const BARE: &[(&str, &str)] = &[
     ("src/access/win32.rs", "CURSIO_ACCESS_FILE"),
     ("src/access/win32.rs", "EnableTransparency"),
     ("src/acp/engine/keep.rs", "sessionId"),
-    ("src/acp_registry.rs", "Cursio"),
+    // MENDED to the new fact: the row of `src/acp_registry.rs` for `Cursio` is gone with its text (the name that the reader of the registry gave in the command line of the program it ran; the registry
+    // is read in the program itself now), so the lint has nothing to look for there.
     ("src/assets.rs", "CURSIO_ICON_STROKE"),
     ("src/assets/sheet.rs", "CURSIO_GALLERY"),
     ("src/backdrop.rs", "CURSIO_BACKDROP_TONE"),

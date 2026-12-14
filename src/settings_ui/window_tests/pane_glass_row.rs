@@ -6,9 +6,15 @@ use super::mac_only_rows::PretendWindows;
 use super::welcome_settings::narrow;
 use super::*;
 
+// MENDED to the new fact: the row hangs on the look of the interface (`hung.rs`: `Pane glass` is left out while the look is Classic, which is what a file that says nothing has), so these windows
+// are opened on the Glass look.
+fn glass() -> Config {
+    Config::parse("interface_style = \"glass\"\n").unwrap()
+}
+
 #[gpui_kit::test]
 fn the_switch_of_the_glass_under_the_panes_is_off_until_the_file_says_it_is_on_and_a_press_picks_the_other_end(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &glass());
     let (picked, _listening) = listen(cx, &view);
     let boxes = into_view(cx, handle, &view, "pane-glass");
     assert!(boxes.has("settings-row-pane-glass"), "the row is named for the scripts: {:?}", boxes.0.keys().filter(|name| name.starts_with("settings-row-")).collect::<Vec<_>>());
@@ -21,7 +27,7 @@ fn the_switch_of_the_glass_under_the_panes_is_off_until_the_file_says_it_is_on_a
     drop(_guard);
 
     // The file says it is on: a press turns it off.
-    let on = Config::parse("pane_glass = true\n").unwrap();
+    let on = Config::parse("pane_glass = true\ninterface_style = \"glass\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &on);
     let (picked, _listening) = listen(cx, &view);
     into_view(cx, handle, &view, "pane-glass");
@@ -33,7 +39,7 @@ fn the_switch_of_the_glass_under_the_panes_is_off_until_the_file_says_it_is_on_a
 #[gpui_kit::test]
 fn the_row_is_a_macs_alone_and_a_page_drawn_as_windows_draws_it_has_neither_the_row_nor_a_hit_in_the_search(cx: &mut TestAppContext) {
     for windows in [true, false] {
-        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &glass());
         let _windows = windows.then(PretendWindows::on);
         let boxes = narrow(cx, handle, 900.0, 1400.0);
         let shown = boxes.0.keys().collect::<Vec<_>>();

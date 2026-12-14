@@ -259,7 +259,7 @@ agents	agents	Extra agent programs
 agents	agents	Agents in the palette
 agents	agents	Profiles	accounts, work, personal, multiple accounts, switch account
 agents	agents	Find an agent	add agent, registry, install agent, browse, catalogue
-agents	agents	Take Cursio out of agents	take cursio out of all my agents
+agents	agents	Remove from agents	take cursio out, take cursio out of agents, take cursio out of all my agents
 agents	agents	Show what's left
 agents	agents	Limits under tabs
 agents	agents	Task budget
@@ -298,4 +298,4 @@ about	-	Guide	docs, help, manual, documentation, how to
 about	-	Send feedback	bug, report, contact, issue, support, idea
 about	-	Open source licenses
 about	about-more	List of settings
-about	about-more	Remove Cursio from this Mac
+about	about-more	Remove from Mac	remove cursio, remove cursio from this mac, uninstall
