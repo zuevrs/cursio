@@ -527,7 +527,8 @@ fn line_item(line: MenuLine, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, 
             .when(checked, |row| row.child(div().flex_none().child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
             .when_some(why_not, |row, why| {
                 if why_title.is_empty() {
-                    row.tooltip(widgets::tip(why, None, None, theme))
+                    // A reason is said whole, with the one thing to do: the tip of a name is cut to a line, and a sentence that is cut loses its end.
+                    row.tooltip(widgets::tip_of(why.to_string(), None, theme))
                 } else {
                     row.tooltip(widgets::tip_with(why_title.to_string(), why.to_string(), theme))
                 }

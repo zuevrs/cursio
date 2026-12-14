@@ -191,6 +191,11 @@ pub fn cannot_float(pane: PaneId) -> String {
     format!("pane {pane} cannot float now: a tab keeps at least one pane in its split and at most three floating ones")
 }
 
+/// A tab whose panes have less room across than a floating pane needs docks its floats, so the pane stays where it is: what to do is to give the window more width.
+pub fn too_narrow_to_float(pane: PaneId) -> String {
+    format!("pane {pane} cannot float now: the tab is too narrow for a floating pane, make the window wider")
+}
+
 pub fn floats_already(pane: PaneId) -> String {
     format!("pane {pane} floats already")
 }

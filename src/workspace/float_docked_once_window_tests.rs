@@ -202,8 +202,14 @@ fn a_thread_that_floats_while_the_list_slides_in_is_drawn_once_and_the_window_co
 #[gpui_kit::test]
 fn a_float_is_a_float_again_when_the_room_is_wide_and_a_tile_when_it_is_not(cx: &mut TestAppContext) {
     let (_held, handle, workspace, _frames) = open(cx);
-    // The list shown, the panes narrow: the float is docked, and nothing is drawn as a float.
+    // Mended to the new fact: a tab that is too narrow takes no new float (`float::narrow_refusal`), so the Thread pops out while the list is away and the room is wide, and the list is brought
+    // back after it. What the test is about, the float that a narrow room docks and a wide room gives back, is as it was.
+    command(cx, handle, &workspace, Command::HideTabList);
+    settle(cx, handle);
     pop_out(cx, handle, &workspace);
+    settle(cx, handle);
+    // The list shown again, the panes narrow: the float is docked, and nothing is drawn as a float.
+    command(cx, handle, &workspace, Command::ShowTabList);
     settle(cx, handle);
     let (tiled, _) = tiled_and_room(cx, &workspace);
     assert!(tiled, "with the list shown the layout docks the floating pane");

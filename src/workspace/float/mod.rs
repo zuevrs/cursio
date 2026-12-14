@@ -245,15 +245,29 @@ impl Hand {
         }
     }
 
+    /// Whether the pane cannot float for want of room across, which the window's width settles (`narrow_refusal`).
+    pub(super) fn is_for_want_of_room(self) -> bool {
+        matches!(self, Hand::Cannot(why) if why == tr!(NARROW_WORDS))
+    }
+
     /// Whether the pane cannot float and nothing that a person does with the tab changes it: the last tiled pane of a tab, a Browser, a card of the pile. The menu leaves that line out. A tab
-    /// that keeps three floats already can have one more when one of them goes, so its line stays, greyed, and its tip says why.
+    /// that keeps three floats already can have one more when one of them goes, and a tab that is too narrow when the window grows, so their line stays, greyed, and its tip says why.
     pub(super) fn is_never(self) -> bool {
-        matches!(self, Hand::Cannot(why) if why != tr!(CAP_WORDS))
+        matches!(self, Hand::Cannot(why) if why != tr!(CAP_WORDS)) && !self.is_for_want_of_room()
     }
 }
 
 /// Why a tab that has three floats takes no more.
 const CAP_WORDS: &str = tr_const!("A tab keeps three floating panes at most");
+
+/// Why a tab that is too narrow takes no float, and the one thing to do about it.
+const NARROW_WORDS: &str = tr_const!("This tab is too narrow for a floating pane: make the window wider");
+
+/// Why nothing can pop out of a tab whose panes have `room` points across, if nothing can: a tab that narrow docks its floats beside their panes (`Floats::docked_tree`), so a pane that
+/// popped out would stand there as one more tile and the press would seem to have done nothing. No room at all is a window that has drawn no frame yet, which says nothing.
+pub(super) fn narrow_refusal(room: f32) -> Option<&'static str> {
+    (room > 0.0 && room < model::NARROW).then(|| tr!(NARROW_WORDS))
+}
 
 /// Why a pane cannot pop out of a tab that has `tiled` tiled panes and `floats` floats, if it cannot: the last tiled pane is the tab's split, and a
 /// tab keeps three floats at most.
@@ -273,7 +287,7 @@ impl Workspace {
     pub(super) fn float_entry(&self, command: crate::palette::Command, entry: crate::palette::Entry) -> crate::palette::Entry {
         let why = self.tabs.get(self.active).and_then(|tab| match command {
             crate::palette::Command::PopOutPane => self.float_hand(tab.focused).why_not(),
-            _ => refusal(2, self.float.of(tab.id).len()),
+            _ => self.float_refusal(2, self.float.of(tab.id).len()),
         });
         match why {
             Some(why) => crate::palette::Entry::off(entry, why),
@@ -352,10 +366,16 @@ impl Workspace {
         if self.float.get(tab.id, id).is_some() {
             return Hand::Return;
         }
-        match refusal(tab.root.leaves().len(), self.float.of(tab.id).len()) {
+        match self.float_refusal(tab.root.leaves().len(), self.float.of(tab.id).len()) {
             Some(why) => Hand::Cannot(why),
             None => Hand::PopOut,
         }
+    }
+
+    /// Why a pane cannot pop out of a tab that has `tiled` tiled panes and `floats` floats: what `refusal` says of the split and the cap, then the room across that the panes of the window
+    /// had in the last frame (`narrow_refusal`), the same for every tab.
+    pub(super) fn float_refusal(&self, tiled: usize, floats: usize) -> Option<&'static str> {
+        refusal(tiled, floats).or_else(|| narrow_refusal(self.surface.get().panes.w))
     }
 
     /// Whether the pane that is carried may be let go on a corner of another pane and pop out there: it is a pane of a tab (a card of the pile

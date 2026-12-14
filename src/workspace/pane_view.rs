@@ -3,6 +3,7 @@ use super::nest_rows::helpers_words;
 use super::panes::Running;
 use super::plugin_places::{PLACE_LETTERS, PlaceView};
 use super::roster_card::{HelperCount, ROSTER_BASE, ROSTER_LETTERS};
+use super::sidebar::says::Ink;
 use super::*;
 use crate::design;
 use crate::keymap::live::{keys_or, tip_keys};
@@ -507,12 +508,15 @@ pub(super) fn state_words(said: Option<&str>, folder: Option<&str>, branch: Opti
 /// being reached again, or the program ended with a code. A pane that is well has none. A pane of a Computer (`machine`) names the
 /// Computer in the two lines about reaching it, as the banner over the pane does: a person knows the name of the Computer and has
 /// never heard of the server that runs there. A pane of this Mac has no name to give and keeps the sentence about the server.
-pub(super) fn ended_words(exited: Option<i32>, lost: bool, reconnecting: bool, waits_for_a_person: bool, machine: Option<&str>) -> Option<String> {
+/// `waits` is why the link waits for a person (`link_wait`), when it does: the line says it in the words the list gives the Computer, so that the head, the list and the banner tell one
+/// story and the person knows what to do (a login is not a cable). A link that waits and says no reason is said to be out of reach.
+pub(super) fn ended_words(exited: Option<i32>, lost: bool, reconnecting: bool, waits: Option<&str>, machine: Option<&str>) -> Option<String> {
     match (exited, lost) {
         _ if lost => Some(tr!("Cursio's background server went away").to_string()),
-        _ if reconnecting && waits_for_a_person => Some(match machine {
-            Some(machine) => tr_f!("{machine} cannot be reached", machine = machine),
-            None => tr!("cannot reach Cursio's background server").to_string(),
+        _ if reconnecting && waits.is_some() => Some(match (machine, waits) {
+            (Some(machine), Some(why)) if !why.is_empty() => tr_f!("{machine}: {why}", machine = machine, why = why),
+            (Some(machine), _) => tr_f!("{machine} cannot be reached", machine = machine),
+            (None, _) => tr!("cannot reach Cursio's background server").to_string(),
         }),
         _ if reconnecting => Some(match machine {
             Some(machine) => tr_f!("Reconnecting to {machine}\u{2026}", machine = machine),
@@ -520,6 +524,46 @@ pub(super) fn ended_words(exited: Option<i32>, lost: bool, reconnecting: bool, w
         }),
         (Some(code), _) => Some(tr_f!("exited with code {code}", code = code)),
         _ => None,
+    }
+}
+
+/// How bad what became of a pane is, as the ink of its line: the one that the list gives a Computer in the same state (`Ink`; `waits` is the ink of the reason a link waits for a person,
+/// from `link_wait`). What mends itself (the link is being picked up again) is a warning; what a person has to settle (a program that failed, a server that went away, a login) is danger;
+/// a program that ended with no fault, and a pane that is well, keep the quiet ink of the rest of the line. The head is drawn at rest because of this line, so it is not the quietest thing in it.
+pub(super) fn ended_ink(exited: Option<i32>, lost: bool, reconnecting: bool, waits: Option<Ink>) -> Option<Ink> {
+    match (exited, lost) {
+        _ if lost => Some(Ink::Danger),
+        _ if reconnecting => Some(waits.unwrap_or(Ink::Warn)),
+        (Some(code), _) if code != 0 => Some(Ink::Danger),
+        _ => None,
+    }
+}
+
+/// Why a link that waits for a person waits, as the list says it of the same Computer (`says`): the words, with a small first letter so that they read after the Computer's name
+/// (`devbox: needs a login`), and their ink. None for a link that is up or is being mended by itself.
+fn link_wait(link: &crate::session::Condition) -> Option<(String, Ink)> {
+    let crate::session::Condition::Stuck { short, .. } = link else { return None };
+    let said = super::sidebar::says::says(true, crate::machines::Status::Stuck(*short), false, None)?;
+    let mut letters = said.words.chars();
+    let words = letters.next().map_or_else(String::new, |first| first.to_lowercase().chain(letters).collect());
+    Some((words, said.ink))
+}
+
+/// The folder of the quiet line, less what the name says already: a shell that is called by its folder says `~` once and not twice, as the card of the pane does (`pane_card.rs`), and one
+/// called `alpha` in `~/projects/alpha` says where that stands (`~/projects`), not its own name again inside the path. A folder that does not end in the name stays as it is; one that has
+/// the root for its parent has nothing left to say.
+pub(super) fn place_beside(name: &str, place: Option<String>) -> Option<String> {
+    let place = place?;
+    if place == name {
+        return None;
+    }
+    if name.is_empty() {
+        return Some(place);
+    }
+    match place.strip_suffix(name).and_then(|rest| rest.strip_suffix(['/', '\\'])) {
+        Some("") => None,
+        Some(parent) => Some(parent.to_string()),
+        None => Some(place),
     }
 }
 
@@ -1019,11 +1063,11 @@ impl Workspace {
             .and_then(|status| status.message.as_deref())
             .and_then(head_sentence)
             .filter(|_| !asking && keeps_line);
-        let waits_for_a_person = matches!(self.link_as_shown(cx), crate::session::Condition::Stuck { .. });
+        let wait = link_wait(&self.link_as_shown(cx));
         let says_where = self.head_says_where(shows_chat);
         let quiet = quiet_words(
-            ended_words(exited, lost, reconnecting, waits_for_a_person, self.machine.as_deref()).or_else(|| self.replay_words(id, cx)),
-            dir.filter(|_| says_where),
+            ended_words(exited, lost, reconnecting, wait.as_ref().map(|(words, _)| words.as_str()), self.machine.as_deref()).or_else(|| self.replay_words(id, cx)),
+            place_beside(&heading, dir.filter(|_| says_where)),
             branch.filter(|_| says_where),
             sentence,
         );
@@ -1645,10 +1689,12 @@ impl Workspace {
         let zoom = self.zoom_state(id);
         // Float pane: the button stands where zoom's does (a pane with company), and is greyed with its reason where the pane cannot pop out.
         let float_why = self.float_hand(id).why_not();
-        let waits_for_a_person = matches!(self.link_as_shown(cx), crate::session::Condition::Stuck { .. });
+        let wait = link_wait(&self.link_as_shown(cx));
         // What became of a pane that ended or lost its server is what its head says, and not a wait.
-        let ended = ended_words(exited, lost, reconnecting, waits_for_a_person, self.machine.as_deref());
+        let ended = ended_words(exited, lost, reconnecting, wait.as_ref().map(|(words, _)| words.as_str()), self.machine.as_deref());
         let ended_is_said = ended.is_some();
+        // Its ink is how bad it is, as the list says the same state (`ended_ink`); the folder, a wait and a replay have the quiet ink of the line.
+        let ended_tone = ended_ink(exited, lost, reconnecting, wait.map(|(_, ink)| ink)).filter(|_| ended_is_said);
         // While the pane's other form is on its way the head says so (`switch_wait`): the words in the place of the folder, the mark breathing and a line that sweeps under the head.
         let waiting = if ended.is_none() { self.switch_wait(id, cx) } else { None };
         // A pane that stands back in its tape says how far, in the place of the folder, unless it ended or waits for its other form.
@@ -1658,7 +1704,7 @@ impl Workspace {
         let says_where = self.head_says_where(shows_chat);
         let mut words = quiet_words(
             ended.or_else(|| waiting.as_ref().map(|wait| wait.words.clone())).or(replay_said),
-            dir.filter(|_| says_where),
+            place_beside(&heading, dir.filter(|_| says_where)),
             branch.clone().filter(|_| says_where),
             said_message.clone(),
         );
@@ -1976,7 +2022,8 @@ impl Workspace {
                         .shown_with(buttons.clone())
                         .disabled(float_why.is_some())
                         .when(!menu_open, |btn| match float_why {
-                            Some(why) => btn.tooltip(widgets::tip(why, None, None, theme)),
+                            // A reason is said whole, with the one thing to do: the tip of a name is cut to a line, and a sentence that is cut loses its end.
+                            Some(why) => btn.tooltip(widgets::tip_of(why.to_string(), None, theme)),
                             None => btn.tooltip(widgets::tip(tr!("Float pane"), None, tip_keys("pop-out-pane", "\u{2303}\u{2318}P"), theme)),
                         })
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -2502,7 +2549,7 @@ impl Workspace {
                         .when(self.heads_the_window(id), crate::caption::drags_the_window)
                         .when(!self.heads_the_window(id), |line| Self::zooms_on_double_press(line, id, cx))
                         .when(!place.is_empty(), |line| {
-                            let ink = if focused { theme.text_dim } else { theme.text_faint };
+                            let ink = ended_tone.map_or(if focused { theme.text_dim } else { theme.text_faint }, |tone| tone.of(&theme));
                             let said = div().min_w_0().truncate().text_color(ink).child(SharedString::from(place));
                             // While the pane's other form is on its way these are the words of the wait, which a script reads as it read the card's (`switch-cover-card`).
                             if waiting.is_some() {
@@ -3302,32 +3349,82 @@ mod tests {
 
     #[test]
     fn what_became_of_a_pane_is_all_its_line_says_and_a_pane_that_is_well_says_where_it_is() {
-        // Mended to the new call (`ended_words` is also told the Computer the pane is on): these are the panes of this Mac, which have none, and their lines are as they were.
-        assert_eq!(ended_words(None, false, false, false, None), None);
-        assert_eq!(ended_words(Some(1), false, false, false, None).as_deref(), Some("exited with code 1"));
-        assert_eq!(ended_words(Some(0), true, false, false, None).as_deref(), Some("Cursio's background server went away"), "a lost pane is lost, whatever its code");
-        assert_eq!(ended_words(None, false, true, false, None).as_deref(), Some("reconnecting to Cursio's background server\u{2026}"));
-        assert_eq!(ended_words(None, false, true, true, None).as_deref(), Some("cannot reach Cursio's background server"));
+        // Mended to the new call (`ended_words` is also told the Computer the pane is on, and a wait for a person is told by its reason, not by a yes): these are the panes of this Mac, which have
+        // no Computer, and their lines are as they were.
+        assert_eq!(ended_words(None, false, false, None, None), None);
+        assert_eq!(ended_words(Some(1), false, false, None, None).as_deref(), Some("exited with code 1"));
+        assert_eq!(ended_words(Some(0), true, false, None, None).as_deref(), Some("Cursio's background server went away"), "a lost pane is lost, whatever its code");
+        assert_eq!(ended_words(None, false, true, None, None).as_deref(), Some("reconnecting to Cursio's background server\u{2026}"));
+        assert_eq!(ended_words(None, false, true, Some("needs a login"), None).as_deref(), Some("cannot reach Cursio's background server"));
         let well = quiet_words(None, Some("~/projects/alpha".into()), Some("main".into()), Some("Done".into()));
         assert_eq!((well.place.as_deref(), well.branch.as_deref(), well.sentence.as_deref()), (Some("~/projects/alpha"), Some("main"), Some("Done")));
-        let ended = quiet_words(ended_words(Some(1), false, false, false, None), Some("~/projects/alpha".into()), Some("main".into()), Some("Done".into()));
+        let ended = quiet_words(ended_words(Some(1), false, false, None, None), Some("~/projects/alpha".into()), Some("main".into()), Some("Done".into()));
         assert_eq!((ended.place.as_deref(), ended.branch, ended.sentence), (Some("exited with code 1"), None, None));
     }
 
     #[test]
-    fn a_pane_of_a_computer_says_the_computer_where_it_is_reached_again_and_where_it_cannot_be_reached() {
+    fn a_pane_of_a_computer_says_the_computer_where_it_is_reached_again_and_why_it_cannot_be_reached() {
+        // Mended to the new fact: a wait for the person is told by its reason (`waits`), and the line says the reason after the Computer's name instead of "cannot be reached" for every cause.
         let of_this_mac = |waits| ended_words(None, false, true, waits, None).unwrap();
-        for waits in [false, true] {
+        for waits in [None, Some("needs a login")] {
             let said = ended_words(None, false, true, waits, Some("devbox")).unwrap();
             assert!(said.contains("devbox"), "the line names the Computer, as the banner does: {said}");
             assert_ne!(said, of_this_mac(waits), "and not the server that a person has never heard of");
         }
-        // A try that is made and a wait for the person stay two lines.
-        assert_ne!(ended_words(None, false, true, false, Some("devbox")), ended_words(None, false, true, true, Some("devbox")));
+        // A try that is made and a wait for the person stay two lines, and the wait says why.
+        let waiting = ended_words(None, false, true, Some("needs a login"), Some("devbox")).unwrap();
+        assert_ne!(ended_words(None, false, true, None, Some("devbox")).as_deref(), Some(waiting.as_str()));
+        assert!(waiting.contains("needs a login"), "the reason is what the person acts on: {waiting}");
+        // A wait that has no reason to give is still a Computer out of reach.
+        let unsaid = ended_words(None, false, true, Some(""), Some("devbox")).unwrap();
+        assert!(unsaid.contains("devbox") && unsaid != waiting, "{unsaid}");
         // What is not about reaching the Computer is said as it was, wherever the pane is.
-        assert_eq!(ended_words(None, false, false, false, Some("devbox")), None);
-        assert_eq!(ended_words(Some(1), false, false, false, Some("devbox")), ended_words(Some(1), false, false, false, None));
-        assert_eq!(ended_words(Some(0), true, true, false, Some("devbox")), ended_words(Some(0), true, true, false, None), "a lost pane is lost");
+        assert_eq!(ended_words(None, false, false, None, Some("devbox")), None);
+        assert_eq!(ended_words(Some(1), false, false, None, Some("devbox")), ended_words(Some(1), false, false, None, None));
+        assert_eq!(ended_words(Some(0), true, true, None, Some("devbox")), ended_words(Some(0), true, true, None, None), "a lost pane is lost");
+    }
+
+    #[test]
+    fn a_link_that_waits_says_why_as_the_list_does_and_a_link_that_mends_itself_says_nothing() {
+        use crate::session::Condition;
+        assert_eq!(link_wait(&Condition::Up), None);
+        assert_eq!(link_wait(&Condition::Mending { tries: 2 }), None, "a try that is being made is not a wait for a person");
+        for short in ["needs a login", "no Cursio there", "host key changed"] {
+            let (words, ink) = link_wait(&Condition::Stuck { short, said: String::new() }).expect("a stuck link has a reason");
+            let listed = super::sidebar::says::says(true, crate::machines::Status::Stuck(short), false, None).expect("the list says it too");
+            assert_eq!(ink, listed.ink, "the head is as loud as the list is: {short}");
+            assert_eq!(words.to_lowercase(), listed.words.to_lowercase(), "the head says the words of the list: {short}");
+            assert!(words.chars().next().is_some_and(char::is_lowercase), "after the Computer's name the reason runs on: {words}");
+        }
+    }
+
+    #[test]
+    fn what_became_of_a_pane_is_as_loud_as_the_list_says_the_same_state_and_a_pane_that_is_well_is_quiet() {
+        assert_eq!(ended_ink(None, true, false, None), Some(Ink::Danger), "a server that went away");
+        assert_eq!(ended_ink(Some(0), true, false, None), Some(Ink::Danger), "a lost pane is lost, whatever its code");
+        assert_eq!(ended_ink(Some(2), false, false, None), Some(Ink::Danger), "a program that failed");
+        assert_eq!(ended_ink(None, false, true, None), Some(Ink::Warn), "a link that is picked up again by itself");
+        assert_eq!(ended_ink(None, false, true, Some(Ink::Danger)), Some(Ink::Danger), "a login is the person's to settle");
+        assert_eq!(ended_ink(None, false, true, Some(Ink::Warn)), Some(Ink::Warn), "a thing to put there is a warning, as in the list");
+        assert_eq!(ended_ink(Some(0), false, false, None), None, "a program that ended well says it in the quiet ink");
+        assert_eq!(ended_ink(None, false, false, None), None);
+    }
+
+    #[test]
+    fn the_line_of_the_head_says_of_the_folder_only_what_the_name_does_not() {
+        let place = |name: &str, folder: Option<&str>| place_beside(name, folder.map(String::from));
+        assert_eq!(place("~", Some("~")), None, "a shell called by its folder says it once");
+        // Mended to the new fact: `alpha` in `~/projects/alpha` said its own name twice, once as the name and once at the end of the path. The line keeps the part that the name leaves out.
+        assert_eq!(place("alpha", Some("~/projects/alpha")).as_deref(), Some("~/projects"), "where the folder stands, not its name again");
+        assert_eq!(place("alpha", Some("~/alpha")).as_deref(), Some("~"));
+        assert_eq!(place("alpha", Some("C:\\work\\alpha")).as_deref(), Some("C:\\work"), "a path of Windows is cut at its own separator");
+        assert_eq!(place("tmp", Some("/tmp")), None, "a folder in the root has no parent worth saying");
+        assert_eq!(place("alpha", Some("/alpha")), None);
+        assert_eq!(place("alpha", Some("~/projects/myalpha")).as_deref(), Some("~/projects/myalpha"), "a folder that only ends with the same letters is another folder");
+        assert_eq!(place("alpha", Some("~/projects/alpha + docs")).as_deref(), Some("~/projects/alpha + docs"), "the folders that were added stay with it");
+        assert_eq!(place("Claude", Some("~/projects/alpha")).as_deref(), Some("~/projects/alpha"));
+        assert_eq!(place("", Some("~/projects/alpha")).as_deref(), Some("~/projects/alpha"), "no name to leave out");
+        assert_eq!(place("~", None), None);
     }
 
     #[test]

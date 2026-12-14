@@ -4,17 +4,29 @@
 
 use super::drop_preview::Zone;
 use super::float::model::{self, float_rect};
-use super::float::Corner;
-use super::float_window_tests::{open, run, settle};
+use super::float::{Corner, Hand};
+use super::float_window_tests::{open, run, settle, with_a_float};
 use super::popover_kit::{click, drawn, spots};
 use super::*;
 use crate::palette::{Choice, Command};
-use gpui_kit::TestAppContext;
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// The corner the pane `id` floats in, none when it is not a float.
 fn corner_of(ws: &Workspace, id: PaneId) -> Option<Corner> {
     let tab = ws.tab_of_pane(id).and_then(|ix| ws.tabs.get(ix))?;
     ws.float.get(tab.id, id).map(|float| float.corner)
+}
+
+/// The window `width` points wide and 700 high, drawn.
+fn at_width(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    settle(cx, handle);
 }
 
 #[gpui_kit::test]
@@ -41,6 +53,78 @@ fn a_pane_that_can_never_float_is_left_out_of_the_menu_and_a_tab_that_has_three_
     assert!(split.is_never());
     assert!(!full.is_never() && full.why_not().is_some());
     assert!(!Hand::PopOut.is_never() && !Hand::Return.is_never());
+}
+
+#[test]
+fn a_tab_with_less_room_across_than_a_float_needs_takes_none_and_a_window_with_no_frame_yet_says_nothing() {
+    use super::float::narrow_refusal;
+    let narrow = Hand::Cannot(narrow_refusal(model::NARROW - 1.0).expect("a tab that narrow docks its floats, so a pane that popped out would show no change"));
+    assert!(!narrow.is_never() && narrow.why_not().is_some(), "the window can grow, so the line stays, greyed, and says why");
+    let cap = Hand::Cannot(super::float::refusal(2, super::float::MAX_FLOATS).expect("the cap"));
+    assert_ne!(narrow, cap, "and it is not the cap's reason");
+    assert!(narrow.is_for_want_of_room() && !cap.is_for_want_of_room() && !Hand::PopOut.is_for_want_of_room() && !Hand::Return.is_for_want_of_room());
+    assert_eq!(narrow_refusal(model::NARROW), None, "the room that a float needs is enough");
+    assert_eq!(narrow_refusal(1600.0), None);
+    assert_eq!(narrow_refusal(0.0), None, "a window that has drawn no frame has not said that it is narrow");
+}
+
+#[gpui_kit::test]
+fn a_pane_stays_in_its_split_in_a_tab_too_narrow_for_a_float_and_the_hand_says_why_instead(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
+    at_width(cx, handle, 1400.0);
+    cx.update(|cx| assert_eq!(view.read(cx).float_hand(2), Hand::PopOut, "a wide tab lets a pane pop out"));
+    at_width(cx, handle, 480.0);
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        let hand = ws.float_hand(2);
+        assert!(matches!(hand, Hand::Cannot(_)) && !hand.is_never(), "a narrow tab keeps the line of the hand, greyed with its reason: {hand:?}");
+        let line = ws.new_float_line(2).expect("the menu has the line for a new float");
+        assert!(!line.enabled && line.why_not == hand.why_not(), "a new float is refused for the same reason, not for the cap");
+    });
+    // The key says why and changes nothing, where it used to float the pane in the model and draw it as a tile again.
+    run(cx, handle, &view, |ws, window, cx| ws.focus_pane(2, window, cx));
+    cx.simulate_keystrokes(handle, "ctrl-cmd-p");
+    settle(cx, handle);
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        assert!(ws.float.is_empty(), "nothing floats in a tab that has no room for it");
+        assert_eq!(ws.tabs[0].root.leaves(), vec![1, 2, 3]);
+    });
+    at_width(cx, handle, 1400.0);
+    cx.update(|cx| assert_eq!(view.read(cx).float_hand(2), Hand::PopOut, "the line is back with the room"));
+}
+
+#[gpui_kit::test]
+fn the_verb_names_the_room_and_not_the_split_or_the_cap_when_a_tab_is_too_narrow_for_a_float(cx: &mut TestAppContext) {
+    use crate::pane_arrange::says;
+    use crate::wire::{Arrange, Outcome};
+    let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
+    let float = |cx: &mut TestAppContext| {
+        run(cx, handle, &view, |ws, window, cx| ws.arrange_outcome(&Arrange::Float { pane: 2, on: Some(true) }, None, window, cx))
+    };
+    at_width(cx, handle, 480.0);
+    match float(cx) {
+        Outcome::Refused { why } => {
+            assert_eq!(why, says::too_narrow_to_float(2));
+            assert_ne!(why, says::cannot_float(2), "the pane is not the last of its split and the tab has no float: width is what it wants");
+        }
+        other => panic!("a tab that narrow takes no float: {other:?}"),
+    }
+    cx.update(|cx| assert!(view.read(cx).float.is_empty(), "and nothing floated"));
+    at_width(cx, handle, 1400.0);
+    match float(cx) {
+        Outcome::Done { said } => assert_eq!(said.unwrap_or_default(), says::is_floating(2)),
+        other => panic!("with the room, the verb floats the pane: {other:?}"),
+    }
+}
+
+#[gpui_kit::test]
+fn a_float_that_a_tab_docked_for_want_of_room_can_still_be_returned_to_the_split(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = with_a_float(cx);
+    at_width(cx, handle, 480.0);
+    cx.update(|cx| assert_eq!(view.read(cx).float_hand(2), Hand::Return, "a float has Dock pane at any width"));
+    run(cx, handle, &view, |ws, window, cx| assert!(ws.return_to_split(2, window, cx)));
+    cx.update(|cx| assert!(view.read(cx).float.is_empty()));
 }
 
 #[gpui_kit::test]

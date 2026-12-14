@@ -30,8 +30,8 @@ impl Workspace {
             };
             (tab.id, under, self.float.of(tab.id).iter().map(|float| float.corner).collect::<Vec<Corner>>())
         };
-        // Only the cap can refuse, whatever the split holds: `refusal` takes the tiled panes first, and two are enough for it.
-        if let Some(why) = refusal(2, taken.len()) {
+        // Only the cap and the room can refuse, whatever the split holds: `refusal` takes the tiled panes first, and two are enough for it.
+        if let Some(why) = self.float_refusal(2, taken.len()) {
             self.say_here(tr!(why).to_string(), true, cx);
             return false;
         }
@@ -43,10 +43,10 @@ impl Workspace {
         true
     }
 
-    /// The line `New floating pane` of the menu of the pane `id`: greyed, with the reason, where its tab keeps three floats already.
+    /// The line `New floating pane` of the menu of the pane `id`: greyed, with the reason, where its tab keeps three floats already or has no room across for one.
     pub(in crate::workspace) fn new_float_line(&self, id: PaneId) -> Option<menus::MenuLine> {
         let tab = self.tabs.get(self.tab_of_pane(id)?)?;
-        let why_not = refusal(2, self.float.of(tab.id).len());
+        let why_not = self.float_refusal(2, self.float.of(tab.id).len());
         Some(menus::MenuLine {
             enabled: why_not.is_none(),
             why_not,

@@ -380,7 +380,13 @@ impl Workspace {
             return done(if floats { says::floats_already(pane) } else { says::is_tiled_already(pane) });
         }
         if let float::Hand::Cannot(_) = hand {
-            return cannot(if self.is_browser_pane(pane) { says::the_browser_stays_in_its_tab(pane) } else { says::cannot_float(pane) });
+            return cannot(if self.is_browser_pane(pane) {
+                says::the_browser_stays_in_its_tab(pane)
+            } else if hand.is_for_want_of_room() {
+                says::too_narrow_to_float(pane)
+            } else {
+                says::cannot_float(pane)
+            });
         }
         let view = self.arrange_view();
         let moved = if want { self.pop_out(pane, window, cx) } else { self.return_to_split(pane, window, cx) };
