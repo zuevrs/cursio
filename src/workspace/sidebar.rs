@@ -2289,6 +2289,12 @@ impl Workspace {
         let foldable = root.is_some() && !group.pinned;
         let pointed = window.use_keyed_state(("side-heading-pointed", at), cx, |_, _| false);
         let under_pointer = *pointed.read(cx);
+        // What waits on the heading (`quiet::WAITING`) comes with the pointer anywhere on the heading and goes with it, over the time of the list's own head; the keyboard on a tab of the project
+        // brings it as the pointer does, so that a person with no pointer sees what is there.
+        let brought = foldable && super::quiet::brought(under_pointer, self.pick_is_in(root.as_deref(), window, cx), false);
+        let shown = super::quiet::reveal(("side-heading-shown", at), brought, window, cx);
+        let chevron_in = if super::quiet::waits("side-fold-chevron") { shown } else { 1.0 };
+        let plus_in = if super::quiet::waits("side-project-new") { shown } else { 1.0 };
         // Asked for in every frame, with the pointer on the heading or not, so that a fold is seen when it is made (`fold_turn`).
         let chevron = foldable.then(|| super::fold_turn::chevron(("side-fold-turn", at), group.folded, theme.text_faint, window, cx));
         let locked = root.as_deref().is_some_and(|root| self.is_project_locked(root));
@@ -2329,14 +2335,16 @@ impl Workspace {
                 .when(foldable, |heading| {
                     heading
                         .cursor_pointer()
+                        // The heading has no box to fill: a press on it, which folds, is answered by its name stepping up a strength while the button is down.
+                        .active(move |style| style.text_color(theme.text_dim))
                         .child(div().flex_1().min_w_0())
-                        .when(under_pointer, |heading| {
-                            heading.children(chevron.map(|chevron| probe::named(div().flex_none().child(chevron), move || format!("side-fold-chevron-{at}"))))
+                        .when(chevron_in > 0.0, |heading| {
+                            heading.children(chevron.map(|chevron| probe::named(div().flex_none().opacity(chevron_in).child(chevron), move || format!("side-fold-chevron-{at}"))))
                         })
-                        // The way to a new tab in this project, under the pointer as the chevron is (his A858, the study `research95`, R7). Only for the project of the computer
+                        // The way to a new tab in this project, brought as the chevron is (his A858, the study `research95`, R7). Only for the project of the computer
                         // this window runs on: the folder of another computer's project is not one that this window can open a tab in.
-                        .when_some(root.clone().filter(|_| under_pointer && *machine == self.machine), |heading, root| {
-                            heading.child(self.project_new_tab_button(root, at, &group.name, cx))
+                        .when_some(root.clone().filter(|_| plus_in > 0.0 && *machine == self.machine), |heading, root| {
+                            heading.child(self.project_new_tab_button(root, at, &group.name, plus_in, cx))
                         })
                         .on_hover(move |now, _, cx| {
                             pointed.update(cx, |pointed, cx| {
@@ -2415,21 +2423,23 @@ impl Workspace {
         probe::named(heading, move || format!("side-heading-{at}")).into_any_element()
     }
 
-    /// The `+` at the end of a project's heading, drawn while the pointer is on the heading (his A858, the study `research95`, R7): a new tab in that project's folder (`open_new_tab_in`).
-    /// A press on it is not a press on the heading, which folds. `name` is the project's, for the tip.
-    fn project_new_tab_button(&self, root: PathBuf, at: usize, name: &str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The `+` at the end of a project's heading, drawn while the heading is brought (`quiet`; his A858, the study `research95`, R7): a new tab in that project's folder (`open_new_tab_in`).
+    /// A press on it is not a press on the heading, which folds. `name` is the project's, for the tip, and `shown` is how far in it is. It is lit under the pointer and pressed as the
+    /// window's icon buttons are (`Lit::IconButton`), so a press on it is answered.
+    fn project_new_tab_button(&self, root: PathBuf, at: usize, name: &str, shown: f32, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = self.theme;
         probe::named(
             div()
                 .id(("side-project-new", at))
                 .flex_none()
                 .size(px(HEADING_PLUS))
+                .opacity(shown)
                 .flex()
                 .items_center()
                 .justify_center()
                 .shaped(Form::Chip)
                 .cursor_pointer()
-                .map(|button| controls::fade_fill(button, controls::hover_fill(&theme)))
+                .lit_shaped(&theme, Lit::IconButton)
                 .tooltip(widgets::tip_of(tr_f!("New tab in {}", widgets::tip_words(name, 40)), None, theme))
                 .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_faint))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {

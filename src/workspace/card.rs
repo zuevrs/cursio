@@ -3394,6 +3394,10 @@ mod files_collapse_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/files_fill_button_window_tests.rs"]
 mod files_fill_button_window_tests;
+// What waits in the head of the panel is brought by the keyboard in the head as by the pointer on it.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/quiet_head_window_tests.rs"]
+mod quiet_head_window_tests;
 // The rows and choices that are pointed at most come and go with the pointer (`controls::fade_hover`).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/hover_fade_rows_tests.rs"]

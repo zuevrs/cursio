@@ -56,6 +56,7 @@ mod auto_clean;
 mod model_reads;
 mod open_repo;
 mod prompts;
+mod quiet;
 mod recent_path_list;
 mod tab_facts;
 mod rail_agents;

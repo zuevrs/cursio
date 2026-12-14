@@ -193,7 +193,7 @@ impl Workspace {
                 .in_plate(in_plate)
                 .selected(menu_open)
                 .opens_list(menu_open)
-                .tooltip(widgets::tip(tip, None, None, theme))
+                .tooltip(widgets::tip(tip, Some(tr!("Automations, usage and limits, settings")), None, theme))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if in_foot {
                         this.open_foot_menu(event.position(), window, cx);

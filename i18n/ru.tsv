@@ -25,6 +25,9 @@ Sign in from [Settings, Agents].	Войти можно в [Настройках,
 Continue tries again, then goes on.	«Продолжить» попробует ещё раз и пойдёт дальше.
 {names} cannot be run	Не удаётся запустить: {names}
 More: the bar has no room for all its buttons	Ещё: в панели не хватает места для всех кнопок
+Automations, usage and limits, settings	Автоматизации, лимиты и расход, настройки
+{n} tab out of sight on the left	{n} вкладка вне поля зрения слева	{n} вкладки вне поля зрения слева	{n} вкладок вне поля зрения слева
+{n} tab out of sight on the right	{n} вкладка вне поля зрения справа	{n} вкладки вне поля зрения справа	{n} вкладок вне поля зрения справа
 
 # The line under the marks for the one agent that has to sign in, the sentence of an agent that is only found, and the `and` of a list of names (src/welcome/plan.rs, src/firstrun.rs)
 {name} needs sign-in	{name}: нужно войти

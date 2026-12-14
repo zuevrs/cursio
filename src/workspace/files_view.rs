@@ -274,8 +274,9 @@ impl Workspace {
     /// The tool that fills the window with the panel and puts it back (`toggle_files_fill`): the line `Fill the window` of the `...` with a button of its own, as a pane has its Zoom, so that the way is
     /// in sight and not found by reading a menu. Its picture and its words are the line's (`files_fill::fill_words`, `fill_glyph`) and turn over with the state of the panel; its tip adds the key, and
     /// while the panel fills the window the other way back (Escape, `escape_from_the_panel`). It is drawn before the `...` and is the first of the tools to give way, except while the panel fills the
-    /// window, when it is the one that is kept first (`card::tools_wanted`).
-    fn fill_tool(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// window, when it is the one that is kept first (`card::tools_wanted`). It waits (`quiet::WAITING`): it stands first of the tools, where the room it keeps at rest is not seen, and
+    /// is `shown` (0 to 1) as the head is brought by the pointer or the keyboard; the stop of the Tab key and the room are there at rest, so that nothing moves when it comes.
+    fn fill_tool(&self, shown: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let filling = self.files.fills;
         // Escape puts the panel back only where the keyboard is in it: a plugin's page keeps its own keys.
@@ -286,7 +287,8 @@ impl Workspace {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files_fill(window, cx))),
             || "files-fill".to_string(),
         );
-        self.card_stop("files-fill", button, Form::Chip.corner(), window, cx, |this, window, cx| this.toggle_files_fill(window, cx)).into_any_element()
+        let stop = self.card_stop("files-fill", button, Form::Chip.corner(), window, cx, |this, window, cx| this.toggle_files_fill(window, cx));
+        div().flex_none().opacity(shown).child(stop).into_any_element()
     }
 
     /// Shuts every folder of the tree but the root, as the tool of the head does: the rows are made again from what each folder had, and the one that was picked stays only if it is still a row.
@@ -412,13 +414,22 @@ impl Workspace {
         // The field of the search is the row under the head while it has the keyboard or holds words, and is folded into the icon of the head otherwise.
         let field = self.files.search.clone().filter(|_| in_tree);
         let search_open = field.as_ref().is_some_and(|field| searching || field.read(cx).focus.is_focused(window));
+        // The cross says what it does and the key that does the same, as the bar's button of the panel does (`bar::files_tip`).
+        let close_keys = crate::keymap::live::shown("toggle-files");
         let close_button = probe::named(
             controls::icon_button("files-close", assets::CLOSE, theme)
+                .tip(tr!("Hide Files and Changes"), Some(close_keys).filter(|keys| !keys.is_empty()))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
             || "files-close".to_string(),
         );
         let corner_buttons = if corner.is_some() { self.corner_buttons(cx) } else { Vec::new() };
+        // What waits in the head (`quiet::WAITING`) is brought by the pointer anywhere on the head and by the keyboard on any stop of it, and stays while the panel fills the window, where the one
+        // that fills it is the way back.
+        let head_pointed = window.use_keyed_state("files-head-pointed", cx, |_, _| false);
+        let head_brought = super::quiet::brought(*head_pointed.read(cx), self.head_has_keys(window, cx), filling);
+        let fill_in = if super::quiet::waits("files-fill") { super::quiet::reveal(("files-head-shown", 0), head_brought, window, cx) } else { 1.0 };
         let header = div()
+            .id("files-head")
             .h(px(if corner.is_some() { design::pane_head().height + rim } else { DOCK_HEAD }))
             .flex_none()
             .relative()
@@ -448,9 +459,9 @@ impl Workspace {
                         .flex_none()
                         .flex()
                         .items_center()
+                        .when(tools.fill, |row| row.child(self.fill_tool(fill_in, window, cx)))
                         .when(tools.find, |row| row.child(self.find_tool(search_open, window, cx)))
                         .when(tools.collapse, |row| row.child(self.collapse_tool(window, cx)))
-                        .when(tools.fill, |row| row.child(self.fill_tool(window, cx)))
                         .when(tools.more, |row| row.child(self.more_tool(rect, window, cx))),
                 )
             })
@@ -465,6 +476,14 @@ impl Workspace {
                     cx,
                     |this, window, cx| this.toggle_files(window, cx),
                 )))
+            })
+            .on_hover(move |now, _, cx| {
+                head_pointed.update(cx, |pointed, cx| {
+                    if *pointed != *now {
+                        *pointed = *now;
+                        cx.notify();
+                    }
+                });
             });
         // What the panel says when it has nothing to list is one thing wherever it is said (`controls::state_block`).
         let block = |phase: Phase, title: String| state_block(phase, Room::Panel, title, &theme);

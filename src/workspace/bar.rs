@@ -622,7 +622,7 @@ impl Workspace {
             }
             probe::named(strip_capsules::capsule(&theme, capsule_h, strip_capsules::whole_chip(capsule_h), self.row_edge()).flex_none().child(chip), || "strip-capsule-picker".to_string()).into_any_element()
         });
-        let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after, lone_tab) = if build_strip {
+        let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after, lone_tab, beyond) = if build_strip {
             // No chip wears the plate of the picked tab until one says so as it is made (`strip_moves.rs`).
             self.strip_moves.begin();
             // The machines are told apart only when there is more than one: with this Mac alone a chip would say its name to nobody.
@@ -1242,12 +1242,15 @@ impl Workspace {
                 let seen = -f32::from(self.tab_scroll.offset().x);
                 (seen > 2.0, seen < f32::from(self.tab_scroll.max_offset().x) - 2.0)
             };
-            (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after, lone_tab)
+            // How many tabs lie out of sight past each end, as the last frame drew the strip: the chip of all the tabs says it when it is rested on. A row that was cut short or has a gap in it
+            // has chips that are no item's, and a tab that is leaving still has its chip: they tell nothing (`strip_beyond`).
+            let beyond = if hidden && !folded_out && gap.is_none() && self.leaving.is_empty() { self.strip_beyond(&strip_items_vec) } else { Default::default() };
+            (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after, lone_tab, beyond)
         } else {
             self.strip_listed.set(false);
             self.strip_rest.none();
             self.pane_place.note_chips(Vec::new());
-            (None, Vec::new(), Vec::new(), false, false, false, false, false, None)
+            (None, Vec::new(), Vec::new(), false, false, false, false, false, None, Default::default())
         };
         let count = self.tabs.len();
         // The strip is always the compact row. A gallery of live thumbnails used to open here behind an eye button, and nobody could
@@ -1527,13 +1530,20 @@ impl Workspace {
                 .when(hidden && build_strip, |this| {
                     // How wide it is is what it takes of the strip (`chip_room`): with ten tabs its words are a digit wider than with nine.
                     let chip_width = self.chip_width.clone();
+                    let all_tabs = controls::chip("tabs-all", count.to_string(), theme)
+                        // Where no tab has room the chip of them all is the only thing in the capsule of the tabs: a chip of the tabs' own height (`chip_height`).
+                        .capsule(self.chip_height())
+                        .on(Tone::Ground)
+                        .chevron();
+                    // Rested on, it says how many tabs lie out of sight at each end of the strip, which its own number (all of them) does not.
+                    let said = beyond_words(beyond);
+                    let all_tabs = if said.is_empty() {
+                        all_tabs.tooltip(widgets::tip(tr!("All tabs"), None, None, theme))
+                    } else {
+                        all_tabs.tooltip(widgets::tip_stack_of(vec![(SharedString::from(tr!("All tabs")), None)], said, None, theme))
+                    };
                     this.child(probe::named(
-                        controls::chip("tabs-all", count.to_string(), theme)
-                            // Where no tab has room the chip of them all is the only thing in the capsule of the tabs: a chip of the tabs' own height (`chip_height`).
-                            .capsule(self.chip_height())
-                            .on(Tone::Ground)
-                            .chevron()
-                            .tooltip(widgets::tip(tr!("All tabs"), None, None, theme))
+                        all_tabs
                             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_tabs(window, cx)))
                             // Takes no room: it is how wide the chip is.
                             .child(canvas(move |bounds, _, _| chip_width.set(f32::from(bounds.size.width)), |_, _, _, _| {}).absolute().size_full()),
@@ -1969,6 +1979,28 @@ impl Workspace {
         })
     }
 
+    /// What is out of sight past each end of the strip as the last frame drew it, `(start, end)`: how many tabs, and the chip nearest to the edge (`strip_cut::out_of_sight`). `items` are what
+    /// the strip's row holds, in order, with the pinned tabs left out: they stand in a row of their own. The boxes of the chips are where the layout put them, without the scroll, which is
+    /// added here, as `strip_cut` does.
+    fn strip_beyond(&self, items: &[tabs::Item]) -> (strip_cut::Beyond, strip_cut::Beyond) {
+        let view = self.tab_scroll.bounds();
+        let (left, right) = (f32::from(view.origin.x), f32::from(view.origin.x + view.size.width));
+        let moved = f32::from(self.tab_scroll.offset().x);
+        let chips: Vec<strip_cut::Chip> = items
+            .iter()
+            .enumerate()
+            .map_while(|(slot, item)| {
+                let chip = self.tab_scroll.bounds_for_item(slot)?;
+                let tabs = match item {
+                    tabs::Item::Tab(_) => 1,
+                    tabs::Item::Folded { tabs, .. } | tabs::Item::Helpers { tabs, .. } => tabs.len(),
+                };
+                Some(strip_cut::Chip { from: f32::from(chip.origin.x) + moved, to: f32::from(chip.origin.x + chip.size.width) + moved, tabs })
+            })
+            .collect();
+        strip_cut::out_of_sight((left, right), &chips, crate::scale::lens(EDGE_FADE))
+    }
+
     /// Brings the chip of the tab at `ix` into view in the strip (the chip that stands for it, if it is folded). A tab the scope leaves out is nowhere in it.
     pub(super) fn scroll_to_tab(&self, ix: usize) {
         // The chips of the pinned tabs are in a row of their own, so the place in the strip is among the others.
@@ -2298,6 +2330,17 @@ fn tab_divider(theme: &Theme, chip: f32) -> gpui_kit::Div {
 
 /// How wide the fade is where the strip of tabs goes on past its edge.
 pub(super) const EDGE_FADE: f32 = 28.0;
+
+/// What the chip of all the tabs says under its name when the strip goes on past an end: a line for each end that has tabs out of sight, how many, and no line where all of them are in view.
+fn beyond_words((start, end): (strip_cut::Beyond, strip_cut::Beyond)) -> Vec<String> {
+    [
+        start.told().then(|| tr_n!(start.tabs, "{n} tab out of sight on the left", "{n} tabs out of sight on the left")),
+        end.told().then(|| tr_n!(end.tabs, "{n} tab out of sight on the right", "{n} tabs out of sight on the right")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
 
 /// The fade at one end of the strip, from the colour of the bar to nothing: what is beyond the edge goes into the bar and is not cut off. At the end of a capsule (`round`) its outer corners
 /// are round too (`Form::Press`, all the way, which the box clamps to half its height), so that its square corners do not stand out of the capsule's round end onto the bar.

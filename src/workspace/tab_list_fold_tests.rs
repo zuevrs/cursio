@@ -7,6 +7,7 @@ use super::popover_kit::{click, spots};
 use super::tab_list_rows_tests::{agent, middle_of, open, point_at, set, Opened};
 use super::*;
 use crate::wire::AgentState;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use crate::testkit::steps::settle;
 
@@ -103,10 +104,13 @@ fn the_chevron_is_drawn_under_the_pointer_only(cx: &mut TestAppContext) {
     assert_eq!(marked(cx, handle, "chevron"), Vec::<String>::new(), "at rest no heading has a chevron");
     let (x, y) = middle_of(cx, handle, "side-heading-0");
     point_at(cx, handle, x, y);
+    // MENDED to the new fact: the chevron comes in and goes out over the 120 ms of the list's own head (`quiet::reveal`), so the time of it passes before it is read.
+    settle(cx, handle);
     assert_eq!(marked(cx, handle, "chevron"), ["0"], "the heading that the pointer is on has its chevron, and no other");
     click(cx, handle, "side-heading-", "side-heading-0");
     assert_eq!(marked(cx, handle, "chevron"), ["0"], "the pointer stays on the heading that was pressed");
     point_at(cx, handle, 900.0, 600.0);
+    settle(cx, handle);
     assert_eq!(marked(cx, handle, "chevron"), Vec::<String>::new(), "the pointer is away and so is the chevron");
 }
 
@@ -165,6 +169,8 @@ fn a_plus_is_drawn_on_the_heading_of_a_project_under_the_pointer_and_on_no_other
     assert_eq!(plus_names(cx, handle), Vec::<String>::new(), "at rest no heading has a plus");
     let (x, y) = middle_of(cx, handle, "side-heading-0");
     point_at(cx, handle, x, y);
+    // MENDED to the new fact: the plus comes in and goes out over the 120 ms of the list's own head (`quiet::reveal`), so the time of it passes before it is read.
+    settle(cx, handle);
     assert_eq!(plus_names(cx, handle), ["side-project-new-0"], "the heading that the pointer is on has its plus, and no other");
     let seen = spots(cx, handle, "side-");
     let (heading, plus) = (seen["side-heading-0"], seen["side-project-new-0"]);
@@ -177,8 +183,10 @@ fn a_plus_is_drawn_on_the_heading_of_a_project_under_the_pointer_and_on_no_other
     // The heading of the tabs in no project is the third: no folder, nothing to open a tab in.
     let (x, y) = middle_of(cx, handle, "side-heading-2");
     point_at(cx, handle, x, y);
+    settle(cx, handle);
     assert_eq!(plus_names(cx, handle), Vec::<String>::new(), "no project, no plus");
     point_at(cx, handle, 900.0, 600.0);
+    settle(cx, handle);
     assert_eq!(plus_names(cx, handle), Vec::<String>::new(), "the pointer is away and so is the plus");
 }
 
@@ -190,6 +198,7 @@ fn a_press_on_the_plus_of_a_heading_opens_a_terminal_in_the_projects_folder_amon
     let (_guard, handle, view, _clock) = six_in(cx, &root, crate::config::NewTabOpens::Terminal);
     let (x, y) = middle_of(cx, handle, "side-heading-0");
     point_at(cx, handle, x, y);
+    settle(cx, handle);
     click(cx, handle, "side-project-new-", "side-project-new-0");
     cx.update(|cx| {
         let ws = view.read(cx);
@@ -211,6 +220,7 @@ fn where_a_new_tab_is_a_thread_the_plus_of_a_heading_opens_the_page_of_tiles_in_
     let (_guard, handle, view, _clock) = six_in(cx, &root, crate::config::NewTabOpens::Thread);
     let (x, y) = middle_of(cx, handle, "side-heading-0");
     point_at(cx, handle, x, y);
+    settle(cx, handle);
     click(cx, handle, "side-project-new-", "side-project-new-0");
     cx.update(|cx| {
         let ws = view.read(cx);
@@ -221,4 +231,37 @@ fn where_a_new_tab_is_a_thread_the_plus_of_a_heading_opens_the_page_of_tiles_in_
         assert_eq!(ws.tab_group(&ws.tabs[ws.active]), Some(root.as_path()), "and it stands with the project");
     });
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A key goes down in the window as the system hands it over, and the frame after it is drawn: the last thing that came to the window is a key.
+fn a_key_goes_down(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| {
+        let event = KeyDownEvent { keystroke: gpui_kit::Keystroke::parse("f13").unwrap(), is_held: false, prefer_character_input: false };
+        let _ = window.dispatch_event(gpui_kit::PlatformInput::KeyDown(event), cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// What the pointer on a heading brings the keyboard on the list brings: the arrow of the heading of the project that the list has picked a tab of (the tab in front), and no other heading's; it goes when the
+/// keyboard goes. A person with no pointer sees that the folder folds.
+#[gpui_kit::test]
+fn the_keyboard_on_the_list_brings_the_arrow_of_the_heading_of_the_project_of_the_tab_it_has_picked(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = six(cx);
+    assert_eq!(marked(cx, handle, "chevron"), Vec::<String>::new(), "at rest no heading has a chevron");
+    // The keyboard comes to the row of the tab in front, which is the first of the project `alpha`, and the last thing that came to the window is a key.
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| {
+            let front = ws.active;
+            ws.card_stop_handle(&format!("side-tab-{front}"), cx).focus(window, cx);
+        });
+    })
+    .expect("the window is open");
+    a_key_goes_down(cx, handle);
+    settle(cx, handle);
+    assert_eq!(marked(cx, handle, "chevron"), ["0"], "the keyboard is on the project alpha's tab: its heading has its arrow, and no other");
+    // The keyboard leaves the list: the arrow goes as it does when the pointer leaves.
+    cx.update_window(handle, |_, window, cx| window.blur(cx)).expect("the window is open");
+    settle(cx, handle);
+    assert_eq!(marked(cx, handle, "chevron"), Vec::<String>::new(), "the keyboard is away and so is the arrow");
 }
