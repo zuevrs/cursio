@@ -50,7 +50,7 @@ Five, 1270 by 760 pixels, in `launch/product-hunt/`, to be uploaded in this orde
 
 | File | What it shows | Made from |
 | --- | --- | --- |
-| `launch/product-hunt/01-hero.png` | the headline, the one sentence and the Board in three lanes: Needs you, Working and Done | `docs/img/social-preview.png` |
+| `launch/product-hunt/01-hero.png` | the headline, the one sentence and a Thread with its pull request open and ready to merge | `docs/img/social-preview.png` |
 | `launch/product-hunt/02-thread-at-work.png` | a Thread: Claude Code reads files, searches, edits two and runs the tests, with the field to write to it below | `docs/img/thread-at-work-dark.png` |
 | `launch/product-hunt/03-thread-asks.png` | a Thread where the agent asks to edit a file: the change as a diff, with Always allow, Reject and Allow | `docs/img/thread-asks-dark.png` |
 | `launch/product-hunt/04-branch-ready.png` | one task in its own worktree: three files changed, Review and Undo all, and the panel beside it saying it is ready to merge | `docs/img/branch-ready-dark.png` |
