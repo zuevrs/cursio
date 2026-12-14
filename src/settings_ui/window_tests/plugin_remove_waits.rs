@@ -73,7 +73,7 @@ fn a_plugin_that_stayed_says_why_in_its_card_and_can_be_removed_again(cx: &mut T
     let boxes = drawn(cx, handle);
     assert!(boxes.has("plugin-remove-stayed-notes"), "the card says why the plugin stayed; drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("plugins-progress"), "and the page does not say it a second time at its foot");
-    assert!(said(cx, &view).contains("plugin notes removal: stayed, The plugin was not removed: Permission denied"));
+    assert!(said(cx, &view).contains(&format!("plugin notes removal: stayed, {}", removal_stayed("Permission denied"))));
 
     // Asking again takes the old words away; a second yes is a second request.
     click(cx, handle, "plugin-remove-notes");
