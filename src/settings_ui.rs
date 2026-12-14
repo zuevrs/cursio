@@ -3180,7 +3180,7 @@ impl SettingsView {
                 cx.stop_propagation();
             }
             "down" | "up" if in_search && !self.results_shown.is_empty() => {
-                self.move_result(event.keystroke.key == "down", cx);
+                self.move_result(&event.keystroke.key, event.is_held, cx);
                 cx.stop_propagation();
             }
             // Back and Forward over the pages that were visited, as the keys of a browser's history are (`visits.rs`). Only the bare keys, and
@@ -5533,10 +5533,12 @@ impl SettingsView {
         true
     }
 
-    /// The keyboard goes to the next or the last of what was found.
-    fn move_result(&mut self, forward: bool, cx: &mut Context<Self>) {
-        let last = self.results_shown.len().saturating_sub(1);
-        self.cursor = if forward { (self.cursor + 1).min(last) } else { self.cursor.saturating_sub(1) };
+    /// The keyboard goes to the next or the previous line of what was found, round the ends as an arrow does everywhere (`controls::walk`: a held key stops at the end), and the line that
+    /// it comes to is brought into sight, as it is for the keys of the ends and the pages (`result_list_key`).
+    fn move_result(&mut self, key: &str, held: bool, cx: &mut Context<Self>) {
+        let Some(to) = controls::walk(key, self.cursor, self.results_shown.len(), held) else { return };
+        self.cursor = to;
+        self.scroll.scroll_to_item(self.cursor);
         cx.notify();
     }
 

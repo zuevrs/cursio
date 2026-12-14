@@ -50,3 +50,16 @@ fn the_field_still_moves_its_caret_and_the_chords_of_the_list_do_not_reach_it(cx
     assert_eq!(lit(cx, &view).0, lit(cx, &view).1 - 1, "and the chord went to the list");
     assert!(!at_end(cx), "and it did not move the caret to the end of the text, as the field would have");
 }
+
+#[gpui_kit::test]
+fn an_arrow_goes_round_at_the_ends_of_what_was_found(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = searched(cx, "terminal");
+    let (_, count) = lit(cx, &view);
+    assert!(count >= 3, "a word that many rows have finds a list: {count}");
+    tap(cx, handle, "up");
+    assert_eq!(lit(cx, &view).0, count - 1, "Up from the first line comes round to the last");
+    tap(cx, handle, "down");
+    assert_eq!(lit(cx, &view).0, 0, "and Down from the last comes round to the first");
+    tap(cx, handle, "down");
+    assert_eq!(lit(cx, &view).0, 1, "Down in the list goes one line on");
+}
