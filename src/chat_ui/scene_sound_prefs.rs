@@ -89,20 +89,43 @@ fn folder() -> Option<PathBuf> {
     }
 }
 
-/// What is chosen now: read from the file the first time it is asked, kept after that.
+/// What the file says is chosen, read the first time it is asked and kept after that; none while the state folder has not answered. The first look is asked in a frame (the speaker in the head of a Thread, the
+/// paint of a scene), so it is made on a thread of its own and waited for a blink at the most (`stuck_disk::looked_in`): a folder on a disk that does not answer would hold that frame for half a minute. A look
+/// that was not answered holds nothing, so that the next look asks again.
+fn known() -> Option<Prefs> {
+    if let Some(prefs) = HELD.with(|held| *held.borrow()) {
+        return Some(prefs);
+    }
+    let read = match folder() {
+        // No state folder: nothing was ever chosen.
+        None => Some(Prefs::default()),
+        Some(folder) => {
+            let file = folder.join(FILE);
+            let asked = file.clone();
+            crate::stuck_disk::looked_in("scene_sound", &file, move || std::fs::read_to_string(asked).ok().map(|text| Prefs::read(&text)).unwrap_or_default())
+        }
+    };
+    if let Some(prefs) = read {
+        HELD.with(|held| *held.borrow_mut() = Some(prefs));
+    }
+    read
+}
+
+/// What is chosen now: what the file says, and what nobody chose while the folder it is in has not answered.
 pub fn get() -> Prefs {
-    HELD.with(|held| {
-        *held.borrow_mut().get_or_insert_with(|| folder().and_then(|folder| std::fs::read_to_string(folder.join(FILE)).ok()).map(|text| Prefs::read(&text)).unwrap_or_default())
-    })
+    known().unwrap_or_default()
 }
 
 /// Changes what is chosen and keeps it: the file is written whole, at once, and not waited for (it is the window's thread that writes, once for a press). A file that cannot be written leaves the choice
-/// for this run all the same.
+/// for this run all the same, and so does one that has not been heard (`known`): nothing is written over what could not be read.
 pub fn change(edit: impl FnOnce(&mut Prefs)) -> Prefs {
-    let mut prefs = get();
+    let heard = known();
+    let mut prefs = heard.unwrap_or_default();
     edit(&mut prefs);
     HELD.with(|held| *held.borrow_mut() = Some(prefs));
-    if let Some(folder) = folder() {
+    if heard.is_some()
+        && let Some(folder) = folder()
+    {
         let _ = crate::atomic_file::write_quick(&folder.join(FILE), prefs.text().as_bytes(), crate::atomic_file::PRIVATE);
     }
     prefs

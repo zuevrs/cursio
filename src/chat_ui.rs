@@ -2600,3 +2600,7 @@ mod windows_path_words_tests;
 // The size that the code of a Thread is drawn at (`font.code_size`): the one it always was, and the lines of a command's well that are made of it.
 #[cfg(test)]
 mod code_size_tests;
+
+// What a frame of a Thread reads of the window's own files is bounded: a state folder that does not answer holds the first frame for a blink and none after it.
+#[cfg(test)]
+mod bounded_presses_tests;

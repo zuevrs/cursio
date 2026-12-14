@@ -121,12 +121,17 @@ fn read(path: &Path) -> Kept {
     std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).ok()).unwrap_or_default()
 }
 
-/// The table, read from the file the first time it is asked for.
+/// The table, read from the file the first time it is asked for. It is asked in every frame (`any`), so the first look at the file is made on a thread of its own and waited for a blink at the most
+/// (`stuck_disk::looked_in`): a state folder on a disk that does not answer would hold the first frame of a Thread for half a minute. Until the file has answered nobody has chosen a scene, and nothing is held,
+/// so the next frame asks again; a choice that is made reads the file for itself (`change`), so what was not read is never written over.
 fn table() -> Arc<Kept> {
     if let Some(kept) = held() {
         return kept;
     }
-    let kept = Arc::new(read(&file()));
+    let path = file();
+    let asked = path.clone();
+    let Some(kept) = crate::stuck_disk::looked_in("thread_scene", &path, move || read(&asked)) else { return Arc::new(Kept::default()) };
+    let kept = Arc::new(kept);
     hold(kept.clone());
     kept
 }
