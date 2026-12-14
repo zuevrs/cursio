@@ -2,6 +2,73 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out. Each version after the first begins with `In short`, a few lines that the card of an update in the window shows to a person who comes from an earlier version.
 
+## 0.1.0-alpha.14 - 2026-12-15
+
+### In short
+
+- Calls, plan limits and agent updates are told in plain words on every agent's rows
+- A window no longer waits on a home, a shell, a disk or a folder that does not answer
+- Settings give each agent one card, and every typed line is one form
+- Double-press the head of a pane to zoom it, and the Files panel's head to fill the window
+
+### Agents
+
+- Every agent: a failed call says it was attempted, a lost one says `Outcome unknown`, a call that waits for approval says so on its row, and a failed computer-use call is not called used
+- Every agent: plan limits are kept at hand and asked for in time, a plan window says when it will be full at its pace, and a press on the sign of Cursor Agent's plan says what it starts
+- Every agent: calls between agents are told in one voice on the rail, the Board and the Thread, and the row of a call to another agent shows the agent
+- Every agent: the model and how much it thinks show in one compact chip, the mode is in the model menu, and the model, effort and mode menu opens from the palette
+- Every agent: a session that is opening, or a start that runs on a far Computer, can be left with `Stop waiting`, a stalled turn can be tried again, and the Thread can return to the agent's own session
+- Every agent: `/ask` is offered only for an agent whose mode is named Ask
+- Every agent: an agent's adapter is fetched once, in the background, when the agent is put on, and the next Thread of Hermes Agent has its adapter held ahead
+- Updates page: every state of an agent's update shows, an update that changed nothing is said and not offered again, `Copy details` on a failed one says `Copied`, and old versions are removed with a line on why some stayed
+- Two copies of an agent: the window says which one runs and which only stands, and reads the versions again once the shell says which copy it runs
+- Claude Code: the rows of `ToolSearch` and `Monitor` show what they were given, and three more credit refusals count as limits of the plan
+- Codex: `Shift+Tab` walks Default and Plan in a Thread
+- Cursor Agent: its rows use the words of its updated program
+- omp: an eval cell and a command worded by intent show their code, a long call is read without copying all of it, and the settings list takes `Home`, `End` and the page keys
+- pi: its own screen shows the commands run when a session is opened, and a session that is opened again shows its thoughts and the compactions pi made
+- Gemini CLI: the arrow up brings back earlier prompts in a Thread, and the topic of a turn is the row, not its tool call
+- Hermes Agent: its skills are offered in the `/` menu of a Thread, a search that found nothing prints no line in its row, and a session is reopened without searching the PATH at each call
+- OpenCode: a Thread of OpenCode 2 keeps the model of its tab, and its own screen begins with the session alone unless the program is 1.x
+- OpenCode and pi: a typed `!` line is held to the way the other agents have
+
+### Thread
+
+- The context ring holds its last good reading while an agent works, is not drawn for a window the agent never counted, no longer wraps a huge count to nothing, and calms only where motion is shown
+- A Thread follows its end while the way back to the latest glides, and a reader keeps their place when a card or a waiting message arrives and when the box of a running command opens
+- The window stays quick while a long Thread with big answers loads, and a search of the words of Threads does not pause on a common beginning
+- A pasted picture is called by its name and not the hash of its file, dropped file names are quoted so that fish and zsh read them as typed, and the line about hidden characters on the paste card is in plain words
+- The pinned message and the context tray are calm cards, the card of an automation says who asks and what each answer did, `Always allow` names its scope even in a narrow card, and a permission card keeps the file at the end of a long path
+- A key that does nothing says why: `Command-/` over a Thread with no model menu, the thinking, mode and edit keys, a link that does not open, and a message too long to send
+- `Escape` puts away one thing at a time, with the agent's stop last, and a typed Return does not answer a card that comes up under it
+- `Stop the agent` is in the palette and the Edit menu and reaches the Thread beside a Terminal
+
+### The window
+
+- A pane zooms on a double press on its head, and the Files panel fills the window on a double press on its head and goes back on `Escape`
+- Quitting and closing: one question names the sessions and the program in the quick terminal, the card of an update asks before a restart ends a quick terminal program, and each press-twice question is in plain words
+- Settings: each agent has one card with its accounts and plan, every typed line is one form, Customize shows the list and the open thing side by side, and the Russian words are shorter so that no name or hint is cut
+- The palette finds profiles and the accounts page by login, logout and sign in, tidies the window with nothing open, has rows to resume at the limit reset and to compact context, keeps `Float pane` and `New floating pane` listed with a reason where a press would do nothing, and finds names typed on the other keyboard layout in more lists
+- The keyboard goes back to the previous pane when a pane closes and stays in place when the panes of a helper or a Computer arrive
+- Hovered rows, tabs and menu choices draw in one quiet fill, faint text on the picked tab stays readable in light looks, and the thinking bars are wider
+- A pane that cannot float is greyed with the whole reason, in the menu and by key, and a head shows only what a pane's name leaves out of its folder
+- Before a Worktree is archived the window says which git-ignored files go with it
+- A Manager's finished helpers are told as one notice, and a pointed Board card lights by its own tone
+
+### The Browser
+
+- A page that failed says why in one plain sentence, a page's script no longer opens a tab nobody asked for, and a blocked window or an address that leaves the web is said
+- The address field says plainly why it refuses a line, the refusal of a link scheme opens with the Browser, and `Back`, `Forward` and `Reload` dim when the page has nowhere to go
+
+### Computers
+
+- An ssh question says that `Esc` puts it away and ssh keeps waiting; the computer comes first when a reconnect fails, and `Retry` on a failed Cursio download fetches the file again
+- `Update` and `Install` on a computer name Cursio, a picture or a file that cannot go to another Computer says why, and an update that a server never answered is told
+
+### Speed
+
+- Presses, Thread frames, the lists of agents and Settings, the account of a project, the kind of Cursor Agent and a port opened in the Browser no longer wait on a home, a shell, a state folder or a folder of PATH that does not answer; what the window needs is kept from the last answer
+
 ## 0.1.0-alpha.13 - 2026-12-13
 
 ### In short
