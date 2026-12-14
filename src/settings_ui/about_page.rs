@@ -431,6 +431,9 @@ pub(super) struct About {
     pub(super) path_copied: bool,
     /// The same for `Copy version` on the row `Version`.
     pub(super) version_copied: bool,
+    /// The row and the words of the last `Copy details` on a row of the Updates page that failed: that button says `Copied` while the words it would copy are these words, and offers the copy again
+    /// where the fault reads another way. Kept when the page is read again, for what is copied stays on the clipboard.
+    pub(super) details_copied: Option<(String, String)>,
     /// The sentence that the last press of `Check now` came to (`update_check::now::said`), while the settings are open: it stands under the
     /// words of the row `Look for updates`. A press that is still out is `checking`.
     pub(super) checked: Option<String>,
@@ -501,6 +504,7 @@ impl About {
             held: Vec::new(),
             path_copied: false,
             version_copied: false,
+            details_copied: None,
             checked: None,
             checking: false,
             answered: 0,
@@ -540,7 +544,7 @@ impl About {
         let stamp = std::env::current_exe().ok().and_then(|exe| official::stamp(&installed, &exe));
         // A build that is told no repository (a build of the source) has no release to be checked against, as one that holds no key has none.
         let official = official::standing(&record, &installed, stamp.as_deref(), on, repo.is_some() && signed::this_build_key().is_some());
-        About { installed, newer, agents, looks, newest_bad, stuck, held, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, end: End::Rest, counts: None, opens_again: false, end_failed: None, log: ServerLog::default(), inside: Told::default(), follows: None, wait_timer: None }
+        About { installed, newer, agents, looks, newest_bad, stuck, held, path_copied: false, version_copied: false, details_copied: None, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, end: End::Rest, counts: None, opens_again: false, end_failed: None, log: ServerLog::default(), inside: Told::default(), follows: None, wait_timer: None }
     }
 
     /// `5 minutes ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
@@ -560,6 +564,7 @@ impl About {
         About {
             checked: self.checked.clone(),
             checking: self.checking,
+            details_copied: self.details_copied.clone(),
             told: self.told.clone(),
             said: self.said.clone(),
             server: self.server.clone(),

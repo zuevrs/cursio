@@ -1007,3 +1007,5 @@ mod computers_set_up_ends;
 mod one_card;
 // The Updates page while the wait for a server that said nothing runs out: one timer draws it again when the wait ends, and none runs while nothing waits.
 mod kept_answer_tests;
+// `Copy details` on a failed row of the Updates page says `Copied` once the words are on the clipboard, and offers the copy again for a fault that reads another way.
+mod updates_copy_details;

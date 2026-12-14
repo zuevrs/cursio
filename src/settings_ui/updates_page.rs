@@ -223,6 +223,15 @@ pub(super) enum Press {
     Terminal,
 }
 
+/// What the button `Copy details` of the row `row` says, when the words it would copy are `words` and `last` is what it copied last: `Copied` while that is the same row with the same words (they are on the
+/// clipboard), and `Copy details` for anything else, so that a fault that reads another way is copied again.
+pub(super) fn copy_details_label(last: Option<&(String, String)>, row: &str, words: &str) -> &'static str {
+    match last {
+        Some((copied_row, copied)) if copied_row == row && copied == words => tr!("Copied"),
+        _ => tr!("Copy details"),
+    }
+}
+
 /// What the row of an agent says and offers, before it is drawn.
 pub(super) struct AgentRow {
     pub(super) says: Says,
@@ -254,9 +263,16 @@ impl SettingsView {
         named(widgets::button(id, label, kind, self.theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| press(this, window, cx))), move || probe).into_any_element()
     }
 
-    /// `Copy details` on a row that failed: the record's own words of the fault go on the clipboard, for a person who tells it to someone (the line under the name says it in plain words).
+    /// `Copy details` on a row that failed: the record's own words of the fault go on the clipboard, for a person who tells it to someone (the line under the name says it in plain words). The button says
+    /// `Copied` after the press, as every other copy button of the settings does, for as long as those words are what the row would copy.
     fn updates_copy_button(&self, key: &str, words: String, cx: &mut Context<Self>) -> AnyElement {
-        self.updates_button(format!("updates-copy-{key}"), tr!("Copy details"), Kind::Quiet, cx, move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(words.clone())))
+        let label = copy_details_label(self.about.details_copied.as_ref(), key, &words);
+        let row = key.to_string();
+        self.updates_button(format!("updates-copy-{key}"), label, Kind::Quiet, cx, move |this, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(words.clone()));
+            this.about.details_copied = Some((row.clone(), words.clone()));
+            cx.notify();
+        })
     }
 
     /// The stage of the update from the window, where the window told one and it is of the newest version that the page names (a stage of another version is news of something else).
