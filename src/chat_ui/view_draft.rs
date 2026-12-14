@@ -1037,15 +1037,15 @@ impl ChatView {
         // The look at what each helper's card holds, to know when a helper last spoke (a helper whose call never ends goes quiet, and the row says so).
         subagent_card::note_words(&mut self.helper_spoke, &log.items, &self.tree, &self.took, std::time::Instant::now());
         // What the agent wrote since the last look, and any message taken from the queue into the transcript, count for a reader who is away
-        // from the end of the conversation: away is further than a row, or than `motion::NEAR_END` if the row is a tall one, from it (see `motion::at_the_end`). A turn that the reader sent straight
+        // from the end of the conversation: away is further than `scroller::RETAKE` from it, the measure of the way back to the latest (see `motion::at_the_end`). A turn that the reader sent straight
         // into the transcript goes to the end whatever they were reading; a message taken from the queue and what the agent does go there only
         // while the reader is at the end.
         let (came, arrived, took_queued) = motion::arrived_drawn(&log.items, seen.max(from), waiting, self.waiting);
         // The message that the reader sent, once it is among the items, is no longer in flight (see `latest`).
         self.rest.latest.arrived(&log.items);
-        // The end that the reader is at is the end of what is drawn: the messages that wait, at the end of the items, have no row.
-        let end = last_drawn(&slots).and_then(|last| self.spans.borrow().end_of(last));
-        let goes = motion::goes_to_end(came, end);
+        // The end that the reader is at is the end of the list, as far below its box as the way back to the latest counts it (`below`): the same for a last row that is drawn and for one that is
+        // laid out for its overdraw only, and for an item that has no row (a message that waits, a question).
+        let goes = motion::goes_to_end(came, Some(self.list.read(cx).below()));
         self.told = told;
         let scrolled_up = self.reader_is_away(cx);
         // What waited was taken back: only the rows from the first that is not as it was are told as new, and what was opened stays

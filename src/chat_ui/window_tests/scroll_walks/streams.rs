@@ -10,8 +10,8 @@
 //! What the walks did find moved a reader, and not by a height: `motion::at_the_end` said that a reader is at the end of the conversation when it is no further below the list than ONE ROW, and the
 //! last row is the answer that is written, which is a line taller in each frame. A reader who stood 20 points over the end and let ten lines come in under him was still "within a row" of it (the
 //! row was 830 points), so the row that came when the answer was long enough to be cut into rows took him to the end, 300 points in one frame, and he followed the writing from there:
-//! `f_ends_*` were red with 55 of 161 frames that moved the rows by more than the hand gave, 68.5 points at the most. The way is the row's and no more than `NEAR_END` now, and these walks pin it;
-//! their control (`x_ends_one_row_60`) takes the rule of one row back for a walk and sees the jump.
+//! `f_ends_*` were red with 55 of 161 frames that moved the rows by more than the hand gave, 68.5 points at the most. The way was cut to the row's and no more than two lines then, and is `RETAKE` now
+//! (the measure of the arrow of the way back, `motion::at_the_end`): these walks pin it; their control (`x_ends_one_row_60`) lets the list take every reader for one at the end for a walk and sees the jump.
 //!
 //! The body is measured by the box that the paint names `chat-said-N` (the answer and not the room under it), the row of a thought or of a call by how tall the list keeps the last row.
 
@@ -318,7 +318,7 @@ fn the_next_piece(k: usize) -> Event {
 /// The readers of the answer that is cut are therefore far over the end, 400 points and more (a reader at 250 points, 23 beyond the room of that day, was the walk of the edge itself, and the
 /// look of the live line took it from the edge: that walk was a pin of a gap and is deleted, not moved). It gives back the walk and whether the list follows the end when it is over (a reader
 /// who has left the end is not taken back to it by what is written under him).
-/// What was found (`NEAR_END`): the reader who stood 20 points over the end and let the answer grow ten lines under him was "within a row" of the end, the row being the answer, and the row
+/// What was found (the rule of one row): the reader who stood 20 points over the end and let the answer grow ten lines under him was "within a row" of the end, the row being the answer, and the row
 /// that came took him to the end, 300 points in one frame, and he followed the writing from there: 55 of 161 frames moved the rows by more than the hand gave, by 68.5 points at the most.
 fn ends_in_sight(cx: &mut TestAppContext, name: &str, split: bool, above: f32) -> (Walk, bool) {
     let opened = open_the_thread(cx, BIG, answer_at_work(split));
@@ -362,56 +362,62 @@ fn a_turn_that_ends_with_its_end_under_a_reader_who_has_left_it_moves_nothing_in
     }
 }
 
-/// The control of the walk above: the list that takes the end to be as far as the last row is high, as it did before `NEAR_END` (and the last row is the answer that is written), carries the reader
-/// who has let the answer grow under him to the end by the row that comes, and the walk sees it. If this does not jump, the green of the walk is for want of looking and not for what the list does.
+/// The control of the walk above: the list that takes every reader for one who is at the end (a reach that nothing is further than, in place of `RETAKE`) carries the reader who has let the answer grow
+/// under him to the end by the row that comes, and the walk sees it. If this does not jump, the green of the walk is for want of looking and not for what the list does. (It stood as the list that takes
+/// the end to be a row away, which is a rule that the list has not got any more: what it controls is the walk, and the jump that the walk was written for is the same.)
 #[gpui_kit::test]
-fn a_list_that_takes_the_end_to_be_a_row_away_is_seen_to_jump_by_the_walk_of_the_turn_that_ends(cx: &mut TestAppContext) {
-    crate::chat_ui::motion::reach_of_one_row(true);
-    let (ends, follows) = ends_in_sight(cx, "x_ends_one_row_60", false, 60.0);
-    crate::chat_ui::motion::reach_of_one_row(false);
+fn a_list_that_takes_every_reader_for_one_at_the_end_is_seen_to_jump_by_the_walk_of_the_turn_that_ends(cx: &mut TestAppContext) {
+    let (ends, follows) = {
+        let _reach = Reach::of(f32::MAX);
+        ends_in_sight(cx, "x_ends_one_row_60", false, 60.0)
+    };
     assert!(follows, "the row that came took the reader to the end, and the list went on with the writing");
     assert!(ends.jumps > 0, "and the walk sees it: {} frames of {}", ends.jumps, ends.frames);
     assert!(ends.worst.abs() > 20.0, "by more than a line: {:+.1}", ends.worst);
 }
 
-/// A row comes to an answer that is cut into rows, while the end of the answer is `wanted` points below the list: the reader climbs from the end a turn of a pad (ten points) at a time until it
-/// is, whatever the room under the end is. What comes back: how far the end was below the list and how high its last row was (the two numbers that `motion::at_the_end` asks), whether the
-/// list follows the end after the row came, and where the list stood before and after.
-fn a_row_comes(cx: &mut TestAppContext, wanted: std::ops::Range<f32>) -> (f32, f32, bool, (usize, f32), (usize, f32)) {
+/// A row comes to an answer that is cut into rows, while the end of the list is `wanted` points below its box (`below`, the measure that `motion::at_the_end` and the way back ask): the reader
+/// climbs from the end by two points of a pad at a time until it is, and rests his hand for `rest` ms (a list does not take the end for a hand that left it less than a moment ago: only a row can).
+/// What comes back: how far the end was below the list, whether the list follows the end after the row came, and where the list stood before and after.
+fn a_row_comes(cx: &mut TestAppContext, wanted: std::ops::Range<f32>, rest: u64) -> (f32, bool, (usize, f32), (usize, f32)) {
     let opened = open_the_thread(cx, BIG, answer_at_work(true));
     opened.to_the_end(cx);
-    let item = cx.update(|cx| opened.view.read(cx).terminal.read(cx).chat().expect("the Thread is a chat").items.len() - 1);
-    let end_now = |cx: &mut TestAppContext| cx.update(|cx| opened.view.read(cx).spans.borrow().end_of(item));
-    for _ in 0..200 {
-        if end_now(cx).is_some_and(|(below, _)| wanted.contains(&below)) {
+    let below = |cx: &mut TestAppContext| cx.update(|cx| opened.view.read(cx).list.read(cx).below());
+    for _ in 0..400 {
+        if wanted.contains(&below(cx)) {
             break;
         }
-        opened.wheel(cx, Wheel::Pixels(10.0));
+        opened.wheel(cx, Wheel::Pixels(2.0));
         opened.frame(cx);
     }
-    opened.settle(cx, 600);
-    let (below, row) = end_now(cx).expect("the end of the answer is drawn");
-    assert!(wanted.contains(&below), "the reader climbed to where the end is {wanted:?} below the list, and it is {below} (a row of {row})");
+    if rest > 0 {
+        opened.settle(cx, rest);
+    }
+    let at = below(cx);
+    assert!(wanted.contains(&at), "the reader climbed to where the end is {wanted:?} below the list, and it is {at}");
     let before = look(&opened, cx);
     hear(cx, opened.handle, &opened.terminal, &opened.view, vec![said("\n\nA new paragraph of the answer.".to_string(), false)]);
     for _ in 0..3 {
         opened.frame(cx);
     }
     let after = look(&opened, cx);
-    eprintln!("a_row_comes\tthe end {below:.1} below the list, its row {row:.1} high\tfollows {}\tbefore {:?}\tafter {:?}", after.snap.follows, before.anchor, after.anchor);
-    (below, row, after.snap.follows, before.anchor, after.anchor)
+    eprintln!("a_row_comes\tthe end {at:.1} below the list\tfollows {}\tbefore {:?}\tafter {:?}", after.snap.follows, before.anchor, after.anchor);
+    (at, after.snap.follows, before.anchor, after.anchor)
 }
 
+/// Mended to the new fact (the table of `stays_put.rs` found it): a row that came took a reader who was as far as two lines (48 points) over the end to the end, with the arrow of the way back on his
+/// screen, and what he read moved. The list takes the end for a reader who is within `RETAKE` of it and has his hand on the list, which is the way that a hand that comes down is given the end back
+/// and the way that the arrow is not shown, and leaves any other where he is: eight points over the end is a reader who has the arrow, and so is one who is sixty.
 #[gpui_kit::test]
-fn a_row_that_comes_takes_a_reader_who_is_a_few_points_over_the_end_with_it_and_leaves_one_who_is_further_up_where_he_is(cx: &mut TestAppContext) {
-    let near = crate::chat_ui::motion::NEAR_END;
-    // Within the way that was always allowed: the end is under the list by less than two lines.
-    let (below, _, follows, ..) = a_row_comes(cx, 8.0..near - 8.0);
-    assert!(below > 0.0 && below <= near, "the reader is a few points over the end of the answer, within {near}: {below}");
-    assert!(follows, "and the list goes with the row that came, as it always did for such a reader");
-    // Beyond the way that is allowed now and within the row, which is what the rule of one row took to the end: 60 points under the list, and the last row is the answer and the room.
-    let (below, row, follows, before, after) = a_row_comes(cx, 60.0..80.0);
-    assert!(below > near && below < row, "the reader is further than {near} over the end and nearer than the row of {row}, which the rule of one row took to the end: {below}");
-    assert!(!follows, "the row that came does not take him to the end");
-    assert_eq!(before, after, "and the list stands where it stood: it was at {before:?} and is at {after:?}");
+fn a_row_that_comes_takes_a_reader_who_is_within_four_points_of_the_end_with_it_and_leaves_one_who_is_further_up_where_he_is(cx: &mut TestAppContext) {
+    let retake = crate::chat_ui::scroller::RETAKE;
+    let (below, follows, ..) = a_row_comes(cx, 1.0..retake - 0.5, 0);
+    assert!(below > 0.0 && below <= retake, "the reader is a few points over the end of the answer, within {retake}: {below}");
+    assert!(follows, "and the list goes with the row that came, as the arrow was not shown for him");
+    for (name, wanted) in [("a few points more", 8.0..40.0), ("a row of the old rule", 60.0..80.0)] {
+        let (below, follows, before, after) = a_row_comes(cx, wanted, 600);
+        assert!(below > retake, "{name}: the reader is further than {retake} over the end: {below}");
+        assert!(!follows, "{name}: the row that came does not take him to the end");
+        assert_eq!(before, after, "{name}: and the list stands where it stood: it was at {before:?} and is at {after:?}");
+    }
 }

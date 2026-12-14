@@ -1022,3 +1022,5 @@ mod arrow_stream;
 mod agent_deed;
 // A key of the field that finds nothing to do (the model's menu where the chip has none) says why in a note of the Thread, and does not go quiet.
 mod key_says_why;
+// The Thread keeps the reader's place while an agent works, for every change of height that can come while he reads and every place he can be in.
+mod stays_put;

@@ -328,6 +328,22 @@ impl Opened {
     }
 }
 
+/// The list takes the end to be as far as `points` below it for a reader to be at it, for as long as this is held (`motion::reach_in_test`): the controls that show what a rule of that kind did to the rows.
+pub(super) struct Reach;
+
+impl Reach {
+    pub(super) fn of(points: f32) -> Self {
+        crate::chat_ui::motion::reach_in_test(Some(points));
+        Self
+    }
+}
+
+impl Drop for Reach {
+    fn drop(&mut self) {
+        crate::chat_ui::motion::reach_in_test(None);
+    }
+}
+
 /// What the last frame drew.
 pub(super) fn snap(view: &Entity<ChatView>, cx: &App) -> Snap {
     let this = view.read(cx);
@@ -365,9 +381,19 @@ pub(super) struct Scene {
 }
 
 impl Scene {
-    pub(super) fn open(&self, cx: &mut TestAppContext, (width, height): (f32, f32)) -> Opened {
+    pub(super) fn open(&self, cx: &mut TestAppContext, pane: (f32, f32)) -> Opened {
+        self.open_as(cx, pane, false)
+    }
+
+    /// `open`, with the work of a turn set as a person's Thread has it (`Calls::Grouped`): a run of calls is one closed line, where a test's Thread has a row for each call.
+    pub(super) fn open_grouped(&self, cx: &mut TestAppContext, pane: (f32, f32)) -> Opened {
+        self.open_as(cx, pane, true)
+    }
+
+    fn open_as(&self, cx: &mut TestAppContext, (width, height): (f32, f32), grouped: bool) -> Opened {
         let clock = crate::widgets::step_clock_in_test();
-        let (guard, handle, terminal, view) = chat_window(cx, true, self.history.clone());
+        let (guard, handle, terminal, view) =
+            if grouped { grouped_window(cx, true, self.history.clone()) } else { chat_window(cx, true, self.history.clone()) };
         let opened = Opened { handle, terminal, view, _clock: clock, _guard: guard };
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(width), px(height)));

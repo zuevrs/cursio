@@ -187,46 +187,42 @@ pub(super) enum Came {
     You,
 }
 
-/// How far below the list the end may be for the reader to be at it, in points: two lines of the Thread's prose. A scroll that a trackpad makes of itself is a few points and a notch of the
-/// wheel is a line. A last row that is tall is no measure of the end: an answer that is written grows its last row by a line in each frame, and the reader who stood 20 points over the end and
-/// let ten lines come in under him was still "within a row" of it, so that the next row of the answer took him to the end, 300 points in one frame, while he read.
-pub(super) const NEAR_END: f32 = 48.0;
-
-/// Whether the reader is at the end of the conversation, for what comes after it: the end is no further below the list than one row, and no further than `NEAR_END`
-/// (`end` is how far, and how high the last row is: a scroll of less than a row, as a trackpad makes of itself, has not left the end, and a scroll of more than a few lines has,
-/// whatever the row). An end that is not in sight is far.
-pub(super) fn at_the_end(end: Option<(f32, f32)>) -> bool {
-    end.is_some_and(|(below, row)| below <= reach_of(row))
+/// Whether the reader is at the end of the conversation, for what comes after it: the end is no further below the list than `RETAKE` points, Cursor's `nearBottomThresholdPx` (4, `bottom-pin`).
+/// That is the way that a hand which comes down is given the end back by, and the one that the arrow of the way back to the latest counts the reader as being at it (`below` is
+/// `MessageScrollerState::below`: the same whether the last row is drawn or is laid out for its overdraw only, as the last row of an answer that is written is). A reader that the arrow
+/// offers the way back to is never carried there by what comes: a reach of a row, or of two lines, measured to the end of the last row that was drawn, took a reader who stood 10 points
+/// over the end, with the arrow on his screen, to it with the next row, with a message of his own that waits, or with a question that has no row, and what he read moved.
+pub(super) fn at_the_end(below: f32) -> bool {
+    below <= reach()
 }
 
 #[cfg(test)]
 thread_local! {
-    /// Whether the end is as far as the last row is high in this thread, as it was before `NEAR_END`: the walk that shows what the cap was for turns it on
-    /// (`window_tests/scroll_walks/streams.rs`).
-    static ONE_ROW_AWAY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// How far below the list the end may be in this thread for the reader to be at it, in place of `RETAKE`: the table of `window_tests/stays_put.rs` widens it to see what a list that takes a
+    /// reader a few lines over the end with whatever comes does to the rows that he reads.
+    static REACH: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
 }
 
-/// The reader is at the end while it is no further than the last row is high (`on`), which is what the list took for the end before `NEAR_END`: for the walk that shows the jump without the cap.
+/// The end is as far as `points` below the list for the reader to be at it in this thread (`None`: as far as `RETAKE`): for the control of the table that shows the jump this ends.
 #[cfg(test)]
-pub(super) fn reach_of_one_row(on: bool) {
-    ONE_ROW_AWAY.with(|set| set.set(on));
+pub(super) fn reach_in_test(points: Option<f32>) {
+    REACH.with(|set| set.set(points));
 }
 
-/// How far below the list the end of a last row that is `row` high may be for the reader to be at it: the row's height, and no more than `NEAR_END`.
-fn reach_of(row: f32) -> f32 {
+fn reach() -> f32 {
     #[cfg(test)]
     {
-        if ONE_ROW_AWAY.with(std::cell::Cell::get) {
-            return row;
+        if let Some(points) = REACH.with(std::cell::Cell::get) {
+            return points;
         }
     }
-    row.min(NEAR_END)
+    scroller::RETAKE
 }
 
 /// Whether the list goes to the end for what came: for a turn of the reader's always, and for what the agent does only while the reader is
-/// at the end (the list does not move under someone who scrolled up to read).
-pub(super) fn goes_to_end(came: Came, end: Option<(f32, f32)>) -> bool {
-    came == Came::You || at_the_end(end)
+/// at the end (the list does not move under someone who scrolled up to read). `below` is how far the end of the list is below its box.
+pub(super) fn goes_to_end(came: Came, below: Option<f32>) -> bool {
+    came == Came::You || below.is_some_and(at_the_end)
 }
 
 /// How many messages wait behind the way back to the latest, when `came` more were written: those that came while the reader was away from
@@ -878,25 +874,40 @@ mod tests {
 
     #[test]
     fn a_turn_of_the_readers_own_always_goes_to_the_end() {
-        assert!(goes_to_end(Came::You, Some((0.0, 40.0))));
-        assert!(goes_to_end(Came::You, Some((4_000.0, 40.0))), "from far above, where they were reading");
+        assert!(goes_to_end(Came::You, Some(0.0)));
+        assert!(goes_to_end(Came::You, Some(4_000.0)), "from far above, where they were reading");
         assert!(goes_to_end(Came::You, None), "from further than the rows that are built");
     }
 
+    /// Mended to the new fact (the table of `window_tests/stays_put.rs` found it): what the agent does, a message of the reader's own that waits and a question took a reader who was
+    /// as far as a row, or two lines (48 points), over the end to the end, with the way back to it shown on his screen, and what he read moved. The way is `RETAKE` now, the measure that the
+    /// way back asks, and nothing more: a reader who has the arrow is not carried.
     #[test]
-    fn what_the_agent_does_goes_to_the_end_only_while_the_reader_is_within_a_row_of_it() {
-        assert!(goes_to_end(Came::Agent, Some((0.0, 40.0))), "at the end");
-        assert!(goes_to_end(Came::Agent, Some((40.0, 40.0))), "a row away is still at the end");
-        assert!(!goes_to_end(Came::Agent, Some((40.5, 40.0))), "more than a row away has left it");
-        assert!(!goes_to_end(Came::Agent, Some((600.0, 90.0))), "scrolled up to read");
+    fn what_the_agent_does_goes_to_the_end_only_while_the_reader_is_at_it_as_the_way_back_counts() {
+        use super::scroller::RETAKE;
+        let table = [
+            (0.0, true, "at the end"),
+            (RETAKE, true, "the way that a hand that comes down is given the end back"),
+            (RETAKE + 0.5, false, "a hair over it has the way back, and is not carried"),
+            (10.0, false, "a pad that went up a few points: the arrow is shown, the rows stay"),
+            (24.0, false, "a line, which a short last row used to be taken for the end from"),
+            (48.0, false, "two lines, which a tall last row was"),
+            (600.0, false, "scrolled up to read"),
+        ];
+        for (below, goes, why) in table {
+            assert_eq!(goes_to_end(Came::Agent, Some(below)), goes, "{below} points over the end: {why}");
+            assert_eq!(at_the_end(below), goes, "{below}: {why}");
+        }
         assert!(!goes_to_end(Came::Agent, None), "the end is not even in sight");
-        // Mended to the new fact (the walks of `scroll_walks/streams.rs` found it, the owner's A986c): a tall last row used to be a long way to be from the end and still be at it (a reader 200
-        // points over a row of 300 was), and a row of an answer that is written is as tall as the answer, so a reader who had let ten lines come in under him was carried to the end, 300 points in
-        // one frame, by the next row. The way is the row's, and no more than `NEAR_END`: a short row is a short way, a tall one is two lines.
-        assert!(!at_the_end(Some((200.0, 300.0))), "200 points over a tall row has left the end");
-        assert!(at_the_end(Some((NEAR_END, 300.0))) && !at_the_end(Some((NEAR_END + 0.5, 300.0))), "a tall row gives two lines and no more");
-        assert!(at_the_end(Some((24.0, 24.0))) && !at_the_end(Some((24.5, 24.0))), "a short row is its own way, as it was");
-        assert!(!at_the_end(Some((200.0, 24.0))));
+    }
+
+    #[test]
+    fn a_list_that_is_given_a_reach_takes_the_end_to_be_that_far_for_the_thread_that_asked() {
+        reach_in_test(Some(48.0));
+        let wide = (at_the_end(48.0), at_the_end(48.5));
+        reach_in_test(None);
+        assert_eq!(wide, (true, false));
+        assert!(!at_the_end(48.0), "and the reach is `RETAKE` again when it is let go");
     }
 
     #[test]
