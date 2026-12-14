@@ -101,7 +101,8 @@ impl Workspace {
         }));
         // Escape lets go of a pane that is being carried (the drag ends, nothing moves), and is not typed into the pane under it. With
         // nothing carried it puts away the card that the head of the pane the keyboard is in has open (`escape_card`), also before the
-        // program in the pane is given the key.
+        // program in the pane is given the key. The window's other Escapes that are asked for before a pane has the key are in the same
+        // chain, so that one press puts away one of them and not two: the card, the wait of a switch, the line that waits for an answer, the pair that leaves Zen.
         let carrier = cx.entity().downgrade();
         let mine = window.window_handle();
         subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
@@ -126,8 +127,13 @@ impl Workspace {
             } else if window.window_handle() == mine && !event.keystroke.modifiers.modified() {
                 // The card that a hover opened beside a row of the list goes too; the key is not taken by it.
                 let _ = carrier.update(cx, |this, cx| this.beside_escape(cx));
-                // Or, while the wait of a switch is shown in the head of that pane, it goes back (`escape_switch`).
-                let put_away = carrier.update(cx, |this, cx| this.escape_card(window, cx) || this.escape_switch(window, cx)).unwrap_or(false);
+                // Or, while the wait of a switch is shown in the head of that pane, it goes back (`escape_switch`); or the line that waits for an answer is put away, wherever the keyboard
+                // is (`notice_escaped`); or it is the second of the two that leave Zen (`zen_escape`).
+                let put_away = carrier
+                    .update(cx, |this, cx| {
+                        this.escape_card(window, cx) || this.escape_switch(window, cx) || this.notice_escaped(window, cx) || this.zen_escape(window, cx)
+                    })
+                    .unwrap_or(false);
                 if put_away {
                     cx.stop_propagation();
                 }

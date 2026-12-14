@@ -163,18 +163,47 @@ impl Workspace {
         }
     }
 
-    /// Escape lets the chosen tabs go, and the chosen rows of the Sessions list (`session_select`). It only looks at the key: the key goes on to whoever it is for. The rows of the card
-    /// of the strip, with the keyboard in them, are the exception: their own key lets them go (`sessions_list_key`) and the card stays for that press, so that one Escape does not do
-    /// both and the next is the one that shuts the card.
+    /// Whether Escape has something of the window's own to put away before it is anyone else's: the tabs or the rows of the Sessions list that are chosen, the drawer of a hidden list or the
+    /// strip of hidden tabs that was brought. The root says so in its key context (`root_context`), and the field of a Thread, which is asked for Escape before these hear the key, leaves it
+    /// to them where the agent works: the press that meant "let go of these" does not stop it.
+    pub(super) fn escape_is_the_windows(&self) -> bool {
+        !self.chosen.is_empty() || self.rows_are_chosen() || self.drawer_has_the_escape() || self.strip_has_the_escape()
+    }
+
+    /// The key context of the window's root: `Workspace`, and `WINDOW_ESCAPE` in it while Escape is the window's first (`escape_is_the_windows`).
+    pub(super) fn root_context(&self) -> gpui_kit::KeyContext {
+        let mut context = gpui_kit::KeyContext::parse(stringify!(Workspace)).unwrap_or_default();
+        if self.escape_is_the_windows() {
+            context.add(crate::chat_ui::WINDOW_ESCAPE);
+        }
+        context
+    }
+
+    /// Escape lets the chosen tabs go, and the chosen rows of the Sessions list (`session_select`), and then the key is used up: the pane under it (an agent that Escape interrupts, vim) is not sent a
+    /// key that only meant "let go of these", and the drawer of a hidden list stays for the next one. What stands over the window has the first Escape (`escape_has_a_layer`) and the choice the
+    /// next. The rows of the card of the strip, with the keyboard in them, are the exception: their own key lets them go (`sessions_list_key`) and the card stays for that press, so that one
+    /// Escape does not do both and the next is the one that shuts the card; the key goes on to the card then.
     pub(super) fn chosen_key(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
-        if event.keystroke.key == "escape" {
-            if !self.chosen.is_empty() {
-                self.chosen.clear();
-                cx.notify();
-            }
-            if !(self.sessions_card_open() && self.sessions_list_has_keys(window, cx)) {
-                self.rows_let_go(cx);
-            }
+        if event.keystroke.key != "escape" {
+            return;
+        }
+        let held = &event.keystroke.modifiers;
+        let plain = !(held.control || held.alt || held.platform || held.shift || held.function);
+        if plain && self.escape_has_a_layer(window, cx) {
+            return;
+        }
+        let in_the_card = self.sessions_card_open() && self.sessions_list_has_keys(window, cx);
+        let mut let_go = false;
+        if !self.chosen.is_empty() {
+            self.chosen.clear();
+            let_go = true;
+            cx.notify();
+        }
+        if !in_the_card {
+            let_go |= self.rows_let_go(cx);
+        }
+        if let_go && plain && !in_the_card {
+            cx.stop_propagation();
         }
     }
 

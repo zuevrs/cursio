@@ -28,6 +28,16 @@ pub(super) fn item_of_stop(name: &str) -> Option<usize> {
     ["msg-row-", "tool-open-", "thought-open-", "chat-fold-"].iter().find_map(|prefix| name.strip_prefix(prefix)).and_then(|rest| rest.parse().ok())
 }
 
+/// The word that the window puts in the key context of its root while Escape has something of the window's own to put away before it is the agent's (the tabs that are chosen, a list or a strip
+/// that was brought). The field of a Thread is asked for Escape before the window's own handlers hear the key; with this word in the context it leaves the key to them, and the press that
+/// meant "let go of these" does not stop the agent that works.
+pub(crate) const WINDOW_ESCAPE: &str = stringify!(WindowEscape);
+
+/// Whether the window that holds the Thread has something of its own for Escape to put away first (`WINDOW_ESCAPE`).
+pub(super) fn window_has_the_escape(window: &Window) -> bool {
+    window.context_stack().iter().any(|context| context.contains(WINDOW_ESCAPE))
+}
+
 impl ChatView {
     /// Lets go of the stops of the rows that are above the item `from`: those rows are not built, and a stop is made again, by its name, where its row is built (`stop_handle`).
     pub(super) fn let_go_of_stops_above(&self, from: usize) {

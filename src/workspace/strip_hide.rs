@@ -301,6 +301,16 @@ impl Workspace {
         }));
     }
 
+    /// Whether Escape puts the strip away: it is up, and no menu or rename of the strip's is open, which Escape is for. A pinned strip is not Escape's: the key goes on to the pane, as it does when the strip
+    /// is not up.
+    pub(super) fn strip_has_the_escape(&self) -> bool {
+        self.strip_is_up()
+            && !self.sidebar.hiding.strip.drawer.is_pinned()
+            && self.sidebar.menu.is_none()
+            && self.mark_menu.is_none()
+            && self.renaming.is_none()
+    }
+
     /// Escape, before it goes to whoever has the keyboard: it puts the strip away, unless a menu or a rename of the strip's is open, which Escape is for. It is the strip's then and goes no further, so a program
     /// in the pane (an agent that Escape interrupts, vim) is not sent a key that only meant "put the tabs away".
     pub(super) fn strip_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
@@ -308,8 +318,7 @@ impl Workspace {
         if event.keystroke.key != "escape" || m.control || m.alt || m.platform || m.shift || m.function {
             return;
         }
-        // A pinned strip is not Escape's: the key goes on to the pane, as it does when the strip is not up (his A1212c).
-        if !self.strip_is_up() || self.sidebar.hiding.strip.drawer.is_pinned() || self.sidebar.menu.is_some() || self.mark_menu.is_some() || self.renaming.is_some() {
+        if !self.strip_has_the_escape() {
             return;
         }
         let moment = self.strip_moment(cx);

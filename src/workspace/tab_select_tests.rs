@@ -189,6 +189,117 @@ fn escape_lets_them_go(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn escape_puts_the_search_away_first_and_the_next_one_lets_the_chosen_tabs_go(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, 5, false, &[]);
+    tab_click(cx, handle, false, 2, Modifiers::command());
+    assert_eq!(chosen(cx, handle), vec![0, 2]);
+    press(cx, handle, "cmd-shift-p");
+    assert!(cx.update(|cx| view.read(cx).palette.is_some()), "the key opens the search");
+    press(cx, handle, "escape");
+    assert!(cx.update(|cx| view.read(cx).palette.is_none()), "the first Escape puts the search away");
+    assert_eq!(chosen(cx, handle), vec![0, 2], "and the tabs stay chosen: the search stood over them, and one Escape does one thing");
+    press(cx, handle, "escape");
+    assert_eq!(chosen(cx, handle), NONE, "the next one lets them go");
+}
+
+/// Whether the window's root says that Escape is the window's first, as the field of a Thread reads it (`escape_is_the_windows`).
+fn escape_is_the_windows(cx: &mut TestAppContext, handle: AnyWindowHandle) -> bool {
+    cx.update_window(handle, |_, window, _| window.context_stack().iter().any(|context| context.contains(crate::chat_ui::WINDOW_ESCAPE)))
+        .expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn the_root_says_that_escape_is_the_windows_while_tabs_are_chosen_and_not_after_they_are_let_go(cx: &mut TestAppContext) {
+    let (_guard, handle, _view, _clock) = open(cx, 3, false, &[]);
+    assert!(!escape_is_the_windows(cx, handle), "nothing is chosen: Escape is the pane's");
+    tab_click(cx, handle, false, 2, Modifiers::command());
+    assert!(escape_is_the_windows(cx, handle), "with tabs chosen Escape is the window's first");
+    press(cx, handle, "escape");
+    assert!(!escape_is_the_windows(cx, handle), "and the pane's again once they are let go");
+}
+
+/// The pane `pane` is the Thread of an agent that is at work, and its field has the keyboard.
+pub(super) fn thread_at_work(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, pane: PaneId) -> Entity<crate::chat_ui::ChatView> {
+    use crate::chat::Event;
+    let terminal = cx.update(|cx| view.read(cx).panes[&pane].terminal.clone());
+    let told = vec![
+        Event::Reset,
+        Event::Hello { who: "Claude Code".into(), cwd: "/w/escape".into(), ready: true, session: Some("escape-test".into()) },
+        Event::User { text: "run the tests".into(), queued: false, files: Vec::new() },
+        Event::Working { doing: Some("thinking".into()), secs: 0 },
+    ];
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&told, cx);
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let chat = cx.update(|cx| view.read(cx).panes[&pane].chat.clone().expect("the pane shows a Thread"));
+    keyboard_in_the_thread(cx, handle, view, pane);
+    chat
+}
+
+/// The keyboard goes to the field of the Thread in `pane`, where a pane in front has it.
+pub(super) fn keyboard_in_the_thread(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, pane: PaneId) {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| ws.focus_current(window, cx));
+        window.render_frame(cx);
+        assert!(view.read(cx).panes[&pane].holds_keyboard(window, cx), "the keyboard is in the Thread");
+    })
+    .expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn escape_lets_the_chosen_tabs_go_and_it_is_the_next_one_that_stops_the_agent_at_work(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, 3, false, &[]);
+    let chat = thread_at_work(cx, handle, &view, 1);
+    tab_click(cx, handle, false, 2, Modifiers::command());
+    assert_eq!(chosen(cx, handle), vec![0, 2]);
+    keyboard_in_the_thread(cx, handle, &view, 1);
+    assert_eq!(cx.update(|cx| chat.read(cx).stops_pressed()), 0, "nothing has stopped it yet");
+    press(cx, handle, "escape");
+    assert_eq!(chosen(cx, handle), NONE, "Escape lets the chosen tabs go");
+    assert_eq!(cx.update(|cx| chat.read(cx).stops_pressed()), 0, "and a press that meant that does not stop the agent that works in the field that has the keyboard");
+    press(cx, handle, "escape");
+    assert_eq!(cx.update(|cx| chat.read(cx).stops_pressed()), 1, "the next one is the agent's");
+}
+
+/// What is up that Escape puts away, as the test reads it: the search, the line that waits for an answer, whether tabs are chosen, and how many times the agent was stopped.
+fn what_stands(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, chat: &Entity<crate::chat_ui::ChatView>) -> (bool, bool, bool, u32) {
+    let (search, line) = cx.update(|cx| (view.read(cx).palette.is_some(), view.read(cx).notices.waits()));
+    (search, line, !chosen(cx, handle).is_empty(), cx.update(|cx| chat.read(cx).stops_pressed()))
+}
+
+/// One Escape puts away one thing, the top one first, and the agent at work is stopped by the one that no other thing wanted: the search, then the line that waits for an answer, then the
+/// tabs that are chosen, then the agent.
+#[gpui_kit::test]
+fn escape_walks_what_is_up_one_press_for_one_thing_and_stops_the_agent_last(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _clock) = open(cx, 3, false, &[]);
+    let chat = thread_at_work(cx, handle, &view, 1);
+    tab_click(cx, handle, false, 2, Modifiers::command());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| ws.notice_asking("Cloning example", crate::workspace::notice::Action::CancelClone(crate::gitops::clone::Cancel::default()), window, cx))
+    })
+    .expect("the window is open");
+    press(cx, handle, "cmd-shift-p");
+    assert_eq!(what_stands(cx, handle, &view, &chat), (true, true, true, 0), "the search, the line and two chosen tabs are up over an agent at work");
+    let walk = [
+        ((false, true, true, 0), "the first Escape put the search away and nothing under it"),
+        ((false, false, true, 0), "the second put the line away and the tabs stay chosen"),
+        ((false, false, false, 0), "the third let the tabs go, and the agent at work was not stopped by a press that meant that"),
+        ((false, false, false, 1), "the fourth is the agent's"),
+    ];
+    for (n, (stands, said)) in walk.into_iter().enumerate() {
+        if n == 3 {
+            keyboard_in_the_thread(cx, handle, &view, 1);
+        }
+        press(cx, handle, "escape");
+        assert_eq!(what_stands(cx, handle, &view, &chat), stands, "{said}");
+    }
+}
+
+#[gpui_kit::test]
 fn the_x_of_a_chosen_tab_closes_all_the_chosen_and_the_x_of_another_closes_that_one_alone(cx: &mut TestAppContext) {
     let (_guard, handle, view, _clock) = open(cx, 6, false, &[]);
     tab_click(cx, handle, false, 2, Modifiers::command());

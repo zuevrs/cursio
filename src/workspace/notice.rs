@@ -333,8 +333,6 @@ pub(super) struct Notices {
     /// An error that other words came after: it stays beside them until it is put away (`put`, `dismiss_kept`), and is never the line that Esc, a timer or the pointer is for.
     kept: Option<Notice>,
     notes: u64,
-    /// Esc is heard for a line that waits (see `Workspace::notice_asking`): kept for as long as the window lives, once it was asked for.
-    escape: Option<Subscription>,
     /// The lines that were taken away a moment ago and are going (`Going`), oldest first. Nothing reads them but the drawing.
     going: Vec<Going>,
 }
@@ -670,10 +668,9 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Words with a button, which stay until the person answers them: with the button, with Esc, or by clicking them.
-    pub(super) fn notice_asking(&mut self, text: impl AsRef<str>, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+    /// Words with a button, which stay until the person answers them: with the button, with Esc (the window's chain of Escape asks for it: `notice_escaped`), or by clicking them.
+    pub(super) fn notice_asking(&mut self, text: impl AsRef<str>, action: Action, _window: &mut Window, cx: &mut Context<Self>) {
         self.notices.ask(text.as_ref(), action);
-        self.listen_for_escape(window, cx);
         cx.notify();
     }
 
@@ -708,31 +705,11 @@ impl Workspace {
         .detach();
     }
 
-    /// Esc puts away a line that waits, wherever the keyboard is (a pane takes every key, and so the window's own key handlers would
-    /// never see it), and it is not typed into what has the keyboard. Asked for once, when the first such line comes; the window that
-    /// is asked is this one (the rail's card and the settings are windows of their own, and their Esc is theirs).
-    fn listen_for_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.notices.escape.is_some() {
-            return;
-        }
-        let mine = window.window_handle();
-        let this = cx.entity().downgrade();
-        self.notices.escape = Some(cx.intercept_keystrokes(move |event, window, cx| {
-            let keystroke = &event.keystroke;
-            // A held Escape puts away what is on top and not the line under it (`key_repeat.rs`).
-            if keystroke.key != "escape" || keystroke.modifiers.modified() || window.window_handle() != mine || crate::key_repeat::repeats(window, keystroke) {
-                return;
-            }
-            if this.update(cx, |this, cx| this.notice_escaped(window, cx)).unwrap_or(false) {
-                cx.stop_propagation();
-            }
-        }));
-    }
-
-    /// Esc came: the line that waits is put away. What is open over the window has the first Esc (the palette, a form, a menu: each is
-    /// put away by its own), and so has what has the keyboard of the cards (`escape_has_a_layer`); a line that does not wait is not Esc's.
-    /// True when the line went, which is when the key is used up.
-    fn notice_escaped(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+    /// Esc came: the line that waits is put away, wherever the keyboard is (a pane takes every key, and so the window's own key handlers would never see it), and it is not typed
+    /// into what has the keyboard. The window's listener of Escape asks for it (`Workspace::build`), after the cards of the panes, so that one press puts away one of them. What is
+    /// open over the window has the first Esc (the palette, a form, a menu: each is put away by its own), and so has what has the keyboard of the cards (`escape_has_a_layer`);
+    /// a line that does not wait is not Esc's. True when the line went, which is when the key is used up.
+    pub(super) fn notice_escaped(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
         if !self.notices.waits() || self.escape_has_a_layer(window, cx) {
             return false;
         }
@@ -741,10 +718,10 @@ impl Workspace {
         true
     }
 
-    /// Whether something that has its own Esc is open, and so has the first one before the line that waits: what is over the window
+    /// Whether something that has its own Esc is open, and so has the first one before the line that waits and the tabs that are chosen: what is over the window
     /// (`over_the_window`), a sheet over it (`a_sheet_is_over_the_line`), the menu of a session's row, and the card that shows a change or a file
     /// while the keyboard is in it (with the keyboard in a pane the card has no Esc to give, and the pane's is the line's).
-    fn escape_has_a_layer(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+    pub(super) fn escape_has_a_layer(&self, window: &Window, cx: &gpui_kit::App) -> bool {
         self.over_the_window()
             || self.a_sheet_is_over_the_line()
             || self.files.card.has_menu()

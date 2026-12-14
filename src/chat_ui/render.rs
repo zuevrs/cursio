@@ -1060,6 +1060,11 @@ impl ChatView {
                     return;
                 }
                 if this.empty && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some()) {
+                    // The window has something of its own that Escape puts away first (the tabs that are chosen, a list or a strip that was brought): the key goes on to it, and the press
+                    // that meant that does not stop the agent. With nothing of the window's up, the stop is the next step, as it was.
+                    if super::stops::window_has_the_escape(window) {
+                        return;
+                    }
                     this.stop(cx);
                     cx.stop_propagation();
                     return;

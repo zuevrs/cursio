@@ -428,6 +428,16 @@ impl Workspace {
         }));
     }
 
+    /// Whether Escape puts the drawer away: it is up, and no menu or rename of the drawer's is open, which Escape is for. A pinned drawer is not Escape's: the key goes on to the pane, as it does
+    /// when no drawer is up.
+    pub(super) fn drawer_has_the_escape(&self) -> bool {
+        self.sidebar.hiding.drawer.is_up()
+            && !self.sidebar.hiding.drawer.is_pinned()
+            && self.sidebar.menu.is_none()
+            && self.mark_menu.is_none()
+            && self.renaming.is_none()
+    }
+
     /// Escape, before it goes to whoever has the keyboard (the root hears it in the capture phase): it puts the drawer away, unless a menu
     /// or a rename of the drawer's is open, which Escape is for. It is the drawer's then and goes no further, so a program in the pane (an
     /// agent that Escape interrupts, vim) is not sent a key that only meant "put the list away". The keyboard goes back to the pane if it was
@@ -437,8 +447,7 @@ impl Workspace {
         if event.keystroke.key != "escape" || m.control || m.alt || m.platform || m.shift || m.function {
             return;
         }
-        // A pinned drawer is not Escape's (his A1212c): the key goes on to the pane, as it does when no drawer is up.
-        if !self.sidebar.hiding.drawer.is_up() || self.sidebar.hiding.drawer.is_pinned() || self.sidebar.menu.is_some() || self.mark_menu.is_some() || self.renaming.is_some() {
+        if !self.drawer_has_the_escape() {
             return;
         }
         let moment = self.hide_moment(cx);

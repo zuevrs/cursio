@@ -4099,7 +4099,7 @@ impl Render for Workspace {
             // one as a Mac's does (build324), over the acrylic, and `caption` lays nothing under it. While the Board is open on the Glass
             // this is the Board's own solid ground (`header_ground`), so the header that stands above the Board is not see-through over a Board that is not (`fix441`).
             .when(!crate::caption::windows_window() || self.theme.glass, |root| root.bg(self.header_ground()))
-            .key_context("Workspace")
+            .key_context(self.root_context())
             // A pane that is carried: the zone of the pane that the pointer is over says the box that shows where it would land.
             .on_drag_move::<DraggedPane>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedPane>, window, cx| {
                 // A pane in the hand is in a closed hand wherever the pointer is (Rex Beta's); the head that took it up wears an open one at rest and gave the carry that.
@@ -4138,7 +4138,7 @@ impl Render for Workspace {
                 // The ring that F6 drew says where the keyboard went; a key typed there takes it away.
                 this.focus_ring_key(event, cx);
             }))
-            // Escape lets the chosen tabs go (`tab_select.rs`); the key goes on to whoever it is for.
+            // Escape lets the chosen tabs go (`tab_select.rs`) and is used up by it, unless something over the window has the first one.
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.chosen_key(event, window, cx)))
             // Cmd held for a moment shows the numbers of the tabs (`tab_numbers.rs`); the root hears it wherever the keyboard is in the window.
             .on_modifiers_changed(cx.listener(Self::on_tab_numbers_modifiers))
@@ -4150,7 +4150,7 @@ impl Render for Workspace {
             // The same for the strip that hides (`strip_hide.rs`).
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.strip_key(event, cx)))
             // The second of two Escapes leaves Zen mode, and goes no further; the first is the pane's own (`zen.rs`).
-            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.zen_key(event, window, cx)))
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| this.zen_key(event)))
             .on_action(cx.listener(Self::on_new_tab))
             .on_action(cx.listener(Self::on_new_terminal))
             .on_action(cx.listener(|this, action: &RunKeyScript, window, cx| this.run_key_script(action.0, window, cx)))

@@ -97,6 +97,11 @@ impl Workspace {
         self.files.card.chosen_rows.has(row)
     }
 
+    /// Whether any row of the list is chosen (`rows_let_go` lets them go).
+    pub(in crate::workspace) fn rows_are_chosen(&self) -> bool {
+        !self.files.card.chosen_rows.is_empty()
+    }
+
     /// The rows of the list that can be chosen, in the order it shows them: the agents at work, and under them the sessions that are over.
     fn choosable_rows(&self, root: &Path, cx: &gpui_kit::App) -> Vec<ChosenRow> {
         let agents = self.running_shown(root, cx).into_iter().map(|line| ChosenRow::Agent(line.agent.key));

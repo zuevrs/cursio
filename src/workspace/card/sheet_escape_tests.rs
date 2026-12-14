@@ -1,4 +1,4 @@
-//! A line that waits for an answer has Esc wherever the keyboard is (`listen_for_escape`), but a sheet over the window stands over it in the order of the layers (`layers.rs`) and has the
+//! A line that waits for an answer has Esc wherever the keyboard is (`notice_escaped`), but a sheet over the window stands over it in the order of the layers (`layers.rs`) and has the
 //! first Esc, the line the second: the picture that a Thread shows large, the list of the notices that the mark of the bar opens, and a sheet of the shell, which the shell tells the window of
 //! (`Workspace::set_update_covered`). Each is put
 //! up the way the window puts it up; what is read is which of the two is still there after a key, never how either is drawn.

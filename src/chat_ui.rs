@@ -177,6 +177,7 @@ mod slots;
 mod slow_frames;
 mod strip;
 mod stops;
+pub(crate) use stops::WINDOW_ESCAPE;
 // A press anywhere on the Thread's own area makes its pane the one that has the keyboard, as a press on a Terminal pane does.
 mod press_focus;
 mod turn;

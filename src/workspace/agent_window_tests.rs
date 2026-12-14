@@ -195,10 +195,10 @@ fn zen_is_a_toggle_in_the_window_of_an_agent_as_it_is_in_the_first_window(cx: &m
             assert!(!ws.zen_on(), "and the way out that the first window has is there");
             ws.toggle_zen(window, cx);
             assert!(ws.zen_on());
-            // Escape twice, the way out of Zen in the first window.
-            let escape = KeyDownEvent { keystroke: crate::testkit::keys::parse("escape").expect("a key"), is_held: false, prefer_character_input: false };
-            ws.zen_key(&escape, window, cx);
-            ws.zen_key(&escape, window, cx);
+            // Escape twice, the way out of Zen in the first window. Mended to the new fact: the pair is counted where a plain Escape is first heard (`zen_escape`), no longer by the key
+            // handler that a pane can keep it from, and the call that this test made is the one that the window now makes.
+            assert!(!ws.zen_escape(window, cx), "the first of two is the pane's own");
+            assert!(ws.zen_escape(window, cx), "the second is the way out");
             assert!(!ws.zen_on(), "two Escapes leave it");
         })
     });

@@ -1,6 +1,6 @@
 //! Escape with more than one thing open: each press puts away what is on top and nothing under it, and the keyboard is back in what is under, so the next press is heard
 //! there. A line that waits for an answer (`notice_asking`: the clone that can be stopped, the worktree that is still there) has Esc wherever the keyboard is, for a pane takes every
-//! key and would never see it (`listen_for_escape`); so the window must give the first Esc to whatever stands over the window and has the keyboard, and the line the second. Each layer
+//! key and would never see it (`notice_escaped`); so the window must give the first Esc to whatever stands over the window and has the keyboard, and the line the second. Each layer
 //! here is put up the way a person puts it up: the line by what the window does when a repository is opened by its address, the Sessions panel by its key (`⌥⌘S`), its menu by `⇧F10`,
 //! the palette by its key, and the change and the file that are looked at by what a press on their row calls (`card_peek`, `preview_open`).
 

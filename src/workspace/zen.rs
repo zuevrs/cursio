@@ -14,9 +14,10 @@
 //!   button, the way out. A Windows window keeps its bar, which is its caption.
 //!
 //! The ways out are the command again, Escape twice in a row and the corner's button. The first Escape is the pane's own, as it always was (it closes a menu or
-//! stops a turn), so it reaches it; the second, within `ESCAPE_TWICE`, leaves Zen and goes no further. A key between the two does not count, and neither does an
-//! Escape that something over the window took (the palette, a sheet, a menu). A command that brings the chrome back (the panels, the list) ends Zen first, so that
-//! what it does is seen and not done behind the window's back.
+//! stops a turn), so it reaches it; the second, within `ESCAPE_TWICE`, leaves Zen and goes no further. Both are counted before the pane has the key (`zen_escape`),
+//! so that a pane that uses the first up (the field of a Thread, which stops a turn on it and opens the box that edits the last message on a second) does not hide it. A key
+//! between the two does not count, and neither does an Escape that something over the window took (the palette, a sheet, a menu). A command that brings the chrome back
+//! (the panels, the list) ends Zen first, so that what it does is seen and not done behind the window's back.
 
 use super::*;
 
@@ -146,27 +147,34 @@ impl Workspace {
         tab.zoomed = tab.root.zoomable(view).then_some(view);
     }
 
-    /// A key went down in the window, before anything under it has seen it: the second of two Escapes leaves Zen. The first goes on to the pane, as it always did.
-    pub(super) fn zen_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.zen.is_none() || event.is_held {
-            return;
-        }
-        let keys = &event.keystroke;
-        let held = keys.modifiers;
-        let plain = keys.key == "escape" && !(held.control || held.alt || held.platform || held.shift || held.function);
-        let counts = plain && !self.covers_the_window();
+    /// A plain Escape came, before any pane has the key and with nothing of the window's own (a card, a line that waits) to put away first (`Workspace::build` asks them in turn):
+    /// the second of two close together leaves Zen and the key goes no further. The first is not used up here, it goes on to the pane; it counts whatever the pane does with it. True
+    /// when Zen was left.
+    pub(super) fn zen_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let counts = !self.covers_the_window();
         let now = widgets::now();
-        let leaves = match self.zen.as_mut() {
-            Some(zen) if counts => zen.escape_at(now),
-            Some(zen) => {
+        let leaves = self.zen.as_mut().is_some_and(|zen| {
+            if counts {
+                zen.escape_at(now)
+            } else {
                 zen.other_key();
                 false
             }
-            None => false,
-        };
+        });
         if leaves {
             self.leave_zen(window, cx);
-            cx.stop_propagation();
+        }
+        leaves
+    }
+
+    /// A key went down in the window, before anything under it has seen it: any key but a plain Escape (that is `zen_escape`'s, told earlier) comes between two Escapes and ends the pair.
+    pub(super) fn zen_key(&mut self, event: &KeyDownEvent) {
+        let keys = &event.keystroke;
+        if event.is_held || (keys.key == "escape" && !keys.modifiers.modified()) {
+            return;
+        }
+        if let Some(zen) = self.zen.as_mut() {
+            zen.other_key();
         }
     }
 

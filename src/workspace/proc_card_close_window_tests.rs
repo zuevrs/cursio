@@ -10,6 +10,7 @@ use super::proc_card_window_tests::SHELL;
 use super::proc_rows::DONE_FOR;
 use super::proc_rows_tests::thread_with_a_server;
 use super::*;
+use crate::workspace::notice::Action;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
@@ -123,6 +124,25 @@ fn esc_with_no_card_open_touches_nothing(cx: &mut TestAppContext) {
     escape(cx, handle);
     assert_eq!(pane_hud_popover(), None);
     assert!(keyboard_in(cx, handle, &workspace, A));
+}
+
+/// One Escape puts away one thing: the card, and the line that waits for an answer is the next one's. (Both are asked for before the pane has the key, and each used to take the
+/// key as if the other were not there.)
+#[gpui_kit::test]
+fn esc_puts_the_card_away_and_leaves_a_line_that_waits_for_the_next_one(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = two_panes(cx, None);
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.notice_asking("Cloning example", Action::CancelClone(crate::gitops::clone::Cancel::default()), window, cx))
+    })
+    .expect("the window is open");
+    open_programs(cx, &workspace, A);
+    let waits = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).notices.waits());
+    assert!(programs_card(cx, handle, A) && waits(cx), "the card is open and a line waits for an answer");
+    escape(cx, handle);
+    assert!(!programs_card(cx, handle, A), "the first Esc put the card away");
+    assert!(waits(cx), "and not the line under it");
+    escape(cx, handle);
+    assert!(!waits(cx), "the next one put the line away");
 }
 
 #[gpui_kit::test]

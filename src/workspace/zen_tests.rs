@@ -2,6 +2,7 @@
 //! stand-ins, as in the other window tests of the workspace; the keys go through the app's own key map.
 
 use super::float_window_tests::{open, run};
+use super::tab_select_tests::{keyboard_in_the_thread, thread_at_work};
 use super::zen::{Zen, ESCAPE_TWICE};
 use super::*;
 use crate::palette::{Choice, Command};
@@ -146,6 +147,24 @@ fn two_escapes_in_a_row_leave_and_one_alone_does_not(cx: &mut TestAppContext) {
     cx.simulate_keystrokes(handle, "a");
     cx.simulate_keystrokes(handle, "escape");
     assert!(in_zen(cx, &workspace), "a key between the two Escapes makes the next one a first again");
+}
+
+/// The first Escape of the pair is the field's own where the keyboard is in a Thread whose agent is at work: it stops the agent. It is the first of the two all the same, and the second
+/// leaves Zen and is not given to the field (which would stop the agent again, or open the box that edits the last message).
+#[gpui_kit::test]
+fn the_escape_that_stops_an_agent_at_work_is_the_first_of_two_and_the_second_leaves_zen(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, workspace) = open(cx, &[&[1, 2]]);
+    let chat = thread_at_work(cx, handle, &workspace, 1);
+    toggle(cx, handle, &workspace);
+    keyboard_in_the_thread(cx, handle, &workspace, 1);
+    assert!(in_zen(cx, &workspace));
+    cx.simulate_keystrokes(handle, "escape");
+    assert!(in_zen(cx, &workspace), "one Escape is the pane's own");
+    assert_eq!(cx.update(|cx| chat.read(cx).stops_pressed()), 1, "and the field used it to stop the agent, as it does outside Zen");
+    cx.simulate_keystrokes(handle, "escape");
+    assert!(!in_zen(cx, &workspace), "the second, close behind the first, left Zen");
+    assert_eq!(cx.update(|cx| chat.read(cx).stops_pressed()), 1, "and the field was not given it");
 }
 
 #[gpui_kit::test]
