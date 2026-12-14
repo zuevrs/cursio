@@ -147,7 +147,8 @@ fn a_helper_that_was_answered_from_another_place_is_at_work_in_the_roster_and_no
         (ws.head_roster(manager, cx), ws.chat_family(manager, cx).kids.iter().map(|kin| (kin.pane, kin.look)).collect::<Vec<_>>())
     });
     assert_eq!(count, Some(HelperCount { helpers: 2, asking: 1 }), "only the helper that was not answered asks");
-    assert_eq!(looks, [(manager + 1, rail::Look::Working), (manager + 2, rail::Look::Waiting)]);
+    // The roster lists what asks before what works (`family::Bar::new` sorts by urgency), so the helper that waits is first although it began second.
+    assert_eq!(looks, [(manager + 2, rail::Look::Waiting), (manager + 1, rail::Look::Working)]);
 }
 
 #[gpui_kit::test]
