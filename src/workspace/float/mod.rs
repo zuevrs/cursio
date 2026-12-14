@@ -268,6 +268,19 @@ pub(super) fn refusal(tiled: usize, floats: usize) -> Option<&'static str> {
 }
 
 impl Workspace {
+    /// The row of `Float pane` or `New floating pane` as the palette lists it: as it is while the pane in front can do it, and quiet with the reason as its second line where it cannot (the same
+    /// words that greys the line of the pane's menu, `Hand::why_not` and `new_float_line`, and that a press says, `pop_out_at` and `new_floating_pane_over`).
+    pub(super) fn float_entry(&self, command: crate::palette::Command, entry: crate::palette::Entry) -> crate::palette::Entry {
+        let why = self.tabs.get(self.active).and_then(|tab| match command {
+            crate::palette::Command::PopOutPane => self.float_hand(tab.focused).why_not(),
+            _ => refusal(2, self.float.of(tab.id).len()),
+        });
+        match why {
+            Some(why) => crate::palette::Entry::off(entry, why),
+            None => entry,
+        }
+    }
+
     /// Tells the server which panes float, as far as it has not been told (`Request::Float`): the word it keeps for `cursio ps` and for a
     /// window that comes up later. A word that was not sent (the link is down, or the server is of a build from before it) is sent at the next
     /// change of the arrangement, and a pane that is gone is not asked about.

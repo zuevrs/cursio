@@ -1028,12 +1028,13 @@ impl Workspace {
                     // The head that is asked for is the one of the pane with the keyboard, and there is nothing to ask for while every head is drawn whole (`pane_head_shows.rs`).
                     Command::RevealPaneHead => front.is_some() && self.config.pane_head != crate::config::PaneHeadShows::Always,
                     Command::ParkedPanes => !self.parked_panes.is_empty(),
-                    // A pane pops out where it is tiled and has company, and a float goes back; the one that fits is listed.
-                    Command::PopOutPane => front.is_some_and(|tab| self.float_hand(tab.focused) == float::Hand::PopOut),
+                    // A pane that is tiled is the one that `Float pane` is about, and a float goes back by `Dock pane`: the one that fits is listed. Where a tiled pane cannot float (alone in its
+                    // tab, the Browser, a tab that keeps three floats) the row stays, quiet, with the reason (`float_entry`), so that the word finds it and says why.
+                    Command::PopOutPane => front.is_some_and(|tab| self.float_hand(tab.focused) != float::Hand::Return),
                     Command::ReturnPaneToSplit => front.is_some_and(|tab| self.float_hand(tab.focused) == float::Hand::Return),
                     // A float that has the keyboard is put away, or every float of the tab that is drawn; a float that is put away has no keyboard.
-                    // A new float needs a tab with room for one more of the three (the split's size does not matter: it is not touched).
-                    Command::NewFloatingPane => front.is_some_and(|tab| float::refusal(2, self.float.of(tab.id).len()).is_none()),
+                    // A new float needs a tab with room for one more of the three (the split's size does not matter: it is not touched); the row of a tab that keeps three says so.
+                    Command::NewFloatingPane => front.is_some(),
                     Command::MinimizeFloatingPane => front.is_some_and(|tab| self.float.get(tab.id, tab.focused).is_some_and(|float| !float.minimized)),
                     // The same float that can be put away can go on to the next corner; a tiled pane has no corner to move to.
                     Command::MoveFloatingPaneToNextCorner => front.is_some_and(|tab| self.float.get(tab.id, tab.focused).is_some_and(|float| !float.minimized)),
@@ -1273,6 +1274,8 @@ impl Workspace {
                         Command::NewChat => self.new_thread_row(entry, cx),
                         // Quiet, with its reason, while the Thread in front has nothing to stop.
                         Command::StopAgent => self.stop_agent_entry(entry, cx),
+                        // Quiet, with its reason, where the pane in front cannot float or its tab keeps three floats.
+                        Command::PopOutPane | Command::NewFloatingPane => self.float_entry(*command, entry),
                         // A new tab opens what `new_tab` says, and the row says which (the Settings row of that name says it too).
                         Command::NewTab => Entry {
                             detail: Some(match self.config.new_tab() {

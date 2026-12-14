@@ -7,7 +7,7 @@ use super::float::Corner;
 use super::float_window_tests::{Scene, open, run};
 use super::menus::{PaneMenuKind, pane_menu_lines};
 use super::*;
-use crate::palette::{Choice, Command};
+use crate::palette::{Choice, Command, Show};
 use gpui_kit::TestAppContext;
 
 /// The press of the palette row, as the palette runs it.
@@ -130,20 +130,70 @@ fn the_line_of_the_pane_menu_stands_after_picture_in_picture_and_is_greyed_at_th
     assert_eq!(why, Some("A tab keeps three floating panes at most"));
 }
 
+/// The palette's row of `command` in the tab in front: its title, whether it is quiet, and its second line.
+fn row_of(cx: &mut TestAppContext, scene: &Scene, command: Command) -> Option<(String, Show, Option<String>)> {
+    cx.update(|cx| {
+        let found = scene.2.read(cx).palette_entries(cx).into_iter().find(|entry| entry.choice == Choice::Command(command));
+        found.map(|entry| (entry.title, entry.show, entry.detail))
+    })
+}
+
+/// What the pane with the keyboard says in its note line, as a press leaves it.
+fn said(cx: &mut TestAppContext, scene: &Scene) -> Option<String> {
+    cx.update(|cx| {
+        let ws = scene.2.read(cx);
+        ws.panes[&ws.tabs[0].focused].note.as_ref().map(|note| note.text.clone())
+    })
+}
+
+// Mended to the NEW fact: a tab that keeps three floats used to leave the row out (`None`), so that the word found nothing and a person was told nothing; the row stays, quiet, and its second
+// line is what a press says (the next test).
 #[gpui_kit::test]
-fn the_palette_lists_the_row_while_the_tab_has_room_for_one_more_float_and_the_row_has_no_key(cx: &mut TestAppContext) {
+fn the_palette_lists_the_row_always_quiet_with_its_reason_once_the_tab_keeps_three_floats_and_the_row_has_no_key(cx: &mut TestAppContext) {
     let scene = open(cx, &[&[101, 102]]);
-    let row = |cx: &mut TestAppContext| -> Option<String> {
-        cx.update(|cx| {
-            let found = scene.2.read(cx).palette_entries(cx).into_iter().find(|entry| entry.choice == Choice::Command(Command::NewFloatingPane));
-            found.map(|entry| entry.title)
-        })
-    };
-    assert_eq!(row(cx).as_deref(), Some("New floating pane"), "a tab with no float");
+    let (title, show, why) = row_of(cx, &scene, Command::NewFloatingPane).expect("a tab with no float");
+    assert_eq!((title.as_str(), show, why), ("New floating pane", Show::Nothing, None));
     for _ in 0..3 {
-        assert!(row(cx).is_some());
+        assert_eq!(row_of(cx, &scene, Command::NewFloatingPane).map(|(_, show, _)| show), Some(Show::Nothing));
         new_float(cx, &scene);
     }
-    assert_eq!(row(cx), None, "a tab that keeps three has no room for a fourth");
+    let (_, show, why) = row_of(cx, &scene, Command::NewFloatingPane).expect("a tab that keeps three still lists the row");
+    assert_eq!(show, Show::Off, "it has no room for a fourth");
+    assert!(why.as_deref().is_some_and(|words| !words.is_empty()), "and says why: {why:?}");
     assert_eq!((Command::NewFloatingPane.title(), Command::NewFloatingPane.shortcut()), ("New floating pane", None));
+}
+
+#[gpui_kit::test]
+fn the_quiet_row_of_a_tab_that_keeps_three_floats_says_what_its_press_says(cx: &mut TestAppContext) {
+    let scene = open(cx, &[&[101, 102]]);
+    for _ in 0..3 {
+        new_float(cx, &scene);
+    }
+    let (_, _, why) = row_of(cx, &scene, Command::NewFloatingPane).expect("the row stays");
+    new_float(cx, &scene);
+    assert_eq!(why, said(cx, &scene), "the second line of the row is the note of the press");
+    assert_eq!(floats(cx, &scene).len(), 3, "and no fourth float was made");
+}
+
+#[gpui_kit::test]
+fn float_pane_is_quiet_with_its_reason_where_the_pane_cannot_float_and_a_press_says_the_same(cx: &mut TestAppContext) {
+    // Alone in its tab, the pane is the split of its tab: the row stays, quiet.
+    let alone = open(cx, &[&[101]]);
+    let (_, show, why) = row_of(cx, &alone, Command::PopOutPane).expect("the word finds the row where the pane cannot float");
+    assert_eq!(show, Show::Off);
+    assert!(why.as_deref().is_some_and(|words| !words.is_empty()), "and its second line says why: {why:?}");
+    run(cx, alone.1, &alone.2, |ws, window, cx| ws.run_command(Command::PopOutPane, window, cx));
+    assert_eq!(said(cx, &alone), why, "a press says the words of the row");
+    assert!(floats(cx, &alone).is_empty(), "and nothing floated");
+
+    // With company the pane can float: the row is a row like any other.
+    let pair = open(cx, &[&[101, 102]]);
+    assert_eq!(row_of(cx, &pair, Command::PopOutPane).map(|(_, show, why)| (show, why)), Some((Show::Nothing, None)));
+    // Over a float it is `Dock pane` that stands, and `Float pane` is not a second row for the same pane.
+    run(cx, pair.1, &pair.2, |ws, window, cx| {
+        ws.tabs[0].focused = 102;
+        assert!(ws.pop_out(102, window, cx));
+    });
+    assert_eq!(row_of(cx, &pair, Command::PopOutPane), None);
+    assert_eq!(row_of(cx, &pair, Command::ReturnPaneToSplit).map(|(_, show, _)| show), Some(Show::Nothing));
 }
