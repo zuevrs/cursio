@@ -192,6 +192,7 @@ fn recycle_with(args: &[String], alive: &dyn Fn(crate::os_process::Pid) -> bool,
         match mover(&folder) {
             Ok(()) => return 0,
             // The person answered No to the question that the shell asks: it is not put to them again as often as there are tries.
+            #[cfg(any(windows, test))]
             Err(Refused::Declined(_)) => return 1,
             // Another program may hold something of the folder for a moment: it is tried again.
             Err(Refused::Stopped(_)) => {}

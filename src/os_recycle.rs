@@ -6,7 +6,8 @@
 //! The call is declared here, as `os_identity` declares its own, and nothing is linked but the system library that has it. What the call is given
 //! is made by functions with no system in them (`request`, `names`), so that a test on any system reads exactly what the shell would be told. A Windows that runs the tests asks the
 //! real bin with a file that the test made in a folder of its own and takes out again (`real_bin_tests`); the one call that a custom look makes (`theme::custom::delete`) is none in a build of
-//! the tests, so that no other test can put a file into the real bin of the person who runs it. On any other system there is no such bin, and what this file has outside of tests is nothing.
+//! the tests, so that no other test can put a file into the real bin of the person who runs it. On any other system there is no such bin, and what this file has outside of tests is `Refused::Stopped`,
+//! the one word of a refusal that the helper of `uninstall::pc` names on every system.
 //!
 //! The shell takes a folder in as it takes a file, with a path that has no `\` at its end: the helper that the last button of `Remove Cursio from this PC` starts (`uninstall::pc`) gives it the folder of a
 //! program that was unpacked from a zip, once the program has ended.
@@ -103,15 +104,18 @@ fn failure_words(code: i32) -> String {
     }
 }
 
-/// Why the shell did not put a file in the bin, for a caller that tries again after a stop and must not after a No.
+/// Why the shell did not put a file in the bin, for a caller that tries again after a stop and must not after a No. Only a Windows asks the shell, so only a Windows (and a test of the caller, which
+/// stands in for it) has a No to tell of: on any other system the variant is not there, and neither is `words`, which only `recycle` reads.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refused {
     /// The person answered No to the question that the shell asks before it deletes a file for good (a file that is too big for the bin, or on a drive that has none): asking again puts the same question to them again.
+    #[cfg(any(windows, test))]
     Declined(String),
     /// The shell could not do it, in these words: another program may have the file open for a moment, so it may work a little later.
     Stopped(String),
 }
 
+#[cfg(windows)]
 impl Refused {
     /// The words of the refusal, whichever it was.
     pub fn words(self) -> String {
