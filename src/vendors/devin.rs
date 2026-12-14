@@ -313,35 +313,16 @@ fn helper_id(said: &Value) -> Option<String> {
     text(said, "agentId").map(str::trim).filter(|id| id.chars().count() <= MOST_HELPER_ID).map(str::to_string)
 }
 
-/// The `_meta` key under which Devin lists the programs that a command runs (`["ls"]`).
-const COMMAND_NAMES: &str = "cognition.ai/commandNames";
-
-/// The most programs that a title of a command names.
-const MOST_NAMED: usize = 3;
-
-/// A command that Devin words as what it did and not as what ran: SEEN on 3000.14 (`ls -la` is titled `Listed ./`, the command only in a preview block of its first frame), where the title of
-/// every other command is `Ran` and the names of its programs (`Ran ls, test, echo`). The row says the names too, so that it says what ran. A title that begins `Ran`, one that holds a word of
-/// the command, and a call that has no command, are left as they were said.
-fn ran_title(call: &CallWords<'_>) -> Option<String> {
-    let command = text(call.input?, "command")?;
-    let said = call.title.trim().to_lowercase();
-    if said.is_empty() || said.starts_with("ran ") || command.split_whitespace().take(3).any(|word| word.chars().count() >= 2 && said.contains(&word.to_lowercase())) {
+/// A command as the title of its call, where Devin does not title it so. SEEN on 3000.14 (`captures/devin-2026-12-11-edit`, `captures/devin-2026-12-11-plan-mode-approve`): the title of a command is `Ran` and the names of its
+/// programs (`rm /tmp/work/a.txt` is `Ran rm`, a line of three commands is `Ran ls, test, echo`) or what the command did (`ls -la` is `Listed ./`), and the command itself is in what the call was given
+/// (`rawInput.command`) and in a preview block of the first frame. A row that says only `Ran rm` hides the file that was removed, where every other agent's row says the command. The command is what is said, with the
+/// line breaks of a script it holds; a title that is the command already, a call that was given none, a command with nothing in it and one with a control character other than a line break or a tab are left as they were said.
+fn command_title(call: &CallWords<'_>) -> Option<String> {
+    let command = text(call.input?, "command")?.trim();
+    if command.is_empty() || call.title.trim() == command || command.chars().any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t')) {
         return None;
     }
-    let mut names: Vec<String> = call
-        .meta
-        .and_then(|meta| meta.get(COMMAND_NAMES))
-        .and_then(Value::as_array)
-        .map(|listed| listed.iter().filter_map(Value::as_str).map(str::trim).filter(|name| !name.is_empty() && !name.contains(char::is_control)).take(MOST_NAMED).map(str::to_string).collect())
-        .unwrap_or_default();
-    if names.is_empty() {
-        let program = crate::os_paths::last_part(command.split_whitespace().next()?);
-        if program.is_empty() || program.contains(char::is_control) {
-            return None;
-        }
-        names.push(program.to_string());
-    }
-    Some(format!("Ran {}", names.join(", ")))
+    Some(command.to_string())
 }
 
 impl VendorAcpQuirks for DevinQuirks {
@@ -353,14 +334,14 @@ impl VendorAcpQuirks for DevinQuirks {
 
     /// A read whose title names no file (`Read file`, `file`, none at all) is said from the file that the call named, as `Read` and its path, so that the row names the file and says its folder quietly and a press
     /// opens it. A title that names one, a call of another kind and a read that named no file are left as they were said. A call that hands work to a helper is said by the `title` of its input, in every frame of it: the
-    /// title that Devin gives the call says the kind of helper and then the same words, and the chip of the card has the kind already. A command that Devin titles by what it did (`Listed ./`) is said by the names
-    /// of its programs, as its other commands are (`ran_title`).
+    /// title that Devin gives the call says the kind of helper and then the same words, and the chip of the card has the kind already. A command is said as the command that it was given, where Devin titles it by the
+    /// names of its programs (`Ran rm`) or by what it did (`Listed ./`), as every other agent's command is (`command_title`).
     fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
         if let Some(title) = helper_title(call) {
             return Some(Reworded::titled(title));
         }
         if call.kind == "execute" {
-            return ran_title(call).map(Reworded::titled);
+            return command_title(call).map(Reworded::titled);
         }
         if call.kind != "read" || !matches!(call.title.trim().to_ascii_lowercase().as_str(), "" | "file" | "read file") {
             return None;

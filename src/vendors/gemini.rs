@@ -440,6 +440,9 @@ impl VendorAcpQuirks for GeminiQuirks {
         if call.meta.and_then(|meta| meta.get(OWN_QUESTION_MARK)).and_then(Value::as_bool) == Some(true) {
             return Reworded::mcp(crate::mcp_setup::NAME, crate::mcp::ask::NAME);
         }
+        if let Some(topic) = topic_of(call) {
+            return Some(Reworded::titled(topic));
+        }
         if call.kind == "read" {
             // A read is titled with the file's NAME only (SEEN on 0.68.0: `notes.txt`, the file's folder is in `locations`), so a row's link opens that name under the Thread's folder, which is the file only
             // where the file is there. A title that is the name of the file that the call named is said as `Read` and the path; any other title is left as it is.
@@ -573,6 +576,17 @@ fn without_the_key_of_its_screen(update: &Value) -> Option<Value> {
         mended = true;
     }
     mended.then_some(said)
+}
+
+/// The topic that Gemini CLI tells the session is about, from the title of the call that tells it: SEEN on 0.68.0 in two real runs, a call of the kind `think` titled `Update topic to: "Creating and editing
+/// big.txt"`, which is the name of the agent's tool and the topic in quotes, and which the model makes at the start of a turn and again when the work changes. The row says the topic, which is what the agent says it
+/// is doing, in its own words, and not the name of its tool. A title of any other shape, a call of another kind, a topic with nothing in it, one with a line break in it and one that is not in quotes are left as they came.
+fn topic_of(call: &CallWords<'_>) -> Option<String> {
+    if call.kind != "think" {
+        return None;
+    }
+    let topic = call.title.trim().strip_prefix("Update topic to:")?.trim().strip_prefix('"')?.strip_suffix('"')?.trim();
+    (!topic.is_empty() && !topic.contains(char::is_control)).then(|| topic.to_string())
 }
 
 /// The one line that the error of a call of a tool of a server holds, where `words` is the wrapper that Gemini CLI says it in: `MCP tool 'NAME' reported tool error for function call: CALL with response: [{"functionResponse":

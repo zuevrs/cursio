@@ -27,6 +27,8 @@ mod gemini_home;
 mod quiet_commands;
 // What the Thread says of the call that runs a piece of code in place of a command.
 mod code_commands;
+// What a row is called where the agent words its call in a way of its own and its card says it in the words of the window.
+mod call_titles;
 // The database that Hermes Agent would have kept of a recording's session, which its second start is told the text of a write or a patch from.
 mod hermes_home;
 // The commands of a session that is loaded again, on the real wires of two agents.

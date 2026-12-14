@@ -317,7 +317,8 @@ impl VendorAcpQuirks for HermesQuirks {
 
     /// A call that hands work to helpers (`delegate_task`), and the update that says it was dispatched, worded as every agent's helper call is (`delegation_call`, `dispatch_update`). A call of any other title, and an update
     /// that says anything other than `dispatched`, are left as they came. The first frame of a shell call is read here as well (`terminal_call`), though it is no helper's: its title carries the agent's own count of the
-    /// commands that follow the first, and only the command that the same frame holds can say whether that end is the agent's or the person's, which `reword_call` is not given.
+    /// commands that follow the first, and only the command that the same frame holds can say whether that end is the agent's or the person's, which `reword_call` is not given. So is the first frame of a call
+    /// that runs Python (`code_call`): the code that names it is in the text of that frame and `reword_call` is not given the text.
     fn helper_frame(&self, update: &Value, earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
         // The update that says the helpers were dispatched is read only for a call that was told as a delegation (its input holds the goals), so that words that only look like it, in the result of another call, are left as they are.
         let delegated = earlier.is_some_and(|call| call.input.is_some_and(|input| input.get("prompt").is_some()));
@@ -326,7 +327,7 @@ impl VendorAcpQuirks for HermesQuirks {
         if let Some(frame) = dispatched.as_ref().and_then(|worded| launched(update, worded.clone())) {
             return Some(frame);
         }
-        dispatched.or_else(|| delegation_call(update)).or_else(|| terminal_call(update)).map(|update| HelperFrame::Said { update, fact: None })
+        dispatched.or_else(|| delegation_call(update)).or_else(|| terminal_call(update)).or_else(|| code_call(update)).map(|update| HelperFrame::Said { update, fact: None })
     }
 
     /// SEEN on 0.23.6 (the real wire of 2026-12-06, `traces/hermes/hermes_helper.jsonl`, three delegations): the call that hands work to helpers is answered at once as `dispatched` in the `background`, with the ids of the
@@ -454,11 +455,12 @@ impl VendorAcpQuirks for HermesQuirks {
     /// none of it: the title says the call. Only that exact shape is cut; any other text is left as it came.
     fn result_without_marks(&self, update: &Value) -> Option<Value> {
         let blocks = update.get("content")?.as_array()?;
+        let searched = text(update, "kind") == Some("search");
         let mut kept = Vec::with_capacity(blocks.len());
         let mut cut = false;
         for block in blocks {
             let words = block.get("content").unwrap_or(block).get("text").and_then(Value::as_str);
-            let Some(result) = words.and_then(result_of) else {
+            let Some(result) = words.and_then(|words| result_of(words).map(str::to_string).or_else(|| searched.then(|| search_answer(words)).flatten())) else {
                 kept.push(block.clone());
                 continue;
             };
@@ -467,7 +469,7 @@ impl VendorAcpQuirks for HermesQuirks {
             if !result.is_empty() {
                 let mut block = block.clone();
                 let at = if block.get("content").is_some() { "/content/text" } else { "/text" };
-                *block.pointer_mut(at)? = Value::String(result.to_string());
+                *block.pointer_mut(at)? = Value::String(result);
                 kept.push(block);
             }
         }
@@ -569,6 +571,24 @@ fn result_of(words: &str) -> Option<&str> {
         return Some("");
     }
     body.strip_prefix(RESULT_MARK)
+}
+
+/// What a search of files says for a person where its answer is the one that says nothing was found or that it could not search. SEEN on 0.23.2 (`captures/hermes-0.23.2-search-run-read-write`): the answer of `search_files`
+/// is a JSON object, `{"total_count": 0}` for a search that found nothing, and `{"total_count": 0, "error": "Search failed: rg: regex parse error: ..."}` for one that failed. The first is no words at all, the
+/// row says `No results` itself; the second is the message of the error. An answer that has a count above nought (its hits were never seen), another key, a count that is no number or no object at all is no such
+/// answer and is left as it came, as is a message with nothing in it.
+fn search_answer(words: &str) -> Option<String> {
+    let Value::Object(answer) = serde_json::from_str::<Value>(words.trim()).ok()? else {
+        return None;
+    };
+    if answer.get("total_count").and_then(Value::as_u64) != Some(0) || answer.keys().any(|key| key != "total_count" && key != "error") {
+        return None;
+    }
+    match answer.get("error") {
+        None => Some(String::new()),
+        Some(Value::String(error)) => Some(error.trim().to_string()).filter(|error| !error.is_empty()),
+        Some(_) => None,
+    }
 }
 
 /// The name that a client gave a server, from the name that Hermes Agent calls it by: `editor_`, the name, an underscore and eight lower-case hexadecimal digits (SEEN: `editor_cursio_86ff2559`). `None` for any
@@ -781,6 +801,36 @@ fn terminal_call(update: &Value) -> Option<Value> {
         Some((command, count)) if line.strip_prefix("$ ").is_some_and(|typed| !typed.trim_end().ends_with(count)) => command,
         _ => named,
     };
+    let mut frame = update.as_object()?.clone();
+    frame.insert("title".into(), json!(title));
+    Some(Value::Object(frame))
+}
+
+/// How the title of a call that runs Python begins: the agent's name for the tool and a space (`execute_code: import os ...`).
+const EXECUTE_CODE: &str = "execute_code: ";
+
+/// The first line of the code that the text of a call that runs Python holds: the words `Running Python helper script:` and the code in a fence (SEEN on 0.23.2 and 1.0.0, the real calls of `captures/hermes-0.23.2-execute-code-and-read`
+/// and `captures/hermes-1.0.0-edit`). The line is the first of the fence that has anything in it, without the space round it. `None` where no fence is opened or the fence has nothing in it.
+fn first_code_line(words: &str) -> Option<&str> {
+    let mut lines = words.lines();
+    lines.find(|line| line.trim_start().starts_with("```"))?;
+    lines.map(str::trim).take_while(|line| !line.starts_with("```")).find(|line| !line.is_empty())
+}
+
+/// The first frame of a call that runs Python, with its title as the Thread says a command: the first line of the code. Hermes Agent titles it `execute_code: ` and the whole code as one line, its lines joined by a
+/// space and the end cut with `...` (`execute_code: import os, subprocess cwd = "/tmp/work" print("cwd:", ...`), which read as the name of a tool and as code that no line of a file ever was. The first line of the code is in
+/// the text of the same frame, in a fence, and is what a row of OpenCode's code tool says as well; where the frame has no such line the title is the agent's own, without the name of the tool. `None` for any other frame, for a
+/// call of another kind, and for a title with nothing after the name or a line break in it.
+fn code_call(update: &Value) -> Option<Value> {
+    if text(update, "sessionUpdate")? != "tool_call" || text(update, "kind")? != "execute" {
+        return None;
+    }
+    let named = text(update, "title")?.trim().strip_prefix(EXECUTE_CODE)?.trim();
+    if named.is_empty() || named.contains(char::is_control) {
+        return None;
+    }
+    let said = said_in(update);
+    let title = first_code_line(&said).filter(|line| !line.contains(char::is_control)).unwrap_or(named);
     let mut frame = update.as_object()?.clone();
     frame.insert("title".into(), json!(title));
     Some(Value::Object(frame))
