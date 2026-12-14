@@ -55,7 +55,9 @@ fn the_row_stands_right_after_the_trail_switch_and_the_sample_under_the_group(cx
     let trail = at("Cursor trail").expect("the switch is a row of the page");
     assert_eq!(at("Trail style"), Some(trail + 1), "the look is the next row after the switch it is a look of");
     assert_eq!(at("Cursor glow"), Some(trail + 2), "the glow stands where it stood, after them");
-    assert_eq!(at("Cursor preview"), Some(trail + 3), "and the sample is under the last row of the group: the card has eight rows, the most a card may have");
+    // MENDED to the new fact: the row `Smooth cursor movement` stands after the glow, so it is the last row of the group and the sample is under it.
+    assert_eq!(at("Smooth cursor movement"), Some(trail + 3), "the glide stands after the glow");
+    assert_eq!(at("Cursor preview"), Some(trail + 4), "and the sample is under the last row of the group: the card has eight rows, the most a card may have");
 }
 
 #[gpui_kit::test]

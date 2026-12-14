@@ -392,7 +392,11 @@ fn the_buttons_of_the_bar_never_overlap_at_any_width(cx: &mut TestAppContext) {
             let boxes = spots(cx, handle, "");
             let there: Vec<(&str, [f32; 4])> = NAMES.iter().filter_map(|name| boxes.get(*name).map(|at| (*name, *at))).collect();
             let has = |name: &str| there.iter().any(|(there, _)| *there == name);
-            assert!(has("palette") && has("bar-more"), "{set} at {width}: the search and the one menu are never taken away: {there:?}");
+            // MENDED to the new fact (`search_given_up`): where the room of the right side is short (the window of 330 drew the strip's chip, the chip of the tabs and the one menu, the search and the
+            // plus gone to the menu) the search is a line of the one menu, and it is the one menu that is never taken away. Where the room holds the search it is drawn, as in every window from 396 up.
+            const SEARCH_SURE: f32 = 396.0;
+            assert!(has("bar-more"), "{set} at {width}: the one menu is never taken away: {there:?}");
+            assert!(has("palette") || width < SEARCH_SURE, "{set} at {width}: the search is not drawn in a window that has the room for it: {there:?}");
             // MENDED to the new fact (b4345, his A1151: a lone tab keeps the room its name asks of the strip, `tabs::CROWDED_WIDTH` at the least, and not the chip's `ALL_TABS_ROOM`, so the buttons give way
             // before the name is cut): the board's button needs what the tab asks over that chip more than it did, 484 and not 412.
             // MENDED again to the new fact (`pack_tab_list_one_rule_1202`, his A1212c, rule 8): the bar has the one control of the tabs first (a button and its gap, `strip_control_room`), 36 points of the row, so the

@@ -32,12 +32,28 @@ fn done() -> Event {
     Event::Done { how: How::Fine, words: "done".into(), secs: 1 }
 }
 
+/// What the agent says of a command that it keeps running after its turn: a job that its roster says runs apart. MENDED to the new fact: a call that nobody said the end of is stopped by the good end of
+/// its turn (`ChatLog::settle_plain_calls`), so that call holds nothing back any more.
+fn server_job(status: crate::acp::plan::AgentStatus) -> Event {
+    let job = crate::acp::plan::Subagent {
+        id: "srv".into(),
+        index: 0,
+        agent: "shell".into(),
+        description: "Run the dev server".into(),
+        status,
+        parent_call: Some("srv".into()),
+        detached: true,
+        ..Default::default()
+    };
+    Event::Subagents { items: vec![job] }
+}
+
 fn server() -> Event {
-    Event::ToolBegan { id: "srv".into(), title: "Run the dev server".into(), kind: "execute".into(), parent: None, agent: None, args: None }
+    server_job(crate::acp::plan::AgentStatus::Running)
 }
 
 fn server_ended() -> Event {
-    Event::ToolEnded { id: "srv".into(), title: "Run the dev server".into(), ok: true, details: Vec::new(), stopped: false }
+    server_job(crate::acp::plan::AgentStatus::Completed)
 }
 
 fn ask() -> Event {

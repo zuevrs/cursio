@@ -127,6 +127,10 @@ mod keywords_tests;
 #[cfg(test)]
 mod lens_commands_tests;
 
+// The row for the shell that a new tab starts with says so under its name.
+#[cfg(test)]
+mod default_shell_row_tests;
+
 // The words of a query typed in another order than a title's (`tab new` for `New tab`): the title is found first, and its words are the letters drawn in the accent.
 #[cfg(test)]
 mod title_words_tests;

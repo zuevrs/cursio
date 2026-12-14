@@ -90,8 +90,12 @@ fn a_second_turn_with_other_numbers_moves_the_ring_and_a_turn_of_another_model_i
     let told = turn(&mut talk, &mut window, answer(40_960, "grok-4.7"));
     assert_eq!(told_usage(&told), Some((40_960, 256_000)));
     assert_eq!(ring(&window), Some((40_960, 256_000, Some(16))));
-    // The model that ran the turn is the answer's: a window of 200,000 for the next.
+    // The model that ran the turn is the answer's, and its window is 200,000. MENDED to the new fact (`readout::hold`): a window other than the one held waits for a second report in a row that says
+    // the same, while the count moves at once, so the turn after is the one that puts the ring over the window of that model.
     turn(&mut talk, &mut window, answer(150_000, "composer-2.5"));
+    assert_eq!(ring(&window), Some((150_000, 256_000, Some(59))), "the count moves and the other window waits");
+    let told = turn(&mut talk, &mut window, answer(150_000, "composer-2.5"));
+    assert_eq!(told_usage(&told), Some((150_000, 200_000)), "{told:?}");
     assert_eq!(ring(&window), Some((150_000, 200_000, Some(75))));
     // The same reading again is no news.
     let told = turn(&mut talk, &mut window, answer(150_000, "composer-2.5"));
@@ -137,10 +141,16 @@ fn the_answer_that_ends_a_compaction_says_a_count_of_nothing_and_the_ring_keeps_
     let told = turn(&mut talk, &mut window, answer(0, "grok-4.7"));
     assert_eq!(told_usage(&told), None, "a count of nothing is not told: {told:?}");
     assert_eq!(ring(&window), Some((28_292, 256_000, Some(11))), "the ring reads what it read last");
-    // The first turn after that which says a count moves it again, and the same count is told once.
+    // The first turn after that which says a count under the one held is told, and the ring waits for a second report in a row that says it too (MENDED to the new fact, `readout::hold`: a fall is
+    // held unless the Thread knows that the context was cut, as a person's `/compact` tells it). Then the same count is told once.
+    let told = turn(&mut talk, &mut window, answer(12_800, "grok-4.7"));
+    assert_eq!(told_usage(&told), Some((12_800, 256_000)), "{told:?}");
+    assert_eq!(ring(&window), Some((28_292, 256_000, Some(11))), "a fall waits for a second report");
     let told = turn(&mut talk, &mut window, answer(12_800, "grok-4.7"));
     assert_eq!(told_usage(&told), Some((12_800, 256_000)), "{told:?}");
     assert_eq!(ring(&window), Some((12_800, 256_000, Some(5))));
+    let told = turn(&mut talk, &mut window, answer(12_800, "grok-4.7"));
+    assert_eq!(told_usage(&told), None, "{told:?}");
 }
 
 #[test]

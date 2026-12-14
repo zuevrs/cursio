@@ -33,7 +33,10 @@ pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
     ("src/settings_ui/browser_card.rs", 1, "the browsers that were found, a chip each with the chosen one lit (the Tools page's own item takes it out)"),
     ("src/settings_ui/computers.rs", 10, "chips that are acts or a pick on the Computers page: Reconnect now, Roll back, Try again, Open, the offers of a far folder, Go on and Cancel of a move, Details, and the ssh hosts"),
     // Mended in r206 to the new fact: build172 took the Library's raw chip away (it has ONE chip now, the kind of a new entry), and brought the Customize sheet's own two (next row).
-    ("src/settings_ui/customize.rs", 2, "the sheet's own: the chip that opens the menu of places (an act) and the pill of each kind of what is customized, the lit one chosen (a filter of the list, not a setting)"),
+    // MENDED to the new fact: the sheet was rebuilt with its strip in a file of its own, and the two chips went there with it.
+    ("src/settings_ui/customize/strip.rs", 2, "the sheet's own: the chip that opens the menu of places (an act) and the pill of each kind of what is customized, the lit one chosen (a filter of the list, not a setting)"),
+    // MENDED to the new fact: the actions inside a typed line (`Use` and `Reset`) are words that stand in the field, with nothing round them until the pointer is on them, and the kit's buttons have no such look.
+    ("src/settings_ui/form.rs", 1, "the word of an action inside a typed line of the form: `Use` and `Reset`, one raw `Button` for both (the kit's buttons are drawn with a face)"),
     // Mended to the new fact: the card of what the agents have (Import) is two picks of many, a chip for each thing to import and a chip for each agent to link the picked skills into; neither is a choice of two to four.
     ("src/settings_ui/library_page.rs", 3, "the kind of a new entry (Prompt, Skill, MCP server) as text chips with no track (the Library's own item), and in the card of what the agents have a chip for each thing to import and one for each agent to link the picked skills into, lit while picked (the kit has no control for a pick of many)"),
     ("src/settings_ui/roots.rs", 1, "the folders offered to add (`~/Projects`): a suggestion chip is an act, and it wears the chip so that it is not read as a word"),
@@ -49,7 +52,6 @@ pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
 /// begins `at rest:`, and only one line may. THE TABLE ONLY SHRINKS.
 pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
     ("src/settings_ui.rs", 1, "when macOS has not been asked: Allow for the microphone and speech (the Dictation page)"),
-    ("src/settings_ui/catalogue_page/account_row.rs", 1, "while the form is open: Add of the account form of an agent"),
     ("src/settings_ui/keyboard_page.rs", 1, "while a preset is picked: Apply of a preset of keys"),
     // MENDED to the new fact (b4685): the sheet of `Take Cursio out of all my agents` has one button that does the work, and it is a Primary because what it takes out is only what Cursio wrote and
     // `Set up` puts it back; the sheet of the Mac, whose button ends the panes, is drawn by `controls::destructive_button` and is not one.

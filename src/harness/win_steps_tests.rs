@@ -19,7 +19,7 @@ const QUICK_TERMINAL: &str = "the quick terminal is a panel of a Mac's alone so 
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 140] = [
+const STEPS: [(&str, &str); 143] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -38,6 +38,9 @@ const STEPS: [(&str, &str); 140] = [
     ("click", WORKS),
     ("clipboard", WORKS),
     ("close", WORKS),
+    // Mended to the new fact: the table is 143 rows, not 140, with `closewindow`, `waitwindow` and `windows`, the three steps that read and close the windows of an agent and of the settings; each is read from what
+    // it calls (the same windows that `Move to window` makes on a PC), and none of the three has been run on a PC yet.
+    ("closewindow", WORKS),
     ("commit", WORKS),
     ("controls", WORKS),
     ("ctl", WORKS),
@@ -174,8 +177,10 @@ const STEPS: [(&str, &str); 140] = [
     ("wait_for", WORKS),
     ("waitctl", WORKS),
     ("waitfile", WORKS),
+    ("waitwindow", WORKS),
     ("warm", HELD),
     ("window", WORKS),
+    ("windows", WORKS),
     ("writeconfig", WORKS),
 ];
 

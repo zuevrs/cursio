@@ -350,6 +350,9 @@ impl Engine {
         };
         let (reason, good) = match &result {
             Ok(value) => {
+                // How full the context is after the turn, for the card that reads that from the answer (`learn_context`), comes before the sums that the answer says of the turn's calls: the ring
+                // holds the highest count it was told, so a sum read first would stand over the context's own figure for good.
+                self.learn_context(Some(value), out);
                 if self.chat.usage.is_none()
                     && (value.get("usage").is_some() || value.get("_meta").and_then(|meta| meta.get("usage")).is_some())
                 {
@@ -368,8 +371,6 @@ impl Engine {
         self.note_summary_after_turn(matches!(reason.as_str(), "cancelled" | "error"));
         // What the answer says of the prompt cache goes to the window before the turn's end, so that a Thread that sees the turn over has it.
         self.learn_cache(result.as_ref().ok(), out);
-        // How full the context is after it, for the card that reads that from the answer (`learn_context`).
-        self.learn_context(result.as_ref().ok(), out);
         let cause = match &result {
             Err(failure) => self.cause_of(failure),
             Ok(_) => None,

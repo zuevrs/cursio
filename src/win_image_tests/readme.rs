@@ -149,7 +149,8 @@ fn the_readme_has_a_windows_part_with_the_smartscreen_steps_the_logs_and_what_is
     // The shared Codex server is not among them any more (mended to the new fact: the line said that `app-server` was not there): `cursio app-server` goes to the socket in the home of Codex,
     // and the list says what was tried (stand-ins for `codex`) and what was not (a real Codex on Windows).
     assert!(!gaps.contains("the shared Codex server (`app-server`) are not there"), "the README still says that the shared Codex server is not on Windows");
-    assert!(gaps.contains("`cursio app-server`") && gaps.contains("not been tried against a real Codex on Windows"), "the list does not say what was tried of the shared Codex server");
+    // Mended to the new fact: the line named the relay `cursio app-server`, a verb that `cursio --help` does not list (`docs_tests` holds every verb that a document shows to that list), so it says the relay by what starts it.
+    assert!(gaps.contains("the relay that the adapter of Codex starts") && gaps.contains("not been tried against a real Codex on Windows"), "the list does not say what was tried of the shared Codex server");
     assert!(!gaps.contains("the Browser pane (`cursio browser`) are not there"), "the README still says that the browser is not on Windows");
     assert!(gaps.contains("The browser of the agents (`cursio browser`") && gaps.contains("has not been seen by a person"), "the list says what was seen of the browser, and what was not");
     // The pages that a person opens are a line of the list too (b2916): written and tested without a screen, what a person has seen of them not yet written, and the one constant that says whether the

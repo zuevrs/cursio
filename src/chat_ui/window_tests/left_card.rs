@@ -129,7 +129,7 @@ fn a_thread_with_plenty_left_has_the_plan_as_a_quiet_line_under_the_field_and_a_
 }
 
 #[gpui_kit::test]
-fn the_line_is_not_there_where_the_chip_stands_in_the_bar_or_the_agent_told_nothing_or_nothing_was_said(cx: &mut TestAppContext) {
+fn the_line_is_not_there_where_the_chip_stands_in_the_bar_or_the_agent_told_nothing_and_is_there_in_the_empty_thread(cx: &mut TestAppContext) {
     {
         let _told = crate::testkit::limits::told_in_test("Claude Code", told_of_the_plan(95, 45, true));
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, said_hello()]);
@@ -140,12 +140,12 @@ fn the_line_is_not_there_where_the_chip_stands_in_the_bar_or_the_agent_told_noth
         });
     }
     {
-        // A plan with plenty left, but no word said in the Thread: the field stands alone, and so does it.
+        // A plan with plenty left, but no word said in the Thread. MENDED to the new fact: the line comes with the Thread, the empty one too (`limits_strip::plan`), and no window crosses a number for it.
         let _told = crate::testkit::limits::told_in_test("Claude Code", told_of_the_plan(46, 71, false));
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }]);
         step(cx, handle, |window, cx| {
             let boxes = drawn_at(window, cx, 860.0);
-            assert!(!boxes.contains_key("chat-limits"), "the empty Thread has no line: {:?}", names_with(&boxes, "chat-"));
+            assert!(boxes.contains_key("chat-limits"), "the empty Thread has the line: {:?}", names_with(&boxes, "chat-"));
         });
     }
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, said_hello()]);

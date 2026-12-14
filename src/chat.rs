@@ -4636,8 +4636,8 @@ pub(crate) fn plain_note_makes_a_row(text: &str) -> bool {
 /// shows a file or a command in another order than the one that was sent. Words that have none are the same words, not a copy. What a tool printed is not touched: it is
 /// shown as the program wrote it.
 fn read_from_the_left(event: Event) -> Event {
-    use crate::wire::{is_turning, without_turning};
-    let clean = |text: String| if text.chars().any(is_turning) { without_turning(&text).into_owned() } else { text };
+    use crate::wire::{has_turning, without_turning};
+    let clean = |text: String| if has_turning(&text) { without_turning(&text).into_owned() } else { text };
     match event {
         Event::Said { text, fresh } => Event::Said { text: clean(text), fresh },
         Event::Thought { text } => Event::Thought { text: clean(text) },

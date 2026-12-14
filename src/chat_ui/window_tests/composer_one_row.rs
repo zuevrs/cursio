@@ -196,7 +196,8 @@ fn the_menu_has_no_row_that_says_what_the_ring_says_at_any_fill_and_the_ring_is_
         assert!(!boxes.contains_key("chat-model-row-usage"), "{percent}%: no row says how full the context is: the ring does: {:?}", names_with(&boxes, "chat-model-row-"));
         cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
         let shut = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
-        assert!(shut.contains_key("chat-context-ring"), "{percent}%: the ring is in the bar: {:?}", names_with(&shut, "chat-"));
+        // MENDED to the new fact: a window that was named and never counted (0%) has no ring to open (`Usage::ring_words`).
+        assert_eq!(shut.contains_key("chat-context-ring"), percent > 0, "{percent}%: the ring is in the bar where something was counted: {:?}", names_with(&shut, "chat-"));
     }
     // The ring opens the card that says it.
     cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-context-ring")).unwrap();

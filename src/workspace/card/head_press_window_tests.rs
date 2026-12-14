@@ -194,8 +194,9 @@ fn a_double_press_on_a_button_of_a_pane_head_is_the_buttons_and_never_the_heads(
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3]]);
     sized(cx, handle, 1200.0);
     let panes = drawn(cx, handle, "pane-");
-    // The button that pops the pane out: it never zooms, so a zoomed pane would be the head's press reaching past it (it is first because it starts no program).
-    let button = ["pane-float-2", "pane-split-right-2", "pane-split-down-2"].into_iter().find(|name| panes.iter().any(|drawn| drawn == name));
+    // The button that pops the pane out: it never zooms, so a zoomed pane would be the head's press reaching past it (it is first because it starts no program). MENDED to the new fact: the heads of
+    // the narrower panes fold these buttons into the pane's menu (`pane_view::Buttons`), so the buttons that are drawn are the first pane's, which is the widest.
+    let button = ["pane-float-", "pane-split-right-", "pane-split-down-"].into_iter().find_map(|start| panes.iter().find(|drawn| drawn.starts_with(start)));
     let button = button.unwrap_or_else(|| panic!("a head has a button that is not the zoom: {panes:?}"));
     let at = middle(box_of(cx, handle, "pane-", button));
     press(cx, handle, at, at, 2);

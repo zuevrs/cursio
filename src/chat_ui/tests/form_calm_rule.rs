@@ -160,12 +160,16 @@ fn the_ring_is_in_the_bar_at_every_figure_and_the_menu_has_no_row_of_the_context
     // a warning from there, red from nine in ten: `the_ring_is_grey_to_75_warn_from_75_and_danger_from_90`).
     assert_eq!(RING_FROM, 75, "the number of the rule, as the doc comment says it");
     let footer = footer_of("Claude", &fixtures::claude_code());
-    for percent in [0, 12, 74, 75, 80, 95, 100, 140] {
+    for percent in [12, 74, 75, 80, 95, 100, 140] {
         let usage = used(percent);
         let plan = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: None, door: None, plugins: &[], access: None });
         // The owner's A870: the card of the context opens from the ring, so the menu has no second door to it (`Lower` has no row of the context).
         assert!(plan.has(Slot::Ring), "{percent} per cent full");
     }
+    // MENDED to the new fact: a window that was named and never counted is an empty ring, and it is not drawn (`Usage::ring_words`).
+    let empty = used(0);
+    let plan = calm::plan(&Facts { footer: &footer, usage: Some(&empty), left: None, door: None, plugins: &[], access: None });
+    assert!(!plan.has(Slot::Ring), "a window that was never counted has no ring");
     // An agent that says only what it cost (no size to be a part of): the ring stands for it, as words, and the menu has no row of its cost either.
     let cost = Usage { used: 0, size: 0, cost: Some(Cost { amount: 0.31, currency: "USD".into() }) };
     let plan = calm::plan(&Facts { footer: &footer, usage: Some(&cost), left: None, door: None, plugins: &[], access: None });

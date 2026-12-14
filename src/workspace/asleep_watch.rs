@@ -615,18 +615,40 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_that_the_agent_still_runs_when_its_turn_ended_well_is_something_that_runs_and_one_that_ended_is_not() {
+    fn a_call_at_work_is_something_that_runs_and_the_end_of_its_turn_ends_what_nobody_ended() {
         let began = Event::ToolBegan { id: "t1".into(), title: "Run the server".into(), kind: "execute".into(), parent: None, agent: None, args: None };
         let ended = Event::ToolEnded { id: "t1".into(), title: "Run the server".into(), ok: true, details: Vec::new(), stopped: false };
         let mut events = vec![hello(true), Event::Started, began];
+        assert!(from_log(&log_of(events.clone())).runs_something, "a call of the turn that runs is at work");
+        // MENDED to the new fact: a good end of the turn is the agent's word that nothing of it is at work, so a call that nobody said the end of is stopped (`ChatLog::settle_plain_calls`);
+        // what goes on after a turn is a job that the roster says runs apart (`a_job_that_runs_apart_after_the_turn_is_something_that_runs`).
         events.push(Event::Done { how: How::Fine, words: "done".into(), secs: 2 });
-        assert!(from_log(&log_of(events.clone())).runs_something, "the agent says that it still runs");
+        assert!(!from_log(&log_of(events.clone())).runs_something, "the turn ended well, and the call that nobody ended is stopped with it");
         events.insert(3, ended);
         assert!(!from_log(&log_of(events)).runs_something, "it ended");
         // A turn that was stopped ends what it had at work.
         let began = Event::ToolBegan { id: "t2".into(), title: "Run the server".into(), kind: "execute".into(), parent: None, agent: None, args: None };
         let stopped = vec![hello(true), Event::Started, began, Event::Done { how: How::Stopped, words: "stopped".into(), secs: 2 }];
         assert!(!from_log(&log_of(stopped)).runs_something);
+    }
+
+    #[test]
+    fn a_job_that_runs_apart_after_the_turn_is_something_that_runs() {
+        let job = |status| crate::acp::plan::Subagent {
+            id: "srv".into(),
+            index: 0,
+            agent: "shell".into(),
+            description: "Run the server".into(),
+            status,
+            parent_call: Some("srv".into()),
+            detached: true,
+            ..Default::default()
+        };
+        let mut events = vec![hello(true), Event::Started, Event::Subagents { items: vec![job(crate::acp::plan::AgentStatus::Running)] }];
+        events.push(Event::Done { how: How::Fine, words: "done".into(), secs: 2 });
+        assert!(from_log(&log_of(events.clone())).runs_something, "the roster says that it runs on, and the end of the turn leaves it");
+        events.push(Event::Subagents { items: vec![job(crate::acp::plan::AgentStatus::Completed)] });
+        assert!(!from_log(&log_of(events)).runs_something, "the roster says that it ended");
     }
 
     #[test]
@@ -724,7 +746,8 @@ mod tests {
             5,
             Event::ToolBegan { id: "t1".into(), title: "Run the server".into(), kind: "execute".into(), parent: None, agent: None, args: None },
         );
-        assert!(helper_at_work(Some(Done), Some(&from_log(&log_of(runs)))), "a command that it started runs");
+        // MENDED to the new fact: the turn ended well, and a command that nobody said the end of is stopped with it (`a_job_that_runs_apart_after_the_turn_is_something_that_runs` has what goes on).
+        assert!(!helper_at_work(Some(Done), Some(&from_log(&log_of(runs)))), "a command that nobody ended is stopped by the end of its turn");
         // Not up yet: it is starting, or signing in; and one that is over has nothing to wait for.
         assert!(helper_at_work(None, Some(&from_log(&log_of(vec![hello(false)])))));
         assert!(helper_at_work(None, Some(&from_log(&log_of(vec![hello(true), Event::Login { on: true }])))));

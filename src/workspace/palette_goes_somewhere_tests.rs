@@ -292,11 +292,12 @@ fn the_row_for_the_models_menu_stands_over_a_thread_whose_chip_opens_it_and_nowh
     assert!(!lists_the_models_row(cx, handle, &view), "a Thread that has said nothing of what it can change has no chip");
     tell(cx, &view, THREAD, &[three_things()]);
     assert!(lists_the_models_row(cx, handle, &view), "three things to change: the chip opens the first menu, and the row is its door");
-    // The keyboard is in the Terminal beside the Thread: Command-/ opens nothing there, and the press says so.
-    cx.update(|cx| view.update(cx, |ws, _| ws.tabs[0].focused = SHELL));
+    // The keyboard is in the Terminal beside the Thread: Command-/ opens nothing there, and the press says so. Mended to the new fact: the pane that holds the keyboard is the one the window
+    // focuses (`focus_pane`), and the tab's own note of it follows that; setting the note alone moved no focus.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.focus_pane(SHELL, window, cx))).expect("the window is open");
     assert!(!lists_the_models_row(cx, handle, &view), "a Terminal has no such chip");
     assert_eq!(after_a_press(cx, handle, &view).as_deref(), Some("There is no model menu to open here"), "a key that a person gave the row says so over a Terminal");
-    cx.update(|cx| view.update(cx, |ws, _| ws.tabs[0].focused = THREAD));
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.focus_pane(THREAD, window, cx))).expect("the window is open");
     assert!(lists_the_models_row(cx, handle, &view), "the Thread has the keyboard again: the row is back");
     // The agent says it has nothing to change: no chip, no row. It says three things again: both are back.
     tell(cx, &view, THREAD, &[crate::chat::Event::Settings { items: Vec::new() }]);

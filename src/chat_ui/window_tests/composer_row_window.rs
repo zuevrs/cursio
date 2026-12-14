@@ -188,7 +188,7 @@ fn usage(percent: u64) -> Event {
 
 #[gpui_kit::test]
 fn the_ring_is_in_the_bar_at_every_fill_with_no_number_and_not_where_the_agent_says_nothing(cx: &mut TestAppContext) {
-    let widths: Vec<f32> = [0, 12, 74, 75, 89, 90, 100]
+    let widths: Vec<f32> = [12, 74, 75, 89, 90, 100]
         .into_iter()
         .map(|percent| {
             let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), claude_in("default"), usage(percent)]);
@@ -203,6 +203,11 @@ fn the_ring_is_in_the_bar_at_every_fill_with_no_number_and_not_where_the_agent_s
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), claude_in("default")]);
     let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
     assert!(!boxes.contains_key("chat-context-ring"), "the agent said nothing of its context: {:?}", names_with(&boxes, "chat-"));
+    // MENDED to the new fact: a window that the agent named and never counted (0%) has no ring either (`Usage::ring_words`). The window lock is held by one window at a time.
+    drop(_guard);
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), claude_in("default"), usage(0)]);
+    let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
+    assert!(!boxes.contains_key("chat-context-ring"), "a window that was never counted: {:?}", names_with(&boxes, "chat-"));
 }
 
 #[gpui_kit::test]

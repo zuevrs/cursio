@@ -58,7 +58,8 @@ fn the_more_of_agents_opens_for_a_status_bar_that_is_off_and_stays_shut_for_the_
 
 #[gpui_kit::test]
 fn a_search_finds_the_row_behind_more_and_opens_the_fold_on_the_hit(cx: &mut TestAppContext) {
-    for typed in ["status bar", "branch", "footer", "worktree"] {
+    // MENDED to the new fact: the bar left the foot of the composer for the head of the Thread's card, so the words of its row say `header` and no longer `footer`.
+    for typed in ["status bar", "branch", "header", "worktree"] {
         // (One window at a time: the guard of this one is let go before the next is opened.)
         // Mended to the new fact (the harness opens `More` of Terminal and Appearance for a test that starts there): the search starts on General, where no fold is open, so the fold that the hit opens is the only one.
         let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());

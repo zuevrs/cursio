@@ -50,9 +50,9 @@ fn ready() -> io::Result<()> {
 /// (one that a server which was killed left behind, or a file that is no socket) and a place with nobody to take the connection are all `ErrorKind::ConnectionRefused`, as the system says
 /// (10061); a name that a socket's address cannot hold is `InvalidInput`, and a Windows that has no Unix sockets says so in the error of `socket`.
 pub fn connects(path: &Path) -> io::Result<()> {
-    let name = path.to_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "its name is not text that the address of a Unix socket can hold"))?.as_bytes();
+    let name = path.to_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "its name is not text that the address of a local connection can hold"))?.as_bytes();
     if name.len() >= NAME_LEN {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("its name is {} bytes long, and the address of a Unix socket holds {}", name.len(), NAME_LEN - 1)));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("its name is {} bytes long, and the address of a local connection holds {}", name.len(), NAME_LEN - 1)));
     }
     ready()?;
     let mut address = SockaddrUn { family: AF_UNIX, path: [0; NAME_LEN] };

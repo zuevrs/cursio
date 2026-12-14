@@ -46,6 +46,9 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("work-still-*", "a mark that tells work, as the sign of three dots that stands still (`work_motion::mark`: a tab's, a head's, the pill's), 10 or 12 across: a picture to look at, and the tab, the head or the pill it stands in takes the press"),
     ("work-turning-*", "a mark that tells work, as the sign of three dots that moves (`work_motion::mark`), the box of the one that stands still: a picture to look at"),
     ("pane-head-door-*", "the chevron inside the agent's name in a pane's head (pane-head-name-*, 24 high), which takes the press"),
+    // MENDED to the new fact (`head_press`: a double press on the free part of a head does what the head's button does): the line of words after the name is named so that a script can press it, and it is one
+    // line of text high, 20, inside a head that is 24 high; the head (`pane-drag-*`) takes the same press and the drag where the line leaves a margin.
+    ("pane-head-line-*", "the words after the name in a pane's head, one line of text high: a double press on it does what the head does (`head_press`), and the head (`pane-drag-*`, 24 high) takes the press and the drag"),
     // The boxes of a Thread, as the walk of `chat_ui::hit_tests` has them.
     ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),
     ("chat-input", "the line of text inside the field, a box as wide as the room the controls leave it and one line high: the card round it (chat-field, 40 high as one row, 72 and more stacked) takes the press and gives the keyboard to it"),

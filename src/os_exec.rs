@@ -49,7 +49,14 @@ pub fn with_text_editor<R>(stand_in: PathBuf, run: impl FnOnce() -> R) -> R {
 /// case of it, nor of the dots and spaces that a name ends in (`setup.exe.` is `setup.exe`), and a link is judged by what it leads to as well.
 pub fn runs_when_opened_on_windows(path: &Path) -> bool {
     let runs = |path: &Path| {
-        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        // The name is what follows the last separator of either kind, as Windows reads it, so that a path spelled for Windows is told the same on a system whose paths have one kind; the
+        // letter and colon of a disk in front of it are no part of it (`C:` alone has none).
+        let spelled = path.to_string_lossy();
+        let name = spelled.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or_default();
+        let name = match name.as_bytes() {
+            [letter, b':', ..] if letter.is_ascii_alphabetic() => &name[2..],
+            _ => name,
+        };
         // A name that Windows reads as another (`setup.exe.`, `setup.exe `), and a stream of a file (`a.txt:evil.exe`, `setup.exe::$DATA`) is not told by its ending.
         let name = name.trim_end_matches(['.', ' ']);
         // The ending is the text after the last dot, all of the name for a file that is called nothing else (`.cmd`, which Windows runs as it runs `a.cmd`): `Path::extension` says none for it.

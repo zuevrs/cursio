@@ -96,21 +96,29 @@ fn only_the_pane_that_has_the_keyboard_of_a_window_in_front_is_kept_awake(cx: &m
 fn a_thread_whose_agent_keeps_a_command_running_is_not_let_go_of_until_it_ends(cx: &mut TestAppContext) {
     crate::notify::pretend_active(Some(false));
     let (_guard, handle, workspace) = thread_window(cx, &[91]);
-    let server = |ended: bool| -> Vec<Event> {
-        let began = Event::ToolBegan { id: "srv".into(), title: "Run the dev server".into(), kind: "execute".into(), parent: None, agent: None, args: None };
-        let mut events = vec![Event::Started, began, Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 1 }];
-        if ended {
-            events.push(Event::ToolEnded { id: "srv".into(), title: "Run the dev server".into(), ok: true, details: Vec::new(), stopped: false });
-        }
-        events
+    // MENDED to the new fact: the good end of a turn stops a call that nobody said the end of (`ChatLog::settle_plain_calls`), so what the agent keeps running after its turn is a job that the
+    // roster says runs apart.
+    let job = |status| crate::acp::plan::Subagent {
+        id: "srv".into(),
+        index: 0,
+        agent: "shell".into(),
+        description: "Run the dev server".into(),
+        status,
+        parent_call: Some("srv".into()),
+        detached: true,
+        ..Default::default()
     };
     let mut events = a_thread(91);
-    events.extend(server(false));
+    events.extend([
+        Event::Started,
+        Event::Subagents { items: vec![job(crate::acp::plan::AgentStatus::Running)] },
+        Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 1 },
+    ]);
     hear(cx, &workspace, 91, &events);
     assert!(due(cx, handle, &workspace).is_empty());
     minutes(40);
     assert!(due(cx, handle, &workspace).is_empty(), "something runs for the agent: its end would cut it short");
-    hear(cx, &workspace, 91, &[Event::ToolEnded { id: "srv".into(), title: "Run the dev server".into(), ok: true, details: Vec::new(), stopped: false }]);
+    hear(cx, &workspace, 91, &[Event::Subagents { items: vec![job(crate::acp::plan::AgentStatus::Completed)] }]);
     assert!(due(cx, handle, &workspace).is_empty(), "the end is something that happened: the time begins again");
     minutes(31);
     assert_eq!(due(cx, handle, &workspace), [91]);

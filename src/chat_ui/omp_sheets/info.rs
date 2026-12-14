@@ -573,8 +573,8 @@ mod tests {
                 }
             }
         }
-        // The line of a way that is not the icon is a whole sentence, as the icon's is.
-        assert!(jobs_props(&[], ScreenWay::Key("\u{2303}\u{2318}T")).note.ends_with("look in omp's own screen (\u{2303}\u{2318}T, then /jobs)."));
+        // The line of a way that is not the icon is a whole sentence, as the icon's is. MENDED to the new fact: the sentence says `use the last button or omp's own screen`, not `look in`.
+        assert!(jobs_props(&[], ScreenWay::Key("\u{2303}\u{2318}T")).note.ends_with("omp's own screen (\u{2303}\u{2318}T, then /jobs)."));
         assert!(usage_props(None, ScreenWay::Palette, false).note.ends_with("(Switch omp to Terminal, in the palette, then /usage)."));
     }
 }

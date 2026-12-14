@@ -282,7 +282,11 @@ fn head(phases: &[Phase], open: bool, roomy: bool, theme: Theme, view: &WeakEnti
         .child(div().min_w_0().truncate().text_color(title_ink).child(SharedString::from(title)))
         .children(count.map(|count| div().flex_none().text_color(dim).child(SharedString::from(count))))
         .children(blocked);
-    named(line, || "chat-todos-toggle".to_string()).into_any_element()
+    let line = named(line, || "chat-todos-toggle".to_string());
+    // A window test reads the node that a reader is given (inert outside a test).
+    #[cfg(test)]
+    let line = gpui_kit::TestSupportExt::test_support(line);
+    line.into_any_element()
 }
 
 /// The tray of a list of to-dos: its head, and, while it is open (or going one way or the other, `moving`), its body, which comes out and goes in by the same move as the room that

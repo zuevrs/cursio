@@ -6,10 +6,10 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 
 ### In short
 
-- Commands that agents ran show what they printed, and agents come back with their last messages
-- A folder or a disk that does not answer no longer holds a click, Settings or the Sessions list
-- Settings are plainer: one `Update automatically` choice, shorter names, and pages that a screen reader walks
-- Find counts every place in an answer, `Copy as Markdown` is new, and a very long message folds into a chip
+- Commands that agents ran show what they printed, and agents come back with last messages
+- A folder or a disk that does not answer no longer holds a click, Settings or Sessions
+- Settings are plainer: one `Update automatically` choice, shorter names, screen reader pages
+- Find counts every place in an answer, `Copy as Markdown` is new, and a long message folds
 
 ### Agents
 

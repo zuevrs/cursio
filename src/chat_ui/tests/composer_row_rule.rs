@@ -243,11 +243,15 @@ fn used(percent: u64) -> Usage {
 fn the_ring_is_always_in_the_bar_where_the_agent_says_its_context_and_nowhere_else() {
     for (label, who, said) in agents() {
         let footer = footer_of(who, &said);
-        for percent in [0, 12, 74, 75, 95] {
+        for percent in [12, 74, 75, 95] {
             let usage = used(percent);
             let calm = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: None, door: None, plugins: &[], access: None });
             assert!(calm.has(Slot::Ring), "{label} at {percent}%: the ring stands");
         }
+        // MENDED to the new fact: a window that the agent named and never counted (nothing held, no cost) is an empty ring, and it is not drawn (`Usage::ring_words`).
+        let never_counted = used(0);
+        let calm = calm::plan(&Facts { footer: &footer, usage: Some(&never_counted), left: None, door: None, plugins: &[], access: None });
+        assert!(!calm.has(Slot::Ring), "{label}: a window that was never counted has no ring");
         let calm = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[], access: None });
         assert!(!calm.has(Slot::Ring), "{label}: the agent says nothing of its context, so no ring");
         // What it cost, with no window size, is no context but it is the words of the ring's own button (`cursor::usage_ring`): the menu of the model has no row for the cost since the

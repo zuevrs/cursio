@@ -14,8 +14,9 @@ pub(super) use crate::testkit::steps::{settle_clock as settle};
 
 pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
-/// The words the palette shows for the command, in the case the palette's search ignores.
-const WORDS: &str = "split pane best fit";
+/// The words the palette shows for the command, in the case the palette's search ignores. MENDED to the new fact: the command is named the same in the menus, the palette and the keys, and the name lost
+/// its `pane` (`renamed.tsv`), the older name still finds it.
+const WORDS: &str = "split best fit";
 
 /// The command, found as a person finds it: by its words in the palette's list.
 fn the_command() -> Command {

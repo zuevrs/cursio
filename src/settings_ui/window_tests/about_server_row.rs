@@ -244,16 +244,20 @@ fn the_row_of_the_session_server_says_what_quit_leaves_only_while_panes_run_in_a
 
 #[test]
 fn quit_asks_nothing_and_the_row_only_says_what_it_leaves() {
-    // The owner chose a line in the window and no dialog at Cmd-Q (b2275): `Shell::quit` writes the layout, lets the notices go and quits, and asks nothing.
+    // The owner chose a line in the window and no dialog at Cmd-Q (b2275): `Shell::quit_now` writes the layout, lets the notices go and quits, and asks nothing. MENDED to the new fact: `Shell::quit`
+    // first looks whether the Quick Terminal's shell runs a program that the end would hang up on (`quit_waits_for_the_panel`: a line in the window, never a dialog) and then ends in `quit_now`.
     let shell = include_str!("../../shell.rs");
-    let body = shell
-        .split("    fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {")
-        .nth(1)
-        .and_then(|rest| rest.split("\n    }\n").next())
-        .expect("src/shell.rs has no `Shell::quit`");
-    assert!(body.contains("cx.quit()"), "`Shell::quit` no longer quits: {body}");
-    for ask in ["confirm", "say_here", "closing_pinned", "press("] {
-        assert!(!body.contains(ask), "`Shell::quit` asks something (`{ask}`), and the owner chose no dialog at Cmd-Q: {body}");
+    let body_of = |head: &str| -> String {
+        shell.split(head).nth(1).and_then(|rest| rest.split("\n    }\n").next()).unwrap_or_else(|| panic!("src/shell.rs has no `{head}`")).to_string()
+    };
+    let ends = body_of("    fn quit_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {");
+    assert!(ends.contains("cx.quit()"), "`Shell::quit_now` no longer quits: {ends}");
+    let quit = body_of("    fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {");
+    assert!(quit.contains("self.quit_now(window, cx)"), "`Shell::quit` no longer ends in `quit_now`: {quit}");
+    for body in [&ends, &quit] {
+        for ask in ["confirm", "say_here", "closing_pinned", "press("] {
+            assert!(!body.contains(ask), "`Shell::quit` asks something (`{ask}`), and the owner chose no dialog at Cmd-Q: {body}");
+        }
     }
 }
 

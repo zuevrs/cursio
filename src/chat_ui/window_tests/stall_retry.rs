@@ -34,7 +34,12 @@ fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatVie
 /// What the window is told, and one frame drawn after it.
 fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, told: Vec<Event>) -> Boxes {
     cx.update_window(handle, |_, window, cx| {
-        terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
+        // MENDED to the way the Thread is told: the session's reader notifies the Thread after each batch of lines and `hears` does not, and the view lets go of the press and says its
+        // words again when it is notified (`send_again_follows`), so the helper notifies as the reader does.
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&told, cx);
+            cx.notify();
+        });
         view.update(cx, |view, cx| view.sync(cx));
         window.render_frame(cx);
         boxes_drawn()
@@ -64,6 +69,8 @@ fn say_again() -> chat::Input {
 #[gpui_kit::test]
 fn the_press_on_a_stalled_stream_stops_the_turn_and_says_the_same_message_once_and_only_once(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
+    // MENDED to the new fact: the words are kept to be said again only where the stop was sent (`stop_and_send_again`), and a Thread that no session server reaches sends none.
+    let _link = crate::terminal::pretend_link_up();
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
     drawn(cx, handle, &view);
     crate::widgets::advance_clock(Duration::from_millis(300));
@@ -93,6 +100,8 @@ fn the_press_on_a_stalled_stream_stops_the_turn_and_says_the_same_message_once_a
 #[gpui_kit::test]
 fn a_turn_that_ends_well_on_its_own_after_the_press_is_not_said_again(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
+    // Reached, as the press that keeps its words needs (the one test above): else nothing would be kept and nothing could be said again.
+    let _link = crate::terminal::pretend_link_up();
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
     drawn(cx, handle, &view);
     crate::widgets::advance_clock(Duration::from_millis(300));

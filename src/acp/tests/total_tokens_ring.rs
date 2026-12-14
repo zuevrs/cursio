@@ -79,14 +79,17 @@ fn a_count_beside_an_update_is_a_ring_over_the_window_of_the_model_the_session_h
     assert!(rings(&talk.heard()).is_empty(), "what the ring says is not told again");
     talk.hears(frame("s1", commands(), json!(12_040)));
     assert_eq!(rings(&talk.heard()), [(12_040, 256_000)]);
-    // A count that falls (the context was compacted) is the ring as well.
+    // A count that falls (the context was compacted) is told, and the ring holds the last reading until a second report in a row says the same lower count (`chat::readout::hold`).
     talk.hears(frame("s1", commands(), json!(3_000.0)));
     assert_eq!(rings(&talk.heard()), [(3_000, 256_000)]);
     // A count of nothing is none (the program has just compacted and knows no size yet): the ring keeps its last reading, and the next count moves it.
     talk.hears(frame("s1", commands(), json!(0)));
     assert!(rings(&talk.heard()).is_empty(), "a count of nothing leaves the ring as it was");
+    // The ring was not moved by the first report of the fall, so the same count after the nothing is the second one: it is told once more, and the ring falls with it.
     talk.hears(frame("s1", commands(), json!(3_000)));
-    assert!(rings(&talk.heard()).is_empty(), "what the ring said is not told again after the nothing");
+    assert_eq!(rings(&talk.heard()), [(3_000, 256_000)], "the second report of the same lower count is told");
+    talk.hears(frame("s1", commands(), json!(3_000)));
+    assert!(rings(&talk.heard()).is_empty(), "what the ring says is not told again");
     talk.hears(frame("s1", commands(), json!(4_000)));
     assert_eq!(rings(&talk.heard()), [(4_000, 256_000)]);
 }

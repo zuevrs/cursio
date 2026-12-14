@@ -103,7 +103,7 @@ fn listed(pwsh: Option<PathBuf>, powershell: Option<PathBuf>, cmd: Option<PathBu
 /// Git Bash and MSYS set, else the first of PowerShell 7, Windows PowerShell and `cmd`). The others keep their order. A name that no shell of the list has (an MSYS bash, a program that
 /// people know by no name) marks none, and the list is as it was.
 #[cfg(any(windows, test))]
-pub(super) fn with_default_first(mut shells: Vec<ListedShell>, default: Option<&str>) -> Vec<ListedShell> {
+pub(crate) fn with_default_first(mut shells: Vec<ListedShell>, default: Option<&str>) -> Vec<ListedShell> {
     if let Some(at) = default.and_then(|name| shells.iter().position(|shell| shell.name == name)) {
         let mut first = shells.remove(at);
         first.default = true;

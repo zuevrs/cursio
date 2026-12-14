@@ -38,7 +38,7 @@ fn settings_sources() -> Vec<(String, String)> {
 const WELLS_BY_HAND: &[(&str, &str)] = &[
     ("settings_ui/form.rs", "the kit"),
     ("settings_ui.rs", "the search of the window"),
-    ("settings_ui/customize.rs", "the search of the sheet"),
+    ("settings_ui/customize/strip.rs", "the search of the sheet"),
     ("settings_ui/own_themes.rs", "the filter of the list of themes"),
     ("settings_ui/keyboard_page.rs", "the well that records a key"),
     ("settings_ui/plugins_page.rs", "the text setting of a plugin"),

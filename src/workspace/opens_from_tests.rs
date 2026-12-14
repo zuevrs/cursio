@@ -63,6 +63,9 @@ fn the_menu_of_the_bar_stands_clear_under_its_capsule_along_the_top_and_over_it_
         let door = box_of(cx, handle, "bar-more");
         let pointer = gpui_kit::point(gpui_kit::px(door[0] + door[2] / 2.0), gpui_kit::px(door[1] + door[3] / 2.0));
         cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_more_menu(pointer, window, cx))).expect("the window is open");
+        // MENDED to the way a menu mounts (`MENU_IN`: 100 ms and 2 points of slide): a frame drawn at once reads it 2 under its place, so one frame is drawn, the clock goes on, and the place is read in the next.
+        render_frame(handle, cx);
+        pass(cx, Duration::from_millis(500));
         let menu = box_of(cx, handle, "bar-menu");
         let gap = clear(menu, capsule, under);
         assert!((gap - OPENS_CLEAR).abs() <= WITHIN, "{at:?}: the menu stands {gap} clear of the capsule, and {OPENS_CLEAR} is where everything that opens from the bar stands: {menu:?} {capsule:?}");
@@ -75,6 +78,9 @@ fn a_list_that_a_button_of_the_bar_opens_stands_where_its_menu_does(cx: &mut Tes
         let (_guard, handle, workspace) = bar(cx, at);
         let capsule = box_of(cx, handle, "bar-capsule-window");
         cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.toggle_notices(window, cx))).expect("the window is open");
+        // MENDED to the way a list mounts (`MENU_IN`): drawn once, the clock goes on, and the place is read in the next frame.
+        render_frame(handle, cx);
+        pass(cx, Duration::from_millis(500));
         let list = box_of(cx, handle, "notices-list");
         let gap = clear(list, capsule, under);
         assert!((gap - OPENS_CLEAR).abs() <= WITHIN, "{at:?}: the list stands {gap} clear of the capsule, and {OPENS_CLEAR} is where a menu of the bar stands: {list:?} {capsule:?}");

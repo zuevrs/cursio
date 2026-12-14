@@ -808,7 +808,11 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
         })
         .collect();
 
-    let mut body_card = div().relative().flex().flex_col().when(!nested, |this| this.ml(px(-user_box::OUTDENT))).child(named(header, move || format!("chat-tool-{ix}")));
+    let header = named(header, move || format!("chat-tool-{ix}"));
+    // A window test reads the node that a reader is given (inert outside a test).
+    #[cfg(test)]
+    let header = gpui_kit::TestSupportExt::test_support(header);
+    let mut body_card = div().relative().flex().flex_col().when(!nested, |this| this.ml(px(-user_box::OUTDENT))).child(header);
     if !rows.is_empty() {
         body_card = body_card.child(div().w_full().flex().flex_col().pl(px(SLOT + user_box::OUTDENT)).children(rows));
     }

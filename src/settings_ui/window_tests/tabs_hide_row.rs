@@ -51,25 +51,28 @@ fn the_line_for_a_script_is_the_word_of_the_key_with_the_tabs_along_the_top_too_
     assert!(!line.contains("no list to hide"), "the strip is something to hide: {line}");
 }
 
-/// The row stands in the group of the tabs, after `Tab details`, and not straight under the `Theme` pictures: a row there pushed Density 36
-/// points down, past the 543 that the scripts of the suite click without scrolling (`pages.rs` pins that), and this is the place that moves none of them.
-/// MENDED to the new fact (his A1163d): it followed `Tab position`, which is the second row of the page now (`tab_position_cards.rs`), so it follows `Tab details`.
+/// The row stands last in the first card of the page, after `Tab status`, with the look, the place of the tabs and the size of the window, and moves no row that a script clicks: a row there pushed Density 36
+/// points down, past the 543 that the scripts of the suite click without scrolling (`pages.rs` pins that), and Density is still where they click it.
+/// MENDED to the new fact (the first card of the page holds seven rows, `FIRST_CARD_ROWS`): the row stood in the group of the tabs, after `Tab details`, which is behind `More` now.
 #[gpui_kit::test]
-fn the_row_stands_after_the_details_in_the_group_of_the_tabs_and_moves_no_row_that_a_script_clicks(cx: &mut TestAppContext) {
+fn the_row_stands_last_in_the_first_card_after_the_tab_status_and_moves_no_row_that_a_script_clicks(cx: &mut TestAppContext) {
     let config = Config::parse("tabs = \"vertical\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
     let first = drawn(cx, handle);
     let (body, density) = (first.at("settings-body"), first.at("compact-layout"));
     assert!(density.bottom() - body.y <= 543.0, "Compact layout is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
     let boxes = into_view(cx, handle, &view, "tabs-hide-on-hover");
-    // MENDED (his A980b): `Sidebar swipe` is not a row of this page any more, so the row that stood after it, `Auto-hide the tab list`, is the one row `Tab list`; with `Tab position` gone from this group
-    // (his A1163d) nothing stands between it and `Tab details`.
+    // MENDED (his A980b): `Sidebar swipe` is not a row of this page any more, so the row that stood after it, `Auto-hide the tab list`, is the one row `Tab list`.
     assert!(!boxes.has("settings-row-sidebar-swipe"), "the swipe is not a row of this page");
-    let (details, list, import) = (boxes.at("settings-row-tab-details"), boxes.at("settings-row-tab-list"), boxes.at("import-terminal"));
-    assert!(list.y > details.bottom() - 1.0, "the row is under Tab details: {details:?} {list:?}");
+    // `Tab status` is a row whose choice has its line drawn under it, and the box that a script knows it by is the choice's.
+    let (status, list) = (boxes.at("select-tab-status"), boxes.at("settings-row-tab-list"));
+    assert!(list.y > status.bottom() - 1.0, "the row is under Tab status: {status:?} {list:?}");
     // MENDED to the new fact (his A1119): a row can be taller than a line, so "next to it" is no distance: it is that no row stands between the two.
-    let between: Vec<&String> = boxes.0.keys().filter(|name| name.starts_with("settings-row-") && boxes.at(name).y > details.y + 1.0 && boxes.at(name).y < list.y - 1.0).collect();
-    assert!(between.is_empty(), "and the next row of the group, with nothing between: {details:?} {list:?} {between:?}");
+    let between: Vec<&String> = boxes.0.keys().filter(|name| name.starts_with("settings-row-") && boxes.at(name).y > status.y + 1.0 && boxes.at(name).y < list.y - 1.0).collect();
+    assert!(between.is_empty(), "and the next row of the first card, with nothing between: {status:?} {list:?} {between:?}");
+    // The import is last on the page, behind the folds that are opened for it.
+    let all = drawn_to(cx, handle, &view, "import-terminal");
+    let (list, import) = (all.at("settings-row-tab-list"), all.at("import-terminal"));
     assert!(list.bottom() < import.y, "and before the import, which is last on the page: {list:?} {import:?}");
 }
 

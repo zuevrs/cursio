@@ -409,7 +409,10 @@ fn the_list_of_places_has_this_mac_the_computers_and_the_way_to_add_one_and_each
     frames(cx, handle);
     assert_eq!(*seen.borrow(), ["open build-box"], "the Computer is a place that is gone to");
     assert_eq!(tabs(cx, &ws), 1, "the page that was made for nothing yet goes: no empty tab is left behind");
-    assert!(drawn(cx, handle, "chat-new-where").is_empty(), "and the list is put away");
+    // MENDED to the new fact: the tab that stays is a Thread that has not begun, and it draws its own chip of the place (`chat-new-where`); what is put away is the list, whose rows and
+    // whose way to add one are named after it.
+    let names = drawn(cx, handle, "chat-new-where");
+    assert!(names.iter().all(|name| !name.starts_with("chat-new-where-")), "and the list is put away: {names:?}");
     // Where the work runs is This Mac again with a press on This Mac (nothing is gone to); the way to add a Computer is the page of Settings, and the tab stays.
     let page = new_tab(cx, handle, &ws);
     frames(cx, handle);

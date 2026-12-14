@@ -600,6 +600,12 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspa
     settle(cx, handle);
 }
 
+/// A press with no time after it, as a double press is: `press` settles the window, and that moves the clock past the time that the line takes to be read.
+fn press_at_once(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+    handle.update(cx, |_, window, cx| view.update(cx, |ws, cx| ws.update_press(0, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+}
+
 /// Whether the app of the window was replaced, the helper started, or anything of the stage used: what a restart that was not begun leaves untouched.
 fn nothing_moved(kit: &Kit) -> bool {
     kit.version_of(&kit.app) == INSTALLED && kit.stage().is_dir() && helper_words(kit, false).is_empty() && !mac_install::pending_file(&kit.root).exists()
@@ -616,7 +622,7 @@ fn a_program_of_the_quick_terminal_makes_the_card_ask_before_anything_is_moved_a
     assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
     let _shell = a_shell_of_the_panel(cx, &view, "sleep");
     // The press asks: the card is back at its button with the one line, and nothing is moved.
-    press(cx, handle, &view);
+    press_at_once(cx, handle, &view);
     assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the card stays at its button");
     assert_eq!(detail(cx, &view), tr!(HELD_WORDS));
     assert!(nothing_moved(&kit), "the app is where it was, the stage is whole and no helper was started");
@@ -624,7 +630,7 @@ fn a_program_of_the_quick_terminal_makes_the_card_ask_before_anything_is_moved_a
     assert!(!cx.update(|cx| view.read(cx).update_is_leaving()));
     // A double press answers nothing: the line stands.
     crate::widgets::advance_clock(READ_FOR / 2);
-    press(cx, handle, &view);
+    press_at_once(cx, handle, &view);
     assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)));
     assert_eq!(detail(cx, &view), tr!(HELD_WORDS));
     assert!(nothing_moved(&kit) && quits.get() == 0);

@@ -68,3 +68,15 @@ fn an_answer_that_comes_in_pieces_has_its_marks_taken_out_of_each_piece() {
     }
     assert_eq!(log.items, vec![Item::Said("invoicefdp.exe".into())]);
 }
+
+/// The quick look that every event of a Thread takes (`wire::has_turning`: the byte that the nine begin with, then the characters) says what the slow one says for every character
+/// up to the end of the block that holds them, with the character in the middle of plain words and alone.
+#[test]
+fn the_quick_look_for_a_mark_that_turns_a_line_agrees_with_reading_every_character() {
+    for ch in ('\u{0}'..='\u{2fff}').chain(['\u{1f600}', '\u{fe0f}']) {
+        for text in [format!("plain {ch} words"), ch.to_string()] {
+            assert_eq!(crate::wire::has_turning(&text), text.chars().any(is_turning), "{ch:?} in {text:?}");
+        }
+    }
+    assert!(!crate::wire::has_turning(""), "no words, no mark");
+}

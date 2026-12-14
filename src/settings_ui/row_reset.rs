@@ -23,7 +23,8 @@ pub(super) fn weigh(pick: &Pick) -> Option<Weight> {
     thread_local! {
         static KNOWN: RefCell<HashMap<String, Option<Weight>>> = RefCell::new(HashMap::new());
     }
-    let name = format!("{pick:?}");
+    // What a key that the file leaves out reads as can depend on the window (`tab_words`), so the weight is kept for each kind of window.
+    let name = format!("{}{pick:?}", crate::config::persons_own_window());
     if let Some(known) = KNOWN.with(|known| known.borrow().get(&name).cloned()) {
         return known;
     }
@@ -47,7 +48,14 @@ fn work_out(pick: &Pick) -> Option<Weight> {
     }
     let said = apply("", &changes).ok()?;
     let nothing = Config::parse("").ok()?;
-    Some(Weight { keys, is_default: Config::parse(&said).ok()? == nothing })
+    Some(Weight { keys, is_default: reads_as(&Config::parse(&said).ok()?, &nothing) })
+}
+
+/// Whether `said` reads as `nothing`, the config of a file that says nothing: a key that the program settles when the file leaves it out (`tab_words`, on in a person's own window) reads as what it
+/// settles to, so a line that only says the same is no change, and the row it belongs to is not drawn with a Reset while it stands where it came from.
+fn reads_as(said: &Config, nothing: &Config) -> bool {
+    let settled = |config: &Config| Config { tab_words: Some(config.tab_words()), ..config.clone() };
+    settled(said) == settled(nothing)
 }
 
 /// The keys of the config that the file leaves out. A key that the program decides when the file does not (`new_tab`, `padding_x`) is `None` in the config until its line is written, and any word that

@@ -30,9 +30,10 @@ fn a_sentence_of_the_thread_with_holes_is_put_together_by_the_sentence_of_the_ta
     assert_eq!(turn::status_line(Some("explore"), ToolState::Running, false, calls(), 1, None), "explore \u{b7} 3 calls, 1 at work");
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
-    assert_eq!(turn::more_words(120), "и ещё 120 в Review");
+    // Mended to the new fact: the Russian window says `Ревью` for Review everywhere (the row `Review`), and the sentence says it too.
+    assert_eq!(turn::more_words(120), "и ещё 120 в Ревью");
     // Mended to the new fact: Russian sets the thousands of a count apart with a no-break space (`diff::thousands`), not with a comma.
-    assert_eq!(turn::more_words(1_200), "и ещё 1\u{a0}200 в Review", "the count is written the way the language writes it before it is put in");
+    assert_eq!(turn::more_words(1_200), "и ещё 1\u{a0}200 в Ревью", "the count is written the way the language writes it before it is put in");
     assert_eq!(turn::status_line(Some("explore"), ToolState::Running, false, calls(), 1, None), "explore \u{b7} 3 calls, в работе: 1");
     // A line that has no row for what it says is English still, with its holes put in.
     assert_eq!(turn::status_line(None, ToolState::Running, false, calls(), 0, None), "3 calls");

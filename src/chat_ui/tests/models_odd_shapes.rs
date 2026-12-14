@@ -542,11 +542,12 @@ fn a_model_in_use_that_is_not_listed_is_named_as_the_agent_says_and_never_as_a_r
     for (label, who, said) in dialects() {
         let settings = model_gone(settings_of(&said));
         let control = holds(label, who, &settings);
-        assert_eq!(control.chip, "gone/model", "{label}: the chip names the model that the agent says is in use");
+        // MENDED to the new fact: the chip says the NAME of the model and leaves a provider before a slash to the menu and the tip (`chat_options::chip_name`), so `gone/model` is `model` on the chip.
+        assert_eq!(control.chip, "model", "{label}: the chip names the model that the agent says is in use, without the provider");
         assert!(control.rows.iter().all(|row| !row.current), "{label}: no row of the list is lit for it");
         let models = model_menu::rows(&control).into_iter().find(|row| row.part == Part::Model);
         if let Some(row) = models {
-            assert_eq!(row.value, "gone/model", "{label}: the row of the menu says the same");
+            assert_eq!(row.value, control.chip, "{label}: the row of the menu says the same");
         }
     }
 }

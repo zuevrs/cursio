@@ -206,7 +206,7 @@ terminal	terminal-font	Code font
 terminal	terminal-font	Code size
 terminal	terminal-colors	Match the head
 terminal	terminal-font	Bold and italic	force bold and italic styles
-agents	-	Agents on this computer	installed agents, claude, codex, list, set up, hooks
+agents	-	Agents on this computer	installed agents, bring in agents, claude, codex, set up, hooks
 agents	-	Accounts	login, log in, account, authenticate, auth, connect
 agents	-	Usage and limits	plan, quota, subscription, windows, remaining, usage
 agents	-	How it starts	launch, command, flags, arguments, startup command

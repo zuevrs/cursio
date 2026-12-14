@@ -118,7 +118,7 @@ pub fn install(cx: &mut App) {
             return;
         }
         let repeat = with_keys(window, |keys| keys.press(&keystroke.key, keystroke.modifiers, widgets::now()));
-        if repeat && takes(keystroke, window) {
+        if repeat && takes(keystroke, window, cx) {
             cx.stop_propagation();
         }
     });
@@ -162,16 +162,19 @@ fn is_escape(keystroke: &Keystroke) -> bool {
 }
 
 /// Whether a repeat of this press is not given to the window: Escape, and the key of a command that turns a surface on and off, which each repeat would turn again.
-fn takes(keystroke: &Keystroke, window: &Window) -> bool {
-    is_escape(keystroke) || toggles(keystroke, window)
+fn takes(keystroke: &Keystroke, window: &Window, cx: &App) -> bool {
+    is_escape(keystroke) || toggles(keystroke, window, cx)
 }
 
-/// Whether the keymap gives this press, as the window is now, to a command that turns something on and off.
-fn toggles(keystroke: &Keystroke, window: &Window) -> bool {
+/// Whether the keymap gives this press, as the window is now, to a command that turns something on and off. The command is the one that the press would run (`Keymap::bindings_for_input`,
+/// with the rows that quiet or take away a key, as the dispatch reads it): `Window::possible_bindings_for_input` lists only the bindings that a longer sequence of keys would complete, and
+/// never one that a single press completes, as the key of every command here is.
+fn toggles(keystroke: &Keystroke, window: &Window, cx: &App) -> bool {
     if !keystroke.modifiers.modified() {
         return false;
     }
-    window.possible_bindings_for_input(std::slice::from_ref(keystroke)).iter().any(|binding| {
+    let (given, _) = cx.key_bindings().borrow().bindings_for_input(std::slice::from_ref(keystroke), &window.context_stack());
+    given.first().is_some_and(|binding| {
         let action = binding.action().as_any();
         action.is::<TogglePalette>()
             || action.is::<ToggleSessions>()

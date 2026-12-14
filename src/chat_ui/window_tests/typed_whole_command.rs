@@ -14,6 +14,16 @@ fn why(view: &Entity<ChatView>, typed: &str, cx: &mut TestAppContext) -> String 
     }
 }
 
+/// What the first row of the menu says for the name `typed`, which this Thread cannot run, where sending the line says nothing of it because the word is the agent's (`/ask` where there is no ask
+/// mode): the words of the row (`chat_offer::Offer::Cannot`).
+fn row_why(view: &Entity<ChatView>, typed: &str, cx: &mut TestAppContext) -> String {
+    let talk = view.read_with(cx, |view, cx| view.talk(cx)).expect("a Thread that is ready");
+    match chat_offer::offers(&talk, &[], typed.trim_start_matches('/'), 40).into_iter().next() {
+        Some(chat_offer::Offer::Cannot(refusal)) => refusal.why,
+        other => panic!("{typed} has no row that says why it cannot be run here: {other:?}"),
+    }
+}
+
 /// A Thread of Claude Code that is up, with what it told of its settings, and `turns` finished turns in it.
 fn claude(cx: &mut TestAppContext, turns: usize) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let mut events = vec![Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("s-1".into()) }, claude_settings("default")];
@@ -49,7 +59,11 @@ fn fork_typed_where_no_message_is_written_yet_says_so_when_return_takes_its_row_
 fn ask_typed_where_the_agent_has_no_ask_mode_says_so_and_takes_no_command_that_has_the_word_in_its_words(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = claude(cx, 1);
     let (seen, _listening) = watch_events(&view, cx);
-    let reason = why(&view, "/ask", cx);
+    // Mended to the new fact (`/ask` is the window's own only for an agent whose mode is named Ask): sending the line leaves the word to the agent, and the row that stands for it says why it is no
+    // switch here, in the words of the Thread's own.
+    let talk = view.read_with(cx, |view, cx| view.talk(cx)).expect("a Thread that is ready");
+    assert!(matches!(chat_offer::said(&talk, &[], "/ask"), chat_offer::Said::Agent), "{:?}", chat_offer::said(&talk, &[], "/ask"));
+    let reason = row_why(&view, "/ask", cx);
     forget_told();
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("/ask", window, cx))).unwrap();
     cx.run_until_parked();

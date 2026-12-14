@@ -22,6 +22,8 @@ fn place_of(terminal: &Entity<Terminal>, cx: &App, id: &str) -> usize {
 
 #[gpui_kit::test]
 fn the_name_of_the_agent_that_a_call_is_for_opens_its_pane_while_the_pane_is_there_and_is_words_when_it_is_gone(cx: &mut TestAppContext) {
+    // The run that is opened below comes by a move that is read from the clock, and a press lands where a row was drawn in the frame before: the clock is the test's own, and the move is ended by hand.
+    let _clock = crate::widgets::step_clock_in_test();
     // A start of Ada that printed its pane (2), a prompt to pane 2, a stop of pane 7 that is no longer in the window, and a start that printed no pane.
     let mut said = vec![Event::User { text: "start the helper".into(), queued: false, files: Vec::new() }];
     said.extend(call("start", "mcp__cursio__agent_start", "name: Ada, prompt: Fix the parser", &["2"]));
@@ -43,6 +45,14 @@ fn the_name_of_the_agent_that_a_call_is_for_opens_its_pane_while_the_pane_is_the
         let boxes = drawn_at(window, cx, 860.0);
         for name in [&start, &tell, &stop, &lost] {
             assert!(boxes.contains_key(name), "{name} is drawn: {:?}", boxes.keys().filter(|key| key.starts_with("chat-line-")).collect::<Vec<_>>());
+        }
+    })
+    .unwrap();
+    crate::widgets::advance_clock(Duration::from_secs(2));
+    cx.update_window(handle, |_, window, cx| {
+        for _ in 0..3 {
+            view.update(cx, |_, cx| cx.notify());
+            window.render_frame(cx);
         }
     })
     .unwrap();

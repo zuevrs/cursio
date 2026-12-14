@@ -25,6 +25,7 @@ fn no_card_of_the_terminal_page_has_more_rows_than_the_rule_allows_with_no_excep
     let folded = items.iter().filter_map(|item| if let Item::Advanced(more) = item { Some(&more.items) } else { None }).flatten();
     let rows: Vec<&str> = folded.filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).filter(|title| font.contains(title)).collect();
     assert_eq!(rows, font, "the rows of the font are all there, in the order that they had");
-    let first: Vec<&str> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).take(2).collect();
-    assert_eq!(first, ["Font", "Font size"], "the face and its size come first");
+    // MENDED to the new fact (the shell was put first): the program that the panes run stands before the face and its size.
+    let first: Vec<&str> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).take(3).collect();
+    assert_eq!(first, ["Terminal command", "Font", "Font size"], "the shell comes first, then the face and its size");
 }

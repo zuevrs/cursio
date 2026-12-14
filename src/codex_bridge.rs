@@ -745,7 +745,7 @@ fn connects_within(socket: &Path, within: Duration) -> io::Result<()> {
 fn not_this_users_socket(place: &Path, meta: &std::fs::Metadata, uid: u32) -> Option<String> {
     let shown = place.display();
     if !meta.file_type().is_socket() {
-        return Some(format!("{shown} is not a socket (a file that was left)"));
+        return Some(not_a_socket(place));
     }
     let parent = place.parent().and_then(|parent| std::fs::metadata(parent).ok());
     if meta.uid() != uid {
@@ -782,7 +782,12 @@ fn unsuitable(place: &Path, meta: &std::fs::Metadata) -> Option<String> {
 fn unsuitable(place: &Path, meta: &std::fs::Metadata) -> Option<String> {
     use std::os::windows::fs::MetadataExt;
     const REPARSE_POINT: u32 = 0x400;
-    (meta.is_dir() || meta.len() != 0 || meta.file_attributes() & REPARSE_POINT == 0).then(|| format!("{} is not a socket (a file that was left)", place.display()))
+    (meta.is_dir() || meta.len() != 0 || meta.file_attributes() & REPARSE_POINT == 0).then(|| not_a_socket(place))
+}
+
+/// What is said of a file that stands where the shared server's socket should and is none: it was left there. One sentence for the Unix and the Windows look alike.
+fn not_a_socket(place: &Path) -> String {
+    format!("{} is not a socket (a file that was left)", place.display())
 }
 
 /// Whether this place has a socket that this user's server listens on. On a Unix the socket has to be this user's, in a folder

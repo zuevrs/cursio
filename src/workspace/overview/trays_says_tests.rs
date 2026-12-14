@@ -177,7 +177,9 @@ fn a_card_that_finished_says_what_its_agent_counted_and_one_that_works_says_how_
 
 #[gpui_kit::test]
 fn a_card_whose_turn_failed_says_the_error_in_the_agents_own_words_and_has_open_and_no_fix(cx: &mut TestAppContext) {
-    let error = "The CRM API said 429: rate limit, after 312 of 1,312 contacts";
+    // MENDED to the new fact (`limit_mark`): a message that tells of a limit is said in the window's own words, with the time it lifts where the agent said it, so the words of the agent that the card
+    // keeps are asked of a message that is no limit.
+    let error = "The CRM API said 404: no such list, after 312 of 1,312 contacts";
     let opened = popover_kit::window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         let failed = pane_info(1, "claude", Some(status_of(AgentState::Error, error, "Clean up the CRM contacts", 1)));

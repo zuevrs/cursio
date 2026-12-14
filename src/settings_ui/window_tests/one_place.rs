@@ -121,7 +121,9 @@ const STILL_TWO: &[(&str, &str)] = &[];
 
 /// Titles that stand on two pages because one of them is the Keyboard page, which has a row for the key of every command of the palette, and the same words on the other page are the button of that
 /// command: two ways to one act, and not two controls of one setting.
-const ALSO_A_COMMAND: &[&str] = &["Add an agent\u{2026}"];
+/// MENDED to the new fact: a command is named the same in the menus, the palette and the keys, so `Add a computer` and `Take Cursio out of agents` are the Keyboard page's rows for the keys of two commands
+/// as well as the buttons of the Computers and Agents pages.
+const ALSO_A_COMMAND: &[&str] = &["Add an agent\u{2026}", "Add a computer", "Take Cursio out of agents"];
 
 #[gpui_kit::test]
 fn no_row_of_the_settings_has_the_title_of_a_row_on_another_page(cx: &mut TestAppContext) {

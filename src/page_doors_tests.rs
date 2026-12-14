@@ -67,7 +67,7 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
 /// Every place that hands an address or a file to the system, outside the tests, with how many times and where the address comes from.
 /// `links::open` shows a file of this Mac in Finder and never runs it, but it opens ANY other address, so what is given to it is checked at
 /// the door that gives it (the third column) or is a fixed address.
-const OPEN_DOORS: [(&str, usize, &str); 19] = [
+const OPEN_DOORS: [(&str, usize, &str); 20] = [
     // The button of the note of a folder that macOS keeps from the app (`Open System Settings`) opens the pane of Files & Folders, whose address is the program's own and fixed.
     ("src/chat_ui/notes/closed_folder.rs", 1, "a pane of System Settings: `screen::FILES_AND_FOLDERS_PANE`, a fixed address of the system's own pane"),
     // A deliberate change of `t4` (`build98_g2_threads_small_hands`): a press on the picture of an ask or of a tool's card looks at the picture in
@@ -132,6 +132,7 @@ const OPEN_DOORS: [(&str, usize, &str); 19] = [
     ("src/workspace/ship.rs", 1, "`ship_open_url`: only an address that begins with https:// or http://"),
     ("src/workspace/tab_facts.rs", 1, "`http://localhost:` and a port number that the program listens on"),
     ("src/workspace/update_notice.rs", 1, "the page of the update's notice, from the update feed (s7 reads what the feed can say)"),
+    ("src/workspace/update_window.rs", 1, "`Open download page` of the card of an update that stopped: the page of the release of the version that stopped (`download::by_hand_page`, built from the repository of the update feed and a version tag)"),
     ("src/workspace/whats_new.rs", 2, "the page of a card of what is new and the release's page, from the update feed (s7)"),
 ];
 

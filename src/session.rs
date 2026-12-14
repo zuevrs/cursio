@@ -3544,7 +3544,8 @@ mod tests {
                         manager: manager.load(Ordering::SeqCst),
                         wake: None,
                         park: park.load(Ordering::SeqCst),
-                        reads: if park.load(Ordering::SeqCst) { wire::reads() } else { Vec::new() },
+                        // A fake says nothing of turning into another build in place (`upgrade`): the window says that it wants to hear of it to a server that does, and the requests that these tests count stay as they were.
+                        reads: if park.load(Ordering::SeqCst) { wire::reads().into_iter().filter(|word| word != wire::READS_UPGRADE).collect() } else { Vec::new() },
                         build: None,
                     };
                     let _ = write.write_all(&wire::control(&welcome));

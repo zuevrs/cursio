@@ -214,11 +214,17 @@ pub fn is_turning(c: char) -> bool {
     matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+/// Whether `text` has a character that turns a line round (`is_turning`). Each of the nine is written with the byte `0xE2` first, so a text without that byte (the plain words of nearly every
+/// answer) is cleared by one quick pass over its bytes and is not decoded at all: every event of a Thread asks, and the decoding was most of what an event cost.
+pub fn has_turning(text: &str) -> bool {
+    text.as_bytes().contains(&0xE2) && text.chars().any(is_turning)
+}
+
 /// `text` without the characters that turn a line round (`is_turning`): what somebody else wrote and a person is shown (an agent's command
 /// in a card, an address, the label of a choice, what a web page says) reads from the left as it is, and is not more than that (CVE-2021-42574).
 /// What has none of them is the same text, not a copy of it.
 pub fn without_turning(text: &str) -> std::borrow::Cow<'_, str> {
-    if text.chars().any(is_turning) {
+    if has_turning(text) {
         std::borrow::Cow::Owned(text.chars().filter(|c| !is_turning(*c)).collect())
     } else {
         std::borrow::Cow::Borrowed(text)

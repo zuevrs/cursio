@@ -80,11 +80,11 @@ fn what_holds_a_tab_says_why_and_a_busy_agent_is_said_first() {
     assert_eq!(closing_asks_with_children(Held::Pinned, 1, &[], &[]).as_deref(), Some(PINNED_TAB));
     assert_eq!(closing_asks_with_children(Held::Locked, 1, &[], &[]).as_deref(), Some(LOCKED_TAB));
     assert_eq!(closing_asks_with_children(Held::Locked, 2, &[], &[]), None, "one pane of two is not the tab");
-    // An agent that works or waits is what the person most needs to hear, whatever holds the tab.
+    // An agent that works or waits is what the person most needs to hear, whatever holds the tab. MENDED to the new fact: an agent that works is `still working` in the line, as the row of the card says it.
     let working = [(Busy::Working, "Codex")];
     assert_eq!(
         closing_asks_with_children(Held::Locked, 1, &working, &[]).as_deref(),
-        Some("Codex is working. Close it again to confirm")
+        Some("Codex is still working. Close it again to confirm")
     );
     assert_eq!(
         closing_asks_with_children(Held::Locked, 1, &[], &[Busy::Waiting]).as_deref(),

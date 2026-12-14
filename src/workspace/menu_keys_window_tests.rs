@@ -1,4 +1,5 @@
-//! A shortcut of the window never acts behind an open menu (b4778). The menu of the model, the levels of effort in it and the menu of the mode have the keyboard while they are open, and a key that is
+//! A shortcut of the window never acts behind an open menu (b4778). The menu of the model and the levels of effort in it have the keyboard while they are open (the mode is a list in the first menu
+//! of the model and no chip or menu of its own), and a key that is
 //! bound to the window as a whole (the next tab, the close of a pane, the number of a tab, the switch between a Thread and the agent's own screen) used to reach the window through them: the tab
 //! changed or the pane closed behind a menu that a person was choosing in. Behind the palette those keys are quiet (`keymap::bindings`), and behind a menu they are quiet the same way.
 //!
@@ -11,7 +12,6 @@ use super::switch_back_tests::Scene;
 use super::*;
 use crate::chat::Event;
 use crate::testkit::chat_options::fixtures;
-use crate::controls::dropdown::DROPDOWN;
 use crate::testkit::steps::settle;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
@@ -35,8 +35,6 @@ enum Menu {
     Model,
     /// The block of the levels of effort inside it, with the keyboard on it (arrows walk there from the rows).
     Levels,
-    /// The drop-down of the mode's chip, which is the library's own menu.
-    Mode,
 }
 
 /// A window of three tabs, the middle one a Thread of Claude Code that has said what it can be set to (a model, a mode and levels of effort) and has had a message, so that its foot line has the chips.
@@ -89,8 +87,7 @@ fn state(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (usize, usiz
 /// The menu is opened as a hand opens it (a press on the chip), and its place in the window and the keyboard being in it are looked at: a key that is pressed behind a menu that is not open or that has
 /// not got the keyboard says nothing, so what is not so is told as a problem of the test and not left to pass.
 fn open_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, menu: Menu) -> Result<(), String> {
-    let chip = if matches!(menu, Menu::Mode) { "chat-setting-mode" } else { "chat-setting-model" };
-    super::popover_kit::click(cx, handle, "chat-", chip);
+    super::popover_kit::click(cx, handle, "chat-", "chat-setting-model");
     settle(cx, handle);
     if matches!(menu, Menu::Levels) {
         // With no row lit, Up goes to the last place that the arrows walk to, which is the block of the levels, and the block takes the keyboard.
@@ -100,7 +97,6 @@ fn open_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, menu: Menu) -> Re
     let (prefix, name, context) = match menu {
         Menu::Model => ("chat-model-", "chat-model-menu", "PopupMenu"),
         Menu::Levels => ("chat-effort-", "chat-effort-card", "EffortCard"),
-        Menu::Mode => ("dropdown-", DROPDOWN, "PopupMenu"),
     };
     let drawn = spots(cx, handle, prefix);
     if !drawn.contains_key(name) {
@@ -114,10 +110,11 @@ fn open_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, menu: Menu) -> Re
 }
 
 #[gpui_kit::test]
-fn no_key_of_the_window_acts_behind_the_menu_of_the_model_the_levels_in_it_or_the_menu_of_the_mode(cx: &mut TestAppContext) {
+fn no_key_of_the_window_acts_behind_the_menu_of_the_model_or_the_levels_in_it(cx: &mut TestAppContext) {
     let mut acted = Vec::new();
     let mut problems = std::collections::BTreeSet::new();
-    for menu in [Menu::Model, Menu::Levels, Menu::Mode] {
+    // Mended to the new fact: the mode is no chip of the foot line and has no menu of its own now; its values are rows of the first menu of the model, which is the first of these.
+    for menu in [Menu::Model, Menu::Levels] {
         for chord in CHORDS {
             let (_guard, handle, workspace) = open(cx);
             let before = state(cx, &workspace);

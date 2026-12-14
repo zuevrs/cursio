@@ -129,7 +129,12 @@ fn a_list_that_comes_back_empty_leaves_no_row_for_a_value_the_agent_never_listed
         let Some(options) = options_of(&rec) else { continue };
         let mut thread = begin(shape.agent, &rec);
         let name = thread.name();
-        let listed: Vec<(String, String)> = rec.options().iter().flat_map(|offered| offered.values.iter().map(|(value, _)| (offered.id.clone(), value.clone())).collect::<Vec<_>>()).collect();
+        // MENDED to the new fact: the value that the agent says is on is said too, even by an option that lists no values (Devin's model lists none, and its row is made from the value that is on).
+        let listed: Vec<(String, String)> = rec
+            .options()
+            .iter()
+            .flat_map(|offered| offered.values.iter().map(|(value, _)| value.clone()).chain(std::iter::once(offered.current.clone())).map(|value| (offered.id.clone(), value)).collect::<Vec<_>>())
+            .collect();
         thread.talk.update(update_of(&json!([])));
         thread.hear();
         faults.extend(controls_vs_settings(&thread).into_iter().map(|line| format!("{name}: after an empty list: {line}")));

@@ -436,7 +436,7 @@ impl Workspace {
             .child(self.card_switch(fit.count, shown, window, cx))
             // The stretch that no control stands on: a double press on it does what the Fill button does (`head_press`).
             .child(probe::named(
-                div().id("files-head-bare").flex_1().min_w_0().when(can_fill, |bare| Self::fills_on_double_press(bare, cx)),
+                div().id("files-head-bare").flex_1().min_w_0().h_full().when(can_fill, |bare| Self::fills_on_double_press(bare, cx)),
                 || "files-head-bare".to_string(),
             ))
             // The pull request of the branch, when it has one: its number and how its checks stand.
