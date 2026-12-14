@@ -238,8 +238,42 @@ fn ask_in_the_background(program: PathBuf) {
     }
 }
 
+/// What `here` knows of the program on this computer.
+#[derive(Debug, PartialEq, Eq)]
+enum Known {
+    /// This is its kind (`Unknown` where there is no such program), and it is kept for `MEMO_FOR`.
+    Is(ProgramKind),
+    /// The program is there and no line is kept for the file as it is now: it is asked in the background, and nothing is kept until it has said.
+    Ask(PathBuf),
+    /// The folders of the PATH, or the file that keeps the line, have not answered: nothing is kept, so that the next look asks again, and it reads as `Unknown`, which is Cursor's own.
+    NotYet,
+}
+
+/// What `here` makes of where the program is (`seen`, as the window reads it: from memory) and of the line that is kept for it (`kept`: none where the file has not answered, else the line or none).
+fn known_of(seen: crate::agents::Seen, kept: impl FnOnce(&Path) -> Option<Option<ProgramKind>>) -> Known {
+    use crate::agents::Seen;
+    match seen {
+        Seen::Missing => Known::Is(ProgramKind::Unknown),
+        Seen::NotKnownYet => Known::NotYet,
+        Seen::At(program) => match kept(&program) {
+            Some(Some(kind)) => Known::Is(kind),
+            Some(None) => Known::Ask(program),
+            None => Known::NotYet,
+        },
+    }
+}
+
+/// The line kept for `program` as its file is now, asked for a blink at the most (`stuck_disk::looked_in`): the file of the lines is in Cursio's own folder and the program's file is looked at, and
+/// either may be on a share that is gone. A look that did not answer is none.
+fn kept_line_within(program: &Path) -> Option<Option<ProgramKind>> {
+    let (file, program) = (kept_in(), program.to_path_buf());
+    let asked = file.clone();
+    crate::stuck_disk::looked_in("cursor_program", &file, move || kept_with(&asked, &program, || None))
+}
+
 /// The program that is on this computer, as far as it is known now and without waiting: what the kept line says for the file as it is, and `Unknown` (which is read as Cursor's own) while nothing is
-/// kept, with the question put to the program in the background so that the next time has an answer. Nothing is run on the caller's thread.
+/// kept, with the question put to the program in the background so that the next time has an answer. Nothing is run on the caller's thread, and no folder of the PATH is looked in by it: where the
+/// program is comes from the kept answer of the folders (`agents::kept_find`), which a share that is gone cannot hold.
 pub fn here() -> ProgramKind {
     if cfg!(test) {
         return FORCED.with(|forced| forced.get()).unwrap_or(ProgramKind::Unknown);
@@ -250,19 +284,16 @@ pub fn here() -> ProgramKind {
     {
         return kind;
     }
-    let Some(program) = program() else {
-        remember(ProgramKind::Unknown);
-        return ProgramKind::Unknown;
-    };
-    match kept_with(&kept_in(), &program, || None) {
-        Some(kind) => {
+    match known_of(crate::agents::kept_find(SPEC.tui_binary), kept_line_within) {
+        Known::Is(kind) => {
             remember(kind);
             kind
         }
-        None => {
+        Known::Ask(program) => {
             ask_in_the_background(program);
             ProgramKind::Unknown
         }
+        Known::NotYet => ProgramKind::Unknown,
     }
 }
 
