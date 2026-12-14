@@ -70,8 +70,12 @@ fn volume_of(word: &str) -> Option<SoundVolume> {
 }
 
 std::thread_local! {
-    /// What was read from the file or chosen since, on the window's thread, which is the one that asks and the one that changes it.
+    /// What was read from the file or chosen since, on the window's thread, which is the one that asks and the one that changes it. Only what the file answered is here (`known`): what was chosen while
+    /// it had not is `UNHEARD`, so that a press never takes it for what the file says.
     static HELD: RefCell<Option<Prefs>> = const { RefCell::new(None) };
+    /// What was chosen while the file had not answered: it stands for this run and is never written, for the file may say more than the defaults that it was chosen from. It is let go of when the
+    /// file answers, and what the file says is the person's.
+    static UNHEARD: RefCell<Option<Prefs>> = const { RefCell::new(None) };
     /// Where a test says the file is: none by default, so that tests run side by side never share a file (the state folder of a test process is one for all its tests).
     #[cfg(test)]
     static TEST_DIR: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -107,25 +111,33 @@ fn known() -> Option<Prefs> {
     };
     if let Some(prefs) = read {
         HELD.with(|held| *held.borrow_mut() = Some(prefs));
+        UNHEARD.with(|chosen| *chosen.borrow_mut() = None);
     }
     read
 }
 
-/// What is chosen now: what the file says, and what nobody chose while the folder it is in has not answered.
+/// What was chosen while the file had not answered, if anything was.
+fn unheard() -> Option<Prefs> {
+    UNHEARD.with(|chosen| *chosen.borrow())
+}
+
+/// What is chosen now: what the file says, and what was chosen for this run (or else nobody chose) while the folder it is in has not answered.
 pub fn get() -> Prefs {
-    known().unwrap_or_default()
+    known().or_else(unheard).unwrap_or_default()
 }
 
 /// Changes what is chosen and keeps it: the file is written whole, at once, and not waited for (it is the window's thread that writes, once for a press). A file that cannot be written leaves the choice
-/// for this run all the same, and so does one that has not been heard (`known`): nothing is written over what could not be read.
+/// for this run all the same, and so does one that has not been heard (`known`): nothing is written over what could not be read, by this press or by the ones that follow it.
 pub fn change(edit: impl FnOnce(&mut Prefs)) -> Prefs {
     let heard = known();
-    let mut prefs = heard.unwrap_or_default();
+    let mut prefs = heard.or_else(unheard).unwrap_or_default();
     edit(&mut prefs);
+    if heard.is_none() {
+        UNHEARD.with(|chosen| *chosen.borrow_mut() = Some(prefs));
+        return prefs;
+    }
     HELD.with(|held| *held.borrow_mut() = Some(prefs));
-    if heard.is_some()
-        && let Some(folder) = folder()
-    {
+    if let Some(folder) = folder() {
         let _ = crate::atomic_file::write_quick(&folder.join(FILE), prefs.text().as_bytes(), crate::atomic_file::PRIVATE);
     }
     prefs
@@ -135,6 +147,7 @@ pub fn change(edit: impl FnOnce(&mut Prefs)) -> Prefs {
 #[cfg(test)]
 pub fn forget() {
     HELD.with(|held| *held.borrow_mut() = None);
+    UNHEARD.with(|chosen| *chosen.borrow_mut() = None);
 }
 
 /// Sets the folder the file is in for this test, and forgets what was held; none puts the file away again.

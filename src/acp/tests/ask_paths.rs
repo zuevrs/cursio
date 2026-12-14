@@ -194,13 +194,28 @@ fn the_dim_line_is_added_where_the_question_does_not_name_the_file_and_only_ther
     assert_eq!(command.path, None, "{}", command.said());
 }
 
+// MENDED to the new fact: this pin said that a path longer than a line is cut at its END, which was the cut that hid the file that a person allows the call on, and the card never saw the end of the path
+// that it was given. The middle is taken out and the end stays (`a_path_that_is_longer_than_a_line_keeps_the_file_at_its_end`).
 #[test]
 fn a_path_that_is_longer_than_a_line_is_cut_where_a_letter_ends() {
     let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
     let long = format!("/work/{}", family.repeat(400));
     let said = given(None, json!({"toolCallId": "c6", "title": "Delete File", "kind": "delete", "status": "pending", "locations": [{"path": long}]}));
     let path = said.path.expect("the file is told");
-    assert!(path.ends_with('\u{2026}'), "it says that it is cut");
+    assert!(path.contains('\u{2026}'), "it says that it is cut");
     assert!(path.chars().count() <= 160, "no more than a line");
-    assert!(path.trim_end_matches('\u{2026}').strip_prefix("/work/").is_some_and(|rest| rest.split(family).all(str::is_empty)), "only whole families are left");
+    assert!(
+        path.strip_prefix("/work/").is_some_and(|rest| rest.split('\u{2026}').flat_map(|part| part.split(family)).all(str::is_empty)),
+        "only whole families are left, at both ends of the cut"
+    );
+}
+
+#[test]
+fn a_path_that_is_longer_than_a_line_keeps_the_file_at_its_end() {
+    let long = format!("/work/{}src/deep/place/.env", "folder/".repeat(60));
+    let said = given(None, json!({"toolCallId": "c7", "title": "Delete File", "kind": "delete", "status": "pending", "locations": [{"path": long}]}));
+    let path = said.path.expect("the file is told");
+    assert!(path.starts_with("/work/folder/") && path.contains('\u{2026}'), "the start stays and the mark says where the middle went: {path}");
+    assert!(path.ends_with("/src/deep/place/.env"), "the file that the call is on is what is not cut off: {path}");
+    assert!(path.chars().count() <= 160, "no more than a line");
 }

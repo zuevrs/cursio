@@ -178,10 +178,11 @@ impl Wheel {
                 self.glide = Some(Glide::between(jump_spring(), [0.0], [by], now));
                 self.given = 0.0;
                 self.chased = false;
-                self.began = Some(now);
             }
         }
         self.land = Some(land);
+        // The jump began now, from rest or on a move that was on its way: its chase of the end is held to `CHASE_MOST` from here, and a jump that went on from a notch of the wheel had no time to be held to.
+        self.began = Some(now);
     }
 
     /// Whether a jump that ends at the end of the Thread is on its way: the one that `chase_end` is for.

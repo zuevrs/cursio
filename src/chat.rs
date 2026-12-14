@@ -1264,9 +1264,13 @@ impl Usage {
         self.used > 0
     }
 
-    /// How much of the context is used, in whole percent: not known where the agent has not said how much it holds.
+    /// How much of the context is used, in whole percent: not known where the agent has not said how much it holds. The sum is made in a width that a count of any size fits in, so that a count
+    /// that the agent got wrong by the size of a word of memory is a share far past full (the most a number can say, where the window is a few tokens) and never one that wrapped round to nothing.
     pub fn percent(&self) -> Option<u64> {
-        (self.size > 0).then(|| (self.used.saturating_mul(100) + self.size / 2) / self.size)
+        (self.size > 0).then(|| {
+            let share = (u128::from(self.used) * 100 + u128::from(self.size) / 2) / u128::from(self.size);
+            u64::try_from(share).unwrap_or(u64::MAX)
+        })
     }
 
     /// `21% of 200k`.

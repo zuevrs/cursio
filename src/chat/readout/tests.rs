@@ -52,6 +52,18 @@ fn after_each(readout: &mut Readout, events: &[Event]) -> Vec<Option<(u64, u64)>
         .collect()
 }
 
+/// A count that is as large as a number can be (the agent's own mistake, which `acp::wire` reads as it is) is a share far past a full window, as a count of 210,000 in a window of 200,000 is
+/// one past it, and not a share that wrapped round to nothing and drew an empty ring.
+#[test]
+fn a_count_as_large_as_a_number_can_be_is_a_share_far_past_full_and_not_nothing() {
+    for size in [1, 200_000, MILLION, u64::MAX] {
+        let wild = usage(u64::MAX, size);
+        let percent = wild.percent().expect("a window that was named has a share");
+        assert!(percent >= 100, "a count of {} in a window of {size} is {percent}%", wild.used);
+        assert_eq!(wild.ring_percent(), Some(percent), "the ring says the share that the card says");
+    }
+}
+
 #[test]
 fn the_reading_is_the_last_good_one_by_this_table() {
     // (what is told of the case, what is held, what is doubted, what the agent says, what else is known) and what the ring says after it and what it doubts.

@@ -3,7 +3,7 @@
 //! that the move gives, and the end a number that grows; the time is given by hand, a frame of a screen of 60 Hz apart. A window draws the same (`window_tests/arrow_stream.rs`).
 
 use super::jump_glide::at;
-use crate::chat_ui::scroller::wheel::{CATCH, Landing, Wheel};
+use crate::chat_ui::scroller::wheel::{CATCH, Landing, Room, Wheel};
 use std::time::Instant;
 
 /// How the end of the list grows: it is `way` points from where the list stands when the jump is made, and `line` points are added to it every `every` milliseconds from `first`
@@ -104,6 +104,35 @@ fn a_jump_to_an_end_that_runs_away_is_over_after_six_hundred_milliseconds() {
     let runaway = Stream { way: 400.0, line: 50.0, every: 20, first: 0 };
     let (at_ms, _) = run(&runaway, true, Landing::End).landed.expect("the move ends");
     assert!((600..=650).contains(&at_ms), "the move is over at {at_ms} ms");
+}
+
+/// A jump that is made while a notch of the wheel is on its way the same way goes on from that move (`Wheel::go`), and is held to the same 600 milliseconds of an end that runs away as one that
+/// begins at rest: the time is counted from the jump, whichever way it began.
+#[test]
+fn a_jump_made_on_a_notch_of_the_wheel_is_over_after_six_hundred_milliseconds_of_an_end_that_runs_away() {
+    let runaway = Stream { way: 400.0, line: 50.0, every: 20, first: 0 };
+    let (mut wheel, start) = (Wheel::default(), Instant::now());
+    assert!(wheel.tick(120.0, Room { up: 0.0, down: 1.0e6 }, start), "the notch is the move's");
+    // The notch has been going for 50 ms when the jump is made. What the list was given by then is where the end is counted from, as the list's own place is in a window.
+    let jumped = 50;
+    let _ = wheel.step(at(start, jumped));
+    wheel.go(runaway.way, Landing::End, at(start, jumped));
+    let (mut since, mut over) = (0.0_f32, None);
+    for frame in 1..180_u32 {
+        let ms = (f64::from(frame) * 16.7) as u64;
+        let now = at(start, jumped + ms);
+        wheel.chase_end(runaway.end(ms) - since, now);
+        let step = wheel.step(now);
+        since += step.by;
+        if step.land.is_some() {
+            over = Some(ms);
+        }
+        if !step.more {
+            break;
+        }
+    }
+    let at_ms = over.expect("the move is over: a jump that went on from a notch is held to its time too");
+    assert!((600..=650).contains(&at_ms), "the move is over at {at_ms} ms after the jump was made");
 }
 
 /// A jump that is not to the end is not moved by the end: it goes to the row that it was told, over the way that it had.

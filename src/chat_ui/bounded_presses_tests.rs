@@ -61,3 +61,23 @@ fn a_press_on_the_speaker_while_the_folder_does_not_answer_is_for_this_run_and_w
     assert!(!prefs::get().ambience, "and it stands as it was pressed");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before, "nothing is written over a file that was not read");
 }
+
+#[test]
+fn a_second_press_while_the_folder_does_not_answer_writes_nothing_over_what_was_not_read_either() {
+    let folder = Scratch::new("bounded-presses-scene-sound-second-press");
+    folder.create();
+    let file = folder.path().join("scene-prefs.json");
+    let before = r#"{"sound": true, "volume": "loud"}"#;
+    std::fs::write(&file, before).unwrap();
+    prefs::use_folder(Some(folder.path().to_path_buf()));
+    let place = place_of("scene_sound", folder.path());
+    let release = hold_out(&place);
+    prefs::change(|choice| choice.ambience = false);
+    let second = prefs::change(|choice| choice.fireworks_auto = false);
+    assert!(!second.ambience && !second.fireworks_auto, "both presses stand for this run");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before, "the second press writes nothing over a file that was not read, as the first did not");
+    release.send(()).unwrap();
+    until_back(&place);
+    let heard = prefs::get();
+    assert!(heard.on && heard.volume == crate::config::SoundVolume::Loud, "what the file says is the person's when it answers: {heard:?}");
+}

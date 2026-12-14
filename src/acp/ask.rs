@@ -118,13 +118,14 @@ fn is_on_a_file(kind: &str) -> bool {
 
 /// The file of a call on a file that its ask does not name (b628). An agent that words a call as a phrase (`Read File`, `Delete File`) puts
 /// the file in the places of the call only, and a card that said `Read File?` over nothing gave a person no way to tell a source file from a key.
-/// None where the title already says the file, or a line of the details is the file (a change is shown as a diff under its file).
+/// None where the title already says the file, or a line of the details is the file (a change is shown as a diff under its file). A path that is longer than a line has its middle taken out and not its end:
+/// what a person allows the call on is the file at the end of the path, and the card (`chat_ui::ask_card::path_note`) keeps it the same way.
 fn file_unsaid(kind: &str, title: &str, details: &[Detail], file: Option<String>) -> Option<String> {
     let file = file.filter(|_| is_on_a_file(kind))?;
     if says_file(title, &file) || details.iter().any(|detail| matches!(detail, Detail::File(_))) {
         return None;
     }
-    Some(cut(&file, MOST_LINE))
+    Some(crate::graphemes::middle(file.trim_end(), MOST_LINE))
 }
 
 /// Whether a title has the file as one of its words: the whole path or its name, as `Read src/main.rs` and `Edit `main.rs`:10-20` have it. A
