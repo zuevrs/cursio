@@ -2652,6 +2652,7 @@ Enter to paste · Esc to cancel	Enter — вставить · Esc — отмен
 That name holds a control character: it is not typed	В этом имени есть управляющий символ: оно не вводится
 Bracketed paste is off in this pane, so each line will run as it arrives.	Режим bracketed paste выключен в этой панели, поэтому каждая строка выполнится, как только придёт.
 Paste anyway	Всё равно вставить
+Hidden characters are written by their code; control characters are not typed.	Скрытые символы записаны своим кодом; управляющие символы не вводятся.
 # src/workspace.rs
 Cursio · {p}	Cursio · {p}
 Cursio · {p} · {t}	Cursio · {p} · {t}

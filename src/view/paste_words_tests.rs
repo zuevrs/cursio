@@ -22,6 +22,37 @@ fn the_card_names_the_danger_in_one_sentence_and_the_button_goes_on_despite_it()
     }
 }
 
+#[test]
+fn the_card_writes_what_a_person_cannot_see_by_its_code_and_says_so_in_one_sentence() {
+    // An escape and a mark that makes the rest of a line run backwards are what the card is told of, not what it draws.
+    assert_eq!(paste_card_words("echo \x1b[31mred\nsecond\u{202e}line\n", 2).to_string(), "echo <U+001B>[31mred\nsecond<U+202E>line");
+    // A line is cut at seventy-two characters first and written after, so that the cut is never made in the middle of a code.
+    let long = format!("{}\x1bbbbbb\nc", "a".repeat(70));
+    assert_eq!(paste_card_words(&long, 2).to_string(), format!("{}<U+001B>b\u{2026}\nc", "a".repeat(70)));
+    assert_eq!(paste_card_words("тест\nписьмо שלום\n", 2).to_string(), "тест\nписьмо שלום");
+    assert_eq!(PASTE_HIDDEN.matches('.').count(), 1, "one sentence: {PASTE_HIDDEN}");
+    assert!(!PASTE_HIDDEN.contains('!'));
+}
+
+#[test]
+fn a_line_is_written_by_code_only_where_it_holds_a_character_that_is_hidden() {
+    assert_eq!(by_code("a\x1bb"), "a<U+001B>b");
+    assert_eq!(by_code("\x03\x04\x1a"), "<U+0003><U+0004><U+001A>");
+    assert_eq!(by_code("x\x7fy\0"), "x<U+007F>y<U+0000>");
+    // The mark that makes the rest of a line run backwards, and the others that turn the direction.
+    assert_eq!(by_code("ls\u{202e}gnp.txt"), "ls<U+202E>gnp.txt");
+    assert_eq!(by_code("a\u{200f}b\u{200e}c\u{2067}d\u{2069}e\u{61c}f\u{202a}g\u{202c}"), "a<U+200F>b<U+200E>c<U+2067>d<U+2069>e<U+061C>f<U+202A>g<U+202C>");
+    // Letters of a script that runs from the right, Russian, a tab and a capital are as they are, and are not copied.
+    for text in ["שלום עולם", "مرحبا", "a\tb", "Ёлка", "", "1.5 ./ [];',.", "e\u{301}", "\u{85}"] {
+        assert!(matches!(by_code(text), std::borrow::Cow::Borrowed(t) if t == text), "{text:?}");
+        assert!(!holds_hidden(text), "{text:?}");
+    }
+    for (text, holds) in [("a\x1bb", true), ("a\u{202e}b", true), ("\u{200f}", true), ("a\x7f", true), ("plain", false)] {
+        assert_eq!(holds_hidden(text), holds, "{text:?}");
+        assert_eq!(holds_hidden(text), by_code(text) != text, "{text:?}: the card changes what it says exactly where there is one");
+    }
+}
+
 /// What the card of a paste that waits asks of the allocator for one frame. The card is made again at every frame that is drawn while it stands (the pointer
 /// over its buttons, the blink of the cursor), so a paste of megabytes may not be read through, or its lines listed, for each of them: the number of its lines and its
 /// first four are what the card says, and they are read once, when the paste is held.

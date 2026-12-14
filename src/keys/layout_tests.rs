@@ -76,3 +76,20 @@ fn a_test_has_no_layout_to_ask_and_the_old_answers_stand() {
     assert_eq!(latin_for_cyrillic('и'), Some('b'));
     assert_eq!(latin_for_cyrillic('і'), None);
 }
+
+#[test]
+fn the_key_code_and_the_search_read_the_one_table_of_the_russian_layout() {
+    // Key by key, as the rows of a keyboard: the key code (`latin_for_cyrillic_on`, with no layout to ask) and the search's table (`fuzzy::layout`) say the same key for every letter,
+    // small or capital, so that a second copy of the table cannot drift from the first.
+    let english = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+    let russian = "йцукенгшщзхъфывапролджэячсмитьбюё";
+    assert_eq!(english.chars().count(), russian.chars().count());
+    for (key, letter) in english.chars().zip(russian.chars()) {
+        let capital = letter.to_uppercase().next().unwrap();
+        for letter in [letter, capital] {
+            assert_eq!(crate::fuzzy::layout::english_key(letter), Some(key), "{letter}");
+            assert_eq!(latin_for_cyrillic_on(letter, || None), Some(key), "{letter}");
+        }
+    }
+    assert_eq!(crate::fuzzy::layout::english_key('і'), None, "a letter of another layout is on no key of this one");
+}

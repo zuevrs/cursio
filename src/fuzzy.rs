@@ -3,8 +3,9 @@
 //! or knows a window: it works on text, so that it can be tried on fifty thousand files. It is the engine's (a program that has no window searches the
 //! plugin catalogues with it), and the palette says it again as `palette::goto`.
 
-// The same keys on the other layout (`ыкс` is `src`): the second form of a query that the three rankers below look for as well as the query as it was typed.
-mod layout;
+// The same keys on the other layout (`ыкс` is `src`): the second form of a query that the three rankers below look for as well as the query as it was typed. Its table of the Russian layout is
+// the one the key code reads too (`layout::english_key`).
+pub(crate) mod layout;
 
 // ---- the kinds of thing, and the prefixes that narrow to them ----------------------------------------------------
 

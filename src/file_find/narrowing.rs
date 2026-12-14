@@ -66,9 +66,16 @@ impl Narrowing {
         self.seen.iter().enumerate().filter(|(_, seen)| is_narrower(words, &seen.words)).min_by_key(|(_, seen)| seen.places.len()).map(|(at, _)| at)
     }
 
-    /// `file_find::find_counted` for the list that `is_for` was told, looking only at the paths that went with the words before where those are known to hold all that can go with these.
+    /// `file_find::find_counted` for the list that `is_for` was told, looking only at the paths that went with the words before where those are known to hold all that can go with these. Where none goes
+    /// with the words as typed, the same keys on the other layout are searched as a query of their own (`ыкс` is `src`), which is kept from key to key as any other words are.
     pub fn find_counted(&mut self, files: &[String], query: &str, most: usize) -> (Vec<usize>, usize) {
-        let (found, scored) = self.search(files, query, most);
+        let (mut found, mut scored) = self.search(files, query, most);
+        if found.1 == 0
+            && let Some(other) = crate::fuzzy::other_layout(query)
+        {
+            let (twin, twin_scored) = self.search(files, &other, most);
+            (found, scored) = (twin, scored + twin_scored);
+        }
         #[cfg(test)]
         self.scans.push(scored);
         #[cfg(not(test))]

@@ -42,3 +42,17 @@ fn ten_thousand_rows_are_looked_through_in_a_bounded_time() {
         }
     });
 }
+
+#[test]
+fn the_same_keys_on_the_other_layout_say_a_row_as_well_as_the_words_as_they_were_typed() {
+    // `ыкс` is the keys of `src`, and `ghbdtn` those of `привет`: a person who forgot which layout was on finds the row that was meant, in its name and in what it says.
+    assert!(said_in("src-reviewer", "", "ыкс"));
+    assert!(said_in("src-reviewer", "", "ЫКС"), "a capital is the same keys");
+    assert!(said_in("Привет", "", "ghbdtn"));
+    assert!(said_in("deploy", "ships it to staging", "ыршзы"));
+    assert!(said_in("src-reviewer", "", "src"), "the words as typed go with it as they always did");
+    // Nothing is found by the keys of a word that no row says, and a query with the letters of both layouts is looked for as typed.
+    assert!(!said_in("deploy", "ships it", "ыкс"));
+    assert!(!said_in("src-reviewer", "", "ыкс src"));
+    assert!(!said_in("a1", "", "2"));
+}

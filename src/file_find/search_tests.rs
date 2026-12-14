@@ -37,8 +37,21 @@ fn old_word_score(folders: &str, name: &str, word: &str) -> Option<i64> {
     spread_of(&whole, word).map(|spread| 800 - spread as i64)
 }
 
-/// `find_counted` as it was: every path scored, all that went with the words put in order, the first `most` kept.
+/// `find_counted` as it is: the old way for the words as typed, and, where no path goes with them, the old way for the same keys on the other layout (`fuzzy::other_layout`). The second asking is
+/// the new fact of this pin (a query typed with the other layout on is found by what it meant); what is asked in each is as it was.
 pub(crate) fn old_find_counted(files: &[String], query: &str, most: usize) -> (Vec<usize>, usize) {
+    let typed = old_find_counted_for(files, query, most);
+    if typed.1 > 0 {
+        return typed;
+    }
+    match crate::fuzzy::other_layout(query) {
+        Some(other) => old_find_counted_for(files, &other, most),
+        None => typed,
+    }
+}
+
+/// `find_counted` as it was: every path scored, all that went with the words put in order, the first `most` kept.
+fn old_find_counted_for(files: &[String], query: &str, most: usize) -> (Vec<usize>, usize) {
     let words: Vec<String> = query.split_whitespace().map(|word| crate::fold::lower(&crate::os_paths::with_slashes(word))).collect();
     if words.is_empty() {
         return (Vec::new(), 0);

@@ -738,10 +738,14 @@ impl SettingsView {
 }
 
 /// Whether what was typed in the search of the page is in the name of a row or in what it says of itself, in any case and whatever form the letters are kept in (`fold::lower`, as the other
-/// searches of the window fold). Nothing typed is every row.
+/// searches of the window fold). Nothing typed is every row. The same keys on the other layout count too (`ыкс` is `src`: `fuzzy::other_layout`), for a person who forgot which one was on.
 fn said_in(name: &str, about: &str, typed: &str) -> bool {
-    let typed = crate::fold::lower(typed.trim());
-    typed.is_empty() || crate::fold::lower(name).contains(&typed) || crate::fold::lower(about).contains(&typed)
+    let (name, about) = (crate::fold::lower(name), crate::fold::lower(about));
+    let said = |typed: &str| {
+        let typed = crate::fold::lower(typed.trim());
+        typed.is_empty() || name.contains(&typed) || about.contains(&typed)
+    };
+    said(typed) || crate::fuzzy::other_layout(typed).is_some_and(|other| said(&other))
 }
 
 /// The mark of an agent, as the rail has it.

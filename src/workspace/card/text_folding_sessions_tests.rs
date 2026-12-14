@@ -78,3 +78,20 @@ fn ten_thousand_sessions_are_looked_through_in_a_bounded_time() {
 fn a_letter_and_its_mark_apart_are_one_letter_in_the_filters_of_the_sessions() {
     pairs::spellings("sessions filter", in_a_session_title);
 }
+
+#[test]
+fn the_same_keys_on_the_other_layout_go_with_a_session_as_a_second_form_of_the_words() {
+    // `ыкс` is the keys of `src`, and `ghbdtn` those of `привет`: a person who forgot which layout was on finds the session that was meant.
+    let items = vec![session("Fix the loader", 3), session("Привет мир", 2), session("Src notes", 1)];
+    assert_eq!(narrowed(&items, "ыкс"), [2]);
+    assert_eq!(narrowed(&items, "ЫКС"), [2], "a capital is the same keys");
+    assert_eq!(narrowed(&items, "ghbdtn"), [1]);
+    assert_eq!(narrowed(&items, "src"), [2], "the words as typed go with it as they always did");
+    // Both forms keep a row: what was typed is looked for as it is and as the other layout reads it.
+    let both = vec![session("ыкс notes", 2), session("src notes", 1)];
+    assert_eq!(narrowed(&both, "ыкс"), [0, 1]);
+    // A query that has the letters of both layouts, digits alone and a blank one have no second form: the first two are looked for as typed, and nothing typed is every row.
+    assert_eq!(narrowed(&both, "ыкс notes"), [0]);
+    assert!(narrowed(&items, "123").is_empty());
+    assert_eq!(narrowed(&items, "   "), [0, 1, 2]);
+}

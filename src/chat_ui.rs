@@ -155,6 +155,8 @@ pub(crate) mod flash_frames;
 mod paste_chip;
 // A picture that was copied as a file, or named by words, goes along with the message as a dropped one does, and is not pasted as its path (`fix205_thread_paste_picture`).
 mod paste_files;
+// A picture that was copied as a TIFF or a BMP is kept as a PNG, which an agent can be shown and the Thread draws.
+mod picture_png;
 mod pictures;
 // Whether the server that the chip over the field names is still there: a connection to its port that a task makes (b2653).
 mod port_watch;
@@ -1132,9 +1134,12 @@ fn context_dir() -> PathBuf {
 /// A pasted picture as a file in `dir`, which is what goes along with a message (and what a dropped picture already is).
 /// It is named by what it is made of, so that the same picture pasted twice is the one file, and is private to the user:
 /// a screenshot is not for others to read. A file of that name that is not whole (a write that was cut short) is written again.
+/// A TIFF or a BMP is kept as a PNG (`picture_png::in_png`), and as it came where it cannot be read.
 /// Among the temporary files, where everyone can write, another user can make the folder first: one that is not the user's own or
 /// that others can write in is refused, before anything is read from it or written in it.
 fn keep_picture(picture: &Picture, dir: &Path) -> std::io::Result<PathBuf> {
+    let made = picture_png::in_png(picture);
+    let picture = made.as_ref().unwrap_or(picture);
     let path = keep_file(&picture.bytes, "pasted", picture.extension, dir)?;
     // It is the newest picture of its folder, and the folder is held to its cap (`kept_pictures`).
     crate::kept_pictures::kept(&path, dir);
@@ -1898,6 +1903,8 @@ pub struct ChatView {
     /// The chips that were taken off the field, the last one last, each with the place it stood in and the paths of the chips that were left, while nothing else about the draft has
     /// changed (no letter, no other chip put on, no message sent): Undo puts them back one at a time, the last first (`put_back_chip`). Never more than the row can hold.
     detached: Vec<(usize, Attached, Vec<String>)>,
+    /// The long paste that is the last thing done to the draft, while it is: Undo takes its chip away (`paste_chip::Pasted`, `take_pasted_chip`).
+    pasted: Option<paste_chip::Pasted>,
     /// The files that are open in the window, as the window last said (`set_open_files`): the `@` list names them first.
     open_files: Vec<PathBuf>,
 }
@@ -2562,6 +2569,7 @@ impl ChatView {
             table_big: None,
             link_ask: None,
             detached: Vec::new(),
+            pasted: None,
             open_files: Vec::new(),
         };
         view.folder_forms_sync(cx);

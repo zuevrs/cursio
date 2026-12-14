@@ -210,7 +210,8 @@ pub(super) struct SessionsCache {
 /// order the items come in is kept for sessions of one time). What the person named is what is looked through, as well as the
 /// title the agent gave, the folder and the note the person wrote on the session.
 pub(super) fn arrange_noted(items: &[Item], marks: &Marks, notes: &Notes, machine: Option<&str>, filter: &Filter, home: Option<&Path>) -> Arranged {
-    let words: Vec<String> = filter.text.split_whitespace().map(crate::fold::lower).collect();
+    // The words as they were typed, and the same keys on the other layout (`ыкс` is `src`) as a second form that goes with a row as well (`foot_narrow::forms_of`).
+    let forms = crate::workspace::foot_narrow::forms_of(&filter.text);
     let mut out = Arranged::default();
     for (at, item) in items.iter().enumerate() {
         // A pinned session stays whatever the head asks for (b3723; in Cursor's list a row is shown when it is pinned, or passes the filter, or is one that is kept in view): the
@@ -226,7 +227,7 @@ pub(super) fn arrange_noted(items: &[Item], marks: &Marks, notes: &Notes, machin
         if !kept && !filter.states.is_empty() && !filter.states.contains(&Posture::Rest) {
             continue;
         }
-        if !kept && !words.is_empty() {
+        if !kept && !forms[0].is_empty() {
             let hay = crate::fold::lower(&format!(
                 "{} {} {} {} {}",
                 marks.name(&item.key).unwrap_or_default(),
@@ -235,7 +236,7 @@ pub(super) fn arrange_noted(items: &[Item], marks: &Marks, notes: &Notes, machin
                 item.agent,
                 notes.get(machine, &item.key).unwrap_or_default()
             ));
-            if !words.iter().all(|word| hay.contains(word.as_str())) {
+            if !forms.iter().any(|words| words.iter().all(|word| hay.contains(word.as_str()))) {
                 continue;
             }
         }

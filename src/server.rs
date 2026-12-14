@@ -6841,7 +6841,8 @@ impl Server {
 fn say_bytes(text: &str, bracketed: bool) -> Vec<u8> {
     let text = text.replace("\r\n", "\r").replace('\n', "\r");
     if bracketed {
-        let text = text.replace(['\x1b', '\x03'], "");
+        // The rule of a paste (`paste_safe`): nothing in the text can end the brackets, or press a key of the program that reads them.
+        let text = crate::paste_safe::make_safe(&text);
         format!("\x1b[200~{text}\x1b[201~").into_bytes()
     } else {
         text.into_bytes()
@@ -10938,6 +10939,8 @@ sleep 6
     #[test]
     fn bracketed_say_strips_escape_and_interrupt_bytes() {
         assert_eq!(say_bytes("a\x1bb\x03c\nd", true), b"\x1b[200~abc\rd\x1b[201~");
+        // The other control characters are left out as a paste leaves them (`paste_safe`), the tab is text.
+        assert_eq!(say_bytes("a\x04b\x1ac\x7f\td", true), b"\x1b[200~abc\td\x1b[201~");
         assert_eq!(say_bytes("a\nb", false), b"a\rb");
     }
 

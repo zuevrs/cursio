@@ -308,3 +308,23 @@ fn the_paste_of_the_key_that_means_text_is_asked_once_and_never_waits_for_anothe
     assert!(taken_as_text(), "the paste that the key asked for is text");
     assert!(!taken_as_text(), "and the next one is not");
 }
+
+#[test]
+fn a_long_paste_is_the_last_thing_done_while_its_chip_is_the_last_and_the_chips_beside_it_are_as_they_were() {
+    let files = |paths: &[&str]| paths.iter().map(|path| path.to_string()).collect::<Vec<_>>();
+    let pasted = Pasted::of(&files(&["a.png", "b.rs", "paste-1.txt"])).expect("the chip that a paste put last");
+    assert_eq!(pasted.place(&files(&["a.png", "b.rs", "paste-1.txt"])), Some(2), "nothing was done to the chips since");
+    // Anything done to the chips since is another step, and Undo is not this one's.
+    assert_eq!(pasted.place(&files(&["a.png", "b.rs"])), None, "its chip was taken off");
+    assert_eq!(pasted.place(&files(&["a.png", "b.rs", "paste-1.txt", "c.md"])), None, "a chip was put on after it");
+    assert_eq!(pasted.place(&files(&["b.rs", "paste-1.txt"])), None, "a chip beside it was taken off");
+    assert_eq!(pasted.place(&files(&["a.png", "c.md", "paste-1.txt"])), None, "a chip beside it is another");
+    assert_eq!(pasted.place(&files(&["a.png", "paste-1.txt", "b.rs"])), None, "its chip is not the last any more");
+    assert_eq!(pasted.place(&files(&["a.png", "b.rs", "paste-2.txt"])), None, "another text is another chip");
+    assert_eq!(pasted.place(&[]), None, "a message that was sent has none");
+    // The only chip, and no chip at all.
+    let alone = Pasted::of(&files(&["paste-1.txt"])).unwrap();
+    assert_eq!(alone.place(&files(&["paste-1.txt"])), Some(0));
+    assert_eq!(alone.place(&files(&["x.txt", "paste-1.txt"])), None);
+    assert_eq!(Pasted::of(&[]), None, "no chip, no paste to take back");
+}

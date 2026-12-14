@@ -11,13 +11,21 @@ pub fn find(files: &[String], query: &str, most: usize) -> Vec<usize> {
 }
 
 /// What `find` finds, and how many files went with the query in all, when there are more than `most`: the panel says how
-/// many it leaves out.
+/// many it leaves out. Where no file goes with the words as they were typed, the same keys on the other layout are looked for (`ыкс` is `src`: `other_words`), for a person who forgot which
+/// layout was on; what a query finds as typed is what it always found.
 pub fn find_counted(files: &[String], query: &str, most: usize) -> (Vec<usize>, usize) {
     let words = words_of(query);
     if words.is_empty() {
         return (Vec::new(), 0);
     }
-    scan(files, &words, most, 0..files.len(), None)
+    let found = scan(files, &words, most, 0..files.len(), None);
+    if found.1 > 0 {
+        return found;
+    }
+    match other_words(query) {
+        Some(other) => scan(files, &other, most, 0..files.len(), None),
+        None => found,
+    }
 }
 
 /// The walk of `find_counted` over the places `candidates` of `files`, in the order of the list: the first `most` that go with the words, the best first, and how many went in all. A search that keeps what
@@ -59,6 +67,12 @@ fn words_of(query: &str) -> Vec<String> {
     query.split_whitespace().map(|word| crate::fold::lower(&crate::os_paths::with_slashes(word))).collect()
 }
 
+/// The words of what was typed as the same keys on the other layout (`ыкс` is `src`, `куфвьу` is `readme`: `fuzzy::other_layout`), where it can be read so and has a word.
+fn other_words(query: &str) -> Option<Vec<String>> {
+    let words = words_of(&crate::fuzzy::other_layout(query)?);
+    (!words.is_empty()).then_some(words)
+}
+
 /// What a path that was worked on lately is given over the others when it goes with the words: more than a longer path or a later place in a name takes away, and less than the step from
 /// one way of going with a word to the next (`word_score`: a whole name, its start, a piece of it, a piece of the folders), so that it comes before the others that go as well and never
 /// before one that goes better.
@@ -73,8 +87,20 @@ pub fn find_recent_first(files: &[String], recent: &[String], query: &str, most:
 }
 
 /// `find_recent_first` with the search of `files` done by `find`, which gives the places of the best `most` paths of `files` that go with the query: a search that keeps what went with the words before
-/// (`Narrowing`) is handed in here.
-pub fn find_recent_first_by(files: &[String], recent: &[String], query: &str, most: usize, find: impl FnOnce(&str, usize) -> Vec<usize>) -> Vec<String> {
+/// (`Narrowing`) is handed in here. Where no path goes with the words as typed, the same keys on the other layout are asked (`ыкс` is `src`), as `find_counted` does.
+pub fn find_recent_first_by(files: &[String], recent: &[String], query: &str, most: usize, mut find: impl FnMut(&str, usize) -> Vec<usize>) -> Vec<String> {
+    let rows = recent_first(files, recent, query, most, &mut find);
+    if !rows.is_empty() {
+        return rows;
+    }
+    match crate::fuzzy::other_layout(query) {
+        Some(other) => recent_first(files, recent, &other, most, &mut find),
+        None => rows,
+    }
+}
+
+/// `find_recent_first_by` for the words of `query` just as they are.
+fn recent_first(files: &[String], recent: &[String], query: &str, most: usize, find: &mut impl FnMut(&str, usize) -> Vec<usize>) -> Vec<String> {
     let words = words_of(query);
     if words.is_empty() || most == 0 {
         return Vec::new();
@@ -131,8 +157,21 @@ pub(crate) fn plain(letter: char) -> char {
 
 /// Where in a path the words of a query are, as the places of its characters, in order: the letters a row of what was
 /// found shows stronger. Each word is taken where `word_score` first finds it, so that what is marked is what put the file
-/// where it is: a piece of the name, a piece of the folders, its letters in that order in the name, and in the whole path.
+/// where it is: a piece of the name, a piece of the folders, its letters in that order in the name, and in the whole path. A row that the same keys on the other layout found (`ыкс` is `src`) has the
+/// letters of those words marked, where the words as typed are nowhere in it.
 pub fn marks(path: &str, query: &str) -> Vec<usize> {
+    let places = marks_of(path, query);
+    if !places.is_empty() {
+        return places;
+    }
+    match crate::fuzzy::other_layout(query) {
+        Some(other) => marks_of(path, &other),
+        None => places,
+    }
+}
+
+/// `marks` for the words of `query` just as they are.
+fn marks_of(path: &str, query: &str) -> Vec<usize> {
     // The path and the words in the one form (`fold`), as `score` finds them; what is marked is told of the path as it was given.
     let folded = crate::fold::fold(path);
     let chars: Vec<char> = folded.text.chars().map(plain).collect();
@@ -298,3 +337,7 @@ pub(crate) mod search_tests;
 #[cfg(test)]
 #[path = "file_find/narrowing_tests.rs"]
 mod narrowing_tests;
+
+#[cfg(test)]
+#[path = "file_find/layout_tests.rs"]
+mod layout_tests;

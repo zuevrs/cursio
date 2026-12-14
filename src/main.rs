@@ -60,6 +60,8 @@ mod far_path;
 mod firstrun;
 mod flavour;
 mod fold;
+// What a paste is made of when it is typed into a program, and what the card of a paste that waits shows of it: the control characters left out, the hidden ones written by their code.
+mod paste_safe;
 mod code_fence;
 mod fuzzy;
 mod font_cells;

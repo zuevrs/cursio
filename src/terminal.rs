@@ -284,14 +284,13 @@ pub(crate) fn sends_a_line(bytes: &[u8]) -> bool {
     false
 }
 
-/// What a paste is typed as. A program that asked for brackets (mode 2004) is told where the paste begins and ends,
-/// and what is pasted cannot end it early: an Escape in the text, which could close the brackets and go on typing
-/// commands (leaving out `ESC [ 201 ~` once is not enough: one inside another is whole again), is left out, and so is
-/// Ctrl-C, which the terminal driver would take for an interrupt.
+/// What a paste is typed as. The control characters that a terminal takes for keys are left out, with brackets or without (`paste_safe::make_safe`): Ctrl-C would interrupt the program, Ctrl-D end
+/// its input, Ctrl-Z stop it, and an Escape begin a key of its own. A program that asked for brackets (mode 2004) is told where the paste begins and ends, and what is pasted cannot end it
+/// early: the Escape that could close the brackets and go on typing commands (leaving out `ESC [ 201 ~` once is not enough: one inside another is whole again) is one of those left out.
 fn paste_bytes(mode: TermMode, text: &str) -> Vec<u8> {
+    let text = crate::paste_safe::make_safe(text);
     let text = text.replace("\r\n", "\r").replace('\n', "\r");
     if mode.contains(TermMode::BRACKETED_PASTE) {
-        let text = text.replace(['\x1b', '\x03'], "");
         format!("\x1b[200~{text}\x1b[201~").into_bytes()
     } else {
         text.into_bytes()
@@ -3867,9 +3866,11 @@ mod tests {
         // Nor can it interrupt what reads it.
         let sent = String::from_utf8(paste_bytes(*term.mode(), "a\x03b")).unwrap();
         assert_eq!(sent, "\x1b[200~ab\x1b[201~");
-        // Without brackets there is nothing to end, and the text is as it was.
+        // Without brackets there is nothing to end, but a program that did not ask for them takes an Escape for the start of a key, and Ctrl-C, Ctrl-D and Ctrl-Z for
+        // what they are (mended to the new fact: they were typed as they were).
         let plain = terminal(100);
-        assert_eq!(paste_bytes(*plain.mode(), "a\x1bb"), b"a\x1bb");
+        assert_eq!(paste_bytes(*plain.mode(), "a\x1bb"), b"ab");
+        assert_eq!(paste_bytes(*plain.mode(), "a\x03b\x04c\x1ad\te\n"), b"abcd\te\r");
     }
 
     #[test]

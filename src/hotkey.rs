@@ -208,42 +208,8 @@ pub fn key_name(key: &str) -> Option<String> {
     let (Some(letter), None) = (chars.next(), chars.next()) else {
         return None;
     };
-    let latin = match letter {
-        'й' => 'q',
-        'ц' => 'w',
-        'у' => 'e',
-        'к' => 'r',
-        'е' => 't',
-        'н' => 'y',
-        'г' => 'u',
-        'ш' => 'i',
-        'щ' => 'o',
-        'з' => 'p',
-        'х' => '[',
-        'ъ' => ']',
-        'ф' => 'a',
-        'ы' => 's',
-        'в' => 'd',
-        'а' => 'f',
-        'п' => 'g',
-        'р' => 'h',
-        'о' => 'j',
-        'л' => 'k',
-        'д' => 'l',
-        'ж' => ';',
-        'э' => '\'',
-        'я' => 'z',
-        'ч' => 'x',
-        'с' => 'c',
-        'м' => 'v',
-        'и' => 'b',
-        'т' => 'n',
-        'ь' => 'm',
-        'б' => ',',
-        'ю' => '.',
-        'ё' => '`',
-        _ => return None,
-    };
+    // The one table of the Russian layout, which the search and the key code read alike (`fuzzy::layout`).
+    let latin = crate::fuzzy::layout::english_key(letter)?;
     KEYS.iter().find(|(known, ..)| known.chars().eq(std::iter::once(latin))).map(|(known, ..)| known.to_string())
 }
 

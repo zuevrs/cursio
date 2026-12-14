@@ -22,6 +22,30 @@ pub(super) fn is_long(words: &str) -> bool {
     words.chars().nth(MOST_CHARS).is_some()
 }
 
+/// The chip that the last long paste made, with the paths of the chips that stood beside it: while the chips are as that paste left them and no letter was typed since (`composer_changed`
+/// forgets it), the paste is the last thing that was done to the draft, and Undo takes its chip away. This is the rule of the pill that Cursor makes of a long paste, which the Undo of its
+/// field takes away as the last step it made, once, and the next Undo is the field's own.
+#[derive(Debug, PartialEq)]
+pub(super) struct Pasted {
+    path: String,
+    beside: Vec<String>,
+}
+
+impl Pasted {
+    /// The paste that made the last of `files`, which is the chip that a paste puts after the others.
+    pub(super) fn of(files: &[String]) -> Option<Pasted> {
+        let (path, beside) = files.split_last()?;
+        Some(Pasted { path: path.clone(), beside: beside.to_vec() })
+    }
+
+    /// Where the chip stands in `files` now, when it is still the last of them and the others are as they were: none once a chip was put on after it, or taken off, or another is taken
+    /// for it.
+    pub(super) fn place(&self, files: &[String]) -> Option<usize> {
+        let (last, beside) = files.split_last()?;
+        (*last == self.path && beside == self.beside.as_slice()).then_some(files.len() - 1)
+    }
+}
+
 /// What ⇧⌘V puts in the field as it is: up to this many bytes and this many lines, which is what the field's text area takes without a slowing
 /// that a person feels (a text of 20 MB in one line costs it a quarter of a second a frame). Over either, the words are kept as a file under a
 /// chip, as ⌘V keeps long words, and a line says so (`ChatView::paste_big_as_file`).
@@ -275,11 +299,25 @@ impl ChatView {
             && let Some(path) = kept.path.to_str().map(str::to_string)
         {
             self.files.push(Attached { path, size: kept.size, lines: kept.lines, pill: None });
+            self.pasted = Pasted::of(&self.files.iter().map(|file| file.path.clone()).collect::<Vec<_>>());
             self.draft_edited = true;
             self.draft_save_now(cx);
         }
         cx.notify();
         None
+    }
+
+    /// Undo with a long paste the last thing done to the draft (`Pasted`): its chip is taken away, and not put back by the next Undo, which is the field's own. The text stays kept as a file
+    /// (a paste of it again is the same file). Whether the key was this one's.
+    pub(super) fn take_pasted_chip(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(pasted) = self.pasted.take() else { return false };
+        let paths: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        let Some(at) = pasted.place(&paths) else { return false };
+        self.files.remove(at);
+        self.draft_edited = true;
+        self.draft_save_now(cx);
+        cx.notify();
+        true
     }
 
     /// ⌘V in the box that edits an earlier message: a chip where the box holds chips of files already (`msg-edit-file-N-M`), and text where

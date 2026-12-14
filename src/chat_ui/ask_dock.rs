@@ -354,7 +354,7 @@ pub(super) fn row(ask: &Ask, ix: usize, theme: Theme, view: &WeakEntity<ChatView
 /// Where a key goes when the keyboard is in the card that asks and not in the field of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Keyed {
-    /// A key of the card's: Escape, Enter, the arrows and Space where a row is picked from, and the letter or digit of a row.
+    /// A key of the card's: Escape, Enter, the arrows, Home, End and Space where a row is picked from, and the letter or digit of a row.
     Card,
     /// A character the card has no use for: it begins a message to the agent, and goes to the field of the message with the keyboard.
     Message(String),
@@ -411,7 +411,7 @@ pub(super) fn ask_key_target(keys: &Keystroke, reach: usize, permits: bool, page
         "escape" | "enter" => return Keyed::Card,
         // Space presses what the keyboard is on: the row of a card that has rows, the button of a permission (as Return does).
         "space" => return Keyed::Card,
-        "up" | "down" if !permits => return Keyed::Card,
+        "up" | "down" | "home" | "end" if !permits => return Keyed::Card,
         "left" | "right" if pages => return Keyed::Card,
         // The buttons of a permission are walked with these.
         "tab" | "left" | "right" if permits => return Keyed::Card,
@@ -1100,6 +1100,12 @@ impl ChatView {
                 cx.notify();
                 true
             }
+            // Home and End: the first row and the last, which the keyboard goes to (and picks, where one is to be chosen) as an arrow does.
+            "home" | "end" if !spec.permits() => {
+                self.ask.draft.edge(&spec, keys.key == "end");
+                cx.notify();
+                true
+            }
             // The arrows of the pager: back and on, where the card has one and the keyboard is not in the field (there they move the caret).
             "left" | "right" if spec.pager().is_some() => {
                 if let Some((at, _)) = spec.pager() {
@@ -1464,7 +1470,8 @@ mod tests {
 
     #[test]
     fn a_key_that_writes_nothing_is_nobodys() {
-        for named in ["tab", "shift-tab", "backspace", "delete", "left", "right", "home", "end", "pageup", "pagedown", "f1", "f12", "insert"] {
+        // Home and End were in this list; they are the card's now (`home_and_end_are_the_cards_where_a_row_is_picked_and_nobodys_on_a_permission`).
+        for named in ["tab", "shift-tab", "backspace", "delete", "left", "right", "pageup", "pagedown", "f1", "f12", "insert"] {
             assert_eq!(goes(named, 3), Keyed::Past, "{named}");
         }
         // What the keyboard made of a key is a control character, or a private-use one (a Mac names its function keys by them).
@@ -1497,7 +1504,22 @@ mod tests {
         // The other keys are what they were: a letter that no row has still begins a message.
         assert_eq!(ask_key_target(&key("d->d"), 3, false, true), message("d"));
         assert_eq!(ask_key_target(&key("up"), 3, false, true), Keyed::Card);
-        assert_eq!(ask_key_target(&key("home"), 3, false, true), Keyed::Past);
+        // Mended to the new fact: `home` was nobody's here, and is the card's now (a row key), so `pageup` stands for the keys that are still nobody's.
+        assert_eq!(ask_key_target(&key("home"), 3, false, true), Keyed::Card);
+        assert_eq!(ask_key_target(&key("pageup"), 3, false, true), Keyed::Past);
+    }
+
+    #[test]
+    fn home_and_end_are_the_cards_where_a_row_is_picked_and_nobodys_on_a_permission() {
+        for edge in ["home", "end", "shift-home"] {
+            assert_eq!(goes(edge, 3), Keyed::Card, "{edge}");
+            assert_eq!(ask_key_target(&key(edge), 3, false, true), Keyed::Card, "{edge}: a card with a pager as well");
+            assert_eq!(ask_key_target(&key(edge), 0, true, false), Keyed::Past, "{edge}: a permission has buttons and no rows to go to the ends of");
+        }
+        // With Command, Control or Option they are commands.
+        for chord in ["cmd-home", "ctrl-end", "alt-home"] {
+            assert_eq!(goes(chord, 3), Keyed::Past, "{chord}");
+        }
     }
 }
 

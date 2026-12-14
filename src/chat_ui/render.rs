@@ -1111,9 +1111,10 @@ impl ChatView {
                     cx.stop_propagation();
                 }
             }))
-            // Undo puts back the chip that was taken off a moment ago, where no letter has been typed since; else it is the field's own (`put_back_chip`).
+            // Undo takes away the chip that a long paste made, where nothing has been done to the draft since (`take_pasted_chip`); else it puts back the chip that was taken off a moment ago, where
+            // no letter has been typed since (`put_back_chip`); else it is the field's own.
             .capture_action(cx.listener(|this, _: &Undo, _, cx| {
-                if this.put_back_chip(cx) {
+                if this.take_pasted_chip(cx) || this.put_back_chip(cx) {
                     cx.stop_propagation();
                 }
             }))

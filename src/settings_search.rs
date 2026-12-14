@@ -181,8 +181,21 @@ fn joined(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
     out
 }
 
-/// The rows of `entries` that go with `query`, best first. Nothing for a query that has no words.
+/// The rows of `entries` that go with `query`, best first. Nothing for a query that has no words. A query that goes with no row as it was typed is looked for once more as the same keys on the other
+/// layout (`ьфшт` for `main`, `ghbdtn` for `привет`: `fuzzy::other_layout`), for the person who forgot which one was on; what a query finds as typed is what it always found.
 pub fn rank(query: &str, entries: &[Entry]) -> Vec<Hit> {
+    let hits = rank_words(query, entries);
+    if !hits.is_empty() {
+        return hits;
+    }
+    match crate::fuzzy::other_layout(query) {
+        Some(other) => rank_words(&other, entries),
+        None => hits,
+    }
+}
+
+/// The rows that go with the words of `query` just as they are (`rank`).
+fn rank_words(query: &str, entries: &[Entry]) -> Vec<Hit> {
     let typed: Vec<Vec<char>> = query.split_whitespace().map(lower).collect();
     if typed.is_empty() {
         return Vec::new();
@@ -539,3 +552,6 @@ mod tests {
 
 #[cfg(test)]
 mod text_folding_tests;
+
+#[cfg(test)]
+mod layout_tests;

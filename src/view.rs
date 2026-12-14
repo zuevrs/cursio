@@ -304,9 +304,10 @@ pub struct TerminalView {
     pub paste_confirm: bool,
     /// Multi-line text waiting for confirmation before being pasted into a shell without bracketed paste.
     pub(crate) pending_paste: Option<String>,
-    /// What the card of that paste says of it, read once when the paste is held: how many lines it has, and the first of them under the question. The card is made again at
-    /// every frame that is drawn while it stands, and a paste of megabytes is not read through for each of them.
-    paste_card: Option<(usize, SharedString)>,
+    /// What the card of that paste says of it, read once when the paste is held: how many lines it has, the first of them under the question, and whether the paste holds a
+    /// character that the card writes by its code (`paste_safe`). The card is made again at every frame that is drawn while it stands, and a paste of megabytes is not read
+    /// through for each of them.
+    paste_card: Option<(usize, SharedString, bool)>,
     /// The setting `App links` (`app_links`): what a press on a link to another program does.
     pub(crate) app_links: crate::config::AppLinks,
     /// The setting `Web links` (`web_links`): where a press on a web link goes, the browser of the system or a tab of Cursio's own Browser (`open_link`).
@@ -2560,7 +2561,7 @@ impl TerminalView {
         let bracketed = self.mode(cx).contains(TermMode::BRACKETED_PASTE);
         if let Some(lines) = needs_paste_confirm(text, bracketed, self.paste_confirm) {
             self.pending_paste = Some(text.to_string());
-            self.paste_card = Some((lines, paste_card_words(text, lines)));
+            self.paste_card = Some((lines, paste_card_words(text, lines), holds_hidden(text)));
             cx.notify();
             return;
         }
@@ -2587,7 +2588,7 @@ impl TerminalView {
     }
 
     fn paste_confirm_view(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let (Some(_), Some((lines, preview))) = (self.pending_paste.as_ref(), self.paste_card.as_ref()) else {
+        let (Some(_), Some((lines, preview, hidden))) = (self.pending_paste.as_ref(), self.paste_card.as_ref()) else {
             probe::forget_named("paste-confirm");
             return None;
         };
@@ -2660,6 +2661,7 @@ impl TerminalView {
                     .text_color(theme.text_dim)
                     .child(tr!(PASTE_DANGER)),
             )
+            .children(hidden.then(|| div().text_size(px(12.0)).text_color(theme.text_dim).child(tr!(PASTE_HIDDEN))))
             .child(
                 div()
                     .px(px(8.0))
@@ -3814,10 +3816,37 @@ pub(crate) fn paste_lines(text: &str) -> Vec<&str> {
     trimmed.split("\r\n").flat_map(|part| part.split(['\n', '\r'])).collect()
 }
 
-/// The words under the question of the card of a paste that waits: its first four lines as `preview_line` cuts them, and `…` where it has more (`lines` is how many it has).
+/// The words under the question of the card of a paste that waits: its first four lines as `preview_line` cuts them, with the control characters and the marks that turn the
+/// direction of the text written by their code, and `…` where it has more (`lines` is how many it has).
 fn paste_card_words(text: &str, lines: usize) -> SharedString {
-    let first: Vec<String> = paste_lines(text).into_iter().take(4).map(preview_line).collect();
+    let first: Vec<String> = paste_lines(text)
+        .into_iter()
+        .take(4)
+        .map(|line| by_code(&preview_line(line)).into_owned())
+        .collect();
     SharedString::from(if lines > 4 { format!("{}\n\u{2026}", first.join("\n")) } else { first.join("\n") })
+}
+
+/// Whether a paste has a character that the card writes by its code (`by_code`). It is asked once, when the paste is held, and never for each frame of the card.
+fn holds_hidden(text: &str) -> bool {
+    text.chars().any(|ch| crate::paste_safe::hidden(ch).is_some())
+}
+
+/// A line of a paste as the card shows it: each control character and each mark that turns the direction of the text written by its code (`<U+202E>`), so that the card says what
+/// is there and not what the text would look like once it was shaped, with its end turned round (`paste_safe::hidden` says which characters). A line with none is returned as it is.
+fn by_code(line: &str) -> std::borrow::Cow<'_, str> {
+    if !holds_hidden(line) {
+        return std::borrow::Cow::Borrowed(line);
+    }
+    let mut out = String::with_capacity(line.len() + 16);
+    for ch in line.chars() {
+        if crate::paste_safe::hidden(ch).is_some() {
+            out.push_str(&format!("<U+{:04X}>", ch as u32));
+        } else {
+            out.push(ch);
+        }
+    }
+    std::borrow::Cow::Owned(out)
 }
 
 /// A line of a paste as the confirmation shows it: at most 72 characters, cut between whole clusters, and `…` where it was cut.
@@ -3832,6 +3861,10 @@ fn preview_line(line: &str) -> String {
 /// What the card of a paste says of the danger, in one sentence: with bracketed paste off the program cannot tell a paste from typing, so a
 /// newline in it is an Enter and each line runs at once.
 pub(crate) const PASTE_DANGER: &str = tr_const!("Bracketed paste is off in this pane, so each line will run as it arrives.");
+
+/// What the card of a paste that holds control characters, or marks that turn the direction of the text, says of them in one line: it writes them by their code, and the
+/// control ones are not typed (`paste_safe`).
+pub(crate) const PASTE_HIDDEN: &str = tr_const!("Hidden characters are written by their code; control characters are not typed.");
 
 /// The button of that card that goes on despite what the sentence above says (`build134_rex_small_words`, row 9 of Rex's 40 small things: its
 /// card asks `Paste it anyway?`): it says so, where a bare `Paste` read as if nothing was in the way.

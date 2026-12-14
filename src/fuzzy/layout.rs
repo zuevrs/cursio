@@ -1,6 +1,6 @@
 //! The same keys on the other layout: what a query says when it was typed with the standard Russian layout (ЙЦУКЕН) on and the English one was meant (`ыкс` is `src`), and the other way about
 //! (`ghbdtn` is `привет`). The ranker holds up both forms and the form that was typed ranks first (`rank_with`, `rank_paths_step`, `rank_lines`); the field is never rewritten, for this only
-//! makes the second form to look for.
+//! makes the second form to look for. The table of the layout is the one the key code reads too (`english_key`), and the other searches ask it by `fuzzy::other_layout`.
 
 /// Every key that carries a letter on the Russian layout, as (the English key, the Russian letter), in lower case: the letter keys, and the keys of `х ъ ж э б ю ё`, which are
 /// `[ ] ; ' , .` and the one at the top left of the letters (a backquote) on the English layout.
@@ -82,12 +82,18 @@ pub(super) fn other(query: &str) -> Option<Other> {
     (text != query).then_some(Other { text, typed_russian: russian })
 }
 
+/// The English key that carries a letter of the Russian layout (`й` is `q`), small or capital, or nothing for a letter that is on no key of that layout (`і`). This is THE table of where the
+/// letters stand: the key code reads it for a shortcut and for Control with a Russian letter (`hotkey::key_name`, `keys::latin_for_cyrillic`), so that no second copy of it can drift.
+pub(crate) fn english_key(letter: char) -> Option<char> {
+    let lower = letter.to_lowercase().next()?;
+    KEYS.iter().find(|(_, russian)| *russian == lower).map(|(english, _)| *english)
+}
+
 /// The English key that a Russian letter is on, in the case it was typed (`Ё` is the backquote's Shift: a tilde).
 fn to_english(ch: char) -> Option<char> {
-    let lower = ch.to_lowercase().next().unwrap_or(ch);
-    let (english, _) = KEYS.iter().find(|(_, russian)| *russian == lower)?;
+    let english = english_key(ch)?;
     if !ch.is_uppercase() {
-        return Some(*english);
+        return Some(english);
     }
     match SHIFTED.iter().find(|(_, russian)| *russian == ch) {
         Some((shifted, _)) => Some(*shifted),

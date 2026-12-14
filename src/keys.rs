@@ -448,43 +448,12 @@ fn latin_for_cyrillic(ch: char) -> Option<char> {
 /// layout gives to other letters, and each of the layouts puts them on keys of its own, so a table of letters alone cannot say which key they are, and the layout is asked for them.
 fn latin_for_cyrillic_on(ch: char, layout: impl FnOnce() -> Option<String>) -> Option<char> {
     let lower = ch.to_lowercase().next()?;
-    Some(match lower {
-        'й' => 'q',
-        'ц' => 'w',
-        'у' => 'e',
-        'к' => 'r',
-        'е' => 't',
-        'н' => 'y',
-        'г' => 'u',
-        'ш' => 'i',
-        'щ' => 'o',
-        'з' => 'p',
-        'х' => '[',
-        'ъ' => ']',
-        'ф' => 'a',
-        'ы' => 's',
-        'в' => 'd',
-        'а' => 'f',
-        'п' => 'g',
-        'р' => 'h',
-        'о' => 'j',
-        'л' => 'k',
-        'д' => 'l',
-        'ж' => ';',
-        'э' => '\'',
-        'я' => 'z',
-        'ч' => 'x',
-        'с' => 'c',
-        'м' => 'v',
-        'и' => return Some(if layout().as_deref().and_then(Own::of) == Some(Own::Ukrainian) { 's' } else { 'b' }),
-        'т' => 'n',
-        'ь' => 'm',
-        'б' => ',',
-        'ю' => '.',
-        'ё' => '`',
-        'і' | 'ї' | 'є' | 'ў' => return own_key(lower, layout().as_deref().and_then(Own::of)),
-        _ => return None,
-    })
+    match lower {
+        'и' => Some(if layout().as_deref().and_then(Own::of) == Some(Own::Ukrainian) { 's' } else { 'b' }),
+        'і' | 'ї' | 'є' | 'ў' => own_key(lower, layout().as_deref().and_then(Own::of)),
+        // Every other letter stands where the one table of the Russian layout puts it (the search reads the same table).
+        _ => crate::fuzzy::layout::english_key(lower),
+    }
 }
 
 /// The layouts of the system that put letters of their own on keys of their own. `Ukrainian-QWERTY` and the other layouts that are laid out by sound are none of these.

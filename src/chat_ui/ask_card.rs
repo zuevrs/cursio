@@ -558,13 +558,27 @@ impl Draft {
         if self.sent || count == 0 {
             return;
         }
-        self.keys = true;
         let at = match (self.cursor, down) {
             (None, true) => 0,
             (None, false) => count - 1,
             (Some(at), true) => (at + 1) % count,
             (Some(at), false) => (at + count - 1) % count,
         };
+        self.go_to(spec, at);
+    }
+
+    /// Home or End: the keyboard goes to the first row or the last, and picks it where one is to be chosen, as an arrow does that comes to it.
+    pub fn edge(&mut self, spec: &Spec, last: bool) {
+        let count = spec.reach();
+        if self.sent || count == 0 {
+            return;
+        }
+        self.go_to(spec, if last { count - 1 } else { 0 });
+    }
+
+    /// The keyboard is on row `at` (`step`, `edge`): where one is to be chosen it is the pick too, and the row of the words of the person's own is the words.
+    fn go_to(&mut self, spec: &Spec, at: usize) {
+        self.keys = true;
         self.cursor = Some(at);
         if !spec.multi {
             if Some(at) == spec.other_row() {
@@ -2637,6 +2651,39 @@ mod tests {
         let mut single_draft = Draft::default();
         single_draft.step(&single, true);
         assert_eq!(single_draft.toggle(&single), Press::Picked, "space on a picked single row does not send");
+    }
+
+    #[test]
+    fn home_and_end_go_to_the_first_row_and_the_last_and_pick_it_as_the_arrows_do_that_come_to_it() {
+        let single = spec(&["a", "b", "c"], false, false);
+        let mut draft = Draft::default();
+        draft.edge(&single, true);
+        assert_eq!((draft.cursor, draft.picks.clone(), draft.keys), (Some(2), vec![2], true), "End with nothing picked is the last row");
+        draft.edge(&single, false);
+        assert_eq!((draft.cursor, draft.picks.clone()), (Some(0), vec![0]));
+        draft.edge(&single, false);
+        assert_eq!((draft.cursor, draft.picks.clone()), (Some(0), vec![0]), "the first row again is still the first: they do not go round as the arrows do");
+        // Where several may be chosen it only moves.
+        let many = spec(&["a", "b", "c"], true, false);
+        let mut draft = Draft::default();
+        draft.edge(&many, true);
+        assert_eq!((draft.cursor, draft.picks.is_empty()), (Some(2), true));
+        // The row for words of the person's own is the last of the list: End comes to it, and it is the words.
+        let own = spec(&["a", "b"], false, true);
+        let mut draft = Draft::default();
+        draft.press(&own, 0);
+        draft.edge(&own, true);
+        assert_eq!((draft.cursor, draft.other, draft.picks.is_empty()), (Some(2), true, true));
+        draft.edge(&own, false);
+        assert_eq!((draft.cursor, draft.other, draft.picks.clone()), (Some(0), false, vec![0]));
+        // A card that was sent takes no key, and a card with no row has none to go to.
+        let mut sent = Draft::default();
+        sent.sent = true;
+        sent.edge(&single, true);
+        assert_eq!((sent.cursor, sent.keys), (None, false));
+        let mut none = Draft::default();
+        none.edge(&spec(&[], false, false), false);
+        assert_eq!((none.cursor, none.keys), (None, false));
     }
 
     #[test]
