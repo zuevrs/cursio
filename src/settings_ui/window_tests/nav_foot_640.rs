@@ -1,5 +1,6 @@
-//! The list of pages at a window 640 points high, taken to the end of its scroll: it ends on a whole row, the last page, inside the box that scrolls and over the way to the file, and no
+//! The list of pages at a window 600 points high, taken to the end of its scroll: it ends on a whole row, the last page, inside the box that scrolls and over the way to the file, and no
 //! row of a page or line of the fold is cut in two by the foot of the list. The card of such a window is lower than the list of pages, so the list scrolls; what the wheel can take it to is its end.
+//! Mended to the new fact (one card for each agent): the Accounts page has no row in the list, so the list is a row shorter and no longer scrolls at 640 points; the window is 600 points high, where it does.
 //! (The list unscrolled is cut by its foot wherever a row falls there: that is what a scroll is, and the fade at the foot, `page_list_fades`, says that it goes on.)
 //! MENDED to the NEW fact (the calm list): the nine entries fit a window of this height without a scroll, so the test opens the window on a page that is behind the fold `Advanced`, which makes the
 //! list all of its pages; the names of the groups that it also looked at are gone with the groups.
@@ -13,11 +14,11 @@ fn row(boxes: &Drawn, page: Page) -> Spot {
 }
 
 #[gpui_kit::test]
-fn at_640_points_the_list_of_pages_taken_to_its_end_has_its_last_row_whole_over_the_file_link_and_cuts_nothing_at_its_foot(cx: &mut TestAppContext) {
+fn at_600_points_the_list_of_pages_taken_to_its_end_has_its_last_row_whole_over_the_file_link_and_cuts_nothing_at_its_foot(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
-    let top = narrow(cx, handle, 900.0, 640.0);
+    let top = narrow(cx, handle, 900.0, 600.0);
     let longer = cx.update(|cx| f32::from(view.read(cx).pages_scroll.max_offset().y));
-    assert!(longer > 1.0, "the list is longer than its place in the card of a window 640 high, so it scrolls: {longer}; the pages at the top: {:?}", row(&top, Page::General));
+    assert!(longer > 1.0, "the list is longer than its place in the card of a window 600 high, so it scrolls: {longer}; the pages at the top: {:?}", row(&top, Page::General));
 
     // The wheel takes the list as far as it goes: its end.
     cx.update(|cx| {

@@ -1347,7 +1347,6 @@ the login the agent has by itself	вход, который агент имеет
 The account was not given to the project: {why}	Аккаунт не выдан проекту: {why}
 The account was not renamed: {why}	Аккаунт не переименован: {why}
 The account was not removed: {why}	Аккаунт не удалён: {why}
-in use	используется
 Rename	Переименовать
 Sure? Delete it	Точно? Удалить
 The folder is renamed with what is in it. A login that the agent keeps outside that folder may have to be made again.	Папка переименовывается вместе с содержимым. Вход, который агент хранит вне этой папки, возможно, придётся выполнить заново.
@@ -1390,20 +1389,18 @@ New Thread starts with	Новый Тред начинается с
 A profile, or the agent used last	Профиль или агент, использованный последним
 Last used	Использованный последним
 # Settings: Usage and limits, Accounts, About, Diagnostics, macOS permissions, the SSH agent and the schemes of your own (src/settings_ui/accounts_page.rs, subscriptions_page.rs, about_*.rs, diagnostics_page.rs, permissions_*.rs, ssh_agent_block.rs, own_themes.rs, theme_*.rs)
-Reading the accounts.	Читаем аккаунты.
-No accounts yet.	Аккаунтов пока нет.
 Add account	Добавить аккаунт
 In use	Используется
 Next in line	Следующий по очереди
 Sign in again	Войти снова
-Moves to the next account at a limit	При достижении лимита переходит на следующий аккаунт
-Stays on this account at a limit	При достижении лимита остаётся на этом аккаунте
 Does not tell its limits, so the accounts have no bars	Не сообщает свои лимиты, поэтому у аккаунтов нет полос
 No limits read for this account yet	Лимиты этого аккаунта ещё не прочитаны
 Close to its limit	Близко к лимиту
 At its limit, back in {time}	На лимите, вернётся через {time}
 At its limit	На лимите
 {name} accounts	Аккаунты {name}
+Antigravity	Antigravity
+Cursor Agent	Cursor Agent
 Guide	Руководство
 List of settings	Список настроек
 Send feedback	Отправить отзыв
@@ -9889,7 +9886,6 @@ Offer to compact	Предлагать сжать
 One quiet line at the foot of the tab list for each agent with a plan	Одна тихая строка внизу списка вкладок для каждого агента с тарифом
 One quiet line of tips under the field of an empty Thread.	Одна тихая строка подсказок под полем пустого Треда.
 OpenCode, omp and Pi write only in the project and temp folders; the network stays open.	OpenCode, omp и Pi пишут только в папки проекта и временные; сеть остаётся открытой.
-Other agents	Остальные агенты
 Pin message	Закреплять сообщение
 Pin to-dos	Закреплять список дел
 Queue waits for the turn to end; Steer goes into the turn, where the agent can	«Очередь» ждёт конца хода; «Направить» вставляет сообщение в ход, если агент так умеет
@@ -9921,7 +9917,6 @@ While the agent uses the computer, a card at the top right shows each window it 
 While working	Во время работы
 While you read an answer, a card at the top shows the message it answers.	Пока вы читаете ответ, карточка вверху показывает сообщение, на которое он отвечает.
 Your agents	Ваши агенты
-{names} say it on their own screens	{names} показывают это на своих экранах
 Sounds	Звуки
 App	Приложение
 # Two English names of one command stand in the window (the palette's `Point at the screen` and the row `Point at screen`): a Russian text shared by two names would be given back as itself

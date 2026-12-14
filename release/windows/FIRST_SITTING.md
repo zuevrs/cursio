@@ -54,8 +54,8 @@ them; the app's logs are in `%LOCALAPPDATA%\cursio\logs`.
    installed on the shared PC; G20: usage and limits need that sign-in]. `npm install -g @anthropic-ai/claude-code
    @openai/codex`; run `claude` and `codex` once in a pane and sign in. Then `cursio agent list --json`: expect for both
    `"installed": true` with a version and `"signed_in": "yes"` ("unknown" is what it says when it cannot tell: write
-   that down). `cursio hooks look claude --usage` shows your usage and limits, and so does Settings, Usage and limits
-   (G30 is HAS: that page stands with no agent and says so; its bars need your sign-in).
+   that down). `cursio hooks look claude --usage` shows your usage and limits, and so does Settings, Agents, in the
+   card of the agent (G30 is HAS: that card stands with no plan and says so; its bars need your sign-in).
 7. **A first Thread of each** [G12 G13: a real agent behind a sign-in; G19: handing a session to the other agent needs
    both signed in; G21 is PARTLY: the four states of a hook ran in tests against a real session server (2 passed), and
    no tab of a window took a state from a hook, since a scene has no server; L20: a scripted press of the Board's key

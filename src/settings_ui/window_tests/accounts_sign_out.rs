@@ -1,8 +1,9 @@
-//! `Sign out` on the Accounts page (`accounts_page/sign_out.rs`), in the window: it stands beside `Sign in again` for every account of an agent whose card knows a way. Where Cursio asks the agent
+//! `Sign out` on the card of an agent (`accounts_page/sign_out.rs`), in the window: it stands beside `Sign in again` for every account of an agent whose card knows a way. Where Cursio asks the agent
 //! itself (a program here stands in for the adapter: no real agent, no login, nothing of this computer's accounts) the first press only says what the next one does, with `Cancel` to take it back;
 //! where the agent signs out on its own screen or with a line of its own program, one press types that in a new tab, for the person to run. What came of it is one line under the account.
 
-use super::accounts_page::{accounts_said, listen_for_tabs, the_page};
+use super::accounts_page::{accounts_said, listen_for_tabs, open_card, the_page, the_page_of};
+use super::agents_calm::press_into;
 use super::*;
 use crate::accounts;
 use crate::testkit::atomic_file::kit;
@@ -53,9 +54,10 @@ const REFUSES: &str = "read -r hello\nprintf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\
 fn every_account_of_an_agent_with_a_way_to_sign_out_has_the_button_beside_sign_in_again(cx: &mut TestAppContext) {
     let base = kit::folder("accounts-sign-out-buttons");
     five_agents(&base);
-    let (_guard, handle, _view) = the_page(cx, &base);
-    let boxes = drawn(cx, handle);
-    for (slug, name) in [("claude", "work"), ("codex", "main"), ("cursor", "main"), ("opencode", "main"), ("omp", "main")] {
+    let (_guard, handle, view) = the_page(cx, &base);
+    for (agent, slug, name) in [("Claude Code", "claude", "work"), ("Codex", "codex", "main"), ("Cursor Agent", "cursor", "main"), ("OpenCode", "opencode", "main"), ("omp", "omp", "main")] {
+        open_card(cx, handle, &view, agent);
+        let boxes = drawn(cx, handle);
         assert!(boxes.has(&format!("accounts-sign-in-{slug}-{name}")) && boxes.has(&format!("accounts-sign-out-{slug}-{name}")), "{slug}: Sign out and Sign in again are both there");
     }
 }
@@ -64,10 +66,10 @@ fn every_account_of_an_agent_with_a_way_to_sign_out_has_the_button_beside_sign_i
 fn where_cursio_signs_out_itself_the_first_press_says_what_the_next_does_and_types_nothing_and_cancel_takes_it_back(cx: &mut TestAppContext) {
     let base = kit::folder("accounts-sign-out-first");
     five_agents(&base);
-    let (_guard, handle, view) = the_page(cx, &base);
+    let (_guard, handle, view) = the_page_of(cx, &base, "Codex");
     let (tabs, _listening) = listen_for_tabs(cx, &view);
     assert!(!drawn(cx, handle).has("accounts-sign-out-cancel-codex-main"), "nothing was asked, so there is nothing to cancel");
-    click(cx, handle, "accounts-sign-out-codex-main");
+    press_into(cx, handle, &view, "accounts-sign-out-codex-main");
     assert!(tabs.borrow().is_empty(), "the first press asks and does not do: {:?}", tabs.borrow());
     let lines = accounts_said(cx, &view);
     assert!(lines.iter().any(|line| line.starts_with("  account: Codex main") && line.ends_with(" sign-out:sure")), "{lines:?}");
@@ -78,7 +80,7 @@ fn where_cursio_signs_out_itself_the_first_press_says_what_the_next_does_and_typ
     let said = sign_out_said(cx, &view);
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].contains("main") && said[0].contains("Codex"), "the line names the account and the agent: {said:?}");
-    click(cx, handle, "accounts-sign-out-cancel-codex-main");
+    press_into(cx, handle, &view, "accounts-sign-out-cancel-codex-main");
     assert!(accounts_said(cx, &view).iter().all(|line| !line.contains("sign-out:")), "the question is taken back: {:?}", accounts_said(cx, &view));
     let boxes = drawn(cx, handle);
     assert!(!boxes.has("accounts-sign-out-cancel-codex-main") && boxes.has("accounts-sign-in-codex-main") && tabs.borrow().is_empty(), "the account stands as it did");
@@ -88,9 +90,9 @@ fn where_cursio_signs_out_itself_the_first_press_says_what_the_next_does_and_typ
 fn an_agent_that_signs_out_with_a_line_of_its_own_program_has_that_line_typed_in_a_new_tab_by_one_press_and_not_run(cx: &mut TestAppContext) {
     let base = kit::folder("accounts-sign-out-line");
     five_agents(&base);
-    let (_guard, handle, view) = the_page(cx, &base);
+    let (_guard, handle, view) = the_page_of(cx, &base, "OpenCode");
     let (tabs, _listening) = listen_for_tabs(cx, &view);
-    click(cx, handle, "accounts-sign-out-opencode-main");
+    press_into(cx, handle, &view, "accounts-sign-out-opencode-main");
     let folder = accounts::profile_dir_in(&base, Product::OpenCode, "main").display().to_string();
     let expected = crate::os_shell::typed_form().with_variable("OPENCODE_CONFIG_DIR", &folder, "opencode auth logout").expect("a folder with no control character");
     assert_eq!(*tabs.borrow(), [(expected, false)], "one tab, typed and not run, with the variable that names the account's folder and for nothing else");
@@ -102,11 +104,12 @@ fn an_agent_that_signs_out_with_a_line_of_its_own_program_has_that_line_typed_in
 fn an_agent_that_signs_out_on_its_own_screen_has_its_program_typed_and_the_word_to_type_said(cx: &mut TestAppContext) {
     let base = kit::folder("accounts-sign-out-screen");
     five_agents(&base);
-    let (_guard, handle, view) = the_page(cx, &base);
+    let (_guard, handle, view) = the_page_of(cx, &base, "Cursor Agent");
     let (tabs, _listening) = listen_for_tabs(cx, &view);
-    for (slug, var, program) in [("cursor", "CURSOR_CONFIG_DIR", "cursor-agent"), ("omp", "PI_CODING_AGENT_DIR", "omp")] {
+    for (agent, slug, var, program) in [("Cursor Agent", "cursor", "CURSOR_CONFIG_DIR", "cursor-agent"), ("omp", "omp", "PI_CODING_AGENT_DIR", "omp")] {
+        open_card(cx, handle, &view, agent);
         tabs.borrow_mut().clear();
-        click(cx, handle, &format!("accounts-sign-out-{slug}-main"));
+        press_into(cx, handle, &view, &format!("accounts-sign-out-{slug}-main"));
         let product = accounts::product_named(slug).expect("an agent with accounts");
         let folder = accounts::profile_dir_in(&base, product, "main").display().to_string();
         let expected = crate::os_shell::typed_form().with_variable(var, &folder, program).expect("a folder with no control character");
@@ -120,11 +123,11 @@ fn an_agent_that_signs_out_on_its_own_screen_has_its_program_typed_and_the_word_
 fn an_account_of_pi_has_sign_out_beside_sign_in_again_and_its_program_is_typed_with_the_word_of_its_screen_said(cx: &mut TestAppContext) {
     let base = kit::folder("accounts-sign-out-pi");
     accounts::add_in(&base, Product::Pi, "main", crate::limits::now()).unwrap();
-    let (_guard, handle, view) = the_page(cx, &base);
+    let (_guard, handle, view) = the_page_of(cx, &base, "pi");
     let (tabs, _listening) = listen_for_tabs(cx, &view);
     let boxes = drawn(cx, handle);
     assert!(boxes.has("accounts-sign-in-pi-main") && boxes.has("accounts-sign-out-pi-main"), "pi's account is listed, with Sign out and Sign in again both there");
-    click(cx, handle, "accounts-sign-out-pi-main");
+    press_into(cx, handle, &view, "accounts-sign-out-pi-main");
     let folder = accounts::profile_dir_in(&base, Product::Pi, "main").display().to_string();
     let expected = crate::os_shell::typed_form().with_variable("PI_CODING_AGENT_DIR", &folder, "pi").expect("a folder with no control character");
     assert_eq!(*tabs.borrow(), [(expected, false)], "pi's own program is typed, for the person to start and sign out on its screen, with the variable that names the account's folder");
@@ -154,8 +157,8 @@ fn an_agent_that_says_it_can_is_asked_over_its_own_protocol_with_the_account_fol
     let (_guard, handle, view) = the_page(cx, &base);
     claude_runs(cx, handle, &view, &program, &offers(&program.join("seen")));
     let (tabs, _listening) = listen_for_tabs(cx, &view);
-    click(cx, handle, "accounts-sign-out-claude-work");
-    click(cx, handle, "accounts-sign-out-claude-work");
+    press_into(cx, handle, &view, "accounts-sign-out-claude-work");
+    press_into(cx, handle, &view, "accounts-sign-out-claude-work");
     until(cx, |cx| accounts_said(cx, &view).iter().any(|line| line.contains(" sign-out:done")));
     let said = sign_out_said(cx, &view);
     assert_eq!(said.len(), 1, "{said:?}");
@@ -174,8 +177,8 @@ fn an_agent_that_did_not_say_it_can_is_not_asked_and_its_own_line_is_typed_inste
     let (_guard, handle, view) = the_page(cx, &base);
     claude_runs(cx, handle, &view, &program, SILENT);
     let (tabs, _listening) = listen_for_tabs(cx, &view);
-    click(cx, handle, "accounts-sign-out-claude-work");
-    click(cx, handle, "accounts-sign-out-claude-work");
+    press_into(cx, handle, &view, "accounts-sign-out-claude-work");
+    press_into(cx, handle, &view, "accounts-sign-out-claude-work");
     until(cx, |_| !tabs.borrow().is_empty());
     let folder = accounts::profile_dir_in(&base, Product::Claude, "work").display().to_string();
     let expected = crate::os_shell::typed_form().with_variable("CLAUDE_CONFIG_DIR", &folder, "claude auth logout").expect("a folder with no control character");
@@ -193,8 +196,8 @@ fn an_agent_that_says_no_is_heard_and_its_own_line_is_typed_in_its_place(cx: &mu
     let (_guard, handle, view) = the_page(cx, &base);
     claude_runs(cx, handle, &view, &program, REFUSES);
     let (tabs, _listening) = listen_for_tabs(cx, &view);
-    click(cx, handle, "accounts-sign-out-claude-work");
-    click(cx, handle, "accounts-sign-out-claude-work");
+    press_into(cx, handle, &view, "accounts-sign-out-claude-work");
+    press_into(cx, handle, &view, "accounts-sign-out-claude-work");
     until(cx, |cx| accounts_said(cx, &view).iter().any(|line| line.contains(" sign-out:failed")));
     cx.run_until_parked();
     let said = sign_out_said(cx, &view);
@@ -210,9 +213,9 @@ fn an_agent_that_says_no_is_heard_and_its_own_line_is_typed_in_its_place(cx: &mu
 fn signing_in_again_lets_go_of_what_a_sign_out_said(cx: &mut TestAppContext) {
     let base = kit::folder("accounts-sign-out-then-in");
     five_agents(&base);
-    let (_guard, handle, view) = the_page(cx, &base);
-    click(cx, handle, "accounts-sign-out-opencode-main");
+    let (_guard, handle, view) = the_page_of(cx, &base, "OpenCode");
+    press_into(cx, handle, &view, "accounts-sign-out-opencode-main");
     assert!(accounts_said(cx, &view).iter().any(|line| line.contains(" sign-out:done")));
-    click(cx, handle, "accounts-sign-in-opencode-main");
+    press_into(cx, handle, &view, "accounts-sign-in-opencode-main");
     assert!(accounts_said(cx, &view).iter().all(|line| !line.contains("sign-out:")), "the account is being signed in to again, and nothing of the sign-out is left: {:?}", accounts_said(cx, &view));
 }

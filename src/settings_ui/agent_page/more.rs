@@ -129,7 +129,7 @@ impl SettingsView {
     /// id and the models of its lists are behind the fold of the models.
     pub(super) fn agent_more_items(&self, row: &Listed<'_>, data: &Data, has_model: bool, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         vec![
-            self.more_group("tools", FRAME_TOOLS, self.more_cursio_rows(row, data, window, cx)),
+            self.more_group("tools", FRAME_TOOLS, self.more_cursio_rows(row, data, cx)),
             self.more_group("has", FRAME_HAS, self.more_has_rows(data, cx)),
             self.more_group("allowed", FRAME_ALLOWED, self.more_allowed_rows(data, cx)),
             self.more_group("files", FRAME_FILES, self.more_files_rows(data, cx)),
@@ -197,7 +197,10 @@ impl SettingsView {
             // An agent that is not here: the field is how a person tells a program that is off the PATH, so it stays in sight.
             None => lines.push(self.agent_page_program_line(row, window, cx)),
         }
-        lines.extend(self.more_usage_row(row, cx));
+        // An agent that is here has this row in the part `Usage and limits` of its card (`plan_part`); one that is not here has no plan part, and keeps it here.
+        if read.is_none() {
+            lines.extend(self.more_usage_row(row, cx));
+        }
         lines.push(self.more_command_row(row, cx));
         if self.catalogue.command {
             lines.extend(self.more_command_block(row));
@@ -227,7 +230,7 @@ impl SettingsView {
 
     /// The row `Usage` of an agent that is here and whose plan nothing here reads: its own screen says what it used (`limits::own_usage`), so the row names the word and has the door that starts the agent where that
     /// screen is. None for an agent that has no such word, one that is asked for its plan (its card is on the page of usage and limits) and one that is not here.
-    fn more_usage_row(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn more_usage_row(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let own = crate::limits::own_usage::of(row.agent.id())?;
         let typed = format!("/{}", own.first());
         let door = self.own_screen_door(own.vendor.spec(), &typed, "agent-page-usage-look".to_string(), tr_f!("Look with {word}", word = typed), Kind::Secondary, cx);

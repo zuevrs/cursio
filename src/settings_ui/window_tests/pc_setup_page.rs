@@ -66,7 +66,8 @@ fn the_page_is_in_the_list_of_a_windows_pc_behind_the_fold_and_a_mac_has_no_row_
     // Mended to the new fact: Usage and limits has no row in the list (its plans are on Accounts), so the list is one page shorter.
     // Mended to the new fact (the calm list, counted again): of the 21 pages, Customize is a sheet, the plans have no row (they are on Accounts) and Windows has no page of macOS permissions,
     // so the list is eighteen, as long as a Mac's, and not nineteen.
-    assert_eq!(listed.len(), 18);
+    // Mended to the new fact (one card for each agent): the Accounts page has no row either (its accounts are a part of the card of each agent), so the list is seventeen.
+    assert_eq!(listed.len(), 17);
     assert!(!Page::PcSetup.title().is_empty() && !crate::settings_ui::page_leads::lead_of(Page::PcSetup).is_empty());
 }
 

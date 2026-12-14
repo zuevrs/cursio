@@ -134,13 +134,6 @@ fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context
     cx.new(|cx| Field::new(hint, theme, 13.0, window, cx))
 }
 
-impl CataloguePage {
-    /// Whether the accounts part of the page of an agent has a line to say (an account that was made, a refusal): it stands in the fold of that page, which is open while it has one.
-    pub(in crate::settings_ui) fn accounts_said(&self) -> bool {
-        self.accounts.said.is_some()
-    }
-}
-
 /// The entries to list, in order: the ones of your own first, then what is here in the order of the first screen (which does not change when
 /// a step is taken: an agent that moved when Check or Set up changed how it stood was hard to find again), then what is not installed. What
 /// the first screen does not know follows its agents, as the catalogue has them. What is not found is listed only when it is yours (it is

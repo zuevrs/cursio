@@ -237,6 +237,34 @@ fn window_block(at: usize, which: Which, part: &Part, stem: &str, on: Tone, them
     name("", card_kit::block(theme, on).child(top).child(bar).child(foot))
 }
 
+/// The windows that the agent told as blocks, one for each, and under them the quiet line that says which window runs out when it goes faster than its time: what `body` draws under its head,
+/// and what a place that has a head of its own (the card of an agent in Settings) draws under that head. Parts are named `{stem}-{at}...` (`window_block`).
+pub fn windows(said: &Said, stem: &str, on: Tone, theme: &Theme) -> Vec<AnyElement> {
+    let mut column: Vec<AnyElement> = told(said).into_iter().enumerate().map(|(at, (which, part))| window_block(at, which, part, stem, on, theme).into_any_element()).collect();
+    if goes_faster(said) {
+        // Where the pace is a clear overrun the line says which window runs out and in how long (`forecast`); where a window only goes faster than its time it says what it always said. It is one
+        // line in the one place either way, and the bars keep the colours of their levels.
+        let words: SharedString = match forecast(said) {
+            Some((which, secs)) => tr_f!("{window} runs out in {time} at this pace", window = which.title(), time = crate::elapsed::span_fine(secs)).into(),
+            None => tr!("Used up faster than the time passes").into(),
+        };
+        column.push(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(design::XS + 1.0))
+                .text_size(px(card_kit::NOTE))
+                .line_height(px(card_kit::NOTE_LINE))
+                .text_color(theme.text_faint)
+                .child(crate::widgets::dot(theme.waiting, 5.0))
+                .child(div().min_w_0().truncate().child(words))
+                .into_any_element(),
+        );
+    }
+    column
+}
+
 /// The card's body, without a frame (the caller's menu or card has one): the head, a block for each window told, and a quiet line when a window goes faster than its time.
 /// `mark` is the agent's own mark (the caller draws it: the card never draws a logo of its own), `tail` the buttons that stand at the head's right end (the refresh `sign`, the way back), `stem` names the
 /// parts for a script (`{stem}-head`, `{stem}-five-block`, ...), and `on` is the tone of what the card stands on.
@@ -249,35 +277,7 @@ pub fn body(facts: Facts<'_>, mark: AnyElement, tail: Vec<AnyElement>, stem: &st
     if !tail.is_empty() {
         head = head.tail(div().flex().items_center().gap(px(design::XS)).children(tail));
     }
-    let blocks: Vec<Div> = told(said).into_iter().enumerate().map(|(at, (which, part))| window_block(at, which, part, stem, on, theme)).collect();
-    let faster = goes_faster(said);
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(design::SM))
-        .child(head.build(theme))
-        .children(blocks)
-        .when(faster, |this| {
-            // Where the pace is a clear overrun the line says which window runs out and in how long (`forecast`); where a window only goes faster than its time it says what it always said. It is one
-            // line in the one place either way, and the bars keep the colours of their levels.
-            let words: SharedString = match forecast(said) {
-                Some((which, secs)) => tr_f!("{window} runs out in {time} at this pace", window = which.title(), time = crate::elapsed::span_fine(secs)).into(),
-                None => tr!("Used up faster than the time passes").into(),
-            };
-            this.child(
-                div()
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(design::XS + 1.0))
-                    .text_size(px(card_kit::NOTE))
-                    .line_height(px(card_kit::NOTE_LINE))
-                    .text_color(theme.text_faint)
-                    .child(crate::widgets::dot(theme.waiting, 5.0))
-                    .child(div().min_w_0().truncate().child(words)),
-            )
-        })
+    div().w_full().flex().flex_col().gap(px(design::SM)).child(head.build(theme)).children(windows(said, stem, on, theme))
 }
 
 /// The card of an agent that has told no numbers: its head with the sign at the right end, one quiet line under it that says what stands in the way (or what the sign does), and under the line the button of the door
@@ -460,6 +460,17 @@ const BLOCK: f32 = 2.0 * design::MD + card_kit::TITLE_LINE + design::SM + BAR + 
 pub fn height(said: &Said) -> f32 {
     let line = if goes_faster(said) { design::SM + card_kit::NOTE_LINE } else { 0.0 };
     card_kit::row_height(1.0, true) + told(said).len() as f32 * (design::SM + BLOCK) + line
+}
+
+/// The line that the head of the plan's card says under the agent's name for `who` as it stands now: the plan where the agent says it and when it told (`Plus plan \u{b7} Updated 4m ago`), that it is being
+/// asked, or why asking went wrong. None where nothing is known of either. A place that has a head of its own (the card of an agent in Settings) says it as the line under its title.
+pub fn head_line_for(who: &str) -> Option<String> {
+    let shown = crate::limits::shown();
+    let told = shown.of(who);
+    let updated = told.and_then(|told| updated_words(told.seen_at, crate::limits::now()));
+    let plan = told.and_then(|told| told.plan.clone());
+    let ask = crate::limits::can_ask(who).then(|| crate::limits::ask_state_for(who));
+    head_note(who, plan.as_deref(), updated.as_deref(), ask.as_ref())
 }
 
 /// How long ago the agent told its limits, in the words of an age (`4m ago`): none where it is not known when (`seen_at` 0) or the clock has gone back.

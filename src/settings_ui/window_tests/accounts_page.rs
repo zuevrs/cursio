@@ -1,12 +1,15 @@
-//! The Accounts page in the window (b2756, `accounts_page.rs`): every account of an agent in the order the rotation tries them, with a bar for each window it was told, how it stands, and
-//! `Sign in again`. The page is a look: nothing here moves an account, and a press on a row's button asks the window for the agent's own sign-in in a new tab, with the account's folder in it, as
+//! The accounts on the card of an agent in the window (`accounts_page.rs`): every account of the agent in the order the rotation tries them, with a bar for each window it was told, how it stands, and
+//! `Sign in again`. The part is a look: nothing here moves an account, and a press on a row's button asks the window for the agent's own sign-in in a new tab, with the account's folder in it, as
 //! `Add account` does. The store is a folder of the test's own (`accounts_stand_in`) and what a tab is asked to type is only heard, never typed anywhere; what an account was told is the file
-//! that the agent keeps in the account's folder, written here by hand. The page is opened AFTER the store is told, so that nothing of this computer's accounts is ever read.
+//! that the agent keeps in the account's folder, written here by hand. The card is opened AFTER the store is told, so that nothing of this computer's accounts is ever read.
 
+use super::agent_list::{entries_named, home_of, the_list};
+use super::agents_calm::{open_panel, press_into};
 use super::*;
 use crate::accounts;
-use crate::testkit::atomic_file::kit;
+use crate::catalogue::State;
 use crate::sessions::Product;
+use crate::testkit::atomic_file::kit;
 
 /// The tabs that the window asked for: the line and whether it is run.
 pub(super) type Tabs = Rc<RefCell<Vec<(String, bool)>>>;
@@ -47,19 +50,31 @@ pub(super) fn four_accounts(base: &std::path::Path, now: i64) {
     }
 }
 
-/// The Accounts page over the store in `base`: the window opens on General, is told the store, and goes to the page, which reads it out of the window's way; the read is waited for.
+/// The agents that keep accounts, as the catalogue names them.
+pub(super) const KEEPERS: [&str; 6] = ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "omp", "pi"];
+
+/// The card of Claude Code over the store in `base`.
 pub(super) fn the_page(cx: &mut TestAppContext, base: &std::path::Path) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
-    let (guard, handle, view) = settings_window(cx, Page::General, &Config::default());
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, cx| {
-            view.accounts_stand_in(base.to_path_buf());
-            view.go(Page::Accounts, window, cx);
-        })
-    })
-    .expect("the window is open");
+    the_page_of(cx, base, "Claude Code")
+}
+
+/// The card of the agent called `name`, as a hand opens it from the list: the window has every agent that keeps accounts ready in its list (their files in a home of the test's own), is told the
+/// store, and the press on the row reads the store out of the window's way; the read is waited for.
+pub(super) fn the_page_of(cx: &mut TestAppContext, base: &std::path::Path, name: &str) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+    let home = home_of("accounts-card");
+    let agents = entries_named(&KEEPERS).into_iter().map(|entry| (entry, State::Ready)).collect();
+    let (guard, handle, view) = the_list(cx, &Config::default(), agents, &home);
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.accounts_stand_in(base.to_path_buf()))).expect("the window is open");
+    open_card(cx, handle, &view, name);
+    (guard, handle, view)
+}
+
+/// The card of another agent, as a hand opens it: back to the list, a press on the row, and the accounts that it keeps are read.
+pub(super) fn open_card(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) {
+    let id = entries_named(&[name]).remove(0).id;
+    open_panel(cx, handle, view, &id);
     cx.run_until_parked();
     drawn(cx, handle);
-    (guard, handle, view)
 }
 
 /// The lines that the page says of its accounts, as a script reads them.
@@ -97,8 +112,10 @@ fn the_accounts_are_listed_in_the_order_the_rotation_tries_them_with_a_bar_for_e
     assert!(!boxes.has("accounts-place-claude-close") && !boxes.has("accounts-place-claude-spare"));
     assert!(!boxes.has("accounts-status-claude-work") && !boxes.has("accounts-status-claude-team"));
     assert!(boxes.has("accounts-status-claude-close") && boxes.has("accounts-status-claude-spare"));
-    // The agent's card is one card with its head, and an agent that has no account has none.
-    assert!(boxes.has("card-accounts-claude") && !boxes.has("card-accounts-codex"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("card-")).collect::<Vec<_>>());
+    // The accounts are a part of the card of their agent: the card of an agent that has none has no row of an account.
+    open_card(cx, handle, &view, "Codex");
+    let boxes = drawn(cx, handle);
+    assert!(!boxes.0.keys().any(|name| name.starts_with("accounts-row-")), "{:?}", boxes.0.keys().filter(|name| name.starts_with("accounts-")).collect::<Vec<_>>());
 }
 
 #[gpui_kit::test]
@@ -124,7 +141,7 @@ fn sign_in_again_asks_for_the_agents_own_sign_in_in_a_new_tab_with_the_folder_of
     let (_guard, handle, view) = the_page(cx, &base);
     let (tabs, _listening) = listen_for_tabs(cx, &view);
     let before = accounts::list_in(&base, Some(Product::Claude), now);
-    click(cx, handle, "accounts-sign-in-claude-team");
+    press_into(cx, handle, &view, "accounts-sign-in-claude-team");
     let folder = accounts::profile_dir_in(&base, Product::Claude, "team").display().to_string();
     let expected = crate::os_shell::typed_form().with_variable("CLAUDE_CONFIG_DIR", &folder, "claude auth login").expect("a folder with no control character");
     assert_eq!(*tabs.borrow(), [(expected, true)], "one tab, run, with the variable that names the account's folder and for nothing else");
@@ -137,7 +154,7 @@ fn an_agent_that_tells_no_windows_is_listed_with_its_status_alone_and_says_so(cx
     let now = crate::limits::now();
     accounts::add_in(&base, Product::OpenCode, "main", now).unwrap();
     accounts::add_in(&base, Product::OpenCode, "other", now).unwrap();
-    let (_guard, handle, view) = the_page(cx, &base);
+    let (_guard, handle, view) = the_page_of(cx, &base, "OpenCode");
     let lines = accounts_said(cx, &view);
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert!(lines.iter().all(|line| line.contains("OpenCode") && !line.contains("5h ") && !line.contains("week ")), "no windows are said for an agent that tells none: {lines:?}");

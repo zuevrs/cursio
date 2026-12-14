@@ -84,8 +84,8 @@ fn every_row(cx: &mut TestAppContext, config: &Config, project: bool) -> Vec<(Pa
     let mut rows: Vec<(Page, &'static str, Option<&'static str>)> = Vec::new();
     let mut known: Vec<&'static str> = Vec::new();
     cx.update(|cx| {
-        // The plans are on Accounts, beside each agent's accounts: the page of them is no entry of the search, so the rows it holds are the ones that Accounts lists.
-        for page in Page::ALL.into_iter().filter(|page| *page != Page::Subscriptions) {
+        // The plans are in the card of each agent and on the page of the agents: the page of them and the Accounts page are no entry of the search, so the rows they held are the ones that the page of the agents lists.
+        for page in Page::ALL.into_iter().filter(|page| agent_card::landing(*page) == *page) {
             let listed = view.read(cx).searchable_of(page);
             for (title, _, _, group) in &listed {
                 if known.contains(title) {

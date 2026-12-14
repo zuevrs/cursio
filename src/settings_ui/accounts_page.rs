@@ -1,20 +1,20 @@
-//! The Accounts page (b2756, F19): every account of each agent in the order the rotation tries them, with a bar for each window it was told and a way to sign in to it again or out of it.
-//! After the accounts stand what the plans leave to Settings (`plan_foot`): the three settings of the plans and what the agents used. The plans themselves are not on this page: what an agent's plan says,
-//! its refresh and its sign-in are at the foot of the tab list and under the field of a Thread (`controls::limits_card`), where a person looks.
+//! The accounts of an agent, as the part of its card that says who it is signed in as (b2756, F19; the card is `agent_page`, the order of its parts `agent_card`): every account in the order the rotation tries
+//! them, with a bar for each window it was told where there are two accounts or more, and `Sign in again`, `Sign out`, `Rename` and `Remove` on each. They stood on a page of their own, the Accounts page, and
+//! under the head of each agent behind its fold; that page is gone (a door that opened it opens the page of the agents) and the card has them in one place.
 //!
-//! The page is a LOOK at what is there. The accounts, the switch that moves to the next one at a limit and the rotation itself are the Agents page's and the engine's
-//! (`catalogue_page::account_row`, `accounts::rotate_on_limit_with_error_in`); nothing is moved, picked or kept here. What the page adds is the one place where the accounts of an agent stand side by side:
-//! the one in use first, then the one the rotation moves to, then the others as it would try them, those close to a limit after the ready ones and those that are out last (`accounts::standing`). Each has the bars
-//! of the windows it was told (`limits_card::meter`, the very bar of the plan's card), when they were told if that was a while ago, and `Sign in again`, which opens the agent's own sign-in for that account in a new
+//! This file is a LOOK at what is there, plus the doors that the page has always had. The accounts, the switch that moves to the next one at a limit and the rotation itself are the engine's
+//! (`catalogue_page::account_row`, `accounts::rotate_on_limit_with_error_in`); nothing is moved, picked or kept here. What an account's row adds is its place in the order: the one in use first,
+//! then the one the rotation moves to, then the others as it would try them, those close to a limit after the ready ones and those that are out last (`accounts::standing`). Each has the bars of the
+//! windows it was told (`limits_card::meter`, the very bar of the plan's card), when they were told if that was a while ago, and `Sign in again`, which opens the agent's own sign-in for that account in a new
 //! tab as `Add account` does (`account_row::sign_in`: the same line behind the variable that names the folder, nothing read out of the folder, no token touched). `Sign out` is the same door the other way
-//! (`sign_out`): the agent is asked over its own protocol where it says it can, and it is typed in a new tab where it signs out on its own screen. Where no agent has an account yet, each agent that is here and can
-//! have one has an `Add account` of its own (`account_doors`), which opens the form of its page with the keyboard in it.
+//! (`sign_out`): the agent is asked over its own protocol where it says it can, and it is typed in a new tab where it signs out on its own screen.
 //!
-//! What was read is kept, and read again out of the way of the window when the page is entered and every `EVERY` seconds while it is open: the files are small and local, a limit moves slowly, and a read on the
-//! window's thread at each frame would hold the page behind Codex's sessions. An agent that tells no windows (Cursor Agent, OpenCode, omp) is listed with its status alone and says so.
+//! What was read is kept, and read again out of the way of the window when the card of an agent that has accounts is entered and every `EVERY` seconds while it is open: the files are small and local, a
+//! limit moves slowly, and a read on the window's thread at each frame would hold the page behind Codex's sessions. An agent that tells no windows (Cursor Agent, OpenCode, omp) is listed with its status alone
+//! and says so.
 
 use super::*;
-use super::catalogue_page::account_row;
+use super::catalogue_page::{account_row, card};
 use crate::accounts::{self, standing::{Place, Standing}};
 use crate::controls::{card_kit, limits_card};
 use crate::limits;
@@ -32,22 +32,12 @@ const EVERY: Duration = Duration::from_secs(15);
 /// How long the agent has to answer `logout`, after it has started.
 const SIGN_OUT_WITHIN: Duration = Duration::from_secs(25);
 
-/// What the page says while the first read has not come, and when no agent has an account.
-const READING: &str = tr_const!("Reading the accounts.");
-const NONE_YET: &str = tr_const!("No accounts yet.");
-/// The door of an agent that has no account: it makes one.
-const ADD_ACCOUNT: &str = tr_const!("Add account");
-/// The words that find the cards of the agents.
-const ACCOUNT_WORDS: &str = "accounts account profile profiles sign in again out login logout limits limit bar five hour week month used left rotation next order quota switch move";
 /// The place of an account in the order, said at the right end of its row.
 const IN_USE: &str = tr_const!("In use");
 const NEXT: &str = tr_const!("Next in line");
 const SIGN_IN_AGAIN: &str = tr_const!("Sign in again");
-/// What the head of a card says of the rotation, where the agent has two accounts or more.
-const MOVES_ON: &str = tr_const!("Moves to the next account at a limit");
-const STAYS: &str = tr_const!("Stays on this account at a limit");
 /// What the head says where the agent tells no windows.
-const NO_WINDOWS: &str = tr_const!("Does not tell its limits, so the accounts have no bars");
+pub(in crate::settings_ui) const NO_WINDOWS: &str = tr_const!("Does not tell its limits, so the accounts have no bars");
 /// Under the bars of an account that the agent has told nothing of yet.
 const NOTHING_READ: &str = tr_const!("No limits read for this account yet");
 /// What an account's second line says of how it stands against its limits.
@@ -140,11 +130,16 @@ impl SettingsView {
         }));
     }
 
-    /// Reads now and again every `EVERY` while the Accounts page is the open one; the timer is let go of when the page is left.
-    pub(super) fn sync_accounts_polling(&mut self, cx: &mut Context<Self>) {
-        if self.page != Page::Accounts {
+    /// Whether the card that stands is of an agent that has accounts: the page of the agents with one of the five agents that keep accounts picked (`agent_card`).
+    fn accounts_card_open(&self) -> bool {
+        self.page == Page::Agents && self.catalogue.agent_page.picked_vendor().is_some_and(|vendor| accounts::PRODUCTS.iter().any(|product| product.spec().id == vendor))
+    }
+
+    /// Reads now and again every `EVERY` while the card of an agent that has accounts is the open one; the timer is let go of when the card is left.
+    pub(in crate::settings_ui) fn sync_accounts_polling(&mut self, cx: &mut Context<Self>) {
+        if !self.accounts_card_open() {
             self.accounts_page.polling = None;
-            // What `Sign out` said stands for as long as the person is on the page; a question that was asked is asked again, and a line that said what came of it gives way to the account's own status.
+            // What `Sign out` said stands for as long as the person is on the card; a question that was asked is asked again, and a line that said what came of it gives way to the account's own status.
             self.accounts_page.sign_outs.retain(|_, step| matches!(step, sign_out::Step::Asking { .. }));
             return;
         }
@@ -154,7 +149,7 @@ impl SettingsView {
                 loop {
                     cx.background_executor().timer(EVERY).await;
                     let keep_going = this.update(cx, |this, cx| {
-                        if this.page != Page::Accounts {
+                        if !this.accounts_card_open() {
                             this.accounts_page.polling = None;
                             return false;
                         }
@@ -170,7 +165,7 @@ impl SettingsView {
     }
 
     /// `Sign in again` on an account: the agent's own sign-in for that account's folder is opened in a new tab, as `Add account` opens it.
-    fn account_sign_in(&mut self, product: Product, dir: &std::path::Path, cx: &mut Context<Self>) {
+    pub(in crate::settings_ui) fn account_sign_in(&mut self, product: Product, dir: &std::path::Path, cx: &mut Context<Self>) {
         let Some(sign_in) = account_row::sign_in(product, dir) else { return };
         self.accounts_page.sign_outs.remove(dir);
         cx.emit(account_row::sign_in_event(sign_in));
@@ -245,73 +240,14 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The items of the Accounts page: the card of each agent's accounts in the order the rotation tries them (`Sign in again`, `Sign out`), then what the plans leave to Settings (`plan_foot`: the three
-    /// settings and what was used). Where no agent has an account yet, a door for each agent that can have one stands in the place of the cards (`account_doors`).
-    pub(super) fn accounts_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items = Vec::new();
-        for agent in self.accounts_page.read.iter().flatten() {
-            items.push(Item::Card { label: agent.product.name(), #[cfg(test)] words: ACCOUNT_WORDS, body: self.accounts_card(agent, cx).into_any_element() });
-        }
-        match &self.accounts_page.read {
-            None => items.push(Item::About(tr!(READING))),
-            Some(read) if read.is_empty() => items.extend(self.account_doors(cx)),
-            Some(_) => {}
-        }
-        items.extend(self.plan_foot(cx));
-        items
-    }
-
-    /// Where no agent has an account yet: one row for each agent that is here and can have one, with the door that makes it. The press opens the page of that agent with the form of a new account open
-    /// and the keyboard in its field (`Add account`, as the head of the agent's page has it). The rows are no setting, so a search does not list them.
-    fn account_doors(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let can: Vec<Product> = self
-            .catalogue_entries()
-            .iter()
-            .filter(|entry| !entry.own && !crate::catalogue::is_folded(entry) && self.catalogue_state(&entry.id) != crate::catalogue::State::NotFound)
-            .filter_map(account_row::product_of)
-            .collect();
-        let mut items = vec![Item::About(tr!(NONE_YET))];
-        for product in can {
-            let name = format!("accounts-add-{}", accounts::product_slug(product));
-            let door = named(
-                widgets::button(SharedString::from(name.clone()), tr!(ADD_ACCOUNT), Kind::Quiet, self.theme)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.account_add_from_here(product, window, cx))),
-                move || name,
-            );
-            if let Item::Row(row) = self.calm_says(product.name(), None, ACCOUNT_WORDS, door) {
-                items.push(Item::Pointer(row));
-            }
-        }
-        // The doors are a card of their own: the rows that follow are settings, and one card for both read as one list.
-        if items.len() > 1 {
-            items.push(Item::Break);
-        }
-        items
-    }
-
-    /// `Add account` on the Accounts page: the page of the agent opens, with the form of a new account in front.
-    fn account_add_from_here(&mut self, product: Product, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_agent(product.spec().id, window, cx);
-        self.account_open_form(product, true, window, cx);
-    }
-
-    /// What a search looks through on this page, which must be what `searchable(items)` makes of the page's items: the card of each agent's accounts in the order they are drawn, the three settings and the
-    /// Used card (the lines that say nothing was read or none is there, and the doors of an empty page, are not looked through).
-    pub(super) fn accounts_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        let mut found: Vec<(&'static str, String, &'static str, Option<&'static str>)> =
-            self.accounts_page.read.iter().flatten().map(|agent| (agent.product.name(), String::new(), ACCOUNT_WORDS, None)).collect();
-        found.extend(self.plan_foot_searchable());
-        found
-    }
-
-    /// What the page says, for scripts and tests (`describe`): each account in the order listed, with its place, how it stands and the windows it was told.
+    /// What the card says of its accounts, for scripts and tests (`describe`): each account of the agent that is picked, in the order listed, with its place, how it stands and the windows it was told.
     pub(super) fn accounts_page_describe(&self) -> String {
-        if self.page != Page::Accounts {
+        let Some(picked) = self.catalogue.agent_page.picked_vendor().filter(|_| self.page == Page::Agents) else {
             return String::new();
-        }
+        };
         let mut out = String::new();
         let now = limits::now();
-        for agent in self.accounts_page.read.iter().flatten() {
+        for agent in self.accounts_page.read.iter().flatten().filter(|agent| agent.product.spec().id == picked) {
             for one in &agent.rows {
                 let place = match one.place {
                     Place::InUse => " in-use",
@@ -331,35 +267,23 @@ impl SettingsView {
         out
     }
 
-    /// The card of one agent: its mark and name with what the rotation does, then an account for each with a hairline between them.
-    fn accounts_card(&self, agent: &Agent, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let (theme, product) = (self.theme, agent.product);
-        let stem = format!("card-accounts-{}", accounts::product_slug(product));
-        let mark = crate::welcome_ui::agent_tile(theme, product.name(), card_kit::TILE, None).into_any_element();
-        let mut head = card_kit::Row::new(card_kit::Lead::Mark(mark), tr_f!("{name} accounts", name = product.name())).parts(format!("{stem}-head"));
-        let tells = limits::tells_plan_usage(product.name());
-        if !tells {
-            head = head.note(tr!(NO_WINDOWS)).note_lines(1);
-        } else if agent.rows.len() >= 2 {
-            // One line, cut with an ellipsis where the card is too narrow: how the rotation goes is set on the agent's own page (`ROTATE`), and the head only says where it stands.
-            head = head.note(if agent.rotates { tr!(MOVES_ON) } else { tr!(STAYS) }).note_lines(1);
-        }
-        let now = limits::now();
-        let rows: Vec<AnyElement> = agent.rows.iter().map(|one| self.account_standing(product, one, tells, now, cx)).collect();
-        let between = card_kit::between(rows, |_| card_kit::hairline(&theme, Tone::Card, controls::MD).into_any_element());
-        controls::settings_card(&theme)
-            .p(px(controls::MD))
-            .child(named(
-                div().w_full().flex().flex_col().child(head.build(&theme)).child(card_kit::hairline(&theme, Tone::Card, 0.0)).children(between),
-                move || stem,
-            ))
-    }
-
-    /// One account: its name with its place and `Sign in again`, how it stands under the name, and the bars of the windows it was told.
-    fn account_standing(&self, product: Product, one: &Standing, tells: bool, now: i64, cx: &mut Context<Self>) -> AnyElement {
+    /// One account of an agent as a row of its card: its name and its place, the buttons `Sign in again`, `Sign out`, `Rename` and `Remove`, how it stands under the name (what the last press on `Sign out` or
+    /// `Remove` came to while it stands there, else its status against its limits), and the bars of the windows it was told where `bars` says the row has them (two accounts or more, `agent_card::bars_on_accounts`).
+    /// The buttons wrap under the name where the card is narrow.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::settings_ui) fn account_standing(
+        &self,
+        product: Product,
+        info: &accounts::ProfileInfo,
+        place: Place,
+        said: Option<&limits::Said>,
+        bars: bool,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = self.theme;
-        let at = format!("{}-{}", accounts::product_slug(product), probe::slug(&one.info.profile, || "account".to_string()));
-        let dir = one.info.dir.clone();
+        let at = format!("{}-{}", accounts::product_slug(product), probe::slug(&info.profile, || "account".to_string()));
+        let dir = info.dir.clone();
         let sign_name = format!("accounts-sign-in-{at}");
         let sign = named(
             card_kit::row_button(SharedString::from(sign_name.clone()), tr!(SIGN_IN_AGAIN), Kind::Quiet, theme).on_click({
@@ -378,7 +302,7 @@ impl SettingsView {
             let button = card_kit::row_button(SharedString::from(out_name.clone()), sign_out::button_words(step), if sure { Kind::Secondary } else { Kind::Quiet }, theme)
                 .disabled(matches!(step, Some(sign_out::Step::Asking { .. })))
                 .on_click({
-                    let (dir, profile) = (dir.clone(), one.info.profile.clone());
+                    let (dir, profile) = (dir.clone(), info.profile.clone());
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.account_sign_out(product, &profile, &dir, cx))
                 });
             named(if sure { button.danger() } else { button }, move || out_name)
@@ -393,17 +317,62 @@ impl SettingsView {
                 move || cancel_name,
             )
         });
-        let place = place_words(one.place).map(|words| named(card_kit::tail_word(&theme, words), { let name = format!("accounts-place-{at}"); move || name }));
-        let tail = div().flex().items_center().gap(px(controls::SM)).children(place).children((!sure).then_some(sign)).children(cancel).children(out);
-        let mut row = card_kit::Row::new(card_kit::Lead::Nothing, one.info.profile.clone()).tail(tail).parts(format!("accounts-{at}"));
-        // What `Sign out` has come to is what the account says while it stands there; the line of its status is back when the page is left and entered again.
-        if let Some((words, failed)) = step.map(|step| sign_out::words(step, product.name(), &one.info.profile)) {
-            row = row.note(words).note_ink(if failed { theme.danger } else { theme.text_dim }).note_name(format!("accounts-sign-out-said-{at}"));
-        } else if let Some((words, mood)) = status_words(one.info.status, now) {
-            row = row.note(words).note_lines(1).note_ink(if mood == Mood::Danger { theme.danger } else { theme.warn }).note_name(format!("accounts-status-{at}"));
-        }
-        let bars = self.account_bars(one.said.as_ref(), tells, &at);
-        named(div().w_full().flex().flex_col().child(row.build(&theme)).children(bars), move || format!("accounts-row-{at}")).into_any_element()
+        let rename_name = format!("agent-account-rename-{at}");
+        let rename = named(
+            card_kit::row_button(SharedString::from(rename_name.clone()), tr!(account_row::RENAME), Kind::Quiet, theme).on_click({
+                let profile = info.profile.clone();
+                cx.listener(move |this, _: &ClickEvent, window, cx| this.account_start_rename(product, &profile, window, cx))
+            }),
+            move || rename_name,
+        );
+        // `Remove` asks once: where it was pressed, the line under the account says what the second press deletes.
+        let removing = self.account_removing(product, &info.profile);
+        let remove_name = format!("agent-account-remove-{at}");
+        let remove = {
+            let button = card_kit::row_button(SharedString::from(remove_name.clone()), if removing { tr!(account_row::SURE_REMOVE) } else { tr!(account_row::REMOVE) }, if removing { Kind::Secondary } else { Kind::Quiet }, theme)
+                .on_click({
+                    let profile = info.profile.clone();
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.account_remove(product, &profile, cx))
+                });
+            named(if removing { button.danger() } else { button }, move || remove_name)
+        };
+        let title = named(
+            div().min_w_0().truncate().text_size(px(card_kit::TITLE)).line_height(px(card_kit::TITLE_LINE)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(info.profile.clone())),
+            { let name = format!("accounts-{at}-title"); move || name },
+        );
+        let place = place_words(place).map(|words| named(card_kit::tail_word(&theme, words), { let name = format!("accounts-place-{at}"); move || name }));
+        // The buttons keep to the right edge where they stand beside the name and where they wrap under a name too long for the line (the auto margin takes the room that the name leaves).
+        let buttons =
+            div().flex().flex_wrap().items_center().ml_auto().gap_x(px(controls::XS)).gap_y(px(controls::XS)).children((!sure).then_some(sign)).children(cancel).children(out).child(rename).child(remove);
+        let line = named(
+            div()
+                .w_full()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_x(px(controls::MD))
+                .gap_y(px(controls::XS))
+                .child(div().min_w_0().flex().items_center().gap(px(controls::SM)).child(title).children(place))
+                .child(buttons),
+            { let name = format!("agent-account-row-{at}"); move || name },
+        );
+        // What `Sign out` has come to is what the account says while it stands there; the line of its status is back when the card is left and entered again.
+        let note = |words: String, ink: Hsla, name: String| {
+            named(div().w_full().min_w_0().text_size(px(card_kit::NOTE)).line_height(px(card_kit::NOTE_LINE)).text_color(ink).child(SharedString::from(words)), move || name)
+        };
+        let said_line = if let Some((words, failed)) = step.map(|step| sign_out::words(step, product.name(), &info.profile)) {
+            Some(note(words, if failed { theme.danger } else { theme.text_dim }, format!("accounts-sign-out-said-{at}")))
+        } else {
+            status_words(info.status, now).map(|(words, mood)| note(words, if mood == Mood::Danger { theme.danger } else { theme.warn }, format!("accounts-status-{at}")))
+        };
+        let sure_line = removing.then(|| self.card_line(format!("agent-account-sure-{at}"), account_row::sure_words(&info.profile, product.name(), &info.dir), theme.text_dim, card::Fit::Wraps));
+        let bars = bars.then(|| self.account_bars(said, limits::tells_plan_usage(product.name()), &at)).flatten();
+        named(
+            div().w_full().flex().flex_col().gap(px(2.0)).py(px(controls::SM)).child(line).children(said_line).children(sure_line).children(bars),
+            move || format!("accounts-row-{at}"),
+        )
+        .into_any_element()
     }
 
     /// The bars of the windows an account was told, the most used first: the window's short name, a thin bar and the figure as the plan's card says it, and how long ago it was told where that is a while.

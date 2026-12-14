@@ -1,7 +1,8 @@
 //! The parts of the page of one agent that are about how Cursio stands in it (`agent_page`). The frame `Cursio in <Agent>` that the page always shows holds how far Cursio is set up in the
 //! agent (its hooks and skill, with the one button that sets them up or takes them out), what is wrong with how it stands, and how it opens. The group `How Cursio uses it`, the first behind
 //! the fold of the page, holds the rest, as rows of the kit (`more`): the status, the level of Cursio's tools that Threads of this agent are given, what a helper it starts may do, whether and
-//! where it stands in the `+` menu (one row: a switch and two arrows), the model for small jobs and its accounts (the menu of the account is in the head of the page).
+//! where it stands in the `+` menu (one row: a switch and two arrows), the model for small jobs and how it comes back after a restart. Its accounts are a part of the card of their own (`accounts_part`);
+//! the menu of the account is in the head of the page.
 //!
 //! The level of the tools is a word of the person's own table for the agent (`Pick::AgentStart`, `StartWord::Tools`): nothing of the agent's files is written for it, and the hooks
 //! and the skill are what `setup_change` always wrote. Which agent a new Thread starts with is not here: it is one choice for all of them (`everyone`).
@@ -31,7 +32,8 @@ struct HooksLine {
 
 impl SettingsView {
     /// The frame `Cursio in <Agent>` that the page always shows: how far Cursio is set up in the agent, with the one button that sets it up or takes it out, what is wrong with how it stands
-    /// that the head does not say, and how it opens. None for an agent that has none of these.
+    /// that the head does not say, and, for Claude Code, whether a Thread asks it for a summary of each thought. How the agent opens is the first line of the frame before it, `How it starts`. None for
+    /// an agent that has none of these.
     pub(super) fn frame_cursio(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<Item> {
         // Whether Cursio has heard a pane of the agent tell how it stands (`Heard 2m ago`, `Not heard yet`) is about the hooks, which are what tells it: it is the first of the quiet words under the title
         // of the line `Hooks and skill`.
@@ -39,7 +41,6 @@ impl SettingsView {
         let mut lines: Vec<AnyElement> = Vec::new();
         lines.extend(self.cursio_hooks_line(row, heard, cx));
         lines.extend(self.cursio_health_line(row, cx));
-        lines.extend(self.cursio_opens_line(row, cx));
         lines.extend(self.cursio_thinking_line(row, cx));
         if lines.is_empty() {
             return None;
@@ -53,7 +54,7 @@ impl SettingsView {
     /// The group `In Cursio` of the fold of the page: how Cursio uses the agent. The status (only for an agent that has no line of hooks and skill: the head says how the agent stands, and said it
     /// again here, a fault was written three times on one page), the level of Cursio's tools that its Threads are given, what a helper it starts may do, whether and where it stands in the `+` menu
     /// (one row), the model for small jobs and its accounts (the menu of the account is in the head of the page). A row that the agent has nothing for is not drawn.
-    pub(super) fn more_cursio_rows(&self, row: &Listed<'_>, data: &Data, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn more_cursio_rows(&self, row: &Listed<'_>, data: &Data, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let mut lines: Vec<AnyElement> = Vec::new();
         // An agent that has no line of hooks and skill (it has nothing of Cursio's to put in) keeps `Heard 2m ago` at the right of `Status`: there is no row that it describes better.
@@ -69,43 +70,18 @@ impl SettingsView {
         lines.extend(self.cursio_menu_row(row, cx));
         lines.extend(self.cursio_small_jobs_row(row, cx));
         lines.extend(self.cursio_restart_row(data.vendor, cx));
-        lines.extend(self.agent_accounts(row.entry, &row.state, window, cx).map(|accounts| div().flex_none().px(px(controls::MD)).py(px(controls::SM)).child(accounts).into_any_element()));
-        lines.extend(self.cursio_sign_in_row(row, cx));
-        lines.extend(self.cursio_account_note(data.vendor));
         lines
-    }
-
-    /// The row of the fold that says whether the agent is signed in, for an agent that has an account: `Signed in` where its own command or a file of its card shows it, and that Cursio cannot see it
-    /// where nothing does, with one small button that opens the agent's own screen in a tab, where it signs in (as another account, where it is signed in). It takes the place of the door that stood at
-    /// the top of the page of every agent: that is drawn only where a sign-in is needed (`agent_page_sign_in_says`). None for an agent that takes the person's provider keys, or whose command has not answered.
-    fn cursio_sign_in_row(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = self.theme;
-        let stand = self.agent_page_known(row).stand();
-        let SignInPlace::Fold(kind, words) = self.agent_page_sign_in_place(row, stand) else {
-            return None;
-        };
-        let working = self.row_working(row.entry, &row.line);
-        let label = if kind == SignInSaid::Signed { tr!("Use another account") } else { tr!("Sign in") };
-        let button = working.is_none().then(|| {
-            let id = row.entry.id.clone();
-            named(
-                widgets::button("agent-page-sign-in", label, Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_sign_in(&id, cx))),
-                || "agent-page-sign-in".to_string(),
-            )
-        });
-        let says = Row { detail_name: Some(kind.probe()), ..self.more_row(tr!("Account"), self.more_hint(words), div().flex_none().children(button)) };
-        Some(self.more_line("agent-page-sign-in-row", says))
     }
 
     /// What a card says of the person's account at its vendor, as a quiet line with no control: Antigravity's, which says how Cursio reaches the program and that it reads no sign-in
     /// (`vendors::antigravity::ACCOUNT_WORDS`). It informs and is not a setting, so it is a line of words under the rows and not a row. The other cards have no such words and so no line.
-    fn cursio_account_note(&self, vendor: VendorId) -> Option<AnyElement> {
+    pub(super) fn cursio_account_note(&self, vendor: VendorId) -> Option<AnyElement> {
         let words = (vendor == VendorId::Antigravity).then_some(crate::vendors::antigravity::ACCOUNT_WORDS)?;
         Some(self.more_note("agent-page-account-words", tr!(words)))
     }
 
     /// One line of the frame with a control at its right and quiet lines of words under its title.
-    fn cursio_line(&self, name: &str, title: &'static str, says: Vec<(String, Hsla)>, control: Option<AnyElement>) -> AnyElement {
+    pub(super) fn cursio_line(&self, name: &str, title: &'static str, says: Vec<(String, Hsla)>, control: Option<AnyElement>) -> AnyElement {
         let theme = self.theme;
         let lines: Vec<AnyElement> = says
             .into_iter()
@@ -335,7 +311,7 @@ impl SettingsView {
     }
 
     /// Opens as: a Thread or the Terminal, for an agent that can be both, with one quiet line under it of where the choice is used. The row of the old card, drawn by its own function.
-    fn cursio_opens_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn cursio_opens_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let thread = row.line.opens?;
         let hint = named(
             div().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(tr!("Used by its tile, the palette and its sessions; a tile can open the other way once")),
@@ -480,14 +456,12 @@ impl SettingsView {
         Some(controls::select("agent-page-account", labels, lit, theme, on_pick).empty(SharedString::from(chip)).stop(self.stop("agent-page-account", cx)).into_any_element())
     }
 
-    /// A pick of an account in the menu of the head: the agent is used with that one from the next start; a refusal is said under the account part of the frame.
+    /// A pick of an account in the menu of the head: the agent is used with that one from the next start; a refusal is said under the accounts of the part `Accounts`.
     fn agent_page_use_account(&mut self, product: crate::sessions::Product, name: &str, cx: &mut Context<Self>) {
         let moved = accounts::use_profile_in(&self.catalogue.accounts.base, product, name, crate::limits::now());
         self.catalogue.accounts.said = moved.err().map(|why| (product, account_row::Said::Refused(tr_f!("The account was not switched: {why}", why = why))));
-        // The refusal is said under the accounts, which stand in the fold of the page (More): the fold opens so that it is seen.
-        if self.catalogue.accounts.said.is_some() {
-            self.expanded_advanced.insert(ADVANCED_AGENT);
-        }
+        // The accounts are read again at once: the one in use is another, and so is the order of the rotation.
+        self.accounts_read(cx);
         cx.notify();
     }
 

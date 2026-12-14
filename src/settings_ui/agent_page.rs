@@ -1,7 +1,10 @@
 //! The pages of Settings, Agents (`agent_page`): one list of the agents, each with the one word that says how it stands, over the page for every agent (`everyone`): what holds for all of them,
-//! shown once, and the page that opens with the window. Each agent of the list opens the page of ONE agent: its head (its mark, its name, its version and where it was found, how it stands in one word and, only where the agent cannot be
-//! used as it is, the ONE button that mends that), the frames of the rows that are its own (how it starts, how Cursio stands in it), and behind a fold of its own, More, what is rarely changed. It is
-//! the one place of an agent: the card that opened under a row of the old list, and the sheet that the Thread opened over itself, are gone, and the doors of the Thread open this page (`show_agent`).
+//! shown once, and the page that opens with the window. Each agent of the list opens the CARD of ONE agent, which holds what a person asks about it in the order they ask it (`agent_card::order`):
+//! its head (its mark, its name, its version and where it was found, how it stands in one word and, only where the agent cannot be used as it is, the ONE button that mends that) with what fixes a failed check
+//! under it; who it is signed in as (`accounts_part`: the sign-in, every account with `Sign in again` and `Sign out`, `Add account`, the rotation); what its plan has left (`plan_part`: the windows it told, as the
+//! tab list and the field of a Thread draw them); how it opens and starts (a Thread or the Terminal, the model, the effort, the mode); how Cursio stands in it (`Set up` and `Take out`); and behind a fold of its
+//! own, More, what is rarely changed. It is the one place of an agent: the Accounts page and the page of the plans are gone (a door that opened one of them opens this page), the card that opened under a row
+//! of the old list is gone, and so is the sheet that the Thread opened over itself: the doors of the Thread open this page (`show_agent`).
 //! A setting is shown once, where it applies: a row that holds for every agent is on the first page and on no other. Nothing of the page stands outside the scroller: its head, its list and its frames
 //! are items of the shell's body, in the column that every page has (`calm::PAGE_MOST`), and they take no width of their own.
 //!
@@ -12,8 +15,8 @@
 //! start gives the agent. How an agent stands is said in the six words of `welcome::stand` alone, and each button does what it always did (`catalogue_sign_in`, `catalogue_run`,
 //! `catalogue_check`, the card's own line typed into a new tab).
 //!
-//! The frames that are always open are one function each (`frame_starts`, `frame_cursio`), and the fold More is five groups in the same order on every agent (`more`: how Cursio uses the agent,
-//! what it has, what it may do without asking, its files, its program and models), each made by the file that knows its facts: what one of them shows can change without touching the others.
+//! The frames that are always open are one function each (`frame_accounts`, `frame_plan`, `frame_starts`, `frame_cursio`), and the fold More is five groups in the same order on every agent (`more`: how Cursio uses the
+//! agent, what it has, what it may do without asking, its files, its program and models), each made by the file that knows its facts: what one of them shows can change without touching the others.
 
 use super::rows::Step;
 use super::*;
@@ -49,6 +52,14 @@ pub(in crate::settings_ui) mod allowed;
 #[path = "agent_page/key_rows.rs"]
 mod key_rows;
 
+// The part `Accounts` of the card: the sign-in, every account with what can be done to it, the door that adds one and the switch of the rotation.
+#[path = "agent_page/accounts_part.rs"]
+mod accounts_part;
+
+// The part `Usage and limits` of the card: the windows the agent told, or what stands in the way, or the door to its own screen.
+#[path = "agent_page/plan_part.rs"]
+mod plan_part;
+
 // The page for every agent: what holds for all of them, shown once, under the list of the agents.
 #[path = "agent_page/everyone.rs"]
 pub(in crate::settings_ui) mod everyone;
@@ -68,9 +79,9 @@ enum SignInSaid {
 /// Where the page of an agent that is here says whether it is signed in (`agent_page_sign_in_place`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum SignInPlace {
-    /// The agent needs a sign-in: the row at the top of the page, whose sentence says where Sign in goes (the head has the button).
+    /// The agent needs a sign-in: the line of the part `Accounts`, whose sentence says where Sign in goes (the head has the button).
     Top,
-    /// The agent has an account and Cursio says whether it is signed in, or that it cannot see: one quiet row behind the fold, More (`cursio_sign_in_row`).
+    /// The agent has an account and Cursio says whether it is signed in, or that it cannot see: one quiet line in the part `Accounts` (`accounts_part`).
     Fold(SignInSaid, String),
     /// Nothing is said: an agent that takes the person's own provider keys and has not said that it needs a sign-in, or one whose command has not answered yet.
     Nowhere,
@@ -109,13 +120,14 @@ pub(in crate::settings_ui) const COLUMN_MOST: f32 = super::MOST_ACROSS - super::
 pub(in crate::settings_ui) const COLUMN_LEAST: f32 = 480.0;
 // What a search lists of the page of an agent, each by its label and its words. The table of the search (`searchable_plan`) and the page read them from here, and the page draws a
 // frame with nothing in it until it has read the agent's files (`agent_page_no_lines`), so a search finds a frame at once and takes the person to it where the page has it.
-pub(in crate::settings_ui) const FRAME_SIGN_IN: (&str, &str) = (tr_const!("Sign in"), "sign in login account");
-pub(in crate::settings_ui) const FRAME_STARTS: (&str, &str) = (tr_const!("How it starts"), "starts model effort mode");
-pub(in crate::settings_ui) const FRAME_CURSIO: (&str, &str) = (CURSIO_IN, "cursio hooks skill set up take out opens thread terminal");
+pub(in crate::settings_ui) use accounts_part::FRAME_ACCOUNTS;
+pub(in crate::settings_ui) use plan_part::FRAME_PLAN;
+pub(in crate::settings_ui) const FRAME_STARTS: (&str, &str) = (tr_const!("How it starts"), "starts model effort mode opens thread terminal tab tile palette");
+pub(in crate::settings_ui) const FRAME_CURSIO: (&str, &str) = (CURSIO_IN, "cursio hooks skill set up take out thinking summaries");
 // The groups of the fold of the page, More, in the order they are drawn: how Cursio uses the agent, what it has, what it may do without asking, its files, and its program and models. They are listed
 // by a search as the frames that were always the rest of the page are.
 pub(in crate::settings_ui) const FRAME_TOOLS: (&str, &str) =
-    (tr_const!("How Cursio uses it"), "cursio status tools worker helper power level menu place order small jobs model account accounts add sign-in plus");
+    (tr_const!("How Cursio uses it"), "cursio status tools worker helper power level menu place order small jobs model plus");
 pub(in crate::settings_ui) const FRAME_HAS: (&str, &str) = (tr_const!("What it has"), "has skills servers rules commands hooks subagents plugins add");
 pub(in crate::settings_ui) use allowed::FRAME_ALLOWED;
 pub(in crate::settings_ui) const FRAME_FILES: (&str, &str) = (tr_const!("Files"), "settings file open sessions earlier history project resume kept");
@@ -155,6 +167,13 @@ pub(in crate::settings_ui) struct AgentPage {
     /// A test's own home and project, so that the read is made at once, on the window's thread, from files that the test made.
     #[cfg(all(test, feature = "offscreen"))]
     source: Option<Source>,
+}
+
+impl AgentPage {
+    /// The agent whose card is shown, none while the page for every agent stands.
+    pub(in crate::settings_ui) fn picked_vendor(&self) -> Option<VendorId> {
+        self.picked
+    }
 }
 
 /// One agent of the list, as the page has it now.
@@ -306,6 +325,8 @@ impl SettingsView {
         // A row that a search went to is left behind: the words of this agent are no reason to take the page back to it (`lit_row_moved`).
         self.flash = None;
         self.agent_page_ask(cx);
+        // The accounts of the agent are read when its card opens and again while it stays open, and let go of when the card is left.
+        self.sync_accounts_polling(cx);
         cx.notify();
     }
 
@@ -324,6 +345,7 @@ impl SettingsView {
         // The same as a press on a row of the list: what a search lit is left behind (`lit_row_moved`).
         self.flash = None;
         self.agent_page_ask(cx);
+        self.sync_accounts_polling(cx);
         self.take_keyboard(window, cx);
         cx.notify();
     }
@@ -584,21 +606,42 @@ impl SettingsView {
                 return items;
             }
             _ => {
-                // The door of the sign-in is a row of the page only where the agent needs one; where it has an account it is one quiet row behind the fold, and an agent that takes the person's
-                // own provider keys has none. The frame stands in the table of the search either way, as one with no height.
-                items.extend(self.agent_page_failed_says(row, stand));
-                items.extend(self.agent_page_untried_says(row, stand));
-                items.push(self.agent_page_sign_in_says(row, stand, cx).unwrap_or_else(|| self.agent_page_no_lines(FRAME_SIGN_IN)));
-                items.extend(self.agent_page_update_says(row, stand, cx));
-                if let Some(data) = data {
-                    let (start, has_model) = self.agent_page_start_lines(row, data, cx);
-                    items.push(self.frame_starts(start).unwrap_or_else(|| self.agent_page_no_lines(FRAME_STARTS)));
-                    items.push(self.frame_cursio(row, cx).unwrap_or_else(|| self.agent_page_no_lines(FRAME_CURSIO)));
-                    more = self.agent_more_items(row, data, has_model, window, cx);
-                } else {
-                    items.extend([FRAME_STARTS, FRAME_CURSIO].map(|frame| self.agent_page_no_lines(frame)));
-                    more = Self::agent_more_unread();
+                // The parts of the card, in the order of what a person asks about an agent (`agent_card::order`): how it stands and what fixes it, who it is signed in as, what its plan has left,
+                // how it opens and starts, what of Cursio is in it, and behind a fold what is rarely changed. A part that has nothing to say is a line of no height, so that a search finds it at once.
+                let mut kept = Vec::new();
+                let mut has_model = false;
+                for part in agent_card::order(true) {
+                    match part {
+                        agent_card::Part::State => {
+                            items.extend(self.agent_page_failed_says(row, stand));
+                            items.extend(self.agent_page_untried_says(row, stand));
+                            items.extend(self.agent_page_update_says(row, stand, cx));
+                        }
+                        agent_card::Part::Accounts => items.push(self.frame_accounts(row, stand, window, cx).unwrap_or_else(|| self.agent_page_no_lines(FRAME_ACCOUNTS))),
+                        agent_card::Part::Plan => items.push(self.frame_plan(row, stand, cx).unwrap_or_else(|| self.agent_page_no_lines(FRAME_PLAN))),
+                        agent_card::Part::Starts => match data {
+                            Some(data) => {
+                                let (mut start, model) = self.agent_page_start_lines(row, data, cx);
+                                has_model = model;
+                                // How it opens, a Thread or the Terminal, is the first line of how it starts.
+                                if let Some(opens) = self.cursio_opens_line(row, cx) {
+                                    #[cfg(test)]
+                                    self.catalogue.agent_page.rows_own.set(self.catalogue.agent_page.rows_own.get() + 1);
+                                    start.insert(0, opens);
+                                }
+                                items.push(self.frame_starts(start).unwrap_or_else(|| self.agent_page_no_lines(FRAME_STARTS)));
+                            }
+                            None => items.push(self.agent_page_no_lines(FRAME_STARTS)),
+                        },
+                        agent_card::Part::Cursio => match data {
+                            Some(_) => items.push(self.frame_cursio(row, cx).unwrap_or_else(|| self.agent_page_no_lines(FRAME_CURSIO))),
+                            None => items.push(self.agent_page_no_lines(FRAME_CURSIO)),
+                        },
+                        agent_card::Part::More => kept = data.map_or_else(Self::agent_more_unread, |data| self.agent_more_items(row, data, has_model, window, cx)),
+                        agent_card::Part::Get | agent_card::Part::Program => {}
+                    }
                 }
+                more = kept;
             }
         }
         items.push(self.calm_more(calm::MoreFold { id: ADVANCED_AGENT }, more, cx));
@@ -659,46 +702,6 @@ impl SettingsView {
     }
 
     // ---- the states -----------------------------------------------------------------------------
-
-    /// The door `Sign in` at the top of the page, drawn only where the agent NEEDS a sign-in (it said so, or its own command said that it is signed out): where it goes and the line that signs in there.
-    /// An agent that is signed in, or that Cursio cannot see, has one quiet row behind the fold instead (`cursio_sign_in_row`), and one that has no account to sign in to has none. The button is the head's
-    /// own where the head has a `Sign in` (the agent said it needs one), and is not drawn twice; it opens the agent's own screen in a tab, as that one does, and Cursio reads nothing of what is typed there.
-    /// None where the page does not need the door.
-    fn agent_page_sign_in_says(&self, row: &Listed<'_>, stand: Stand, cx: &mut Context<Self>) -> Option<Item> {
-        let theme = self.theme;
-        if self.agent_page_sign_in_place(row, stand) != SignInPlace::Top {
-            return None;
-        }
-        let working = self.row_working(row.entry, &row.line);
-        let step = self.row_step(row.entry, &row.line, stand, working.is_some());
-        let line = |name: &'static str, words: String| {
-            named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(words)), move || name.to_string()).into_any_element()
-        };
-        let lines: Vec<AnyElement> = self
-            .agent_page_sign_in_first(row, stand)
-            .map(|(kind, words)| line(kind.probe(), words))
-            .into_iter()
-            .chain([line("agent-page-says-sign-in", Self::agent_page_sign_in_text(row.agent))])
-            .collect();
-        let button = (!matches!(step, Some(Step::SignIn | Step::OpenInTab)) && working.is_none()).then(|| {
-            let id = row.entry.id.clone();
-            named(
-                widgets::button("agent-page-sign-in", tr!("Sign in"), Kind::Secondary, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.catalogue_sign_in(&id, cx))),
-                || "agent-page-sign-in".to_string(),
-            )
-        });
-        let body = div()
-            .w_full()
-            .max_w(px(COLUMN_MOST))
-            .flex_none()
-            .px(px(controls::MD))
-            .flex()
-            .items_center()
-            .gap(px(controls::MD))
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.0)).children(lines))
-            .children(button.map(|button| div().flex_none().child(button)));
-        Some(Item::Block { label: tr!(FRAME_SIGN_IN.0), #[cfg(test)] words: FRAME_SIGN_IN.1, body: body.into_any_element() })
-    }
 
     /// The line under the head of an agent that Check could not talk to: what the check came back with, in a line, and the one thing to do, which is the head's own `Check`. The reason is the
     /// catalogue's (`State::Failed`: it did not answer in so long, it would not start, it does not speak the protocol), cut at the end of its first line so that a program's whole output is
@@ -977,6 +980,7 @@ impl SettingsView {
         out.push_str(&self.agent_page_key_describe(data));
         let fault = if data.status.fault { "fault" } else { "fine" };
         out.push_str(&format!("    status: {fault} | {}\n", data.status.words));
+        out.push_str(&self.plan_describe(row, stand));
         out.push_str(&self.agent_page_cursio_describe(row));
         out.push_str(&self.agent_page_has_describe(data));
         out.push_str(&self.agent_page_allowed_describe(data));

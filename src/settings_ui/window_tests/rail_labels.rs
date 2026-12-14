@@ -9,7 +9,8 @@ use crate::i18n::Lang;
 /// The pages whose label is not inside its row when the window is wide enough for the pages to stand in a list at its side (the narrow shape lays them out as chips that size themselves):
 /// each with its label's box and its row's.
 fn spilling(cx: &mut TestAppContext) -> Vec<String> {
-    let (_guard, handle, _view) = settings_window(cx, Page::Subscriptions, &Config::default());
+    // Mended to the new fact (one card for each agent): the window opens on a page that stands behind the fold `Advanced` (the page of the plans did, and it has no row now), so that every page is in the list.
+    let (_guard, handle, _view) = settings_window(cx, Page::About, &Config::default());
     let boxes = narrow(cx, handle, 1100.0, 800.0);
     let mut spilling = Vec::new();
     for page in Page::listed_pages() {

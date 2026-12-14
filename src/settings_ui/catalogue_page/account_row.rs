@@ -143,37 +143,55 @@ impl SettingsView {
         self.catalogue.accounts.base.clone()
     }
 
+    /// Whether `Remove` was pressed once on this account and waits for the second press.
+    pub(in crate::settings_ui) fn account_removing(&self, product: Product, profile: &str) -> bool {
+        self.catalogue.accounts.removing.as_ref().is_some_and(|(of, name)| *of == product && name == profile)
+    }
+
     /// The accounts of `product`, as the store has them.
-    pub(super) fn account_names(&self, product: Product) -> Vec<accounts::ProfileInfo> {
+    pub(in crate::settings_ui) fn account_names(&self, product: Product) -> Vec<accounts::ProfileInfo> {
         accounts::list_in(&self.catalogue.accounts.base, Some(product), crate::limits::now())
     }
 
-    /// What goes under the buttons of a panel: the form of a new account when it is open for this agent, what was said of it, and the switch
-    /// of the rotation.
-    pub(super) fn agent_accounts(&self, entry: &Entry, state: &State, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
-        let product = product_of(entry).filter(|_| *state != State::NotFound)?;
+    /// What goes after the accounts in the part `Accounts` of an agent's card, each as a line of its own: the door that adds an account, or the form of a new one while it is open, what was said of
+    /// it, the switch of the rotation where there are two accounts or more, and the row that gives a project an account of its own. None of them for an agent that is not here.
+    pub(in crate::settings_ui) fn accounts_after(&self, entry: &Entry, state: &State, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(product) = product_of(entry).filter(|_| *state != State::NotFound) else { return Vec::new() };
         let (theme, slug) = (self.theme, accounts::product_slug(product));
         let page = &self.catalogue.accounts;
         let said = page.said.as_ref().filter(|(of, _)| *of == product).map(|(_, said)| said.clone());
-        let form = (page.open == Some(product)).then(|| {
+        let line = |text: String, color: Hsla| {
+            let probe = format!("agent-account-said-{slug}");
+            named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text)), move || probe).into_any_element()
+        };
+        let mut lines: Vec<AnyElement> = Vec::new();
+        if page.open == Some(product) {
             let save_label = if page.renaming.is_some() { tr!(RENAME) } else { tr!("Add") };
             let live = !page.name.read(cx).text().trim().is_empty();
             let acts = vec![
                 self.form_act("agent-account-cancel", tr!("Cancel"), form::Act::Reset, false, move |this, window, cx| this.account_open_form(product, false, window, cx), cx),
                 self.form_act("agent-account-save", save_label, form::Act::Use, live, Self::account_submit, cx),
             ];
-            self.form_well("agent-account-name", &page.name, matches!(said, Some(Said::Refused(_))), acts, window, cx).w_full()
-        });
-        let line = |text: String, color: Hsla| {
-            let probe = format!("agent-account-said-{slug}");
-            named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text)), move || probe).into_any_element()
-        };
-        let said_line = match &said {
+            lines.push(self.form_well("agent-account-name", &page.name, matches!(said, Some(Said::Refused(_))), acts, window, cx).w_full().into_any_element());
+        } else {
+            let add_name = format!("accounts-add-{slug}");
+            lines.push(
+                div()
+                    .flex()
+                    .child(named(
+                        widgets::button(SharedString::from(add_name.clone()), tr!("Add account"), Kind::Secondary, theme)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.account_open_form(product, true, window, cx))),
+                        move || add_name,
+                    ))
+                    .into_any_element(),
+            );
+        }
+        lines.extend(match &said {
             Some(Said::Refused(text)) => Some(line(text.clone(), theme.danger)),
             Some(Said::Made(text) | Said::Nothing(text)) => Some(line(text.clone(), theme.text_dim)),
             _ => None,
-        };
-        let switch = has_switch(self.account_names(product).len()).then(|| {
+        });
+        if has_switch(self.account_names(product).len()) {
             let (on, name) = (accounts::auto_rotate_in(&page.base, product), format!("agent-account-auto-{slug}"));
             let switched = self.switched(
                 SharedString::from(name.clone()).into(),
@@ -197,15 +215,13 @@ impl SettingsView {
                 _ => None,
             };
             let words = named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(tr!(ROTATE_WORDS))), move || format!("agent-account-auto-words-{slug}"));
-            div().flex().flex_col().gap(px(2.0)).child(div().flex().items_center().gap(px(controls::SM)).child(switched).child(label)).child(words).children(failed)
-        });
-        // The last of the block: what gives a project an account of its own (`account_project.rs`).
-        let project = self.project_account_row(product, cx);
-        let list = self.account_list(product, cx);
-        if list.is_empty() && form.is_none() && said_line.is_none() && switch.is_none() && project.is_none() {
-            return None;
+            lines.push(
+                div().flex().flex_col().gap(px(2.0)).child(div().flex().items_center().gap(px(controls::SM)).child(switched).child(label)).child(words).children(failed).into_any_element(),
+            );
         }
-        Some(div().flex_none().flex().flex_col().gap(px(controls::SM)).children(list).children(form).children(said_line).children(switch).children(project))
+        // The last of the part: what gives a project an account of its own (`account_project.rs`).
+        lines.extend(self.project_account_row(product, cx).map(|row| row.into_any_element()));
+        lines.into_iter().map(|one| div().w_full().flex_none().px(px(controls::MD)).py(px(controls::SM)).child(one).into_any_element()).collect()
     }
 
     /// The form of a new account is opened for `product` with the keyboard in it, or put away with its field emptied.
@@ -219,8 +235,6 @@ impl SettingsView {
         if open {
             let focus = page.name.read(cx).focus.clone();
             window.focus(&focus, cx);
-            // The form stands in the fold of the page of the agent (More): a press on `Add account` in the head opens it, so that the form is where the keyboard is.
-            self.expanded_advanced.insert(ADVANCED_AGENT);
         } else {
             window.focus(&self.focus, cx);
         }
@@ -256,51 +270,12 @@ impl SettingsView {
         let made = made_words(&info.profile, &sign_in);
         MADE.with(|last| *last.borrow_mut() = Some((product, made.clone())));
         self.catalogue.accounts.said = Some((product, Said::Made(made)));
+        self.accounts_read(cx);
         cx.emit(sign_in_event(sign_in));
     }
 
-    /// One line for each account of the agent: its name, `in use` where it is the one, and `Rename` and `Remove`. `Remove` asks once: where it was pressed, the line under the
-    /// account says what the second press deletes.
-    fn account_list(&self, product: Product, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let (theme, slug) = (self.theme, accounts::product_slug(product));
-        let page = &self.catalogue.accounts;
-        let mut rows: Vec<AnyElement> = Vec::new();
-        for info in self.account_names(product) {
-            let at = format!("{slug}-{}", probe::slug(&info.profile, || "account".to_string()));
-            let sure = page.removing.as_ref().is_some_and(|(of, name)| *of == product && *name == info.profile);
-            let label = div()
-                .flex_none()
-                .min_w(px(120.0))
-                .flex()
-                .items_center()
-                .gap(px(controls::SM))
-                .child(div().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(info.profile.clone())))
-                .when(info.active, |row| row.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(tr!(IN_USE))));
-            let rename = self.catalogue_button("agent-account-rename", &at, tr!(RENAME), Kind::Quiet, cx, {
-                let profile = info.profile.clone();
-                move |this, _, window, cx| this.account_start_rename(product, &profile, window, cx)
-            });
-            let remove_name = format!("agent-account-remove-{at}");
-            let remove = named(
-                controls::destructive_button(SharedString::from(remove_name.clone()), if sure { tr!(SURE_REMOVE) } else { tr!(REMOVE) }, sure, theme).on_click(cx.listener({
-                    let profile = info.profile.clone();
-                    move |this, _: &ClickEvent, _, cx| this.account_remove(product, &profile, cx)
-                })),
-                move || remove_name,
-            )
-            .into_any_element();
-            let row = div().flex().flex_wrap().items_center().gap_x(px(controls::MD)).gap_y(px(controls::SM)).child(label).child(rename).child(remove);
-            let row_name = format!("agent-account-row-{at}");
-            rows.push(named(row, move || row_name).into_any_element());
-            if sure {
-                rows.push(self.card_line(format!("agent-account-sure-{at}"), sure_words(&info.profile, product.name(), &info.dir), theme.text_dim, card::Fit::Wraps));
-            }
-        }
-        rows
-    }
-
     /// `Rename` was pressed on an account: the form of a name opens with the name it has, and says what a rename does to the folder.
-    pub(super) fn account_start_rename(&mut self, product: Product, profile: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::settings_ui) fn account_start_rename(&mut self, product: Product, profile: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.account_open_form(product, true, window, cx);
         let page = &mut self.catalogue.accounts;
         page.renaming = Some(profile.to_string());
@@ -326,6 +301,7 @@ impl SettingsView {
             Ok(info) => {
                 self.account_open_form(product, false, window, cx);
                 self.catalogue.accounts.said = Some((product, Said::Made(renamed_words(from, &info.profile))));
+                self.accounts_read(cx);
             }
             Err(why) => self.catalogue.accounts.said = Some((product, Said::Refused(tr_f!("The account was not renamed: {why}", why = why)))),
         }
@@ -334,7 +310,7 @@ impl SettingsView {
 
     /// `Remove`: the first press asks (the line under the account says what goes), and the second deletes the account's folder and takes it out of the store. Another press
     /// anywhere in the accounts, a form opened or closed, takes the question back.
-    pub(super) fn account_remove(&mut self, product: Product, profile: &str, cx: &mut Context<Self>) {
+    pub(in crate::settings_ui) fn account_remove(&mut self, product: Product, profile: &str, cx: &mut Context<Self>) {
         let asked = (product, profile.to_string());
         if self.catalogue.accounts.removing.as_ref() != Some(&asked) {
             self.catalogue.accounts.removing = Some(asked);
@@ -351,6 +327,7 @@ impl SettingsView {
                 Err(why) => Said::Refused(tr_f!("The account was not removed: {why}", why = why)),
             },
         ));
+        self.accounts_read(cx);
         cx.notify();
     }
 
@@ -358,6 +335,7 @@ impl SettingsView {
     fn account_rotate(&mut self, product: Product, on: bool, cx: &mut Context<Self>) {
         let wrote = accounts::set_auto_rotate_in_a_click(&self.catalogue.accounts.base, Some(product), on);
         self.catalogue.accounts.said = wrote.err().map(|why| (product, Said::Rotation(rotation_words(&why))));
+        self.accounts_read(cx);
         cx.notify();
     }
 
@@ -422,10 +400,9 @@ pub(in crate::settings_ui) const ROTATE: &str = tr_const!("Move to the next acco
 const ROTATE_WORDS: &str = tr_const!("A vendor may read logins that take turns at a limit as misuse. Turn this on only if the terms of the vendor allow it.");
 
 /// The words of the line of an account.
-const IN_USE: &str = tr_const!("in use");
-const RENAME: &str = tr_const!("Rename");
-const REMOVE: &str = tr_const!("Remove");
-const SURE_REMOVE: &str = tr_const!("Sure? Delete it");
+pub(in crate::settings_ui) const RENAME: &str = tr_const!("Rename");
+pub(in crate::settings_ui) const REMOVE: &str = tr_const!("Remove");
+pub(in crate::settings_ui) const SURE_REMOVE: &str = tr_const!("Sure? Delete it");
 /// What the form of a new name says while it is open: what a rename does to the folder, and what it cannot promise.
 const RENAME_NOTE: &str = tr_const!("The folder is renamed with what is in it. A login that the agent keeps outside that folder may have to be made again.");
 

@@ -1,10 +1,10 @@
-//! What follows the accounts on the Accounts page, and the whole of the Subscriptions page that scripts still open by its old name (`build280_subscriptions_place`, the owner's A812; the page has no row
-//! in the list): the three settings of the plans (`plan_settings`), the one line for the agents that say what they used on their own screens (`others_row`) and the `Used` card (a switch of 7 and 30 days,
-//! today and all the days in tokens, what that would cost if paid per use, the days as a chart, the models and the folders).
+//! What the plans leave to Settings, on the page of the agents (`agent_page::everyone`): the three settings of the plans (`plan_settings`, three rows of the group `Every agent`) and the `Used` card (a switch of 7 and
+//! 30 days, today and all the days in tokens, what that would cost if paid per use, the days as a chart, the models and the folders). The Subscriptions page that held them and the cards of the plans is gone, and
+//! a script that opens it by its old name (`build280_subscriptions_place`, the owner's A812) lands on the page of the agents.
 //!
-//! The plans themselves are NOT here. What an agent's plan says is at the foot of the tab list and under the field of a Thread, where it is refreshed and its sign-in is a door, and a press on either opens
-//! the card (`controls::limits_card`): a limit is never read, asked or connected in Settings. What was used is read out of the way of the window (`spend_read`), from the projects that the window in front
-//! was worked in last, once when the page is entered and again when what was read is a minute old.
+//! The plans themselves are the part `Usage and limits` of each agent's card (`agent_page::plan_part`), drawn as the foot of the tab list and the line under the field of a Thread draw them
+//! (`controls::limits_card`). What was used is read out of the way of the window (`spend_read`), from the projects that the window in front was worked in last, once when the page is entered and again
+//! when what was read is a minute old.
 
 use super::*;
 use crate::{limits, sessions, spend_read};
@@ -13,8 +13,6 @@ use std::time::Instant;
 mod models;
 mod used;
 
-/// The page's one sentence, which is also its lead (`page_leads`): what the page is for.
-pub(super) const WHAT_IT_IS: &str = tr_const!("What the agents used, and how limits are shown.");
 /// What a search lists the Used card as, and the words that find it.
 pub(super) const USED_LABEL: &str = tr_const!("Used");
 pub(super) const USED_WORDS: &str = "used tokens cost days week month chart models folders paid per use usage spend";
@@ -30,10 +28,6 @@ pub(super) const IN_LIST_WORDS: &str = "limits limit plan usage bars bar meter f
 pub(super) const TASK_BUDGET: &str = tr_const!("Task budget");
 pub(super) const TASK_BUDGET_ABOUT: &str = tr_const!("Stops a Task's agent once it has cost this much (agents that tell their cost)");
 pub(super) const TASK_BUDGET_WORDS: &str = "task budget cost spend spent limit dollars money price stop agent usage cap maximum";
-/// The one line for the agents that say what they used on their own screens and whose plans nothing here reads (a card for each said the same thing again): who they are, and the door to the page that has each one's own.
-pub(super) const OTHERS: &str = tr_const!("Other agents");
-pub(super) const OTHERS_OPEN: &str = tr_const!("Open Agents");
-pub(super) const OTHERS_WORDS: &str = "other agents own screen usage command stats";
 /// Said above the settings where the window in front is a Computer that is not this one: the plans are read from this computer's agents only.
 pub(super) const HERE_ONLY: &str = tr_const!("Plan limits are only read on this computer.");
 
@@ -76,7 +70,7 @@ impl SettingsView {
     pub(crate) fn set_subscriptions(&mut self, source: spend_read::Source, month: bool, cx: &mut Context<Self>) {
         self.subs.source = source;
         self.subs.month = month;
-        if matches!(self.page, Page::Subscriptions | Page::Accounts) {
+        if self.page == Page::Agents {
             self.subs_read(cx);
         }
         cx.notify();
@@ -127,27 +121,12 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The items of the Subscriptions page, which has no row in the list (the Accounts page draws the same `plan_foot` after the accounts): its sentence, which the head has said already, and what
-    /// `plan_foot` holds. The plans are not drawn in Settings.
-    pub(super) fn subscription_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items = vec![Item::About(tr!(WHAT_IT_IS))];
-        items.extend(self.plan_foot(cx));
-        items
+    /// The Used card as an item of the page of the agents.
+    pub(super) fn used_item(&self, cx: &mut Context<Self>) -> Item {
+        Item::Card { label: tr!(USED_LABEL), #[cfg(test)] words: USED_WORDS, body: self.used_card(cx).into_any_element() }
     }
 
-    /// What the plans leave to Settings: where the figures are read from, the line for the agents that say it on their own screens, the three settings and the Used card.
-    pub(super) fn plan_foot(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items = Vec::new();
-        if self.subs.source.place.is_some() {
-            items.push(Item::About(tr!(HERE_ONLY)));
-        }
-        items.extend(self.others_row(cx));
-        items.extend(self.plan_settings(cx));
-        items.push(Item::Card { label: tr!(USED_LABEL), #[cfg(test)] words: USED_WORDS, body: self.used_card(cx).into_any_element() });
-        items
-    }
-
-    /// What a search looks through in `plan_foot`: the three settings and the Used card (the line for the other agents is a pointer, and a pointer is not listed).
+    /// What a search looks through of what the plans leave to Settings: the three settings and the Used card.
     pub(super) fn plan_foot_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         vec![
             (tr!(SHOW_LEFT), tr!(SHOW_LEFT_ABOUT).to_string(), SHOW_LEFT_WORDS, None),
@@ -155,24 +134,6 @@ impl SettingsView {
             (tr!(TASK_BUDGET), tr!(TASK_BUDGET_ABOUT).to_string(), TASK_BUDGET_WORDS, None),
             (tr!(USED_LABEL), String::new(), USED_WORDS, None),
         ]
-    }
-
-    /// The agents that say what they used on their own screen and whose plans nothing here reads (b4767): ONE line that names them and takes you to the Agents page, where each has the door to its screen
-    /// (a card for each said the same thing four times). Nothing is read from them or asked of them.
-    fn others_row(&self, cx: &mut Context<Self>) -> Option<Item> {
-        let own = limits::own_usage::installed();
-        if own.is_empty() {
-            return None;
-        }
-        let names: Vec<&str> = own.iter().map(|one| one.name).collect();
-        let open = named(
-            widgets::button("subscriptions-others-open", tr!(OTHERS_OPEN), Kind::Quiet, self.theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.go(Page::Agents, window, cx))),
-            || "subscriptions-others-open".to_string(),
-        );
-        let hint = SharedString::from(tr_f!("{names} say it on their own screens", names = names.join(", ")));
-        // A calm row is a row; if it were ever anything else the line is left out of the page, and the page is not lost for it.
-        let Item::Row(row) = self.calm_says(tr!(OTHERS), Some(hint), OTHERS_WORDS, open) else { return None };
-        Some(Item::Pointer(row))
     }
 
     /// The three settings of the plans, as calm rows: the bars of every place that says a plan follow the first (`limits::showing_left`), the line at the foot of the tab list says the same bars
@@ -202,7 +163,7 @@ impl SettingsView {
     /// card said them in (`usage cost: ...`, `usage model: ...`), so that what a script checked of the foot is checked of the page.
     pub(super) fn subscriptions_describe(&self) -> String {
         use std::fmt::Write as _;
-        if !matches!(self.page, Page::Subscriptions | Page::Accounts) {
+        if self.page != Page::Agents || !self.agent_page_for_all() {
             return String::new();
         }
         let mut out = String::new();
@@ -235,11 +196,6 @@ impl SettingsView {
             }
         }
         out
-    }
-
-    /// What a search looks through on this page: the three settings and the Used card.
-    pub(super) fn subscriptions_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        self.plan_foot_searchable()
     }
 
     /// The Used card: what the agents used in the days of the switch, as one card of the page. It says `Reading` until the first read has come.

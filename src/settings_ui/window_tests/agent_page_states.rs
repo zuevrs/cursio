@@ -79,7 +79,7 @@ fn an_agent_that_is_not_signed_in_says_where_sign_in_goes_and_the_rest_of_its_pa
 }
 
 #[gpui_kit::test]
-fn the_door_sign_in_is_at_the_top_only_where_the_agent_needs_one_and_a_quiet_row_behind_the_fold_is_for_an_agent_with_an_account_that_cursio_cannot_see(cx: &mut TestAppContext) {
+fn the_door_sign_in_is_at_the_top_only_where_the_agent_needs_one_and_a_quiet_row_in_the_part_for_accounts_is_for_an_agent_with_an_account_that_cursio_cannot_see(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agent-page-door-sign-in", &[]);
     let (tabs, _listening) = tabs_asked(cx, &view);
     // MENDED to the new fact (the door that stood on the page of every agent is drawn only where a sign-in is needed, and one quiet row behind the fold, More, is for an agent that has an account:
@@ -101,7 +101,9 @@ fn the_door_sign_in_is_at_the_top_only_where_the_agent_needs_one_and_a_quiet_row
         assert_eq!(boxes.has("agent-page-says-unseen"), row, "{key}: {:?}", names(&boxes));
         assert_eq!(boxes.has("agent-page-sign-in"), row, "{key}: one small button in the row: {:?}", names(&boxes));
         assert_eq!(seen.contains("    unseen: "), row, "{key}: {seen}");
-        assert!(!shut.has("agent-page-sign-in-row") && !shut.has("agent-page-sign-in"), "{key}: the row is behind the fold: {:?}", names(&shut));
+        // Mended to the new fact (one card for each agent): the row is the first line of the part for accounts and is drawn with the fold shut, as it is with More open (it was behind the fold).
+        assert_eq!(shut.has("agent-page-sign-in-row"), row, "{key}: the row stands in the part for accounts: {:?}", names(&shut));
+        assert_eq!(shut.has("agent-page-sign-in"), row, "{key}: with its one small button: {:?}", names(&shut));
     }
     // A press opens the agent's own screen in a tab, as the head's button does: the window is asked for the chat that signs in, and for nothing else.
     pick_open(cx, handle, &view, "gemini");

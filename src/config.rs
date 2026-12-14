@@ -5430,7 +5430,7 @@ pub struct Config {
     /// (`workspace::agent_switch::default_profile_start`).
     pub default_profile: Option<String>,
     /// Whether every bar of a plan's limits says how much is LEFT (`58% left`, the bar as full as what is left) and not how much is used (b2780; the row `Show what's left` of Settings,
-    /// Subscriptions). Off: the bars say what is used, as they always did. The windows that are told, when they reset and the levels that colour a bar go by what is used either way.
+    /// Agents). Off: the bars say what is used, as they always did. The windows that are told, when they reset and the levels that colour a bar go by what is used either way.
     pub limits_left: bool,
     /// Whether a window of a plan that is 80 per cent used is said once in the Thread of its agent, before the limit is hit (b2780; the row `Warn when a limit is near` of Settings,
     /// Notifications). One plain line for each window of the limit: the next five hours are a window of their own. On unless the file says off: it is a line in a Thread that the person
@@ -5447,8 +5447,8 @@ pub struct Config {
     /// Whether Archive on a row of the Sessions panel asks first, the same press again putting the session away (the row `Ask before archiving a session` of Settings, General). Off
     /// unless the file says on: archiving says so afterwards, with an Undo.
     pub ask_before_archive: bool,
-    /// Whether the foot of the tab list holds one quiet line of limits for each agent that is switched on and can tell its plan (b2837; the row `Limits under tabs` of Settings, Usage and
-    /// limits): the agent's mark, a thin meter and the two windows that press most, or the words of what stands in the way (not read yet, a sign-in), with the sign that asks again. Nothing
+    /// Whether the foot of the tab list holds one quiet line of limits for each agent that is switched on and can tell its plan (b2837; the row `Limits under tabs` of Settings, Agents
+    /// and the limits): the agent's mark, a thin meter and the two windows that press most, or the words of what stands in the way (not read yet, a sign-in), with the sign that asks again. Nothing
     /// stands there for an agent with no plan to read. Off, the line under the field of a Thread says the plan of its own agent instead. On unless the file says off.
     pub limits_in_list: bool,
     /// Whether a Thread that has been quiet for a while and holds a large part of what its agent can read offers to compact it, once for each time it goes quiet (b2837; the row `Offer to compact a
@@ -7208,7 +7208,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # Whether every bar of a plan's limits says how much is left (58% left, the bar as full as what is left) and not how much is
 # used. The windows, when they reset and the colour of a bar do not change. Off: the bars say what is used (Settings,
-# Subscriptions, "Show what's left").
+# Agents, "Show what's left").
 # limits_left = false
 
 # Whether the Thread of an agent says once, in a plain line, that a window of its plan (the 5 hours, the week or the month) is 80
@@ -7231,8 +7231,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # ask_before_archive = false
 # Whether the foot of the tab list says, in one quiet line for each agent that can tell its plan, how it stands: a small meter and
 # the two windows that press most, or in words what stands in the way (not read yet, a sign-in). An agent with no plan has no line.
-# Off: the foot is the funnel and the buttons alone, and a Thread says the plan of its own agent under the field (Settings, Usage
-# and limits, "Limits under tabs").
+# Off: the foot is the funnel and the buttons alone, and a Thread says the plan of its own agent under the field (Settings, Agents,
+# "Limits under tabs").
 # limits_in_list = true
 
 # Whether a Thread that has been quiet for a while and holds a large part of what its agent can read offers to compact it: one card
@@ -8238,7 +8238,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # same number.
 # max_working_threads = 0
 # What a Task may cost, in dollars, for the agents that say what their turns cost. When a Task has cost that much its agent is stopped, and its Thread sends nothing more until you
-# press Add, which gives the Task the same amount again. 0, or leaving this out, is no budget. Settings, Usage and limits has the same number.
+# press Add, which gives the Task the same amount again. 0, or leaving this out, is no budget. Settings, Agents has the same number.
 # task_budget = 0
 # Whether the Mac may go to sleep by itself while an agent works. "off" leaves it to macOS; "while_working" stops the Mac's idle sleep
 # for as long as any agent is working in the window and for 20 seconds after the last one stops. The display is not kept awake, and

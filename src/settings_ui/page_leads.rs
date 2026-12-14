@@ -2,7 +2,7 @@
 //! (`design51`, his A835: "everything neatly divided and described, like Cursor's"; the calm shape of the zone cut them from two lines to one). The search reads it
 //! too: a person who looks for a page by what it is for finds it by a word of that sentence (`found_by_lead`), so the head and the search have ONE text.
 //!
-//! Five pages open their body with a line of their own (Agents, Tools, Subscriptions, Cursio plugins and Projects): for each the lead is the FIRST sentence of that line, which is short, and what follows
+//! Four pages open their body with a line of their own (Agents, Tools, Cursio plugins and Projects): for each the lead is the FIRST sentence of that line, which is short, and what follows
 //! it stays under the head, where the line stood, so that a page never says one thing twice (`after_lead`).
 //!
 //! The words are the window's (`words_test.rs`), and no lead names a thing that only a Mac has (a page that is a Mac's alone says so in its own rows): none is longer than

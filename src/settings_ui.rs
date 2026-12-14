@@ -200,8 +200,10 @@ mod diagnostics_live;
 mod permissions_page;
 // The sentence that the row `Update channel` says under its title for a channel, which the palette's page of the channels says under each of its rows too.
 pub(crate) use about_page::channel_detail as update_channel_sentence;
-// The page `Accounts`: every account of each agent in the order the rotation tries them, with a bar for each window it was told and `Sign in again` (b2756).
+// The accounts of an agent, as the part of its card that says who it is signed in as: each in the order the rotation tries them, with a bar for each window it was told and `Sign in again` (b2756).
 mod accounts_page;
+// The parts of the card of one agent, in the order of what a person asks about an agent, and where the two pages that held some of them (Accounts, Usage and limits) take a person now.
+mod agent_card;
 // The page `Set up this PC`: the four steps that let a Mac open tabs and agents on a Windows PC, each checked while the page is open, with the commands to copy where one is not right (b2449).
 mod pc_setup_page;
 // The setup of the capture of the window in front, under the four rows of that page: the switch, the leave to record the screen and the key (b2604).
@@ -650,6 +652,8 @@ impl Page {
             Page::Customize => false,
             // The plans are on the Accounts page, beside each agent's accounts; the page of them is no row of the list and no entry of the search.
             Page::Subscriptions => false,
+            // The accounts are a part of the card of each agent now (`agent_card`): the page of them is no row of the list and no entry of the search, and a door that opened it opens the page of the agents.
+            Page::Accounts => false,
             Page::Permissions => !mac_only::windows_here(),
             Page::PcSetup => mac_only::windows_here() || crate::pc_setup::stood_in(),
             _ => true,
@@ -1515,7 +1519,7 @@ impl SettingsView {
         let computers = computers::Extras::new(theme, window, cx);
         computers.agent.preset(&config.ssh_agent_path, window, cx);
         let schedules = schedules::Extras::new(theme, window, cx);
-        let initial_page = opening_page();
+        let initial_page = agent_card::landing(opening_page());
         // Coming back from System Settings, where the screen was switched on, is a reason to ask macOS again, and coming back from a terminal, where an adapter or an
         // extension may have been put in, is a reason for the Agents page to read its files again.
         let screen_back = cx.observe_window_activation(window, |this, window, cx| {
@@ -1670,10 +1674,8 @@ impl SettingsView {
         if view.page == Page::Computers {
             view.sync_meters_polling(cx);
         }
-        // The page of the accounts may be the one that opens first: the accounts are read at once.
-        if view.page == Page::Accounts {
-            view.sync_accounts_polling(cx);
-        }
+        // The card of an agent that has accounts may be the one that opens first: the accounts are read at once.
+        view.sync_accounts_polling(cx);
         // The page of this PC may be the one that opens first: the PC is looked at at once.
         if view.page == Page::PcSetup {
             view.sync_pc_setup_polling(cx);
@@ -1764,10 +1766,10 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The Subscriptions page: what each agent says of its plan, and what the agents used (the palette's `Subscriptions`, the `...` menu's line).
+    /// Usage and limits (the palette's row, the `...` menu's line): the page of the agents, taken to the first of the three settings of the plans, which stand with what the agents used in the fold More of that
+    /// page (the fold opens), and each agent's card has what its plan has left.
     pub fn show_subscriptions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.go(Page::Accounts, window, cx);
-        cx.notify();
+        self.show_setting_row(Page::Agents, subscriptions_page::SHOW_LEFT, None, window, cx);
     }
 
     /// The page of the tools that agents are given.
@@ -1847,6 +1849,8 @@ impl SettingsView {
 
     /// Opens a page, and puts what was searched for away.
     fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        // The Accounts page and the Subscriptions page are parts of the cards on the page of the agents: a door that opens one of them (a palette row, the line of the `...` menu, a script) opens that page.
+        let page = agent_card::landing(page);
         if self.recording.is_some() {
             self.stop_recording(cx);
         }
@@ -1890,7 +1894,7 @@ impl SettingsView {
         if page == Page::Schedules {
             self.look_at_schedules(cx);
         }
-        if matches!(page, Page::Subscriptions | Page::Accounts) {
+        if page == Page::Agents {
             self.subs_read(cx);
         }
         if page == Page::Diagnostics {
@@ -1930,10 +1934,6 @@ impl SettingsView {
     fn open_what_is_set(&mut self, page: Page) {
         let groups = self.groups_set(page);
         self.expanded_advanced.extend(groups);
-        // The line that says an account was made (what to do in the tab) is under the accounts of an agent, in the fold of its page: it is not left behind it.
-        if page == Page::Agents && self.catalogue.accounts_said() {
-            self.expanded_advanced.insert(ADVANCED_AGENT);
-        }
     }
 
     /// The line of a group of advanced settings was clicked. What was typed in a group that is shut is not on the screen any
@@ -4434,11 +4434,11 @@ impl SettingsView {
             Page::Schedules => self.schedule_items(window, cx),
             Page::Plugins => self.plugins_items(window, cx),
             Page::Rail => self.rail_items(cx),
-            Page::Subscriptions => self.subscription_items(cx),
+            // The pages that are parts of the cards of the agents list nothing of their own, and none of them is ever the page that stands (`go` takes a door to them to the page of the agents).
+            Page::Subscriptions | Page::Accounts => Vec::new(),
             Page::About => self.about_items(cx),
             Page::Diagnostics => self.diagnostics_items(window, cx),
             Page::Permissions => self.permissions_items(cx),
-            Page::Accounts => self.accounts_items(cx),
             Page::PcSetup => self.pc_setup_items(cx),
             Page::Updates => self.updates_items(cx),
         };
@@ -5230,6 +5230,10 @@ impl SettingsView {
                     (tr!(catalogue_page::more::AGENT_RETURN_TITLE), tr!(catalogue_page::more::AGENT_RETURN_DETAIL).to_string(), catalogue_page::more::AGENT_RETURN_WORDS, more),
                     (tr!(catalogue_page::more::FENCE_AGENTS), tr!(catalogue_page::more::FENCE_AGENTS_ABOUT).to_string(), catalogue_page::more::FENCE_AGENTS_WORDS, more),
                     (catalogue_page::more::SEARCH_THREADS, catalogue_page::more::search_threads_about().to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
+                ]);
+                // What the plans leave to Settings, for every agent, is a part of the fold: three rows and the Used card (`plan_settings`, `used_item`).
+                entries.extend(self.plan_foot_searchable().into_iter().map(|(title, about, words, _)| (title, about, words, more)));
+                entries.extend([
                     (catalogue_page::more::ADD_AGENT, tr!("The command that runs an agent, as given and never in a shell").to_string(), catalogue_page::more::ADD_AGENT_WORDS, more),
                     (catalogue_page::more::PROGRAMS, tr!("Cursio watches these like the agents it knows").to_string(), catalogue_page::more::PROGRAMS_WORDS, more),
                     (catalogue_page::more::PALETTE_AGENTS, String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),
@@ -5310,11 +5314,11 @@ impl SettingsView {
                 entries.push((tr!("For plugin authors"), tr!("How a plugin is written and what it may fill").to_string(), plugins_list::AUTHORS_WORDS, more));
                 entries
             }
-            Page::Subscriptions => self.subscriptions_searchable(),
+            // The pages that are parts of the cards of the agents have no rows of their own: what they held is found on the page of the agents.
+            Page::Subscriptions | Page::Accounts => Vec::new(),
             Page::About => self.about_searchable(),
             Page::Diagnostics => self.diagnostics_searchable(),
             Page::Permissions => self.permissions_searchable(),
-            Page::Accounts => self.accounts_searchable(),
             Page::PcSetup => self.pc_setup_searchable(),
             Page::Updates => self.updates_searchable(),
         }
@@ -5332,8 +5336,8 @@ impl SettingsView {
             group: Option<&'static str>,
         }
         let mut known: Vec<Known> = Vec::new();
-        // The plans' own page is not looked through: its rows are the Accounts page's, and are found there.
-        for page in Page::ALL.into_iter().filter(|page| *page != Page::Subscriptions) {
+        // The Accounts page and the page of the plans are not looked through: what they held is found on the page of the agents, where the card of each agent has it.
+        for page in Page::ALL.into_iter().filter(|page| agent_card::landing(*page) == *page) {
             for (title, detail, words, group) in self.searchable_of(page) {
                 if !known.iter().any(|other| other.title == title) {
                     let keywords = format!("{words} {}", rows::synonyms_of(page, title)).trim().to_string();
@@ -5366,7 +5370,7 @@ impl SettingsView {
         // then the rows of other pages that say the word (P3-12 of the third audit).
         let typed = query.trim().to_lowercase();
         let called = (typed.chars().count() >= 3)
-            .then(|| Page::ALL.into_iter().find(|page| page.title().to_lowercase().starts_with(&typed)))
+            .then(|| Page::ALL.into_iter().filter(|page| agent_card::landing(*page) == *page).find(|page| page.title().to_lowercase().starts_with(&typed)))
             .flatten();
         let rows: Vec<Found> = match called {
             Some(called) => {

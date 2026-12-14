@@ -207,7 +207,8 @@ terminal	terminal-font	Code size
 terminal	terminal-colors	Match the head
 terminal	terminal-font	Bold and italic	force bold and italic styles
 agents	-	Agents on this computer	installed agents, claude, codex, list, set up, hooks
-agents	-	Sign in	login, log in, account, authenticate, auth, connect
+agents	-	Accounts	login, log in, account, authenticate, auth, connect
+agents	-	Usage and limits	plan, quota, subscription, windows, remaining, usage
 agents	-	How it starts	launch, command, flags, arguments, startup command
 agents	-	Cursio in the agent
 agents	-	How Cursio uses it
@@ -259,6 +260,10 @@ agents	agents	Agents in the palette
 agents	agents	Profiles	accounts, work, personal, multiple accounts, switch account
 agents	agents	Find an agent	add agent, registry, install agent, browse, catalogue
 agents	agents	Take Cursio out of agents	take cursio out of all my agents
+agents	agents	Show what's left
+agents	agents	Limits under tabs
+agents	agents	Task budget
+agents	agents	Used
 rail	-	Show	auto hide, edge, always, never, rail visibility
 rail	-	Side	left, right, edge, dock, which side
 rail	-	Outside agents	external, iterm, ssh, other apps

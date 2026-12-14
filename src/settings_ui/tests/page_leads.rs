@@ -8,11 +8,10 @@ use super::*;
 use crate::settings_ui::{calm, page_leads};
 
 /// What the pages whose body opens with a line of their own say, and the page that says it.
-fn own_lines() -> [(Page, &'static str); 5] {
+fn own_lines() -> [(Page, &'static str); 4] {
     [
         (Page::Agents, catalogue_page::rows::SENTENCE),
         (Page::Tools, tools_page::WHAT_IT_IS),
-        (Page::Subscriptions, subscriptions_page::WHAT_IT_IS),
         (Page::Plugins, plugins_page::LEAD),
         (Page::Projects, roots::what_it_is()),
     ]
@@ -42,7 +41,8 @@ fn every_page_in_the_list_has_one_lead_that_is_a_short_plain_sentence_unlike_the
     // Mended to the new fact (the calm Accounts page): the plans are drawn on the page of the accounts and have no row, so it was nineteen and is eighteen.
     // Mended to the new fact (the calm list, counted again): of the 21 pages, Customize is a sheet, the plans have no row (they are on Accounts) and the page of a PC's set-up is not listed on a Mac,
     // so the list is eighteen and not nineteen (`Updates` is one of them, with its lead).
-    assert_eq!(seen.len(), 18, "the list has eighteen pages, each with its lead");
+    // Mended to the new fact (one card for each agent): the accounts are a part of the card of each agent and the Accounts page has no row either, so the list is seventeen and not eighteen.
+    assert_eq!(seen.len(), 17, "the list has seventeen pages, each with its lead");
 }
 
 #[test]

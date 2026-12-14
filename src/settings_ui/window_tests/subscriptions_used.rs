@@ -1,7 +1,8 @@
-//! What the Used block of the Subscriptions page says and how it answers (`subscriptions_page/used.rs`, `build280_subscriptions_place`). Its sections came whole from the card of the Usage foot, and these
+//! What the Used block of the page of the agents says and how it answers (`subscriptions_page/used.rs`, `build280_subscriptions_place`). Its sections came whole from the card of the Usage foot, and these
 //! are the tests of `usage_card_tests` that still have something to say, put to the page: the lists of the models and of the folders that show four rows and open to every row, the money line and
 //! how sure it is, the words that `describe` says for a script, a computer that cannot tell, and the hits of at least 24 points. What was used is a fixture put into the view (no folder is read).
 
+use super::agents_calm::open_more;
 use super::cursor_rows::into_view;
 use super::*;
 use crate::sessions::{self, ByModel, Kinds, Usage};
@@ -51,7 +52,9 @@ fn rows(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) -> Vec<S
 
 #[gpui_kit::test]
 fn the_models_and_the_folders_show_four_rows_and_the_rest_are_one_press_away_and_back(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    // Mended to the new fact (one card for each agent): the plans' rows and the Used block stand in the fold More of the page of the agents, which is opened first.
+    open_more(cx, handle, &view);
     feed(cx, handle, &view, |week| {
         // Eight folders, so that the folders have a list that is longer than four as well.
         let used = Kinds { claude: Usage { fresh: 5_000, out: 1_000, cached: 0, ..Default::default() }, ..Kinds::default() };
@@ -88,7 +91,8 @@ fn the_models_and_the_folders_show_four_rows_and_the_rest_are_one_press_away_and
 
 #[gpui_kit::test]
 fn the_money_line_is_what_it_would_cost_if_paid_per_use_and_says_how_sure_it_is(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    open_more(cx, handle, &view);
     feed(cx, handle, &view, |_| {});
     assert!(drawn(cx, handle).has("card-usage-cost"), "the money line is drawn");
     let said = cx.update(|cx| view.read(cx).describe(cx));
@@ -99,7 +103,8 @@ fn the_money_line_is_what_it_would_cost_if_paid_per_use_and_says_how_sure_it_is(
 
 #[gpui_kit::test]
 fn what_a_script_reads_of_the_page_says_the_days_the_models_and_the_folders_and_follows_the_switch(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    open_more(cx, handle, &view);
     feed(cx, handle, &view, |_| {});
     let said = cx.update(|cx| view.read(cx).describe(cx));
     assert!(said.contains("usage period: 7 days") && said.contains("usage: 336k today"), "{said}");
@@ -107,6 +112,8 @@ fn what_a_script_reads_of_the_page_says_the_days_the_models_and_the_folders_and_
     let days = said.lines().map(str::trim).find(|line| line.starts_with("usage days: ")).expect("the days are told");
     assert_eq!(days.split_whitespace().count() - 2, 7, "{days}");
     assert!(said.contains("usage project: cursio ") && said.contains("usage project: site "), "{said}");
+    // The Used block stands under the rows of the page of the agents, so the page is taken down as a script would before the press.
+    into_view(cx, handle, &view, "card-usage-30d");
     click(cx, handle, "card-usage-30d");
     drawn(cx, handle);
     let said = cx.update(|cx| view.read(cx).describe(cx));
@@ -118,7 +125,8 @@ fn what_a_script_reads_of_the_page_says_the_days_the_models_and_the_folders_and_
 #[gpui_kit::test]
 fn a_computer_that_cannot_tell_says_why(cx: &mut TestAppContext) {
     // The pin that a told plan's card stands over the Used block is DELETED (the plans left Settings: no card is there to stand over it).
-    let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    open_more(cx, handle, &view);
     drawn(cx, handle);
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
@@ -141,7 +149,8 @@ fn a_computer_that_cannot_tell_says_why(cx: &mut TestAppContext) {
 /// Every control of the page that the pointer presses is at least 24 points in both sides (`controls::HIT`); the boxes that are named for the scripts and are not pressed are not looked at.
 #[gpui_kit::test]
 fn every_control_of_the_used_block_is_a_hit_of_24_points(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    open_more(cx, handle, &view);
     feed(cx, handle, &view, |_| {});
     let boxes = drawn(cx, handle);
     let mut small = Vec::new();

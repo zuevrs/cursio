@@ -1,5 +1,5 @@
 //! What the page of an agent says of whether it is signed in, from what the agent itself said (`catalogue_page::catalogue_state`, `agent_page_sign_in_first`, `agent_page_sign_in_place`): an agent whose own
-//! status command said so is Ready and one quiet row behind the fold, More, says `Signed in.`; one that said it is not wants the sign-in, which the head says and the door at the top does not say twice;
+//! status command said so is Ready and one quiet row, the first line of the part for accounts, says `Signed in.`; one that said it is not wants the sign-in, which the head says and the door does not say twice;
 //! a command that said nothing the card reads leaves the head as it was and the row says that Cursio cannot see it; an agent with no such command is `Signed in.` when a file or a variable of its card shows
 //! it, and `Cursio cannot see ...` where nothing does; an agent that takes the person's own provider keys has no such row. The page is told what the commands said (`catalogue_told_status`): no agent is run
 //! and nothing of this computer is read.
@@ -50,7 +50,8 @@ fn an_agent_whose_own_command_said_it_is_signed_in_is_ready_and_one_quiet_row_be
     // It is ONE row with its one small button, and the door at the top of the page, with the sentence of where Sign in goes, is not drawn: nothing is wanted of the person.
     assert!(boxes.has("agent-page-sign-in-row") && boxes.has("agent-page-sign-in"), "{:?}", names(&boxes));
     assert!(!boxes.has("agent-page-says-sign-in") && !seen.contains("    says: "), "{:?} {seen}", names(&boxes));
-    // The row is behind the fold: with the fold shut the page says nothing of the sign-in at all.
+    // Mended to the new fact (one card for each agent): the row is not behind the fold, it is the first line of the part for accounts, so with the fold shut the page says it all the same, and the
+    // door that is wanted where a sign-in is not still is not drawn.
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
             view.expanded_advanced.clear();
@@ -59,9 +60,10 @@ fn an_agent_whose_own_command_said_it_is_signed_in_is_ready_and_one_quiet_row_be
     })
     .expect("the window is open");
     let boxes = drawn(cx, handle);
-    for name in ["agent-page-sign-in-row", "agent-page-says-signed", "agent-page-sign-in", "agent-page-says-sign-in"] {
-        assert!(!boxes.has(name), "{name}: {:?}", names(&boxes));
+    for name in ["agent-page-sign-in-row", "agent-page-says-signed", "agent-page-sign-in"] {
+        assert!(boxes.has(name), "{name}: {:?}", names(&boxes));
     }
+    assert!(!boxes.has("agent-page-says-sign-in") && !boxes.has("agent-page-sign-in-door"), "{:?}", names(&boxes));
     // An agent that Check took for one that wants a sign-in, because it lists its ways whether or not the person is signed in, is ready once it says it is.
     // The first window is let go before the second opens: two windows of the test held at once wait for each other.
     drop(guard);
@@ -86,8 +88,8 @@ fn an_agent_whose_own_command_said_it_is_not_signed_in_wants_the_sign_in_and_the
         assert!(boxes.0.keys().any(|name| name.starts_with("agent-page-action-")) && !boxes.has("agent-page-sign-in"), "{start:?}: {:?}", names(&boxes));
         assert!(!boxes.has("agent-page-says-not-signed") && !boxes.has("agent-page-says-signed") && !boxes.has("agent-page-says-unseen"), "{start:?}: {:?}", names(&boxes));
         assert!(!seen.contains("    signed: ") && !seen.contains("    not-signed: "), "{seen}");
-        // The door stays at the top, where a sign-in is wanted, and the row behind the fold is not drawn as well.
-        assert!(boxes.has("agent-page-says-sign-in") && !boxes.has("agent-page-sign-in-row"), "{:?}", names(&boxes));
+        // The door stays the first line of the part for accounts, where a sign-in is wanted, and the quiet row of an agent with an account is not drawn as well.
+        assert!(boxes.has("agent-page-says-sign-in") && boxes.has("agent-page-sign-in-door") && !boxes.has("agent-page-sign-in-row"), "{:?}", names(&boxes));
     }
 }
 

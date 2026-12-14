@@ -15,6 +15,7 @@ const THREAD_PART: &str = tr_const!("Thread");
 const MESSAGES_PART: &str = tr_const!("Messages");
 const SESSIONS_PART: &str = tr_const!("Sessions");
 const YOURS_PART: &str = tr_const!("Your agents");
+const PLAN_PART: &str = tr_const!("Usage and limits");
 
 /// The rows of the page that are about a Thread and not about an agent: what it shows of the agent's work, where a message you send goes, and the
 /// restart. Each is spelled once, for the row and for the search.
@@ -229,7 +230,7 @@ impl SettingsView {
     }
 
     /// The fold: the page's group of advanced settings, called More. It is one card of rows cut into parts by their titles: the helpers and the lines of the note (`teach_rows`), Undo, what a Thread shows,
-    /// the messages a person sends, how sessions live, and the agents of the person's own. A row that hangs on a switch is not drawn while the switch is off (`calm::dependents`).
+    /// the messages a person sends, how sessions live, what the plans leave to Settings, and the agents of the person's own. A row that hangs on a switch is not drawn while the switch is off (`calm::dependents`).
     pub(in crate::settings_ui) fn agents_more(&self, window: &Window, teach: Vec<Item>, cx: &mut Context<Self>) -> Item {
         let config = &self.config;
         let theme = self.theme;
@@ -368,6 +369,14 @@ impl SettingsView {
         // The words said in the Threads, which the one search finds a message by: an index on the disk, kept apart from the checkpoints'.
         let search_threads = self.switch("search-threads", config.search_threads(), Pick::SearchThreads, cx);
         inside.push(words_named(self.calm_says(tr!(SEARCH_THREADS), Some(SharedString::from(search_threads_about())), SEARCH_THREADS_WORDS, search_threads), "settings-words-search-threads"));
+        // What the plans leave to Settings, for every agent: how the bars say what is left, whether the tab list has a line for each plan, what a Task may cost, and what the agents used lately (each agent's own
+        // plan is in the part `Usage and limits` of its card). Plans are read from this computer's agents only, which a window in front that is another computer says first.
+        inside.push(calm::part_title(tr!(PLAN_PART), &theme));
+        if self.subs.source.place.is_some() {
+            inside.push(Item::About(tr!(crate::settings_ui::subscriptions_page::HERE_ONLY)));
+        }
+        inside.extend(self.plan_settings(cx));
+        inside.push(self.used_item(cx));
         // The agents of the person's own: the form of one, the programs that are followed, the ones the palette starts, the profiles and the finder (the two cards that stood under the group above the fold), the line that
         // says the agents on another computer are set up there, and the way out of every agent at once, which stands last: it undoes what the page's Set up did (the way in to every agent at once is the first line of
         // the list), and the question it asks is its own sheet (`leave.rs`).
