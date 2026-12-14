@@ -528,7 +528,7 @@ fn review_button(theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
         .text_color(theme.text)
         .tab_stop(false)
         .my(px(-(anatomy::ROW - anatomy::HEAD_LINE) / 2.0))
-        .tooltip(tr!("Review the work. Opens the Board with these agents in front."))
+        .tooltip(tr!("Review the work. Opens the Board with these workers in front."))
         .on_click(move |_: &ClickEvent, _, cx| {
             cx.stop_propagation();
             press.update(cx, |_, cx| cx.emit(ChatEvent::FamilyReview)).ok();

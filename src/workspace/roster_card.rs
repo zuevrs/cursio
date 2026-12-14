@@ -120,7 +120,7 @@ impl Workspace {
                 .active(move |style| style.bg(quiet.pressed))
                 .text_size(px(11.0))
                 .text_color(theme.text_dim)
-                .when(!open, |chip| chip.tooltip(widgets::tip(tr!("Workers"), Some(tr!("The agents it started. A press opens the list")), None, theme)))
+                .when(!open, |chip| chip.tooltip(widgets::tip(tr!("Workers"), Some(tr!("The workers it started. A press opens the list")), None, theme)))
                 .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     // The press of this click was beside the card and put it away: the chip does not put it back.

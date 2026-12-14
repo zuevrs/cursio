@@ -130,3 +130,19 @@ fn the_word_over_a_question_an_approval_or_a_failure_that_is_too_long_for_its_li
     assert_eq!(failed.card().more.as_deref(), Some(long));
     assert!(!english_left(&failed.card().head), "the head of a card that failed: {}", failed.card().head);
 }
+
+#[test]
+fn a_call_of_one_agent_to_another_is_said_in_russian_on_the_rail_the_board_and_the_tab_with_no_english_left() {
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    for tool in ["agent_start", "agent_prompt", "agent_stop", "agent_list"] {
+        // What the rail keeps of a call holds no word of a language: the window says it in its own and names no tool and no server.
+        let what = Call::of_title(&format!("mcp__cursio__{tool}")).expect("a call of the server's").what();
+        let going = Doing { now: Some(Now::At { act: Act::new(Verb::Other, &what), same: 1 }), tally: Tally::default(), lapse: None };
+        let asks = Doing { now: Some(Now::Approval(what.clone())), tally: Tally::default(), lapse: None };
+        let at_work = View { state: Some(AgentState::Working), doing: Some(&going), message: None, quiet: Duration::ZERO };
+        let waiting = View { state: Some(AgentState::Waiting), doing: Some(&asks), message: None, quiet: Duration::ZERO };
+        for said in [at_work.chip(), at_work.line(), at_work.card().text(), waiting.chip(), waiting.line(), waiting.card().text(), waiting.sentence()] {
+            assert!(!said.is_empty() && !english_left(&said), "{tool}: {said}");
+        }
+    }
+}

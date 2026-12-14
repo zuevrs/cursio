@@ -2727,7 +2727,7 @@ Answer…	Ответить…
 Close {n} done. It stays on the Board, with Bring back.	Закрыть {n} завершённого агента. Он останется на Доске: там есть «Вернуть».	Закрыть {n} завершённых агента. Они останутся на Доске: там есть «Вернуть».	Закрыть {n} завершённых агентов. Они останутся на Доске: там есть «Вернуть».
 Close done	Закрыть завершённых
 Review	Ревью
-Review the work. Opens the Board with these agents in front.	Проверить работу. Открывает Доску, где эти агенты стоят первыми.
+Review the work. Opens the Board with these workers in front.	Проверить работу. Открывает Доску, где эти воркеры стоят первыми.
 Confirm	Подтвердить
 Stop all	Остановить всех
 Stop	Остановить
@@ -2902,7 +2902,7 @@ Not added: {lead} is under {child}	Не добавлено: {lead} подчин�
 Not added to {lead}: {}	Не добавлено к {lead}: {}
 Not added to {lead}, so it is no Manager again	Не добавлено к {lead}, поэтому он снова не Менеджер
 Manager	Менеджер
-The agents it starts report to it	Запускаемые им агенты подчиняются ему
+The workers it starts report to it	Запускаемые им воркеры подчиняются ему
 # src/workspace/overview/board.rs
 Answer	Ответить
 # src/workspace/overview/board.rs
@@ -3637,7 +3637,7 @@ Beside	Рядом
 Show beside its Manager	Показать рядом с Менеджером
 Close done workers	Закрыть завершённых воркеров
 Workers	Воркеры
-The agents it started. A press opens the list	Агенты, которых он запустил. Нажатие открывает список
+The workers it started. A press opens the list	Воркеры, которых он запустил. Нажатие открывает список
 # src/workspace/strip_helpers.rs: the chip of a Manager's helpers in the strip of tabs, and the list that it opens
 Show quiet workers in the strip	Показать спокойных воркеров на полосе
 # What the card of a dsh worker's session says before a press (src/workspace/card/session_rows.rs, b3972)

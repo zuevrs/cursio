@@ -382,7 +382,7 @@ impl Workspace {
                 .bg(quiet.fill)
                 .text_size(px(11.0))
                 .text_color(theme.text_dim)
-                .tooltip(widgets::tip(tr!("Manager"), Some(tr!("The agents it starts report to it")), None, theme))
+                .tooltip(widgets::tip(tr!("Manager"), Some(tr!("The workers it starts report to it")), None, theme))
                 .child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_dim))
                 .when(!icon_only, |badge| badge.child(tr!("Manager"))),
             move || format!("pane-manager-{id}"),

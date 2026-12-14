@@ -946,7 +946,7 @@ impl Workspace {
                     div()
                         .id(("overview-manager", ix))
                         .flex_none()
-                        .tooltip(widgets::tip(tr!("Manager"), Some(tr!("The agents it starts report to it")), None, theme))
+                        .tooltip(widgets::tip(tr!("Manager"), Some(tr!("The workers it starts report to it")), None, theme))
                         .child(glyph(assets::CROWN, controls::ICON_SMALL, theme.text_dim)),
                 )
             })
