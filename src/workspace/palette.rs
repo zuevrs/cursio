@@ -960,6 +960,8 @@ impl Workspace {
         let editors = crate::editor::found();
         // What the two lines that close other tabs would close is read once, and only when the list gets to them.
         let closes = std::cell::OnceCell::new();
+        // What waits for the person is read once too, for the two rows that are listed by it.
+        let waits = std::cell::OnceCell::new();
         entries.extend(
             Command::ALL
                 .iter()
@@ -1213,6 +1215,15 @@ impl Workspace {
                             elsewhere: self.machines.read(cx).chips.len() > 1,
                         },
                     ),
+                    // Where a press goes nowhere the row is left out, by the question of each group (`palette_goes_somewhere.rs`): another tab to step to; an agent that waits, the inbox's
+                    // wherever it is and the jump key's in another tab or on another computer; a project to fold, or folded; the blocks of a shell, which only a Terminal has.
+                    Command::NextTab | Command::PreviousTab => front.is_some() && command.listed_when(crate::os_words::windows_words()) && self.tabs_to_step_to(cx),
+                    Command::AnswerAgents | Command::NextWaiting => command.listed_when(crate::os_words::windows_words()) && waits.get_or_init(|| self.waits(cx)).lists(**command),
+                    Command::FoldAllProjects => command.listed_when(crate::os_words::windows_words()) && !self.projects_to_fold().is_empty(),
+                    Command::UnfoldProjects => command.listed_when(crate::os_words::windows_words()) && !self.folded.is_empty(),
+                    Command::PreviousPrompt | Command::NextPrompt | Command::SelectLastOutput | Command::CopyLastOutput | Command::SelectBlockOutput => {
+                        command.listed_when(crate::os_words::windows_words()) && front.is_some_and(|tab| self.pane_is_a_terminal(tab.focused))
+                    }
                     // The next pane that wants a look: where there is none the press goes nowhere.
                     Command::NextAttention => command.listed_when(crate::os_words::windows_words()) && self.next_wanted(cx).is_some(),
                     // What acts on the tab or the pane in front does nothing in a window with no tab, which does not hear the keys of these either (`palette/needs_a_tab.rs`).
@@ -1746,6 +1757,13 @@ mod palette_dsh_remote_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "palette_computer_tests.rs"]
 mod palette_computer_tests;
+
+// The questions that leave a row out where a press goes nowhere, and the table of which row stands in which state.
+#[path = "palette_goes_somewhere.rs"]
+mod palette_goes_somewhere;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "palette_goes_somewhere_tests.rs"]
+mod palette_goes_somewhere_tests;
 
 #[cfg(test)]
 mod tests {

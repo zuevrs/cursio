@@ -2026,10 +2026,9 @@ impl Workspace {
         }
     }
 
-    /// Folds the tabs of every project but the one the tab in front is of, each into its one chip (`build96`, t4). The project of the tab in
-    /// front stays open wherever that tab stands, so the keyboard is never in a tab that is folded away and none has to be moved to; a tab that
-    /// is in no project has no chip to be folded into. With no other project to fold it says so.
-    pub(super) fn fold_all_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The projects that `fold_all_projects` folds: each one that has a tab and is not the project of the tab in front, and is not folded already, in the order the tabs have them. The palette lists
+    /// `Fold other projects` only where there is one (`palette_goes_somewhere.rs`).
+    pub(super) fn projects_to_fold(&self) -> Vec<PathBuf> {
         let front = self.tab_root_at(self.active);
         let mut others: Vec<PathBuf> = Vec::new();
         for ix in 0..self.tabs.len() {
@@ -2038,6 +2037,14 @@ impl Workspace {
                 others.push(root);
             }
         }
+        others
+    }
+
+    /// Folds the tabs of every project but the one the tab in front is of, each into its one chip (`build96`, t4). The project of the tab in
+    /// front stays open wherever that tab stands, so the keyboard is never in a tab that is folded away and none has to be moved to; a tab that
+    /// is in no project has no chip to be folded into. With no other project to fold it says so.
+    pub(super) fn fold_all_projects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let others = self.projects_to_fold();
         if others.is_empty() {
             self.say_plain_here(tr!("There is no other project to fold").to_string(), cx);
             return;

@@ -429,6 +429,15 @@ impl Workspace {
         Some(model::drawn_order(front, &own, &far))
     }
 
+    /// Whether a computer that is not in front has a row that the list draws, which the keys of the list walk to (`listed_stops`): the same rows asked of what has no window, as the lines of the palette have none.
+    pub(in crate::workspace) fn other_computers_have_rows(&self, cx: &gpui_kit::App) -> bool {
+        let (count, front) = {
+            let machines = self.machines.read(cx);
+            (machines.chips.len(), machines.active)
+        };
+        count > 1 && (0..count).any(|ix| ix != front && !self.far_of(ix, cx).drawn_tabs().is_empty())
+    }
+
     /// A place of the keys is gone to: a tab of this window comes to the front, a row of another computer is pressed as the pointer would press it.
     pub(in crate::workspace) fn go_to_stop(&mut self, stop: model::Stop, window: &mut Window, cx: &mut Context<Self>) {
         match stop {

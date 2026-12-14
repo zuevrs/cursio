@@ -14,12 +14,13 @@ use crate::testkit::steps::{press_keys as press, settle};
 /// What the window asked the shell to write, in order: the `[keys]` lines of each pick of keys.
 pub(super) type Writes = Rc<RefCell<Vec<crate::keymap::remap::Lines>>>;
 
-/// A window of one tab with the app's keys, and what it asks the shell to write.
+/// A window of two tabs (the row of `Next tab` is listed only where there is another tab to go to) with the app's keys, and what it asks the shell to write.
 pub(super) fn open(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, Writes) {
     let (guard, handle, view) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[1, 2], "tab", window, cx);
+        tab_of(&mut ws, &[3], "other", window, cx);
         ws.active = 0;
         ws
     });

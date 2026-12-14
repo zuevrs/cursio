@@ -91,10 +91,14 @@ fn the_project_of_the_tab_in_front_is_left_open_wherever_that_tab_stands(cx: &mu
     assert_eq!(folded(cx, &view), wanted, "now c has the tab in front, and a and b are folded");
 }
 
+// Mended to the new fact: the row is left out of the palette where there is no other project to fold (a press of it went nowhere), so typing its name finds nothing to pick. The command
+// itself still says so where it is run another way, and folds nothing.
 #[gpui_kit::test]
-fn with_no_other_project_it_says_so_and_folds_nothing(cx: &mut TestAppContext) {
+fn with_no_other_project_the_row_is_not_listed_and_the_command_says_so_where_it_is_run_another_way(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &["a", "a", ""]);
-    run(cx, handle, "fold other projects");
+    let listed = cx.update(|cx| view.read(cx).palette_entries(cx).iter().any(|entry| entry.choice == crate::palette::Choice::Command(Command::FoldAllProjects)));
+    assert!(!listed, "there is no other project to fold, so the row is not there");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.run_command(Command::FoldAllProjects, window, cx))).expect("the window is open");
     assert_eq!(folded(cx, &view), Vec::<PathBuf>::new());
     assert_eq!(said(cx, &view).as_deref(), Some("There is no other project to fold"));
 }
