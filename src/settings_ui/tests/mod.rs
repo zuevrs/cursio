@@ -116,3 +116,5 @@ mod plugin_authors_row;
 mod agent_runs;
 // What the list of agents asks of an agent that is not all set up: a step only where it is used in a Terminal tab and its hooks are not all in place, and the words and tips that go with it.
 mod agent_list_stand;
+// What the Tools page says once a change of an agent's tools has ended: the failure of the command, or what its list says when it is read again.
+mod tools_verdict;

@@ -987,3 +987,5 @@ mod diagnostics_resets;
 mod list_ends;
 // The line under a row whose name cannot say its states is drawn, for each row that the tables of the pages name.
 mod drawn_lines;
+// What a row says after a press that starts work, button by button: the press is taken at once and each end of the work puts the row in a state of its own.
+mod press_truth;

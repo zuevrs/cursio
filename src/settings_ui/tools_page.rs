@@ -199,6 +199,27 @@ pub(super) fn row_stands(entry: &ToolEntry, busy: Option<mcp_setup::Agent>, want
     }
 }
 
+/// What the row says when `Give` or `Update` ended with its own command saying nothing wrong and the list of the agent, read again, does not have Cursio's tools.
+const NOT_GIVEN: &str = tr_const!("Not given: its list does not have the tools after all");
+
+/// What the row says when `Take away` ended with its own command saying nothing wrong and the list of the agent, read again, still has Cursio's tools.
+const NOT_TAKEN: &str = tr_const!("Not taken away: its list still has them");
+
+/// What the page says once a change of an agent's tools has ended, and whether it is a failure: where the agent's own command said that it failed, its words as they were said; where it did not, what the
+/// list says when it is read again, so that a row never says `Given` over a list that has no tools of Cursio's on it, nor `Taken away` over one that still has them. A list that could not be read (or an
+/// agent that is not among the rows) says nothing against what the command said.
+pub(super) fn tools_verdict(remove: bool, lines: &[mcp_setup::Line], after: Option<&Standing>) -> (String, bool) {
+    if let Some(line) = lines.iter().find(|line| line.bad) {
+        return (line.text.clone(), true);
+    }
+    match (remove, after) {
+        (true, Some(Standing::Current(_) | Standing::Elsewhere { .. })) => (tr!(NOT_TAKEN).to_string(), true),
+        (false, Some(Standing::Absent | Standing::Elsewhere { .. })) => (tr!(NOT_GIVEN).to_string(), true),
+        (true, _) => (tr!("Taken away").to_string(), false),
+        (false, _) => (tr!("Given: it takes them up the next time it starts").to_string(), false),
+    }
+}
+
 /// The rows of the list, one for each card of `cards` and no card left out, in the one order of the page: the agents that are on this Mac first,
 /// each group in the order of the cards. `here` says whether an agent's program is on this Mac, and `standing` what the own list of an agent that
 /// is given tools says: the page asks both of the Mac (`read_tools`), a test says its own.

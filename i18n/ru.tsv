@@ -1152,6 +1152,8 @@ A name, and what starts it: both are needed	Нужны и название, и �
 Cursio on {name} is older and cannot say what is set up	Cursio на {name} устарел и не может сказать, что настроено
 Taken away	Убрано
 Given: it takes them up the next time it starts	Выдано: он подхватит их при следующем запуске
+Not given: its list does not have the tools after all	Не выдано: в его списке всё равно нет инструментов
+Not taken away: its list still has them	Не убрано: в его списке они всё ещё есть
 Add	Добавить
 That is not the name of a program: letters, digits and - _ . + only.	Это не название программы: допустимы только буквы, цифры и знаки «-», «_», «.», «+».
 Show	Показывать
@@ -1579,6 +1581,7 @@ Checking…	Проверяем…
 Installing…	Устанавливаем…
 Offline	Не в сети
 Asking {host}…	Спрашиваем {host}…
+Wake could not be sent: {why}	Wake не отправлен: {why}
 Putting Cursio on {host}…	Ставим Cursio на {host}…
 Add your key to {host}	Добавьте свой ключ на {host}
 The key of {bare} is not the one on record. Someone may be between you and it.	Ключ {bare} не совпадает с записанным. Возможно, кто-то вклинился между вами и компьютером.
@@ -9364,6 +9367,12 @@ Went back to build {build} on {name}.	На {name} возвращена сбор�
 Put build {build} on {name}.	На {name} установлена сборка {build}.
 The one before ({previous}) is kept, to go back to.	Предыдущая сборка ({previous}) сохранена, чтобы можно было к ней вернуться.
 Reconnect to use it: what is open now still runs the one before, and nothing there was ended.	Переподключитесь, чтобы начать её использовать: то, что открыто сейчас, по-прежнему работает на предыдущей сборке, и ничего там не завершено.
+Reconnecting to {name}…	Переподключаемся к {name}…
+Reconnected to {name}.	Переподключились к {name}.
+{name} is not open in a window, so there was nothing to reconnect. The next connection to it uses the new build.	{name} не открыт в окне, поэтому переподключать нечего. Следующее подключение к нему будет на новой сборке.
+{name} was closed before it was reconnected.	{name} закрыли, пока он переподключался.
+{name} did not reconnect: {why}	{name} не удалось подключить снова: {why}
+{name} has not answered yet: the connection goes on in its window.	{name} пока не ответил: подключение продолжается в его окне.
 {who} starts only the tools on its own list, so this Thread has none of Cursio's.	{who} запускает только инструменты из своего списка, поэтому в этом Треде нет инструментов Cursio.
 Add Cursio to that list in Settings, Tools.	Добавьте Cursio в этот список в разделе «Настройки, Инструменты».
 It starts only the tools on its own list and uses none that a Thread gives it, so Cursio's tools reach it through that list: Give runs its own mcp add.	Он запускает только инструменты из своего списка и не использует те, что даёт Тред, поэтому инструменты Cursio попадают к нему через этот список: «Выдать» запускает его собственную команду mcp add.

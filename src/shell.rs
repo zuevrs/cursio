@@ -17,7 +17,7 @@ use crate::region::{self, Rect};
 use crate::region_ui::{Mode as RegionMode, RegionEvent, RegionView};
 use crate::notify::{self, Notifier};
 use crate::session::{Held, Session};
-use crate::settings_ui::{SettingsEvent, SettingsView};
+use crate::settings_ui::{Reconnect, SettingsEvent, SettingsView};
 use crate::widgets::{self, Kind};
 use crate::summon::{Command, Frame};
 #[cfg(target_os = "macos")]
@@ -883,6 +883,7 @@ impl Shell {
     ) {
         let Some(ix) = self.list.iter().position(|machine| machine.name == name) else {
             // Closed while it was being reached: what was reached is closed as it is dropped.
+            self.tell_reconnect(name, Reconnect::Closed, cx);
             return;
         };
         match outcome {
@@ -939,6 +940,7 @@ impl Shell {
                 } else if in_front {
                     workspace.update(cx, |workspace, cx| workspace.focus(window, cx));
                 }
+                self.tell_reconnect(name, Reconnect::Connected, cx);
             }
             Err(error) => {
                 // A choice that waited for this computer is not started in another place: the computer is shown as it is.
@@ -948,12 +950,14 @@ impl Shell {
                 let by_hand = crate::remote::needs_of(&told).is_some_and(crate::remote::Needs::asks_by_hand);
                 // The heading says why in words and its popover shows what ssh said (`Machines::told_of`): told before the status, so that no frame has a failure with no reason.
                 let said = told.clone();
+                let why = told.clone();
                 self.list[ix].slot = Slot::Failed(told);
                 self.machines.update(cx, |machines, cx| {
                     machines.set_by_hand(name, by_hand, cx);
                     machines.set_told(name, Some(said), cx);
                     machines.set_status(name, Status::Failed, cx);
                 });
+                self.tell_reconnect(name, Reconnect::Failed(why), cx);
             }
         }
         // The ports that it was asked to forward are made while it is open.
@@ -978,10 +982,23 @@ impl Shell {
     /// The connection to a computer that is open is made again, to use what was just put there. What runs there is not
     /// ended: the window lets go of it and takes it up again.
     fn reconnect_machine(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(ix) = self.list.iter().position(|machine| machine.name == name) else { return };
+        let Some(ix) = self.list.iter().position(|machine| machine.name == name) else {
+            // Nothing is open under that name, so there is nothing to let go of: the row that asked is told, and does not wait for a connection that no one makes.
+            self.tell_reconnect(name, Reconnect::NotOpen, cx);
+            return;
+        };
         let was_front = self.active == ix;
         self.close_machine(ix, window, cx);
         self.open_machine(name, was_front, window, cx);
+        // A computer that is not in the list again was not opened (it left the file while it was open): no connection will end for the row to wait for.
+        if !self.list.iter().any(|machine| machine.name == name) {
+            self.tell_reconnect(name, Reconnect::Closed, cx);
+        }
+    }
+
+    /// The settings are told how a `Reconnect now` ended. Their row says nothing of a connection that it did not ask for, so every end of a connection may be told.
+    fn tell_reconnect(&self, name: &str, end: Reconnect, cx: &mut Context<Self>) {
+        self.in_settings_window(cx, |settings, _, cx| settings.computer_reconnected(name, end, cx));
     }
 
     /// A computer is called by another name (Settings, Computers, Rename) and the file says so: one that is open is let go of and opened again under the new name (its chip comes back

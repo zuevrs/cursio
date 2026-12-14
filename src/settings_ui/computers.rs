@@ -268,6 +268,56 @@ enum Updating {
     /// It is done; `reconnect` is whether what is open there still runs the build before.
     Done { words: String, reconnect: bool },
     Failed(String),
+    /// `Reconnect now` was pressed and the window has not said how it went. The number is which press it was, so that the time given to an earlier one never ends a later one.
+    Reconnecting(u64),
+}
+
+impl Updating {
+    /// Whether something runs under the row that is not done: a second press of an update, or a roll back, waits for it.
+    fn is_busy(&self) -> bool {
+        matches!(self, Updating::Busy(_) | Updating::Reconnecting(_))
+    }
+}
+
+/// How long a `Reconnect now` may go without an answer from the window: a connection is given 25 seconds to be made (`remote::CONNECT`) and a person may be asked a login by ssh on top of it,
+/// so what has not come in a minute is not told as going on.
+pub(super) const RECONNECT_WITHIN: Duration = Duration::from_secs(60);
+
+/// How a `Reconnect now` ended, as the window tells the page (or as the time given to it ran out).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reconnect {
+    /// The connection to the computer was made again.
+    Connected,
+    /// No window of that computer was open: there was nothing to let go of.
+    NotOpen,
+    /// The computer was let go of and is not open now: it was closed while it was reached, or it is not in the file any more.
+    Closed,
+    /// The connection could not be made, and ssh's own words say why.
+    Failed(String),
+    /// Nothing came in the time given.
+    TookLong,
+}
+
+/// What the row of an update says once a press of `Reconnect now` has an end. None where no reconnect is on its way (a connection that was made for another reason), or where the end is of an
+/// earlier press (`attempt`: the press that the end belongs to, none for what the window tells) than the one that stands. The row never keeps the chip: the press was taken, and the
+/// window of the computer has its own way to try again.
+fn after_reconnect(state: Option<&Updating>, attempt: Option<u64>, name: &str, end: Reconnect) -> Option<Updating> {
+    let Some(Updating::Reconnecting(asked)) = state else { return None };
+    if attempt.is_some_and(|attempt| attempt != *asked) {
+        return None;
+    }
+    // The name is the config's text, whatever it is: it is said as a line of words.
+    let name = remote::one_line(name);
+    Some(match end {
+        Reconnect::Connected => Updating::Done { words: tr_f!("Reconnected to {name}.", name = name), reconnect: false },
+        Reconnect::NotOpen => Updating::Done {
+            words: tr_f!("{name} is not open in a window, so there was nothing to reconnect. The next connection to it uses the new build.", name = name),
+            reconnect: false,
+        },
+        Reconnect::Closed => Updating::Done { words: tr_f!("{name} was closed before it was reconnected.", name = name), reconnect: false },
+        Reconnect::Failed(why) => Updating::Failed(tr_f!("{name} did not reconnect: {why}", name = name, why = why)),
+        Reconnect::TookLong => Updating::Done { words: tr_f!("{name} has not answered yet: the connection goes on in its window.", name = name), reconnect: false },
+    })
 }
 
 /// What the thread that does an update says on the way.
@@ -312,8 +362,12 @@ fn keeps_redrawing(open: bool, updating: usize, moving: bool) -> bool {
 /// What the settings keep for the computers' rows.
 pub(super) struct Extras {
     updates: HashMap<String, Updating>,
+    /// How many presses of `Reconnect now` there were: the number that `Updating::Reconnecting` carries.
+    reconnects: u64,
     /// The build that going back would run, for each computer that has one.
     previous: HashMap<String, String>,
+    /// Why the packet of `Wake` could not leave this Mac, for the computer it was pressed for: said under its line until it is asked again.
+    wake_failed: HashMap<String, String>,
     open: Option<(String, Block)>,
     port_here: Entity<Field>,
     port_there: Entity<Field>,
@@ -389,7 +443,9 @@ impl Extras {
         }
         Extras {
             updates: HashMap::new(),
+            reconnects: 0,
             previous: HashMap::new(),
+            wake_failed: HashMap::new(),
             open: None,
             port_here,
             port_there,
@@ -425,7 +481,7 @@ impl Extras {
     /// Whether something under a computer changes by itself and is to be redrawn now and then: a block that is open (the state of
     /// a forward), an update that runs, a file that is on its way or is being asked about.
     fn is_changing(&self) -> bool {
-        let updating = self.updates.values().filter(|state| matches!(state, Updating::Busy(_))).count();
+        let updating = self.updates.values().filter(|state| state.is_busy()).count();
         let moving = matches!(self.moving, Some(Moving::Preparing { .. } | Moving::Underway { .. }));
         keeps_redrawing(self.open.is_some(), updating, moving)
     }
@@ -451,6 +507,8 @@ impl Extras {
 
     /// What was learned about the builds of a computer when it answered.
     pub(super) fn learned(&mut self, name: &str, there: Option<&remote_update::There>) {
+        // The computer answered, one way or the other: what was said of a wake that went nowhere is old.
+        self.wake_failed.remove(name);
         match there.and_then(remote_update::There::previous_build) {
             Some(build) => self.previous.insert(name.to_string(), build.to_string()),
             None => self.previous.remove(name),
@@ -461,6 +519,7 @@ impl Extras {
     pub(super) fn forget(&mut self, name: &str) {
         self.updates.remove(name);
         self.previous.remove(name);
+        self.wake_failed.remove(name);
         self.meters.remove(name);
         self.meters_in_flight.remove(name);
         self.meter_fars.remove(name);
@@ -484,7 +543,7 @@ impl Extras {
     /// Whether something runs under a computer that is not done: an update that is on its way, or a file that is being asked about, answered or sent. What comes back from it
     /// comes back to the name it was started under, so a computer that is busy keeps its name until it is done.
     pub(super) fn is_busy(&self, name: &str) -> bool {
-        matches!(self.updates.get(name), Some(Updating::Busy(_)))
+        self.updates.get(name).is_some_and(Updating::is_busy)
             || matches!(&self.moving, Some(Moving::Preparing { machine } | Moving::Confirming { machine, .. } | Moving::Underway { machine, .. }) if machine == name)
     }
 
@@ -704,7 +763,7 @@ impl SettingsView {
     /// Update Cursio (and Roll back): the build that is run there is changed to this one (or to the one before), and the
     /// next connection uses it. What runs there now is not ended: the settings say so, and offer to reconnect.
     pub(super) fn update_machine(&mut self, name: &str, back: bool, cx: &mut Context<Self>) {
-        if matches!(self.computers.updates.get(name), Some(Updating::Busy(_))) || self.asking(name) {
+        if self.computers.updates.get(name).is_some_and(Updating::is_busy) || self.asking(name) {
             return;
         }
         let Some(machine) = self.machine_named(name) else { return };
@@ -778,6 +837,59 @@ impl SettingsView {
                 self.computers.updates.insert(name.to_string(), Updating::Failed(why));
             }
         }
+        cx.notify();
+    }
+
+    /// `Wake`: the packet is sent, and only then the row says that it was (and the computer is asked again as it comes up). A packet that could not leave this Mac (no network, an
+    /// address that is no hardware address) says why instead, claims no wake, asks nothing, and leaves `Wake` to press again.
+    pub(super) fn wake_machine(&mut self, name: &str, info: &crate::wake::WakeInfo, cx: &mut Context<Self>) {
+        match crate::wake::wake(&info.mac, &info.broadcast) {
+            Ok(()) => {
+                self.computers.wake_failed.remove(name);
+                crate::wake::mark_sent(name);
+                self.try_machine(name, cx);
+                cx.emit(SettingsEvent::ReconnectMachine(name.to_string()));
+            }
+            Err(error) => {
+                self.computers.wake_failed.insert(name.to_string(), crate::io_words::why(&error));
+            }
+        }
+        cx.notify();
+    }
+
+    /// `Reconnect now`: the press is taken at once (the chip goes, and the row says that the connection is being made again), the window is asked, and the row ends with what the window
+    /// answers or, when it answers nothing, with its own sentence after `RECONNECT_WITHIN`. It never stands as it was, with the same press offered over what that press did.
+    fn reconnect_now(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.computers.reconnects += 1;
+        let attempt = self.computers.reconnects;
+        self.computers.updates.insert(name.to_string(), Updating::Reconnecting(attempt));
+        cx.emit(SettingsEvent::ReconnectMachine(name.to_string()));
+        cx.notify();
+        let name = name.to_string();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(RECONNECT_WITHIN).await;
+            let _ = this.update(cx, |this, cx| this.reconnect_ended(&name, Some(attempt), Reconnect::TookLong, cx));
+        })
+        .detach();
+    }
+
+    /// The window tells how the connection to a computer that was asked for again ended. Said of a connection that nobody asked the settings for, it changes nothing here.
+    pub(crate) fn computer_reconnected(&mut self, name: &str, end: Reconnect, cx: &mut Context<Self>) {
+        self.reconnect_ended(name, None, end, cx);
+    }
+
+    fn reconnect_ended(&mut self, name: &str, attempt: Option<u64>, end: Reconnect, cx: &mut Context<Self>) {
+        if let Some(next) = after_reconnect(self.computers.updates.get(name), attempt, name, end) {
+            self.computers.updates.insert(name.to_string(), next);
+            cx.notify();
+        }
+    }
+
+    /// An update that ended in a way that leaves what is open there on the build before: the row offers `Reconnect now`, as it does after the real thing (which needs a computer to reach).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn update_ended_offering_reconnect(&mut self, name: &str, cx: &mut Context<Self>) {
+        self.computers.unfolded.insert(name.to_string());
+        self.computers.updates.insert(name.to_string(), Updating::Done { words: "Put a build there.".to_string(), reconnect: true });
         cx.notify();
     }
 
@@ -1200,8 +1312,9 @@ impl SettingsView {
             Updating::Busy(words) => (words.clone(), theme.text_dim, false),
             Updating::Done { words, reconnect } => (words.clone(), theme.text_dim, *reconnect),
             Updating::Failed(why) => (why.clone(), theme.danger, false),
+            Updating::Reconnecting(_) => (tr_f!("Reconnecting to {name}\u{2026}", name = remote::one_line(name)), theme.text_dim, false),
         };
-        let busy = matches!(self.computers.updates.get(name), Some(Updating::Busy(_)));
+        let busy = self.computers.updates.get(name).is_some_and(Updating::is_busy);
         let (reconnect_name, back_name) = (name.to_string(), name.to_string());
         let runs_own_program = self
             .machine_named(name)
@@ -1235,11 +1348,8 @@ impl SettingsView {
                             .gap(px(controls::SM))
                             .when(reconnect, |row| {
                                 row.child(named(
-                                    widgets::chip(("reconnect-machine", ix), tr!("Reconnect now"), true, theme).on_click(
-                                        cx.listener(move |_, _: &ClickEvent, _, cx| {
-                                            cx.emit(SettingsEvent::ReconnectMachine(reconnect_name.clone()))
-                                        }),
-                                    ),
+                                    widgets::chip(("reconnect-machine", ix), tr!("Reconnect now"), true, theme)
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.reconnect_now(&reconnect_name, cx))),
                                     move || format!("reconnect-machine-{ix}"),
                                 ))
                             })
@@ -1268,7 +1378,7 @@ impl SettingsView {
         let asking = self.asking(name);
         let agents_open = self.agents_there.as_deref() == Some(name);
         let watching = self.machine_named(name).is_some_and(|machine| machine.watch);
-        let busy = matches!(self.computers.updates.get(name), Some(Updating::Busy(_)));
+        let busy = self.computers.updates.get(name).is_some_and(Updating::is_busy);
         let runs_own_program = self
             .machine_named(name)
             .is_some_and(|machine| machine.command.as_deref().is_some_and(|command| !command.trim().is_empty()));
@@ -1708,6 +1818,7 @@ impl SettingsView {
                 Some(Updating::Busy(words)) => out.push_str(&format!("  update {name}: busy: {words}\n")),
                 Some(Updating::Done { words, reconnect }) => out.push_str(&format!("  update {name}: done{}: {words}\n", if *reconnect { ", reconnect offered" } else { "" })),
                 Some(Updating::Failed(why)) => out.push_str(&format!("  update {name}: failed: {}\n", why.replace('\n', " / "))),
+                Some(Updating::Reconnecting(_)) => out.push_str(&format!("  update {name}: reconnecting\n")),
                 None => {}
             }
             if let Some(build) = self.computers.previous.get(name) {
@@ -2120,7 +2231,9 @@ impl SettingsView {
                 let wake_sent = crate::wake::wake_sent(name);
                 // What was just done comes first, then what is known of why a computer that does not answer does not (tailscale),
                 // then what the refusal says.
-                let sentence = if wake_sent {
+                let sentence = if let Some(why) = self.computers.wake_failed.get(name) {
+                    tr_f!("Wake could not be sent: {why}", why = why)
+                } else if wake_sent {
                     crate::wake::WAKE_SENT_MESSAGE.to_string()
                 } else if let Some(note) = crate::tailscale::note_for(name).filter(|_| needs.is_none()) {
                     note
@@ -2223,13 +2336,7 @@ impl SettingsView {
             .into_any_element(),
             Mend::Wake(info) => named(
                 widgets::button(("wake-machine", ix), tr!("Wake"), Kind::Secondary, theme).tooltip(crate::wake::WAKE_TOOLTIP).on_click(
-                    cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        let _ = crate::wake::wake(&info.mac, &info.broadcast);
-                        crate::wake::mark_sent(&name);
-                        this.try_machine(&name, cx);
-                        cx.emit(SettingsEvent::ReconnectMachine(name.clone()));
-                        cx.notify();
-                    }),
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.wake_machine(&name, &info, cx)),
                 ),
                 || "machine-wake".to_string(),
             )

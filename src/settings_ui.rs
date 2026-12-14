@@ -41,7 +41,7 @@ mod computers;
 mod count_badge;
 // The label of a page in the list of pages: one line, ending at a whole word where the room of its row is less than the words need.
 mod rail_label;
-pub use computers::Computing;
+pub use computers::{Computing, Reconnect};
 pub(crate) use schedules::NOTHING_RUNS;
 mod cap_rows;
 mod checkpoints_page;
@@ -2945,12 +2945,9 @@ impl SettingsView {
             let _ = this.update(cx, |this, cx| {
                 this.tools = read_tools();
                 this.tools_busy = None;
-                // What went wrong is told as it was; what went right in a few words.
-                let said = match lines.iter().find(|line| line.bad) {
-                    Some(line) => (line.text.clone(), true),
-                    None if remove => (tr!("Taken away").to_string(), false),
-                    None => (tr!("Given: it takes them up the next time it starts").to_string(), false),
-                };
+                // What went wrong is told as it was; what went right in a few words, once the list that was read again says so.
+                let after = this.tools.iter().find(|entry| entry.give() == Some(agent)).map(|entry| &entry.standing);
+                let said = tools_page::tools_verdict(remove, &lines, after);
                 // A change that went wrong opens the row that says why: the word on the row has not changed, and nothing else would tell.
                 if said.1 {
                     this.tools_open = Some(welcome::Agent::from(agent.id()));
