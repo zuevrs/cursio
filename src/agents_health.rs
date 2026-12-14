@@ -325,7 +325,8 @@ pub struct Found {
     /// Its program is here and cannot be run, and why, as the first run's asking of it said (`firstrun::Probe::Broken`) or the page's own asking of its version (`firstrun::runs`, which also says that it
     /// did not answer in time): `Installed` is then not `Ok`, for a green word over a program that does not start was false. None where it ran, or was not asked.
     pub broken: Option<String>,
-    /// The version that its own place says (never what the program prints: it is not run).
+    /// The version that its own place says (nothing is run here). Where the place says none and another copy says a version that is not the same, the version that the look at the updates read out
+    /// of this very file, so that the line can say which of the two copies runs.
     pub version: Option<String>,
     /// Where its program lies and what other copies of it there are; None where the look at the programs' folders found none (the page may know better).
     pub place: Option<Place>,

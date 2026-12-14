@@ -437,6 +437,35 @@ mod on_disk {
     }
 
     #[test]
+    fn a_copy_whose_place_says_no_version_is_told_by_what_was_read_out_of_this_very_file_where_the_other_copy_says_another() {
+        let scratch = Scratch::new("health-ran");
+        let (home, mark) = claude_home(&scratch);
+        let npm = npm_copy(&home, "2.1.284");
+        let card = VendorId::Claude.spec();
+        // The copy of the person's own installer: a plain file in a folder of its own, whose place says no version.
+        let own_folder = home.join("own");
+        std::fs::create_dir_all(&own_folder).unwrap();
+        let own = stage::executable(&own_folder.join("claude"), "#!/bin/sh\n");
+        let mut place = Where::under(&home);
+        place.dirs = vec![own_folder.clone(), npm.clone()];
+        assert_eq!(found::read(card, &place).version, None, "nothing says its version, and nothing was kept");
+        // The look at the updates read 2.1.310 out of this very file and kept the file beside it.
+        place.looks = vec![AgentLook { key: "claude".into(), installed: "2.1.310".into(), newest: "2.1.310".into() }];
+        place.record.keep_file("claude", crate::update_check::reread::Stamp::of(&own).expect("a file has a stamp").word());
+        let found = found::read(card, &place);
+        assert_eq!(found.version.as_deref(), Some("2.1.310"));
+        assert_eq!(found.place, Some(Place { folder: own_folder.clone(), others: vec![Another { folder: npm.clone(), version: Some("2.1.284".into()) }] }));
+        // A version that was read out of another file is not told for this one, and nor is one that the other copy says too.
+        let mut elsewhere = place.clone();
+        elsewhere.record.keep_file("claude", crate::update_check::reread::Stamp::of(&npm.join("claude")).expect("a file has a stamp").word());
+        assert_eq!(found::read(card, &elsewhere).version, None);
+        let mut same = place.clone();
+        same.looks[0].installed = "2.1.284".into();
+        assert_eq!(found::read(card, &same).version, None);
+        assert!(!mark.exists(), "the agent is never run");
+    }
+
+    #[test]
     fn the_same_home_without_its_hooks_has_them_missing_with_the_one_thing_to_do_about_it() {
         let scratch = Scratch::new("health-read-open");
         let (home, mark) = claude_home(&scratch);

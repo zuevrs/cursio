@@ -47,6 +47,11 @@ impl Record {
         self.agents_files.iter().find_map(|entry| entry.split_once(' ').filter(|(has, _)| *has == key).map(|(_, word)| word))
     }
 
+    /// Where the file lies that the version of the agent with this key was read from, none where none is kept.
+    pub fn read_from(&self, key: &str) -> Option<&Path> {
+        self.file_of(key).and_then(path_of).map(Path::new)
+    }
+
     /// Keeps the file that the version of the agent with this key was read from: one entry for each agent.
     pub fn keep_file(&mut self, key: &str, word: String) {
         self.agents_files.retain(|entry| entry.split_once(' ').map(|(has, _)| has) != Some(key));
