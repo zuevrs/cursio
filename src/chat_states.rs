@@ -41,11 +41,13 @@ pub(crate) use details_trigger::{CHEVRON as DETAILS_CHEVRON, details_trigger};
 pub use crate::thread_states::*;
 // What only the window asks of the dead ends, of the words of an error and of how a Thread is coming up, which `thread_states` does not name for a build that has no window.
 pub use crate::thread_states::ended::{
-    NotBroughtBack, Why, action_here, plain_here, ended_from_log, ended_from_log_among, end_thread, end_thread_among, install_note_of, install_words_of,
+    NotBroughtBack, Why, action_here, plain_here, ended_from_log, ended_from_log_among, end_thread_among, install_note_of, install_words_of,
     command_for_reason, dead_end_buttons, is_ended_item, is_ended_note, keep_last_two, node_is_missing, not_brought_back_events, not_installed_reason, screen_program_missing,
     screen_program_missing_among, who_of_command,
-    ended_details_in, reads_in_words, asked_folder_gone, not_started_in, not_started_line, tell_not_started,
+    ended_details_in, reads_in_words, asked_folder_gone, not_started_in, not_started_line, tell_not_started, end_thread_kept, ended_again,
 };
+#[cfg(test)]
+pub use crate::thread_states::ended::end_thread;
 pub use crate::thread_states::errors_form::request_id_of as extract_request_id;
 pub use crate::thread_states::start::{Start, StartFacts};
 use crate::design::{Form, Shaped};

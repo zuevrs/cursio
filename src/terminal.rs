@@ -592,6 +592,8 @@ pub struct Terminal {
     ended: Option<Ended>,
     /// What the shell said of the command whose end `ended` is, kept for the end to be judged again (`set_programs_there`).
     ended_shell_exit: Option<i32>,
+    /// Whether `ended` was judged before the window had heard where the program of the Thread is: the end is then judged again each time it is asked for (`ended`) until it has.
+    ended_unsure: bool,
     /// Which programs the Computer that this pane is on said it has (`set_programs_there`): the program of a Thread that ends is looked for among them, as it is there that it ran. None where
     /// the pane is on this Mac, and where the Computer has not said: this Mac's programs judge, as they did before.
     programs_there: Option<std::collections::HashSet<String>>,
@@ -897,6 +899,7 @@ impl Terminal {
             _pump: pump,
             ended: None,
             ended_shell_exit: None,
+            ended_unsure: false,
             programs_there: None,
             heard_chat: false,
             last_problem: None,
@@ -1358,6 +1361,11 @@ impl Terminal {
     /// How the program behind the conversation ended, when it has: what `thread_ended` found, or else what the program said itself
     /// (`Event::Over`, with the exit code that the engine gave of the agent). The conversation stays either way.
     pub fn ended(&self) -> Option<Ended> {
+        if self.ended_unsure
+            && let Some(log) = self.chat.as_ref()
+        {
+            return Some(crate::chat_states::ended_again(log, self.ended_shell_exit, self.heard_chat, self.chat_command.as_deref()));
+        }
         self.ended.clone().or_else(|| {
             self.chat.as_ref().filter(|log| log.over).map(|log| match self.programs_there.as_ref() {
                 Some(told) => crate::chat_states::ended_from_log_among(log, self.chat_command.as_deref(), told),
@@ -1422,11 +1430,12 @@ impl Terminal {
         if let Some(refusal) = refusal {
             crate::chat_states::tell_not_started(log, refusal);
         }
-        let ended = match self.programs_there.as_ref() {
-            Some(told) => crate::chat_states::end_thread_among(log, shell_exit, heard, command.as_deref(), told),
-            None => crate::chat_states::end_thread(log, shell_exit, heard, command.as_deref()),
+        let (ended, sure) = match self.programs_there.as_ref() {
+            Some(told) => (crate::chat_states::end_thread_among(log, shell_exit, heard, command.as_deref(), told), true),
+            None => crate::chat_states::end_thread_kept(log, shell_exit, heard, command.as_deref()),
         };
         self.ended_shell_exit = shell_exit;
+        self.ended_unsure = !sure;
         if self.ended.as_ref() != Some(&ended) {
             self.ended = Some(ended);
             if begins {

@@ -235,10 +235,14 @@ fn lost_bun(ended: &Ended, details: &[String]) -> bool {
 /// The line that puts Node.js on this computer, for the band of a Thread whose program ended because its launcher found none (`lost_node`): typed into a new tab and never run, as the card of
 /// an adapter whose `npx` is gone has it (`plan::node_install_line`). None for any other end, for a Thread of another computer, and where Homebrew is not: the words then name the address only.
 pub fn node_way(ended: &Ended, details: &[String], local: bool) -> Option<&'static str> {
-    node_way_in(ended, details, local, &crate::agents::search_dirs())
+    if !local || !lost_node(ended, details) {
+        return None;
+    }
+    crate::welcome::plan::node_install_line()
 }
 
 /// `node_way` looking for Homebrew in the folders it is given, so that a test is one computer's and not the one it runs on.
+#[cfg(test)]
 pub(crate) fn node_way_in(ended: &Ended, details: &[String], local: bool, dirs: &[std::path::PathBuf]) -> Option<&'static str> {
     if !local || !lost_node(ended, details) {
         return None;
@@ -249,10 +253,11 @@ pub(crate) fn node_way_in(ended: &Ended, details: &[String], local: bool, dirs: 
 /// Whether the band of a Thread whose program ended because its launcher found no Node.js (`lost_node`) offers the official page of Node.js (`Open nodejs.org`), which is the way on where
 /// `node_way` has no line to type: a Thread of this computer on a computer without Homebrew. Never for any other end, and never for a Thread of another computer, whose browser this is not.
 pub fn node_page_way(ended: &Ended, details: &[String], local: bool) -> bool {
-    node_page_way_in(ended, details, local, &crate::agents::search_dirs())
+    local && lost_node(ended, details) && crate::welcome::plan::node_install_line_known() == Some(None)
 }
 
 /// `node_page_way` looking for Homebrew in the folders it is given, so that a test is one computer's and not the one it runs on.
+#[cfg(test)]
 pub(crate) fn node_page_way_in(ended: &Ended, details: &[String], local: bool, dirs: &[std::path::PathBuf]) -> bool {
     local && lost_node(ended, details) && crate::welcome::plan::node_install_line_in(dirs).is_none()
 }
@@ -510,10 +515,11 @@ pub fn who_of_command(command: &str) -> Option<String> {
 /// too, and one that names the file with no ending (`C:\tools\agent`) is the program that one of the endings of a program makes it (`agent.exe`,
 /// `agent.cmd`); a path in double quotes may have spaces in it (`"C:\Program Files\nodejs\agent.cmd" --flag`).
 pub fn program_missing(command: &str) -> bool {
-    program_missing_in(command, &crate::agents::search_dirs())
+    Programs::Kept.lack(command)
 }
 
 /// `program_missing` looking in the folders it is given, so that a test is one computer's and not the one it runs on.
+#[cfg(test)]
 pub(crate) fn program_missing_in(command: &str, dirs: &[std::path::PathBuf]) -> bool {
     Programs::Folders(dirs).lack(command)
 }
@@ -525,28 +531,43 @@ pub(crate) fn program_missing_among(command: &str, told: &std::collections::Hash
     Programs::Told(told).lack(command)
 }
 
-/// What the program of a Thread is looked for among: the folders of this Mac, or the names of the programs that a Computer said it has.
+/// What the program of a Thread is looked for among: the folders of this Mac as the window last heard of them, or the names of the programs that a Computer said it has.
 #[derive(Clone, Copy)]
 enum Programs<'a> {
+    /// The folders it is given, which a test hands in so that it is one computer's and not the one it runs on.
+    #[cfg(test)]
     Folders(&'a [std::path::PathBuf]),
     Told(&'a std::collections::HashSet<String>),
+    /// The folders of this Mac as the window last heard of them (`agents::kept_find`): what the draw of a window asks, which never waits for a disk. A program whose place is not known yet is not
+    /// missing.
+    Kept,
 }
 
 impl Programs<'_> {
-    /// Whether the program that `command` starts a Thread of is not among them.
+    /// Whether the program that `command` starts a Thread of is not among them. A program that is not known yet is not missing.
     fn lack(self, command: &str) -> bool {
+        self.lacks(command).unwrap_or(false)
+    }
+
+    /// `lack`, or none where the place of the program is not known yet (only the kept answer of this Mac's folders has none).
+    fn lacks(self, command: &str) -> Option<bool> {
         let Some(program) = crate::agents::acp_command_of(command).and_then(crate::os_exec::program_of) else {
-            return false;
+            return Some(false);
         };
         match self {
+            #[cfg(test)]
             Programs::Folders(dirs) => {
                 if crate::os_exec::has_separator(program) {
-                    return crate::os_exec::way_is_no_program(program);
+                    return Some(crate::os_exec::way_is_no_program(program));
                 }
-                !crate::agents::installed(&[program], dirs).contains(program)
+                Some(!crate::agents::installed(&[program], dirs).contains(program))
             }
             // A Computer may be of another system than this Mac: a way is told by either slash, not by this system's own.
-            Programs::Told(told) => !program.contains(['/', '\\']) && !told.contains(program),
+            Programs::Told(told) => Some(!program.contains(['/', '\\']) && !told.contains(program)),
+            Programs::Kept => {
+                let seen = if crate::os_exec::has_separator(program) { crate::agents::kept_way(program, true) } else { crate::agents::kept_find(program) };
+                (seen != crate::agents::Seen::NotKnownYet).then(|| seen.is_missing())
+            }
         }
     }
 
@@ -561,8 +582,10 @@ impl Programs<'_> {
             return true;
         }
         crate::vendors::acp_vendor(&argv, who, false).is_none_or(|vendor| match self {
+            #[cfg(test)]
             Programs::Folders(dirs) => crate::agents::installed(vendor.binaries, dirs).is_empty(),
             Programs::Told(told) => !vendor.binaries.iter().any(|binary| told.contains(*binary)),
+            Programs::Kept => vendor.binaries.iter().all(|binary| crate::agents::kept_find(binary).is_missing()),
         })
     }
 }
@@ -572,9 +595,10 @@ impl Programs<'_> {
 /// used to offer nothing but a retry that Node's absence made certain to fail again (the owner's A1223d: «не переключиться никак»). Every other Thread has the program of the Thread
 /// for its screen, which is what `program_missing` says.
 pub fn screen_program_missing(who: &str, command: &str) -> bool {
-    screen_program_missing_in(who, command, &crate::agents::search_dirs())
+    Programs::Kept.lack_screen(who, command)
 }
 
+#[cfg(test)]
 pub(crate) fn screen_program_missing_in(who: &str, command: &str, dirs: &[std::path::PathBuf]) -> bool {
     Programs::Folders(dirs).lack_screen(who, command)
 }
@@ -704,8 +728,26 @@ pub(crate) fn old_program_way(ways: &mut Vec<DeadEndButton>, why: Why, who: &str
 /// the program ever spoke, and `command` what the pane was started with: a program that never spoke and whose command is not found
 /// (the shell says 127, or the program is not on this computer) is not installed, as is one where `cursio acp` itself reported 127
 /// because it could not run the program.
+#[cfg(test)]
 pub fn end_thread(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, command: Option<&str>) -> Ended {
     end_thread_judging(log, shell_exit, heard, command, &program_missing)
+}
+
+/// `end_thread` for a Thread of this Mac as the window judges it: by the programs as it last heard of them (`Programs::Kept`), which a draw asks without waiting for a disk. Whether the judgement was
+/// sure comes with it: a program whose place is not known yet is taken as not missing, and an end that was judged so is judged again each time it is asked for (`ended_again`) until the folders have answered.
+pub fn end_thread_kept(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, command: Option<&str>) -> (Ended, bool) {
+    let unsure = std::cell::Cell::new(false);
+    let judge = |command: &str| Programs::Kept.lacks(command).unwrap_or_else(|| {
+        unsure.set(true);
+        false
+    });
+    let ended = end_thread_judging(log, shell_exit, heard, command, &judge);
+    (ended, !unsure.get())
+}
+
+/// How a Thread of this Mac whose end was judged unsure (`end_thread_kept`) ends by what the window knows of its programs now. The Thread is not touched: it has been told that it is over.
+pub fn ended_again(log: &ChatLog, shell_exit: Option<i32>, heard: bool, command: Option<&str>) -> Ended {
+    judge_end(log, shell_exit, heard, command, &program_missing)
 }
 
 /// `end_thread` for a Thread that runs on a Computer that said which programs it has (`program_missing_among`).
@@ -715,13 +757,19 @@ pub fn end_thread_among(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool,
 
 /// `end_thread` where `program_missing` says whether the program of a command is not where the Thread ran.
 fn end_thread_judging(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, command: Option<&str>, program_missing: &dyn Fn(&str) -> bool) -> Ended {
+    if !log.over {
+        log.apply(crate::chat::Event::Over);
+    }
+    judge_end(log, shell_exit, heard, command, program_missing)
+}
+
+/// What the end of a Thread that is over is, from its log and what the pane said of the end (`end_thread`). It reads the log and tells it nothing: the end of the program (`Event::Over`) adds a footer
+/// and nothing that this reads.
+fn judge_end(log: &ChatLog, shell_exit: Option<i32>, heard: bool, command: Option<&str>, program_missing: &dyn Fn(&str) -> bool) -> Ended {
     let code = exit_code_in(log).or(shell_exit.filter(|code| *code != 0));
     let missing = !log.ready
         && ((!heard && (shell_exit == Some(127) || command.is_some_and(program_missing)))
             || (code == Some(127) && (cannot_run_in(log) || command.is_some_and(program_missing))));
-    if !log.over {
-        log.apply(crate::chat::Event::Over);
-    }
     if not_started_in(log).is_some() {
         Ended { code, why: Why::NotStarted }
     } else if missing {

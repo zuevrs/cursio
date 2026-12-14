@@ -13,7 +13,7 @@ use crate::chat_states::Why;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::collections::HashSet;
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 const PANE: PaneId = 91;
 /// The program of the agent of the table: on no machine that runs the test, so that only the programs the test gives are found.
@@ -22,7 +22,7 @@ const COMPUTER: &str = "devbox";
 
 /// Where the window stands, and what that place has told of its programs.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Place {
+pub(super) enum Place {
     /// A window of this Mac. A Computer that has said what it has is no one's word here.
     ThisMac,
     /// A window of a Computer that said which programs it has.
@@ -33,7 +33,7 @@ enum Place {
 
 /// What became of the Thread's program.
 #[derive(Clone, Copy, Debug)]
-enum How {
+pub(super) enum How {
     /// It never said a word, and the shell of the pane came back with a code.
     NeverSpoke,
     /// It was up, and stopped.
@@ -66,7 +66,7 @@ fn programs(has: bool) -> HashSet<String> {
 }
 
 /// A window of the place, in front of one pane: made after the window is in its place, as a pane of a Computer's window is.
-fn scene(cx: &mut TestAppContext, place: Place, computer: HashSet<String>) -> Scene {
+pub(super) fn scene(cx: &mut TestAppContext, place: Place, computer: HashSet<String>) -> Scene {
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.machine = (place != Place::ThisMac).then(|| COMPUTER.to_string());
@@ -80,7 +80,7 @@ fn scene(cx: &mut TestAppContext, place: Place, computer: HashSet<String>) -> Sc
 }
 
 /// The program of the pane's Thread has `how`.
-fn happens(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, how: How) {
+pub(super) fn happens(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, how: How) {
     with(cx, handle, ws, |ws, _, cx| {
         ws.panes[&PANE].terminal.update(cx, |terminal, cx| {
             terminal.started_as(&started_with());
@@ -100,12 +100,12 @@ fn happens(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspa
 }
 
 /// What the Thread of the pane is.
-fn why_of(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<Why> {
+pub(super) fn why_of(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<Why> {
     cx.update(|cx| ws.read(cx).panes[&PANE].terminal.read(cx).ended().map(|ended| ended.why))
 }
 
 /// What the Thread of the pane is, and the names that the window drew for it, once its program has `how`.
-fn seen(cx: &mut TestAppContext, place: Place, on_mac: bool, on_computer: bool, how: How) -> (Option<Why>, Vec<String>) {
+pub(super) fn seen(cx: &mut TestAppContext, place: Place, on_mac: bool, on_computer: bool, how: How) -> (Option<Why>, Vec<String>) {
     // This Mac has the program where the lookups of this test's thread find it first, and has it no more when the row is over.
     let _on_mac = on_mac.then(|| crate::testkit::programs_first::with(&[PROGRAM]));
     let (_guard, handle, ws) = scene(cx, place, programs(on_computer));

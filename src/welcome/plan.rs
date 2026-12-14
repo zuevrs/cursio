@@ -427,12 +427,26 @@ pub fn node_words(titles: &[&str]) -> String {
 /// The line that puts Node.js on this computer where Homebrew is, for the card of a Thread whose launcher (`npx`) is missing to type into a new tab and never run (`Way::TypeInstall`), as the lines
 /// of the agents are: the one way to get it that is a line of a shell and not a page to read (`NODE_GET_IT`). None where Homebrew is not (a Mac without it, a PC): the card names the address only.
 pub fn node_install_line() -> Option<&'static str> {
-    node_install_line_in(&crate::agents::search_dirs())
+    node_install_line_known().flatten()
+}
+
+/// `node_install_line` as the window last heard of Homebrew (`agents::kept_find`: a draw never waits for a disk), or none where that is not known yet: a Thread that ended offers the page of Node.js only
+/// where it is known that Homebrew is not here, so that the page is not offered for the moment that nobody has looked.
+pub(crate) fn node_install_line_known() -> Option<Option<&'static str>> {
+    #[cfg(test)]
+    if let Some(here) = HOMEBREW_IN_TEST.with(|slot| slot.get()) {
+        return Some(here.then_some(NODE_BREW_LINE));
+    }
+    match crate::agents::kept_find("brew") {
+        crate::agents::Seen::At(_) => Some(Some(NODE_BREW_LINE)),
+        crate::agents::Seen::Missing => Some(None),
+        crate::agents::Seen::NotKnownYet => None,
+    }
 }
 
 /// `node_install_line` looking in the folders it is given, so that a test is one computer's and not the one it runs on.
+#[cfg(test)]
 pub(crate) fn node_install_line_in(dirs: &[std::path::PathBuf]) -> Option<&'static str> {
-    #[cfg(test)]
     if let Some(here) = HOMEBREW_IN_TEST.with(|slot| slot.get()) {
         return here.then_some(NODE_BREW_LINE);
     }

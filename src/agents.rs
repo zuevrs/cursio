@@ -1396,6 +1396,12 @@ fn parse_answer(text: &str) -> HashSet<String> {
 mod manager_dirs;
 mod node_dirs;
 mod remembered;
+pub(crate) mod kept_programs;
+pub use kept_programs::{Seen, kept_find};
+#[cfg(feature = "gui")]
+pub use kept_programs::{first_look, kept_ask_again, kept_way};
+#[cfg(test)]
+mod kept_answer_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_screen_tests;
 #[cfg(all(test, feature = "offscreen"))]

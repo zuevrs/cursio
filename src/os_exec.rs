@@ -347,6 +347,14 @@ mod error_mode_tests;
 #[cfg(test)]
 mod dirs_answer_tests;
 
+mod kept;
+pub use kept::{Kept, tell_windows};
+#[cfg(feature = "gui")]
+pub use kept::on_swap;
+
+#[cfg(test)]
+mod kept_answer_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

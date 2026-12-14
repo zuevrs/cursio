@@ -212,6 +212,8 @@ pub fn run() {
         if !scripted {
             crate::frame_log::start(cx);
         }
+        // The window draws again when an answer that it keeps (where a program is) came in after the draw that read the one before.
+        crate::kept_wake::start(cx);
         // A scripted run takes its pictures a moment after, and wants them of how things end up: what glides in the
         // kit's own widgets (the knob of a switch, the raised one of a row of choices) is still there too, unless the
         // run was asked to show motion.

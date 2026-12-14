@@ -366,6 +366,9 @@ mod findbar;
 // A readout of the frames on request (`CURSIO_FRAME_LOG`), and the sample of the process while the window does not answer (b2026).
 #[cfg(feature = "gui")]
 mod frame_log;
+// The window is repainted when an answer that it keeps (where a program is, which account a project works on) changed on its thread.
+#[cfg(feature = "gui")]
+mod kept_wake;
 // A readout of how the window starts, on request (`CURSIO_START_LOG`): the first frame, the tabs, the list of sessions, the folders listened to.
 #[cfg(feature = "gui")]
 mod start_log;

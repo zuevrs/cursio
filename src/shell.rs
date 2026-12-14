@@ -2903,6 +2903,8 @@ impl Shell {
             if !self.scripted {
                 gpui_kit::base::apply_system_reduce_motion(cx);
                 widgets::follow_the_system(cx);
+                // What the window keeps of the programs on this Mac may have changed while it was away: the next draw that reads it asks again.
+                crate::agents::kept_ask_again();
                 // So is Windows' "Always show scroll bars": the panes read it at their next frame.
                 #[cfg(all(windows, not(feature = "offscreen")))]
                 crate::access::set_bars(cx.should_auto_hide_scrollbars());
