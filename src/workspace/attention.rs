@@ -55,6 +55,10 @@ impl Workspace {
     /// The person is looking at the pane that has the keyboard, in the tab in front, in a window that is in front: a finish of it that was told to the system has been seen, and the
     /// next one is news again (`finish_told`). Asked at every frame, where the dot of that pane is put out as well (`sync_focus`).
     pub(super) fn finish_seen(&mut self, window: &Window) {
+        // The window is in front: what was told of the Manager's helpers while it was away has been seen, and the next end begins a new notice (`helper_notice.rs`).
+        if notify::window_active(window) {
+            self.helper_ends.clear();
+        }
         if self.finish_told.is_empty() {
             return;
         }
@@ -207,7 +211,7 @@ impl Workspace {
     }
 
     /// The words of a notification about a pane.
-    fn note(
+    pub(super) fn note(
         &self,
         id: PaneId,
         kind: Kind,
@@ -296,11 +300,19 @@ impl Workspace {
         // A muted tab keeps its dot, above, and tells the system nothing: no banner and no sound (`tab_mute.rs`).
         if (wanted || toned) && !notify::window_active(window) && !watched && !self.pane_muted(id) && !repeat {
             let note = self.note(id, kind, title, text, cx);
-            if wanted {
-                cx.emit(WorkspaceEvent::Notify(note.clone()));
-            }
-            if toned {
-                cx.emit(WorkspaceEvent::Tone(note));
+            // The ends of a Manager's helpers that come together are ONE notice in the Manager's name (`helper_notice.rs`), told as one banner that grows and with the sound of its first
+            // end only. A helper that is alone in its burst, an ask, a failure and every pane that has no Manager here are told as they always were.
+            if let Some((group, helpers)) = self.helpers_together(id, kind, cx) {
+                if wanted {
+                    cx.emit(WorkspaceEvent::NotifyHelpers { note: group, helpers });
+                }
+            } else {
+                if wanted {
+                    cx.emit(WorkspaceEvent::Notify(note.clone()));
+                }
+                if toned {
+                    cx.emit(WorkspaceEvent::Tone(note));
+                }
             }
             if matches!(kind, Kind::Finished) {
                 self.finish_told.insert(id);

@@ -2139,6 +2139,10 @@ mod float_law_tests;
 // What the window's timers ask of the disk is read from memory: a disk that does not answer holds no timer, and what has not come in yet is "no change" and "not missing".
 #[cfg(test)]
 mod bounded_presses_tests;
+// The ends of a Manager's helpers that come together are one notice in the Manager's name, and what the window keeps of them (`notify::helpers` is the rule).
+mod helper_notice;
+// A pane that is closed takes its banners and its notices with it, and a press on a banner of a tab that is closed says so.
+mod pane_gone;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2816,6 +2820,11 @@ pub enum WorkspaceEvent {
     /// A look for a newer Cursio began, asked for by a press or made by the window on its own (`update_now.rs`): told to the About page so that its row says that it looks until the
     /// sentence of `UpdateChecked` comes, and a press on its button meanwhile is the same look.
     UpdateLooking,
+    /// The ends of a Manager's helpers came together while the window was away: `note` is told in the Manager's name as ONE notice, and the line that the first of `helpers` was told with is
+    /// taken away (`Notifier::group`).
+    NotifyHelpers { note: Note, helpers: Vec<PaneId> },
+    /// A pane was closed: what is on show in the system for it goes with it (`Notifier::forget_pane`).
+    PaneClosed { machine: Option<String>, pane: PaneId },
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}
@@ -3259,6 +3268,8 @@ pub struct Workspace {
     reported_attention: usize,
     /// The panes whose finish was told to the system and has not been looked at since: the next finish of one of them is marked but not told again (`attend`).
     finish_told: HashSet<PaneId>,
+    /// What was told of the ends of each Manager's helpers since the person last looked: the notice of the ends that came together is made from it (`helper_notice.rs`).
+    helper_ends: helper_notice::Ends,
     /// The panes of the Terminal tabs that set a Computer up, each with the Computer's name: the end of the first command in one is told once (`set_up_follow.rs`).
     set_up_panes: HashMap<PaneId, String>,
     /// Where the current tab's panes were last put.

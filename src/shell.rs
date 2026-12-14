@@ -978,7 +978,7 @@ impl Shell {
                 } else if let Some(pane) = self.far.take_reveal(name) {
                     // A pane that was asked for while the computer was being reached (a click on its agent on the rail).
                     self.select(ix, window, cx);
-                    workspace.update(cx, |workspace, cx| workspace.reveal(pane, window, cx));
+                    workspace.update(cx, |workspace, cx| workspace.reveal_or_say(pane, window, cx));
                 } else if self.restore_front.as_deref() == Some(name) {
                     self.select(ix, window, cx);
                 } else if in_front {
@@ -1338,6 +1338,15 @@ impl Shell {
                     self.notifier.deliver(note.clone(), cx);
                 }
                 self.flash_if_asked(window);
+            }
+            // The ends of a Manager's helpers that came together: one banner in the Manager's name, told again as it grows (`Notifier::group`).
+            WorkspaceEvent::NotifyHelpers { note, helpers } => {
+                self.dress_banner(&note.machine, note.pane, cx);
+                self.notifier.group(note.clone(), helpers, cx);
+            }
+            // A pane was closed: the banners on show for it are taken back, so that a press on one never comes to nothing.
+            WorkspaceEvent::PaneClosed { machine, pane } => {
+                self.notifier.forget_pane(machine.as_deref(), *pane, cx);
             }
             WorkspaceEvent::NextWaiting => self.go_to_next_waiting(window, cx),
             WorkspaceEvent::RailOverFullScreen => self.switch_over_fullscreen(window, cx),
@@ -4338,7 +4347,8 @@ impl Shell {
             Slot::Ready { workspace, .. } => {
                 let workspace = workspace.clone();
                 self.select(ix, window, cx);
-                workspace.update(cx, |workspace, cx| workspace.reveal(pane, window, cx));
+                // A pane that was closed since the press was made is said so, where the press would come to a window that shows nothing of it (`pane_gone.rs`).
+                workspace.update(cx, |workspace, cx| workspace.reveal_or_say(pane, window, cx));
                 self.show(window, cx);
             }
             // Still being reached, or not reached: it is the one in front, and the pane is shown once it is connected.

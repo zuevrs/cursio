@@ -1884,6 +1884,14 @@ mod pr_arrival_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "family_banner_tests.rs"]
 mod family_banner_tests;
+/// The ends of a Manager's helpers that come together are one notice in the Manager's name (`helper_notice.rs`): one, three and ten helpers, five seconds apart and in one second, in a window that is away or in front.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "family_notice_tests.rs"]
+mod family_notice_tests;
+/// A pane that is closed takes its notices and its banners with it, and a press on the banner of a tab that is closed says so (`pane_gone.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "pane_gone_tests.rs"]
+mod pane_gone_tests;
 
 /// What a card speaks for when nothing in its tab asks, fails or works: the pane that names the tab, not the pane that has the keyboard (b1471).
 #[cfg(all(test, feature = "offscreen"))]

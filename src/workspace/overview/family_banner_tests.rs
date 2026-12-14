@@ -150,10 +150,12 @@ fn what_a_family_says_to_the_system_and_what_its_cards_say_to_the_person(cx: &mu
 
 /// The table, as it is now. The Manager is pane 1 and tab 0, the helpers are panes 2 and 3 and tabs 1 and 2. Mended to the new fact in build145 (t8): the three rows
 /// that were `banners 2 [2 asks, 3 ended]`, `banners 2 [2 failed, 3 ended]` and `banners 2 [2 asks, 1 ended]` say the ask or the failure once, as the card does.
+/// Mended again to the new fact of the Manager's notice: `two helpers end` was `banners 2 [2 ended, 3 ended]`. The second end of two that come together is no line of its own now, it is the
+/// Manager's one notice of its helpers (`WorkspaceEvent::NotifyHelpers`, read in `family_notice_tests.rs`), which this log of the lines of single panes does not count.
 const TABLE: &str = "\
 one helper asks: banners 1 [2 asks] | cards that call 1 [1]
 two helpers ask: banners 2 [2 asks, 3 asks] | cards that call 2 [1, 2]
-two helpers end: banners 2 [2 ended, 3 ended] | cards that call 2 [1, 2]
+two helpers end: banners 1 [2 ended] | cards that call 2 [1, 2]
 one helper asks, the other ends: banners 1 [2 asks] | cards that call 1 [1]
 one helper fails, the other ends: banners 1 [2 failed] | cards that call 1 [1]
 one helper ends, then the other asks: banners 2 [3 ended, 2 asks] | cards that call 1 [1]

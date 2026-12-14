@@ -160,6 +160,14 @@ impl Notices {
         self.items.len() != before
     }
 
+    /// A pane was closed: the notices that came from it go, seen or not, since a press on one would come to nothing. The notices of no pane (the line at the foot of the window, an
+    /// agent's own update) stay. How many went.
+    pub fn forget_pane(&mut self, pane: u32) -> usize {
+        let before = self.items.len();
+        self.items.retain(|notice| notice.pane != Some(pane));
+        before - self.items.len()
+    }
+
     pub fn clear(&mut self) {
         self.items.clear();
     }
@@ -260,5 +268,22 @@ mod tests {
         assert_eq!(list.unseen_problems(), 3, "the row of the menu counts the whole list");
         list.see_all();
         assert_eq!(list.unseen_problems_at(3, true), 0);
+    }
+
+    #[test]
+    fn the_notices_of_a_pane_that_is_closed_leave_the_list_and_the_others_stay() {
+        let mut list = Notices::default();
+        list.tell(Notice::problem("docs did not start").about(3, "a", "omp"), 1);
+        list.tell(Notice::fact("connected").about(3, "a", "omp").keyed("mcp-3"), 2);
+        list.tell(Notice::problem("elsewhere").about(4, "b", "omp"), 3);
+        list.tell(Notice::problem("of the window"), 4);
+        list.tell(Notice::fact("an agent's update").of_agent("pi"), 5);
+        assert_eq!(list.forget_pane(3), 2, "the problem and the fact of the pane, seen or not");
+        assert_eq!(list.len(), 3);
+        assert_eq!(list.unseen_problems(), 2, "the pane's problem is no longer counted; the window's and the other pane's are");
+        assert_eq!(list.unseen_problems_at(3, false), 0, "a pane that is gone wears no dot");
+        assert_eq!(list.forget_pane(3), 0, "a pane that has nothing in the list loses nothing");
+        assert_eq!(list.forget_pane(9), 0);
+        assert_eq!(list.len(), 3);
     }
 }

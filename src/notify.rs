@@ -572,6 +572,9 @@ struct Ledger {
     on_show: HashMap<String, String>,
     /// For each name that has buttons, what it offered when it was told: a press is checked against it.
     offers: HashMap<String, Offer>,
+    /// For each Manager, the name of the notification that says what its helpers did together (`Notifier::group`), by the Manager's tag. It is a place of its own: it takes
+    /// the place of nothing that the Manager's own pane is on show with (an ask), and nothing the Manager says takes its place.
+    groups: HashMap<String, String>,
 }
 
 impl Ledger {
@@ -587,6 +590,7 @@ impl Ledger {
             serial,
             on_show: HashMap::new(),
             offers: HashMap::new(),
+            groups: HashMap::new(),
         }
     }
 
@@ -605,7 +609,41 @@ impl Ledger {
     /// Every name on show, which are no longer.
     fn clear(&mut self) -> Vec<String> {
         self.offers.clear();
-        self.on_show.drain().map(|(_, name)| name).collect()
+        let singles = self.on_show.drain().map(|(_, name)| name);
+        singles.chain(self.groups.drain().map(|(_, name)| name)).collect()
+    }
+
+    /// The name that the notice of a Manager's helpers is told under, and whether it is new. One that is on show already is told again under its name, which the system shows as
+    /// an update: no banner and no sound.
+    fn group(&mut self, tag: &str) -> (String, bool) {
+        if let Some(name) = self.groups.get(tag) {
+            return (name.clone(), false);
+        }
+        self.serial += 1;
+        let name = format!("{tag}#{}", self.serial);
+        self.groups.insert(tag.to_string(), name.clone());
+        (name, true)
+    }
+
+    /// The banner on show for a pane, taken from the ledger when it is the line of an end and no ask: the Manager's notice speaks for that end from now on, and one line is enough
+    /// for it. The name is given back, to be taken away.
+    fn take_end(&mut self, tag: &str) -> Option<String> {
+        let name = self.on_show.get(tag)?;
+        if self.offers.get(name).is_some_and(|offer| offer.ask_id.is_some()) {
+            return None;
+        }
+        let name = self.on_show.remove(tag)?;
+        self.offers.remove(&name);
+        Some(name)
+    }
+
+    /// Everything on show for a pane that is closed: what its own banner is, and, where it is a Manager, what its helpers' notice is.
+    fn take_all(&mut self, tag: &str) -> Vec<String> {
+        let own = self.on_show.remove(tag);
+        if let Some(name) = &own {
+            self.offers.remove(name);
+        }
+        own.into_iter().chain(self.groups.remove(tag)).collect()
     }
 
     /// An ask is told under its own name: it is on show for its pane from now on, and the notification it takes the place of is
@@ -1030,6 +1068,61 @@ impl Notifier {
                 cx.dismiss(&name);
             }
         }
+    }
+
+    /// What a Manager's helpers did together, told as ONE notice in the Manager's name (`helpers`): `note` is the Manager's own, with the words of the count, and `helpers` are the panes
+    /// it speaks for. The first time it is a banner, and the line that the first of the helpers was told under its own name is taken away, since this notice speaks for that end now. Every
+    /// time after, it is the same notice told again under its name, which the system shows as an update, with no banner and no sound. It has a place of its own, so that what the
+    /// Manager's own pane is on show with (an ask) is never taken away by it. Whether anything was told.
+    pub fn group(&mut self, note: Note, helpers: &[u32], cx: &mut dyn Poster) -> bool {
+        let slot = note.tag();
+        let look = self.take_dress(&slot);
+        let (name, fresh) = self.ledger.group(&slot);
+        if fresh {
+            for helper in helpers {
+                if let Some(before) = self.ledger.take_end(&tag(note.machine.as_deref(), *helper))
+                    && self.system
+                {
+                    cx.dismiss(&before);
+                }
+            }
+            self.count += 1;
+            self.record(&note);
+        } else {
+            self.record_as("update", &note);
+        }
+        if self.system {
+            let notification = SystemNotification {
+                tag: SharedString::from(name),
+                title: SharedString::from(note.title.clone()),
+                body: SharedString::from(note.body.clone()),
+                actions: Actions::default().for_system(),
+            };
+            match &look {
+                Some(look) => cx.post_pictured(notification, look, picture::dot_of(note.kind)),
+                None => cx.post(notification),
+            }
+        }
+        #[cfg(test)]
+        {
+            self.last_picture = look.map(|look| (look, picture::dot_of(note.kind)));
+        }
+        self.last = Some(note);
+        true
+    }
+
+    /// A pane is closed: whatever is on show for it goes with it (what it told, and where it is a Manager what its helpers' notice told), since a press on it could only come to nothing.
+    /// What the system lets us take back is what this run told and has not been taken away since; a banner that the person put away, or that an earlier run of the program left in
+    /// the notification centre, is not ours to reach. How many were taken away.
+    pub fn forget_pane(&mut self, machine: Option<&str>, pane: u32, cx: &mut dyn Poster) -> usize {
+        let names = self.ledger.take_all(&tag(machine, pane));
+        for name in &names {
+            if self.system {
+                cx.dismiss(name);
+            }
+        }
+        self.withdrawn += names.len();
+        names.len()
     }
 
     pub fn last(&self) -> Option<&Note> {
@@ -1579,3 +1672,7 @@ mod test_notification_tests;
 // The sound that each state plays is picked, and Play lets a person hear one (`notifications.working_tone` and the three like it, b3507).
 #[cfg(test)]
 mod tone_pick_tests;
+// The ends of a Manager's helpers that come together are one notice (`workspace::helper_notice`), and what the system is told of it and of a pane that is closed.
+pub mod helpers;
+#[cfg(test)]
+mod helpers_tests;

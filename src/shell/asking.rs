@@ -273,9 +273,11 @@ impl Shell {
         self.workspace_of(&key.0).is_some_and(|workspace| workspace.read(cx).pane_muted(key.1))
     }
 
-    /// How many of the asks in the queue the Dock icon counts: every one but those of the panes of a muted tab.
+    /// How many of the asks in the queue the Dock icon counts: every one but those of the panes of a muted tab, and those of a computer that stays away (`computers_away`): the person
+    /// cannot answer what waits there, so it is no call on them. Those stay in the queue (nothing is said again when the computer is back) and are in the number again when it is.
     pub(super) fn counted_asks(&self, cx: &App) -> usize {
-        self.asks.ordered().into_iter().filter(|ask| !self.key_is_muted(&ask.key, cx)).count()
+        let away = self.computers_away(cx);
+        dock_count::counted_asks_of(self.asks.ordered().iter().map(|ask| (ask.key.0.as_deref(), self.key_is_muted(&ask.key, cx))), &away)
     }
 
     /// The ask that an agent is waiting with now, as it is known to every place.

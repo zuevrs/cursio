@@ -365,6 +365,7 @@ impl Workspace {
             head_revealed: HashSet::new(),
             heads_still: Default::default(),
             finish_told: HashSet::new(),
+            helper_ends: Default::default(),
             set_up_panes: HashMap::new(),
             open_repo: Default::default(),
             auto_clean: Default::default(),
@@ -1265,12 +1266,12 @@ impl Workspace {
     }
 
     /// Ends a pane's program and forgets the pane.
-    pub(super) fn drop_pane(&mut self, id: PaneId, cx: &gpui_kit::App) {
+    pub(super) fn drop_pane(&mut self, id: PaneId, cx: &mut Context<Self>) {
         self.drop_pane_as(id, Letting::End, cx);
     }
 
     /// Forgets a pane, and its program goes the way `letting` says: ended, or kept alive by the server for a tab that was closed (`closed_kept.rs`).
-    pub(super) fn drop_pane_as(&mut self, id: PaneId, letting: Letting, cx: &gpui_kit::App) {
+    pub(super) fn drop_pane_as(&mut self, id: PaneId, letting: Letting, cx: &mut Context<Self>) {
         forget_pane_hud(&self.hud_key(id));
         self.isolation_forget(id);
         // A row of the update notice that follows this pane's tab says that the tab was closed (`agent_update.rs`).
@@ -1280,8 +1281,10 @@ impl Workspace {
         // How long the Thread had been quiet is kept for the look that lets idle Threads sleep (`asleep_watch.rs`): a pane that is gone is not looked at again.
         self.idle_pane_gone(id);
         self.draft_edit_pane_gone(id);
-        // What the Thread said of its tool servers is kept to put its next words with: a pane that is closed says no more, and its notice stays in the list.
+        // What the Thread said of its tool servers is kept to put its next words with: a pane that is closed says no more.
         self.notices_list.told.remove(&id);
+        // What the pane told goes with it: its notices leave the list, and what is on show for it in the system is taken back (`pane_gone.rs`).
+        self.forget_what_pane_told(id, cx);
         // The place that the Tab key stops at in this pane's head is kept by the pane's name (`card_stop_handle`): a pane that is gone needs none, and the focus it was given goes with it.
         self.files.card.stops.borrow_mut().remove(&format!("pane-head-{id}"));
         // The folder made for a Thread that said nothing (`scratch_threads`) is asked before its pane goes, and taken away after: only where its program ends with the pane.

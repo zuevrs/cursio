@@ -220,6 +220,11 @@ impl Shell {
         key.0.as_deref().is_some_and(|name| self.is_polled(name, cx))
     }
 
+    /// The computers that are asked about and cannot be reached now (the ones that the rail has one entry for, `far_agents`): what waits there is for nobody to answer from here.
+    pub(super) fn computers_away(&self, cx: &App) -> Vec<&str> {
+        self.far.watches.iter().filter(|watch| watch.unreachable() && !self.linked(&watch.name, cx)).map(|watch| watch.name.as_str()).collect()
+    }
+
     /// What the rail has of the computers that are asked: their agents, and the entries of those that cannot be reached.
     pub(super) fn far_agents(&self, cx: &App) -> (Vec<rail::Agent>, Vec<rail::Agent>) {
         let now = Instant::now();
