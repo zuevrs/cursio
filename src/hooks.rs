@@ -115,12 +115,11 @@ pub(crate) fn patch_step(input: &Value) -> String {
 /// test`, `Read main.rs`.
 pub(crate) fn step(tool: &str, input: &Value) -> Option<String> {
     let field = |name: &str| input.get(name).and_then(Value::as_str).filter(|text| !text.trim().is_empty());
-    let first_line = |text: &str| text.lines().next().unwrap_or("").trim().to_string();
     let said = match tool {
         "apply_patch" => patch_step(input),
         "Bash" | "BashOutput" | "PowerShell" | "exec_command" | "shell" | "shell_command" => {
             match field("command").or_else(|| field("cmd")) {
-                Some(command) => format!("Ran {}", first_line(crate::activity::command_words(command))),
+                Some(command) => format!("Ran {}", crate::activity::script_title(command)),
                 None => "Ran a command".to_string(),
             }
         }

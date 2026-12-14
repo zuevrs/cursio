@@ -347,6 +347,22 @@ fn call_by_its_name(tool: &Tool, state: ToolState) -> Option<Said> {
     Some(Said { verb: verb.to_string(), object: object.to_string(), looks: None, raw: None })
 }
 
+/// The verbs that a call of a tool of the agent's own may begin with, which the row says in its own word (`Called`) and keeps out of what it names.
+const CALL_WORDS: &[&str] = &["call", "calling", "called"];
+
+/// The same, where the title is the agent's `Run` and the name of its tool (`run_named`).
+const CALL_OR_RUN_WORDS: &[&str] = &["call", "calling", "called", "run"];
+
+/// The name of the tool that a title of a call of the kind `other` words as `Run NAME` and nothing more: Antigravity titles each call of a tool of its own so (SEEN on 1.5.14, `Run schedule`),
+/// and the same words are the question that asks leave for the call (`Run schedule?`), which stays as the agent said it. The row names the tool once: `Called schedule`, not `Run schedule`
+/// or `Called Run schedule`. That agent tells no input in words for such a call (`args` is none), so the title alone says it is a call of a tool. A title with more words after `Run` says
+/// what the call does (`Run the tests`), and is left as it came.
+fn run_named(title: &str) -> Option<&str> {
+    let (verb, name) = title.trim().split_once(char::is_whitespace)?;
+    let name = name.trim();
+    (verb.eq_ignore_ascii_case("run") && !name.is_empty() && !name.contains(char::is_whitespace)).then_some(name)
+}
+
 /// `words`, and what else the row of the call is told (`Said`).
 pub fn said(tool: &Tool, state: ToolState) -> Said {
     if let Some(row) = call_by_its_name(tool, state) {
@@ -382,13 +398,14 @@ pub fn said(tool: &Tool, state: ToolState) -> Said {
             tr!("Searching the web"),
             if state == ToolState::Stopped { tr!("Search the web") } else { tr!("Searched the web") },
         ),
-        "call" => (&["call", "calling", "called"], tr!("Calling"), tr!("Called")),
+        "call" => (CALL_WORDS, tr!("Calling"), tr!("Called")),
         "other"
             if first_word(title).is_some_and(|word| matches!(word.as_str(), "call" | "calling" | "called"))
                 || (server_of(title).is_none()
-                    && (tool.args.is_some() || (!title.is_empty() && !title.contains(char::is_whitespace)))) =>
+                    && (tool.args.is_some() || run_named(title).is_some() || (!title.is_empty() && !title.contains(char::is_whitespace)))) =>
         {
-            (&["call", "calling", "called"], tr!("Calling"), if state == ToolState::Failed { tr!(CALL_ATTEMPTED) } else { tr!("Called") })
+            let verbs = if run_named(title).is_some() { CALL_OR_RUN_WORDS } else { CALL_WORDS };
+            (verbs, tr!("Calling"), if state == ToolState::Failed { tr!(CALL_ATTEMPTED) } else { tr!("Called") })
         }
         _ => (&[], "", ""),
     };
@@ -2063,6 +2080,8 @@ mod attempted_tests;
 mod deed_tests;
 #[cfg(test)]
 mod deed_pane_tests;
+#[cfg(test)]
+mod run_named_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

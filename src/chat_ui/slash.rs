@@ -59,9 +59,9 @@ impl ChatView {
                 self.run_own(which, &words, text, &talk, window, cx);
                 true
             }
+            // Nothing was done with the words, so they stay in the field, and the Thread says why once: Return pressed again over them is the same answer, not the same line twice.
             Said::Cannot(why) => {
-                self.quiet(&why, cx);
-                self.spent(text, window, cx);
+                self.quiet_once(&why, cx);
                 true
             }
             Said::Away(name) => {
@@ -127,6 +127,11 @@ impl ChatView {
                 self.quiet_once(tr!("Ask on the side: it takes words, not files."), cx);
                 true
             }
+            // A command of the window's that this Thread cannot run says why with files in the message as without them, and is no words for the model: the words and the files stay.
+            Said::Cannot(why) => {
+                self.quiet_once(&why, cx);
+                true
+            }
             _ => false,
         }
     }
@@ -173,10 +178,9 @@ impl ChatView {
                 self.open_sheet(*sheet, "", window, cx);
                 true
             }
-            // A command that this Thread cannot run says why, as the same line sent does (`run_typed`), and no other row is run in its place.
+            // A command that this Thread cannot run says why, as the same line sent does (`run_typed`), and no other row is run in its place. The words stay in the field.
             Offer::Cannot(refusal) => {
-                self.quiet(&refusal.why, cx);
-                self.spent(&text, window, cx);
+                self.quiet_once(&refusal.why, cx);
                 true
             }
             _ => false,

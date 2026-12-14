@@ -2866,10 +2866,24 @@ impl Transcript {
 }
 
 /// Whether `update` is a bare word for a call: an update of a call (not its beginning, and not the call that a question names, which says no `sessionUpdate`) that
-/// names the call and how it stands and has nothing else in it, no title, kind, input, output, content, place or note of its own.
+/// names the call and how it stands and has nothing else in it, no title, kind, input, output, content, place or note of its own. The adapter's note that a call went to the
+/// background (`is_task_note`) says how the call stands and nothing of what it is, so it is no note of the call's own.
 fn is_bare_word(update: &Value) -> bool {
     text(update, "sessionUpdate") == Some("tool_call_update")
-        && update.as_object().is_some_and(|fields| fields.iter().all(|(key, value)| matches!(key.as_str(), "sessionUpdate" | "toolCallId" | "status") || is_empty_word(value)))
+        && update.as_object().is_some_and(|fields| {
+            fields.iter().all(|(key, value)| matches!(key.as_str(), "sessionUpdate" | "toolCallId" | "status") || is_empty_word(value) || (key == "_meta" && is_task_note(value)))
+        })
+}
+
+/// Whether a `_meta` holds nothing but the note of the async tasks that the adapters of Codex and Claude Code write (`jetbrains.air.asyncTasks`, the extension that a card names in
+/// `VendorSpec::air`). Codex says `backgrounded` so of a shell that its helper put in the background, in a word for a call of the helper's own session that this Thread never saw
+/// begin: the job itself is told by the roster (`async_task_spawned`), and a card of the call would only be called "tool call".
+fn is_task_note(meta: &Value) -> bool {
+    /// What an object says under `key`, where `key` is all that it says.
+    fn only<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
+        value.as_object().filter(|fields| fields.len() == 1).and_then(|fields| fields.get(key))
+    }
+    only(meta, "jetbrains").and_then(|vendor| only(vendor, "air")).is_some_and(|air| only(air, "asyncTasks").is_some())
 }
 
 /// Whether a field of an update says nothing: it is null, or an empty text, list or object.

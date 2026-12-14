@@ -19,6 +19,8 @@ use std::time::Duration;
 // The shell and the folder that are put before a command, and the commands that only look (a cat, an ls, an rg): `command_words` and the rows.
 mod inspect;
 pub use inspect::{Looks, inspection};
+mod script_title;
+pub use script_title::script_title;
 
 /// The kind that says a call starts a child agent (see `acp::child`).
 pub const SUBAGENT: &str = "subagent";
@@ -423,7 +425,8 @@ pub fn without_wrapping_ticks(text: &str) -> &str {
 /// is `python3 report.py`, `CI=1 cargo test` is `cargo test`). A wrapper, a folder and an assignment set the script up and say nothing of what
 /// it does: a row, a pill and a line that began with one said `Ran rounds='/Users/...'` and a person could not tell what had run (b720). The
 /// row of the Thread, the pill over the field, the live line and the hooks' words all ask this one function; the command as it was worded is
-/// what the card of the row opens to. A command that is nothing but these, or that goes on in a way that is not read here (a pipe, a `&` or a
+/// what the card of the row opens to. A script of many lines is read the same way line by line: the lines that only set it up (a blank one, a comment, `set -e`,
+/// `export CI=1`, `cd DIR`, a bare assignment) are not what it does (`script_title`). A command that is nothing but these, or that goes on in a way that is not read here (a pipe, a `&` or a
 /// bracket after an assignment, a shell line that takes arguments or is put together from pieces), is left whole.
 pub fn command_words(command: &str) -> &str {
     let whole = without_wrapping_ticks(command.trim()).trim();
@@ -436,6 +439,8 @@ pub fn command_words(command: &str) -> &str {
         } else if let Some(after) = after_assignment(rest) {
             let after = after.trim_start();
             rest = after.strip_prefix("&&").or_else(|| after.strip_prefix(';')).unwrap_or(after).trim_start();
+        } else if let Some(after) = script_title::after_setup_lines(rest) {
+            rest = after;
         } else {
             break;
         }
@@ -1813,6 +1818,8 @@ mod refused_asks_tests;
 mod stop_words_tests;
 #[cfg(test)]
 mod wrap_ticks_tests;
+#[cfg(test)]
+mod script_title_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

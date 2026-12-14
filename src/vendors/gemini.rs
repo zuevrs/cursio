@@ -523,9 +523,11 @@ impl VendorAcpQuirks for GeminiQuirks {
     /// The call of a command that Gemini CLI moved to the background ends with words that end in the key of ITS screen, which shows what the command prints (`Command moved to background (PID: 79292). Output
     /// hidden. Press Ctrl+B to view.`, SEEN on 0.68.0): the row says them without that sentence, as the agent's words for what it did, and the key is no key of this window. Only that sentence, at the end of the words
     /// that begin so, is left out.
+    ///
+    /// The call that tells the topic (`topic_of`) ends with a note that its adapter writes in Markdown for its model; the row says the same words as plain lines (`plain_topic`).
     fn result_without_marks(&self, update: &Value) -> Option<Value> {
         if text(update, "status") == Some("completed") {
-            return without_the_key_of_its_screen(update);
+            return without_the_key_of_its_screen(update).or_else(|| topic_in_plain_lines(update));
         }
         if text(update, "status") != Some("failed") {
             return None;
@@ -587,6 +589,100 @@ fn topic_of(call: &CallWords<'_>) -> Option<String> {
     }
     let topic = call.title.trim().strip_prefix("Update topic to:")?.trim().strip_prefix('"')?.strip_suffix('"')?.trim();
     (!topic.is_empty() && !topic.contains(char::is_control)).then(|| topic.to_string())
+}
+
+/// The update that ends the call that tells the topic, with the words of its note said as plain lines (`plain_topic`); `None` for an update with no such note, which is left as it came.
+fn topic_in_plain_lines(update: &Value) -> Option<Value> {
+    let mut said = update.clone();
+    let mut mended = false;
+    for block in said.get_mut("content")?.as_array_mut()? {
+        let at = if block.get("content").is_some() { "/content/text" } else { "/text" };
+        let Some(words) = block.pointer_mut(at) else { continue };
+        let Some(plain) = words.as_str().and_then(plain_topic) else { continue };
+        *words = Value::String(plain);
+        mended = true;
+    }
+    mended.then_some(said)
+}
+
+/// The note that ends the call that tells the topic, as plain lines. SEEN on 0.68.0 in two real runs (`captures/gemini-2026-12-11-edit`, calls T1 and T6): the adapter writes the note for its model in Markdown, a
+/// heading with a mark of its own and the topic in bold (`## ... Topic: **Creating and editing big.txt**`), the summary under a bold `**Summary:**`, and a quote that opens with the tag of its kind (`> [!STRATEGY]`) and holds the intent
+/// (`> **Intent:** ...`). A row shows lines, so the marks of the Markdown were lines of its own in it. They are taken out and nothing else is: the marks of a heading (`##`), the pairs of `**` round words, the marks of a quote
+/// (`>`) and the line that is only the tag of a quote's kind; every word, the other lines, a list's own marks and a `**` that has no closing one stay, and a run of blank lines is one. `None` for any text whose first line
+/// with words is no heading that says `Topic:`, which is left as it came.
+fn plain_topic(words: &str) -> Option<String> {
+    let first = words.lines().find(|line| !line.trim().is_empty())?;
+    let heading = without_heading_marks(first);
+    if heading.len() == first.len() || !heading.trim_start_matches(|ch: char| !ch.is_alphanumeric()).starts_with("Topic:") {
+        return None;
+    }
+    let mut lines: Vec<String> = Vec::new();
+    for line in words.lines() {
+        let line = line.trim_end();
+        let (quoted, line) = match unquoted(line) {
+            Some(inner) => (true, inner),
+            None => (false, line),
+        };
+        // The tag of the kind of a quote is a mark and no words.
+        if quoted && is_quote_tag(line) {
+            continue;
+        }
+        let plain = without_bold_marks(without_heading_marks(line));
+        let blank = plain.trim().is_empty();
+        if blank && lines.last().is_none_or(String::is_empty) {
+            continue;
+        }
+        lines.push(if blank { String::new() } else { plain });
+    }
+    while lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    Some(lines.join("\n"))
+}
+
+/// A line of a quote without the marks of the quote (`>`, one space after each, and the marks of a quote inside it); `None` for a line that is no quote's.
+fn unquoted(line: &str) -> Option<&str> {
+    let mut rest = line.trim_start().strip_prefix('>')?;
+    loop {
+        rest = rest.strip_prefix(' ').unwrap_or(rest);
+        match rest.trim_start().strip_prefix('>') {
+            Some(deeper) => rest = deeper,
+            None => return Some(rest),
+        }
+    }
+}
+
+/// Whether a line of a quote is only the tag of its kind (`[!STRATEGY]`): `[!`, a name of letters, digits, `_` and `-`, and `]`.
+fn is_quote_tag(line: &str) -> bool {
+    line.trim().strip_prefix("[!").and_then(|rest| rest.strip_suffix(']')).is_some_and(|name| !name.is_empty() && name.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-')))
+}
+
+/// A line of a heading without the marks of the heading: one to six `#` and the space after them. A line whose `#` is no heading's (no space after it, or seven of them) is left as it is.
+fn without_heading_marks(line: &str) -> &str {
+    let marks = line.len() - line.trim_start_matches('#').len();
+    match line[marks..].strip_prefix(' ') {
+        Some(rest) if (1..=6).contains(&marks) => rest.trim_start(),
+        _ => line,
+    }
+}
+
+/// A line without the marks of its bold words: each `**` that has a closing `**` after words, and that one. A `**` that is never closed and a pair with nothing between them are text and stay.
+fn without_bold_marks(line: &str) -> String {
+    let mut plain = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(open) = rest.find("**") {
+        let after = &rest[open + 2..];
+        match after.find("**") {
+            Some(close) if close > 0 => {
+                plain.push_str(&rest[..open]);
+                plain.push_str(&after[..close]);
+                rest = &after[close + 2..];
+            }
+            _ => break,
+        }
+    }
+    plain.push_str(rest);
+    plain
 }
 
 /// The one line that the error of a call of a tool of a server holds, where `words` is the wrapper that Gemini CLI says it in: `MCP tool 'NAME' reported tool error for function call: CALL with response: [{"functionResponse":

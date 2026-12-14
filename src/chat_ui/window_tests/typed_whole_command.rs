@@ -47,12 +47,35 @@ fn fork_typed_where_no_message_is_written_yet_says_so_when_return_takes_its_row_
         // Return, as the key does it: the row that is picked is taken, and it is not the show that has the letters in its name.
         view.update(cx, |view, cx| view.offer_accept(None, window, cx));
         assert_eq!(quiet_notes(&terminal, cx), [reason.clone()], "the Thread says why, once, and no show was started");
-        assert_eq!(view.read(cx).draft(cx), "", "the line leaves the field as a sent one does");
+        // Mended to the new fact: a command that cannot run did nothing with the words, so they stay in the field (the words of a model that names none stay, and so do those of a side that
+        // cannot be asked), where they were taken for a line that was sent and left it.
+        assert_eq!(view.read(cx).draft(cx), "/fork", "the words stay in the field: nothing was done with them");
         assert!(view.read(cx).offers().is_none());
+        assert!(said_so().is_empty(), "nothing was said to the agent: {:?}", said_so());
+        // Return over the words that stayed is the sent line: the same answer, and the Thread does not say the same line twice.
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(quiet_notes(&terminal, cx), [reason.clone()], "the same reason is not put in the Thread again");
+        assert_eq!(view.read(cx).draft(cx), "/fork");
         assert!(said_so().is_empty(), "nothing was said to the agent: {:?}", said_so());
     })
     .unwrap();
     assert!(seen.borrow().is_empty(), "nothing was started, branched or opened: {:?}", seen.borrow());
+}
+
+#[gpui_kit::test]
+fn a_command_that_cannot_run_typed_with_a_file_in_the_message_says_why_and_is_no_words_for_the_agent(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = claude(cx, 0);
+    let reason = why(&view, "/fork", cx);
+    forget_told();
+    view.update(cx, |view, _| view.files.push(Attached { path: "/w/notes.txt".into(), size: 12, lines: Some(1), pill: None }));
+    cx.update_window(handle, |_, window, cx| {
+        write_and_send(&view, "/fork", window, cx);
+        assert_eq!(quiet_notes(&terminal, cx), [reason.clone()], "the Thread says why");
+        assert_eq!(view.read(cx).draft(cx), "/fork", "the words stay");
+        assert_eq!(view.read(cx).files.len(), 1, "and so does the file");
+    })
+    .unwrap();
+    assert!(said_so().is_empty(), "the line is no words for the agent: {:?}", said_so());
 }
 
 #[gpui_kit::test]
@@ -72,7 +95,8 @@ fn ask_typed_where_the_agent_has_no_ask_mode_says_so_and_takes_no_command_that_h
         assert_eq!((rows.first().map(String::as_str), at), (Some("/ask"), 0), "{rows:?}");
         view.update(cx, |view, cx| view.offer_accept(None, window, cx));
         assert_eq!(quiet_notes(&terminal, cx), [reason.clone()]);
-        assert_eq!(view.read(cx).draft(cx), "");
+        // Mended to the new fact (see the test of `/fork`): the words stay in the field.
+        assert_eq!(view.read(cx).draft(cx), "/ask");
         assert!(said_so().is_empty(), "{:?}", said_so());
     })
     .unwrap();

@@ -318,7 +318,8 @@ impl VendorAcpQuirks for HermesQuirks {
     /// A call that hands work to helpers (`delegate_task`), and the update that says it was dispatched, worded as every agent's helper call is (`delegation_call`, `dispatch_update`). A call of any other title, and an update
     /// that says anything other than `dispatched`, are left as they came. The first frame of a shell call is read here as well (`terminal_call`), though it is no helper's: its title carries the agent's own count of the
     /// commands that follow the first, and only the command that the same frame holds can say whether that end is the agent's or the person's, which `reword_call` is not given. So is the first frame of a call
-    /// that runs Python (`code_call`): the code that names it is in the text of that frame and `reword_call` is not given the text.
+    /// that runs Python (`code_call`): the code that names it is in the text of that frame and `reword_call` is not given the text. And so are the two frames of a call that looks at an image (`vision_call`, `vision_end`):
+    /// the image that names it is in the text of the first.
     fn helper_frame(&self, update: &Value, earlier: Option<Earlier<'_>>) -> Option<HelperFrame> {
         // The update that says the helpers were dispatched is read only for a call that was told as a delegation (its input holds the goals), so that words that only look like it, in the result of another call, are left as they are.
         let delegated = earlier.is_some_and(|call| call.input.is_some_and(|input| input.get("prompt").is_some()));
@@ -327,7 +328,13 @@ impl VendorAcpQuirks for HermesQuirks {
         if let Some(frame) = dispatched.as_ref().and_then(|worded| launched(update, worded.clone())) {
             return Some(frame);
         }
-        dispatched.or_else(|| delegation_call(update)).or_else(|| terminal_call(update)).or_else(|| code_call(update)).map(|update| HelperFrame::Said { update, fact: None })
+        dispatched
+            .or_else(|| delegation_call(update))
+            .or_else(|| terminal_call(update))
+            .or_else(|| code_call(update))
+            .or_else(|| vision_call(update))
+            .or_else(|| vision_end(update))
+            .map(|update| HelperFrame::Said { update, fact: None })
     }
 
     /// SEEN on 0.23.6 (the real wire of 2026-12-06, `traces/hermes/hermes_helper.jsonl`, three delegations): the call that hands work to helpers is answered at once as `dispatched` in the `background`, with the ids of the
@@ -833,6 +840,47 @@ fn code_call(update: &Value) -> Option<Value> {
     let title = first_code_line(&said).filter(|line| !line.contains(char::is_control)).unwrap_or(named);
     let mut frame = update.as_object()?.clone();
     frame.insert("title".into(), json!(title));
+    Some(Value::Object(frame))
+}
+
+/// How the title of a call that looks at an image begins: the agent's name for the tool and a colon, then the question that it asked of the image (`vision_analyze: Describe this image in one sentence.`).
+const VISION: &str = "vision_analyze:";
+
+/// The words that end a call that looked at an image: a mark, the name of the agent's tool and `completed`. They say what the row says by its end already (SEEN on 1.0.0, `captures/hermes-1.0.0-image`).
+const VISION_END: &str = "\u{2705} vision_analyze completed";
+
+/// The first frame of a call that looks at an image, said as the Thread says a read of a file (`Reworded::read`, which is what the card of Antigravity makes of the read of a picture that a person sent): the image
+/// is what the row names, in place of the agent's own name for its tool and its question (`Read vision_analyze: Describe this image in one sentence.`). The call has no input; the text of its first frame is the
+/// JSON of what it was given, `image_url` and `question` (SEEN on 1.0.0), and the card says the question in place of that JSON. `None` for any other frame, for a call of another kind and for text that is no such JSON.
+fn vision_call(update: &Value) -> Option<Value> {
+    if text(update, "sessionUpdate")? != "tool_call" || text(update, "kind")? != "read" || !text(update, "title")?.trim().starts_with(VISION) {
+        return None;
+    }
+    let given: Value = serde_json::from_str(said_in(update).trim()).ok().filter(Value::is_object)?;
+    let title = Reworded::read(text(&given, "image_url")?)?.title;
+    let mut frame = update.as_object()?.clone();
+    frame.insert("title".into(), json!(title));
+    match text(&given, "question").map(str::trim).filter(|question| !question.is_empty()) {
+        Some(question) => frame.insert("content".into(), json!([{ "type": "content", "content": { "type": "text", "text": question } }])),
+        None => frame.remove("content"),
+    };
+    Some(Value::Object(frame))
+}
+
+/// The end of a call that looks at an image, when its one block of words is the line that says it is over (`VISION_END`): the telling without its words. A telling that has no `content` leaves the words that the call
+/// stood with as they were (the question, `vision_call`), where one that has an empty list takes them away. `None` for any other frame.
+fn vision_end(update: &Value) -> Option<Value> {
+    if text(update, "sessionUpdate")? != "tool_call_update" {
+        return None;
+    }
+    let [block] = update.get("content")?.as_array()?.as_slice() else {
+        return None;
+    };
+    if block.get("content").unwrap_or(block).get("text").and_then(Value::as_str)?.trim() != VISION_END {
+        return None;
+    }
+    let mut frame = update.as_object()?.clone();
+    frame.remove("content");
     Some(Value::Object(frame))
 }
 

@@ -234,3 +234,79 @@ fn the_reason_of_a_command_that_cannot_run_is_in_russian_for_every_reason_the_ta
         assert_eq!(said(&talk, &[], &format!("/{word}")), Said::Cannot(row.why.clone()), "{state}: the Thread says the same words as the row");
     }
 }
+
+/// What Return does with a line that begins with a slash and is a command of the window's own, in a Thread: the Thread says why it cannot (and the window leaves the words in the field, runs
+/// nothing and puts nothing in the field in its place), the command is run, or the line is words for the agent, as it was typed.
+#[derive(Debug, PartialEq)]
+enum Return {
+    Says(String),
+    Runs(Builtin),
+    Sent,
+}
+
+fn on_return(talk: &Talk, typed: &str) -> Return {
+    match said(talk, &[], typed) {
+        Said::Cannot(why) => Return::Says(why),
+        Said::Own(which, _) => Return::Runs(which),
+        Said::Agent => Return::Sent,
+        other => panic!("{typed}: no command of the window's own is answered so: {other:?}"),
+    }
+}
+
+/// What a command needs of a Thread to be run, besides that it is ready.
+#[derive(Clone, Copy)]
+enum Needs {
+    /// A message that the agent has taken: there is something to branch from and to go back to.
+    Message,
+    /// A message, and a program of the agent's own for the pane to start the branch with.
+    MessageAndProgram,
+    /// A program of the agent's own for the pane to start the next Thread with.
+    Program,
+}
+
+#[test]
+fn return_over_a_typed_command_that_cannot_run_says_why_in_every_agent_and_however_it_was_typed() {
+    // The ways to type each command: as it is, in capitals, with words after it, and by the other name that it answers to.
+    let lines = [
+        ("/fork", Builtin::Fork, Needs::MessageAndProgram),
+        ("/FORK", Builtin::Fork, Needs::MessageAndProgram),
+        ("/fork now", Builtin::Fork, Needs::MessageAndProgram),
+        ("/undo", Builtin::Undo, Needs::Message),
+        ("/revert", Builtin::Undo, Needs::Message),
+        ("/Undo please", Builtin::Undo, Needs::Message),
+        ("/new", Builtin::New, Needs::Program),
+        ("/clear", Builtin::New, Needs::Program),
+    ];
+    // Every agent of the cards, and one that has none (a custom ACP server, which has no program of its own for the pane to start a Thread or a branch with).
+    let mut families: Vec<String> = crate::vendors::all().iter().map(|id| id.spec().display_name.to_string()).collect();
+    families.push("Helper".into());
+    assert!(crate::sessions::Product::named("Helper").is_none() && crate::sessions::Product::named("Claude Code").is_some());
+    for who in &families {
+        let settings = told(who).unwrap_or_default();
+        let program = crate::sessions::Product::named(who).is_some();
+        for started in [false, true] {
+            let talk = thread(who, settings.clone(), started, false);
+            for (typed, which, needs) in lines {
+                let can = match needs {
+                    Needs::Message => started,
+                    Needs::MessageAndProgram => started && program,
+                    Needs::Program => program,
+                };
+                let state = format!("{who}, {}: {typed}", if started { "a message" } else { "no message" });
+                if can {
+                    assert_eq!(on_return(&talk, typed), Return::Runs(which), "{state}");
+                } else {
+                    // It says why, in the words that the menu's refusal has (the table above), and the line is no words for the agent.
+                    assert_eq!(on_return(&talk, typed), Return::Says(cannot(which, &talk)), "{state}");
+                }
+            }
+        }
+    }
+    // `/ask` is words for an agent that has no ask mode, and is run where the agent has one: the agents of the table that were seen to have none and one.
+    for (who, runs) in [("Claude Code", false), ("Codex", false), ("OpenCode", false), ("Cursor Agent", true)] {
+        let talk = thread(who, told(who).expect("a saved session start of the agent"), true, false);
+        let found = on_return(&talk, "/ask");
+        assert_eq!(found, if runs { Return::Runs(Builtin::Ask) } else { Return::Sent }, "{who}");
+        assert_eq!(on_return(&talk, "/ASK why"), found, "{who}: capitals and words after it change nothing");
+    }
+}

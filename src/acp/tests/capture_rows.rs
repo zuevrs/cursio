@@ -50,6 +50,13 @@ mod failed_words;
 mod refused_changes;
 // What the ring of the context says after each line of the recorded runs of Claude Code: a count that was said is not taken back, and what the session cost does not go.
 mod ring_trail;
+// The rows and the questions of the tools that an agent has of its own and that the window has no card for. It reads the rows as the window words them (`chat_tools`), which the build with no window does not have.
+#[cfg(feature = "gui")]
+mod own_tool_rows;
+// What the opened card of Gemini CLI's topic call says: the note that its adapter writes in Markdown, as plain lines.
+mod gemini_topic_card;
+// What the Thread shows of the shell that Codex's helper put in the background after a Stop: the roster's job, and no row called "tool call".
+mod helper_after_stop;
 
 /// The folder of the recordings.
 fn folder() -> PathBuf {
@@ -106,7 +113,7 @@ const CASES: &[Case] = &[
     Case { name: "codex-2.13.0-command-stopped-helper", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
     Case { name: "codex-2.13.0-helper-running-stop", vendor: VendorId::Codex, no_row: &[], at_work: &[
         ("T1", "the turn was stopped while it ran and the agent never said how it ended: the Thread ends such a call with its turn (`ChatLog::settle_tools`), and only a helper that the roster says runs apart is kept"),
-        ("T2", "a shell that the helper put in the background, told by a bare word and by the roster only (`async_task_spawned`, `async_task_state_update`): the agent says the job's end in the roster, never on the call, and nothing ends the call's row: a fault, left turning (see `left_at_work`)"),
+        ("T2", "a shell that the helper put in the background, told by a word with only the adapter's note in it and by the roster (`async_task_spawned`, `async_task_state_update`): the agent says the job's end in the roster, never on the call, and the Thread has no row of the call, for the note says nothing of what it is: the roster's job is its one row (see `left_at_work`, `helper_after_stop`)"),
     ], known: &[] },
     Case { name: "codex-2.13.0-helper-spawn-wait-close", vendor: VendorId::Codex, no_row: &[], at_work: &[
         ("T1", "the call that began a helper: this agent tells the helper's end in the calls that follow (`wait`, `closeAgent`), not on this one, and the Thread ends the call at the end of its turn (`ChatLog::settle_children`)"),

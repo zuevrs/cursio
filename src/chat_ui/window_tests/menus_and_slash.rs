@@ -1277,6 +1277,9 @@ fn an_agent_with_no_terminal_of_its_own_has_nowhere_to_go_for_a_screen_and_no_ne
         assert!(said_so().is_empty(), "{:?}", said_so());
         // Thread has its capital (fix6_thread_capital).
         assert_eq!(quiet_notes(&terminal, cx), ["/setup is not available in a Thread with Helper.", "Helper has no terminal to start a new Thread in."]);
+        // Mended to the new fact: `/new` cannot be run here and did nothing with the words, so they stay in the field; it is emptied by hand before the next word is begun.
+        assert_eq!(view.read(cx).draft(cx), "/new");
+        view.update(cx, |view, cx| view.clear_field(window, cx));
         // Choosing the row in the list says the same, and opens nothing.
         view.update(cx, |view, cx| view.add_text("/the", window, cx));
     })
@@ -1353,6 +1356,8 @@ fn a_command_of_the_window_that_this_thread_cannot_run_says_why_and_is_not_said_
         write_and_send(&view, "/undo", window, cx);
         assert!(said_so().is_empty(), "{:?}", said_so());
         assert_eq!(quiet_notes(&terminal, cx), ["Claude has no fast mode to switch.", "There is no message yet to go back to."]);
+        // A command that cannot be run did nothing with the words, so they stay in the field, as those of a model that names none do (next).
+        assert_eq!(view.read(cx).draft(cx), "/undo");
         // Words that name no model leave the field as it is, and say so.
         write_and_send(&view, "/model zzz", window, cx);
         assert_eq!(view.read(cx).draft(cx), "/model zzz");

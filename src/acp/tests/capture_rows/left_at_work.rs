@@ -15,6 +15,9 @@ enum Reading {
     Held,
     /// The window reads it as at work with nothing to say that it is: a wheel that turns for good. A known fault, filed.
     Wheel,
+    /// The Thread has no row for the call, and the job of the roster that names it is the call's one row (the tray's): the agent's only word of the call says nothing of what it is, and a card
+    /// made of it would be called "tool call". The roster ends the job, and its word is where the call's story ends.
+    Roster,
 }
 
 /// The decision for each call that a recording leaves at work: the recording, the call, and what the Thread does with it.
@@ -22,10 +25,11 @@ const DECISIONS: [(&str, &str, Reading); 7] = [
     // Antigravity ends its turns while a command or a schedule that it put apart goes on, and says the end later; the Thread does not wait for a word that may never come.
     ("antigravity-1.5.14-command-permission-second-prompt", "T1", Reading::Over),
     ("antigravity-1.5.14-run-and-schedule", "T2", Reading::Over),
-    // Codex says a helper's end in its roster, not on the call: the call that the Stop cut is over. A shell that its helper put in the background is told by a bare word and by the roster (`async_task_spawned`,
-    // `async_task_state_update`): its job ends in the roster, and that end is the end of its row (`VendorAcpQuirks::task_end_ends_its_call`), which was left turning before.
+    // Codex says a helper's end in its roster, not on the call: the call that the Stop cut is over. A shell that its helper put in the background is told by a word with only the adapter's note in it and by the
+    // roster (`async_task_spawned`, `async_task_state_update`): the roster's job is its one row and ends by the roster's word. Mended to the new fact: the note made a row called "tool call" (it was
+    // `Reading::Over` once the roster's end had ended that row), and it makes none now (`transcript::is_task_note`), so the Thread has no row of the call to read.
     ("codex-2.13.0-helper-running-stop", "T1", Reading::Over),
-    ("codex-2.13.0-helper-running-stop", "T2", Reading::Over),
+    ("codex-2.13.0-helper-running-stop", "T2", Reading::Roster),
     ("codex-2.13.0-helper-spawn-wait-close", "T1", Reading::Over),
     // Devin leaves a command running after its turn and after a Stop, and its roster keeps the job: the call's row is over with its turn. A step of its helper that is never ended is closed with the helper's card.
     ("devin-3000.14-background-command-cancel", "T1", Reading::Over),
@@ -84,6 +88,12 @@ fn readings() -> Vec<(&'static str, &'static str, Reading, String)> {
             let nested = format!(":{id}");
             let found = log.items.iter().position(|item| matches!(item, chat::Item::Tool(row) if row.id == *id || row.id.ends_with(&nested)));
             let Some(at) = found else {
+                // A call with no row of the Thread that a job of the roster names has the roster's row for its own.
+                if log.subagents.iter().any(|sub| sub.parent_call.as_deref() == Some(*id)) {
+                    let line = format!("{} {id}: the Thread has no row for it; the roster names it: {}", case.name, roster_of(log, id));
+                    out.push((case.name, *id, Reading::Roster, line));
+                    continue;
+                }
                 panic!("{} {id}: the table says the agent never ends this call and the Thread has no row for it at all", case.name);
             };
             let chat::Item::Tool(row) = &log.items[at] else { continue };
