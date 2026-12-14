@@ -34,8 +34,18 @@ const MEMO_FOR: Duration = Duration::from_secs(60);
 /// one that said no version that reads). A shell that names another copy since is another question, whatever the minute says.
 static MEMO: Mutex<Option<(Instant, u64, Option<Line>)>> = Mutex::new(None);
 
-/// Whether a thread is asking the program now: one at a time, however often `Line::here` is asked while it runs.
+/// Whether a thread is asking the program now: one at a time, however often `Line::here` is asked while it runs. The thread that asks clears it however it ends (`Asking`).
 static ASKING: AtomicBool = AtomicBool::new(false);
+
+/// Clears `ASKING` when it is dropped, which a thread that panics does as it unwinds: an ask that failed that way must not leave the window believing for the rest of the run that one is still on its
+/// way, for nothing would ask the program again and the line would stay what it was.
+struct Asking;
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        ASKING.store(false, Ordering::Release);
+    }
+}
 
 thread_local! {
     /// What a test says the program is, for its own thread (`forced`); nothing outside a test ever sets it.
@@ -143,16 +153,22 @@ fn remember(line: Option<Line>) {
     }
 }
 
+/// Runs `ask` on a thread of its own, which has set `ASKING` before it is started and clears it when `ask` is over, whether `ask` returns or panics (`Asking`).
+fn spawn_asking(ask: impl FnOnce() + Send + 'static) -> std::io::Result<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new().name("opencode-program-line".into()).spawn(move || {
+        let _asking = Asking;
+        ask();
+    })
+}
+
 /// Asks the program in the background and remembers what it said, one ask at a time: a window never waits for a program to say its version.
 fn ask_in_the_background(program: PathBuf) {
     // A test starts no program and reads no folder of Cursio's own: what `Line::here` says in a test is what the test forced (`forced`).
     if cfg!(test) || ASKING.swap(true, Ordering::AcqRel) {
         return;
     }
-    let started = std::thread::Builder::new().name("opencode-program-line".into()).spawn(move || {
-        remember(learn(&kept_in(), &program, crate::catalogue::VERSION_WITHIN));
-        ASKING.store(false, Ordering::Release);
-    });
+    let started = spawn_asking(move || remember(learn(&kept_in(), &program, crate::catalogue::VERSION_WITHIN)));
+    // A thread that could not be started has no end to clear the flag at.
     if started.is_err() {
         ASKING.store(false, Ordering::Release);
     }
@@ -401,6 +417,22 @@ mod tests {
         let said = look_walking(&file);
         assert!(asked_by_this_thread() > before, "the thread that may wait is the one that walks the folders for the program");
         assert_eq!((said.now, said.line()), (Some(Line::Two), Line::Two), "it is told the line that is kept for the file that its walk found");
+    }
+
+    /// The flag that says a program is being asked is cleared however the ask ends. An ask that panics left it set, and from then on the window took one to be on its way for as long as it ran: the
+    /// program was never asked again, and the line stayed what it was.
+    #[test]
+    fn the_flag_of_an_ask_that_is_on_its_way_is_cleared_when_the_asker_panics_as_when_it_returns() {
+        let _own = own_memory();
+        // However this test ends, the flag is not left set for a test beside it (`own_memory` holds the others off while it runs, and the guard clears it).
+        ASKING.store(true, Ordering::Release);
+        let _clear = Asking;
+        let failed = spawn_asking(|| panic!("the ask failed")).expect("a thread is started").join();
+        assert!(failed.is_err(), "the asker ended in its panic");
+        assert!(!ASKING.load(Ordering::Acquire), "an ask that panicked is no ask on its way");
+        ASKING.store(true, Ordering::Release);
+        spawn_asking(|| {}).expect("a thread is started").join().expect("the asker returned");
+        assert!(!ASKING.load(Ordering::Acquire), "an ask that returned is none either");
     }
 
     #[test]
