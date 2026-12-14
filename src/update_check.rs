@@ -518,6 +518,9 @@ mod read_again_tests;
 mod follow_quiet_tests;
 #[cfg(test)]
 mod follow_not_run_tests;
+// How an update stands is one kind for every stage and state, in every language of the window.
+#[cfg(test)]
+mod follow_status_tests;
 #[cfg(test)]
 mod asset_tests;
 #[cfg(test)]

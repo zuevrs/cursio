@@ -121,11 +121,6 @@ impl Stage {
         }
     }
 
-    /// Whether the update is going on: the line runs or its end is being read, and the row says so.
-    pub fn is_going(&self) -> bool {
-        matches!(self, Stage::Running | Stage::Reading)
-    }
-
     /// Whether it is over, whichever way.
     pub fn is_over(&self) -> bool {
         matches!(self, Stage::Over(_))
@@ -145,31 +140,69 @@ impl Stage {
         }
     }
 
+    /// How the row stands at this stage, for the pages that are told it (`Status`); none while the line only waits for Return, where the row says what it always did.
+    pub fn status(&self) -> Option<Status> {
+        match self {
+            Stage::Typed => None,
+            Stage::Running | Stage::Reading => Some(Status::Going),
+            Stage::Over(Ending::Took { .. }) => Some(Status::Took),
+            // The line ended in the tab and left the agent where it was: that version is not offered again, so the button that stays is the Terminal's, as for a line that ended so in the window.
+            Stage::Over(Ending::DidNotTake { .. }) => Some(Status::NeedsYou),
+            Stage::Over(Ending::Unread { .. } | Ending::NotEnded | Ending::Closed | Ending::NotRun) => Some(Status::Failed),
+        }
+    }
+
     /// Whether the row has its `Update` button: not while the line runs, which a second press would run again in a tab of its own, and not
-    /// while it says that the agent is on a new version (there is nothing left to press until the person has seen that).
+    /// while it says that the agent is on a new version (there is nothing left to press until the person has seen that). A line that waits for Return says nothing, and the row keeps its button.
     pub fn has_button(&self) -> bool {
-        !self.is_going() && !matches!(self, Stage::Over(Ending::Took { .. }))
+        self.status().is_none_or(Status::has_button)
     }
 }
 
-/// What the row of an agent says of its update, as the Agents page of Settings is told it (b918): the words that the row has in place of the versions
-/// and whether it has its `Update`, each from the functions that make the notice's list say them (`Stage::sentence`, `Stage::has_button`), so that the
-/// page and the list never say different things.
+/// How the update of an agent stands, as the pages that are told of it have it (`Said`): the one thing that they decide from, the word of the row, whether it has a button and what that button opens.
+/// The words of a row are in the language of the window and are only drawn for it; nothing reads them to find out what the row is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// The line runs, or its end is being read.
+    Going,
+    /// `Update all` has another agent at work and this one is next in the line.
+    Waits,
+    /// It took: the agent is on another version, which the words say.
+    Took,
+    /// The line left the agent where it was, failed where the window ran it, or needs the person: what the row offers is the Terminal.
+    NeedsYou,
+    /// What the tab did could not be told to the end (the version could not be read, ten minutes went by, the tab was closed, nobody ran the line): the row keeps the press that runs it again.
+    Failed,
+}
+
+impl Status {
+    /// Whether the row has a button: not while the line runs or waits for its turn, and not while it says that the agent is on a new version.
+    pub fn has_button(self) -> bool {
+        matches!(self, Status::NeedsYou | Status::Failed)
+    }
+
+    /// Whether that button opens the update in a Terminal (`Open in Terminal`), as the row of an update that needs the person has it, and not the update itself (`Update`).
+    pub fn opens_a_terminal(self) -> bool {
+        self == Status::NeedsYou
+    }
+}
+
+/// What the row of an agent says of its update, as the Agents page and the Updates page of Settings are told it (b918): the words that the row has in place of the versions and how the update stands
+/// (`Status`: the word of the row, and whether it has its `Update` or the Terminal's button, are read from that). The words come from the functions that make the notice's list say them
+/// (`Stage::sentence`), so that the pages and the list never say different things.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Said {
     /// The key of the agent's card.
     pub key: &'static str,
+    /// What the row says in the language that the window spoke when it made them; they say, and nothing is decided from them.
     pub words: String,
-    pub button: bool,
-    /// Whether that button opens the update in a Terminal (`Open in Terminal`), as the row of an update that needs the person has it, and not the update itself (`Update`).
-    pub terminal: bool,
+    pub status: Status,
 }
 
 impl Said {
-    /// What the follow of the agent with this key says at this stage; none while the line only waits for Return, where the row says what it always did. A line that ended in the tab and left the agent
-    /// where it was is not offered again for that version, so the button that stays is the Terminal's (`Open in Terminal`), as for a line that ended so in the window.
+    /// What the follow of the agent with this key says at this stage; none while the line only waits for Return, where the row says what it always did.
     pub fn of(key: &'static str, stage: &Stage) -> Option<Said> {
-        Some(Said { key, words: stage.sentence()?, button: stage.has_button(), terminal: matches!(stage, Stage::Over(Ending::DidNotTake { .. })) })
+        Some(Said { key, words: stage.sentence()?, status: stage.status()? })
     }
 }
 

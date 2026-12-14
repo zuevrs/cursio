@@ -560,6 +560,8 @@ mod schedule_once;
 mod agents_update_said;
 // What the Updates page says of an agent after a line that took or changed nothing, with the words of the run held or let go of.
 mod updates_truth;
+// The row of an update stands as the update does, whichever language its words were made in and whichever the page reads them in.
+mod updates_kinds;
 // What the Updates page offers for a copy that its card's lines cannot reach, and says for one whose way has not got the newest yet.
 mod updates_reach;
 // Where `Update` of Cursio's row goes: the window's own update where the build installs itself, the page of the release where it cannot.

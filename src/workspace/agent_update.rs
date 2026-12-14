@@ -728,18 +728,15 @@ impl Workspace {
     }
 
     /// What the Agents page of Settings is told of the updates that are followed (b918): for each agent whose follow, or run, has something to say, the words of
-    /// its row and whether it has its `Update`, from the same `Stage::sentence` and `Stage::has_button` as the list's rows (`agent_update_sentence`,
+    /// its row and how it stands (`follow::Status`, which says whether it has its `Update`), from the same `Stage` as the list's rows (`agent_update_sentence`,
     /// `agent_update_button`), so that the page and the list say the same. A run that needs the person has the button too: it opens a Terminal.
     pub fn agent_update_said(&self) -> Vec<follow::Said> {
         let mut said: Vec<follow::Said> = self.update.follows.iter().filter_map(|follow| follow::Said::of(follow.key, &follow.stage)).collect();
-        said.extend(self.update.runs.iter().filter_map(|run| {
-            let words = run.state.sentence()?;
-            Some(follow::Said { key: run.key, words, button: run.state.needs_the_person(), terminal: run.state.needs_the_person() })
-        }));
+        said.extend(self.update.runs.iter().filter_map(|run| Some(follow::Said { key: run.key, words: run.state.sentence()?, status: run.state.status()? })));
         // A row that `Update all` has not come to yet says what the list says of it, `Waiting`, and has no `Update`: the page offered the press that the list does not, beside the same row.
         if let Some(batch) = &self.update.batch {
             let queued: Vec<&'static str> = batch.waiting().filter(|key| !said.iter().any(|said| said.key == *key)).collect();
-            said.extend(queued.into_iter().map(|key| follow::Said { key, words: tr!(follow::WAITS).to_string(), button: false, terminal: false }));
+            said.extend(queued.into_iter().map(|key| follow::Said { key, words: tr!(follow::WAITS).to_string(), status: follow::Status::Waits }));
         }
         said
     }

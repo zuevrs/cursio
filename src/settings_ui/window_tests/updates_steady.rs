@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::update_check::agents::AgentLook;
-use crate::update_check::follow::{self, Said};
+use crate::update_check::follow::{self, Said, Status};
 use crate::update_check::{Record, now};
 
 /// How far a control may be from where it was and still be where it was: the layout rounds to half a point and the probe to a whole one.
@@ -76,8 +76,8 @@ fn told(cx: &mut TestAppContext, view: &Entity<SettingsView>, said: Vec<Said>, r
     });
 }
 
-fn claude_says(words: &str, button: bool, terminal: bool) -> Vec<Said> {
-    vec![Said { key: "claude", words: words.to_string(), button, terminal }]
+fn claude_says(words: &str, status: Status) -> Vec<Said> {
+    vec![Said { key: "claude", words: words.to_string(), status }]
 }
 
 /// Where the word of every row of the page stands, by the name of its row.
@@ -105,9 +105,9 @@ fn the_rows_over_the_row_of_an_agent_and_the_rows_under_it_keep_their_places_whi
     let states: Vec<(&str, Vec<Said>, Record)> = vec![
         ("the look has found no agent", Vec::new(), Record::default()),
         ("an update is offered", Vec::new(), behind.clone()),
-        ("the update goes", claude_says(follow::UPDATING, false, false), behind.clone()),
-        ("the update waits", claude_says(follow::WAITS, false, false), behind.clone()),
-        ("the update took", claude_says("Updated to 2.1.9", false, false), took.clone()),
+        ("the update goes", claude_says(follow::UPDATING, Status::Going), behind.clone()),
+        ("the update waits", claude_says(follow::WAITS, Status::Waits), behind.clone()),
+        ("the update took", claude_says("Updated to 2.1.9", Status::Took), took.clone()),
     ];
     let mut seen: Vec<(&str, BTreeMap<String, Spot>, Option<f32>, String)> = Vec::new();
     for (name, follows, record) in &states {
@@ -148,7 +148,7 @@ fn the_button_of_an_agents_update_does_not_leave_its_place_while_the_press_goes(
     let button = offered.at("updates-update-claude");
     let word = offered.at("updates-state-claude");
     // The press goes: the button that was pressed stays in its box, and the word that says what goes on stays where it was, so that the hand that pressed is on what it pressed.
-    told(cx, &view, claude_says(follow::UPDATING, false, false), &behind);
+    told(cx, &view, claude_says(follow::UPDATING, Status::Going), &behind);
     let going = drawn(cx, handle);
     let mut broken = Vec::new();
     match going.0.get("updates-going-claude") {
@@ -177,8 +177,8 @@ fn update_all_stays_in_its_box_while_the_agents_it_runs_go_one_after_the_other(c
     let (all, when, check) = (offered.at("update-all"), offered.at("updates-checked"), offered.at("general-check-now"));
     // The run begins: Claude Code is at work and Codex waits for its turn.
     let run = vec![
-        Said { key: "claude", words: follow::UPDATING.to_string(), button: false, terminal: false },
-        Said { key: "codex", words: follow::WAITS.to_string(), button: false, terminal: false },
+        Said { key: "claude", words: follow::UPDATING.to_string(), status: Status::Going },
+        Said { key: "codex", words: follow::WAITS.to_string(), status: Status::Waits },
     ];
     told(cx, &view, run, &behind);
     let going = drawn(cx, handle);

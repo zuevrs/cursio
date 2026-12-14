@@ -7,7 +7,7 @@ use super::*;
 use crate::settings_ui::updates_page::{Press, Says};
 use crate::update_check::Record;
 use crate::update_check::agents::AgentLook;
-use crate::update_check::follow::Said;
+use crate::update_check::follow::{Said, Status};
 use crate::vendors::VendorId;
 
 /// The record of the check with Claude Code on `installed` while `newest` is out, and with `tried` the update line ran to its end for that newest and left it where it was.
@@ -44,7 +44,7 @@ fn runnable(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> usize {
 }
 
 fn going() -> Said {
-    Said { key: "claude", words: crate::update_check::follow::UPDATING.to_string(), button: false, terminal: false }
+    Said { key: "claude", words: crate::update_check::follow::UPDATING.to_string(), status: Status::Going }
 }
 
 #[gpui_kit::test]
@@ -61,7 +61,7 @@ fn an_update_that_took_leaves_nothing_to_press_when_the_words_that_said_so_are_l
     assert_eq!((says, press), (Says::Updating, None));
     // It took: the window holds the new version, and its words stand for a few moments.
     let took = record("2.1.9", "2.1.9", false);
-    let words = Said { key: "claude", words: "Updated to 2.1.9".into(), button: false, terminal: false };
+    let words = Said { key: "claude", words: "Updated to 2.1.9".into(), status: Status::Took };
     told(cx, &view, vec![words], &took);
     let (says, press, _) = row(cx, &view);
     assert_eq!((says, press), (Says::UpToDate, None));
@@ -79,7 +79,7 @@ fn an_agent_that_update_all_has_not_come_to_waits_and_has_nothing_to_press(cx: &
     let behind = record("2.1.2", "2.1.9", false);
     told(cx, &view, Vec::new(), &behind);
     // `Update all` has another agent at work and this one is next in the line: the window says what its list says of the row (`Waiting`), and the page, which offered `Update` for it, does not.
-    let queued = Said { key: "claude", words: crate::update_check::follow::WAITS.to_string(), button: false, terminal: false };
+    let queued = Said { key: "claude", words: crate::update_check::follow::WAITS.to_string(), status: Status::Waits };
     told(cx, &view, vec![queued], &behind);
     let (says, press, hint) = row(cx, &view);
     assert_eq!((says, press), (Says::Waiting, None));
@@ -147,7 +147,7 @@ fn a_line_that_changed_nothing_is_not_offered_again_for_that_version_whether_its
     told(cx, &view, Vec::new(), &record("2.1.2", "2.1.9", false));
     // The line ran to its end and the agent is where it was: the window keeps the pair at once and says what it is on, with the Terminal as the one way left.
     let tried = record("2.1.2", "2.1.9", true);
-    let stayed = Said { key: "claude", words: crate::agent_update_run::still_on("2.1.2"), button: true, terminal: true };
+    let stayed = Said { key: "claude", words: crate::agent_update_run::still_on("2.1.2"), status: Status::NeedsYou };
     told(cx, &view, vec![stayed], &tried);
     let (says, press, hint) = row(cx, &view);
     assert_eq!((says, press), (Says::NeedsYou, Some(Press::Terminal)));

@@ -16,7 +16,7 @@ use crate::testkit::stage;
 #[cfg(unix)]
 use crate::update_check::agents::AgentLook;
 #[cfg(unix)]
-use crate::update_check::follow::Stage;
+use crate::update_check::follow::{Stage, Status};
 #[cfg(unix)]
 use crate::update_check::{self, Record};
 #[cfg(unix)]
@@ -356,10 +356,10 @@ fn the_page_of_the_agents_runs_in_place_too_and_opens_a_terminal_only_for_a_run_
     finish(cx, &scene);
     assert_eq!(tabs_of(cx, &scene), tabs, "no tab opened");
     assert_eq!(runs_of(cx, &scene), [("claude", State::NeedsTerminal(Needs::Permission))]);
-    // What the page is told: the words of the row, and that its button is there (it opens the Terminal).
+    // What the page is told: the words of the row, and that it stands as one that needs the person, whose button is the Terminal's.
     let said = scene.2.read_with(cx, |ws, _| ws.agent_update_said());
     assert_eq!(said.len(), 1);
-    assert!(said[0].key == "claude" && said[0].button && !said[0].words.is_empty(), "{said:?}");
+    assert!(said[0].key == "claude" && said[0].status == Status::NeedsYou && !said[0].words.is_empty(), "{said:?}");
     by_key(cx);
     assert_eq!(tabs_of(cx, &scene), tabs + 1, "the same button is the Terminal's now");
 }
@@ -373,10 +373,10 @@ fn update_all_runs_the_rows_one_after_the_other_in_the_order_of_the_list_and_a_f
     // The first goes and the second waits for it, and the head says where it has got to.
     assert_eq!(runs_of(cx, &scene), [("claude", State::Running)]);
     assert!(scene.2.read_with(cx, |ws, _| ws.agent_update_waits("codex") && !ws.agent_update_waits("claude")));
-    // The page is told the same of the one that waits: the list's own word and no button, so that the page does not offer the press that the list does not.
+    // The page is told the same of the one that waits: the list's own word and that it waits, which has no button, so that the page does not offer the press that the list does not.
     let said = scene.2.read_with(cx, |ws, _| ws.agent_update_said());
-    assert!(said.iter().any(|said| said.key == "codex" && said.words == tr!(crate::update_check::follow::WAITS) && !said.button && !said.terminal), "{said:?}");
-    assert!(said.iter().all(|said| said.key != "claude" || said.words != tr!(crate::update_check::follow::WAITS)), "the one that goes is not told as waiting: {said:?}");
+    assert!(said.iter().any(|said| said.key == "codex" && said.words == tr!(crate::update_check::follow::WAITS) && said.status == Status::Waits), "{said:?}");
+    assert!(said.iter().all(|said| said.key != "claude" || said.status != Status::Waits), "the one that goes is not told as waiting: {said:?}");
     let described = scene.2.read_with(cx, |ws, cx| ws.describe_update(cx)).expect("the notice has rows");
     assert!(described.contains("update all: 1 of 2\n"), "{described}");
     assert!(described.contains("Codex 0.162.0 -> 0.164.0 [Waiting]"), "{described}");

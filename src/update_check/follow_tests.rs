@@ -1,7 +1,7 @@
 //! What a sight of the tab of an update means, what the second reading of the version came to, the words that go with each, and which lines are
 //! plain enough to run with Return (`follow.rs`). Pure: no window, no tab, no program.
 
-use super::follow::{self, Ending, Front, Seen, Stage};
+use super::follow::{self, Ending, Front, Seen, Stage, Status};
 
 const SHELL: Seen = Seen::Front(Front::Shell);
 const PROGRAM: Seen = Seen::Front(Front::Program);
@@ -98,7 +98,7 @@ fn the_row_says_what_goes_on_in_the_words_of_the_window_and_has_its_button_back_
     for (stage, sentence, button) in rows {
         assert_eq!(stage.sentence().as_deref(), sentence, "{stage:?}");
         assert_eq!(stage.has_button(), button, "{stage:?}: a line that runs is not run a second time by a second press");
-        assert_eq!(stage.is_going(), matches!(stage, Stage::Running | Stage::Reading), "{stage:?}");
+        assert_eq!(stage.status() == Some(Status::Going), matches!(stage, Stage::Running | Stage::Reading), "{stage:?}");
         assert_eq!(stage.is_over(), matches!(stage, Stage::Over(_)), "{stage:?}");
     }
 }

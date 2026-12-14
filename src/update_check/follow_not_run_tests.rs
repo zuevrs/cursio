@@ -3,14 +3,14 @@
 //! button of every follow by the one function that words the list's rows (`Stage::sentence`, `Stage::has_button`), so the two never say different
 //! things. Pure: a stage and its words; no window and no tab.
 
-use super::follow::{self, Ending, Front, Said, Seen, Stage};
+use super::follow::{self, Ending, Front, Said, Seen, Stage, Status};
 
 #[test]
 fn a_line_that_nobody_ran_has_its_own_words_and_keeps_its_update_button() {
     let stage = Stage::Over(Ending::NotRun);
     assert_eq!(stage.sentence().as_deref(), Some("The update line was not run"));
     assert_eq!(follow::NOT_RUN, "The update line was not run");
-    assert!(stage.is_over() && !stage.is_going() && stage.has_button(), "it is over, and Update types the line in a new tab again");
+    assert!(stage.is_over() && stage.status() != Some(Status::Going) && stage.has_button(), "it is over, and Update types the line in a new tab again");
     // What the tab does after that is not heard: the row has said it.
     for seen in [Seen::Command, Seen::Ended, Seen::PromptBack, Seen::Front(Front::Program), Seen::Front(Front::Shell)] {
         assert_eq!(stage.clone().after(seen), stage, "{seen:?}");
@@ -31,9 +31,9 @@ fn the_agents_page_is_told_the_words_and_the_button_of_the_list_for_every_stage_
     ];
     for (stage, words, button) in stages {
         let said = Said::of("claude", &stage).expect("a stage with words");
-        assert_eq!((said.key, said.words.as_str(), said.button), ("claude", words, button), "{stage:?}");
+        assert_eq!((said.key, said.words.as_str(), said.status.has_button()), ("claude", words, button), "{stage:?}");
         assert_eq!(Some(said.words.clone()), stage.sentence(), "the page says what the list says: {stage:?}");
-        assert_eq!(said.button, stage.has_button(), "{stage:?}");
+        assert_eq!(said.status.has_button(), stage.has_button(), "{stage:?}");
     }
     assert_eq!(Said::of("claude", &Stage::Typed), None, "a line that waits for Return says nothing: the row says what it always did");
 }

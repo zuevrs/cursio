@@ -194,7 +194,7 @@ fn open_in_terminal_types_the_line_into_a_new_tab_follows_it_and_the_row_says_up
     assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 0, "and does not count it");
     assert!(scene.2.read_with(cx, |ws, _| ws.agent_update_opens_a_tab("claude")), "the press for it is the Terminal's");
     let said = scene.2.read_with(cx, |ws, _| ws.agent_update_said());
-    assert!(matches!(&said[..], [one] if one.key == "claude" && one.button && one.terminal), "the page is told that the button it has is the Terminal's: {said:?}");
+    assert!(matches!(&said[..], [one] if one.key == "claude" && one.status == follow::Status::NeedsYou), "the page is told that the button it has is the Terminal's: {said:?}");
 }
 
 #[cfg(unix)]
@@ -659,7 +659,7 @@ fn an_end_that_came_too_early_is_put_right_when_the_program_is_found_on_the_new_
         assert!(!scene.2.read_with(cx, |ws, _| ws.update.record.is_stuck("claude", "2.1.9")), "the agent took: nothing is remembered as tried");
         assert_eq!(scene.2.read_with(cx, |ws, _| ws.update_mark_count()), 0, "nothing is newer");
         let said = scene.2.read_with(cx, |ws, _| ws.agent_update_said());
-        assert!(matches!(&said[..], [one] if one.key == "claude" && !one.button), "the page says that it took: {said:?}");
+        assert!(matches!(&said[..], [one] if one.key == "claude" && one.status == follow::Status::Took), "the page says that it took: {said:?}");
     }
 }
 

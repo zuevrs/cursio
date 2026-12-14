@@ -21,7 +21,7 @@ use crate::workspace::update_levels::Level;
 use crate::workspace::update_told::{Act, Stage};
 use crate::session::Turn;
 use crate::update_check::download::Standing;
-use crate::update_check::follow::Said;
+use crate::update_check::follow::{Said, Status};
 use gpui_kit::ClipboardItem;
 use std::path::Path;
 
@@ -142,21 +142,16 @@ pub(super) fn newer_hint(newer: &AgentNewer) -> String {
     }
 }
 
-/// What the window says of an update of an agent that it follows, as the one word of the page: a line that runs is `Updating`, one that `Update all` has not come to yet is `Waiting`, one that took has
-/// nothing left to say (the words say which version it is on), one that stopped where the person must go on is `Needs you`, and one that ended and left its button is `Failed`.
+/// What the window says of an update of an agent that it follows, as the one word of the page, read from how the update stands and never from its words (which are in the language of the window): a line
+/// that runs is `Updating`, one that `Update all` has not come to yet is `Waiting`, one that took has nothing left to say (the words say which version it is on), one that stopped where the person must
+/// go on is `Needs you`, and one that ended and left its button is `Failed`.
 pub(super) fn said_says(said: &Said) -> Says {
-    if !said.button {
-        if said.words == tr!(crate::update_check::follow::UPDATING) {
-            Says::Updating
-        } else if said.words == tr!(crate::update_check::follow::WAITS) {
-            Says::Waiting
-        } else {
-            Says::UpToDate
-        }
-    } else if said.terminal {
-        Says::NeedsYou
-    } else {
-        Says::Failed
+    match said.status {
+        Status::Going => Says::Updating,
+        Status::Waits => Says::Waiting,
+        Status::Took => Says::UpToDate,
+        Status::NeedsYou => Says::NeedsYou,
+        Status::Failed => Says::Failed,
     }
 }
 
@@ -464,7 +459,8 @@ impl SettingsView {
             (Some(said), _) => {
                 let says = said_says(said);
                 let going = says == Says::Updating;
-                let press = (said.button && (newer.is_some_and(|newer| newer.line.is_some()) || said.terminal)).then_some(if said.terminal { Press::Terminal } else { Press::Update });
+                let (button, terminal) = (said.status.has_button(), said.status.opens_a_terminal());
+                let press = (button && (newer.is_some_and(|newer| newer.line.is_some()) || terminal)).then_some(if terminal { Press::Terminal } else { Press::Update });
                 AgentRow { says, hint: said.words.clone(), press, going, copy: (says == Says::Failed).then(|| said.words.clone()) }
             }
             (None, Some(newer)) => {
@@ -592,7 +588,7 @@ impl SettingsView {
 
     /// How many agents have an `Update` that the window runs in place, while none goes: where it is two or more, the page offers them all at once (the list of the window does the same).
     pub(super) fn updates_runnable(&self) -> usize {
-        let going = self.about.said.iter().any(|said| !said.button && said.words == tr!(crate::update_check::follow::UPDATING));
+        let going = self.about.said.iter().any(|said| said.status == Status::Going);
         if going {
             return 0;
         }
@@ -600,7 +596,7 @@ impl SettingsView {
             newer.line.is_some()
                 && newer.major().is_none()
                 && !newer.give.is_terminal()
-                && self.about.said.iter().find(|said| said.key == newer.vendor.spec().key).is_none_or(|said| said.button && !said.terminal)
+                && self.about.said.iter().find(|said| said.key == newer.vendor.spec().key).is_none_or(|said| said.status == Status::Failed)
         };
         self.about.agents.iter().filter(runnable).count()
     }
@@ -608,7 +604,7 @@ impl SettingsView {
     /// Whether a run of `Update all` goes: two agents or more are at work or wait for their turn, which only that run brings about. One agent that is left of it is a single update, and its own row
     /// holds its button.
     pub(super) fn updates_all_goes(&self) -> bool {
-        let at_it = |said: &&Said| !said.button && (said.words == tr!(crate::update_check::follow::UPDATING) || said.words == tr!(crate::update_check::follow::WAITS));
+        let at_it = |said: &&Said| matches!(said.status, Status::Going | Status::Waits);
         self.about.said.iter().filter(at_it).count() >= 2
     }
 

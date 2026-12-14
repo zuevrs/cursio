@@ -368,7 +368,17 @@ impl State {
 
     /// Whether the row sends the person to a Terminal (`Open in Terminal`): the update failed or changed nothing, or it needs them.
     pub fn needs_the_person(&self) -> bool {
-        matches!(self, State::Failed { .. } | State::Stayed { .. } | State::NeedsTerminal(_))
+        self.status() == Some(follow::Status::NeedsYou)
+    }
+
+    /// How the row stands in this state, for the pages that are told it (`follow::Status`); none where nothing is happening.
+    pub fn status(&self) -> Option<follow::Status> {
+        match self {
+            State::Idle => None,
+            State::Running => Some(follow::Status::Going),
+            State::Done { .. } => Some(follow::Status::Took),
+            State::Failed { .. } | State::Stayed { .. } | State::NeedsTerminal(_) => Some(follow::Status::NeedsYou),
+        }
     }
 
     /// Begins a run. False where one is going already: a second press does nothing.
