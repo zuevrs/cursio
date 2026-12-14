@@ -9,7 +9,7 @@
 //!
 //! What is here is the other half of the quiet: the page of the wait for a saved session that Cursio cannot read here (Cursor Agent and OpenCode keep their
 //! sessions where only they can read them, so there are no rows to show while the agent comes up) says nothing for its first `LOADING_AFTER`, 400 ms, so that
-//! a session that comes at once shows nothing at all, and the page that comes after it is whole (the bars and their one line together). It is arithmetic of a duration, so that no part of the window reads a clock of its own:
+//! a session that comes at once shows nothing at all, and the page that comes after it is one whole block (a spinner, with its one line and its door hung under it when their time comes). It is arithmetic of a duration, so that no part of the window reads a clock of its own:
 //! whoever draws is told how old the start is (`Terminal::start_age`).
 //!
 //! The quiet is on in the app. A run that a script drives and does not step has the card from the first frame, as the line of the start always had
@@ -19,7 +19,7 @@
 use std::time::{Duration, Instant};
 
 /// How long the wait for a session is quiet: for this long after the pane was asked for its start the room says nothing of it. It is the first rung of the ladder of every wait
-/// (`wait_ladder::WORD_AT`, 400 ms: the page is one block that comes once and whole, so it is later than the 250 ms that a spinner and a title alone needed).
+/// (`wait_ladder::WORD_AT`, 400 ms: the page is one block that comes once and whole, and a session that comes within it shows no page at all).
 pub const LOADING_AFTER: Duration = crate::wait_ladder::WORD_AT;
 
 #[cfg(test)]

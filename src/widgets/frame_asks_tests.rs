@@ -121,7 +121,7 @@ const ROWS: &[Row] = &[
     Row {
         file: "src/widgets.rs",
         calls: 1,
-        what: "`eased`: an element that fades or glides in once (the empty window's card, a wash over a row, the chip of the keys after a prefix, the beat before the bars of a wait for a session, the card that takes the front of a tab's stack)",
+        what: "`eased`: an element that fades or glides in once (the empty window's card, a wash over a row, the chip of the keys after a prefix, the page of a wait for a session as it arrives, the card that takes the front of a tab's stack)",
         when: When::Moving,
         rate: Rate::Refresh,
         reason: "one tween of a few hundred milliseconds (the chip's is `CHIP_IN`); the frame is not asked for after `done` reaches 1, nor where the clock is stepped by hand, \
