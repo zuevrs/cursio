@@ -8,7 +8,7 @@ use super::*;
 use crate::design::{Form, Shaped};
 use crate::plugin_install::CatalogEntry;
 use crate::plugin_proto::{PluginStatus, PluginSummary};
-use crate::settings_ui::plugins_page::PluginDo;
+use crate::settings_ui::plugins_page::{PluginDo, Removal};
 use crate::workspace::plugins::{self as plugin_words, PluginProgressState};
 
 /// The words that find the list of the installed plugins, and the line that does.
@@ -218,8 +218,12 @@ impl SettingsView {
         );
         // A plugin that comes with Cursio has no Remove: its folder is the app's, so only the switch is the person's.
         let remove_id = id.clone();
+        // A removal that was said yes to waits on the button that asked for it, and says why the plugin stayed under its buttons.
+        let removal = self.plugins.removals.get(&id);
+        let removing = removal == Some(&Removal::Working);
         let remove = named(
-            widgets::button(SharedString::from(format!("plugin-remove-btn-{id}")), tr!("Remove"), Kind::Quiet, theme)
+            widgets::button(SharedString::from(format!("plugin-remove-btn-{id}")), if removing { tr!("Removing\u{2026}") } else { tr!("Remove") }, Kind::Quiet, theme)
+                .disabled(removing)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_ask_remove(&remove_id, cx))),
             {
                 let name = format!("plugin-remove-{id}");
@@ -236,6 +240,12 @@ impl SettingsView {
                     .when(offers_logs, |buttons| buttons.child(logs))
                     .when(!plugin.included, |buttons| buttons.child(remove)),
             );
+        }
+        if let Some(Removal::Stayed(why)) = removal {
+            detail = detail.child(named(div().text_color(theme.danger).child(SharedString::from(why.clone())), {
+                let name = format!("plugin-remove-stayed-{id}");
+                move || name
+            }));
         }
         if let Some(provenance) = self.plugin_card_provenance(plugin, cx) {
             detail = detail.child(provenance);

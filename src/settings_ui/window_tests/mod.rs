@@ -1015,3 +1015,5 @@ mod one_card;
 mod kept_answer_tests;
 // `Copy details` on a failed row of the Updates page says `Copied` once the words are on the clipboard, and offers the copy again for a fault that reads another way.
 mod updates_copy_details;
+// A removal of a plugin that was said yes to: the card's own Remove waits where it stands, says why the plugin stayed, and is not asked twice.
+mod plugin_remove_waits;

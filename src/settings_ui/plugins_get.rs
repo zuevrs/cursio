@@ -4,7 +4,7 @@
 use super::*;
 use crate::plugin_install::{InstallOptions, load_all_catalogs};
 use crate::plugin_proto::PluginSummary;
-use crate::settings_ui::plugins_page::PluginDo;
+use crate::settings_ui::plugins_page::{PluginDo, Removal};
 use crate::workspace::plugins::{self as plugin_words, PluginProgressState};
 
 impl SettingsView {
@@ -20,6 +20,15 @@ impl SettingsView {
             && p.what.starts_with("install:")
         {
             self.plugins.clear_install_field = true;
+        }
+        // The words of a removal that did not go through are for the card of its plugin, where `Remove` was pressed.
+        if let Some(said) = &progress
+            && said.done
+            && said.error
+            && let Some(id) = said.what.strip_prefix(plugin_words::REMOVE_PROGRESS)
+            && let Some(removal) = self.plugins.removals.get_mut(id)
+        {
+            *removal = Removal::Stayed(said.text.clone());
         }
         self.plugins.progress = progress;
         cx.notify();
@@ -299,6 +308,7 @@ impl SettingsView {
         }
         if let Some(ref prog) = self.plugins.progress
             && !prog.text.is_empty()
+            && !prog.what.starts_with(plugin_words::REMOVE_PROGRESS)
         {
             let color = if prog.error {
                 theme.danger

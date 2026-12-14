@@ -39,6 +39,14 @@ pub enum PluginDo {
     Remove(String),
 }
 
+/// How a removal that the person said yes to stands, on the card of its plugin: the card's `Remove` waits while the host takes the plugin away
+/// (the list that has no more of it ends that), and the card says why where the plugin stayed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Removal {
+    Working,
+    Stayed(String),
+}
+
 /// What the Plugins page remembers between frames.
 #[derive(Default)]
 pub(super) struct PluginsPage {
@@ -52,6 +60,8 @@ pub(super) struct PluginsPage {
     pub(super) asking: Option<String>,
     /// The plugin that the person is being asked about taking away: the card that says what that deletes is up (never together with `asking`).
     pub(super) removing: Option<String>,
+    /// The removals that were confirmed and have not ended, or ended with the plugin staying, by plugin: its card says so where `Remove` is.
+    pub(super) removals: HashMap<String, Removal>,
     /// The fields of the settings that are text, by plugin and key: what is typed is sent with Enter.
     pub(super) fields: HashMap<(String, String), Entity<Field>>,
     /// The plugins that have a log to show, as of the last list: a card offers Logs for a plugin that is off only when it has one.
@@ -181,6 +191,8 @@ impl SettingsView {
             self.plugins.removing = None;
         }
         self.plugins.open.retain(|id| list.iter().any(|plugin| &plugin.id == id));
+        // A removal is over for a plugin that is not in the list any more.
+        self.plugins.removals.retain(|id, _| list.iter().any(|plugin| &plugin.id == id));
         // The same file that Logs shows (`Workspace::show_plugin_log`): a stat for each plugin when the list is another, not for each frame.
         let data = crate::config::data_dir();
         self.plugins.logged =
@@ -243,6 +255,11 @@ impl SettingsView {
 
     /// `Remove` on a card: it only asks. The card that says what is deleted opens at the top, and the one that asks to turn a plugin on closes.
     pub(super) fn plugin_ask_remove(&mut self, id: &str, cx: &mut Context<Self>) {
+        // A removal that is under way is not asked for again; one that stayed starts clean, with its old words gone.
+        if self.plugins.removals.get(id) == Some(&Removal::Working) {
+            return;
+        }
+        self.plugins.removals.remove(id);
         self.plugins.removing = Some(id.to_string());
         self.plugins.asking = None;
         self.scroll.set_offset(point(px(0.0), px(0.0)));
@@ -252,6 +269,8 @@ impl SettingsView {
     /// `Remove` on the card that asks: the only way a plugin is taken away from here.
     fn plugin_remove_confirm(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = self.plugins.removing.take() {
+            // The card that asked goes; the card of the plugin waits, and says how it ended.
+            self.plugins.removals.insert(id.clone(), Removal::Working);
             self.plugin_do(PluginDo::Remove(id), cx);
         }
         cx.notify();
@@ -329,6 +348,11 @@ impl SettingsView {
             ));
             if let Some(words) = &plugin.cannot_turn_on {
                 out.push_str(&format!("  plugin {} cannot turn on: {words}\n", plugin.id));
+            }
+            match self.plugins.removals.get(&plugin.id) {
+                Some(Removal::Working) => out.push_str(&format!("  plugin {} removal: working\n", plugin.id)),
+                Some(Removal::Stayed(why)) => out.push_str(&format!("  plugin {} removal: stayed, {why}\n", plugin.id)),
+                None => {}
             }
             // What a plugin that comes with Cursio shows in place of the card that asks: the word, and what it declares.
             if plugin.included {

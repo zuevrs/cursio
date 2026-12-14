@@ -157,9 +157,33 @@ pub(crate) fn removal_says(plugin: &PluginSummary) -> String {
 pub(crate) fn removal_failure(message: &str) -> Option<(String, String)> {
     let rest = message.strip_prefix("plugin host could not remove `")?;
     let (id, why) = rest.split_once("`: ")?;
+    Some((id.to_string(), capital(why)))
+}
+
+/// A reason in the host's words, cut, and beginning with a capital as the other reasons of the window do.
+fn capital(why: &str) -> String {
     let said = cut(why, 160);
-    let said: String = said.chars().next().map_or(String::new(), |first| first.to_uppercase().chain(said.chars().skip(1)).collect());
-    Some((id.to_string(), said))
+    said.chars().next().map_or(String::new(), |first| first.to_uppercase().chain(said.chars().skip(1)).collect())
+}
+
+/// The key of the progress line of a removal (`remove:demo`): the page of the plugins keeps it on the card of that plugin.
+pub(crate) const REMOVE_PROGRESS: &str = "remove:";
+
+/// The words on the card of a plugin that stayed, when its removal did not go through: what did not happen, then why.
+pub(crate) fn removal_stayed(why: &str) -> String {
+    tr_f!("The plugin was not removed: {why}", why = why)
+}
+
+/// The reason of a removal that the host answered without the words of `removal_failure`: it does not know the plugin (`no plugin is called `demo``),
+/// or it was slow or is not running (`plugin host timed out`). Anything else is not an answer to a removal.
+fn removal_unnamed(message: &str, id: &str) -> Option<String> {
+    if message.starts_with("no plugin is called") && message.contains(&format!("`{id}`")) {
+        Some(tr!("That plugin is not there any more.").to_string())
+    } else if message.starts_with("plugin host ") {
+        Some(capital(message))
+    } else {
+        None
+    }
 }
 
 /// What a person is told when a command of a plugin did not run, in plain words: the server's message starts with a small word
@@ -774,6 +798,8 @@ pub(crate) struct State {
     pub luau: super::luau_half::LuauHalf,
     /// The question of a plugin that this window shows, if one is (`plugin_prompt.rs`, b2918).
     pub prompts: super::plugin_prompt::Prompts,
+    /// The plugin whose removal the window asked of the server and has no answer to yet: an error that names no plugin, and is not the answer to a command, is the answer to this.
+    pub removing: Option<String>,
 }
 
 /// How long an ask is remembered: the server answers within five seconds.
@@ -799,6 +825,24 @@ impl State {
         self.asked.retain(|(_, _, at)| now.saturating_duration_since(*at) < ASKED_FOR);
         let at = self.asked.iter().position(|(_, command, _)| message.contains(&format!("`{command}`"))).or(if self.asked.is_empty() { None } else { Some(0) })?;
         self.asked.remove(at).map(|(plugin, command, _)| (plugin, command))
+    }
+
+    /// Whose removal an error answers, and why it did not go through. A message that names its plugin is that plugin's. One that names none (the host
+    /// was slow, is not running, or does not know the plugin) is the answer to the removal that waits, unless a command waits as well and could be its own.
+    fn removal_answered(&mut self, message: &str, now: Instant) -> Option<(String, String)> {
+        let answered = match removal_failure(message) {
+            Some(named) => named,
+            None => {
+                self.asked.retain(|(_, _, at)| now.saturating_duration_since(*at) < ASKED_FOR);
+                let id = self.removing.clone().filter(|_| self.asked.is_empty())?;
+                let why = removal_unnamed(message, &id)?;
+                (id, why)
+            }
+        };
+        if self.removing.as_deref() == Some(answered.0.as_str()) {
+            self.removing = None;
+        }
+        Some(answered)
     }
 }
 
@@ -864,6 +908,10 @@ impl Workspace {
         // The window's own half knows what the server cannot see of the plugins that are code: it is told the list, and what it knows is laid over it (b2711).
         let heard_afresh = self.plugin_state.luau.hear(&list);
         let list = super::luau_half::overlaid(list, &self.plugin_state.luau.standing, self.machine.is_some());
+        // The removal that was waited for is over once its plugin is not in the list.
+        if self.plugin_state.removing.as_ref().is_some_and(|id| !list.iter().any(|plugin| &plugin.id == id)) {
+            self.plugin_state.removing = None;
+        }
         if self.plugins == list && !first {
             if heard_afresh {
                 self.luau_follow();
@@ -1060,19 +1108,19 @@ impl Workspace {
                 self.session.request(&Request::PluginOutdated);
             }
             PluginDo::Remove(id) => {
+                // A line that an earlier removal left on the page is not what this one will say.
+                if self.plugin_state.progress.as_ref().is_some_and(|said| said.what.starts_with(REMOVE_PROGRESS)) {
+                    self.on_plugin_progress(String::new(), String::new(), true, false, cx);
+                }
                 if self.session.serves(crate::wire::READS_PLUGIN_REMOVE) {
+                    self.plugin_state.removing = Some(id.clone());
                     self.session.request(&Request::PluginRemove { id, from_pane: false });
                 } else {
-                    // A server of an older build hangs up on a request it cannot read, so none is sent: the window says why, once.
+                    // A server of an older build hangs up on a request it cannot read, so none is sent: the window says why, once, and so does the card on the page.
                     let name = self.plugins.iter().find(|plugin| plugin.id == id).map_or(id.clone(), |plugin| shown_name(plugin).to_string());
-                    self.plugin_say(
-                        (&id, &name),
-                        Level::Error,
-                        tr!("This session cannot remove a plugin"),
-                        Some(tr!("It was started by an older Cursio. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again.")),
-                        Some(window),
-                        cx,
-                    );
+                    let why = tr!("It was started by an older Cursio. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again.");
+                    self.plugin_say((&id, &name), Level::Error, tr!("This session cannot remove a plugin"), Some(why), Some(window), cx);
+                    self.on_plugin_progress(format!("{REMOVE_PROGRESS}{id}"), removal_stayed(why), true, true, cx);
                 }
             }
         }
@@ -1236,11 +1284,13 @@ impl Workspace {
 
     /// An error that came for a plugin's command, as plain words in a message of the window's own.
     pub(super) fn plugin_problem(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
-        // A removal that did not go through names its plugin itself: it is no command, and no command is waiting for it.
-        if let Some((plugin, why)) = removal_failure(message) {
+        // A removal that did not go through names its plugin itself, or is the one that waits: it is no command, and no command is waiting for it.
+        // The card of the plugin on the page of the plugins says it too, in the place of the button that was pressed.
+        if let Some((plugin, why)) = self.plugin_state.removal_answered(message, Instant::now()) {
             let name = self.plugins.iter().find(|known| known.id == plugin).map_or(plugin.clone(), |known| shown_name(known).to_string());
             let title = tr_f!("{name} was not removed", name = name);
             self.plugin_say((&plugin, &name), Level::Error, &title, Some(&why), Some(window), cx);
+            self.on_plugin_progress(format!("{REMOVE_PROGRESS}{plugin}"), removal_stayed(&why), true, true, cx);
             return;
         }
         let (plugin, command) = self.plugin_state.whose(message, Instant::now()).unwrap_or_default();
@@ -1458,6 +1508,10 @@ mod text_folding_tests;
 #[cfg(test)]
 #[path = "plugins/toast_drop_tests.rs"]
 mod toast_drop_tests;
+// A removal that did not go through is told to the card of its plugin on the page, as well as to the window.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "plugins/removal_tests.rs"]
+mod removal_tests;
 
 #[cfg(test)]
 mod tests {
