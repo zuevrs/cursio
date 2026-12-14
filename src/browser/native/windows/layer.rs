@@ -257,6 +257,21 @@ mod tests {
         assert_eq!(device_bounds(points(10.0, 10.0, 2.0, 2.0), 1.25), device(13, 13, 2, 2));
     }
 
+    /// The scales that a PC offers, 100 to 300 percent in steps of 25: a card of whole points at a place of whole points is a whole number of pixels with its edges where the scale puts them, and two cards that
+    /// touch in points touch in pixels, at every one of them and not at 100, 125 and 150 percent only.
+    #[test]
+    fn a_card_keeps_its_edges_and_touches_the_next_at_every_scale_that_a_pc_offers() {
+        for scale in [1.0_f32, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0] {
+            let whole = |points: f32| (points * scale) as i32;
+            assert_eq!(device_bounds(points(40.0, 40.0, 560.0, 400.0), scale), device(whole(40.0), whole(40.0), whole(560.0), whole(400.0)), "scale {scale}");
+            for width in [100.1_f32, 100.3, 100.5, 100.7, 333.3, 359.9] {
+                let left = device_bounds(points(7.3, 0.0, width, 10.0), scale);
+                let right = device_bounds(points(7.3 + width, 0.0, 91.7, 10.0), scale);
+                assert_eq!(left.origin.x + left.size.width, right.origin.x, "scale {scale}, width {width}");
+            }
+        }
+    }
+
     #[test]
     fn two_cards_that_touch_in_points_touch_in_pixels() {
         for scale in [1.0_f32, 1.25, 1.5] {

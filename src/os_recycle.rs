@@ -7,6 +7,9 @@
 //! is made by functions with no system in them (`request`, `names`), so that a test on any system reads exactly what the shell would be told. A Windows that runs the tests asks the
 //! real bin with a file that the test made in a folder of its own and takes out again (`real_bin_tests`); the one call that a custom look makes (`theme::custom::delete`) is none in a build of
 //! the tests, so that no other test can put a file into the real bin of the person who runs it. On any other system there is no such bin, and what this file has outside of tests is nothing.
+//!
+//! The shell takes a folder in as it takes a file, with a path that has no `\` at its end: the helper that the last button of `Remove Cursio from this PC` starts (`uninstall::pc`) gives it the folder of a
+//! program that was unpacked from a zip, once the program has ended.
 
 /// `FO_DELETE` of `shellapi.h`: the operation that takes files away; the bin takes them in where `FOF_ALLOWUNDO` is said, and without it they are removed.
 #[cfg(any(windows, test))]

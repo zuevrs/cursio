@@ -207,13 +207,24 @@ fn the_folders_of_the_cards_come_under_the_profile_whichever_system_reads_them()
     let home = Path::new(if cfg!(windows) { "C:\\Users\\a" } else { "/home/a" });
     assert_eq!(under(home, ".local\\bin"), home.join(".local").join("bin"));
     let cards: Vec<_> = VendorId::ALL.iter().map(|id| id.spec()).collect();
+    let local = home.join("AppData").join("Local");
     assert_eq!(
-        program_dirs_under(home, &cards),
-        vec![home.join(".local").join("bin"), home.join("AppData").join("Local").join("cursor-agent")],
+        program_dirs_under(home, &local, &cards),
+        vec![home.join(".local").join("bin"), local.join("cursor-agent")],
         "only Claude Code's page and the installer of Cursor Agent name a folder, in the order of the cards"
     );
     let twice = [VendorId::Claude.spec(), VendorId::Claude.spec()];
-    assert_eq!(program_dirs_under(home, &twice).len(), 1, "a folder is listed once");
+    assert_eq!(program_dirs_under(home, &local, &twice).len(), 1, "a folder is listed once");
+}
+
+/// An account whose `%LOCALAPPDATA%` is not under its profile (an administrator moved it, or the profile is on another drive): the folder that the installer of Cursor Agent makes is in the
+/// folder that the variable names, and a folder that a card writes under the profile itself stays under the profile.
+#[test]
+fn a_folder_below_the_local_app_data_of_a_card_is_in_the_folder_that_the_account_has_for_it() {
+    let (home, local) = if cfg!(windows) { (Path::new("C:\\Users\\Ann Lee"), Path::new("D:\\Local Data")) } else { (Path::new("/home/ann"), Path::new("/data/local")) };
+    let cards = [VendorId::Claude.spec(), VendorId::Cursor.spec()];
+    assert_eq!(program_dirs_under(home, local, &cards), vec![home.join(".local").join("bin"), local.join("cursor-agent")]);
+    assert_eq!(program_dirs_under(home, local, &[VendorId::Cursor.spec()]), vec![local.join("cursor-agent")], "nothing of it is under the profile");
 }
 
 /// The installer of Cursor Agent puts `cursor-agent.cmd` and `cursor-agent.ps1` in `AppData\Local\cursor-agent` under the profile and that folder on the person's
@@ -222,7 +233,7 @@ fn the_folders_of_the_cards_come_under_the_profile_whichever_system_reads_them()
 #[test]
 fn the_card_of_cursor_agent_names_the_folder_its_installer_makes_under_the_local_app_data() {
     let home = Path::new(if cfg!(windows) { "C:\\Users\\a" } else { "/home/a" });
-    assert_eq!(program_dirs_under(home, &[VendorId::Cursor.spec()]), vec![home.join("AppData").join("Local").join("cursor-agent")]);
+    assert_eq!(program_dirs_under(home, &home.join("AppData").join("Local"), &[VendorId::Cursor.spec()]), vec![home.join("AppData").join("Local").join("cursor-agent")]);
 }
 
 /// A program of an agent is found as Windows names it (the program `claude.exe` that the installer of Claude Code puts under `.local\bin`, a `.cmd` shim of

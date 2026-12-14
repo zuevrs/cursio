@@ -51,6 +51,13 @@ pub fn config_dir() -> PathBuf {
     windows_folder(std::env::var_os("APPDATA"), &home_dir(), "AppData/Roaming")
 }
 
+/// The folder of what stays on this computer on Windows, `%LOCALAPPDATA%`, where the installer of a program puts it (`AppData\Local\cursor-agent`): the folder that the variable names, else
+/// where Windows itself puts it under the profile.
+#[cfg(windows)]
+pub fn local_dir() -> PathBuf {
+    windows_folder(std::env::var_os("LOCALAPPDATA"), &home_dir(), "AppData/Local")
+}
+
 /// `config_dir` with the environment given.
 #[cfg(any(unix, test))]
 pub(crate) fn config_dir_in(xdg_config_home: Option<OsString>, home: &Path) -> PathBuf {

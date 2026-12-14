@@ -5,6 +5,10 @@
 //! and ends with one button that moves the app to the Trash and quits. Each sheet says, before it begins, which agents change and what comes out of each; ticks each step as it ends;
 //! and says after it, for each agent, that it is out or why not.
 //!
+//! On a PC the second sheet is `Remove Cursio from this PC…`, the same steps on the same sheet, and its one button does what `uninstall::pc` reads from how this copy came: it quits and starts
+//! the uninstaller that Setup left, or quits and has the folder of an unpacked zip moved to the Recycle Bin once the program has ended, or, where the folder holds more than Cursio's own
+//! files, shows it in Explorer and moves nothing. A line over the button says which of them it is, before it is pressed, and the data folder that stays has a button of its own to show it.
+//!
 //! There is one way to do each thing, so the sheets build nothing of their own: the steps are the command's `STEPS` (`uninstall::Runner`), and the four about the agents are done by the
 //! parts of the Agents page that the button `Take Cursio out of it` uses (`agents_page::take_out_skill` and `take_out_hooks`), by `mcp_setup::change_one` (the verb `mcp uninstall`) and by
 //! `install::usage_change` (the verb `hooks uninstall claude --usage`), agent by agent, so that a failure is told for the agent it belongs to. A test gives the sheet a `Machine` of its
@@ -26,6 +30,8 @@ use std::sync::Arc;
 pub(in crate::settings_ui) mod stand_in_tests;
 #[cfg(test)]
 mod leave_logic_tests;
+#[cfg(test)]
+mod pc_words_tests;
 
 /// The title of the row at the foot of More on the Agents page, what is said under it and the words that find it.
 pub(super) const AGENTS_TITLE: &str = tr_const!("Take Cursio out of agents");
@@ -36,6 +42,14 @@ pub(super) const AGENTS_WORDS: &str = "take out remove uninstall all every agent
 pub(super) const MAC_TITLE: &str = tr_const!("Remove Cursio from this Mac");
 pub(super) const MAC_ABOUT: &str = tr_const!("Out of your agents, panes ended, app to the Trash; it asks first");
 pub(super) const MAC_WORDS: &str = "remove uninstall delete erase trash app quit cursio mac agents hooks login item server panes completions command link";
+
+/// The same on a PC, which has no Trash and is no Mac: the line under the row, and the words that find it there.
+const PC_ABOUT: &str = tr_const!("Out of your agents, off this PC, panes ended, the app taken away; it asks first");
+const PC_WORDS: &str = "remove uninstall delete erase recycle bin uninstaller setup folder explorer app quit cursio pc windows agents hooks login item server panes completions command link";
+
+/// What a window that keeps its data apart is told by either sheet.
+const REFUSED: &str = tr_const!("This window keeps its data in a folder of its own, so it leaves the folders of your agents and this Mac as they are. Nothing is taken out here.");
+const REFUSED_PC: &str = tr_const!("This window keeps its data in a folder of its own, so it leaves the folders of your agents and this PC as they are. Nothing is taken out here.");
 
 /// How wide a sheet is. It is as wide as the other sheets of the settings (the question of an Archive Task is 400).
 const SHEET_WIDTH: f32 = 440.0;
@@ -120,6 +134,36 @@ pub(super) enum Last {
     Show(PathBuf),
     /// This program is not an app at all (a build that was run from a folder).
     NoApp,
+    /// A PC, and this copy came with Setup: the button quits and starts the uninstaller that Setup left (the path of its file), which asks once more.
+    Uninstaller(PathBuf),
+    /// A PC, and this copy was unpacked from a zip into a folder that holds nothing else: the button quits, and the folder goes to the Recycle Bin once the program has ended.
+    Recycle(PathBuf),
+}
+
+/// Whether the sheets speak as a PC does: the program on Windows, and a test that says so, either by drawing the pages as Windows draws them or by running as a PC (`as_a_pc`). The two sheets
+/// are one piece of code for both systems, and a test reads each in its words.
+pub(super) fn on_a_pc() -> bool {
+    crate::os_words::windows_keys() || super::mac_only::windows_here()
+}
+
+/// The line under the row of this sheet in About, and the words that find it, for the system that the window is on.
+pub(super) fn mac_row() -> (&'static str, &'static str) {
+    if on_a_pc() { (PC_ABOUT, PC_WORDS) } else { (MAC_ABOUT, MAC_WORDS) }
+}
+
+/// The title of the row in About that takes Cursio off this computer, and what a search finds it by: `this Mac`, or `this PC` on a PC (the same words as the sheet's).
+pub(super) fn mac_title() -> &'static str {
+    Which::Mac.title()
+}
+
+/// What the one button at the end of the sheet of a PC does, from what `uninstall::pc` made of the folder that the program runs from.
+pub(super) fn last_on_a_pc(leaving: uninstall::pc::Leaving) -> Last {
+    match leaving {
+        uninstall::pc::Leaving::Setup(uninstaller) => Last::Uninstaller(uninstaller),
+        uninstall::pc::Leaving::Folder(folder) => Last::Recycle(folder),
+        uninstall::pc::Leaving::Shared(folder) => Last::Show(folder),
+        uninstall::pc::Leaving::Nothing => Last::NoApp,
+    }
 }
 
 /// Where the app stands, for the one button at the end of the sheet of the Mac: `/Applications` and the Applications folder of the person's own home are where it is moved from.
@@ -181,6 +225,11 @@ pub(super) struct WindowOutside {
     rest: Box<dyn Outside>,
 }
 
+/// Whether `why` is what the card of `agent` answers with where Cursio does not set its hooks up on this system (`hermes_hooks::refusal_on`), and not the trouble of a file that is there.
+fn is_the_refusal(agent: VendorId, why: &str) -> bool {
+    agent == VendorId::Hermes && crate::vendors::hermes_hooks::refusal_on(cfg!(windows)) == Some(why)
+}
+
 impl WindowOutside {
     pub(super) fn new(places: Places, tools: Box<dyn Tools>, rest: Box<dyn Outside>) -> WindowOutside {
         WindowOutside { places, tools, rest }
@@ -189,7 +238,12 @@ impl WindowOutside {
     /// What one agent has of Cursio's now, read from its files as the page reads them. Hooks whose file cannot be read count as there: the take-out then says why it could not.
     fn has_of(&self, agent: welcome::Agent) -> Has {
         let look = self.places.look(agent);
-        let hooks = matches!(look.hooks, Some(Hooks::Done | Hooks::Some(..) | Hooks::Untrusted | Hooks::Old | Hooks::Trouble(_)));
+        let hooks = match &look.hooks {
+            // A card whose hooks Cursio does not set up on this system answers with the words that say why (Hermes on a PC): nothing of Cursio's is in it, and no step is to fail on it.
+            Some(Hooks::Trouble(why)) => !is_the_refusal(agent.id(), why),
+            Some(Hooks::Done | Hooks::Some(..) | Hooks::Untrusted | Hooks::Old) => true,
+            _ => false,
+        };
         let skill = look.skill == Some(Skill::Installed);
         let tools = crate::mcp_setup::Agent::try_from(agent.id()).is_ok_and(|listed| self.tools.on_list(listed));
         let status_line = agent.id() == VendorId::Claude && self.tools.status_line_is_ours();
@@ -259,8 +313,14 @@ pub(super) trait Machine: Send + Sync {
     fn host(&self) -> Host;
     /// Moves the app to the Trash, and says why in a few words when it could not.
     fn trash(&self, app: &Path) -> Result<(), String>;
-    /// Shows a file or a folder in Finder.
+    /// Shows a file or a folder in Finder, or in Explorer on a PC.
     fn show(&self, path: &Path);
+    /// What the one button of the sheet of a PC does, from how the program that runs came (`uninstall::pc::leaving`).
+    fn install(&self) -> uninstall::pc::Leaving;
+    /// Starts the uninstaller that Setup left (the path of its file), and says why in a few words when it could not.
+    fn start_uninstaller(&self, uninstaller: &Path) -> Result<(), String>;
+    /// Starts the helper that moves a folder to the Recycle Bin once this program has ended, and says why in a few words when it could not.
+    fn recycle_after_quit(&self, folder: &Path) -> Result<(), String>;
 }
 
 /// This Mac.
@@ -288,6 +348,20 @@ impl Machine for ThisMac {
     fn show(&self, path: &Path) {
         crate::files::open(path, crate::files::Open::Show);
     }
+
+    fn install(&self) -> uninstall::pc::Leaving {
+        let root = std::env::current_exe().ok().and_then(|exe| uninstall::pc::install_root(&exe));
+        let entries = root.as_deref().map(uninstall::pc::entries_in).unwrap_or_default();
+        uninstall::pc::leaving(root.as_deref(), &entries)
+    }
+
+    fn start_uninstaller(&self, uninstaller: &Path) -> Result<(), String> {
+        uninstall::pc::start_uninstaller(uninstaller)
+    }
+
+    fn recycle_after_quit(&self, folder: &Path) -> Result<(), String> {
+        uninstall::pc::recycle_after_quit(folder)
+    }
 }
 
 // ---- what a sheet is -----------------------------------------------------------------------------------------------------------------
@@ -297,7 +371,7 @@ impl Machine for ThisMac {
 pub(super) enum Which {
     /// Settings, Agents: `Take Cursio out of all my agents`, the first four steps.
     Agents,
-    /// Settings, About: `Remove Cursio from this Mac…`, every step.
+    /// Settings, About: `Remove Cursio from this Mac…` (`this PC` on a PC), every step.
     Mac,
 }
 
@@ -313,6 +387,7 @@ impl Which {
     fn title(self) -> &'static str {
         match self {
             Which::Agents => tr!(AGENTS_TITLE),
+            Which::Mac if on_a_pc() => tr!("Remove Cursio from this PC"),
             Which::Mac => tr!(MAC_TITLE),
         }
     }
@@ -350,9 +425,13 @@ pub(super) struct Sheet {
     stays: Option<Vec<Stays>>,
     /// What the last button of the Mac's sheet does, once the steps are done.
     last: Option<Last>,
-    /// What stopped the move to the Trash, in a few words.
+    /// The folder of Cursio's data, which stays, for the button that shows it (the sheet of a PC).
+    data: Option<PathBuf>,
+    /// Whether the sheet speaks as a PC does: asked once, when it opens, on the window's thread (a test's pretence of a PC does not cross to the jobs that read what is left).
+    on_a_pc: bool,
+    /// What stopped the move to the Trash, or the start of what takes the app away on a PC, in a few words.
     last_failed: Option<String>,
-    /// Whether the app is being moved to the Trash now.
+    /// Whether the app is being moved to the Trash now (on a PC: whether what takes it away is being started).
     leaving: bool,
     /// The job that reads, runs or moves; dropped with the sheet.
     task: Option<Task<()>>,
@@ -370,6 +449,8 @@ impl Sheet {
             verdicts: Vec::new(),
             stays: None,
             last: None,
+            data: None,
+            on_a_pc: on_a_pc(),
             last_failed: None,
             leaving: false,
             task: None,
@@ -426,7 +507,8 @@ impl SettingsView {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.leave_open(Which::Mac, window, cx))),
             || "leave-mac-open".to_string(),
         );
-        self.calm_told(MAC_TITLE, Some((tr!(MAC_ABOUT).to_string(), self.theme.text_dim)), MAC_WORDS, open)
+        let (about, words) = mac_row();
+        self.calm_told(mac_title(), Some((tr!(about).to_string(), self.theme.text_dim)), words, open)
     }
 
     /// The palette's `Take Cursio out of my agents`: the page of the agents, and the sheet that says what comes out of each agent before anything does.
@@ -486,7 +568,7 @@ impl SettingsView {
         let places = self.setup_places();
         let machine = self.leave.machine();
         let Some(sheet) = self.leave.sheet.as_mut().filter(|sheet| sheet.stage == Stage::Asking && (sheet.which == Which::Mac || !sheet.plan.is_empty())) else { return };
-        let (which, plan) = (sheet.which, sheet.plan.clone());
+        let (which, plan, pc) = (sheet.which, sheet.plan.clone(), sheet.on_a_pc);
         sheet.stage = Stage::Running;
         sheet.ticks.clear();
         let total = which.steps();
@@ -506,13 +588,16 @@ impl SettingsView {
                     return;
                 }
             }
-            // What each agent has after the steps (the verdicts are read from it), and for the Mac what stays and where the app stands.
+            // What each agent has after the steps (the verdicts are read from it), and for the Mac what stays and where the app stands (on a PC: how this copy came, and the data folder).
             let (after, more) = cx
                 .background_executor()
                 .spawn(async move {
                     let after = machine.outside(places).agents_have();
                     let host = machine.host();
-                    let more = (which == Which::Mac).then(|| (uninstall::stays(&host), last_of(host.app.as_deref(), host.home())));
+                    let more = (which == Which::Mac).then(|| {
+                        let last = if pc { last_on_a_pc(machine.install()) } else { last_of(host.app.as_deref(), host.home()) };
+                        (uninstall::stays(&host), last, host.data.clone())
+                    });
                     (after, more)
                 })
                 .await;
@@ -530,13 +615,14 @@ impl SettingsView {
     }
 
     /// Every step ended and what is left was read: each agent is out or says why not.
-    fn leave_finished(&mut self, after: Vec<Has>, more: Option<(Vec<Stays>, Last)>, cx: &mut Context<Self>) {
+    fn leave_finished(&mut self, after: Vec<Has>, more: Option<(Vec<Stays>, Last, PathBuf)>, cx: &mut Context<Self>) {
         let Some(sheet) = self.leave.sheet.as_mut() else { return };
         let trouble: Vec<Trouble> = sheet.ticks.iter().flat_map(|ran| ran.trouble.iter().cloned()).collect();
         sheet.verdicts = verdicts(&sheet.plan, &after, &trouble);
-        if let Some((stays, last)) = more {
+        if let Some((stays, last, data)) = more {
             sheet.stays = Some(stays);
             sheet.last = Some(last);
+            sheet.data = Some(data);
         }
         sheet.stage = Stage::Done;
         sheet.task = None;
@@ -546,7 +632,8 @@ impl SettingsView {
     }
 
     /// The one button at the end of the Mac's sheet: the app is moved to the Trash and the window quits; or the app is shown in Finder where nothing here may move it; or, for a program
-    /// that is no app, the sheet is put away.
+    /// that is no app, the sheet is put away. On a PC it is the uninstaller that Setup left, started as the window quits, or the helper that moves the folder to the Recycle Bin once the
+    /// program has ended; the same quit follows each, and a start that failed says why and offers to show the folder.
     fn leave_finish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let machine = self.leave.machine();
         let Some(sheet) = self.leave.sheet.as_mut().filter(|sheet| sheet.stage == Stage::Done && !sheet.leaving) else { return };
@@ -564,14 +651,40 @@ impl SettingsView {
                     let _ = this.update(cx, |this, cx| this.leave_moved(moved, app, cx));
                 }));
             }
+            Some(Last::Uninstaller(uninstaller)) => {
+                sheet.leaving = true;
+                sheet.task = Some(cx.spawn(async move |this, cx| {
+                    let started = cx
+                        .background_executor()
+                        .spawn({
+                            let uninstaller = uninstaller.clone();
+                            async move { machine.start_uninstaller(&uninstaller) }
+                        })
+                        .await;
+                    let _ = this.update(cx, |this, cx| this.leave_moved(started, uninstaller, cx));
+                }));
+            }
+            Some(Last::Recycle(folder)) => {
+                sheet.leaving = true;
+                sheet.task = Some(cx.spawn(async move |this, cx| {
+                    let started = cx
+                        .background_executor()
+                        .spawn({
+                            let folder = folder.clone();
+                            async move { machine.recycle_after_quit(&folder) }
+                        })
+                        .await;
+                    let _ = this.update(cx, |this, cx| this.leave_moved(started, folder, cx));
+                }));
+            }
             Some(Last::Show(app)) => machine.show(&app),
             Some(Last::NoApp) | None => self.leave_close(window, cx),
         }
         cx.notify();
     }
 
-    /// The move to the Trash ended: the window quits and ends the panes by the one function that does it (`SettingsEvent::QuitAndEnd`), or the sheet says why it could not and offers to show
-    /// the app in Finder.
+    /// The move to the Trash ended (on a PC: the uninstaller or the helper that moves the folder was started): the window quits and ends the panes by the one function that does it
+    /// (`SettingsEvent::QuitAndEnd`), or the sheet says why it could not and offers to show what it would have taken away, in Finder or in Explorer. `app` is the app, the uninstaller's file or the folder.
     fn leave_moved(&mut self, moved: Result<(), String>, app: PathBuf, cx: &mut Context<Self>) {
         let Some(sheet) = self.leave.sheet.as_mut() else { return };
         sheet.leaving = false;
@@ -639,19 +752,108 @@ impl SettingsView {
             out.push_str(&format!("    stays: {} places\n", stays.len()));
         }
         if let Some(why) = &sheet.last_failed {
-            out.push_str(&format!("    trash failed: {why}\n"));
+            out.push_str(&format!("    {} failed: {why}\n", if sheet.on_a_pc { "start" } else { "trash" }));
+        }
+        // The sentence that opens the card where the system changes it, as the card says it.
+        if let Some(lead) = lead_says(sheet.which, sheet.stage, sheet.on_a_pc) {
+            out.push_str(&format!("    lead: {lead}\n"));
         }
         match &sheet.last {
             Some(Last::Trash(app)) => out.push_str(&format!("    last: move {} to the Trash\n", app.display())),
+            // A sheet that was opened as a PC's reads each place in Explorer's name, where the Mac's reads it in Finder's.
+            Some(Last::Show(app)) if sheet.on_a_pc => out.push_str(&format!("    last: show {} in Explorer\n", app.display())),
             Some(Last::Show(app)) => out.push_str(&format!("    last: show {} in Finder\n", app.display())),
             Some(Last::NoApp) => out.push_str("    last: no app\n"),
+            Some(Last::Uninstaller(uninstaller)) => out.push_str(&format!("    last: start the uninstaller {}\n", uninstaller.display())),
+            Some(Last::Recycle(folder)) => out.push_str(&format!("    last: move {} to the Recycle Bin after quitting\n", folder.display())),
             None => {}
+        }
+        // The card draws the folder that stays only on a PC (`leave_body`), and the dump says what the card says.
+        if let Some(data) = sheet.data.as_deref().filter(|_| sheet.on_a_pc) {
+            out.push_str(&format!("    data: {}\n", data.display()));
+        }
+        // What the card says over its one button and on it, once the steps are done: the same lines that are drawn (`last_says`), so that a script reads which way the button goes.
+        if sheet.which == Which::Mac && sheet.stage == Stage::Done {
+            let (said, label) = last_says(sheet.last.as_ref(), sheet.last_failed.is_some(), sheet.leaving, sheet.on_a_pc);
+            out.push_str(&format!("    over the button: {said}\n    button: {label}\n"));
         }
         out
     }
 }
 
 // ---- what is drawn ----------------------------------------------------------------------------------------------------------------
+
+/// The sentence that opens a card where the system changes it: while the sheet reads what is there, when a window that keeps its data apart refuses, and when the sheet of the Mac or of a PC
+/// asks before it begins. `None` where the card opens with what its agents say (the sheet of the agents asks in its own words, and `Running` and `Done` say what has happened).
+fn lead_says(which: Which, stage: Stage, pc: bool) -> Option<&'static str> {
+    Some(match (which, stage, pc) {
+        (Which::Agents, Stage::Reading, _) => tr!("Looking at what your agents have of Cursio's\u{2026}"),
+        (Which::Mac, Stage::Reading, true) => tr!("Looking at what Cursio has set up on this PC\u{2026}"),
+        (Which::Mac, Stage::Reading, false) => tr!("Looking at what Cursio has set up on this Mac\u{2026}"),
+        (_, Stage::Refused, true) => tr!(REFUSED_PC),
+        (_, Stage::Refused, false) => tr!(REFUSED),
+        (Which::Mac, Stage::Asking, true) => {
+            tr!("This takes Cursio out of your agents and off this PC, step by step. It ends the session server and every program in every pane, so save what you are doing first. Your settings and projects stay.")
+        }
+        (Which::Mac, Stage::Asking, false) => {
+            tr!("This takes Cursio out of your agents and off this Mac, step by step. It ends the session server and every program in every pane, so save what you are doing first. Your settings and projects stay.")
+        }
+        _ => return None,
+    })
+}
+
+/// What stands over the one button at the foot of the sheet of the Mac or of a PC, and what the button says, from what the button does (`last`), whether the act before it failed (`failed`),
+/// whether it is being done now (`leaving`) and which system the sheet speaks for (`pc`). The line says, before the button is pressed, which of its ways this copy has: the app to the Trash,
+/// the uninstaller that Setup left, or the folder of an unpacked zip to the Recycle Bin; and what is left to the person where nothing here may move it.
+fn last_says(last: Option<&Last>, failed: bool, leaving: bool, pc: bool) -> (String, &'static str) {
+    match last {
+        Some(Last::Trash(_)) => (
+            tr!("Cursio is still open. The button below moves it to the Trash and quits.").to_string(),
+            if leaving { tr!("Moving Cursio to the Trash\u{2026}") } else { tr!("Move Cursio to the Trash and quit") },
+        ),
+        Some(Last::Uninstaller(_)) => (
+            tr!("Cursio is still open. It came with Setup, so the button below quits it and starts the uninstaller that Setup left. That asks once more, then takes away the program, its Start menu entry and what Setup added to your PATH.").to_string(),
+            if leaving { tr!("Starting the uninstaller\u{2026}") } else { tr!("Quit and start the uninstaller") },
+        ),
+        Some(Last::Recycle(folder)) => (
+            tr_f!(
+                "Cursio is still open. It was unpacked from a zip, so the button below quits it and then moves its folder to the Recycle Bin, from where you can put it back: {folder}",
+                folder = folder.display().to_string()
+            ),
+            if leaving { tr!("Quitting Cursio\u{2026}") } else { tr!("Quit and move Cursio to the Recycle Bin") },
+        ),
+        // After a move that failed the app does stand in Applications: the cause is said above, and what is left is to do it by hand. The same holds for what a PC could not start.
+        Some(Last::Show(place)) => {
+            let said = match (failed, pc) {
+                (true, true) => tr!("Show it in Explorer and take it away from there yourself.").to_string(),
+                (true, false) => tr!("Show it in Finder and drag it to the Trash yourself.").to_string(),
+                (false, true) => tr_f!(
+                    "Cursio runs from {folder}, which holds more than Cursio's own files, so it will not move that folder. Show it in Explorer and delete Cursio's version folders and the files beside them.",
+                    folder = place.display().to_string()
+                ),
+                (false, false) => {
+                    let folder = place.parent().map(|folder| folder.display().to_string()).unwrap_or_default();
+                    tr_f!("Cursio runs from {folder}, not from Applications, so it cannot move itself to the Trash. Show it in Finder and drag it there.", folder = folder)
+                }
+            };
+            (said, if pc { tr!("Show in Explorer") } else { tr!("Show in Finder") })
+        }
+        Some(Last::NoApp) | None => {
+            let said = if pc {
+                tr!("This copy of Cursio does not run from an install, so there is nothing for this button to take away. Delete the folder it runs from by hand.")
+            } else {
+                tr!("This copy of Cursio is not an app that can be moved to the Trash from here. Delete the folder it runs from by hand.")
+            };
+            (said.to_string(), tr!("Close"))
+        }
+    }
+}
+
+/// What the button beside the data folder of a PC says. It is not the label of the last button of a copy that cannot be moved from here (`Show in Explorer`), so that two buttons of one
+/// sheet never read alike and a person sees which folder each of them shows.
+fn data_button() -> &'static str {
+    tr!("Show the data folder")
+}
 
 /// How a step stands in the list of the sheet (the sheet that brings Cursio in marks its agents the same way).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -826,10 +1028,21 @@ impl SettingsView {
         div().flex().flex_col().gap(px(anatomy::ROW_GAP)).child(anatomy::label(&theme, tr!("What stays"))).children(lines)
     }
 
+    /// What stays on a PC beside the settings, said in one line with the whole path: the folder of Cursio's data, and that the projects are not in it. Its button shows the folder in Explorer,
+    /// for a person who wants to take it away by hand (nothing here does).
+    fn leave_data(&self, data: &Path, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let folder = data.to_path_buf();
+        let said = tr_f!("Cursio keeps its data in {folder}. Your projects stay where they are.", folder = folder.display().to_string());
+        let show = self.leave_button("leave-show-data", data_button(), Kind::Quiet, cx, move |this, _, _| this.leave.machine().show(&folder));
+        div().flex().flex_col().items_start().gap(px(controls::SM)).child(anatomy::sub(theme.text_dim).child(SharedString::from(said))).child(show)
+    }
+
     /// The card of the sheet: its head, what it says and shows, and its foot.
     fn leave_body(&self, sheet: &Sheet, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let agents = sheet.which == Which::Agents;
+        let pc = sheet.on_a_pc;
         let say = |ink: Hsla, text: &str| anatomy::sub(ink).child(SharedString::from(text.to_string()));
         let mut subs: Vec<Div> = Vec::new();
         let mut middle: Vec<AnyElement> = Vec::new();
@@ -837,13 +1050,11 @@ impl SettingsView {
         let close = |this: &Self, label: &'static str, cx: &mut Context<Self>| this.leave_button("leave-close", label, Kind::Secondary, cx, |this, window, cx| this.leave_close(window, cx));
         match sheet.stage {
             Stage::Reading => {
-                let words = if agents { tr!("Looking at what your agents have of Cursio's\u{2026}") } else { tr!("Looking at what Cursio has set up on this Mac\u{2026}") };
-                subs.push(say(theme.text_dim, words));
+                subs.extend(lead_says(sheet.which, sheet.stage, pc).map(|words| say(theme.text_dim, words)));
                 buttons.push(self.leave_button("leave-cancel", tr!("Cancel"), Kind::Quiet, cx, |this, window, cx| this.leave_close(window, cx)));
             }
             Stage::Refused => {
-                // What a window that keeps its data apart is told by either sheet.
-                subs.push(say(theme.text_dim, tr!(crate::os_words::system_words(tr_const!("This window keeps its data in a folder of its own, so it leaves the folders of your agents and this Mac as they are. Nothing is taken out here.")))));
+                subs.extend(lead_says(sheet.which, sheet.stage, pc).map(|words| say(theme.text_dim, words)));
                 buttons.push(close(self, tr!("Close"), cx));
             }
             Stage::Asking => {
@@ -855,10 +1066,7 @@ impl SettingsView {
                         say(theme.text_dim, tr!("Each agent below has something of Cursio's. It comes out of each of them; what is your own in their folders stays."))
                     });
                 } else {
-                    subs.push(say(
-                        theme.text_dim,
-                        tr!("This takes Cursio out of your agents and off this Mac, step by step. It ends the session server and every program in every pane, so save what you are doing first. Your settings and projects stay."),
-                    ));
+                    subs.extend(lead_says(sheet.which, sheet.stage, pc).map(|words| say(theme.text_dim, words)));
                     middle.push(self.leave_steps(sheet).into_any_element());
                     // The line over the agents stands over them, after the steps: in the head it would be read over the steps.
                     middle.push(if nothing { say(theme.text_dim, tr!("None of your agents has anything of Cursio's.")) } else { say(theme.text_dim, tr!("These agents change:")) }.into_any_element());
@@ -903,29 +1111,25 @@ impl SettingsView {
                 // What the one button at the foot does, and why it is no longer the move after a move that failed, is said in the head: under the list of what stays, which is long, it was
                 // out of sight, and the button changed its words with no reason to be seen.
                 if let Some(why) = &sheet.last_failed {
-                    subs.push(say(theme.danger, &tr_f!("Cursio could not be moved to the Trash: {why}", why = why)));
+                    let said = if pc { tr_f!("Cursio could not be taken away: {why}", why = why) } else { tr_f!("Cursio could not be moved to the Trash: {why}", why = why) };
+                    subs.push(say(theme.danger, &said));
                 }
+                // The line over the one button and the button's words come from one place (`last_says`), so that what a test reads in the dump is what the card says. The line says, before the
+                // button is pressed, which of its ways this copy has.
+                let (said, label) = last_says(sheet.last.as_ref(), sheet.last_failed.is_some(), sheet.leaving, pc);
+                subs.push(say(theme.text_dim, &said));
                 match &sheet.last {
-                    Some(Last::Trash(_)) => {
-                        subs.push(say(theme.text_dim, tr!("Cursio is still open. The button below moves it to the Trash and quits.")));
-                        let label = if sheet.leaving { tr!("Moving Cursio to the Trash\u{2026}") } else { tr!("Move Cursio to the Trash and quit") };
+                    Some(Last::Trash(_) | Last::Uninstaller(_) | Last::Recycle(_)) => {
                         buttons.push(self.leave_main("leave-finish", label, cx, |this, window, cx| this.leave_finish(window, cx)));
                     }
-                    Some(Last::Show(app)) => {
-                        // After a move that failed the app does stand in Applications: the cause is said above, and what is left is to do it by hand.
-                        let said = if sheet.last_failed.is_some() {
-                            tr!("Show it in Finder and drag it to the Trash yourself.").to_string()
-                        } else {
-                            let folder = app.parent().map(|folder| folder.display().to_string()).unwrap_or_default();
-                            tr_f!("Cursio runs from {folder}, not from Applications, so it cannot move itself to the Trash. Show it in Finder and drag it there.", folder = folder)
-                        };
-                        subs.push(say(theme.text_dim, &said));
-                        buttons.push(self.leave_button("leave-finish", tr!("Show in Finder"), Kind::Secondary, cx, |this, window, cx| this.leave_finish(window, cx)));
+                    Some(Last::Show(_)) => {
+                        buttons.push(self.leave_button("leave-finish", label, Kind::Secondary, cx, |this, window, cx| this.leave_finish(window, cx)));
                     }
-                    Some(Last::NoApp) | None => {
-                        subs.push(say(theme.text_dim, tr!("This copy of Cursio is not an app that can be moved to the Trash from here. Delete the folder it runs from by hand.")));
-                        buttons.push(close(self, tr!("Close"), cx));
-                    }
+                    Some(Last::NoApp) | None => buttons.push(close(self, label, cx)),
+                }
+                // On a PC the data folder is said first: it is what a person who is leaving wants to know, and under the eight steps it was out of sight in the least window while the button was not.
+                if let Some(data) = sheet.data.as_deref().filter(|_| pc) {
+                    middle.push(self.leave_data(data, cx).into_any_element());
                 }
                 middle.push(self.leave_steps(sheet).into_any_element());
                 middle.extend(self.leave_verdicts(sheet, true));

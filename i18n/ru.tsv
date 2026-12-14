@@ -9010,6 +9010,27 @@ Moving Cursio to the Trash…	Перемещаем Cursio в Корзину…
 Cursio runs from {folder}, not from Applications, so it cannot move itself to the Trash. Show it in Finder and drag it there.	Cursio запущен из папки {folder}, а не из папки «Программы», поэтому сам себя в Корзину переместить не может. Покажите его в Finder и перетащите туда.
 Show it in Finder and drag it to the Trash yourself.	Покажите его в Finder и перетащите в Корзину сами.
 This copy of Cursio is not an app that can be moved to the Trash from here. Delete the folder it runs from by hand.	Эта копия Cursio — не приложение, которое можно переместить в Корзину отсюда. Удалите папку, из которой она запущена, вручную.
+# The same two sheets on a PC (src/settings_ui/leave.rs, src/uninstall/pc.rs): the Recycle Bin, Explorer and the uninstaller of Windows Setup where a Mac has the Trash and Finder
+Remove Cursio from this PC	Удалить Cursio с этого ПК
+This window keeps its data in a folder of its own, so it leaves the folders of your agents and this PC as they are. Nothing is taken out here.	Это окно хранит данные в собственной папке, поэтому не трогает папки ваших агентов и этот ПК. Здесь ничего не убирается.
+Looking at what Cursio has set up on this PC…	Смотрим, что Cursio настроил на этом ПК…
+This takes Cursio out of your agents and off this PC, step by step. It ends the session server and every program in every pane, so save what you are doing first. Your settings and projects stay.	Cursio будет убран из ваших агентов и с этого ПК шаг за шагом. Это завершит сервер сессий и все программы во всех панелях, поэтому сначала сохраните свою работу. Ваши настройки и проекты останутся.
+Out of your agents, off this PC, panes ended, the app taken away; it asks first	Из агентов, с этого ПК, панели завершены, приложение убрано; сначала спросит
+Cursio could not be taken away: {why}	Не удалось убрать Cursio: {why}
+Cursio is still open. It came with Setup, so the button below quits it and starts the uninstaller that Setup left. That asks once more, then takes away the program, its Start menu entry and what Setup added to your PATH.	Cursio ещё открыт. Он установлен программой установки, поэтому кнопка ниже завершит его работу и запустит удаление, которое оставила программа установки. Оно спросит ещё раз, затем уберёт программу, её пункт в меню «Пуск» и то, что программа установки добавила в PATH.
+Starting the uninstaller…	Запускаем удаление…
+Quit and start the uninstaller	Выйти и запустить удаление
+Cursio is still open. It was unpacked from a zip, so the button below quits it and then moves its folder to the Recycle Bin, from where you can put it back: {folder}	Cursio ещё открыт. Он распакован из zip-архива, поэтому кнопка ниже завершит его работу, а затем переместит его папку в Корзину, откуда её можно вернуть: {folder}
+Quitting Cursio…	Завершаем Cursio…
+Quit and move Cursio to the Recycle Bin	Выйти и переместить Cursio в Корзину
+Show it in Explorer and take it away from there yourself.	Покажите его в проводнике и уберите оттуда сами.
+Cursio runs from {folder}, which holds more than Cursio's own files, so it will not move that folder. Show it in Explorer and delete Cursio's version folders and the files beside them.	Cursio запущен из папки {folder}, в которой лежит не только его собственное, поэтому эту папку он не переместит. Покажите её в проводнике и удалите папки версий Cursio и файлы рядом с ними.
+This copy of Cursio does not run from an install, so there is nothing for this button to take away. Delete the folder it runs from by hand.	Эта копия Cursio запущена не из установленной папки, поэтому этой кнопке нечего убирать. Удалите папку, из которой она запущена, вручную.
+Show in Explorer	Показать в проводнике
+Cursio keeps its data in {folder}. Your projects stay where they are.	Cursio хранит свои данные в {folder}. Ваши проекты остаются там, где лежат.
+Show the data folder	Показать папку с данными
+only a PC has the uninstaller of Windows Setup	удаление, которое оставляет программа установки Windows, есть только на ПК
+only a PC has the Recycle Bin that this uses	Корзина, которую это использует, есть только на ПК
 Take Cursio's status out of your agents	Убрать из ваших агентов то, что сообщает Cursio об их состоянии
 Take the cursio skill link out of your agents	Убрать из ваших агентов ссылку на навык cursio
 Take Cursio's tools off your agents' lists	Убрать инструменты Cursio из списков ваших агентов

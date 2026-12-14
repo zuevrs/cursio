@@ -147,9 +147,10 @@ const FILE_MANAGER_WORDS: Table = Table {
         // Mended to the NEW fact (the app's own file takes the chosen artwork): the line under the row `App icon artwork` says where a Mac app's picture is shown when its own file has it, and Finder is one of those
         // places. The row is in `mac_only::ABSENT`, so a Windows window never draws it or the line.
         ("src/settings_ui/general_page.rs", 1, "`APP_ICON_ART_ABOUT_ON_FILE` says Finder among the places that show a Mac app's own icon, under the row `App icon artwork`; Windows hides the row (`mac_only::ABSENT`) and asks for the line only on a Mac"),
-        // Mended to the NEW fact (b4685): the sheet `Remove Cursio from this Mac…` moves the app to the Trash and shows it in Finder, which only a Mac has. Its row is in `mac_only::ABSENT`, so a Windows
-        // window never draws it or the button, and `ThisMac::trash` says no on any other system; the same file's sheet of all my agents says neither word.
-        ("src/settings_ui/leave.rs", 14, "the sheet of the Mac says Trash and Finder for the two things its last button does on a Mac; Windows hides its row (`mac_only::ABSENT`) and has no such sheet"),
+        // Mended to the NEW fact: the sheet `Remove Cursio from this Mac…` is on a PC too, as `Remove Cursio from this PC…` (`mac_only::ABSENT` no longer holds its row), and its last button there
+        // starts the uninstaller of Setup or moves the folder to the Recycle Bin and shows it in Explorer. The count is the same, and what the lines are for is not: they are the Mac's words of
+        // the same sheet, `ThisMac::trash` says no on any other system, and the lines of a PC are chosen by `on_a_pc` and say neither word; the same file's sheet of all my agents says neither.
+        ("src/settings_ui/leave.rs", 14, "the sheet says Trash and Finder in the lines it speaks on a Mac, for the two things its last button does there (and `Finder` in the dump, where a PC's says `Explorer`); a PC's sheet has lines of its own that say Recycle Bin and Explorer"),
         // Mended to the NEW fact (the command `Reveal toolbar`): the sentence under the Toolbar row names the command that brings the top row back for a moment.
         ("src/settings_ui/terminal_page.rs", 2, "`hidden_words` names that command in the sentence under the Tab list row, `Reveal the tabs`, and `toolbar_words` names `Reveal toolbar` in the sentence under the Toolbar row: no file manager is meant by either"),
         ("src/theme/custom/delete.rs", 1, "`system_bin` names `.Trash`, the folder of a Mac's bin, which is a path and no words"),
@@ -217,7 +218,7 @@ const NOT_UNIX: Table = Table {
     why: "a stand-in builds and is then wrong without a word where it leaves out what the Unix side does (the store of the accounts had one that took no lock, and an update was lost); give Windows the thing itself behind `cfg(windows)` or in an `os_*` module, and for a stand-in that is right say in the row what it leaves out",
     places: |line, code| count(line, code, "cfg(not(unix))", false),
     rows: &[
-        ("src/acp/warm.rs", 2, "`elsewhere` holds no warm adapter (a Unix holds it on a socket), so every Thread of a Windows starts cold"),
+        // Mended to the NEW fact: the row of `src/acp/warm.rs` is gone, a Windows holds a warm adapter on the loopback socket of `os_socket` and the file has no stand-in left, and a row above the count would let a new one in unseen.
         ("src/complete.rs", 1, "`is_executable` asks `os_fs::is_executable`, which reads the extension of the name against `PATHEXT` where a Unix reads the mode bits: the same answer"),
         // A new row (b1702): the fence is the Mac's own profile of `sandbox-exec`.
         ("src/fence.rs", 1, "`ground` reads no Seatbelt on Windows (`inside` is false there), and the fence is the Mac's alone: `mac` is false on Windows, so `fenced_when` says no before `inside` is read and every agent starts as it always did"),

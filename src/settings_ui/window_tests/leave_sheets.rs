@@ -13,18 +13,18 @@ use leave::stand_in_tests::{Machinery, Record, Stand, ToolsState, tree};
 use std::sync::{Arc, Mutex};
 
 /// A window on a home of the test's own, with the stand-in under its sheets and what the stand-in is asked.
-struct Room {
+pub(super) struct Room {
     _guard: WindowGuard,
-    handle: AnyWindowHandle,
-    view: Entity<SettingsView>,
-    home: std::path::PathBuf,
-    record: Record,
-    tools: Arc<Mutex<ToolsState>>,
-    machinery: Arc<Mutex<Machinery>>,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) view: Entity<SettingsView>,
+    pub(super) home: std::path::PathBuf,
+    pub(super) record: Record,
+    pub(super) tools: Arc<Mutex<ToolsState>>,
+    pub(super) machinery: Arc<Mutex<Machinery>>,
 }
 
 /// A window on `page`, with these agents set up in a home that the test made (hooks and the skill link, as the page sets them up), and the stand-in as it comes; `tune` changes it first.
-fn the_room(cx: &mut TestAppContext, page: Page, name: &str, agents: &[&str], tune: impl FnOnce(&mut Stand)) -> Room {
+pub(super) fn the_room(cx: &mut TestAppContext, page: Page, name: &str, agents: &[&str], tune: impl FnOnce(&mut Stand)) -> Room {
     let home = home_of(name);
     let places = Places::under(&home);
     places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
@@ -43,7 +43,7 @@ fn the_room(cx: &mut TestAppContext, page: Page, name: &str, agents: &[&str], tu
 }
 
 /// The sheet opened by its door, as a hand does it, and what it reads of the agents read.
-fn open_sheet(cx: &mut TestAppContext, room: &Room, page: Page, door: &str) {
+pub(super) fn open_sheet(cx: &mut TestAppContext, room: &Room, page: Page, door: &str) {
     if page == Page::Agents {
         open_more(cx, room.handle, &room.view);
     }
@@ -59,7 +59,7 @@ fn open_sheet(cx: &mut TestAppContext, room: &Room, page: Page, door: &str) {
 }
 
 /// A press on a button of the sheet, and what the sheet does as a result run to its end.
-fn press_button(cx: &mut TestAppContext, room: &Room, name: &str) {
+pub(super) fn press_button(cx: &mut TestAppContext, room: &Room, name: &str) {
     click(cx, room.handle, name);
     cx.run_until_parked();
     drawn(cx, room.handle);
@@ -70,7 +70,7 @@ fn hit_key(cx: &mut TestAppContext, room: &Room, name: &'static str) {
     drawn(cx, room.handle);
 }
 
-fn said_of(cx: &mut TestAppContext, room: &Room) -> String {
+pub(super) fn said_of(cx: &mut TestAppContext, room: &Room) -> String {
     said(cx, &room.view)
 }
 
@@ -81,7 +81,7 @@ fn standing(room: &Room, agent: VendorId) -> (bool, bool) {
 }
 
 /// What the window is asked to do by the page, counted as it comes: the stand-in for `Shell::quit_and_end`.
-fn count_quit_and_end(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Rc<RefCell<u32>> {
+pub(super) fn count_quit_and_end(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Rc<RefCell<u32>> {
     let asked = Rc::new(RefCell::new(0));
     let heard = asked.clone();
     cx.update(|cx| {
@@ -97,7 +97,7 @@ fn count_quit_and_end(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> R
 
 /// The step of the completions reads where `XDG_DATA_HOME` and `XDG_CONFIG_HOME` say the scripts are, so a test that runs every step runs only where they say nothing: it could not be put in a
 /// home of its own otherwise.
-fn the_environment_says_where_scripts_are() -> bool {
+pub(super) fn the_environment_says_where_scripts_are() -> bool {
     let says = std::env::var_os("XDG_DATA_HOME").is_some() || std::env::var_os("XDG_CONFIG_HOME").is_some();
     if says {
         eprintln!("SKIPPED: the environment says where completion scripts are, and the step of the completions would look there and not in the home of the test");
@@ -126,8 +126,8 @@ fn the_row_of_the_agents_stands_in_the_fold_more_and_the_row_of_this_mac_in_abou
     let agents = cx.update(|cx| view.read(cx).searchable_of(Page::Agents));
     let row = agents.iter().find(|row| row.0 == leave::AGENTS_TITLE).expect("the page lists the row of the agents for a search");
     assert_eq!(row.3, Some(ADVANCED_AGENTS), "it is behind the fold More, which a search opens on the hit");
-    // A Windows page does not draw the Mac's row (the Trash is the Mac's), and draws the other.
-    assert!(mac_only::absent_on(true, Page::About, leave::MAC_TITLE));
+    // Mended to the NEW fact: a Windows page draws this row too, in the words of a PC (its sheet ends with the Recycle Bin or the uninstaller of Setup, not with the Trash), so it is left out nowhere.
+    assert!(!mac_only::absent_on(true, Page::About, leave::MAC_TITLE));
     assert!(!mac_only::absent_on(false, Page::About, leave::MAC_TITLE));
     assert!(!mac_only::absent_on(true, Page::Agents, leave::AGENTS_TITLE));
 }

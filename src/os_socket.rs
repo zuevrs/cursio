@@ -298,8 +298,20 @@ pub(crate) mod loopback {
 
     /// Writes the key file whole or not at all, for the person alone (`atomic_file`: no other writer of Cursio's own files is its own).
     fn write_key_file(path: &Path, port: u16, key: &Key) -> io::Result<()> {
-        let text = serde_json::json!({ "layout": LAYOUT, "port": port, "key": key.hex(), "pid": std::process::id() }).to_string();
+        write_key_file_of(path, port, key, std::process::id())
+    }
+
+    /// `write_key_file`, naming the program `pid` as the one that wrote it.
+    fn write_key_file_of(path: &Path, port: u16, key: &Key, pid: u32) -> io::Result<()> {
+        let text = serde_json::json!({ "layout": LAYOUT, "port": port, "key": key.hex(), "pid": pid }).to_string();
         crate::atomic_file::write(path, text.as_bytes(), crate::atomic_file::PRIVATE)
+    }
+
+    /// What a holder or a server leaves when its program is killed, for a test: the key file of the program `pid` (one that is gone), with the port of `stranger`, which is a
+    /// listener of the test's own. A program that took the file for a live one would send its key to the stranger, and the test sees it do so.
+    #[cfg(test)]
+    pub(crate) fn leave_a_key_file_of_a_program_that_is_gone(path: &Path, pid: u32, stranger: &TcpListener) -> io::Result<()> {
+        write_key_file_of(path, stranger.local_addr()?.port(), &Key::fresh(), pid)
     }
 
     /// What a server that was killed leaves, for a test: the key file of a port that nothing listens on now, with the number of this process, which is alive (the number of a dead server

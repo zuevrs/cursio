@@ -1,0 +1,304 @@
+//! What the last button of `Remove Cursio` does on a PC (`pc.rs`): which of the two things it is told from the folder alone, the folders that it never moves, and the helper that waits
+//! for the program to end before it moves one. Nothing here puts a folder in a real bin or starts an uninstaller: the move is a stand-in that records what it was asked.
+
+use super::*;
+use crate::os_process::Pid;
+use crate::testkit::scratch::Scratch;
+use std::cell::{Cell, RefCell};
+use std::ffi::OsString;
+
+/// Something in the folder that is no folder of a build, whatever its name looks like.
+fn other(name: &str) -> Entry {
+    Entry { name: name.to_string(), build: false }
+}
+
+/// What a folder holds, by the names of its entries: a name that begins with a digit is the folder of a build (`0.1.0-alpha.2`), any other is not one.
+fn entries(list: &[&str]) -> Vec<Entry> {
+    list.iter().map(|name| Entry { name: (*name).to_string(), build: name.starts_with(|first: char| first.is_ascii_digit()) }).collect()
+}
+
+/// What the zip of a release holds at its top, beside the folder of the build.
+const ZIP: [&str; 5] = ["cursio.cmd", "cursio-launch.exe", "current", "Read me first.txt", "0.1.0-alpha.2"];
+
+/// What Windows Setup keeps in its folder beside the builds.
+const SETUP: [&str; 3] = ["unins000.exe", "unins000.dat", "unins000.msg"];
+
+/// The folder of an install that a test names without making it: a path with a drive on Windows, and a folder of a home anywhere else.
+fn root() -> PathBuf {
+    PathBuf::from(if cfg!(windows) { r"C:\Users\anna\AppData\Local\Programs\Cursio" } else { "/home/anna/Programs/Cursio" })
+}
+
+/// A folder as a zip leaves it, made in a folder of the test's own: a build with its program in it, the launcher and the pointer.
+fn zip_folder(scratch: &Scratch) -> PathBuf {
+    let folder = scratch.create().join("Cursio");
+    std::fs::create_dir_all(folder.join("0.1.0")).unwrap();
+    std::fs::write(folder.join("0.1.0").join(crate::win_install::EXE), "x").unwrap();
+    for file in ["cursio.cmd", "current"] {
+        std::fs::write(folder.join(file), "x").unwrap();
+    }
+    folder
+}
+
+/// What the helper is asked: the number of the program to wait for, and the folder.
+fn asked(pid: &str, folder: &Path) -> Vec<String> {
+    vec![pid.to_string(), folder.display().to_string()]
+}
+
+/// A pace that a test can wait for.
+fn quick() -> Pace {
+    Pace { most: Duration::from_millis(80), step: Duration::from_millis(1), tries: 3, pause: Duration::from_millis(1) }
+}
+
+// ---- which of the two --------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_zip_that_was_unpacked_into_a_folder_of_its_own_goes_to_the_bin_as_that_folder() {
+    let root = root();
+    assert_eq!(leaving(Some(&root), &entries(&ZIP)), Leaving::Folder(root.clone()));
+    // A second build and the pointer back, as an update leaves them, and the folder that an update that was cut off leaves, are Cursio's own too.
+    let mut after_an_update = entries(&ZIP);
+    after_an_update.extend(entries(&["0.1.0-alpha.3", "previous", ".stage-0.1.0-alpha.3"]));
+    assert_eq!(leaving(Some(&root), &after_an_update), Leaving::Folder(root));
+}
+
+#[test]
+fn an_install_of_setup_is_taken_away_by_the_uninstaller_that_setup_left_beside_the_builds() {
+    let root = root();
+    let mut all = entries(&ZIP);
+    all.extend(entries(&SETUP));
+    assert_eq!(leaving(Some(&root), &all), Leaving::Setup(root.join("unins000.exe")));
+    // What else the folder holds is no matter to it: the uninstaller takes away what Setup put there and nothing else.
+    all.push(other("my notes.txt"));
+    assert_eq!(leaving(Some(&root), &all), Leaving::Setup(root.join("unins000.exe")));
+}
+
+#[test]
+fn a_folder_that_holds_more_than_an_install_is_shown_and_never_moved() {
+    let root = root();
+    // `Downloads`, `holiday.jpg` and `2024-taxes.pdf` are spelt as well as the name of a build is (letters, digits, dots and dashes): what makes a build is the program in its folder.
+    for extra in ["Downloads", "holiday.jpg", "2024-taxes.pdf", "desktop.ini", "my notes.txt", "cursio.exe", "unins00.exe", "unins000.txt", "unins0000.exe", ".stage"] {
+        let mut all = entries(&ZIP);
+        all.push(other(extra));
+        assert_eq!(leaving(Some(&root), &all), Leaving::Shared(root.clone()), "{extra} beside the install");
+    }
+    // The root of a drive is no folder of a program, however plainly the names say that it is one.
+    let drive = Path::new(if cfg!(windows) { r"C:\" } else { "/" });
+    assert_eq!(leaving(Some(drive), &entries(&ZIP)), Leaving::Shared(drive.to_path_buf()));
+}
+
+#[test]
+fn a_build_that_runs_where_it_was_made_is_no_install_and_no_uninstaller_of_another_program_is_started() {
+    let root = PathBuf::from("target");
+    // `target\release\cursio.exe`: the folder above the folder of the build holds builds, and neither a pointer nor a launcher.
+    assert_eq!(leaving(Some(&root), &entries(&["release", "debug", ".rustc_info.json", "CACHEDIR.TAG"])), Leaving::Nothing);
+    // An uninstaller of another program beside them is not Cursio's to start.
+    assert_eq!(leaving(Some(&root), &entries(&["release", "unins000.exe", "unins000.dat"])), Leaving::Nothing);
+    assert_eq!(leaving(Some(&root), &[]), Leaving::Nothing);
+    assert_eq!(leaving(None, &entries(&ZIP)), Leaving::Nothing);
+}
+
+#[test]
+fn names_are_read_as_windows_reads_them_with_no_regard_to_case() {
+    let root = root();
+    let setup = entries(&["CURSIO.CMD", "Cursio-Launch.EXE", "CURRENT", "READ ME FIRST.TXT", "0.1.0", "UNINS000.EXE"]);
+    assert_eq!(leaving(Some(&root), &setup), Leaving::Setup(root.join("UNINS000.EXE")));
+    let zip = entries(&["CURSIO.CMD", "CURRENT", "0.1.0", ".STAGE-0.1.0", "Previous"]);
+    assert_eq!(leaving(Some(&root), &zip), Leaving::Folder(root));
+}
+
+#[test]
+fn the_folder_of_an_install_is_the_one_above_the_folder_of_the_build_that_runs() {
+    let (root, build) = (root(), root().join("0.1.0-alpha.2"));
+    assert_eq!(install_root(&build.join("cursio.exe")), Some(root.clone()));
+    assert_eq!(install_root(&build.join("CURSIO.EXE")), Some(root), "the name of the program is read with no regard to case");
+    assert_eq!(install_root(&build.join("other.exe")), None, "another program in the folder of a build is not it");
+    assert_eq!(install_root(&self::root().join("not a build").join("cursio.exe")), None, "a folder with a name that no build has");
+    assert_eq!(install_root(Path::new("cursio.exe")), None);
+}
+
+#[test]
+fn the_names_of_a_folder_are_read_from_the_disk_and_a_folder_that_is_not_there_has_none() {
+    let scratch = Scratch::new("pc-names");
+    let folder = zip_folder(&scratch);
+    let mut found = entries_in(&folder);
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    assert_eq!(found, [Entry { name: "0.1.0".to_string(), build: true }, other("current"), other("cursio.cmd")]);
+    assert_eq!(leaving(Some(&folder), &entries_in(&folder)), Leaving::Folder(folder.clone()), "a folder as the zip leaves it is the one that goes to the bin");
+    assert!(entries_in(&scratch.join("nowhere")).is_empty());
+}
+
+#[test]
+fn a_name_that_a_build_could_have_is_a_build_only_where_the_folder_holds_the_program() {
+    let scratch = Scratch::new("pc-builds");
+    let folder = zip_folder(&scratch);
+    // A file and a folder with no program in it, each spelt as well as the name of a build is.
+    std::fs::write(folder.join("2024-taxes.pdf"), "x").unwrap();
+    std::fs::create_dir_all(folder.join("Downloads").join("old")).unwrap();
+    let found = entries_in(&folder);
+    let build = |name: &str| found.iter().find(|entry| entry.name == name).map(|entry| entry.build);
+    assert_eq!(build("0.1.0"), Some(true));
+    assert_eq!(build("2024-taxes.pdf"), Some(false));
+    assert_eq!(build("Downloads"), Some(false));
+    assert_eq!(leaving(Some(&folder), &found), Leaving::Shared(folder.clone()), "with them in it the folder is no folder of an install");
+}
+
+// ---- the helper --------------------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_helper_waits_until_the_program_has_ended_and_then_moves_the_folder_once() {
+    let scratch = Scratch::new("pc-helper-moves");
+    let folder = zip_folder(&scratch);
+    let looks = Cell::new(0);
+    let moved = RefCell::new(Vec::new());
+    let alive = |pid: Pid| -> bool {
+        assert_eq!(pid, 4242, "it waits for the program that it was given");
+        looks.set(looks.get() + 1);
+        looks.get() < 4
+    };
+    let mover = |what: &Path| -> Result<(), String> {
+        assert_eq!(looks.get(), 4, "the folder is not moved while the window is there");
+        moved.borrow_mut().push(what.to_path_buf());
+        Ok(())
+    };
+    assert_eq!(recycle_with(&asked("4242", &folder), &alive, &mover, quick()), 0);
+    assert_eq!(*moved.borrow(), [folder]);
+}
+
+#[test]
+fn the_helper_moves_nothing_that_is_not_the_folder_of_an_install_and_does_not_wait_for_it() {
+    let scratch = Scratch::new("pc-helper-shared");
+    let folder = zip_folder(&scratch);
+    std::fs::write(folder.join("holiday.jpg"), "x").unwrap();
+    let never_moves = |_: &Path| -> Result<(), String> { panic!("a folder with a file of someone's own in it was moved") };
+    let never_waits = |_: Pid| -> bool { panic!("the helper waited for a folder that it will not move") };
+    assert_eq!(recycle_with(&asked("1", &folder), &never_waits, &never_moves, quick()), 3);
+    // The folder of the person, and one that is not there, are not installs either.
+    let home = scratch.create().to_path_buf();
+    assert_eq!(recycle_with(&asked("1", &home), &never_waits, &never_moves, quick()), 3);
+    assert_eq!(recycle_with(&asked("1", &scratch.join("nowhere")), &never_waits, &never_moves, quick()), 3);
+    assert!(folder.is_dir() && folder.join("holiday.jpg").is_file());
+}
+
+#[test]
+fn a_file_that_comes_into_the_folder_while_the_helper_waits_keeps_the_folder_where_it_is() {
+    let scratch = Scratch::new("pc-helper-late");
+    let folder = zip_folder(&scratch);
+    let looks = Cell::new(0);
+    let alive = |_: Pid| -> bool {
+        looks.set(looks.get() + 1);
+        if looks.get() == 2 {
+            std::fs::write(folder.join("holiday.jpg"), "x").unwrap();
+        }
+        looks.get() < 4
+    };
+    let never_moves = |_: &Path| -> Result<(), String> { panic!("a folder that a file of someone's own came into was moved") };
+    assert_eq!(recycle_with(&asked("1", &folder), &alive, &never_moves, quick()), 3);
+    assert!(folder.join("holiday.jpg").is_file() && folder.is_dir());
+}
+
+#[test]
+fn the_helper_that_is_asked_in_another_way_does_nothing() {
+    let scratch = Scratch::new("pc-helper-asked");
+    let folder = zip_folder(&scratch);
+    let never_moves = |_: &Path| -> Result<(), String> { panic!("a helper that was asked wrongly moved a folder") };
+    let never_waits = |_: Pid| -> bool { panic!("a helper that was asked wrongly waited") };
+    let folder_only = vec![folder.display().to_string()];
+    let not_a_number = asked("soon", &folder);
+    let too_many = vec!["1".to_string(), folder.display().to_string(), "more".to_string()];
+    for words in [Vec::new(), folder_only, not_a_number, too_many] {
+        assert_eq!(recycle_with(&words, &never_waits, &never_moves, quick()), 2, "{words:?}");
+    }
+}
+
+#[test]
+fn the_helper_leaves_the_folder_when_the_program_does_not_end() {
+    let scratch = Scratch::new("pc-helper-stays");
+    let folder = zip_folder(&scratch);
+    let never_moves = |_: &Path| -> Result<(), String> { panic!("the folder was moved with the window still there") };
+    assert_eq!(recycle_with(&asked("7", &folder), &|_: Pid| true, &never_moves, quick()), 4);
+    assert!(folder.is_dir());
+}
+
+#[test]
+fn a_move_that_fails_is_tried_again_and_a_folder_that_cannot_be_moved_is_left_where_it_was() {
+    let scratch = Scratch::new("pc-helper-tries");
+    let folder = zip_folder(&scratch);
+    let tries = Cell::new(0);
+    let held_once = |_: &Path| -> Result<(), String> {
+        tries.set(tries.get() + 1);
+        if tries.get() < 2 { Err("held by another program".to_string()) } else { Ok(()) }
+    };
+    assert_eq!(recycle_with(&asked("1", &folder), &|_: Pid| false, &held_once, quick()), 0);
+    assert_eq!(tries.get(), 2);
+    tries.set(0);
+    let held = |_: &Path| -> Result<(), String> {
+        tries.set(tries.get() + 1);
+        Err("held by another program".to_string())
+    };
+    assert_eq!(recycle_with(&asked("1", &folder), &|_: Pid| false, &held, quick()), 1);
+    assert_eq!(tries.get(), quick().tries, "as many tries as the pace says, and no more");
+    assert!(folder.is_dir(), "a folder that could not be moved stays where it was");
+}
+
+#[test]
+fn the_helper_asked_through_its_one_door_leaves_what_is_no_install_alone() {
+    let scratch = Scratch::new("pc-helper-door");
+    let home = scratch.create().to_path_buf();
+    assert_eq!(recycle_after(&asked("1", &home)), 3);
+    assert_eq!(recycle_after(&[]), 2);
+    assert!(home.is_dir());
+}
+
+#[test]
+fn the_helper_is_started_with_the_words_that_it_reads_and_a_folder_with_spaces_is_one_word() {
+    let folder = root().join("with a space");
+    assert_eq!(helper_args(4242, &folder), [OsString::from("uninstall"), OsString::from(RECYCLE_AFTER), OsString::from("4242"), folder.clone().into_os_string()]);
+}
+
+// ---- starting a program --------------------------------------------------------------------------------------------------------------
+
+#[cfg(windows)]
+#[test]
+fn a_program_that_is_started_apart_is_not_waited_for_and_one_that_is_not_there_says_why() {
+    // The shell of Windows reads nothing from a closed input and ends at once: a program that really starts, with no window of its own.
+    let shell = std::env::var_os("ComSpec").map(PathBuf::from).expect("Windows names its command shell");
+    assert_eq!(start_uninstaller(&shell), Ok(()), "a program that runs is started and not waited for");
+    let nowhere = std::env::temp_dir().join("cursio-no-such-folder").join("unins000.exe");
+    let said = start_uninstaller(&nowhere).unwrap_err();
+    assert!(said.starts_with("cannot run ") && said.contains("unins000.exe") && said.ends_with(": it is not there"), "{said}");
+}
+
+/// The fact that the helper stands on: it is a second run of the program, which stands in the folder that it moves, and Windows moves a folder that a program stands in while that program runs.
+#[cfg(windows)]
+#[test]
+fn a_folder_that_a_program_stands_in_is_moved_while_it_runs_so_the_helper_may_run_from_the_folder_that_it_moves() {
+    use std::process::Stdio;
+    let scratch = Scratch::new("pc-folder-moves");
+    let folder = zip_folder(&scratch);
+    // The program of the build is the shell of the system, copied, which waits for a line that is never typed.
+    let program = folder.join("0.1.0").join(crate::win_install::EXE);
+    std::fs::copy(crate::os_shell::cmd_program(), &program).unwrap();
+    let mut running = crate::os_exec::command(&program).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("the copy of the shell starts");
+    let moved = scratch.create().join("Moved");
+    // A program that has only just been written is looked at by a scanner for a moment, and a folder with a file that is being read in it is not moved till the scanner has done.
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+    let result = loop {
+        match crate::os_fs::rename_over(&folder, &moved) {
+            Err(_) if Instant::now() < until => std::thread::sleep(Duration::from_millis(100)),
+            other => break other.map_err(|error| error.to_string()),
+        }
+    };
+    let still_runs = running.try_wait().unwrap().is_none();
+    running.kill().unwrap();
+    running.wait().unwrap();
+    assert_eq!(result, Ok(()), "the folder of a program that runs was not moved");
+    assert!(still_runs, "the program that stood in the folder ended with the move");
+    assert!(moved.join("0.1.0").join(crate::win_install::EXE).is_file() && !folder.exists());
+}
+
+#[cfg(not(windows))]
+#[test]
+fn only_a_pc_has_an_uninstaller_to_start_and_a_bin_to_move_a_folder_to() {
+    assert!(start_uninstaller(Path::new("/x/unins000.exe")).is_err());
+    assert!(recycle_after_quit(Path::new("/x")).is_err());
+}

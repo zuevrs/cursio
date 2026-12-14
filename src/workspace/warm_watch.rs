@@ -3,7 +3,8 @@
 //! Thread that took its holder, and the Thread after it, leave no screen behind to ask for another.
 //!
 //! A holder is `cursio acp --warm ... -- AGENT`, started in the person's login shell as a pane's program is, so that the files of their shell have set its
-//! environment (`acp::warm`). It watches the window that started it and ends the adapter and itself when that window is gone. It is a child of this window
+//! environment (`acp::warm`; on Windows the program is run as it is, there being no login shell, with the environment of this window). It watches the window that
+//! started it and ends the adapter and itself when that window is gone. It is a child of this window
 //! and not of the session server that the panes are children of: the window is what knows that a screen has been quiet and that a Thread is about to be asked
 //! for, and a request of the server's own, which the wire between them has no word for, is not needed for a process that nothing else reads.
 //!
@@ -187,11 +188,11 @@ pub(super) fn holder_args(line: &str, folder: &Path) -> Option<Vec<String>> {
 }
 
 /// The line that a Thread types, with the word that makes its `cursio acp` take the adapter held at `socket`: put among Cursio's own words, before the `--`.
-/// A socket whose name has a quote in it is left out (the line is as it was).
+/// A socket that the line cannot name in one word every shell reads alike (`acp::warm::take_word`: a path with a quote in it on a Unix, one that is not in the folder of
+/// the holders on Windows) is left out (the line is as it was).
 pub(super) fn with_warm_take(line: &str, socket: &Path) -> String {
-    let name = socket.to_string_lossy();
-    let Some(at) = line.find(" -- ").filter(|_| !name.contains('\'')) else { return line.to_string() };
-    format!("{} --warm-take '{}'{}", &line[..at], name, &line[at..])
+    let Some((at, word)) = line.find(" -- ").zip(hold::take_word(socket)) else { return line.to_string() };
+    format!("{} --warm-take {}{}", &line[..at], word, &line[at..])
 }
 
 /// What the agent's own command is (what follows the `--`), as words.
@@ -246,7 +247,8 @@ pub(super) fn stamp_of(product: Product, agent: &[String], tools: &str, folder: 
     hasher.finish()
 }
 
-/// Starts the program that holds the adapter: the person's login shell runs `cursio` with `args` in `folder`. A test starts nothing (`Ok(None)`): a slot that it
+/// Starts the program that holds the adapter: the person's login shell runs `cursio` with `args` in `folder` (on Windows `cursio` itself is run, as a pane's program is run
+/// there, with no console window of its own, `acp::warm::login_command`). A test starts nothing (`Ok(None)`): a slot that it
 /// seeds has no process, and no test starts a program of its own making. It runs at the priority of the window and not at a lower one (`adapters::lower_priority`, which an
 /// install that nobody waits for is given): a nice value cannot be taken back, and the holder that a Thread takes is that Thread's agent from then on, with every program the
 /// agent starts, so a lower priority given here would stay with the Thread for as long as it lives.
@@ -310,12 +312,12 @@ fn read_machine() -> warm::Machine {
 }
 
 impl Workspace {
-    /// Whether warm adapters are held at all: the setting (`warm_adapters`, on unless it says no), on this computer and a system that has the sockets, and not in
+    /// Whether warm adapters are held at all: the setting (`warm_adapters`, on unless it says no), on this computer, and not in
     /// a run that a script or a test drives unless it asked for them (`warm yes`): a scripted window measures what a start costs, and a test must never start the
-    /// program that runs it.
+    /// program that runs it. Every system holds them: a Windows has the same socket under the name that `os_socket` gives it.
     pub(super) fn warm_on(&self) -> bool {
         let driven = cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some();
-        cfg!(unix) && self.machine.is_none() && self.config.warm_adapters() && (self.warm.asked || !driven)
+        self.machine.is_none() && self.config.warm_adapters() && (self.warm.asked || !driven)
     }
 
     /// A scripted run says (`warm yes`) that it wants warm adapters, which it has none of unless it asks.
@@ -615,7 +617,7 @@ impl Warm {
 }
 
 // The six below are used by the tests that lend a holder to a Thread, end one, cool an agent, mark a holder as answered, run a program for one and ask which Thread was opened last, and those
-// are for Unix (`warm_watch_tests.rs`: a holder is kept on a Unix socket, and a window on Windows holds none), so a build for a test on Windows has no use for them.
+// are for Unix (`warm_watch_tests.rs`: they end a holder with a program of the shell, `sh`, and read Unix paths), so a build for a test on Windows has no use for them.
 #[cfg(all(test, unix))]
 impl Warm {
     /// The holder of `product` has answered `initialize`, as its socket appearing would say (a test has no process to make one).

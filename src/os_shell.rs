@@ -563,7 +563,7 @@ pub fn start_line_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<P
 /// The program of a plain command and the file that its bare name stands for, when that is a `.cmd` or a `.bat` (`found` says where a bare name is). None for
 /// a command that is more than one, or names a way, or is a quote or a variable, and for a program that is not found or is an `.exe`.
 #[cfg(any(windows, test))]
-fn batch_file<'a>(command: &'a str, found: &impl Fn(&str) -> Option<PathBuf>) -> Option<(&'a str, PathBuf)> {
+pub(crate) fn batch_file<'a>(command: &'a str, found: &impl Fn(&str) -> Option<PathBuf>) -> Option<(&'a str, PathBuf)> {
     let program = command.split_whitespace().next()?;
     // A bare name: letters, digits, dashes and underscores. A folder, a quote, a variable, an extension or the call operator is the person's own way of naming a program.
     let bare = program.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'));

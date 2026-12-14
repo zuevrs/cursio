@@ -1163,6 +1163,8 @@ mod held_by_dsh;
 // The adapter's group is held by a job on Windows, so a `cursio acp` that is killed outright leaves nothing of its agent (b2484; `adapter_group` is the same on a Unix).
 #[cfg(windows)]
 mod adapter_job;
+// A warm adapter on Windows: held on the loopback socket and taken through its key file, started with no console window, gone with its holder however that ends, and the key file of a killed holder not trusted.
+#[cfg(windows)] mod warm_windows;
 // Gemini CLI against the engine, one line at a time (the card's own line and what the two ACP pages and the handshake of 0.68.0 say).
 // Gemini CLI and Grok against the engine, one line at a time (the card's own line and what the pages and the answers to `initialize` of 0.68.0 and 1.0.89 say).
 mod dialect_helpers;

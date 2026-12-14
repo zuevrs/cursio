@@ -101,3 +101,14 @@ fn a_cmd_shim_in_a_folder_with_a_space_and_cyrillic_letters_is_run_with_its_argu
     let said = String::from_utf8_lossy(&out.stdout).lines().map(|line| line.trim().to_string()).collect::<Vec<_>>();
     assert_eq!(said, ["[plain]", "[\"two words\"]", "[\"a&b\"]"], "one line for each argument");
 }
+
+/// The places that a Windows account has for its agents beyond the PATH: the folders of the installers that the cards name (Cursor Agent's is in `%LOCALAPPDATA%`, wherever the account has that), and npm's own
+/// folder in `%APPDATA%`. The three folders are the account's own and none is under another.
+#[test]
+fn a_windows_account_looks_in_the_folders_of_the_installers_and_in_npms_own_where_its_variables_say() {
+    let (home, roaming, local) = if cfg!(windows) { (r"C:\Users\Ann Lee", r"D:\Roaming Data", r"E:\Local Data") } else { ("/home/ann", "/data/roaming", "/data/local") };
+    let (home, roaming, local) = (Path::new(home), Path::new(roaming), Path::new(local));
+    let cards: Vec<_> = crate::vendors::VendorId::ALL.iter().map(|id| id.spec()).collect();
+    assert_eq!(windows_dirs(Some(home), roaming, local, &cards), vec![home.join(".local").join("bin"), local.join("cursor-agent"), roaming.join("npm")]);
+    assert_eq!(windows_dirs(None, roaming, local, &cards), vec![roaming.join("npm")], "npm's folder is a place whether or not the profile is known");
+}

@@ -842,7 +842,8 @@ fn home_dirs(home: &Path, var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> V
         "bin",
     ]
     .iter()
-    .map(|sub| home.join(sub));
+    // Joined part by part: a path that a PC shows or types has its own separator in every place, not a `/` among them.
+    .map(|sub| sub.split('/').fold(home.to_path_buf(), |path, part| path.join(part)));
     let mut dirs: Vec<PathBuf> = Vec::new();
     add_new(&mut dirs, manager_dirs::moved_dirs(var).into_iter().chain(usual));
     add_new(&mut dirs, node_dirs::node_tool_dirs(home, var));
@@ -902,26 +903,26 @@ fn search_dirs_of_the_process() -> Vec<PathBuf> {
     let home = crate::os_paths::home_var().map(PathBuf::from).filter(|home| home.is_absolute());
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut dirs = places_for(path.as_deref(), home.as_deref(), &|name| std::env::var_os(name), &shell_dirs());
-    // The folders of a Mac and of Linux are in `places_for`. On Windows the folders the cards name under the profile are added (`OnWindows::program_dirs`, from
-    // the pages the plan kept and a real PC: Claude Code's `.local\bin`, Cursor Agent's `AppData\Local\cursor-agent`), and nothing is guessed
-    // beyond them: the PATH is the rest of what it has.
-    #[cfg(windows)]
-    if let Some(home) = crate::os_paths::home_var().map(PathBuf::from).filter(|home| home.is_absolute()) {
-        let cards: Vec<&crate::vendors::VendorSpec> = crate::vendors::all().iter().map(|id| id.spec()).collect();
-        for dir in crate::vendors::windows::program_dirs_under(&home, &cards) {
-            if !dirs.contains(&dir) {
-                dirs.push(dir);
-            }
-        }
-    }
-    // The global programs of npm are in `npm` under the roaming folder (`%APPDATA%`), its default prefix there. The installer of Node puts that folder on the PATH, but a program that began before
-    // Node was there never saw it: an agent that npm had installed was said not to be installed, and the card gave its install line again.
+    // The folders of a Mac and of Linux are in `places_for`; on Windows `windows_dirs` adds the rest.
     #[cfg(windows)]
     {
-        let npm = crate::os_paths::config_dir().join("npm");
-        if npm.is_absolute() && !dirs.contains(&npm) {
-            dirs.push(npm);
-        }
+        let cards: Vec<&crate::vendors::VendorSpec> = crate::vendors::all().iter().map(|id| id.spec()).collect();
+        add_new(&mut dirs, windows_dirs(home.as_deref(), &crate::os_paths::config_dir(), &crate::os_paths::local_dir(), &cards));
+    }
+    dirs
+}
+
+/// The places on a Windows account where a program of an agent may be besides its PATH and `home_dirs`, in the order they are looked in. The folders the cards name under the profile
+/// (`OnWindows::program_dirs`, from the pages the plan kept and a real PC: Claude Code's `.local\bin`, Cursor Agent's `AppData\Local\cursor-agent`, which is in `local`, what
+/// `%LOCALAPPDATA%` says), and nothing is guessed beyond them: the PATH is the rest of what it has. And the global programs of npm, which are in `npm` under `roaming`
+/// (`%APPDATA%`), its default prefix there: the installer of Node puts that folder on the PATH, but a program that began before Node was there never saw it, and an agent that npm had
+/// installed was said not to be installed, and the card gave its install line again.
+#[cfg(any(windows, test))]
+fn windows_dirs(home: Option<&Path>, roaming: &Path, local: &Path, cards: &[&crate::vendors::VendorSpec]) -> Vec<PathBuf> {
+    let mut dirs = home.map(|home| crate::vendors::windows::program_dirs_under(home, local, cards)).unwrap_or_default();
+    let npm = roaming.join("npm");
+    if npm.is_absolute() && !dirs.contains(&npm) {
+        dirs.push(npm);
     }
     dirs
 }
@@ -1440,6 +1441,9 @@ mod remembered_tests;
 // The places that bun, cargo, nvm, nix and MacPorts keep a program in beyond the usual folders.
 #[cfg(test)]
 mod manager_places_tests;
+// The door of every card on a PC, read in four cells: where its program is found, what is typed for it in each shell, where its folder is, and what a person is shown to get it.
+#[cfg(test)]
+mod doors_windows_tests;
 
 #[cfg(test)]
 mod tests {

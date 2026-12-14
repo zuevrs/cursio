@@ -746,7 +746,8 @@ impl SettingsView {
             entries.push((tr!(SERVER_ABOUT_NAME), String::new(), SERVER_WORDS, None));
         }
         entries.extend(SettingsView::about_links_searchable());
-        entries.push((tr!(leave::MAC_TITLE), tr!(leave::MAC_ABOUT).to_string(), leave::MAC_WORDS, Some(MORE_ID)));
+        let (about, words) = leave::mac_row();
+        entries.push((leave::mac_title(), tr!(about).to_string(), words, Some(MORE_ID)));
         entries
     }
 }

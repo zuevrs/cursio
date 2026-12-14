@@ -16,7 +16,9 @@
 //! `Write-Output` for each mark, the command as the person's own line, and an `exit` with the code that says how the command went. The
 //! shell that a pane is typed for is the one that the server says the pane's own program is (`Panes::program`) where it can say, else the
 //! one that `pty::user_shell` names here. The shells that read a line as `sh` does (a Git Bash) and every pane of another computer
-//! (`--machine`) are typed the script of `sh`.
+//! (`--machine`) are typed the script of `sh`. A command that npm gave as a shim (a `.cmd`, with a `.ps1` beside it that PowerShell takes first and
+//! a computer's default does not run) is typed into a pane of PowerShell through its `.cmd` (`shim_line`), after the line that the cap on another
+//! computer's helpers reads was made, so that line is the one it always was.
 //!
 //! What comes back is what the pane SHOWED, not the program's raw bytes: no colours, a line longer than the pane is wide (110 columns for a
 //! pane that no window has looked at) is broken at it, and a row has no spaces at its end. `Panes` is the four things that a run asks of
@@ -287,19 +289,63 @@ pub(super) fn dialect_told_by(program: &str) -> Option<Dialect> {
     }
 }
 
+/// What is typed into a pane of PowerShell for a command whose program npm gave as a shim, in the place of what `line_for_dialect` makes of it. npm writes a `.cmd` for the program and a `.ps1`
+/// beside it (Node's own `npm` has both), and PowerShell takes the `.ps1` first, which a computer that has not allowed scripts (its default) refuses to run (`running scripts is disabled on this
+/// system`): `claude --version` and `npm test` typed there start nothing. Its own `cmd` runs the `.cmd`, so the command goes through it. Several words are a program and what it is given, and they
+/// are spelt for `cmd` as a pane of `cmd` is typed them (`cmd_command_line`) and handed over as the one string that `cmd` reads as its line, in `'` for PowerShell, which puts a pair of `"` round
+/// it for the program that it starts and `/s` takes off, so each word arrives as it was given. The words that the two PowerShells hand over in two ways (`powershell_quoted`) are no trouble to
+/// `cmd`, which is given them in the one string. A line of one word is the person's own, as it is for `agent start`: `os_shell::through_cmd_for` goes through `cmd` for a plain program that is a
+/// shim, and joins the commands that `&&` joins in the way of the shell (`Typed::and_then`), for Windows PowerShell has no `&&`.
+///
+/// None for every other shell, and for a command that is no shim: their line stays as `line_for_dialect` made it. That one is the line that `check_machine_power` reads, and it is read as it was
+/// before: this is spelt after it, for the pane alone, and the server that judges the launch reads through `cmd /c` (`power.rs`, `scripts_in`). `found` says where a bare name of a program is.
+#[cfg(any(windows, test))]
+fn shim_line(dialect: Dialect, words: &[String], marks: &Marks, found: &impl Fn(&str) -> Option<PathBuf>) -> Option<Result<String, String>> {
+    if dialect != Dialect::PowerShell {
+        return None;
+    }
+    let command = match words {
+        [] => return None,
+        [line] => {
+            let spelt = crate::os_shell::through_cmd_for(Path::new("powershell"), line, found);
+            if spelt == *line {
+                return None;
+            }
+            spelt
+        }
+        [program, ..] => {
+            crate::os_shell::batch_file(program, found)?;
+            match PowerShell::single_quoted(&cmd_command_line(words)) {
+                Some(line) => format!("cmd /d /s /c {line}"),
+                None => return Some(Err(control_refused("PowerShell"))),
+            }
+        }
+    };
+    Some(typed_for_powershell(&command, marks))
+}
+
 /// Starts the pane of a run whose line (in `request`) was typed for the dialect `guessed`, and sets it right where the server says that the program of the pane
 /// reads another: the server and this command work out the shell of a pane each in its own environment, and a line of one shell typed into another runs nothing
 /// and is waited for to the end of `--timeout`. A program that the server does not name, or names and is no shell, leaves the pane as it was started. For
 /// another dialect the pane is closed (a shell takes a moment to be ready for its first line, and the server is asked at once) and started again, once, with
-/// the line spelt for it. The server judges that launch as it judges the first: the cap on helpers reads the line typed.
+/// the line spelt for it. The server judges that launch as it judges the first: the cap on helpers reads the line typed. A command that is a shim of npm is typed
+/// into a pane of PowerShell as `shim_line` says, in the first launch and in the second.
 #[cfg(any(windows, test))]
 fn started(panes: &mut impl Panes, request: Launch, words: &[String], marks: &Marks, guessed: Dialect) -> Result<u32, String> {
+    let found = |name: &str| crate::agents::find(name, &crate::agents::search_dirs());
+    let request = match shim_line(guessed, words, marks, &found) {
+        Some(typed) => Launch { input: Some(typed?), ..request },
+        None => request,
+    };
     let pane = panes.launch(request.clone())?;
     let Some(told) = panes.program(pane).as_deref().and_then(dialect_told_by).filter(|told| *told != guessed) else {
         return Ok(pane);
     };
     panes.close(pane);
-    let (_, typed) = line_for_dialect(told, words, marks)?;
+    let typed = match shim_line(told, words, marks, &found) {
+        Some(typed) => typed?,
+        None => line_for_dialect(told, words, marks)?.1,
+    };
     panes.launch(Launch { input: Some(typed), ..request })
 }
 
@@ -542,3 +588,8 @@ mod powershell_tests;
 #[cfg(test)]
 #[path = "run_verb_shell_told_tests.rs"]
 mod shell_told_tests;
+
+// A command that npm gave as a shim (a `.cmd` with a `.ps1` beside it), typed into each shell of a pane.
+#[cfg(test)]
+#[path = "run_verb_shim_tests.rs"]
+mod shim_tests;

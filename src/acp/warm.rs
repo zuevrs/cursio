@@ -19,14 +19,20 @@
 //! have set its environment; but it has no pane, so it has none of the variables a pane gives its program (`CURSIO_PANE`, `CURSIO_SOCK` of a standalone
 //! server). A cold adapter has them for the commands that the agent runs in its shell; Cursio's own tools reach the Thread by the session (`mcpServers` of
 //! `session/new`, which the Thread's own engine sends) and are not changed.
+//!
+//! On Windows it is the same holder over the same two names of `os_socket` (`Stream`, and the listener that `peer::bind_private` makes): the socket is the loopback
+//! connection with a key whose file, with the port, stands in the `warm` folder of the data folder (`warm_folder`). A pane's program is run there by the system and not by a
+//! login shell, so is the holder (`login_command`), and it and its adapter have a console with no window (`os_exec::command`). The adapter's group is a job that the holder
+//! holds: the system ends every program in it when the holder is gone, however it went, so a window that is killed outright leaves no adapter behind. The window that started
+//! the holder is watched by the handle of its process (`os_process::ParentWatch`), and a holder whose window is gone, or that nobody takes, ends by `HOLD_AT_MOST` at the latest.
+//! The key file of a holder that is gone is not trusted: `os_socket` asks after the process that wrote it, and `held_in` takes it away.
 
-#[cfg(unix)]
-mod unix {
+mod holder {
     use super::super::cli::{self, Built, Start};
     use super::super::engine::first_request;
     use super::super::{Options, Value, json};
+    use crate::os_socket::{Stream, connect_quickly};
     use std::io::{self, BufRead, BufReader, Read, Write};
-    use std::os::unix::net::UnixStream;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex, mpsc};
@@ -96,6 +102,7 @@ mod unix {
 
     /// Where the socket called `name` of a holder stands: in `cursio-warm-UID` in the temporary folder, or under `/tmp` where the whole path of a socket would not
     /// fit an address (a `TMPDIR` of 75 bytes or more, as a sandbox makes), and in either case in a folder that this user alone can enter.
+    #[cfg(unix)]
     pub(crate) fn socket_in(temp: &Path, uid: u32, name: &str) -> PathBuf {
         let own = format!("cursio-warm-{uid}");
         let first = temp.join(&own).join(name);
@@ -109,10 +116,69 @@ mod unix {
     }
 
     /// Where the holder with this process number, of the agent whose card key this is, listens.
+    #[cfg(unix)]
     pub(crate) fn socket_for(key: &str, pid: u32) -> PathBuf {
         // SAFETY: geteuid cannot fail.
         let uid = unsafe { libc::geteuid() };
         socket_in(&std::env::temp_dir(), uid, &format!("{key}-{pid}.sock"))
+    }
+
+    /// The folder of the person's own where the key files of the holders stand on Windows, beside the other files of the data folder (a loopback socket has no place
+    /// in the system's temporary folder to be told from the others by, and a key file that is left by a holder that was killed is no worse off here than there: it
+    /// names the process that wrote it, and one whose process is gone is not trusted, `held_in`).
+    #[cfg(windows)]
+    pub(crate) fn warm_folder() -> PathBuf {
+        crate::config::data_dir().join("warm")
+    }
+
+    /// Where the socket called `name` of a holder stands: in `folder`, which is made where it is not there, as a folder that is a folder and no link (`peer::private_folder`).
+    #[cfg(windows)]
+    pub(crate) fn socket_in(folder: &Path, name: &str) -> PathBuf {
+        if let Some(parent) = folder.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = crate::peer::private_folder(folder);
+        folder.join(name)
+    }
+
+    /// Where the holder with this process number, of the agent whose card key this is, listens.
+    #[cfg(windows)]
+    pub(crate) fn socket_for(key: &str, pid: u32) -> PathBuf {
+        socket_in(&warm_folder(), &format!("{key}-{pid}.sock"))
+    }
+
+    /// The place that a `--warm-take` word names: the path it says, as it always was.
+    #[cfg(unix)]
+    pub(crate) fn socket_named(word: &Path) -> PathBuf {
+        word.to_path_buf()
+    }
+
+    /// The place that a `--warm-take` word names: where the word is a file name alone (the way that the window writes it, `take_word`, so that no shell has the quote or the
+    /// blank of a path to read) it is one in the folder of the holders; any other is the path it says.
+    #[cfg(windows)]
+    pub(crate) fn socket_named(word: &Path) -> PathBuf {
+        if word.is_relative() && word.components().count() == 1 {
+            return warm_folder().join(word);
+        }
+        word.to_path_buf()
+    }
+
+    /// The word that the line of a Thread has after `--warm-take` for the holder that listens at `socket`: the path in single quotes, which a shell of a Unix reads as one
+    /// word, and none for one that has a quote in it.
+    #[cfg(unix)]
+    pub(crate) fn take_word(socket: &Path) -> Option<String> {
+        let path = socket.to_string_lossy();
+        (!path.contains('\'')).then(|| format!("'{path}'"))
+    }
+
+    /// The word that the line of a Thread has after `--warm-take` for the holder that listens at `socket`: the file name alone. A path of Windows holds a blank where the
+    /// person's name does, and the three shells of a PC read the quotes round it three ways (`cmd` reads a `'` as a letter of the word), so none is put round it: the Thread
+    /// resolves the name against the folder of the holders (`socket_named`). None for a socket that is not in that folder, or whose name is not plain letters.
+    #[cfg(windows)]
+    pub(crate) fn take_word(socket: &Path) -> Option<String> {
+        let name = socket.file_name()?.to_str()?;
+        let alone = !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.'));
+        (alone && socket.parent() == Some(warm_folder().as_path())).then(|| name.to_string())
     }
 
     /// The adapters that are held in `folder`, for `cursio doctor`: the card key and the process number of each holder that is still there. A socket whose
@@ -185,11 +251,15 @@ mod unix {
 
     /// The program that the window runs to start a holder: `program args` through the person's login shell, as a pane's program is run, so that the files that
     /// set its environment have set the adapter's as well. Its input, output and error output are nothing, it is a session of its own, and its folder is `folder`.
+    /// On Windows a pane's program is run by the system and no shell reads its words (`os_shell::command_line` gives them alone), so the holder is the program itself, in a
+    /// console with no window (`os_exec::command`) and a group of its own (`lead_session`), and its environment is the window's.
     pub(crate) fn login_command(program: &Path, args: &[String], folder: &Path) -> Option<std::process::Command> {
         let shell = crate::os_shell::default_shell();
-        let mut command = crate::os_exec::command(&shell);
+        let mut words = crate::os_shell::command_line(&shell, &program.to_string_lossy(), args).into_iter();
+        let first = if cfg!(windows) { std::ffi::OsString::from(words.next()?) } else { shell.into_os_string() };
+        let mut command = crate::os_exec::command(first);
         command
-            .args(crate::os_shell::command_line(&shell, &program.to_string_lossy(), args))
+            .args(words)
             .current_dir(folder)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -215,7 +285,7 @@ mod unix {
 
     enum LinkState {
         Waiting { kept: Vec<(u8, Vec<u8>)>, bytes: usize },
-        Taken(UnixStream),
+        Taken(Stream),
         Closed,
     }
 
@@ -248,7 +318,7 @@ mod unix {
         }
 
         /// A Thread has taken it: what was kept comes first, in the order it was said, and then what is said from now.
-        fn hand_over(&self, mut stream: UnixStream) -> io::Result<()> {
+        fn hand_over(&self, mut stream: Stream) -> io::Result<()> {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if let LinkState::Waiting { kept, .. } = &mut *state {
                 for (tag, bytes) in kept.drain(..) {
@@ -364,19 +434,29 @@ mod unix {
         }
         let key = crate::vendors::acp_vendor(&options.command, "", false).map_or("agent", |card| card.key);
         let socket = socket_for(key, std::process::id());
+        // The key file of a holder that was killed with its window stays where it was made on Windows, in the person's folder (a socket of a Unix is in the temporary folder, which
+        // the system clears); the ones that name a process that is gone are taken away.
+        #[cfg(windows)]
+        if let Some(folder) = socket.parent() {
+            held_in(folder);
+        }
+        hold_with(Hold { options, socket }, watch_window(crate::os_process::ParentWatch::of_this_program()), true)
+    }
+
+    /// The word to let go, said once `window` is gone: the window that started a holder is watched every quarter of a second. A program whose parent is gone is the child of
+    /// another on a Unix, and the handle of its process says so on Windows, where the parent's number never changes.
+    pub(crate) fn watch_window(window: crate::os_process::ParentWatch) -> mpsc::Receiver<()> {
         let (done_tx, done_rx) = mpsc::channel::<()>();
-        let window = crate::os_process::parent_id();
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_millis(250));
-                // A program whose parent is gone is the child of another: the window that started this one has ended.
-                if crate::os_process::parent_id() != window {
+                if window.is_gone() {
                     let _ = done_tx.send(());
                     return;
                 }
             }
         });
-        hold_with(Hold { options, socket }, done_rx, true)
+        done_rx
     }
 
     /// `hold`, with the word to let go as a channel and the signals of the program (`signals`: only the program installs them, a test does not). What is held is
@@ -405,6 +485,11 @@ mod unix {
         // Thread's own end of it) and at every end of this function.
         let held = crate::os_process::SharedGuard::new(crate::os_process::guard_group_gently(pid as crate::os_process::Pid).ok());
         let _let_go = held.let_go_at_end();
+        // A Windows program has no signals to be told by: a holder that is ended is ended by `TerminateProcess`, which nothing of it answers, and the job that holds the adapter's
+        // group (`guard_group_gently`) is what ends the adapter then.
+        #[cfg(windows)]
+        let _ = signals;
+        #[cfg(unix)]
         if signals {
             cli::AGENT.store(pid, Ordering::Relaxed);
             for signal in [libc::SIGTERM, libc::SIGHUP, libc::SIGINT] {
@@ -598,7 +683,7 @@ mod unix {
             // The adapter's input is shut: an adapter that reads it is told that the Thread is over. The Thread asks the adapter's group to end then, and
             // asks after it: the holder is let go of first, or it would be found in it.
             let at = Instant::now();
-            relay_held.stand_down();
+            let_go_of_holder(&relay_held);
             drop(stdin);
             let _ = left_tx.send(at);
         });
@@ -619,7 +704,7 @@ mod unix {
             if left.is_some() {
                 // The Thread asks the adapter's group to end itself; what is left of it after a moment is ours to end. The holder is let go of before the group is
                 // asked after (it is a member of it).
-                held.stand_down();
+                let_go_of_holder(&held);
                 let until = Instant::now() + LET_GO_FOR;
                 while Instant::now() < until && crate::os_process::is_group_alive(pid as crate::os_process::Pid) {
                     std::thread::sleep(Duration::from_millis(20));
@@ -681,10 +766,21 @@ mod unix {
         }
     }
 
+    /// Lets go of what holds the adapter's group to this program, where that holder is a member of the group: a Unix holder is a shell that joined it, and the group would be
+    /// found alive for as long as it stood, so it is let go of before anything asks after the group or signals it. A Windows holder is the job that has the adapter and
+    /// everything that it starts, and it is not in the job itself, so it stays: it is what ends the group whole (`os_process::terminate_group` ends by it, with the programs
+    /// that a walk of the parents does not reach), and what ends it if this program is killed in the meantime.
+    fn let_go_of_holder(held: &crate::os_process::SharedGuard) {
+        #[cfg(unix)]
+        held.stand_down();
+        #[cfg(windows)]
+        let _ = held;
+    }
+
     /// Ends the adapter and what it started: asked, and killed a moment later if it does not. The holder of its group is let go of first (`held`): it is a member of
     /// the group, and the group would be found alive for as long as it stood.
     fn end_adapter(pid: i32, held: &crate::os_process::SharedGuard) {
-        held.stand_down();
+        let_go_of_holder(held);
         let pid = pid as crate::os_process::Pid;
         let _ = crate::os_process::terminate_group(pid);
         let until = Instant::now() + LET_GO_FOR;
@@ -703,7 +799,7 @@ mod unix {
     }
 
     /// Reads the one line that a Thread begins with, and none where it is not one (a stranger, a half line, a slow hand): the holder goes on waiting.
-    fn read_hello(stream: &UnixStream) -> Option<Hello> {
+    fn read_hello(stream: &Stream) -> Option<Hello> {
         stream.set_nonblocking(false).ok()?;
         stream.set_read_timeout(Some(HELLO_WITHIN)).ok()?;
         let mut reader = BufReader::new(stream);
@@ -729,9 +825,10 @@ mod unix {
         static OFFER: std::cell::RefCell<Option<Offer>> = const { std::cell::RefCell::new(None) };
     }
 
-    /// `--warm-take SOCKET` was on the line: the first start of this program's agent may take the adapter held there.
+    /// `--warm-take SOCKET` was on the line: the first start of this program's agent may take the adapter held there (a word that is a file name alone is one in the folder of
+    /// the holders, `socket_named`).
     pub(crate) fn offer(socket: PathBuf) {
-        OFFER.with(|slot| *slot.borrow_mut() = Some(Offer { socket, request: None }));
+        OFFER.with(|slot| *slot.borrow_mut() = Some(Offer { socket: socket_named(&socket), request: None }));
     }
 
     /// Completes the offer with the first line this Thread will say to its agent, from its final options. A start that is not a Thread of a person, or is
@@ -764,7 +861,7 @@ mod unix {
     }
 
     /// The Thread's end of the adapter's input: closing it shuts the socket's way to the holder, which is what tells the adapter that its input is over.
-    struct HalfClose(UnixStream);
+    struct HalfClose(Stream);
 
     impl Write for HalfClose {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
@@ -802,7 +899,9 @@ mod unix {
         if !crate::peer::own_socket(socket) {
             return Err("the address is not this user's own".to_string());
         }
-        let mut stream = UnixStream::connect(socket).map_err(said)?;
+        // A key file whose holder is gone is refused at once by `os_socket`, and a port that nobody takes a connection at within half a second is refused too: a
+        // Thread that was told of a holder that is not there does not wait for it (a Unix socket is answered or refused at once, so there it is a plain connect).
+        let mut stream = connect_quickly(socket).map_err(said)?;
         if !crate::peer::same_user(&stream) {
             return Err("the other end is not this user's".to_string());
         }
@@ -876,59 +975,4 @@ mod unix {
     }
 }
 
-#[cfg(unix)]
-pub(crate) use self::unix::*;
-
-#[cfg(not(unix))]
-mod elsewhere {
-    //! A warm adapter is held on a Unix socket; elsewhere none is held and every Thread starts cold.
-    use super::super::Options;
-    use super::super::cli::{Built, Start};
-    use std::io::{Read, Write};
-    use std::path::PathBuf;
-
-    pub(crate) struct Taken {
-        pub(crate) pid: i32,
-        pub(crate) stdin: Box<dyn Write + Send>,
-        pub(crate) from_agent: Box<dyn Read + Send>,
-        pub(crate) errors: Box<dyn Read + Send>,
-        pub(crate) wait: Box<dyn FnOnce() -> Option<i32> + Send>,
-        pub(crate) skip: String,
-        pub(crate) answer: Box<dyn FnOnce(bool) + Send>,
-    }
-
-    pub(crate) fn offer(_socket: PathBuf) {}
-    pub(crate) fn arm(_options: &Options) {}
-    /// Takes nothing. It is seen from `acp` only, as the one that does take is, because the types of a start (`Built`, `Start`) are seen from no wider than that.
-    pub(in crate::acp) fn claim(_built: &Built, _start: &Start) -> Option<Taken> {
-        None
-    }
-    pub(crate) fn hold(_options: Options) -> i32 {
-        eprintln!("cursio: acp: --warm: no adapter is held on this system");
-        3
-    }
-    pub(crate) fn held_now() -> Vec<(String, u32)> {
-        Vec::new()
-    }
-    pub(crate) fn socket_for(_key: &str, _pid: u32) -> PathBuf {
-        PathBuf::new()
-    }
-    // Asked by the window's `may_hold` (`workspace/warm_watch.rs`), which a build for a test replaces with one that is told yes; the tests that ask it are for Unix.
-    #[cfg(not(test))]
-    pub(crate) fn never_warm(_command: &[String], _omp_rpc: bool) -> Option<String> {
-        Some("no adapter is held on this system".to_string())
-    }
-    // Run by the window's `spawn_holder`, which a build for a test replaces with one that starts nothing; the test that runs it is for Unix.
-    #[cfg(not(test))]
-    pub(crate) fn login_command(_program: &std::path::Path, _args: &[String], _folder: &std::path::Path) -> Option<std::process::Command> {
-        None
-    }
-    pub(crate) mod code {
-        pub fn cools(_code: i32) -> bool {
-            false
-        }
-    }
-}
-
-#[cfg(not(unix))]
-pub(crate) use self::elsewhere::*;
+pub(crate) use self::holder::*;

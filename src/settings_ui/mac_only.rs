@@ -100,7 +100,7 @@ impl MacOnly {
 /// to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar click`, `secure input`) is not found in a row that is not
 /// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
 /// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
-const ABSENT: [(Page, &str); 20] = [
+const ABSENT: [(Page, &str); 19] = [
     (Page::Terminal, tr_const!("Secure Keyboard Entry")),
     (Page::Terminal, tr_const!("Protect password prompts")),
     // The colour space of a window's layer is the Mac's own (`macos::set_display_p3`); a Windows window has no such choice to make (b3498).
@@ -130,9 +130,6 @@ const ABSENT: [(Page, &str); 20] = [
     (Page::Shortcuts, tr_const!("Height")),
     (Page::Shortcuts, tr_const!("Hide when unfocused")),
     (Page::Shortcuts, tr_const!("Hide from sharing")),
-    // The sheet ends with the app moved to the Trash, which is the Mac's own act (`macos::trash_item`); a PC takes the folder of the program away by hand, as `cursio uninstall` says.
-    // The title is the row's own (`leave::MAC_TITLE`) and not a second copy of it, so a row that is renamed stays hidden.
-    (Page::About, super::leave::MAC_TITLE),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through. A title that the page asks for through `tr!` is

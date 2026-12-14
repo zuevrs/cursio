@@ -188,14 +188,18 @@ pub fn under(home: &Path, rel: &str) -> PathBuf {
     rel.split('\\').filter(|part| !part.is_empty()).fold(home.to_path_buf(), |path, part| path.join(part))
 }
 
-/// The folders of `program_dirs` of the cards given, under `home`, in the order of the cards and without a folder twice: the places an
-/// installer of an agent puts its program in, on a Windows account (`agents::search_dirs` asks for them there only).
+/// The folders of `program_dirs` of the cards given, in the order of the cards and without a folder twice: the places an installer of an agent puts its program in, on a Windows
+/// account (`agents::search_dirs` asks for them there only). A folder that the card writes below `AppData\Local` is in `local`, which is what `%LOCALAPPDATA%` says and is
+/// not under the profile on an account that has it moved (an administrator's redirection, a profile on another drive); any other is under `home`.
 #[cfg(any(windows, test))]
-pub fn program_dirs_under(home: &Path, cards: &[&VendorSpec]) -> Vec<PathBuf> {
+pub fn program_dirs_under(home: &Path, local: &Path, cards: &[&VendorSpec]) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     for card in cards {
         for rel in card.windows.program_dirs {
-            let dir = under(home, rel);
+            let dir = match rel.strip_prefix("AppData\\Local\\") {
+                Some(inside) => under(local, inside),
+                None => under(home, rel),
+            };
             if !dirs.contains(&dir) {
                 dirs.push(dir);
             }

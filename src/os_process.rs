@@ -546,6 +546,57 @@ mod windows_process {
         members(root).into_iter().any(|(pid, began)| Opened::to_end(pid).is_ok_and(|program| program.began_at(began) && program.runs()))
     }
 
+    /// The program that started this one, as `watch_parent` finds it.
+    pub enum Parent {
+        /// It could not be told which program that is, or the system would not let it be asked after: it is never said to be gone.
+        Unknown,
+        /// It had ended already when it was first looked for, or the number is one that a program that began after this one has.
+        Gone,
+        /// It is held open: a number is given to another program once the one that had it has ended and nobody holds it open, and a handle that is open is never given.
+        Open(OwnedHandle),
+    }
+
+    /// Holds the program `parent`, which started this one, open for as long as the result is kept, to ask whether it still runs. A number that no program has, or one
+    /// that a program has that began after this one (it could not have started it: the one that did has ended, and the number was given to another), is a parent that is
+    /// gone; a program that the system will not let this one open is one that cannot be asked after, and is never said to be gone.
+    pub fn watch_parent(parent: u32) -> Parent {
+        match watch_program(parent) {
+            Parent::Open(handle) => {
+                let own = Opened::with(QUERY_LIMITED, std::process::id()).ok().and_then(|own| crate::procinfo::began_by_handle(own.0.as_raw_handle()));
+                let theirs = crate::procinfo::began_by_handle(handle.as_raw_handle());
+                if matches!((own, theirs), (Some(own), Some(theirs)) if theirs > own) { Parent::Gone } else { Parent::Open(handle) }
+            }
+            other => other,
+        }
+    }
+
+    /// Holds the program `pid` open for as long as the result is kept, to ask whether it still runs: the part of `watch_parent` that is true of any program, which a test
+    /// that watches one it started asks for (what began after this one is no parent of it, and is a program like any other there).
+    pub fn watch_program(pid: u32) -> Parent {
+        if pid == 0 {
+            return Parent::Unknown;
+        }
+        match Opened::with(QUERY_LIMITED, pid) {
+            Ok(program) => Parent::Open(program.0),
+            Err(error) if error.raw_os_error() == Some(INVALID_PARAMETER) => Parent::Gone,
+            Err(_) => Parent::Unknown,
+        }
+    }
+
+    /// Whether the program that `watch_parent` found has ended.
+    pub fn parent_is_gone(parent: &Parent) -> bool {
+        match parent {
+            Parent::Unknown => false,
+            Parent::Gone => true,
+            Parent::Open(handle) => {
+                let mut code = 0_u32;
+                // SAFETY: the handle is open for as long as `parent` is, and `code` can be written.
+                let asked = unsafe { GetExitCodeProcess(handle.as_raw_handle(), &mut code) } != 0;
+                asked && code != STILL_ACTIVE
+            }
+        }
+    }
+
     /// Held by the one that has the standard handles out of what a started program inherits, so that two starts at once, in two threads, do not find each
     /// other's change and put back what is not theirs to put back.
     static WITHHELD: Mutex<()> = Mutex::new(());
@@ -610,6 +661,48 @@ pub fn parent_id() -> u32 {
 pub fn parent_id() -> u32 {
     let own = std::process::id();
     crate::procinfo::program_list().into_iter().find(|(pid, ..)| *pid == own).map_or(0, |(_, parent, _)| parent)
+}
+
+/// A look at the program that started this one, for a program that is to end with it (the holder of a warm adapter, which the window starts). A Unix gives a program whose parent
+/// has ended the parent that took it over, so the number changes; Windows gives it none, the number it has stays the dead program's, and so what is held is the program itself,
+/// by its handle, which tells when it has ended and cannot be given to another.
+pub struct ParentWatch {
+    #[cfg(unix)]
+    was: u32,
+    #[cfg(windows)]
+    parent: windows_process::Parent,
+}
+
+impl ParentWatch {
+    /// The program that started this one, as it is now.
+    pub fn of_this_program() -> ParentWatch {
+        #[cfg(unix)]
+        {
+            ParentWatch { was: parent_id() }
+        }
+        #[cfg(windows)]
+        {
+            ParentWatch { parent: windows_process::watch_parent(parent_id()) }
+        }
+    }
+
+    /// The program `pid`, as a program of its own that this one watches: what a test asks, with a program it started.
+    #[cfg(all(windows, test))]
+    pub(crate) fn of_program(pid: u32) -> ParentWatch {
+        ParentWatch { parent: windows_process::watch_program(pid) }
+    }
+
+    /// Whether the program that started this one has ended.
+    pub fn is_gone(&self) -> bool {
+        #[cfg(unix)]
+        {
+            parent_id() != self.was
+        }
+        #[cfg(windows)]
+        {
+            windows_process::parent_is_gone(&self.parent)
+        }
+    }
 }
 
 /// Asks every program of the group `pgid` (the number of the one that began it, see `own_group`) to end (`SIGTERM`).

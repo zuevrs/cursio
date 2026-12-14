@@ -499,8 +499,9 @@ mod tests {
     }
 
     #[test]
-    fn the_page_is_put_in_the_card_and_fitted_to_it_at_100_125_and_150_percent() {
-        for (scale, x, y, width, height) in [(1.0_f32, 40, 40, 560, 400), (1.25, 50, 50, 700, 500), (1.5, 60, 60, 840, 600)] {
+    fn the_page_is_put_in_the_card_and_fitted_to_it_at_every_scale_that_a_pc_offers() {
+        let scales = [(1.0_f32, 40, 40, 560, 400), (1.25, 50, 50, 700, 500), (1.5, 60, 60, 840, 600), (1.75, 70, 70, 980, 700), (2.0, 80, 80, 1120, 800), (2.5, 100, 100, 1400, 1000), (3.0, 120, 120, 1680, 1200)];
+        for (scale, x, y, width, height) in scales {
             let log = new_log();
             let a = sheet("a", &log);
             let placing = placing(&[&a]);

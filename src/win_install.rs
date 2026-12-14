@@ -65,7 +65,8 @@ pub const STAMP: &str = ".kept";
 const PART: &str = "cursio.exe.part";
 /// The beginning of the name of the folder that a zip is opened in, beside the folders of the builds, and the build after it: the scripts that put a build on another
 /// Windows computer make the same folder (`remote_windows`), and it is no build (`is_version` takes no name that begins with a dot), so nothing lists it or runs from it.
-const STAGE: &str = ".stage-";
+/// The way out of Cursio (`uninstall::pc`) knows it as one of the names that an install holds.
+pub const STAGE: &str = ".stage-";
 
 /// How old a folder of a try to open a zip (`STAGE`) must be before another try takes it away: a day. A try that was killed leaves its folder, with the build
 /// opened in it as far as it got, and a build that is never tried again leaves it for good, a few tens of MB each (`b1613`). A try that is going is never a day old

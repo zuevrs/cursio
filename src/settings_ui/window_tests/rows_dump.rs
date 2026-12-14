@@ -96,8 +96,12 @@ fn the_rows_of_every_page_are_listed_before_and_after_for_windows_and_for_the_sy
     // Mended to the NEW fact (b4258): the row `Fence OpenCode, omp and Pi` is a Mac's own too (the fence is the profile of `sandbox-exec`, `fence.rs`, and `mac_only::ABSENT` holds the row since the row was added), so it is an eleventh that a Windows page does not have.
     // Mended to the NEW fact (the Quick Terminal): the switch `Quick Terminal` is a Mac's own too (the panel is a window of the system's own kind, `quick_terminal.rs`), so it is a twelfth that a Windows page does not
     // have. The seven rows under it are drawn only while it is on, which the settings of this list never have, so they are not counted here (`mac_only_rows` has them).
-    // Mended to the NEW fact (b4685): the row `Remove Cursio from this Mac…` of About is a Mac's own too (the app that it moves to the Trash is the Mac's `.app`, `leave.rs`, and `mac_only::ABSENT` holds the row since the row was added), so it is a thirteenth that a Windows page does not have.
-    assert_eq!(gone.len(), 13, "the thirteen rows that only a Mac has are the ones that go: {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
+    // Mended to the NEW fact: the row `Remove Cursio` of About is no longer a Mac's own. Its sheet takes the program off a PC as well (the Recycle Bin, or the uninstaller that Setup left,
+    // `uninstall::pc`), so `mac_only::ABSENT` does not hold it and a Windows page draws it in the words of a PC: the thirteenth that a Windows page did not have is gone from the count.
+    // A computer that cannot show the desktop through a window draws no glass row: `Pane glass` hangs on the glass look (`hung.rs`) and is in neither list there, so one row fewer goes.
+    let glass_row_is_drawn = before.iter().any(|(page, title, _)| *page == Page::Appearance && title == "Pane glass");
+    let expected = if glass_row_is_drawn { 12 } else { 11 };
+    assert_eq!(gone.len(), expected, "the rows that only a Mac has are the ones that go (twelve, and eleven where no glass row is drawn): {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
     assert!(after.iter().all(|row| before.contains(row)), "a row of Windows that was not there before");
     assert_ne!(text_of(&after), text_of(&mac), "a Windows window says some rows in its own words");
     if let Some(folder) = std::env::var_os("CURSIO_ROWS_DUMP") {

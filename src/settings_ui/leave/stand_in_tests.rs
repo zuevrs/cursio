@@ -198,6 +198,10 @@ pub(in crate::settings_ui) struct Stand {
     pub machinery: Arc<Mutex<Machinery>>,
     /// Why the move to the Trash is to fail, if it is.
     pub trash_fails: Option<&'static str>,
+    /// How this copy came, as the sheet of a PC reads it (`uninstall::pc::leaving`): a test says it, and nothing is read from the folder that the test program runs from.
+    pub install: uninstall::pc::Leaving,
+    /// Why the start of the uninstaller, or of the helper that moves the folder to the Recycle Bin, is to fail, if it is.
+    pub start_fails: Option<&'static str>,
 }
 
 impl Stand {
@@ -212,6 +216,16 @@ impl Stand {
             tools: Arc::default(),
             machinery: Arc::new(Mutex::new(Machinery { server: uninstall::Server::Running { panes: 3 }, login: uninstall::Login::On })),
             trash_fails: None,
+            install: uninstall::pc::Leaving::Nothing,
+            start_fails: None,
+        }
+    }
+
+    fn started(&self, note: String) -> Result<(), String> {
+        self.record.note(note);
+        match self.start_fails {
+            Some(why) => Err(why.to_string()),
+            None => Ok(()),
         }
     }
 }
@@ -246,5 +260,17 @@ impl Machine for Stand {
 
     fn show(&self, path: &Path) {
         self.record.note(format!("show {}", path.display()));
+    }
+
+    fn install(&self) -> uninstall::pc::Leaving {
+        self.install.clone()
+    }
+
+    fn start_uninstaller(&self, uninstaller: &Path) -> Result<(), String> {
+        self.started(format!("uninstaller {}", uninstaller.display()))
+    }
+
+    fn recycle_after_quit(&self, folder: &Path) -> Result<(), String> {
+        self.started(format!("recycle {}", folder.display()))
     }
 }

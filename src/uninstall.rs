@@ -26,6 +26,9 @@ mod stays_tests;
 mod steps_tests;
 #[cfg(test)]
 mod window_steps_tests;
+// What the last button of the sheet of a PC does with the program that is left: the uninstaller of Setup, or the folder to the Recycle Bin once the program has ended (`settings_ui/leave.rs`).
+#[cfg(any(feature = "gui", test))]
+pub mod pc;
 
 pub const USAGE: &str = "usage: cursio uninstall [--dry-run] [--yes]
        the way back, in one command: takes Cursio out of your agents (its hooks, the
@@ -936,8 +939,23 @@ pub struct Options {
     pub yes: bool,
 }
 
+/// What a window starts when the last button of its sheet is to move the folder of the program to the Recycle Bin once the window has ended (`pc::recycle_after`): not a way for a
+/// person, so it is no line of `USAGE`. Where there is no window to start it (the session server alone) there is no such door.
+#[cfg(any(feature = "gui", test))]
+fn as_the_helper_of_a_window(args: &[String]) -> Option<i32> {
+    args.split_first().filter(|(word, _)| *word == pc::RECYCLE_AFTER).map(|(_, rest)| pc::recycle_after(rest))
+}
+
+#[cfg(not(any(feature = "gui", test)))]
+fn as_the_helper_of_a_window(_args: &[String]) -> Option<i32> {
+    None
+}
+
 /// `cursio uninstall [--dry-run] [--yes]`.
 pub fn command(args: &[String]) -> i32 {
+    if let Some(code) = as_the_helper_of_a_window(args) {
+        return code;
+    }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
         print!("{USAGE}");
         return 0;

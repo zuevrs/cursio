@@ -3,9 +3,8 @@
 //! cooling. The rule that says WHEN is `workspace::warm_tests` (data in, actions out); what a holder and a taker do on the socket is `acp::tests::warm`. Time is
 //! the window's own clock (`widgets::advance_clock`), so no test waits for the two seconds of the rule; what a test cannot move is how long a screen has been quiet (a
 //! real time of the terminal), and it makes the pane older instead. No holder is started here: a test's start of one is a slot that has no process.
-//! The tests that start a holder or take one, or end one with a program of the shell (`sh`), are for unix, where a holder is held (`warm_on` is `cfg!(unix)`: it is kept on
-//! a Unix socket); on Windows none is held and there is no `sh`, and the test after `a_window_that_has_none_switched_off_gives_the_line_as_it_was` says what a window does there.
-#[cfg(unix)]
+//! The tests that end a holder with a program of the shell (`sh`) or read a Unix path are for unix; a holder is held on Windows too (the loopback socket of `os_socket` is the
+//! Unix socket there), and the tests after `a_window_that_has_none_switched_off_gives_the_line_as_it_was` say what a window does there.
 use crate::acp::warm as hold;
 #[cfg(unix)]
 use crate::chat::Event;
@@ -72,12 +71,22 @@ fn a_holder_is_started_with_the_words_of_the_threads_own_line_after_its_acp() {
 
 #[test]
 fn the_word_that_takes_a_holder_goes_among_cursios_own_words_before_the_dashes_and_only_where_it_can() {
-    let socket = Path::new("/tmp/cursio-warm-501/claude-4242.sock");
-    assert_eq!(
-        with_warm_take(CLAUDE, socket),
-        r#""$CURSIO_BIN" acp --name "Claude Code" --warm-take '/tmp/cursio-warm-501/claude-4242.sock' -- npx -y @agentclientprotocol/claude-agent-acp@0.99.0"#
-    );
-    assert_eq!(with_warm_take(CLAUDE, Path::new("/tmp/it's/claude-1.sock")), CLAUDE, "a quote in the name could not be quoted again: the line is as it was");
+    // Mended to the NEW fact: a holder is held on a PC too, and its word there is the file name of the socket alone (`the_word_that_takes_a_holder_on_windows_...` below), so the path in
+    // single quotes, and the quote that it cannot have, are the line of a Unix.
+    #[cfg(unix)]
+    {
+        let socket = Path::new("/tmp/cursio-warm-501/claude-4242.sock");
+        assert_eq!(
+            with_warm_take(CLAUDE, socket),
+            r#""$CURSIO_BIN" acp --name "Claude Code" --warm-take '/tmp/cursio-warm-501/claude-4242.sock' -- npx -y @agentclientprotocol/claude-agent-acp@0.99.0"#
+        );
+        assert_eq!(with_warm_take(CLAUDE, Path::new("/tmp/it's/claude-1.sock")), CLAUDE, "a quote in the name could not be quoted again: the line is as it was");
+    }
+    #[cfg(unix)]
+    let socket = PathBuf::from("/tmp/cursio-warm-501/claude-4242.sock");
+    #[cfg(windows)]
+    let socket = hold::socket_for("claude", 4242);
+    let socket = socket.as_path();
     assert_eq!(with_warm_take("claude --resume s1", socket), "claude --resume s1", "there is no place for it");
     // A Thread that goes back to a session takes one as well (the holder was asked `initialize` and nothing else), and the line that the Thread would be typed
     // again from, later, has no trace of it (`fresh_chat_command`).
@@ -186,9 +195,14 @@ fn held_line() -> String {
 }
 
 fn seed(cx: &mut TestAppContext, workspace: &Entity<Workspace>, product: Product, folder: &str, ready: bool) {
+    seed_at(cx, workspace, product, folder, Path::new(SOCKET), ready);
+}
+
+/// `seed`, with the socket that the holder listens at.
+fn seed_at(cx: &mut TestAppContext, workspace: &Entity<Workspace>, product: Product, folder: &str, socket: &Path, ready: bool) {
     workspace.update(cx, |ws, _| {
         let now = widgets::clock_elapsed();
-        ws.warm.seed(product, Path::new(folder), &held_line(), Path::new(SOCKET), now, ready.then_some(now));
+        ws.warm.seed(product, Path::new(folder), &held_line(), socket, now, ready.then_some(now));
     });
 }
 
@@ -398,19 +412,70 @@ fn a_window_that_has_none_switched_off_gives_the_line_as_it_was(cx: &mut TestApp
     assert_eq!(held(cx, &workspace).0, [(Product::Claude, true)]);
 }
 
-/// What a window does where no holder is kept (Windows has no Unix socket to keep one on): the twin of the tests above that are for unix. It is asked for holders
-/// (`screens` says `warm yes`), a screen of Claude has been quiet and a holder stands in a slot, and still it starts none and types a switch as the Thread's own line.
+/// What a window does on Windows, where a holder is kept too (it was held none there before the loopback socket of `os_socket` was the Unix socket's twin, and this stood in the
+/// place of the test that now says the opposite): the twin of the tests above that are for unix. It is asked for holders (`screens` says `warm yes`), and a screen of Claude that
+/// has been quiet has one started for it (a test starts no program, so the slot has none), and the key file that appears at its name says that it answered.
 #[cfg(windows)]
 #[gpui_kit::test]
-fn a_window_that_is_asked_for_holders_holds_none_where_there_is_no_socket_and_types_a_switch_as_it_was(cx: &mut TestAppContext) {
+fn a_window_that_is_asked_for_holders_holds_one_for_a_quiet_screen_on_windows_and_sees_it_answer_by_its_key_file(cx: &mut TestAppContext) {
     let _front = Front::is_here();
     let (_guard, handle, workspace) = screens(cx, &[(91, "claude", "/w/one")]);
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace), (Vec::new(), Vec::new()), "a screen that has only just come is not quiet");
     age(cx, &workspace, 91, Duration::from_secs(3));
     look(cx, handle, &workspace);
-    assert_eq!(held(cx, &workspace), (Vec::new(), Vec::new()), "a quiet screen of Claude in a window that said `warm yes` has no holder started for it");
-    seed(cx, &workspace, Product::Claude, "/w/one", true);
-    assert_eq!(typed(cx, &workspace, CLAUDE, Some("/w/one")), CLAUDE, "a holder that stands ready is not taken");
+    assert_eq!(held(cx, &workspace).0, [(Product::Claude, false)], "started, and not yet answered");
+    // A holder that has no process has no pid either: its socket is the one that the number 0 names, which the test makes as the holder does when it has answered.
+    let socket = hold::socket_for("claude", 0);
+    std::fs::write(&socket, b"{}").expect("the folder of the holders is made, and is the test's own");
+    look(cx, handle, &workspace);
+    let _ = std::fs::remove_file(&socket);
+    assert_eq!(held(cx, &workspace).0, [(Product::Claude, true)], "its key file is there: it has answered");
+}
+
+/// A switch to a Thread of the agent in the folder where a holder stands ready takes it on Windows too, and the line says which by the file name of its socket alone: a path of a
+/// PC holds a blank where the person's name does, and `cmd`, PowerShell and a Git Bash read the quotes round it three ways.
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_switch_to_a_thread_where_a_holder_stands_ready_takes_it_on_windows_by_the_file_name_of_its_socket_alone(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = screens(cx, &[(91, "claude", "/w/one")]);
+    let socket = hold::socket_for("claude", 77);
+    seed_at(cx, &workspace, Product::Claude, "/w/one", &socket, true);
+    let said = typed(cx, &workspace, CLAUDE, Some("/w/one"));
+    assert_eq!(said, CLAUDE.replacen(" -- ", " --warm-take claude-77.sock -- ", 1), "the word is among Cursio's own, with no quote round it");
+    assert_eq!(held(cx, &workspace), (Vec::new(), vec![Product::Claude]), "the holder is the Thread's now");
+    assert_eq!(typed(cx, &workspace, CLAUDE, Some("/w/one")), CLAUDE, "a second switch finds none, and starts cold");
+    // A holder whose socket stands where the Thread would not look for it (another folder than the one of the holders) is not told of: the line is as it was, and it is not lent.
+    let elsewhere = std::env::temp_dir().join("claude-78.sock");
+    workspace.update(cx, |ws, _| {
+        ws.warm = Default::default();
+        ws.ask_for_warm_adapters(true);
+    });
+    seed_at(cx, &workspace, Product::Claude, "/w/one", &elsewhere, true);
+    assert_eq!(typed(cx, &workspace, CLAUDE, Some("/w/one")), CLAUDE, "a socket that a file name alone cannot name is not taken");
     assert_eq!(held(cx, &workspace), (vec![(Product::Claude, true)], Vec::new()), "and none of it was lent");
+}
+
+/// The word of the take on Windows is read alike by every shell of a PC and by the Thread: a plain file name that the Thread resolves against the folder of the holders, and a
+/// path is still the path it says. A name with a blank, a quote, a `%` or an `&` in it, or a letter that the shells read differently, is never put on a line.
+#[cfg(windows)]
+#[test]
+fn the_word_that_takes_a_holder_on_windows_is_the_file_name_alone_and_every_shell_of_a_pc_reads_it_the_same() {
+    let socket = hold::socket_for("claude", 4242);
+    assert_eq!(hold::take_word(&socket).as_deref(), Some("claude-4242.sock"));
+    assert_eq!(hold::socket_named(Path::new("claude-4242.sock")), socket, "the Thread finds it in the folder of the holders");
+    assert_eq!(hold::socket_named(Path::new(r"C:\x\y.sock")), PathBuf::from(r"C:\x\y.sock"), "a word with a place in it is that place");
+    assert_eq!(hold::take_word(Path::new(r"C:\elsewhere\claude-4242.sock")), None, "not in the folder of the holders");
+    let folder = socket.parent().expect("a folder").to_path_buf();
+    for odd in ["a b.sock", "it's.sock", "100%.sock", "a&b.sock", "caf\u{e9}.sock"] {
+        assert_eq!(hold::take_word(&folder.join(odd)), None, "{odd}");
+    }
+    let line = with_warm_take(CLAUDE, &socket);
+    assert_eq!(line, CLAUDE.replacen(" -- ", " --warm-take claude-4242.sock -- ", 1));
+    for shell in ["pwsh.exe", "powershell.exe", "cmd.exe", "bash.exe"] {
+        let typed = crate::os_shell::with_bin_for(Path::new(shell), &line);
+        assert!(typed.contains(" acp --name \"Claude Code\" --warm-take claude-4242.sock -- npx "), "{shell}: {typed}");
+    }
 }
 
 // ---- the Thread opened last

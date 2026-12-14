@@ -109,8 +109,7 @@ pub(super) use self::own_log::{failure_in_line, failure_in_text, failure_since, 
 #[cfg(all(test, unix))]
 pub(super) use self::own_log::tail_of;
 pub(crate) use self::own_log::{folders_here, lines_seen};
-// Only the Unix side holds an adapter ahead of a Thread (`acp::warm`), so only it reads this name.
-#[cfg(unix)]
+// The holder of an adapter that is held ahead of a Thread and the Thread that takes it (`acp::warm`) say the same first line, and read it by this name.
 pub(crate) use self::session::first_request;
 #[cfg(all(test, unix))]
 pub(super) use self::own_files::use_folder;
