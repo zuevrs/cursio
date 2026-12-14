@@ -648,7 +648,7 @@ pub(super) fn typed_refusal_words(said: &str) -> String {
         return tr_f!("That is too long to search for: {letters} letters at most", letters = stream::SEARCH_LETTERS);
     }
     match browser::refused_scheme(said) {
-        Some(scheme) => tr_f!("{scheme} links are not opened in the Browser: only web pages (http and https) are", scheme = scheme),
+        Some(scheme) => tr_f!("The Browser opens only web pages (http and https), not {scheme} links", scheme = scheme),
         None => said.to_string(),
     }
 }
