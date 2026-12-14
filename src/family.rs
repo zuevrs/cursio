@@ -695,6 +695,16 @@ pub enum Event {
     Quiet(u64, Option<String>),
 }
 
+/// How a helper that is at work and has said nothing is told, wherever it is told (the row of the roster and the card of the Board): its whole minutes of silence, as the server counts them. Under a
+/// minute there is no number to say. One place makes these words, so that the two lists never tell one silence two ways.
+pub fn quiet_words(minutes: u64) -> String {
+    if minutes == 0 {
+        tr!("Quiet").to_string()
+    } else {
+        tr_f!("Quiet {minutes} min", minutes = minutes) // words-allow: the owner's own words, `Quiet 15 min`: whole minutes of silence the server measured, not an `elapsed` span
+    }
+}
+
 impl Event {
     /// What the row says: `Needs you`, `Failed: Build failed: missing semicolon`, `Done`, what it is at (`Writing the settings page`)
     /// or `Working`, `Started`, `Ended`, `Idle`, and the refusal as it was put. A state is the word that every list of agents says it in
@@ -717,7 +727,7 @@ impl Event {
             Event::Starting(Some(stage)) => tr_f!("Starting: {stage}", stage = stage),
             Event::Halted(None) => tr!("Stopped").to_string(),
             Event::Halted(Some(why)) => format!("{}: {why}", tr!("Stopped")),
-            Event::Quiet(secs, _) => tr_f!("Quiet for {span}", span = crate::elapsed::span(*secs)),
+            Event::Quiet(secs, _) => quiet_words(*secs / 60),
         }
     }
 

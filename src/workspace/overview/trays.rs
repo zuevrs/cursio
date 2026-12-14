@@ -242,7 +242,8 @@ impl Remark {
     fn words(&self) -> String {
         match self {
             Remark::SameFile(name) => steps::same_file_words(name),
-            Remark::Quiet(minutes) => steps::quiet_words(*minutes),
+            // The words are the roster's as well (`family::quiet_words`): a silence is told one way in both lists.
+            Remark::Quiet(minutes) => crate::family::quiet_words(*minutes),
         }
     }
 }

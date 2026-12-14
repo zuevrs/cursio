@@ -20,7 +20,8 @@ fn a_helper_at_work_that_is_listed_as_quiet_says_for_how_long_and_keeps_what_it_
     let event = of(&bar, 4);
     assert_eq!(event, Event::Quiet(150, Some("Reading the diff".into())));
     let (word, says) = event.row_words(Some("Reading the diff"));
-    assert!(word.contains(&crate::elapsed::span(150)), "the word carries the time that it has been quiet: {word}");
+    // Mended to the new fact: the word carries the whole minutes that it has been quiet, as the Board's card says them (`quiet_words`), no longer the span of the seconds.
+    assert_eq!(word, quiet_words(2), "the word carries the time that it has been quiet, in whole minutes: {word}");
     assert_ne!(word, Event::Working(None).words(), "a stuck helper does not say what a working one says");
     assert_eq!(says.as_deref(), Some("Reading the diff"), "its last line stays under its name");
     assert_eq!(event.words(), word, "the tip and the row call it the same");
@@ -53,4 +54,30 @@ fn only_a_pane_that_is_at_work_is_ever_quiet() {
             assert_eq!(told.event_of(kin, None), plain.event_of(kin, None), "{:?} says what it always said", kin.look);
         }
     }
+}
+
+/// One silence is told one way: the roster's row says the whole minutes in the words of the Board's card (`quiet_words`, which the Board's `Remark::Quiet` calls as well; its side of this
+/// is `workspace/overview/trays_quiet_tests.rs`'s), for a minute, a quarter of an hour, the last minute before an hour and the hour, in English and in Russian.
+#[test]
+fn the_roster_tells_a_silence_in_the_words_of_the_board_in_english_and_in_russian() {
+    use crate::i18n::Lang;
+    use crate::testkit::i18n::forced;
+    let said_in = |lang: Lang, minutes: u64, extra_secs: u64| {
+        let _speaking = forced::speak(lang);
+        Event::Quiet(minutes * 60 + extra_secs, None).words()
+    };
+    for minutes in [1_u64, 15, 59, 60] {
+        let english = said_in(Lang::En, minutes, 0);
+        let russian = said_in(Lang::Ru, minutes, 0);
+        for (lang, said) in [(Lang::En, &english), (Lang::Ru, &russian)] {
+            let _speaking = forced::speak(lang);
+            assert_eq!(*said, quiet_words(minutes), "{lang:?}: {minutes} min is the words of the one place");
+            assert!(said.contains(&minutes.to_string()), "{lang:?}: the minutes are in the words: {said}");
+        }
+        assert_ne!(english, russian, "{minutes} min has its Russian words");
+        assert!(!russian.chars().any(|letter| letter.is_ascii_alphabetic()), "no English left in the Russian words of {minutes} min: {russian}");
+        assert_eq!(said_in(Lang::En, minutes, 59), english, "the seconds of a minute that is not whole are not counted up to the next");
+    }
+    let _speaking = forced::speak(Lang::En);
+    assert_eq!(Event::Quiet(30, None).words(), quiet_words(0), "under a minute has no number to say");
 }

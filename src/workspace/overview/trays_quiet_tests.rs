@@ -86,7 +86,27 @@ fn a_helper_that_prints_again_has_no_word_and_a_server_that_never_said_it_has_no
 
 #[test]
 fn the_words_say_the_minutes_and_none_for_a_limit_a_script_shortened() {
-    assert_eq!(super::steps::quiet_words(15), "Quiet 15 min");
-    assert_eq!(super::steps::quiet_words(125), "Quiet 125 min");
-    assert_eq!(super::steps::quiet_words(0), "Quiet");
+    assert_eq!(crate::family::quiet_words(15), "Quiet 15 min");
+    assert_eq!(crate::family::quiet_words(125), "Quiet 125 min");
+    assert_eq!(crate::family::quiet_words(0), "Quiet");
+}
+
+/// One silence is told one way: the card of the Board says it in the words that the roster's row has for it (`family::Event::Quiet`, its side of this is `family/quiet_tests.rs`'s), for a
+/// minute, a quarter of an hour, the last minute before an hour and the hour, in English and in Russian.
+#[gpui_kit::test]
+fn the_card_of_the_board_tells_a_silence_as_the_roster_does_in_english_and_in_russian(cx: &mut TestAppContext) {
+    use crate::family::Event;
+    use crate::i18n::Lang;
+    use crate::testkit::i18n::forced;
+    let opened = family_with_a_quiet_helper(cx);
+    for lang in [Lang::En, Lang::Ru] {
+        let _speaking = forced::speak(lang);
+        for minutes in [1_u64, 15, 59, 60] {
+            opened.2.update(cx, |ws, _| ws.session.set_quiet_for_test(2, Some(minutes)));
+            let dump = described(cx, &opened);
+            let roster = Event::Quiet(minutes * 60, None).words();
+            assert_eq!(line_of(&dump, 1, "word"), roster, "{lang:?}, {minutes} min: the word of the card:\n{dump}");
+            assert!(line_of(&dump, 1, "foot").ends_with(&format!("| {roster}")), "{lang:?}, {minutes} min: the foot of the card:\n{dump}");
+        }
+    }
 }
