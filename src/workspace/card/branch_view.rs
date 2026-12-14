@@ -187,12 +187,13 @@ pub(in crate::workspace) struct Plan {
 
 // ---- the pull request -----------------------------------------------------------------------
 
-/// What one hold says in the chip, in a few words (the verdict and the sentences of `Hold::says` say more).
+/// What one hold says in the chip, in a few words (the verdict and the sentences of `Hold::says` say more). These are the one set of words for what holds a pull request
+/// back, in every list that tells it: the chip and the verdict here, the loop's waiting line, and the line under a card of the Board (`overview::merge::line_of`).
 pub(in crate::workspace) fn hold_words(hold: &Hold, base: &str) -> String {
     match hold {
         Hold::Merged => tr!("merged").to_string(),
         Hold::Closed => tr!("closed").to_string(),
-        Hold::Failing { count, .. } => tr_n!(*count, "{n} check failing", "{n} checks failing"),
+        Hold::Failing { count, .. } => failing_words(*count),
         Hold::Pending { running, .. } => tr_n!(*running, "{n} check running", "{n} checks running"),
         Hold::Conflicts => conflicts_with_base(base),
         Hold::ChangesRequested => tr!("changes requested").to_string(),
@@ -201,6 +202,12 @@ pub(in crate::workspace) fn hold_words(hold: &Hold, base: &str) -> String {
         Hold::Unsure => tr!("checking for conflicts").to_string(),
         Hold::Unclear => tr!("a check is unclear").to_string(),
     }
+}
+
+/// How many checks fail, as every list that counts them says it: `1 check failing`. The Board's line for checks that fail names them (`Failing: build`) and says this
+/// only where it has no name to give.
+pub(in crate::workspace) fn failing_words(count: usize) -> String {
+    tr_n!(count, "{n} check failing", "{n} checks failing")
 }
 
 /// What is said of a pull request that GitHub says conflicts when the probe has not counted the places: the verdict, the foot and the chip
@@ -267,7 +274,7 @@ fn pr_chip(pr: &Pr) -> BranchChip {
     // nothing holds back is `ready to merge` with the quiet grey dot, for it has no checks to say it by.
     let words = match leading(&pr.holds()) {
         Some(hold) => hold_words(hold, &pr.base),
-        None => "ready to merge".to_string(),
+        None => tr!("ready to merge").to_string(),
     };
     BranchChip { words: format!("#{} \u{b7} {words}", pr.number), tone: Some(pr_tone(pr)) }
 }
@@ -383,7 +390,6 @@ fn with_pull_request(pr: &Pr, graph: Option<&Graph>, probe: Option<&Result<Probe
         Some(Hold::Merged) => Verdict { words: tr!("merged").to_string(), tone: Tone::Done, conflicts: None },
         Some(Hold::Closed) => Verdict { words: tr!("closed without merging").to_string(), tone: Tone::Quiet, conflicts: None },
         Some(Hold::Pending { .. }) => Verdict { words: tr!("waiting for checks").to_string(), tone: Tone::Waiting, conflicts: None },
-        Some(Hold::Failing { count, .. }) => Verdict { words: tr_n!(*count, "{n} check failing", "{n} checks failing"), tone: Tone::Danger, conflicts: None },
         Some(Hold::Conflicts) => match clash {
             Some((count, many)) => Verdict { words: conflicts_said(count, many), tone: Tone::Waiting, conflicts: Some(count) },
             None => Verdict { words: conflicts_with_base(&pr.base), tone: Tone::Waiting, conflicts: None },

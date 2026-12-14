@@ -15,6 +15,7 @@
 use super::*;
 use crate::gitops::watcher::Watcher;
 use crate::gitops::{self, CheckState, PrState, Review, Summary};
+use crate::workspace::card::branch_view::failing_words;
 use crate::{diff, facts, worktree};
 use std::cell::RefCell;
 
@@ -292,7 +293,7 @@ fn trouble_of(pr: &gitops::Pr) -> Option<String> {
         let names: Vec<&str> =
             pr.checks.items.iter().filter(|check| check.state == CheckState::Failed).map(|check| check.name.as_str()).collect();
         return Some(match names.as_slice() {
-            [] => tr_n!(count, "{n} check failing", "{n} checks failing"),
+            [] => failing_words(count),
             [only] => tr_f!("Failing: {only}", only = only),
             [first, rest @ ..] => tr_f!("Failing: {first} and {} more", rest.len(), first = first),
         });

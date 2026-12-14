@@ -4978,6 +4978,7 @@ many conflicts	много конфликтов
 {failing} of {total} failing	{failing} из {total} не прошли
 {total} of {total} checks passed	Пройдено проверок: {total} из {total}
 closed without merging	закрыт без слияния
+ready to merge	готов к слиянию
 waiting for checks	ждёт проверок
 merges cleanly	сливается без конфликтов
 not checked	не проверен
@@ -5570,12 +5571,6 @@ Stopped cloning {shown}. Nothing of it was kept.	Клонирование {shown
 Nothing waits for you	Вас ничто не ждёт
 # src/workspace/overview/merge.rs
 Merged into {base} as #{}	Слито в {base} как #{}
-Waiting for its check	Ждём проверку
-Checks: {running} of {total} running	Проверки: идут {running} из {total}
-Waiting for checks	Ждём проверки
-Waiting for a review	Ждём ревью
-A draft	Черновик
-Checking for conflicts	Проверяем конфликты
 # src/workspace/overview/steps.rs
 Stopped {}	Остановлено: {}
 Waiting for {}	Ждёт: {}

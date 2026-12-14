@@ -70,20 +70,22 @@ fn a_task_that_is_done_whose_pull_request_is_ready_has_merge_and_nothing_says_wh
 
 #[test]
 fn merge_is_never_offered_while_something_holds_the_pull_request_back() {
+    // Mended to the new fact: what a pull request waits for is told in the words of the chip of the Changes panel (`hold_words`) with a capital where the line begins, no longer in
+    // words of the Board's own (`Checks: 2 of 3 running`, `Waiting for a review`, `A draft`, `Waiting for checks`).
     let holding: Vec<(&str, Pr, Vec<&str>, Option<&str>)> = vec![
         (
             "checks that run",
             with_checks(&[("build", CheckState::Passed), ("test", CheckState::Pending), ("clippy", CheckState::Pending)]),
             vec!["Open"],
-            Some("Checks: 2 of 3 running"),
+            Some("2 checks running"),
         ),
-        ("one check that runs", with_checks(&[("build", CheckState::Pending)]), vec!["Open"], Some("Waiting for its check")),
+        ("one check that runs", with_checks(&[("build", CheckState::Pending)]), vec!["Open"], Some("1 check running")),
         // A red check keeps its own button, Fix CI, and its own words.
         ("a check that fails", with_checks(&[("build", CheckState::Passed), ("clippy", CheckState::Failed)]), vec!["Open", "Fix CI"], Some("Failing: clippy")),
         ("a cancelled check", with_checks(&[("build", CheckState::Cancelled)]), vec!["Open", "Fix CI"], None),
         ("a conflict", Pr { mergeable: Mergeable::Conflicting, ..ready() }, vec!["Open"], Some("Conflicts with main")),
-        ("a draft", Pr { draft: true, ..ready() }, vec!["Open"], Some("A draft")),
-        ("a review that is awaited", Pr { review: Some(Review::Required), ..ready() }, vec!["Open"], Some("Waiting for a review")),
+        ("a draft", Pr { draft: true, ..ready() }, vec!["Open"], Some("Draft")),
+        ("a review that is awaited", Pr { review: Some(Review::Required), ..ready() }, vec!["Open"], Some("Needs a review")),
         (
             "a review that asked for changes",
             Pr { review: Some(Review::ChangesRequested), ..ready() },
@@ -91,7 +93,7 @@ fn merge_is_never_offered_while_something_holds_the_pull_request_back() {
             Some("Changes requested on #12"),
         ),
         ("GitHub has not worked it out", Pr { mergeable: Mergeable::Unknown, ..ready() }, vec!["Open"], Some("Checking for conflicts")),
-        ("a check GitHub did not word", with_checks(&[("build", CheckState::Unknown)]), vec!["Open"], Some("Waiting for checks")),
+        ("a check GitHub did not word", with_checks(&[("build", CheckState::Unknown)]), vec!["Open"], Some("A check is unclear")),
         // A pull request that was closed has nothing to merge, and the task is Archive's as it was.
         ("closed", Pr { state: PrState::Closed, ..ready() }, vec!["Open", "Archive"], None),
     ];
@@ -146,7 +148,7 @@ fn only_a_task_is_offered_merge_and_only_a_task_says_what_it_waits_for() {
     assert_eq!(buttons(&in_column(Column::ReviewReady, &ready(), 2)), ["Review", "Ship"], "files are committed before the merge");
     // Nothing left: it says what its pull request waits for, as a task in Done does, and offers Merge once it is ready.
     let waits = in_column(Column::ReviewReady, &pending, 0);
-    assert_eq!(waits.told.as_deref(), Some("Waiting for its check"));
+    assert_eq!(waits.told.as_deref(), Some("1 check running"));
     assert_eq!(buttons(&waits), ["Review", "Ship"]);
     assert_eq!(buttons(&in_column(Column::ReviewReady, &ready(), 0)), ["Review", "Merge"]);
     // A pull request that is red keeps the fix, which Merge never takes the place of.
@@ -244,4 +246,63 @@ fn what_the_card_follows_after_a_merge_is_what_github_said_and_not_a_guess() {
 fn the_default_standing_knows_nothing_of_a_merge() {
     assert_eq!(Standing::default().merge, Merge::Unknown);
     assert_eq!(offer(Column::IdleDone, Standing { task: true, ..Standing::default() }).main, Some(Act::Archive));
+}
+
+/// A pull request is told one way: what the card of the Board says that it waits for (or, for checks that fail with no name to give, what is the matter) is what the chip of the Changes panel
+/// says of the same pull request, with a capital where a line begins, for checks that run, a draft, a review that is awaited, a check that is not known and GitHub that has not worked out the merge;
+/// where nothing is waited for (checks that passed, no checks at all) neither says a word of waiting. In English and in Russian.
+#[test]
+fn the_card_and_the_changes_panel_tell_a_pull_request_in_the_same_words_in_english_and_in_russian() {
+    use crate::i18n::Lang;
+    use crate::testkit::i18n::forced;
+    use crate::workspace::card::branch_view;
+
+    /// What the chip says of `pr` after its number.
+    fn chip_words(pr: &Pr) -> String {
+        let read: Result<Option<Pr>, crate::gitops::Error> = Ok(Some(pr.clone()));
+        let chip = branch_view::chip(Some(&read), None).expect("a pull request has its chip");
+        chip.words.split_once(" \u{b7} ").map(|(_, words)| words.to_string()).expect("the chip is the number, a dot and the words")
+    }
+    /// What the card of a task says of `pr`: the matter of it, else what it waits for (`trouble_of`).
+    fn card_words(pr: &Pr) -> Option<String> {
+        let view = PrView::of(pr);
+        view.trouble.or(view.merge_line)
+    }
+    let capital = |words: String| -> String {
+        let mut letters = words.chars();
+        letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+    };
+
+    // `None`: the pull request waits for nothing, so the card says nothing of waiting and the chip says that it is ready.
+    let cases: Vec<(&str, Pr, bool)> = vec![
+        ("checks that run", with_checks(&[("build", CheckState::Passed), ("test", CheckState::Pending), ("clippy", CheckState::Pending)]), true),
+        ("one check that runs", with_checks(&[("build", CheckState::Pending)]), true),
+        ("checks that fail, with no name to give", with_checks(&[("build", CheckState::Cancelled)]), true),
+        ("a draft", Pr { draft: true, ..ready() }, true),
+        ("a review that is awaited", Pr { review: Some(Review::Required), ..ready() }, true),
+        ("a check that is not known", with_checks(&[("build", CheckState::Unknown)]), true),
+        ("GitHub has not worked it out", Pr { mergeable: Mergeable::Unknown, ..ready() }, true),
+        ("checks that passed", ready(), false),
+        ("no checks", Pr { checks: Checks::of(Vec::new()), ..ready() }, false),
+    ];
+    let mut english: Vec<String> = Vec::new();
+    for lang in [Lang::En, Lang::Ru] {
+        let _speaking = forced::speak(lang);
+        for (at, (why, pr, waits)) in cases.iter().enumerate() {
+            let (card, chip) = (card_words(pr), chip_words(pr));
+            if *waits {
+                assert_eq!(card, Some(capital(chip.clone())), "{lang:?}, {why}: the card says what the chip says");
+            } else {
+                assert_eq!(card, None, "{lang:?}, {why}: nothing is waited for, so the card says nothing of it");
+            }
+            // The words are the window's own in the language it speaks, for the chip of a pull request that is ready as much as for the ones that wait.
+            match lang {
+                Lang::En => english.push(chip),
+                Lang::Ru => {
+                    assert_ne!(chip, english[at], "{why}: the Russian words are not the English ones");
+                    assert!(!chip.chars().any(|letter| letter.is_ascii_alphabetic()), "{why}: no English is left in {chip}");
+                }
+            }
+        }
+    }
 }

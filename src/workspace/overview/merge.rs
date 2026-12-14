@@ -10,6 +10,7 @@
 use super::board::{self, PrView};
 use super::*;
 use crate::gitops::{self, Hold};
+use crate::workspace::card::branch_view::{hold_words, leading};
 
 /// How the pull request of a task stands for its card's Merge button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,24 +48,27 @@ pub(super) fn merge_of(pr: &gitops::Pr) -> Merge {
     }
 }
 
-/// What the card of a task that is done says of a pull request that waits to be merged, or is merged: one line, in the card's own
-/// words. None for the pull requests that need no line (ready to merge, which has the button, and the ones that have their own words
-/// and buttons: `PrView::trouble`).
+/// What the card of a task that is done says of a pull request that waits to be merged, or is merged: one line. None for the pull requests
+/// that need no line (ready to merge, which has the button, and the ones that have their own words and buttons: `PrView::trouble`).
 pub(super) fn line_of(pr: &gitops::Pr) -> Option<String> {
     let base = if pr.base.is_empty() { "main" } else { pr.base.as_str() };
     match merge_of(pr) {
         Merge::Merged => Some(tr_f!("Merged into {base} as #{}", pr.number, base = base)),
         // The one sentence of a conflict is `ship::conflict_said`: the popover of the chip in the Changes panel says it in the same words.
         Merge::Blocked => Some(ship::conflict_said(pr)),
-        Merge::Waiting => pr.holds().first().map(|hold| match hold {
-            Hold::Pending { total: 1, .. } => tr!("Waiting for its check").to_string(),
-            Hold::Pending { running, total } => tr_f!("Checks: {running} of {total} running", running = running, total = total),
-            Hold::Unclear => tr!("Waiting for checks").to_string(),
-            Hold::ReviewRequired => tr!("Waiting for a review").to_string(),
-            Hold::Draft => tr!("A draft").to_string(),
-            _ => tr!("Checking for conflicts").to_string(),
-        }),
+        // What the pull request waits for is told as the chip of the Changes panel tells it (`hold_words` of the hold that leads there),
+        // with a capital where a line begins: the checks that run, a review, a draft, a check that is not known.
+        Merge::Waiting => leading(&pr.holds()).map(|hold| capital(hold_words(hold, base))),
         Merge::Ready | Merge::Unknown => None,
+    }
+}
+
+/// `words` as a line begins: the first letter in capitals.
+fn capital(words: String) -> String {
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
     }
 }
 
