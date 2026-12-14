@@ -141,6 +141,13 @@ fn a_custom_providers_model_ids_go_through_every_place_as_they_are() {
             cell(&mut faults, "the line of the screen, as typed", id, screen.contains(&format!(" --model {id} ")), || screen.clone());
         }
 
+        // Where the program is of the 2 line the screen begins with the session and nothing else, whatever the id is: that screen has no `--model` (it is a flag of `opencode run`).
+        let two = {
+            let _two = forced(Program::Two);
+            Product::OpenCode.terminal_with_in(Some(SESSION), &settings, Some("/work/app")).expect("OpenCode has a screen")
+        };
+        cell(&mut faults, "the line of the screen on the 2 line", id, two == format!("opencode --session {SESSION}"), || two.clone());
+
         // The lines that start a helper with a model: a Thread's, and a screen's where the program is read as the line that takes the flag.
         let thread = crate::control::with_agent_model(crate::agents::StartLine::Thread("\"$CURSIO_BIN\" acp --name \"OpenCode\" -- opencode acp".to_string()), Some(id));
         let words = thread.as_ref().ok().and_then(|(line, _)| crate::catalogue::split_command_line(line).ok()).unwrap_or_default();
