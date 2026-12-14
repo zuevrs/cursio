@@ -47,10 +47,6 @@ pub(super) const MAC_WORDS: &str = "remove uninstall delete erase trash app quit
 const PC_ABOUT: &str = tr_const!("Out of your agents, off this PC, panes ended, the app taken away; it asks first");
 const PC_WORDS: &str = "remove uninstall delete erase recycle bin uninstaller setup folder explorer app quit cursio pc windows agents hooks login item server panes completions command link";
 
-/// What a window that keeps its data apart is told by either sheet.
-const REFUSED: &str = tr_const!("This window keeps its data in a folder of its own, so it leaves the folders of your agents and this Mac as they are. Nothing is taken out here.");
-const REFUSED_PC: &str = tr_const!("This window keeps its data in a folder of its own, so it leaves the folders of your agents and this PC as they are. Nothing is taken out here.");
-
 /// How wide a sheet is. It is as wide as the other sheets of the settings (the question of an Archive Task is 400).
 const SHEET_WIDTH: f32 = 440.0;
 
@@ -784,14 +780,16 @@ impl SettingsView {
 // ---- what is drawn ----------------------------------------------------------------------------------------------------------------
 
 /// The sentence that opens a card where the system changes it: while the sheet reads what is there, when a window that keeps its data apart refuses, and when the sheet of the Mac or of a PC
-/// asks before it begins. `None` where the card opens with what its agents say (the sheet of the agents asks in its own words, and `Running` and `Done` say what has happened).
+/// asks before it begins. `None` where the card opens with what its agents say (the sheet of the agents asks in its own words, and `Running` and `Done` say what has happened). The refusal
+/// is one sentence that `os_words::system_words` says for the system that the window is on, so a test reads a PC's of it as a PC (`as_a_pc`); the other two are written whole for each system and `pc` chooses.
 fn lead_says(which: Which, stage: Stage, pc: bool) -> Option<&'static str> {
     Some(match (which, stage, pc) {
         (Which::Agents, Stage::Reading, _) => tr!("Looking at what your agents have of Cursio's\u{2026}"),
         (Which::Mac, Stage::Reading, true) => tr!("Looking at what Cursio has set up on this PC\u{2026}"),
         (Which::Mac, Stage::Reading, false) => tr!("Looking at what Cursio has set up on this Mac\u{2026}"),
-        (_, Stage::Refused, true) => tr!(REFUSED_PC),
-        (_, Stage::Refused, false) => tr!(REFUSED),
+        (_, Stage::Refused, _) => {
+            tr!(crate::os_words::system_words(tr_const!("This window keeps its data in a folder of its own, so it leaves the folders of your agents and this Mac as they are. Nothing is taken out here.")))
+        }
         (Which::Mac, Stage::Asking, true) => {
             tr!("This takes Cursio out of your agents and off this PC, step by step. It ends the session server and every program in every pane, so save what you are doing first. Your settings and projects stay.")
         }

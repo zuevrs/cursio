@@ -861,7 +861,7 @@ mod tests {
     fn a_language_with_longer_words_is_given_more_letters_before_its_hint_is_cut() {
         let longer = "\u{44f}".repeat(HINT_CHARS_MOST + 40);
         assert!(cut_hint(&longer).chars().count() <= HINT_CHARS_MOST, "English holds the number of the rule");
-        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
         assert_eq!(cut_hint(&longer), longer, "a Russian sentence that is half as long again is told whole");
         let far_over = "\u{44f}".repeat(3 * HINT_CHARS_MOST);
         assert!(cut_hint(&far_over).chars().count() <= HINT_CHARS_MOST + HINT_CHARS_MOST / 2, "and one far over is still cut");

@@ -87,13 +87,14 @@ fn nothing_a_pc_says_of_its_button_is_a_mac_word_and_nothing_a_mac_says_is_a_pc_
 fn the_sentence_that_opens_the_card_follows_the_system_in_each_state_that_has_one() {
     for stage in [Stage::Reading, Stage::Refused, Stage::Asking] {
         let mac = lead_says(Which::Mac, stage, false).expect("the sheet of the Mac opens with a sentence in this state");
-        let pc = lead_says(Which::Mac, stage, true).expect("so does the sheet of a PC");
+        // Mended to the new fact: the refusal is said by `os_words::system_words`, which answers for the system that the window is on, so the PC's is read as a PC (`as_a_pc`); the other two are chosen by `pc`.
+        let pc = as_a_pc(|| lead_says(Which::Mac, stage, true)).expect("so does the sheet of a PC");
         assert!(mac.contains("this Mac") && !mac.contains("this PC"), "{stage:?}: {mac}");
         assert!(pc.contains("this PC") && !pc.contains("this Mac"), "{stage:?}: {pc}");
     }
     // The sheet of the agents says what it did of its agents and not of the system, but a window that keeps its data apart tells both sheets which system's folders it leaves alone.
     assert_eq!(lead_says(Which::Agents, Stage::Reading, true), lead_says(Which::Agents, Stage::Reading, false));
-    assert!(lead_says(Which::Agents, Stage::Refused, true).is_some_and(|said| said.contains("this PC") && !said.contains("this Mac")));
+    assert!(as_a_pc(|| lead_says(Which::Agents, Stage::Refused, true)).is_some_and(|said| said.contains("this PC") && !said.contains("this Mac")));
     assert!(lead_says(Which::Agents, Stage::Refused, false).is_some_and(|said| said.contains("this Mac")));
     // What has happened, and what the sheet of the agents asks, is said by the card itself.
     for stage in [Stage::Running, Stage::Done] {
