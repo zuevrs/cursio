@@ -7773,6 +7773,8 @@ in {n} hour	через {n} час	через {n} часа	через {n} час�
 in {n} day	через {n} день	через {n} дня	через {n} дней
 Used up faster than the time passes	Расходуется быстрее, чем идёт время
 Press the sign to read what is left.	Нажмите на знак, чтобы прочитать остаток.
+Press the sign: it starts {who}	Нажмите на знак: запустится {who}
+It starts {who} in the background and can take half a minute.	Запустится {who} в фоне, это может занять полминуты.
 Press to read	Нажмите, чтобы прочитать
 Could not read	Не удалось прочитать
 Nothing used yet	Пока ничего не израсходовано

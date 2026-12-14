@@ -327,10 +327,12 @@ pub struct Fallback {
     pub plan: Option<String>,
 }
 
-/// What the card says under its head for an agent that told no numbers, by how it stands (`at_hand::Kind`): one plain line, in the words that the pages already have.
+/// What the card says under its head for an agent that told no numbers, by how it stands (`at_hand::Kind`): one plain line, in the words that the pages already have. For an agent that is read only by
+/// a press the line says what the press does, that it starts the agent: the one thing that the sign costs, and a card has room for no more than a line of it (`state_hint` says the rest).
 fn state_line(name: &str, kind: Kind, could: Option<&str>) -> String {
     match kind {
-        Kind::Told | Kind::Reading | Kind::NotRead | Kind::PressToRead => tr!("Press the sign to read what is left.").to_string(),
+        Kind::Told | Kind::Reading | Kind::NotRead => tr!("Press the sign to read what is left.").to_string(),
+        Kind::PressToRead => tr_f!("Press the sign: it starts {who}", who = name),
         Kind::SignIn => tr_f!("Sign in to {who} to refresh", who = name),
         Kind::CouldNot => could.map_or_else(|| tr_f!("{who} did not answer", who = name), str::to_string),
         Kind::NothingCounted => tr_f!("No usage counted yet in {who}", who = name),
@@ -390,9 +392,14 @@ pub fn state_words(kind: Kind) -> &'static str {
     }
 }
 
-/// What resting the pointer on a line that has no numbers says: the same plain line that the card has under its head (`state_line`), with the agent's own words where it did not answer.
+/// What resting the pointer on a line that has no numbers says (and what the agent's page in Settings says in the line of its plan): the same plain line that the card has under its head (`state_line`),
+/// with the agent's own words where it did not answer. For an agent that is read only by a press it is the sentence of the sign and then what the press costs: the agent starts in the background, and
+/// that can take half a minute (a program that is started for the first time, as `limits::at_hand::TELLERS` says).
 pub fn state_hint(who: &str, kind: Kind) -> String {
     let name = Product::named(who).map_or(who.to_string(), |product| product.name().to_string());
+    if kind == Kind::PressToRead {
+        return format!("{} {}", tr!("Press the sign to read what is left."), tr_f!("It starts {who} in the background and can take half a minute.", who = name));
+    }
     let could = match at_hand::outcome_of(who) {
         Some(Outcome::Could(words)) => Some(words),
         _ => None,
@@ -575,5 +582,7 @@ mod tests {
 
 #[cfg(test)]
 mod pace_tests;
+#[cfg(test)]
+mod press_tests;
 #[cfg(test)]
 mod seconds_one_tests;
