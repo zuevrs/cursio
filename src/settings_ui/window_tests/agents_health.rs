@@ -78,6 +78,9 @@ fn what_the_head_and_the_hooks_line_say_is_not_said_again_and_a_fix_that_the_hea
     // another act (Cursio is set up in it in the test's home, so no `Set up` stands for them).
     cx.update(|cx| {
         view.update(cx, |view, cx| {
+            // MENDED to the new fact (the pack of fewer rows): the head of a page has the step of the hooks only for an agent that a Terminal tab opens (a Thread has its own way to hear the agent), so
+            // Claude Code is the one that the Terminal opens here.
+            view.show(&Config::parse("own_screen_agents = [\"Claude Code\"]\n").expect("a config"), ThemeChoice::Auto, cx);
             let home = view.setup_places();
             let claude = crate::welcome::Agent::Claude;
             assert!(agents_page::change(&home, claude, true).is_empty(), "Cursio is taken out of Claude Code in the test's home");

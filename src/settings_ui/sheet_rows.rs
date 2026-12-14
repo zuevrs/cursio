@@ -1,5 +1,5 @@
 //! The rows of the Terminal page that say how the panes of a tab stand (b3440): as cards with a gap between them, or on one sheet cut by thin lines; and, for a sheet, how far its lines
-//! run and what tone they are (`design/sheet.rs`, `workspace/sheet_look.rs`). The page and its search read the same words, as the rows of `pane_rows.rs` do.
+//! run and what tone they are (one row) (`design/sheet.rs`, `workspace/sheet_look.rs`). The page and its search read the same words, as the rows of `pane_rows.rs` do.
 
 use super::*;
 use crate::config::{PaneSurface, SheetLineTone, SheetLines};
@@ -10,20 +10,17 @@ pub(super) const SURFACE: (&str, &str) = (
     "pane panes surface sheet cards card look layout divider dividers line lines hairline gap gutter touch touching one surface seam seams flat joined",
 );
 
-/// The row of how far the lines of a sheet run.
+/// The row of the lines of a sheet: how far they run, and what tone they are. The tone is a control of this row, so the search finds the row by its words too.
 pub(super) const LINES: (&str, &str) = (
     tr_const!("Between panes only, or on to the top and bottom of the window"),
-    "sheet lines line dividers divider between panes top bottom edge window run through end hairline seam",
+    "sheet lines line dividers divider between panes top bottom edge window run through end hairline seam tone darker lighter automatic contrast dark light shade blend",
 );
 
-/// The row of the tone of the lines of a sheet.
-pub(super) const TONE: (&str, &str) = (
-    tr_const!("Automatic is the theme\u{2019}s own line; Darker or Lighter moves it away from the surface"),
-    "sheet lines line tone darker lighter automatic contrast dark light shade hairline blend",
-);
+/// What the tone of those lines says when its word is rested on.
+pub(super) const TONE: &str = tr_const!("Automatic is the theme\u{2019}s own line; Darker or Lighter moves it away from the surface");
 
 impl SettingsView {
-    /// The part of the Terminal page that is about the surface the panes stand on. The two rows under the choice are about a sheet and do nothing while the panes are cards, so they are
+    /// The part of the Terminal page that is about the surface the panes stand on. The row under the choice is about a sheet and does nothing while the panes are cards, so it is
     /// not drawn then (`hung.rs`).
     pub(super) fn sheet_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let surface = self.segments(
@@ -47,12 +44,9 @@ impl SettingsView {
             Pick::SheetLineTone,
             cx,
         );
-        vec![
-            Item::Heading(tr!("Pane surface")),
-            self.row(tr!("Panes stand on"), tr!(SURFACE.0), SURFACE.1, surface),
-            self.row(tr!("Sheet lines"), tr!(LINES.0), LINES.1, lines),
-            self.row(tr!("Sheet line tone"), tr!(TONE.0), TONE.1, tone),
-        ]
+        // One row for the lines of a sheet: how far they run, and under it the tone.
+        let sheet = self.control_lines(vec![vec![lines.into_any_element()], vec![self.captioned(tr!("Tone"), Some(tr!(TONE)), tone)]]);
+        vec![Item::Heading(tr!("Pane surface")), self.row(tr!("Panes stand on"), tr!(SURFACE.0), SURFACE.1, surface), self.row_tall(tr!("Sheet lines"), tr!(LINES.0), LINES.1, sheet)]
     }
 
     /// What the rows of the surface say, for tests and scripts: what is chosen.

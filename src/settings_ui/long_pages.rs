@@ -1,5 +1,5 @@
-//! A long page made calm: the few rows a person comes for stand first in one card, and every other row stays where it was, under its head, behind `More` (`calm.rs`). The Appearance
-//! page is such a page, and the Terminal page is one that has a named fold for each of its groups (`terminal_folds.rs`): nothing on them was taken away, the page shows less at once, and a search or a link that goes to a row behind a fold opens it.
+//! The helpers of the pages that fold their long lists behind named folds: the few rows a person comes for stand first in one card, and every other row stays where it was, in a fold of its own
+//! (`terminal_folds.rs`, `appearance_folds.rs`): nothing on them was taken away, the page shows less at once, and a search or a link that goes to a row behind a fold opens it.
 
 use super::*;
 
@@ -9,6 +9,15 @@ pub(super) fn called(item: &Item, title: &str) -> bool {
         Item::Row(row) | Item::Pointer(row) => row.title == title,
         Item::Block { label, .. } => *label == title,
         _ => false,
+    }
+}
+
+/// The title of the row, pointer or block `item` is, as the page says it.
+pub(super) fn title_of(item: &Item) -> Option<&'static str> {
+    match item {
+        Item::Row(row) | Item::Pointer(row) => Some(row.title),
+        Item::Block { label, .. } if !label.is_empty() => Some(*label),
+        _ => None,
     }
 }
 
@@ -36,55 +45,6 @@ pub(super) fn section(title: &'static str, theme: &Theme) -> Item {
         .child(title)
         .into_any_element();
     Item::Block { label: "", #[cfg(test)] words: "", body }
-}
-
-impl SettingsView {
-    /// The page as `items` has it, with the rows called `first` taken out of where they stand and put in one card at the top, in that order, and everything else behind the fold `fold`
-    /// (`More (n)`), in the order and under the heads it had. A head that has no row left under it goes. A thing that a person set to something else than the usual one is still where it
-    /// was: the fold opens by itself where the page's own rule says so (`advanced_set`) and where a search or a link goes to a row inside it.
-    pub(super) fn calm_long_page(&self, items: Vec<Item>, first: &[&'static str], fold: &'static str, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut rest = items;
-        let mut top = Vec::new();
-        for title in first {
-            let title = tr!(*title);
-            if let Some(at) = rest.iter().position(|item| called(item, title)) {
-                top.push(rest.remove(at));
-            }
-        }
-        let mut kept: Vec<Item> = Vec::new();
-        let mut waiting: Option<&'static str> = None;
-        for item in rest {
-            if let Item::Heading(title) = item {
-                waiting = Some(title);
-                continue;
-            }
-            // A fold draws rows and blocks, not heads: the head of a group stays as the quiet name of its rows, so that a long `More` is read in parts.
-            if matches!(item, Item::Row(_) | Item::Pointer(_) | Item::Block { .. }) {
-                kept.extend(waiting.take().map(|title| section(title, &self.theme)));
-            }
-            kept.push(item);
-        }
-        let mut page = lined(top);
-        page.push(self.calm_more(calm::MoreFold { id: fold }, lined(kept), cx));
-        page
-    }
-}
-
-/// One line of a page's table for the search: its name, what it says, the words that find it and the fold it is in.
-type Plan = (&'static str, String, &'static str, Option<&'static str>);
-
-/// The table of a page that `calm_long_page` folds, in the order the page draws it: the entries called `first`, in that order, then the others in the order they had, each in the fold `fold`.
-pub(super) fn fold_plan(entries: Vec<Plan>, first: &[&'static str], fold: &'static str) -> Vec<Plan> {
-    let mut rest = entries;
-    let mut page = Vec::new();
-    for title in first {
-        let title = tr!(*title);
-        if let Some(at) = rest.iter().position(|(entry, ..)| *entry == title) {
-            page.push(rest.remove(at));
-        }
-    }
-    page.extend(rest.into_iter().map(|(title, detail, words, _)| (title, detail, words, Some(fold))));
-    page
 }
 
 /// Whether a row behind the folds of the Terminal page holds something that was set, as the config says it: the fold that holds it is open with the page then (`terminal_folds::folds_set`, which tells which), and a value that a person
@@ -124,43 +84,6 @@ pub(super) fn terminal_more_is_set(config: &crate::config::Config) -> bool {
         (terminal, font)
     };
     rest(config) != rest(&start)
-}
-
-/// Whether a row behind the `More` of the Appearance page holds something that was set, as the config says it: the fold is open with the page then (`advanced_set`), and a value that a person
-/// changed is not behind a line. The rows of the first card (the look, the place of the tabs, the style, the size, the compact layout, what a tab says and the list's own row) stand outside the fold and are not counted. The
-/// looks themselves (the schemes of each mode, the person's own, the scene of the background) are blocks that say what is chosen in their own words and are not read here.
-pub(super) fn appearance_more_is_set(config: &crate::config::Config) -> bool {
-    let start = crate::config::Config::default();
-    config.agent_icons != start.agent_icons
-        || config.tab_icon_colour != start.tab_icon_colour
-        || config.shell_icons != start.shell_icons
-        || config.file_icons != start.file_icons
-        || config.tab_icon_tint != start.tab_icon_tint
-        || config.tab_icon_count != start.tab_icon_count
-        || config.tab_facts != start.tab_facts
-        || config.window_follows_list != start.window_follows_list
-        || config.tabs_wheel != start.tabs_wheel
-        || config.nav_buttons != start.nav_buttons
-        || config.list_rows != start.list_rows
-        || config.project_order != start.project_order
-        || config.list_buttons != start.list_buttons
-        || config.sidebar_text_size != start.sidebar_text_size
-        || config.activity_idle != start.activity_idle
-        || config.activity_each_process != start.activity_each_process
-        || config.tabs_fill != start.tabs_fill
-        || config.tab_numbers != start.tab_numbers
-        || config.tab_bounce != start.tab_bounce
-        || config.glass_amount != start.glass_amount
-        || config.pane_glass != start.pane_glass
-        || config.text_contrast != start.text_contrast
-        || config.tint_with_theme != start.tint_with_theme
-        || config.font_smoothing != start.font_smoothing
-        || config.animation_style != start.animation_style
-        || config.diff_colours != start.diff_colours
-        || config.chrome_shows() != start.chrome_shows()
-        || config.pane_head != start.pane_head
-        || config.thread_background != start.thread_background
-        || config.ui_font != start.ui_font
 }
 
 /// Whether the fold `More` of General holds something that was set: the artwork of the icon, the mask for a screen share, one of the three questions that a press asks first.

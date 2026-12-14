@@ -1,34 +1,38 @@
-//! Settings, Terminal, the rows of the line round the pane in front: the switch `Highlight active pane` and the arrows of `Highlight opacity`. A press on the switch picks the other state, an
-//! arrow picks the tenth it goes to (from the tenth that the file's number is nearest to) and none at the end of the range, the readout says the percent that the window draws with, the rows
-//! of what the line is made of are not drawn while it is off (`hung.rs`), and the search finds both rows.
+//! Settings, Terminal, the row of the line round the pane in front: the list of `Highlight active pane` (`Off` and the colours) and the arrows of its opacity. A press on the list picks the line off or
+//! on in a colour, an arrow picks the tenth it goes to (from the tenth that the file's number is nearest to) and none at the end of the range, the readout says the percent that the window
+//! draws with, the controls of what the line is made of are not drawn while it is off (`hung.rs`), and the search finds the row. (It was two rows and a switch until the pack of fewer rows.)
 
 use super::keyboard_page::touch;
 use super::*;
+use crate::config::FocusBorderColor;
 
 #[gpui_kit::test]
-fn the_switch_picks_the_other_state_and_an_arrow_picks_the_tenth_it_goes_to(cx: &mut TestAppContext) {
+fn the_list_picks_the_line_off_or_on_and_an_arrow_picks_the_tenth_it_goes_to(cx: &mut TestAppContext) {
     // One window at a time: a window holds the lock of the test windows until it is dropped, so the first is closed before the second opens.
     {
         let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
         let boxes = drawn(cx, handle);
-        for name in ["focus-border", "focus-border-opacity-down", "focus-border-opacity-up"] {
+        for name in ["select-focus-border-colour", "focus-border-opacity-down", "focus-border-opacity-up"] {
             assert!(boxes.has(name), "{name} is on the Terminal page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("focus-border") || name.contains("highlight")).collect::<Vec<_>>());
         }
         let (picked, _listening) = listen(cx, &view);
-        touch(cx, handle, &view, "focus-border");
+        touch(cx, handle, &view, "select-focus-border-colour");
+        click(cx, handle, "focus-border-colour-off");
         touch(cx, handle, &view, "focus-border-opacity-down");
         touch(cx, handle, &view, "focus-border-opacity-up");
-        assert_eq!(*picked.borrow(), [Pick::FocusBorder(false), Pick::FocusBorderOpacity(0.9)], "at all of the colour the arrow up has nowhere to go and picks nothing");
+        assert_eq!(*picked.borrow(), [Pick::FocusLine(None), Pick::FocusBorderOpacity(0.9)], "at all of the colour the arrow up has nowhere to go and picks nothing");
     }
-    // Mended to the new fact (a row that waits on a switch that is off is not drawn): with the line off the rows of what it is made of are not drawn, so the switch is the one press of this window, and the
-    // arrows are tried with the line on and the number that the file has.
+    // Mended to the new fact (a control that waits on a line that is off is not drawn): with the line off the controls of what it is made of are not drawn, so the list is the one press of this window, and
+    // a colour of it turns the line on in that colour; the arrows are tried with the line on and the number that the file has.
     {
         let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config { focus_border: false, focus_border_opacity: 0.73, ..Config::default() });
         let (picked, _listening) = listen(cx, &view);
-        touch(cx, handle, &view, "focus-border");
-        assert_eq!(*picked.borrow(), [Pick::FocusBorder(true)], "the line is off, so the switch turns it on");
-        let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
-        assert!(titles.contains(&"Highlight active pane") && !titles.contains(&"Highlight opacity"), "and the row of the opacity is not drawn while it is off: {titles:?}");
+        touch(cx, handle, &view, "select-focus-border-colour");
+        // The entry of the open list is pressed where it stands (a press that scrolled the page to it would put the list away), so it is one of the first of the list, which the list shows whole.
+        click(cx, handle, "focus-border-colour-accent");
+        assert_eq!(*picked.borrow(), [Pick::FocusLine(Some(FocusBorderColor::Accent))], "the line is off, so a colour turns it on in that colour");
+        let boxes = drawn(cx, handle);
+        assert!(boxes.has("select-focus-border-colour") && !boxes.has("focus-border-opacity-up") && !boxes.has("focus-border-animation-none"), "and what it is made of is not drawn while it is off: {:?}", boxes.0.keys().filter(|name| name.contains("focus-border")).collect::<Vec<_>>());
     }
     {
         let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config { focus_border_opacity: 0.73, ..Config::default() });
@@ -64,13 +68,13 @@ fn the_readout_says_the_percent_the_window_draws_with_and_the_dump_says_whether_
 }
 
 #[gpui_kit::test]
-fn the_search_finds_both_new_rows_by_what_a_person_who_wants_the_line_off_or_fainter_would_type(cx: &mut TestAppContext) {
+fn the_search_finds_the_one_row_by_what_a_person_who_wants_the_line_off_or_fainter_would_type(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     for (query, title) in [
         ("highlight active pane edges", "Highlight active pane"),
         ("focus border off", "Highlight active pane"),
-        ("highlight opacity", "Highlight opacity"),
-        ("transparency", "Highlight opacity"),
+        ("highlight opacity", "Highlight active pane"),
+        ("transparency", "Highlight active pane"),
     ] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {

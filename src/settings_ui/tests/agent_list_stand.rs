@@ -12,7 +12,7 @@ use crate::settings_ui::agents_page::press::{Course, KEPT, Press, Presses};
 use crate::welcome::Standing as Hooks;
 use crate::welcome::stand::Stand;
 use agents_page::{Can, Look, Setup, can_of, line_of, listed_line, listed_setup};
-use catalogue_page::agent_page::list::{list_says_word, list_word};
+use catalogue_page::agent_page::list::{head_says_word, list_says_word, list_word};
 use catalogue_page::rows;
 use std::time::{Duration, Instant};
 
@@ -180,6 +180,29 @@ fn a_line_says_how_an_agent_stands_once_by_its_word_or_by_its_button_and_not_by_
     for stand in [Stand::Ready, Stand::Found, Stand::Seen, Stand::OneStep, Stand::SignIn, Stand::NotInstalled, Stand::Failed, Stand::Update] {
         assert!(list_says_word(stand, Some("Checking\u{2026}"), Other, false, false), "{stand:?}");
     }
+}
+
+#[test]
+fn the_head_of_a_page_says_how_the_agent_stands_once_by_its_word_or_by_its_button() {
+    // (stand, the head has its one button, the head says its word)
+    let table = [
+        (Stand::SignIn, true, false),
+        (Stand::Update, true, false),
+        (Stand::NotInstalled, true, false),
+        // No button: the word is all there is. A word that says more than the button does stays beside it.
+        (Stand::SignIn, false, true),
+        (Stand::Update, false, true),
+        (Stand::NotInstalled, false, true),
+        (Stand::OneStep, true, true),
+        (Stand::Failed, true, true),
+        (Stand::Ready, false, true),
+        (Stand::Found, false, true),
+    ];
+    for (stand, button, says) in table {
+        assert_eq!(head_says_word(stand, None, button), says, "{stand:?}, button {button}");
+    }
+    // A press that is at work says its own word.
+    assert!(head_says_word(Stand::SignIn, Some("Signing in\u{2026}"), true));
 }
 
 #[test]

@@ -217,11 +217,12 @@ impl SettingsView {
         lines.iter().position(|row| Some(row.agent.id()) == picked)
     }
 
-    /// What the window knows of how this agent stands that no file says: what its row knows.
+    /// What the window knows of how this agent stands that no file says: what its row knows. The head asks for a step of Cursio's hooks only where the list does (`agents_page::listed_setup`):
+    /// where the agent is used in a Terminal tab. An agent that opens as a Thread is as ready as it is, and the line `Hooks and skill` of its page has the step for whoever wants it.
     fn agent_page_known(&self, row: &Listed<'_>) -> Known {
         Known {
             state: row.state.clone(),
-            step_left: matches!(row.line.setup, agents_page::Setup::Off | agents_page::Setup::Part(_)),
+            step_left: matches!(agents_page::listed_setup(row.entry, &row.line), agents_page::Setup::Off | agents_page::Setup::Part(_)),
             known_bad: self.update_for_bad(row.entry),
         }
     }
@@ -451,6 +452,8 @@ impl SettingsView {
             (Some(only), None) | (None, Some(only)) => Some(only.clone()),
             (None, None) => None,
         });
+        let action = step.and_then(|step| self.agent_page_action(&row.entry.id, step, cx));
+        let word_says = list::head_says_word(stand, working, action.is_some());
         let words = div().flex_grow(1.0).flex_shrink(1.0).flex_basis(px(WORDS_ASKED)).min_w_0().child(
             // The name is the one thing of the head that never gives way. The word of how it stands is beside it where the room of the column has both, and under it where it has not (the
             // button takes its share first, and the word beside the name cut it to `Clau…`); a word that needs three lines takes them and the head grows by them.
@@ -465,16 +468,17 @@ impl SettingsView {
                     div().max_w_full().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(agent.title())),
                     || "agent-page-name".to_string(),
                 ))
-                .child(named(
-                    div()
-                        .max_w_full()
-                        .min_w_0()
-                        .text_color(rows::tone_of(stand, working.is_some(), &theme))
-                        .child(self.agent_page_word(row, stand, working)),
-                    || "agent-page-word".to_string(),
-                )),
+                .children(word_says.then(|| {
+                    named(
+                        div()
+                            .max_w_full()
+                            .min_w_0()
+                            .text_color(rows::tone_of(stand, working.is_some(), &theme))
+                            .child(self.agent_page_word(row, stand, working)),
+                        || "agent-page-word".to_string(),
+                    )
+                })),
         );
-        let action = step.and_then(|step| self.agent_page_action(&row.entry.id, step, cx));
         // The words and the button are ONE flow that wraps: where the column has not the room for both side by side the button goes under the words, so that the sentence of what to do
         // (`Cursio cannot hear it yet`) is never cut. Nothing is cut with an ellipsis: the words take the lines they need and the head is as tall as they are. The account in use is not
         // here: its menu stands beside the title of the part `Accounts` (`frame_accounts`).

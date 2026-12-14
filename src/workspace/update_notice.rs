@@ -531,13 +531,13 @@ pub(super) struct Notice {
     pub(super) in_sight: bool,
     /// The look at the window's visibility that keeps `in_sight` true to the facts: made with the first frame, and let go of with the window.
     pub(super) sight: Option<gpui_kit::Subscription>,
-    /// The wait that `Install update when idle` began (`update_window.rs`, b3538): a look every few seconds for the moment that no agent of the window is at work, and the new build is
+    /// The wait that `Update when idle` began (`update_window.rs`, b3538): a look every few seconds for the moment that no agent of the window is at work, and the new build is
     /// started then. Held for as long as the wait goes on, so that it is also the flag that says it does; let go of when the build is on its way, the update stopped or the look was turned off.
     pub(super) when_idle: Option<Task<()>>,
-    /// What that wait waits for: everything (the palette's `Install update when idle`) or the agents alone (`Restart when idle` of the card). Read only while `when_idle` is set.
+    /// What that wait waits for: everything (the palette's `Update when idle`) or the agents alone (`Update when idle` of the card). Read only while `when_idle` is set.
     pub(super) idle_for: super::update_window::Quiet,
     /// Whether `Later` was pressed on a card that spoke of Cursio's own update from the window: the start that the switch makes by itself (`update_auto`) is held back until the next launch of this build.
-    /// In memory only, so that the next launch is as it was, and the switch alone decides again. A press of `Update` and `Install update when idle` are the person's own words and are not held.
+    /// In memory only, so that the next launch is as it was, and the switch alone decides again. A press of `Update` and `Update when idle` are the person's own words and are not held.
     pub(super) later: bool,
     /// The wait that looks again by itself after a look that got no answer (`update_now.rs`, `update_look_later`): held for as long as it goes on, let go of when a look has its answer or the switch
     /// is turned off.
@@ -1115,7 +1115,7 @@ impl Workspace {
     }
 
     /// Whether the window brings in and starts a new build of Cursio by itself (`update_auto`): the switch (`Config::install_updates`, on unless the file says `false`) is on and `Later` has not held
-    /// it back for this launch. What `Install update when idle` asks is the person's own word and goes on whatever this says.
+    /// it back for this launch. What `Update when idle` asks is the person's own word and goes on whatever this says.
     pub(super) fn update_goes_by_itself(&self) -> bool {
         self.config.install_updates && !self.update.later
     }
@@ -1538,7 +1538,7 @@ impl Workspace {
             [one] => self.update_choice(one),
             _ => None,
         };
-        // `Restart when idle`: where the new build is there and the panes can stay, the person may ask for the start to wait until no agent is at work or asks them something. While it waits the card says
+        // `Update when idle`: where the new build is there and the panes can stay, the person may ask for the start to wait until no agent is at work or asks them something. While it waits the card says
         // what for, and `Cancel` takes the place of `Later`, as a card that was put away would leave a wait that nothing shows. With no agent at work or asking there is nothing to wait for (`Restart
         // to update` is the same thing then), so the button is offered only where one is.
         let restart = matches!(choice, Some(super::update_window::Choice::Restart | super::update_window::Choice::Anyway));
@@ -1546,7 +1546,7 @@ impl Workspace {
         let agents = if restart { self.update_agents_busy(cx) } else { super::update_window::Busy::default() };
         let idle_button = (restart && !waiting && !agents.idle()).then(|| {
             probe::named(
-                widgets::button("update-card-idle", tr!("Restart when idle"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                widgets::button("update-card-idle", tr!("Update when idle"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.update_restart_when_idle(cx);
                 })),
@@ -1616,7 +1616,7 @@ impl Workspace {
             _ => None,
         };
         // `Not now` and `Update and end the panes` do not fit one row of a card 320 wide (the window test measured 307 points for 288): the first stands over the second, both at the right. Three
-        // buttons (`Later`, `Restart when idle` and `Restart to update`, or `Later`, `Open download page` and `Update`) are wider still, and stand the same way.
+        // buttons (`Later`, `Update when idle` and `Restart to update`, or `Later`, `Open download page` and `Update`) are wider still, and stand the same way.
         let stacked = choice == Some(super::update_window::Choice::EndPanes) || idle_button.is_some() || by_hand_button.is_some();
         let buttons: Vec<gpui_kit::AnyElement> = std::iter::once(later.into_any_element())
             .chain(idle_button.map(|button| button.into_any_element()))

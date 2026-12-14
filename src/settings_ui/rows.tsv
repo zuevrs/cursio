@@ -19,45 +19,45 @@ appearance	-	Tab position	tabs side, vertical tabs, top tabs, sidebar tabs, tab 
 appearance	-	Interface size	zoom, scale, bigger, font size, ui size, text size
 appearance	-	Compact layout	density, tight, small, spacing, dense, pane style
 appearance	-	Tab status	activity in tabs, words on tabs, dot, words, quiet tabs
-appearance	appearance-more	Agent icons
-appearance	appearance-more	Tab icon color
-appearance	appearance-more	Shell icons
-appearance	appearance-more	File icons
-appearance	appearance-more	Tab icon tint
-appearance	appearance-more	Tab icon count
-appearance	appearance-more	Programs in list	programs in activity, idle processes
-appearance	appearance-more	Busy pane lines	line per pane, each process
-appearance	appearance-more	Stretch tabs	fill the strip, equal width
-appearance	appearance-more	Tab numbers
-appearance	appearance-more	Tab icon bounce
-appearance	appearance-more	Tab details
+appearance	appearance-icons	Agent icons
+appearance	appearance-icons	Tab icon color
+appearance	appearance-icons	Shell icons
+appearance	appearance-icons	File icons
+appearance	appearance-icons	Tab icon tint
+appearance	appearance-icons	Tab icon count
+appearance	appearance-tabs	Programs in list	programs in activity, idle processes
+appearance	appearance-tabs	Busy pane lines	line per pane, each process
+appearance	appearance-tabs	Stretch tabs	fill the strip, equal width
+appearance	appearance-tabs	Tab numbers
+appearance	appearance-tabs	Tab icon bounce
+appearance	appearance-sidebar	Tab details
 appearance	-	Tab list	bar when the list is away, hide list
-appearance	appearance-more	Resize with list	window follows list, window width
-appearance	appearance-more	Wheel switches tabs
-appearance	appearance-more	Back and forward
-appearance	appearance-more	Model under Threads
-appearance	appearance-more	Project order
+appearance	appearance-sidebar	Resize with list	window follows list, window width
+appearance	appearance-sidebar	Wheel switches tabs
+appearance	appearance-sidebar	Back and forward
+appearance	appearance-sidebar	Model under Threads
+appearance	appearance-sidebar	Project order
 appearance	-	Interface style	glass, flat, transparency, vibrancy, opaque, reduce transparency
-appearance	appearance-more	Buttons
-appearance	appearance-more	Scheme editor	new scheme, manage themes
-appearance	appearance-more	Your schemes	my themes, manage themes, saved themes
-appearance	appearance-more	Thread background
-appearance	appearance-more	Pane glass	transparent, blur, translucent, vibrancy, panes
-appearance	appearance-more	Text contrast	readable, accessibility, contrast, dim text, bold text
-appearance	appearance-more	Color schemes	palette, ansi, terminal colors, solarized, dracula, theme
-appearance	appearance-more	Extended palette	extended light palette, extended dark palette, 256 colors
-appearance	appearance-more	Import theme
-appearance	appearance-more	Import settings
-appearance	appearance-more	Button order
-appearance	appearance-more	Sidebar text size
-appearance	appearance-more	Diff colors	diff backgrounds
-appearance	appearance-more	Glass amount	transparency, opacity, blur, translucency, see through
-appearance	appearance-more	Interface font	typeface, ui font, font family, system font
-appearance	appearance-more	Toolbar
-appearance	appearance-more	Pane head
-appearance	appearance-more	Animation style	reduce motion, less motion
-appearance	appearance-more	Text smoothing	font smoothing, sharp text
-appearance	appearance-more	Tint bars	tint with theme, neutral bars, hue, intensity, custom
+appearance	appearance-window	Buttons
+appearance	appearance-schemes	Scheme editor	new scheme, manage themes
+appearance	appearance-schemes	Your schemes	my themes, manage themes, saved themes
+appearance	appearance-window	Thread background
+appearance	appearance-window	Pane glass	transparent, blur, translucent, vibrancy, panes
+appearance	appearance-text	Text contrast	readable, accessibility, contrast, dim text, bold text
+appearance	appearance-schemes	Color schemes	palette, ansi, terminal colors, solarized, dracula, theme
+appearance	appearance-schemes	Extended palette	extended light palette, extended dark palette, 256 colors
+appearance	appearance-import	Import theme
+appearance	appearance-import	Import settings
+appearance	appearance-sidebar	Button order
+appearance	appearance-sidebar	Sidebar text size
+appearance	appearance-text	Diff colors	diff backgrounds
+appearance	appearance-window	Glass amount	transparency, opacity, blur, translucency, see through
+appearance	appearance-text	Interface font	typeface, ui font, font family, system font
+appearance	appearance-window	Toolbar
+appearance	appearance-window	Pane head
+appearance	appearance-window	Animation style	reduce motion, less motion
+appearance	appearance-text	Text smoothing	font smoothing, sharp text
+appearance	appearance-window	Tint bars	tint with theme, neutral bars, hue, intensity, custom
 notifications	-	Banners	alerts, popups, desktop notifications, toast, notify, system notifications
 notifications	-	Dock badge	badge, counter, red number, unread, app badge
 notifications	-	Sound volume	sound, loud, quiet, volume, bell, beep
@@ -139,13 +139,11 @@ terminal	terminal-pasting	App links
 terminal	terminal-pasting	Trusted links
 terminal	terminal-keys	Option as Meta	alt key, meta, emacs, option key, macos option
 terminal	terminal-keys	Secure Keyboard Entry
-terminal	terminal-keys	Protect password prompts
 terminal	terminal-keys	Option-click moves cursor
 terminal	terminal-display	Prefer generated titles
 terminal	terminal-display	Fix low contrast
 terminal	terminal-display	Force theme palette
-terminal	terminal-display	Horizontal padding
-terminal	terminal-display	Vertical padding
+terminal	terminal-display	Padding
 terminal	terminal-scrolling	Smooth scrolling
 terminal	terminal-scrolling	Overscroll
 terminal	terminal-scrolling	Scroll speed
@@ -186,18 +184,11 @@ terminal	terminal-colors	Selection colors
 terminal	terminal-panes	Keep panes even
 terminal	terminal-panes	Buttons at rest
 terminal	terminal-panes	Fade inactive panes
-terminal	terminal-panes	Fade amount
-terminal	terminal-panes	Fade inactive window
 terminal	terminal-panes	Put-away windows
 terminal	terminal-panes	Highlight active pane
-terminal	terminal-panes	Highlight color
-terminal	terminal-panes	Highlight thickness
-terminal	terminal-panes	Highlight opacity
-terminal	terminal-panes	Highlight movement
 terminal	terminal-panes	Focus follows mouse
 terminal	terminal-panes	Panes stand on
 terminal	terminal-panes	Sheet lines
-terminal	terminal-panes	Sheet line tone
 terminal	terminal-history	Save pane history
 terminal	terminal-history	Record agent panes
 terminal	terminal-history	Show recent paths

@@ -8,7 +8,7 @@ terminal-min-contrast	Fix low contrast
 force-palette	Force theme palette
 clipboard-osc52	Let programs copy
 secure-keyboard-entry	Secure Keyboard Entry
-auto-secure-input	Protect password prompts
+auto-secure-input	Secure Keyboard Entry
 visual-bell	Bell flash
 smooth-scroll	Smooth scrolling
 overscroll	Overscroll
@@ -34,7 +34,7 @@ alt-click-moves-cursor	Option-click moves cursor
 selection-round	Round selection corners
 selection-reverse	Reversed selection
 autobalance-panes	Keep panes even
-fade-window-inactive	Fade inactive window
+fade-window-inactive	Fade inactive panes
 pane-buttons-at-rest	Buttons at rest
 focus-border	Highlight active pane
 focus-follows-mouse	Focus follows mouse

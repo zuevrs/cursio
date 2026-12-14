@@ -100,8 +100,9 @@ fn the_rows_of_every_page_are_listed_before_and_after_for_windows_and_for_the_sy
     // `uninstall::pc`), so `mac_only::ABSENT` does not hold it and a Windows page draws it in the words of a PC: the thirteenth that a Windows page did not have is gone from the count.
     // A computer that cannot show the desktop through a window draws no glass row: `Pane glass` hangs on the glass look (`hung.rs`) and is in neither list there, so one row fewer goes.
     let glass_row_is_drawn = before.iter().any(|(page, title, _)| *page == Page::Appearance && title == "Pane glass");
-    let expected = if glass_row_is_drawn { 12 } else { 11 };
-    assert_eq!(gone.len(), expected, "the rows that only a Mac has are the ones that go (twelve, and eleven where no glass row is drawn): {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
+    // Mended to the NEW fact (the pack of fewer rows): `Protect password prompts` is one choice with `Secure Keyboard Entry` now, so one of the rows that only a Mac has is gone from the count.
+    let expected = if glass_row_is_drawn { 11 } else { 10 };
+    assert_eq!(gone.len(), expected, "the rows that only a Mac has are the ones that go (eleven, and ten where no glass row is drawn): {:?}", gone.iter().map(|row| &row.2).collect::<Vec<_>>());
     assert!(after.iter().all(|row| before.contains(row)), "a row of Windows that was not there before");
     assert_ne!(text_of(&after), text_of(&mac), "a Windows window says some rows in its own words");
     if let Some(folder) = std::env::var_os("CURSIO_ROWS_DUMP") {

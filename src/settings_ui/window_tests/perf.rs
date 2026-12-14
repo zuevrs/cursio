@@ -124,10 +124,11 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             // Mended to the new fact (the calm Terminal page): the rows of the page that a person sets once stand behind its `More`, in the named folds of it (`terminal-commands`, `terminal-keys`), so a hit on
             // one of them names its fold.
             (Page::Terminal, "Fold old prompts", Some("terminal-commands")),
-            // build71 k3: the row of the Terminal page that says what it protects (the key `auto_secure_input`) has the word in its title.
-            (Page::Terminal, "Protect password prompts", Some("terminal-keys")),
+            // Mended to the NEW fact (the pack of fewer rows): the row that stood here with `prompt` in its title (`Protect password prompts`, the key `auto_secure_input`) is one choice of three with `Secure
+            // Keyboard Entry` now, so the word that finds it is in the words of that row.
+            (Page::Terminal, "Secure Keyboard Entry", Some("terminal-keys")),
             // b3631, mended to the NEW fact: the row `Option-click moves cursor` (Terminal, Keyboard) has `prompt` among the words that find it (it moves the cursor of the prompt's line) and not in its
-            // title, so it is one more row of this list, after `Protect password prompts`, which has the word in its title.
+            // title, so it is one more row of this list, after `Secure Keyboard Entry`.
             (Page::Terminal, "Option-click moves cursor", Some("terminal-keys")),
             (Page::Terminal, "Shell integration", Some("terminal-commands")),
             // Mended to the NEW fact: the row is called `Completion menu` (the tab of a window is another thing), and the word still finds it through what it says under its title.
@@ -138,8 +139,8 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             (Page::Customize, "Customize", None),
             // build117, t5, mended to the NEW fact: the row `Shell icons` of the Appearance page says `Plain is one prompt for every tab with no
             // agent`, so the word finds it, after everything that is about the prompts themselves.
-            // Mended to the new fact (the calm Appearance page): the row stands behind the `More` of the page, the fold `appearance-more`.
-            (Page::Appearance, "Shell icons", Some("appearance-more")),
+            // Mended to the new fact (the pack of fewer rows): the row stands in the fold of the icons, `appearance-icons`.
+            (Page::Appearance, "Shell icons", Some("appearance-icons")),
             // b1544, mended to the NEW fact: the switch `Thread briefing` (Tools, under More) has `system prompt` among its words and not in its title, so the word finds it, after every row
             // that says it in its title.
             // MENDED to the new fact (the calm Tools page): the title is `Thread briefing`, fifteen letters where it was `Tell a Thread’s agent where it runs`, and two rows that the word finds the

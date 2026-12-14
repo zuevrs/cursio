@@ -78,11 +78,8 @@ pub(crate) const TRACK_OF_FOUR: &str = "tracks of four words or more";
 /// first row, and `fold ID` for a fold that holds rows), how many rows it has, and why. THE TABLE ONLY SHRINKS: the card that is mended is taken
 /// out, and a card that has another count is a new fault (the lists of keys of the Shortcuts page are not cards: the window test leaves them out). Written from the pages as `window_tests/kit_rules.rs` builds them (2026-11-07).
 pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
-    // Taken out (the Appearance and Terminal pages made calm): the cards `Window style` and `Tab list` are groups inside the fold of the page now, which is one card with its own line.
-    // Mended to the new fact, 37 -> 32 on a Mac: what a tab says and the list's own row stand in the first card now (two rows fewer), the words on tabs are part of what a tab says (one fewer), the two rows of the
-    // glass and the colour of a tab icon are not drawn at the default settings (three fewer, `settings_ui/hung.rs`), and the one switch of the extended palette is a row of the page where its two were laid inside
-    // the colour schemes and counted as none (one more).
-    ("Appearance", "fold appearance-more", if cfg!(target_os = "macos") { 32 } else { 31 }, "every row of the page but the seven of its first card, behind Advanced in the groups it had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
+    // Taken out (the pack of fewer rows): the one fold of the Appearance page that held every row but the seven of its first card (32 on a Mac) is seven folds that each have a name and a count (`appearance_folds.rs`),
+    // and none holds more than eight rows, so the page has no card here.
     // MENDED to the new fact (the Terminal page's folds): the one fold of 75 rows is ten folds that each have a name and a count, and eight of them are cards that are right (4 to 8 rows). The two that
     // hold more are the commands with the lenses over their output, and the panes with what is in front of them and what they stand on; the table only shrinks, so the 75 became 12 and 17.
     // Mended to the new fact (a row that waits on a switch that is off is not drawn, `settings_ui/hung.rs`): at the default settings the fold of the panes has the two rows of a sheet fewer (Sheet lines and
@@ -92,7 +89,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Mended to the new fact (the row `Rim light` is not drawn any more): the fold of the panes loses it too, 14 -> 13.
     // New fact (the one kit of forms): the families that fill in for a font are a row of the fold, as every line to type is, and no block: the fold of the font has nine rows, which is what `Fallback fonts` adds to its eight.
     ("Terminal", "fold terminal-font", 9, "the faces of the text, the code font and the families that fill in, in the groups they had: a person who wants one opens the fold; to be cut once it is known which of them nobody changes"),
-    ("Terminal", "fold terminal-panes", 13, "how the panes are kept, which one is in front and what they stand on, in the groups they had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
+    // Taken out (the pack of fewer rows): the fold of the panes had 13 rows; the line round the pane in front is one row (its colour, thickness, opacity and movement are controls of it) and so is the fade (what fades,
+    // how much, and whether the window's own fade is on), so it has seven rows at the default settings and is a card that is right.
     // Taken out (the Shortcuts page made calm): its first card has seven rows and the rest of the page sits in folds of eight rows or fewer, so `Anywhere` and the act after the last group of keys are cards that are right.
     // The groups of keys that the table writes (`keymap::table::Group`) have no lines here, one for each by hand, whatever their length: each is a list of every key of the group, to scan and not to count as a card,
     // and `window_tests/kit_rules.rs` leaves them out by the table itself, so that a group that is added to it needs no line.

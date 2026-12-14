@@ -399,7 +399,7 @@ pub static ROWS: &[Row] = &[
     // Workspace would make `edit::clashes` tell every person that the two keys clash); in a Terminal pane the palette's line does it.
     row("archive-session", tr_const!("Archive session"), Group::GoTo, || Box::new(ArchiveSession), &[at(CHAT, &["cmd-shift-e"])]),
     // The update that waits is installed as soon as no agent of the window is at work (`workspace/update_window.rs`, b3538; Rex's `client.update.accept_when_idle` is the same chord).
-    row("install-update-when-idle", tr_const!("Install update when idle"), Group::App, || Box::new(InstallUpdateWhenIdle), &[at(WORKSPACE, &["alt-cmd-shift-u"])]),
+    row("install-update-when-idle", tr_const!("Update when idle"), Group::App, || Box::new(InstallUpdateWhenIdle), &[at(WORKSPACE, &["alt-cmd-shift-u"])]),
     // The panes that had the keyboard, newest first (`workspace/pane_trail.rs`): Go to recent pane toggles between the last two, Focus back walks further for each press; each in the window
     // and in the tab. Rex's export names the four commands and gives no chords, so these are four that are free, Control-Command with R for "recent" and B for "back" and Shift for the tab.
     row("go-to-recent-pane", tr_const!("Go to recent pane"), Group::Panes, || Box::new(GoToRecentPane), &[at(WORKSPACE, &["ctrl-cmd-r"])]),

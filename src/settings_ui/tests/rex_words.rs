@@ -39,21 +39,21 @@ fn the_option_row_is_found_by_auto_and_does_not_name_the_key() {
 
 #[test]
 fn the_border_animation_row_says_what_reduce_motion_does_to_it_and_the_search_finds_it_by_that() {
-    let (words, search) = pane_rows::BORDER_ANIMATION;
+    let words = pane_rows::BORDER_ANIMATION;
     for choice in ["Fade", "Glide", "None"] {
         assert!(words.contains(choice), "the three choices are still said: {words}");
     }
     // Mended to the NEW fact: the line says it after a semicolon now (`None jumps; so does Reduce motion in System Settings`), still last.
     assert!(words.ends_with("so does Reduce motion in System Settings"), "{words}");
-    assert!(search.contains("reduce motion"), "{search}");
-    // The sentence belongs to the row of the movement only: the row of the line's strength beside it says nothing of motion.
-    assert!(!pane_rows::BORDER_STRENGTH.0.contains("Reduce motion"));
+    // Mended to the NEW fact: the movement is one control of the row `Highlight active pane` now, so that row's words are what the search matches, and the thickness beside it says nothing of motion.
+    assert!(pane_rows::BORDER_ON_WORDS.contains("reduce motion"), "{}", pane_rows::BORDER_ON_WORDS);
+    assert!(!pane_rows::BORDER_STRENGTH.contains("Reduce motion"));
 }
 
 #[test]
 fn the_border_animation_row_names_the_switch_of_the_system_it_runs_on() {
     // A Mac keeps it in System Settings; Windows says the same thing without that name (`build208_win_words_and_dead_rows`, w6).
-    assert_eq!(pane_rows::border_animation_about_as(false), pane_rows::BORDER_ANIMATION.0, "a Mac says it as it was written");
+    assert_eq!(pane_rows::border_animation_about_as(false), pane_rows::BORDER_ANIMATION, "a Mac says it as it was written");
     let windows = pane_rows::border_animation_about_as(true);
     // Mended to the NEW fact: shorter words for the same thing (the system's own switch for less motion), still last.
     assert!(windows.ends_with("so does the system's less-motion setting"), "{windows}");

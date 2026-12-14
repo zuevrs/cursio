@@ -199,6 +199,8 @@ at least {sum}	не меньше {sum}
 Of the agents open now	Среди открытых сейчас агентов
 {at} file to look over	{at} файл на проверку	{at} файла на проверку	{at} файлов на проверку
 Always	Всегда
+Passwords	Для паролей
+Comes on at a password prompt, but not inside tmux	Включается при запросе пароля, но не внутри tmux
 On hover	При наведении
 A strip of tabs in the bar along the top	Полоса вкладок в верхней панели
 The bar and its tabs under the panes, along the bottom	Панель с вкладками под панелями, вдоль нижнего края
@@ -654,6 +656,7 @@ Button order	Порядок кнопок
 Standard	Обычный
 Reversed	Обратный
 Turns round the buttons at the head and foot of the list	Меняет порядок кнопок в начале и в конце списка
+Sidebar	Боковая панель
 Sidebar text size	Размер текста боковой панели
 Tab and session titles; System follows the system’s sidebar size	Заголовки вкладок и сессий; «Система» берёт размер боковой панели из системы
 Window style	Стиль окна
@@ -705,10 +708,10 @@ Between panes only, or on to the top and bottom of the window	Только ме�
 Pane surface	Поверхность панелей
 Panes stand on	Панели стоят на
 Sheet lines	Линии листа
-Sheet line tone	Тон линий листа
 Darker	Темнее
 Lighter	Светлее
 Automatic is the theme’s own line; Darker or Lighter moves it away from the surface	«Автоматически» — собственная линия темы; «Темнее» или «Светлее» уводит её от поверхности
+Tone	Тон
 Subtle	Слабо
 Deep	Глубоко
 Scene parallax	Параллакс сцены
@@ -730,16 +733,13 @@ Dense	Плотно
 The same choice as Thread background, under Appearance	Тот же выбор, что «Фон Треда» в разделе «Оформление»
 A scene from {plugin}; the plugin's card has this choice too	Сцена из плагина {plugin}; в карточке плагина тот же выбор
 Highlight active pane	Выделять активную панель
+Movement	Движение
 Pane head is not set to On hover	Заголовок панели не «При наведении»
 Draws a line round the pane that has the keyboard; off, every pane looks alike	Рисует линию вокруг панели, у которой клавиатура; если выключено, все панели выглядят одинаково
-Highlight color	Цвет выделения
-Highlight thickness	Толщина выделения
 How much of its color the line is drawn with, from 10% to 100%	Какая доля цвета идёт в линию, от 10% до 100%
-Highlight opacity	Непрозрачность выделения
-Highlight movement	Движение выделения
 Fade inactive panes	Приглушать неактивные панели
-Fade amount	Степень приглушения
-Fade inactive window	Приглушать неактивное окно
+Amount	Степень
+In background	В фоне
 Focus follows mouse	Фокус следует за мышью
 Buttons at rest	Кнопки в покое
 On keeps them in sight, faint, until the pointer comes	Если включено, они остаются на виду бледными, пока не придёт указатель
@@ -1067,10 +1067,9 @@ Round selection corners	Скруглять углы выделения
 Selection colors	Цвета выделения
 Bell flash	Вспышка звонка
 The pane flashes when a program rings its bell	Панель мигает, когда программа подаёт звонок
-Horizontal padding	Горизонтальные отступы
-The room at the two sides of the text of a pane; 10 is the usual	Место по двум сторонам текста панели; обычно 10
-Vertical padding	Вертикальные отступы
-The room under the last row of the text; 6 is the usual	Место под последней строкой текста; обычно 6
+Padding	Отступы
+Sides	По бокам
+Room round a pane's text; 10 at the sides and 6 below are the usual	Место вокруг текста панели; обычно 10 по бокам и 6 снизу
 Reset padding	Сбросить отступы
 Copy and paste	Копирование и вставка
 Pasting and links	Вставка и ссылки
@@ -1089,8 +1088,6 @@ Alt sends Escape before the key; Special types the layout’s characters	Alt ш�
 Alt	Alt
 Special	Символы
 Secure Keyboard Entry	Защищённый ввод с клавиатуры
-Protect password prompts	Защищать запросы пароля
-Secure Keyboard Entry comes on at a password prompt, but not inside tmux	Защищённый ввод включается при запросе пароля, но не внутри tmux
 Option-click moves cursor	Щелчок с Option двигает курсор
 Moves the cursor along the line you are typing; only at a shell prompt	Двигает курсор вдоль набираемой строки; только в приглашении оболочки
 Display	Экран
@@ -4372,7 +4369,6 @@ Evens out a tab's panes when one opens or closes; a divider you dragged stays pu
 Dims panes without the keyboard: Surface is frame and head, Content is what is inside	Приглушает панели без клавиатуры: «Поверхность» — рамка и шапка, «Содержимое» — то, что внутри
 How much of a faded pane is taken away	Насколько блекнет панель
 Draws every pane less clear while another window or app is in front	Рисует все панели менее чётко, пока впереди другое окно или приложение
-The theme's own, its accent or its text color, or a color of the terminal's palette	Собственный цвет темы, её акцент или цвет её текста, либо цвет из палитры терминала
 How thick that line is: one, two or three points	Толщина этой линии: один, два или три пункта
 Fade crosses over, Glide slides, None jumps; so does Reduce motion in System Settings	«Затухание» сменяет перекрёстно, «Скольжение» сдвигает, «Нет» переносит сразу; так же делает «Меньше движения» в системных настройках
 Fade crosses over, Glide slides, None jumps; so does the system's less-motion setting	«Затухание» сменяет перекрёстно, «Скольжение» сдвигает, «Нет» переносит сразу; так же делает системная настройка меньшего движения
@@ -6249,7 +6245,6 @@ Update and end the panes	Обновить и завершить панели
 The launcher and the small program that starts Cursio stay as they are. When a release says so, run the setup again.	Лаунчер и небольшая программа, запускающая Cursio, остаются как есть. Когда релиз об этом сообщит, запустите установку снова.
 The old Cursio stays in Cursio's own folder until the next update, for a way back.	Старый Cursio остаётся в собственной папке Cursio до следующего обновления — на случай, если понадобится вернуться.
 Restart to update	Перезапустить
-Restart when idle	Перезапустить при простое
 Open download page	Открыть страницу загрузки
 Cursio restarts when you have answered your agents’ questions.	Cursio перезапустится, когда вы ответите на вопросы агентов.
 Cursio restarts when the agents at work have stopped.	Cursio перезапустится, когда агенты закончат работу.
@@ -8188,7 +8183,7 @@ Redo the last archive	Повторить последнюю архивацию
 Quick Look the links on the screen	Посмотреть ссылки на экране в Quick Look
 Open a link on the screen	Открыть ссылку на экране
 Archive session	Архивировать сессию
-Install update when idle	Обновить, когда Cursio простаивает
+Update when idle	Обновить при простое
 Go to recent pane	Перейти к недавней панели
 Go to recent pane in tab	Перейти к недавней панели во вкладке
 Focus back in window	Вернуть фокус в окне

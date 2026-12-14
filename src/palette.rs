@@ -1634,7 +1634,7 @@ impl Command {
             Command::OpenSshConfig => tr_const!("Open SSH config file"),
             Command::ArchiveSession => tr_const!("Archive session"),
             Command::UnarchiveSession => tr_const!("Unarchive session"),
-            Command::InstallUpdateWhenIdle => tr_const!("Install update when idle"),
+            Command::InstallUpdateWhenIdle => tr_const!("Update when idle"),
             Command::SplitBestFit => tr_const!("Split best fit"),
             Command::CopySettingsPath => tr_const!("Copy settings file path"),
             Command::CheckForUpdates => tr_const!("Check for updates"),

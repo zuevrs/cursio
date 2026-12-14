@@ -546,3 +546,19 @@ fn a_thread_that_is_asked_for_and_is_not_on_this_computer_stays_in_the_list_and_
     assert!(!boxes.has("agent-page-frame-cursio") && !boxes.has("opens-gemini-cli-thread"), "Cursio is not in an agent that is not here: {:?}", boxes.0.keys().collect::<Vec<_>>());
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[gpui_kit::test]
+fn a_person_with_no_agent_yet_sees_one_line_that_counts_the_agents_and_opens_them_and_not_a_line_for_each(cx: &mut TestAppContext) {
+    let home = home_of("newcomer");
+    let names = ["Claude Code", "Gemini CLI", "Codex"];
+    let (_guard, handle, _view) = the_list(cx, &Config::default(), entries_named(&names).into_iter().zip([State::NotFound, State::NotFound, State::NotFound]).collect(), &home);
+    let boxes = drawn(cx, handle);
+    // Nothing is here and nothing was asked for: the list is the one line that says how many can be had, with the way to open them, and no line of an agent with a button of its own.
+    assert!(boxes.has("agent-list-not-installed") && boxes.has("agents-missing-toggle"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(names.iter().all(|name| !boxes.has(&row_of(name))), "no line for an agent that is not here: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    // Pressed, the line opens the agents, each with the way to get it.
+    click(cx, handle, "agents-missing-toggle");
+    let boxes = drawn(cx, handle);
+    assert!(names.iter().all(|name| boxes.has(&row_of(name))), "the line opens every agent: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    let _ = std::fs::remove_dir_all(&home);
+}

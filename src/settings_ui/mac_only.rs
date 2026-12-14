@@ -46,24 +46,15 @@ pub(super) enum MacOnly {
     RegionKey,
     /// The page `Dictation`: the words are heard by the Mac's own recogniser (`speech.rs`), and no other system has one here.
     Dictation,
-    /// `Secure Keyboard Entry`: the Mac's own call that keeps other programs from reading what is typed (`secure_input.rs`); nothing on Windows is asked for it.
-    /// Its row is not drawn on Windows at all (`ABSENT`).
+    /// `Secure Keyboard Entry`: the Mac's own call that keeps other programs from reading what is typed (`secure_input.rs`), always or while a password is asked for; nothing on Windows is
+    /// asked for it. Its row is not drawn on Windows at all (`ABSENT`).
     SecureKeyboardEntry,
-    /// `Protect password prompts`: puts that call on while a password is asked for, and has nothing to put on where the call is not there.
-    /// Its row is not drawn on Windows at all (`ABSENT`).
-    PasswordPrompts,
 }
 
 impl MacOnly {
     /// Every one of them, in the order of the pages that hold them: the list that the tests walk.
     #[cfg(test)]
-    pub(super) const ALL: [MacOnly; 5] = [
-        MacOnly::MenuBarClick,
-        MacOnly::RegionKey,
-        MacOnly::Dictation,
-        MacOnly::SecureKeyboardEntry,
-        MacOnly::PasswordPrompts,
-    ];
+    pub(super) const ALL: [MacOnly; 4] = [MacOnly::MenuBarClick, MacOnly::RegionKey, MacOnly::Dictation, MacOnly::SecureKeyboardEntry];
 
     /// The title of its row, as the page says it and as the search is matched against it.
     pub(super) fn title(self) -> &'static str {
@@ -72,7 +63,6 @@ impl MacOnly {
             MacOnly::RegionKey => tr!("Point at screen"),
             MacOnly::Dictation => tr!("Dictation"),
             MacOnly::SecureKeyboardEntry => tr!("Secure Keyboard Entry"),
-            MacOnly::PasswordPrompts => tr!("Protect password prompts"),
         }
     }
 
@@ -83,7 +73,6 @@ impl MacOnly {
             MacOnly::RegionKey => "region-key",
             MacOnly::Dictation => "dictation",
             MacOnly::SecureKeyboardEntry => "secure-keyboard-entry",
-            MacOnly::PasswordPrompts => "password-prompts",
         }
     }
 
@@ -95,14 +84,13 @@ impl MacOnly {
 }
 
 /// The rows that a window of Windows does not draw at all, and that its search is not given (`build208_win_words_and_dead_rows`, w1): switches whose whole
-/// point is a Mac's own thing: the lock that the Mac's keyboard layer keeps on what is typed (two rows of the Terminal page), and what a click on the icon of the
+/// point is a Mac's own thing: the lock that the Mac's keyboard layer keeps on what is typed (one row of the Terminal page), and what a click on the icon of the
 /// Mac's menu bar does. A control for one of them changes nothing on Windows. The rows above keep their title and show the one line, which says what the setting is
 /// to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar click`, `secure input`) is not found in a row that is not
 /// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
 /// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
-const ABSENT: [(Page, &str); 19] = [
+const ABSENT: [(Page, &str); 18] = [
     (Page::Terminal, tr_const!("Secure Keyboard Entry")),
-    (Page::Terminal, tr_const!("Protect password prompts")),
     // The colour space of a window's layer is the Mac's own (`macos::set_display_p3`); a Windows window has no such choice to make (b3498).
     (Page::Terminal, tr_const!("Use Display P3")),
     (Page::Shortcuts, tr_const!("Menu bar click")),
@@ -225,7 +213,9 @@ mod tests {
         // Mended to the NEW fact (build300, items 1 to 3): `Show Cursio`, `Answer agents`, `Next waiting agent` and `Menu bar icon` are not on this list now. A PC holds
         // the three keys for the program from any app and has the icon of the program in the notification area, so those rows have their controls there; it is six. And
         // (item 5) `Quick Entry` is not on it either: a PC holds the key of the small bar too, so it is five.
-        assert_eq!(titles, ["Menu bar click", "Point at screen", "Dictation", "Secure Keyboard Entry", "Protect password prompts"]);
+        // Mended to the NEW fact: the two rows of the Terminal page that keep other programs from reading the keys are one row (`Secure Keyboard Entry`, a choice of Off, Passwords or Always), so the
+        // list is four and not five; the title `Protect password prompts` is no row any more.
+        assert_eq!(titles, ["Menu bar click", "Point at screen", "Dictation", "Secure Keyboard Entry"]);
         for (at, title) in titles.iter().enumerate() {
             assert!(!titles[..at].contains(title), "{title} is listed twice");
         }
@@ -243,8 +233,8 @@ mod tests {
     #[test]
     fn each_row_that_windows_has_not_is_hidden_by_its_page_and_title_alone() {
         assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the six too, and is named as they are");
-        assert_eq!(ABSENT[1].1, MacOnly::PasswordPrompts.title(), "Protect password prompts is one of the six, and is named as they are");
-        assert_eq!(ABSENT[3].1, MacOnly::MenuBarClick.title(), "the click on the menu bar icon is one of the six, and is named as they are");
+        // Mended to the NEW fact: the row `Protect password prompts` is a choice of the row above it, so the click on the menu bar icon is the third of the list and not the fourth.
+        assert_eq!(ABSENT[2].1, MacOnly::MenuBarClick.title(), "the click on the menu bar icon is one of the six, and is named as they are");
         for (page, title) in ABSENT {
             assert!(absent_on(true, page, title), "{title} is hidden on Windows");
             assert!(!absent_on(false, page, title), "{title} is drawn on a Mac and on Linux");

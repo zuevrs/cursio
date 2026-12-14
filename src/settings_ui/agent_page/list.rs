@@ -167,7 +167,8 @@ impl SettingsView {
         div().w_full().flex_none().h(px(calm::row_height(false))).px(px(room)).child(line).into_any_element()
     }
 
-    /// The card of the list: a line for each agent that is here (and, where none is, for each one that can be had), the line that folds the others away and opens them, and the door to Customize.
+    /// The card of the list: a line for each agent that is here, the line that folds the others away and opens them (where none is here it is the one line that says how many can be had), and the door
+    /// to Customize.
     /// It is the one block of the page that a search for an agent or for how one stands lands on (`AGENT_LIST`).
     pub(super) fn agent_list(&self, lines: &[Listed<'_>], cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
@@ -175,9 +176,9 @@ impl SettingsView {
         // What is folded away is an agent that is not here and that the person said nothing of: one that was asked for (a Thread or the Terminal, by the choice of its page or by their file) stays in the list, with
         // the word that it is not installed and the button that gets it. A Thread is what every agent opens as where nothing is said, so `row.line.opens` cannot tell the two: the word of the person can.
         let foldable = |row: &Listed<'_>| missing(row) && crate::agents::opens_in_said(&self.config, &row.entry.name).is_none();
-        let here = lines.iter().filter(|row| !missing(row)).count();
-        let folded = here > 0 && !self.catalogue.agent_page.missing_shown;
-        let hidden = if here > 0 { lines.iter().filter(|row| foldable(row)).count() } else { 0 };
+        // A person who has no agent yet sees the one line that counts the agents that can be had and opens them, and not a line with an Install button for each of the thirteen.
+        let folded = !self.catalogue.agent_page.missing_shown;
+        let hidden = lines.iter().filter(|row| foldable(row)).count();
         let mut parts: Vec<AnyElement> = Vec::new();
         // The first line is the one for all the agents of the list: it sets them up in one step (`bring_in_sheet.rs`). It is a line of the list and not a row of the page, so a search for what it says
         // finds the list by the words of the list (`AGENT_LIST_WORDS`).
@@ -242,6 +243,13 @@ pub(in crate::settings_ui) fn list_word(stand: Stand, working: Option<&'static s
         (false, Hears::Part) => tr!("Cursio hears only part of it"),
         (false, Hears::Other) => rows::word_of(stand, None),
     })
+}
+
+/// Whether the head of an agent's page says its word at all. It says how the agent stands once, as a line of the list does (`list_says_word`): by the button where the button says the very thing
+/// the word would (`Sign in` for `Needs sign-in`, `Update`, `Install`). A word that says more than the button does (a reason, `Check failed`, how much of the agent is heard) stays, and so does
+/// the word of a press that is at work.
+pub(in crate::settings_ui) fn head_says_word(stand: Stand, working: Option<&'static str>, button: bool) -> bool {
+    working.is_some() || !button || !matches!(stand, Stand::SignIn | Stand::Update | Stand::NotInstalled)
 }
 
 /// Whether a line of the list says its word at all. How an agent stands is said ONCE in its line: by the word where nothing can be pressed (a reason, `Ready`, `Check failed`), by the button

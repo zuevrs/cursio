@@ -25,7 +25,7 @@ use crate::palette::Command;
 /// Next agent and Previous agent (b3590) are new with their keys, Option-Down and Option-Up, and stand last here for the same reason.
 /// The two keys that show for a few seconds what the window keeps away at rest (b3546 the top bar's, Option-Command-B, and b3547 the pane heads', Option-Command-Shift-T) came with their keys too
 /// and stand last here for the same reason: 78 + 2 = 80.
-/// Install update when idle (b3538) came with its key, Option-Shift-Command-U, and stands last here for the same reason: 80 + 1 = 81.
+/// Update when idle (b3538) came with its key, Option-Shift-Command-U, and stands last here for the same reason: 80 + 1 = 81.
 /// The one more, Open the branch picker (Option-Command-period, the list of branches of the Changes panel), came with its key the same way, so the pin is mended to that new fact.
 /// And Go to line (Control-G, the bar that asks for a line of the file in the viewer) came with its key too.
 /// The four ways back to a pane that had the keyboard (Go to recent pane and Focus back, in the window and in the tab) came with their keys too and are the last four of all: 83 + 4 = 87.

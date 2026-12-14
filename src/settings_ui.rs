@@ -112,6 +112,8 @@ pub(crate) mod login_item;
 mod keys;
 mod keyboard_page;
 mod long_pages;
+// The rows of the Appearance page behind its first card, in folds that each have a name and a count (`Icons (6)`), and the rule of which of them open by themselves.
+mod appearance_folds;
 // The rows of the Terminal page behind its first card, in folds that each have a name and a count (`Pasting and links (6)`), and the rule of which of them open by themselves.
 mod terminal_folds;
 mod page_words;
@@ -153,6 +155,7 @@ mod instructions_row;
 mod ask_words;
 // What the three text areas above owe the file when the window goes with the keyboard still in one.
 mod typed_picks;
+mod merged;
 mod pane_rows;
 mod sheet_rows;
 mod new_tab_row;
@@ -937,8 +940,6 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
     }
 }
 
-/// The fold of the Appearance page that holds every row but the five of its first card (`long_pages.rs`).
-const ADVANCED_APPEARANCE: &str = "appearance-more";
 /// The fold of the Agents page, called More (what agents are told and may do, Undo, what a Thread shows, the programs that are followed, and the ones the palette starts). The folds of the Terminal
 /// page are `terminal_folds`.
 const ADVANCED_AGENTS: &str = "agents";
@@ -963,7 +964,7 @@ const ADVANCED_AGENT_RULES: &str = "agent-rules";
 fn advanced_set(page: Page, config: &Config, limits_on: bool) -> Vec<&'static str> {
     match page {
         Page::Terminal => terminal_folds::folds_set(config),
-        Page::Appearance if long_pages::appearance_more_is_set(config) => vec![ADVANCED_APPEARANCE],
+        Page::Appearance => appearance_folds::folds_set(config),
         Page::Shortcuts => keyboard_page::folds_set(config),
         Page::General if long_pages::general_more_is_set(config) => vec![general_page::MORE_ID],
         Page::Dictation if long_pages::dictation_more_is_set(config) => vec![dictation_page::MORE_ID],
@@ -4790,8 +4791,8 @@ impl SettingsView {
                 // The row `Scene parallax` stands right under `Empty Thread background` while the background is the scene of a plugin that offers steps (`scene_rows.rs`).
                 let at = rows.iter().position(|(title, ..)| *title == tr!("Thread background")).map_or(rows.len(), |row| row + 1);
                 rows.splice(at..at, self.scene_follow_searchable());
-                // The page puts seven rows first and the rest behind `Advanced` (`long_pages.rs`): the table follows.
-                long_pages::fold_plan(rows, &terminal_page::FIRST_CARD_ROWS, ADVANCED_APPEARANCE)
+                // The page puts seven rows first and the rest in the folds of `appearance_folds.rs`: the table follows.
+                appearance_folds::plan(rows, &terminal_page::FIRST_CARD_ROWS)
             }
             Page::Notifications => {
                 let mut entries = vec![
@@ -4971,18 +4972,7 @@ impl SettingsView {
                 (tr!("Trusted links"), String::new(), trusted_links::TRUSTED_LINKS_WORDS, None),
                 terminal_folds::group(tr!("Keyboard")),
                 (tr!(crate::os_words::system_words(tr_const!("Option as Meta"))), tr!(terminal_page::OPTION_KEY.0).to_string(), terminal_page::OPTION_KEY.1, None),
-                (
-                    tr!("Secure Keyboard Entry"),
-                    terminal_page::secure_about().to_string(),
-                    "secure keyboard entry input password privacy keylogger event tap protect typing always lock",
-                    None,
-                ),
-                (
-                    tr!("Protect password prompts"),
-                    tr!("Secure Keyboard Entry comes on at a password prompt, but not inside tmux").to_string(),
-                    "password prompt sudo ssh passphrase automatic secure keyboard entry protect echo off tmux screen multiplexer limit",
-                    None,
-                ),
+                (tr!("Secure Keyboard Entry"), terminal_page::secure_about().to_string(), terminal_page::SECURE_WORDS, None),
                 (tr!(crate::os_words::system_words(tr_const!("Option-click moves cursor"))), tr!(terminal_page::ALT_CLICK.0).to_string(), terminal_page::ALT_CLICK.1, None),
                 terminal_folds::group(tr!("Display")),
                 (tr!("Prefer generated titles"), tr!(terminal_page::TAB_TITLE.0).to_string(), terminal_page::TAB_TITLE.1, None),
@@ -4993,8 +4983,7 @@ impl SettingsView {
                     None,
                 ),
                 (tr!("Force theme palette"), tr!(terminal_page::FORCE_PALETTE.0).to_string(), terminal_page::FORCE_PALETTE.1, None),
-                (tr!("Horizontal padding"), tr!(terminal_page::PADDING_X.0).to_string(), terminal_page::PADDING_X.1, None),
-                (tr!("Vertical padding"), tr!(terminal_page::PADDING_Y.0).to_string(), terminal_page::PADDING_Y.1, None),
+                (tr!("Padding"), tr!(terminal_page::PADDING.0).to_string(), terminal_page::PADDING.1, None),
                 terminal_folds::group(tr!("Scrolling")),
                 (tr!("Smooth scrolling"), tr!(terminal_page::SMOOTH_SCROLL.0).to_string(), terminal_page::SMOOTH_SCROLL.1, None),
                 (tr!("Overscroll"), tr!(terminal_page::OVERSCROLL.0).to_string(), terminal_page::OVERSCROLL.1, None),
@@ -5104,20 +5093,13 @@ impl SettingsView {
                 (tr!("Keep panes even"), pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),
                 (tr!("Buttons at rest"), tr!(pane_rows::PANE_BUTTONS_REST_ABOUT).to_string(), pane_rows::PANE_BUTTONS_REST_WORDS, None),
                 (tr!("Fade inactive panes"), pane_rows::FADE.0.to_string(), pane_rows::FADE.1, None),
-                (tr!("Fade amount"), tr!(pane_rows::FADE_AMOUNT.0).to_string(), pane_rows::FADE_AMOUNT.1, None),
-                (tr!("Fade inactive window"), pane_rows::FADE_WINDOW.0.to_string(), pane_rows::FADE_WINDOW.1, None),
                 (tr!("Put-away windows"), tr!(pane_rows::PUT_AWAY.0).to_string(), pane_rows::PUT_AWAY.1, None),
                 terminal_folds::group(tr!("Active pane")),
                 (tr!("Highlight active pane"), tr!(pane_rows::BORDER_ON_ABOUT).to_string(), pane_rows::BORDER_ON_WORDS, None),
-                (tr!("Highlight color"), pane_rows::BORDER_COLOUR.0.to_string(), pane_rows::BORDER_COLOUR.1, None),
-                (tr!("Highlight thickness"), pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
-                (tr!("Highlight opacity"), tr!(pane_rows::BORDER_OPACITY_ABOUT).to_string(), pane_rows::BORDER_OPACITY_WORDS, None),
-                (tr!("Highlight movement"), pane_rows::border_animation_about().to_string(), pane_rows::BORDER_ANIMATION.1, None),
                 (tr!("Focus follows mouse"), pane_rows::FOCUS_MOUSE.0.to_string(), pane_rows::FOCUS_MOUSE.1, None),
                 terminal_folds::group(tr!("Pane surface")),
                 (tr!("Panes stand on"), tr!(sheet_rows::SURFACE.0).to_string(), sheet_rows::SURFACE.1, None),
                 (tr!("Sheet lines"), tr!(sheet_rows::LINES.0).to_string(), sheet_rows::LINES.1, None),
-                (tr!("Sheet line tone"), tr!(sheet_rows::TONE.0).to_string(), sheet_rows::TONE.1, None),
                 terminal_folds::group(tr!("History")),
                 (
                     tr!("Save pane history"),

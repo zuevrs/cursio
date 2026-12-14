@@ -50,7 +50,8 @@ fn the_hooks_and_skill_line_says_how_far_it_is_set_up_and_has_the_button_that_fi
     // The home of the test has nothing of Cursio's in Claude Code: the word says so, and the one button sets it up. There is nothing to take out.
     assert_eq!(line_of(&said(cx, &view), "cursio hooks:"), "cursio hooks: Not set up | Set up", "{}", said(cx, &view));
     assert!(boxes.has("agent-page-hooks-set-up") && !boxes.has("agent-page-hooks-take-out"), "{:?}", names(&boxes));
-    assert!(boxes.has("agent-page-hooks-value"), "{:?}", names(&boxes));
+    // MENDED to the new fact: the button that sets it up says that it is not, so the line draws no second word for it.
+    assert!(!boxes.has("agent-page-hooks-value"), "{:?}", names(&boxes));
 }
 
 #[gpui_kit::test]

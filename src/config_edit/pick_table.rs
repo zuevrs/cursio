@@ -275,6 +275,8 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("Compact", vec![Pick::Compact(true), Pick::Compact(false)]),
         ("TabSays", vec![Pick::TabSays(config::TabSays::Nothing), Pick::TabSays(config::TabSays::Mark), Pick::TabSays(config::TabSays::Words), Pick::TabSays(config::TabSays::Both)]),
         ("ExtendedPalettes", vec![Pick::ExtendedPalettes(true), Pick::ExtendedPalettes(false)]),
+        ("FocusLine", vec![Pick::FocusLine(None), Pick::FocusLine(Some(config::FocusBorderColor::Default)), Pick::FocusLine(Some(config::FocusBorderColor::Accent)), Pick::FocusLine(Some(config::FocusBorderColor::Cyan))]),
+        ("SecureKeyboardChoice", vec![Pick::SecureKeyboardChoice(config::SecureKeyboard::Off), Pick::SecureKeyboardChoice(config::SecureKeyboard::AtPrompts), Pick::SecureKeyboardChoice(config::SecureKeyboard::Always)]),
         ("Density", vec![Pick::Density(config::Density::Comfortable), Pick::Density(config::Density::Compact)]),
         ("Language", vec![Pick::Language(config::Language::Auto), Pick::Language(config::Language::En), Pick::Language(config::Language::Ru)]),
         ("FontCellWidth", vec![Pick::FontCellWidth(config::CellWidth::Percent(110.0)), Pick::FontCellWidth(config::CellWidth::Points(1.0))]),

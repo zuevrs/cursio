@@ -193,14 +193,14 @@ pub(super) fn settings_window_held(cx: &mut TestAppContext, page: Page, config: 
                 "Courier".into(),
             ]);
             view.go(page, window, cx);
-            // The long pages keep most of their rows behind `More` (`long_pages.rs`): a test that goes to a control of one of them finds it open, where it stood before the fold; a test of the
+            // The long pages keep most of their rows behind named folds (`terminal_folds.rs`, `appearance_folds.rs`): a test that goes to a control of one of them finds it open, where it stood before the fold; a test of the
             // fold shuts it first.
             match page {
                 Page::Terminal => {
                     view.expanded_advanced.extend(terminal_folds::ids());
                 }
                 Page::Appearance => {
-                    view.expanded_advanced.insert(ADVANCED_APPEARANCE);
+                    view.expanded_advanced.extend(appearance_folds::ids());
                 }
                 _ => {}
             }
@@ -870,7 +870,7 @@ mod schedule_runs;
 mod queue_send_now_row;
 // What a screen reader is told of the choices of the Settings: the cards of the theme and of the tabs and the rows of an open list say their words and whether each is the chosen one.
 mod spoken_choices;
-// The rows `Highlight active pane` and `Highlight opacity` of the Terminal page: the switch and the stepper of tenths pick their keys, the dump says them, and the search finds them.
+// The row `Highlight active pane` of the Terminal page: its list (off, or a colour) and the stepper of tenths pick their keys, the dump says them, and the search finds the row.
 mod focus_line_rows;
 // The row `Animation style` of Appearance, the one place of motion: Snappy, Natural and Off pick `animation_style`, the dump says it, and the search finds the row.
 mod animation_style_row;

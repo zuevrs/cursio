@@ -20,8 +20,10 @@ pub(super) fn card_holding(boxes: &Drawn, name: &str) -> Spot {
         .unwrap_or_else(|| panic!("no card holds {name}: {at:?}"))
 }
 
-/// The rows of the card `Tab behaviour` of the Appearance page, as the page lists them: from its first row to the next thing that is no row. MENDED to the new fact (the calm Appearance page,
-/// rule 8): the head of the card is the quiet name of its rows inside `More` and no `Item::Heading` any more, so the card is found by its first row; the pins of the heading are deleted (pins of look).
+/// The rows of the card `Tab behaviour` of the Appearance page, as the page lists them: from its first row to the first row of the fold that follows it (`Tab details`, the first of the sidebar). MENDED
+/// to the new fact (the calm Appearance page, rule 8): the head of the card is the name of its fold (`Tabs`) and no `Item::Heading` any more, so the card is found by its first row; the pins of the
+/// heading are deleted (pins of look). MENDED again to the new fact (the pack of fewer rows): the folds follow one another in the list of the page with no thing between them that is no row, so the end of
+/// the card is the row that the next fold begins with.
 fn rows_of_the_tab_behaviour(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(&'static str, Option<String>)> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -30,6 +32,7 @@ fn rows_of_the_tab_behaviour(cx: &mut TestAppContext, handle: AnyWindowHandle, v
             items[at..]
                 .iter()
                 .map_while(|item| if let Item::Row(row) = item { Some((row.title, row.detail.as_ref().map(|(words, _)| words.to_string()))) } else { None })
+                .take_while(|(title, _)| *title != "Tab details")
                 .collect()
         })
     })

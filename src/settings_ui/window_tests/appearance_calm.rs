@@ -15,22 +15,20 @@ fn no_card_of_the_appearance_page_has_more_than_eight_rows_and_every_card_but_th
         .expect("the window is open");
     let cards = rules::cards_of(&pieces);
     let named = |card: &rules::CardOf| format!("`{}` from {} ({} rows)", card.head.clone().unwrap_or_default(), card.first, card.rows);
-    // Mended to the new fact (the stack of the wave): `Window style` has more rows than eight at the default settings (the Settings look pack and the Panes pack put four rows in it), and
-    // `LATER_CARDS` names it, with its count, until the page is cut into two cards; a card that is not named there keeps the cap, and the named one keeps the count that the table says.
-    let later = |card: &rules::CardOf| {
-        rules::LATER_CARDS.iter().any(|(page, head, rows, _)| *page == "Appearance" && card.head.as_deref() == Some(*head) && card.rows == *rows)
-    };
+    // Mended to the new fact (the pack of fewer rows): no card of the page is named in `LATER_CARDS` any more, so every card keeps the cap of eight.
     for card in &cards {
-        assert!(card.rows <= rules::CARD_ROWS.1 || later(card), "a card of more than {} rows: {}", rules::CARD_ROWS.1, named(card));
+        assert!(card.rows <= rules::CARD_ROWS.1, "a card of more than {} rows: {}", rules::CARD_ROWS.1, named(card));
     }
     for card in cards.iter().skip(1) {
         // MENDED to the new fact (b3521): the act at the end of the page is a row of the card `Import` now, so every card after the first has a head.
         assert!(card.head.is_some(), "a card with no head: {}", named(card));
     }
-    // MENDED to the new fact (the Appearance page made calm): the page is a first card of five rows and one fold `More`, which holds the cards it had, each under its head (`long_pages.rs`), so the
-    // fold is the card that `LATER_CARDS` names and the cards of the tab list and the icons are read inside it.
+    // MENDED to the new fact (the pack of fewer rows): the page is a first card and folds that each have a name (`appearance_folds.rs`), and each fold is a card of the rows it holds, so the cap is kept in
+    // every one of them and the tabs, the sidebar, the window and its text are read as cards of their own.
     let rows_of = |head: &str| cards.iter().find(|card| card.head.as_deref() == Some(head)).map(|card| card.rows);
-    assert!(rows_of("fold appearance-more").is_some(), "the rest of the page is behind one fold: {:?}", cards.iter().map(named).collect::<Vec<_>>());
+    for id in appearance_folds::ids() {
+        assert!(rows_of(&format!("fold {id}")).is_some(), "the fold {id} is a card of the page: {:?}", cards.iter().map(named).collect::<Vec<_>>());
+    }
     assert_eq!(rows_of("Tabs and menu bar"), None, "the card of twelve is gone");
 }
 

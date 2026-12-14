@@ -3,7 +3,7 @@
 //! `Claud…` and `C…` by the word `Needs setup` and the chip of the account, at every width, and `update_agents_gui.sh` that pins "the name never gives way" saw it). The sentence that says what
 //! to do (`Cursio cannot hear it yet`, with `Set up` beside it, b5340) is never cut either: it takes the lines it needs, and the head is as tall as its lines (it was one line cut with `…` beside the account's menu).
 
-use super::agent_page::{pick, the_page};
+use super::agent_page::{pick, the_page, the_page_with};
 use super::agents_health::{fine, told};
 use super::welcome_settings::narrow;
 use super::*;
@@ -45,7 +45,8 @@ fn head_sentence(seen: &str, agent: &str) -> String {
 /// The sentence is the one that the page says of the agent now, read from its dump: what it says is another test's, and this one asks only that it is whole where it is, with the door of the step inside the head.
 #[gpui_kit::test]
 fn the_sentence_of_what_to_do_is_whole_at_every_width_and_the_head_is_as_tall_as_its_lines_with_the_door_of_the_step_inside_it(cx: &mut TestAppContext) {
-    let (_guard, handle, view, _home) = the_page(cx, "agent-page-head-sentence", &[]);
+    // Mended to the NEW fact: the head asks for the hooks only of an agent that is used in a Terminal tab (a Thread has the agent's own events), so this agent opens there.
+    let (_guard, handle, view, _home) = the_page_with(cx, "agent-page-head-sentence", &[], Config::parse("own_screen_agents = [\"Claude Code\"]\n").unwrap());
     // The agent is here and signed in with none of Cursio's hooks: its head says what to do, in one sentence, with the button that does it.
     let found = Agent::all()
         .iter()

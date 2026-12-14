@@ -55,13 +55,8 @@ fn head_waits_for_the_pointer(config: &Config) -> bool {
 }
 
 /// Nothing is made less clear while the panes are set to `None` and the window's fade is off.
-fn something_fades(config: &Config) -> bool {
+pub(super) fn something_fades(config: &Config) -> bool {
     config.fade_inactive != FadeInactive::None || config.fade_window_inactive
-}
-
-/// The line that is drawn round the pane in front.
-fn line_is_drawn(config: &Config) -> bool {
-    config.focus_border
 }
 
 /// The lines of a sheet are drawn only where the panes stand on one.
@@ -102,13 +97,7 @@ pub(super) const HUNG: &[Hung] = &[
     Hung { page: Page::Terminal, title: tr_const!("Fade"), stands: cursor_blinks },
     Hung { page: Page::Terminal, title: tr_const!("Match the head"), stands: pane_follows_its_program },
     Hung { page: Page::Terminal, title: tr_const!("Buttons at rest"), stands: head_waits_for_the_pointer },
-    Hung { page: Page::Terminal, title: tr_const!("Fade amount"), stands: something_fades },
-    Hung { page: Page::Terminal, title: tr_const!("Highlight color"), stands: line_is_drawn },
-    Hung { page: Page::Terminal, title: tr_const!("Highlight thickness"), stands: line_is_drawn },
-    Hung { page: Page::Terminal, title: tr_const!("Highlight opacity"), stands: line_is_drawn },
-    Hung { page: Page::Terminal, title: tr_const!("Highlight movement"), stands: line_is_drawn },
     Hung { page: Page::Terminal, title: tr_const!("Sheet lines"), stands: panes_stand_on_a_sheet },
-    Hung { page: Page::Terminal, title: tr_const!("Sheet line tone"), stands: panes_stand_on_a_sheet },
     Hung { page: Page::Appearance, title: tr_const!("Tab icon color"), stands: agent_icons_are_colour },
     Hung { page: Page::Appearance, title: tr_const!("Stretch tabs"), stands: tabs_stand_in_a_strip },
     Hung { page: Page::Appearance, title: tr_const!("Glass amount"), stands: look_is_glass },
@@ -121,7 +110,7 @@ pub(super) fn drawn(config: &Config, page: Page, title: &str) -> bool {
     !HUNG.iter().any(|hung| hung.page == page && (hung.title == title || crate::i18n::text(hung.title) == title) && !(hung.stands)(config))
 }
 
-/// `items` of a page without the rows that are not drawn for these settings. A page that folds the rest behind `More` (`calm_long_page`) asks it first, so that the number on the fold is the
+/// `items` of a page without the rows that are not drawn for these settings. A page that folds the rest behind named folds (`calm_appearance_page`, `calm_folded_page`) asks it first, so that the number on the fold is the
 /// number of the rows that are there.
 pub(super) fn left_in(config: &Config, page: Page, items: Vec<Item>) -> Vec<Item> {
     items.into_iter().filter(|item| !matches!(item, Item::Row(row) | Item::Pointer(row) if !drawn(config, page, row.title))).collect()
@@ -154,15 +143,16 @@ mod tests {
     }
 
     #[test]
-    fn at_the_start_nine_rows_are_left_out_and_with_their_settings_right_none_is() {
+    fn at_the_start_eight_rows_are_left_out_and_with_their_settings_right_none_is() {
         // Mended to the NEW fact: the two rows of a sheet are called `Sheet lines` and `Sheet line tone` now (names of three words at most, `calm.rs`). Mended again: the two rows of the glass on the
         // Appearance page (`Glass amount`, `Pane glass`) hang on the style of the interface, which is Classic in a file that says nothing, so they are left out at the start as well, and
         // `every_row_drawn` sets the style to Glass. Mended once more: the cursor's `Blink interval` waits for the blink like `Fade` does, so it is left out too (the marks and the folded prompts wait
         // on the shell's integration, which is on). And once more: the colour of a tab icon waits for the agent icons to be in colour, and they start plain. The tabs of a window that a test opens
-        // stand in a strip, so the row that stretches them is drawn.
+        // stand in a strip, so the row that stretches them is drawn. Mended to the NEW fact once more: the tone of a sheet's lines is a control of the one row `Sheet lines` now, and the amount of
+        // the fade and the four settings of the line round the pane are controls of their rows, which stay drawn to say they are off; eight rows are left out, not nine.
         assert_eq!(
             titles_left_out(&Config::default()),
-            ["Overscroll", "Blink interval", "Fade", "Match the head", "Sheet lines", "Sheet line tone", "Tab icon color", "Glass amount", "Pane glass"],
+            ["Overscroll", "Blink interval", "Fade", "Match the head", "Sheet lines", "Tab icon color", "Glass amount", "Pane glass"],
             "the rows whose master is off at the start; the fold of the Terminal page counts the others (`settings_kit_rules::LATER_CARDS`)"
         );
         assert!(titles_left_out(&every_row_drawn()).is_empty(), "{:?}", titles_left_out(&every_row_drawn()));

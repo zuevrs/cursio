@@ -1,7 +1,6 @@
-//! The two switches of the Terminal page, right after `Option as Meta`: `Secure Keyboard Entry` (off until the file says it is on, writes
-//! `secure_keyboard_entry`) and `Protect password prompts` (on until the file says it is not, writes `auto_secure_input`), each one row with
-//! plain words. `secure_input_indication` has no switch: it is a key of the file only. That the search finds them is the lock-step test of
-//! `searchable_of` against the rows.
+//! The one row of the Terminal page about keeping other programs from reading the keys, right after `Option as Meta`: `Secure Keyboard Entry`, a choice of `Off`, `Passwords` and `Always`
+//! that writes the two keys `secure_keyboard_entry` (the lock, off until the file says it is on) and `auto_secure_input` (the lock at a password prompt, on until the file says it is not). It was
+//! two switches until the pack of fewer rows. `secure_input_indication` has no control: it is a key of the file only. That the search finds it is the lock-step test of `searchable_of` against the rows.
 
 use super::*;
 
@@ -21,7 +20,7 @@ fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<
 }
 
 #[gpui_kit::test]
-fn the_terminal_page_has_one_row_for_each_key_right_after_option_as_meta_in_plain_words(cx: &mut TestAppContext) {
+fn the_terminal_page_has_one_row_for_the_two_keys_right_after_option_as_meta_in_plain_words(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -30,46 +29,46 @@ fn the_terminal_page_has_one_row_for_each_key_right_after_option_as_meta_in_plai
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             let meta = titles.iter().position(|title| *title == "Option as Meta").expect("the row of Option as Meta is there");
             assert_eq!(titles.get(meta + 1), Some(&"Secure Keyboard Entry"), "{titles:?}");
-            assert_eq!(titles.get(meta + 2), Some(&"Protect password prompts"), "{titles:?}");
-            assert_eq!(titles.iter().filter(|title| title.contains("Secure") || title.contains("Protect")).count(), 2, "one row each, and none for the lock: {titles:?}");
+            // Mended to the NEW fact (fewer rows): the second switch is a word of the choice and has no row of its own.
+            assert_eq!(titles.iter().filter(|title| title.contains("Secure") || title.contains("Protect")).count(), 1, "one row for both keys, and none for the lock: {titles:?}");
             let words = |at: usize| rows[at].detail.as_ref().map(|(words, _)| words.to_string());
             assert_eq!(words(meta + 1).as_deref(), Some("Other programs on this Mac cannot read what you type in Cursio"));
-            // b337: the row says the limit now (inside tmux nothing is seen that asks for a password), so this pin is mended to the new words.
-            assert_eq!(words(meta + 2).as_deref(), Some("Secure Keyboard Entry comes on at a password prompt, but not inside tmux"));
         })
     })
     .unwrap();
 }
 
 #[gpui_kit::test]
-fn the_search_finds_both_rows_by_the_words_of_what_they_guard(cx: &mut TestAppContext) {
+fn the_search_finds_the_row_by_the_words_of_both_old_rows(cx: &mut TestAppContext) {
     let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::Terminal));
-    for (title, words) in [("Secure Keyboard Entry", "keylogger"), ("Protect password prompts", "sudo")] {
-        let row = rows.iter().find(|row| row.0 == title).unwrap_or_else(|| panic!("{title} is not searchable"));
-        assert!(row.2.contains(words), "{title}: {row:?}");
+    let row = rows.iter().find(|row| row.0 == "Secure Keyboard Entry").unwrap_or_else(|| panic!("Secure Keyboard Entry is not searchable"));
+    for words in ["keylogger", "sudo", "password"] {
+        assert!(row.2.contains(words), "{words}: {row:?}");
     }
     let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();
     let meta = titles.iter().position(|title| *title == "Option as Meta").unwrap();
-    assert_eq!(&titles[meta + 1..meta + 3], ["Secure Keyboard Entry", "Protect password prompts"], "in the order of the page: {titles:?}");
+    assert_eq!(titles[meta + 1], "Secure Keyboard Entry", "in the order of the page: {titles:?}");
+    assert!(!titles.contains(&"Protect password prompts"), "{titles:?}");
 }
 
 #[gpui_kit::test]
-fn the_first_switch_is_off_until_the_file_says_it_is_on_and_the_second_is_on_until_it_says_not(cx: &mut TestAppContext) {
+fn a_press_on_a_word_of_the_choice_picks_the_choice_and_the_keys_it_writes_read_back_as_the_same_choice(cx: &mut TestAppContext) {
+    use crate::config::SecureKeyboard;
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    page_down_to(cx, handle, &view, "secure-keyboard-entry");
-    click(cx, handle, "secure-keyboard-entry");
-    assert_eq!(*picked.borrow(), [Pick::SecureKeyboardEntry(true)], "the file says nothing: it is off, and a press turns it on");
-    page_down_to(cx, handle, &view, "auto-secure-input");
-    click(cx, handle, "auto-secure-input");
-    assert_eq!(*picked.borrow(), [Pick::SecureKeyboardEntry(true), Pick::AutoSecureInput(false)], "the file says nothing: it is on, and a press turns it off");
-    // What the file says is what the switches show: the first on and the second off, each press picks the other end.
-    let said = Config { secure_keyboard_entry: true, auto_secure_input: false, ..Config::default() };
-    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&said, ThemeChoice::Auto, cx))).unwrap();
-    page_down_to(cx, handle, &view, "secure-keyboard-entry");
-    click(cx, handle, "secure-keyboard-entry");
-    page_down_to(cx, handle, &view, "auto-secure-input");
-    click(cx, handle, "auto-secure-input");
-    assert_eq!(picked.borrow()[2..], [Pick::SecureKeyboardEntry(false), Pick::AutoSecureInput(true)]);
+    for (name, choice) in [("always", SecureKeyboard::Always), ("off", SecureKeyboard::Off), ("passwords", SecureKeyboard::AtPrompts)] {
+        let name = format!("secure-keyboard-entry-{name}");
+        page_down_to(cx, handle, &view, &name);
+        click(cx, handle, &name);
+        let pick = picked.borrow().last().cloned();
+        assert_eq!(pick, Some(Pick::SecureKeyboardChoice(choice)), "{name}");
+        // What a press writes is read back as the choice it was (nothing is lost on the way through the file).
+        let written = crate::config_edit::apply("", &Pick::SecureKeyboardChoice(choice).changes()).unwrap();
+        let read = Config::parse(&written).unwrap();
+        assert_eq!(SecureKeyboard::of(read.secure_keyboard_entry, read.auto_secure_input), choice, "{written}");
+    }
+    // The file that says nothing is `Passwords`, as it always was (the lock off, the protection of the prompts on).
+    let none = Config::default();
+    assert_eq!(SecureKeyboard::of(none.secure_keyboard_entry, none.auto_secure_input), SecureKeyboard::AtPrompts);
 }

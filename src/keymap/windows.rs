@@ -384,7 +384,7 @@ pub static ENTRIES: &[Entry] = &[
         #[cfg(test)]
         "its Mac chord has Command in it, and a chord that Cursio took by itself on Windows could be one that a program in a pane wants",
     ),
-    // Alt with Shift and U is Install update when idle's and Control with Shift and U is the copy of the last output, so the letter beside it, I (rule 2); never Control with Alt (rule 4).
+    // Alt with Shift and U is Update when idle's and Control with Shift and U is the copy of the last output, so the letter beside it, I (rule 2); never Control with Alt (rule 4).
     keys("mark-as-unread", &[at(WORKSPACE, &["alt-shift-i"])]),
 ];
 

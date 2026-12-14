@@ -1,6 +1,6 @@
 //! What holds the update that goes by itself back (`update_window.rs`, `Busy`): the new build is started only at a quiet moment, so an install never cuts a turn in half. A turn that runs, a question
 //! or a permission that waits for the person, a command that an agent runs, a message that waits in a queue, and a key or a click of the person in the last three minutes each count as busy, for the switch
-//! (`install_updates`, on unless the file says `false`) and for `Install update when idle` alike. The rule of each pane is pure (`pane_busy`) and is tried on real logs of a Thread; the windows are GPUI's
+//! (`install_updates`, on unless the file says `false`) and for `Update when idle` alike. The rule of each pane is pure (`pane_busy`) and is tried on real logs of a Thread; the windows are GPUI's
 //! test platform on folders of the test's own with no zip and no build in them: a step that is begun stops at once and says why, so nothing here opens a file of the person who runs the tests or starts a
 //! program, and the panes are never ended. Time is the window's own clock (`widgets::advance_clock`).
 

@@ -15,7 +15,8 @@ fn every_switch_is_drawn_on_one_row_of_its_own_page_and_no_row_has_two_switches(
             continue;
         };
         assert_eq!(door.page, switch.page, "{}: the row of a switch is on the switch's own page", switch.id);
-        if let Some((_, other)) = taken.iter().find(|(known, _)| *known == *door) {
+        // Mended to the NEW fact: the two keys of Secure Keyboard Entry are one choice on one row now, and each keeps its command (`rows::TWO_SWITCHES`); no other row has two switches.
+        if let Some((_, other)) = taken.iter().find(|(known, _)| *known == *door).filter(|_| !rows::TWO_SWITCHES.contains(&(door.page, door.title))) {
             twice.push(format!("{} and {other}: {} on {}", switch.id, door.title, door.page.name()));
         }
         taken.push((*door, switch.id));
@@ -47,6 +48,8 @@ fn exactly_one_door_leads_to_each_switch() {
         let command = commands.iter().filter(|fact| fact.id == switch.id).count() + usize::from(matches!(switch.hand, switches::Hand::Own(_)));
         let row = rows::row_of(switch).unwrap_or_else(|| panic!("{}: no row", switch.id));
         let lines = listed.iter().filter(|door| ***door == *row).count();
-        assert_eq!((command, lines), (1, 0), "{}: one command, and no line for its row `{}` that only opens the page at it", switch.id, row.title);
+        // Mended to the NEW fact: the switch of the window's fade is one of several controls of the row `Fade inactive panes`, so that row keeps its own line (`rows::STAYS_LISTED`).
+        let own_line = usize::from(rows::STAYS_LISTED.contains(&switch.id));
+        assert_eq!((command, lines), (1, own_line), "{}: one command, and no line for its row `{}` that only opens the page at it (but for a row that holds more than the switch)", switch.id, row.title);
     }
 }

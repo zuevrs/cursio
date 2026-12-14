@@ -1,15 +1,16 @@
-//! The two Padding rows of the Terminal page (b3174: Horizontal padding for the sides, Vertical padding under the last row): a stepper each, whose arrows
-//! move the room round a pane's text by two points and stop at 0 and 48, a sentence under each title, a line that says what they are set to, and a search
-//! that finds them.
+//! The Padding row of the Terminal page (b3174: a stepper for the sides and one for under the last row, in one row since the pack of fewer rows): the arrows of each
+//! move the room round a pane's text by two points and stop at 0 and 48, a sentence under the title, a line that says what they are set to, and a search
+//! that finds it.
 
 use super::cursor_rows::into_view;
 use super::*;
 
 #[gpui_kit::test]
-fn the_terminal_page_has_a_padding_row_for_each_number_and_its_arrows_pick_the_next_even_step_and_stop_at_the_ends(cx: &mut TestAppContext) {
+fn the_terminal_page_has_one_padding_row_with_a_stepper_for_each_number_and_its_arrows_pick_the_next_even_step_and_stop_at_the_ends(cx: &mut TestAppContext) {
     // At the most the up arrow does nothing, at the least the down arrow does not, and a number in between walks both ways.
     // Mended to the NEW fact (pack_zone_s04, S4-IF18): the most is 48, as Rex Beta's field has it, and it was 24: the cases 24 and 23 stood at the old end.
-    // Mended again (b3174): there are two rows, one for each of the keys `padding_x` and `padding_y`, and each is moved by its own arrows.
+    // Mended again (b3174): there are two steppers, one for each of the keys `padding_x` and `padding_y`, and each is moved by its own arrows.
+    // Mended to the NEW fact (fewer rows): the two steppers stand in ONE row, `Padding`.
     for (written, up, down) in [
         ("48", None, Some(46.0)),
         ("47", Some(48.0), Some(45.0)),
@@ -23,8 +24,7 @@ fn the_terminal_page_has_a_padding_row_for_each_number_and_its_arrows_pick_the_n
             let (guard, handle, view) = settings_window(cx, Page::Terminal, &config);
             let (picked, _listening) = listen(cx, &view);
             let boxes = drawn(cx, handle);
-            let row = if axis == "x" { "settings-row-horizontal-padding" } else { "settings-row-vertical-padding" };
-            for name in [format!("terminal-padding-{axis}-down"), format!("terminal-padding-{axis}-up"), row.to_string()] {
+            for name in [format!("terminal-padding-{axis}-down"), format!("terminal-padding-{axis}-up"), "settings-row-padding".to_string()] {
                 assert!(boxes.has(&name), "{name} is on the Terminal page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("padding")).collect::<Vec<_>>());
             }
             for (name, want) in [(format!("terminal-padding-{axis}-up"), up), (format!("terminal-padding-{axis}-down"), down)] {
@@ -69,11 +69,9 @@ fn the_window_says_what_the_padding_is_and_the_sentences_are_in_the_words_of_the
     // A number outside the range is shown as the room the panes will have (mended to the new range, 48: it was 24).
     let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::parse("[terminal]\npadding = 99\n").unwrap());
     assert!(said(cx, &view).contains("pane room: padding 48 pt, vertical 46 pt"), "{}", said(cx, &view));
-    use super::super::terminal_page::{PADDING_X, PADDING_Y};
+    use super::super::terminal_page::PADDING;
     // deleted pin: the sentences were held to the words "12 is as it always was" and "10 is as it always was"; it fixed the words of the window.
-    for words in [PADDING_X.0, PADDING_Y.0] {
-        assert!(!words.ends_with('.') && words.chars().count() <= 72, "{words:?}");
-    }
+    assert!(!PADDING.0.ends_with('.') && PADDING.0.chars().count() <= 72, "{:?}", PADDING.0);
 }
 
 #[gpui_kit::test]
@@ -98,7 +96,7 @@ fn a_reset_line_stands_beside_the_vertical_padding_while_the_room_is_not_the_usu
 }
 
 #[gpui_kit::test]
-fn a_search_for_padding_or_margin_finds_both_rows_on_the_terminal_page(cx: &mut TestAppContext) {
+fn a_search_for_padding_or_margin_finds_the_one_padding_row_on_the_terminal_page(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for query in ["padding", "margin", "inset", "space around the text"] {
         cx.update_window(handle, |_, window, cx| {
@@ -110,12 +108,12 @@ fn a_search_for_padding_or_margin_finds_both_rows_on_the_terminal_page(cx: &mut 
         .expect("the window is open");
         drawn(cx, handle);
         let hits = cx.update(|cx| view.read(cx).results_shown.clone());
-        for title in ["Horizontal padding", "Vertical padding"] {
+        for title in ["Padding"] {
             assert!(hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == title), "searching for {query:?} finds {title} on Terminal: {hits:?}");
         }
     }
-    // And each finds its own by the words that say which way it goes.
-    for (query, title) in [("sides", "Horizontal padding"), ("bottom", "Vertical padding")] {
+    // And the words that say which way each stepper goes find the same row.
+    for (query, title) in [("sides", "Padding"), ("bottom", "Padding")] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
                 view.search.update(cx, |field, cx| field.clear(window, cx));

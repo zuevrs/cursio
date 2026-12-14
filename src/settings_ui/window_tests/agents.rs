@@ -131,6 +131,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("pane-surface-*", "a segment: the pill of a tab whose root is 24 high (Cards and Sheet: whether the panes of a tab keep a gap between them or stand on one sheet cut by thin lines)"),
     ("sheet-lines-*", "a segment: the pill of a tab whose root is 24 high (Between panes and Top to bottom: how far the thin lines of a sheet run)"),
     ("sheet-line-tone-*", "a segment: the pill of a tab whose root is 24 high (Automatic, Darker and Lighter: what tone the thin lines of a sheet are)"),
+    // The row `Secure Keyboard Entry` (fewer rows: it was two switches, `Secure Keyboard Entry` and `Protect password prompts`) is a track of three words of the same kind.
+    ("secure-keyboard-entry-*", "a segment: the pill of a tab whose root is 24 high (Off, Passwords and Always: whether other programs may read what is typed in Cursio)"),
     // Mended to the new fact (his A1062f, rule 8): the track of the row `Display language` is a track of segments like the four above.
     ("language-*", "a segment: the pill of a tab whose root is 24 high (his A1062f: English, Русский and Automatic, the language of the window's words)"),
     // Taken out (his A1163d, "the same thing twice", rule 8): the row `Reduce motion` and its three segments are gone, `Animation style` is the one row of motion.

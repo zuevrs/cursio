@@ -214,15 +214,10 @@ const CODE_STEP: f32 = 10.0;
 /// How far a press on the cell width's arrows moves it, in per cent.
 const CELL_STEP: f32 = 5.0;
 
-/// What the two rows of the room round a pane's text say under their titles (b3174: the sides and the bottom are two numbers), and the words a
-/// search for them goes by.
-pub(super) const PADDING_X: (&str, &str) = (
-    tr_const!("The room at the two sides of the text of a pane; 10 is the usual"),
-    "padding horizontal pane margin room space border gutter edge inset around the text terminal panes sides left right x how close the text is to the edge reset",
-);
-pub(super) const PADDING_Y: (&str, &str) = (
-    tr_const!("The room under the last row of the text; 6 is the usual"),
-    "padding vertical pane margin room space border gutter edge inset around the text terminal panes bottom under last row y how close the text is to the edge reset",
+/// What the row of the room round a pane's text says under its title (b3174: the sides and the bottom are two numbers of one row), and the words a search for it goes by.
+pub(super) const PADDING: (&str, &str) = (
+    tr_const!("Room round a pane's text; 10 at the sides and 6 below are the usual"),
+    "padding horizontal vertical pane margin room space border gutter edge inset around the text terminal panes sides left right bottom under last row x y how close the text is to the edge reset",
 );
 /// How far a press on the padding's arrows moves it, in points.
 const PADDING_STEP: f32 = 2.0;
@@ -418,6 +413,13 @@ pub(super) fn menu_bar_words() -> &'static str {
 pub(super) fn secure_about() -> &'static str {
     tr!(crate::os_words::system_words(tr_const!("Other programs on this Mac cannot read what you type in Cursio")))
 }
+
+/// The words that find the row of Secure Keyboard Entry: the old row of the password prompts is a choice of this one.
+pub(super) const SECURE_WORDS: &str =
+    "secure keyboard entry input password privacy keylogger event tap protect typing always lock prompt sudo ssh passphrase automatic echo off tmux screen multiplexer limit at prompts";
+
+/// What the word `Passwords` of that row says when it is rested on: it is the old row `Protect password prompts`, and its limit goes with it.
+pub(super) const SECURE_AT_PROMPTS: &str = tr_const!("Comes on at a password prompt, but not inside tmux");
 /// The word of the file that a press on the switch of the row `Model under Threads` writes: on is `with_model`, off is `title`.
 fn model_rows_pick(on: bool) -> Pick {
     Pick::ListRows(config::ListRows::from_switch(on))
@@ -536,14 +538,13 @@ pub(super) const DRAWN_APPEARANCE: [&str; 7] = [
     tr_const!("Tab numbers"),
 ];
 /// The same for the Terminal page: the rows whose names are the program's words for a thing (`Force theme palette`, `Fold old prompts`) or say a result and not what it comes from. `Secure Keyboard
-/// Entry` is the Mac's own name for a call that a person who has not met it cannot guess, and `Protect password prompts` stands beside it with a limit (not inside tmux) that a person should read
-/// where the switch is.
-pub(super) const DRAWN_TERMINAL: [&str; 9] = [
+/// Entry` is the Mac's own name for a call that a person who has not met it cannot guess (its choice `Passwords` is the old row of the password prompts, and carries the limit of not inside tmux
+/// as a tip on the word).
+pub(super) const DRAWN_TERMINAL: [&str; 8] = [
     tr_const!("Prefer generated titles"),
     tr_const!("Force theme palette"),
     tr_const!("Let programs copy"),
     tr_const!("Secure Keyboard Entry"),
-    tr_const!("Protect password prompts"),
     tr_const!("Mark each command"),
     tr_const!("Fold old prompts"),
     tr_const!("Instant remote echo"),
@@ -972,8 +973,8 @@ impl SettingsView {
         let import = tr!("Import");
         let at = items.iter().position(|item| matches!(item, Item::Heading(heading) if *heading == import)).unwrap_or(items.len());
         items.insert(at, self.own_themes_item(window, cx));
-        // The look, the place of the tabs and the size of the window stand first; the rest of the page is behind `More`, in the groups it had (a row that hangs on a setting that is off is not drawn: `hung.rs`).
-        let page = self.calm_long_page(hung::left_in(&self.config, Page::Appearance, items), &FIRST_CARD_ROWS, ADVANCED_APPEARANCE, cx);
+        // The look, the place of the tabs and the size of the window stand first; the rest of the page is in folds that each have a name (`appearance_folds.rs`), in the groups it had (a row that hangs on a setting that is off is not drawn: `hung.rs`).
+        let page = self.calm_appearance_page(hung::left_in(&self.config, Page::Appearance, items), &FIRST_CARD_ROWS, cx);
         calm::drawn_named(page, &DRAWN_APPEARANCE)
     }
 
@@ -1123,8 +1124,10 @@ impl SettingsView {
             cx,
         );
         let alt_click = self.switch("alt-click-moves-cursor", config.terminal.alt_click_moves_cursor, Pick::AltClickMovesCursor, cx);
-        let secure = self.switch("secure-keyboard-entry", config.secure_keyboard_entry, Pick::SecureKeyboardEntry, cx);
-        let secure_auto = self.switch("auto-secure-input", config.auto_secure_input, Pick::AutoSecureInput, cx);
+        // The two keys of Secure Keyboard Entry are ONE choice on the page: Off, Passwords (the key that waits for a password prompt) or Always (the lock that is on while the window is in front).
+        // The palette keeps its two switches, which the page tells the test that holds the table to it (`merged::stands_for_switch`).
+        merged::stands_for_switch("secure-keyboard-entry", Pick::SecureKeyboardEntry(true), Pick::SecureKeyboardEntry(false), config.secure_keyboard_entry);
+        merged::stands_for_switch("auto-secure-input", Pick::AutoSecureInput(true), Pick::AutoSecureInput(false), config.auto_secure_input);
         let suggest = self.switch("suggest", config.terminal.suggest, Pick::Suggest, cx);
         let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
         let kept = self.switch("scrollback-saved", config.terminal.scrollback_saved > 0, Pick::ScrollbackSaved, cx);
@@ -1225,7 +1228,12 @@ impl SettingsView {
                 || "terminal-padding-reset".to_string(),
             )
         });
-        let room_y_control = div().flex_none().flex().items_center().gap(px(controls::SM)).children(room_reset).child(room_y_stepper);
+        // ONE row for the room: the sides and the bottom side by side, and the way back to the usual before them while it is not the usual one.
+        let room_control = self.control_lines(vec![room_reset
+            .into_iter()
+            .map(IntoElement::into_any_element)
+            .chain([self.captioned(tr!("Sides"), None, room_x_stepper), self.captioned(tr!("Bottom"), None, room_y_stepper)])
+            .collect()]);
         let all: Vec<Item> = vec![
             Item::Heading(tr!("Copy and paste")),
             self.row(
@@ -1265,14 +1273,13 @@ impl SettingsView {
             self.row_mac_only(
                 mac_only::MacOnly::SecureKeyboardEntry,
                 Some((SharedString::from(secure_about()), self.theme.text_dim)),
-                "secure keyboard entry input password privacy keylogger event tap protect typing always lock",
-                || secure,
-            ),
-            self.row_mac_only(
-                mac_only::MacOnly::PasswordPrompts,
-                Some((SharedString::from(tr!("Secure Keyboard Entry comes on at a password prompt, but not inside tmux")), self.theme.text_dim)),
-                "password prompt sudo ssh passphrase automatic secure keyboard entry protect echo off tmux screen multiplexer limit",
-                || secure_auto,
+                SECURE_WORDS,
+                || {
+                    let labels: Vec<&'static str> = config::SecureKeyboard::ALL.map(config::SecureKeyboard::label).to_vec();
+                    let options = config::SecureKeyboard::ALL.map(|choice| (SharedString::from(tr!(choice.label())), choice)).to_vec();
+                    let now = config::SecureKeyboard::of(config.secure_keyboard_entry, config.auto_secure_input);
+                    self.choices_tipped("secure-keyboard-entry", options, now, Pick::SecureKeyboardChoice, None, &[(1, SECURE_AT_PROMPTS)], &labels, cx)
+                },
             ),
             // The click is a Mac's Option and a PC's Alt like the key above it, and stands after the two rows that must follow Option as Meta (`secure_input_rows`).
             self.row(tr!(crate::os_words::system_words(tr_const!("Option-click moves cursor"))), tr!(ALT_CLICK.0), ALT_CLICK.1, alt_click),
@@ -1285,8 +1292,7 @@ impl SettingsView {
                 min_contrast,
             ),
             self.row(tr!("Force theme palette"), tr!(FORCE_PALETTE.0), FORCE_PALETTE.1, force_palette),
-            self.row(tr!("Horizontal padding"), tr!(PADDING_X.0), PADDING_X.1, room_x_stepper),
-            self.row(tr!("Vertical padding"), tr!(PADDING_Y.0), PADDING_Y.1, room_y_control),
+            self.row(tr!("Padding"), tr!(PADDING.0), PADDING.1, room_control),
             Item::Heading(tr!("Scrolling")),
             self.row(tr!("Smooth scrolling"), tr!(SMOOTH_SCROLL.0), SMOOTH_SCROLL.1, smooth),
             self.row(tr!("Overscroll"), tr!(OVERSCROLL.0), OVERSCROLL.1, pulled),

@@ -12403,6 +12403,11 @@ pub use pane_look::{fade_amount_of, fade_step, line_opacity_of, line_opacity_ste
 #[allow(unused_imports)]
 pub use pane_look::FADE_STEPS;
 
+// The two keys of Secure Keyboard Entry as the one choice that the Terminal page draws.
+mod secure_keyboard;
+#[allow(unused_imports)]
+pub use secure_keyboard::SecureKeyboard;
+
 // What the panes of a tab stand on, and how a sheet draws its lines (b3440).
 mod pane_sheet;
 pub use pane_sheet::{PaneSurface, SheetLineTone, SheetLines};

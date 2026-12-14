@@ -14,7 +14,7 @@ fn glass() -> Config {
 #[gpui_kit::test]
 fn a_press_on_an_arrow_picks_the_next_step_and_the_file_it_writes_moves_the_glass_that_way(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &glass());
-    open_more(cx, handle, &view, ADVANCED_APPEARANCE);
+    open_more(cx, handle, &view, appearance_folds::WINDOW_ID);
     let boxes = drawn(cx, handle);
     for name in ["glass-amount-down", "glass-amount-up", "settings-row-glass-amount"] {
         assert!(boxes.has(name), "{name} is on the Appearance page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("glass")).collect::<Vec<_>>());

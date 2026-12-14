@@ -402,7 +402,7 @@ impl Workspace {
         let Some(inside) = self.update.inside.as_mut() else { return };
         inside.phase = Phase::Failed(words);
         inside.by_hand = false;
-        // What `Install update when idle` waited for is over: a stop is the person's to press again.
+        // What `Update when idle` waited for is over: a stop is the person's to press again.
         self.update.when_idle = None;
         self.update_inside_show();
         cx.notify();
@@ -440,7 +440,7 @@ impl Workspace {
         match step {
             Leave::Go => true,
             Leave::Ask => {
-                // What `Restart when idle` waited for is over: the person's own press is what goes on from here.
+                // What `Update when idle` waited for is over: the person's own press is what goes on from here.
                 self.update.when_idle = None;
                 self.update_inside_show();
                 cx.notify();
@@ -565,14 +565,14 @@ pub(super) fn auto_step(phase: Option<&Phase>, whole: bool, in_sight: bool) -> A
     }
 }
 
-/// Whether the update that goes by itself may start the new build now. The switch for it (`install_updates`) lets it go where the window cannot be seen, and `Install update when idle` (`asked`, b3538)
+/// Whether the update that goes by itself may start the new build now. The switch for it (`install_updates`) lets it go where the window cannot be seen, and `Update when idle` (`asked`, b3538)
 /// whether the window can be seen or not; either only while nothing holds it back (`busy`: a turn, a question, a command, a key or a click, see `Busy`), so that a start never cuts something in half.
 /// Where neither was asked it never goes by itself.
 pub(super) fn may_go(switch: bool, in_sight: bool, asked: bool, busy: bool) -> bool {
     !busy && ((switch && !in_sight) || asked)
 }
 
-/// How often the window looks again for a quiet moment, where something waits for one: the work that `Install update when idle` waits for, and the work of a window that the switch let go of.
+/// How often the window looks again for a quiet moment, where something waits for one: the work that `Update when idle` waits for, and the work of a window that the switch let go of.
 const IDLE_LOOK: Duration = Duration::from_secs(2);
 
 /// How long the person must have left the keys and the mouse alone before the new build is started: a person who pressed a key or clicked in the last minutes is at work in Cursio, even where this
@@ -668,15 +668,15 @@ impl Busy {
 /// What a wait for a quiet moment waits for (`Notice::idle_for`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Quiet {
-    /// Everything that could cut something in half (`Busy`), the person's own keys and clicks too: what `Install update when idle` of the palette waits for.
+    /// Everything that could cut something in half (`Busy`), the person's own keys and clicks too: what `Update when idle` of the palette waits for.
     #[default]
     Everything,
-    /// The agents alone: no turn at work and no question that waits for the person, in any pane. `Restart when idle` of the card waits for this: the person pressed it at the window, so their own keys
+    /// The agents alone: no turn at work and no question that waits for the person, in any pane. `Update when idle` of the card waits for this: the person pressed it at the window, so their own keys
     /// and clicks and a server that an agent left running do not hold the start back, as they do not cut a turn in half (the agents and the panes stay where they are: `Language::Same`).
     Agents,
 }
 
-/// What the card says while `Restart when idle` waits and a question of an agent is what holds it.
+/// What the card says while `Update when idle` waits and a question of an agent is what holds it.
 pub(super) const WAIT_ASKED: &str = tr_const!("Cursio restarts when you have answered your agents\u{2019} questions.");
 /// The same while a turn is what holds it.
 pub(super) const WAIT_WORKS: &str = tr_const!("Cursio restarts when the agents at work have stopped.");
@@ -717,18 +717,18 @@ pub(super) fn pane_busy(thread: Option<&FromLog>, said: Option<AgentState>) -> B
 }
 
 impl Workspace {
-    /// Looks at what the update that goes by itself should do now, and does it (`install_updates`, on unless the file says `false`, or `Install update when idle` was pressed and waits). It is called
+    /// Looks at what the update that goes by itself should do now, and does it (`install_updates`, on unless the file says `false`, or `Update when idle` was pressed and waits). It is called
     /// where something that it waits for may have come: a look that found a file already whole, a download that ended, the new build that answered, the window that went out of sight, the switch
     /// that was turned on and, for a wait for a quiet moment, every few seconds (`update_idle_watch`, `update_auto_look_again`). It does nothing where neither is asked, the look is off, this is the
     /// window of another computer, or the window does not update from folders of its own (the notice has no row for the update from the window).
     pub(super) fn update_auto(&mut self, cx: &mut Context<Self>) {
-        // Where the look is off, or this is the window of another computer, nothing is waited for, and what `Install update when idle` waited for is let go of.
+        // Where the look is off, or this is the window of another computer, nothing is waited for, and what `Update when idle` waited for is let go of.
         if !self.config.check_updates() || self.machine.is_some() {
             self.update.when_idle = None;
             return;
         }
         let asked = self.update.when_idle.is_some();
-        // The switch, unless `Later` held the start back for this launch (`update_goes_by_itself`): what `Install update when idle` asked is the person's own word and is not held.
+        // The switch, unless `Later` held the start back for this launch (`update_goes_by_itself`): what `Update when idle` asked is the person's own word and is not held.
         let switch = self.update_goes_by_itself();
         if !switch && !asked {
             return;
@@ -742,7 +742,7 @@ impl Workspace {
         // Only the start of the new build is held back (`Busy`): opening the file beside the build that runs ends no turn and no pane, so it is looked at only where the start is the next step.
         let ready = matches!(phase, Some(Phase::Ready(Language::Same)));
         let busy = if ready { self.update_busy(cx) } else { Busy::default() };
-        // The step is told whether the window can be seen: where the person said to go at a quiet moment, it is taken to be out of sight at that moment. What the card's `Restart when idle` asked
+        // The step is told whether the window can be seen: where the person said to go at a quiet moment, it is taken to be out of sight at that moment. What the card's `Update when idle` asked
         // waits for the agents alone (`Quiet::Agents`); what the switch asks is held back by everything, as it was.
         let go = if asked && self.update.idle_for == Quiet::Agents {
             let agents = if ready { self.update_agents_busy(cx) } else { Busy::default() };
@@ -756,7 +756,7 @@ impl Workspace {
             Auto::Begin => self.update_inside_begin(&row, cx),
             Auto::Leave => self.update_inside_leave(false, cx),
         }
-        // The switch alone, with the window out of sight, waits for work to end that nothing tells it of: it looks again soon. What `Install update when idle` waits for has its own watch.
+        // The switch alone, with the window out of sight, waits for work to end that nothing tells it of: it looks again soon. What `Update when idle` waits for has its own watch.
         if step == Auto::Wait && ready && !asked && !self.update.in_sight && !busy.idle() {
             self.update_auto_look_again(cx);
         }
@@ -811,12 +811,12 @@ impl Workspace {
         }
     }
 
-    /// The key `Install update when idle` and the palette's line ask the same thing (`Command::InstallUpdateWhenIdle`).
+    /// The key `Update when idle` and the palette's line ask the same thing (`Command::InstallUpdateWhenIdle`).
     pub(super) fn on_install_update_when_idle(&mut self, _: &InstallUpdateWhenIdle, _: &mut Window, cx: &mut Context<Self>) {
         self.install_update_when_idle(cx);
     }
 
-    /// Whether the palette offers `Install update when idle`: the window installs an update itself (`Action::InWindow`), has one that is not yet on its way and whose new build keeps the panes, and
+    /// Whether the palette offers `Update when idle`: the window installs an update itself (`Action::InWindow`), has one that is not yet on its way and whose new build keeps the panes, and
     /// the wait was not begun already.
     pub(super) fn update_idle_offered(&self) -> bool {
         if self.update.when_idle.is_some() {
@@ -827,7 +827,7 @@ impl Workspace {
         })
     }
 
-    /// `Install update when idle` (b3538; Rex's `client.update.accept_when_idle`): the update that waits goes on by itself at the first quiet moment (nothing runs or asks in any pane of the window, and
+    /// `Update when idle` (b3538; Rex's `client.update.accept_when_idle`): the update that waits goes on by itself at the first quiet moment (nothing runs or asks in any pane of the window, and
     /// the person has not pressed a key or clicked for a few minutes: `Busy`), whatever the switch for the update that goes by itself says, and whether the window can be seen or not. What a press of
     /// `Update` does comes first (the file is asked for, the zip is opened beside the build that runs) because none of it ends a pane; the step that starts the new build waits for the quiet, which the
     /// window looks for every few seconds. A line says what it will do, or why it will not.
@@ -877,7 +877,7 @@ impl Workspace {
         }
     }
 
-    /// `Restart when idle` on the card of a build that is ready: it is started as soon as no agent of the window is at work or asks the person something, and the card says what it waits for
+    /// `Update when idle` on the card of a build that is ready: it is started as soon as no agent of the window is at work or asks the person something, and the card says what it waits for
     /// (`wait_words`) and has `Cancel`. The wait is held by the window, so a window that is closed ends it.
     pub(super) fn update_restart_when_idle(&mut self, cx: &mut Context<Self>) {
         self.update.idle_for = Quiet::Agents;
@@ -893,7 +893,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Looks again every few seconds for the end of the work that `Install update when idle` waits for. `update_auto` lets go of this task when there is nothing more to wait for.
+    /// Looks again every few seconds for the end of the work that `Update when idle` waits for. `update_auto` lets go of this task when there is nothing more to wait for.
     fn update_idle_watch(&mut self, cx: &mut Context<Self>) {
         self.update.when_idle = Some(cx.spawn(async move |this, cx| {
             loop {

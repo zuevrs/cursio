@@ -2,7 +2,7 @@
 //! longer says `Cursio cannot hear it yet` (with `Set up` beside it) while the line of hooks says that a pane of the agent was just heard: both say that Cursio hears it, and the line says
 //! through which file. Each window has the files of the agents in a home of the test's own.
 
-use super::agent_page::{pick, the_page};
+use super::agent_page::{pick, the_page, the_page_with};
 use super::agents_health::{fine, told};
 use super::*;
 use crate::agents_health::Found;
@@ -29,6 +29,11 @@ fn with_no_hooks_of_their_own(cx: &mut TestAppContext, view: &Entity<SettingsVie
     told(cx, view, found);
 }
 
+/// The person's file says that this agent opens in a Terminal tab, where Cursio hears it through its hooks.
+fn in_a_terminal(agent: &str) -> Config {
+    Config::parse(&format!("own_screen_agents = [\"{agent}\"]\n")).unwrap()
+}
+
 /// A file of the project with Cursio's hooks in it, as a person's copy of them would be, and the page read again.
 fn put_in_the_project(cx: &mut TestAppContext, view: &Entity<SettingsView>, home: &std::path::Path, file: &str, text: &str) {
     let path = home.join("project").join(file);
@@ -39,7 +44,8 @@ fn put_in_the_project(cx: &mut TestAppContext, view: &Entity<SettingsView>, home
 
 #[gpui_kit::test]
 fn an_agent_whose_hooks_are_in_the_file_of_the_project_is_heard_and_the_head_and_the_line_of_hooks_say_so(cx: &mut TestAppContext) {
-    let (_guard, handle, view, home) = the_page(cx, "agent-page-hearing-project", &[]);
+    // Mended to the NEW fact: the head asks for the hooks only of an agent that is used in a Terminal tab (a Thread has the agent's own events), so this agent is one that opens there.
+    let (_guard, handle, view, home) = the_page_with(cx, "agent-page-hearing-project", &[], in_a_terminal("Gemini CLI"));
     with_no_hooks_of_their_own(cx, &view);
     pick(cx, handle, "gemini");
     let seen = said(cx, &view);
@@ -59,7 +65,7 @@ fn an_agent_whose_hooks_are_in_the_file_of_the_project_is_heard_and_the_head_and
 
 #[gpui_kit::test]
 fn the_line_says_which_file_of_the_project_where_it_is_the_local_one(cx: &mut TestAppContext) {
-    let (_guard, handle, view, home) = the_page(cx, "agent-page-hearing-local", &[]);
+    let (_guard, handle, view, home) = the_page_with(cx, "agent-page-hearing-local", &[], in_a_terminal("Claude Code"));
     with_no_hooks_of_their_own(cx, &view);
     pick(cx, handle, "claude");
     assert_eq!(head_sentence(&said(cx, &view), "claude"), "Cursio cannot hear it yet", "{}", said(cx, &view));
@@ -70,4 +76,16 @@ fn the_line_says_which_file_of_the_project_where_it_is_the_local_one(cx: &mut Te
     assert_eq!(line_of(&seen, "cursio hears:"), "cursio hears: In the local settings of this project", "{seen}");
     // Claude Code's skill is a step of its own that the hooks of the project do not take: it is the one that is left, and the line says so beside the file.
     assert!(line_of(&seen, "cursio hooks:").starts_with("cursio hooks: Partly set up | "), "{seen}");
+}
+
+#[gpui_kit::test]
+fn the_head_of_an_agent_that_opens_as_a_thread_does_not_ask_for_hooks_and_the_line_of_hooks_keeps_the_step(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _home) = the_page(cx, "agent-page-hearing-thread", &[]);
+    with_no_hooks_of_their_own(cx, &view);
+    pick(cx, handle, "gemini");
+    let seen = said(cx, &view);
+    // Only a Terminal tab needs the hooks to hear the agent: the head of a Thread agent says how it stands and nothing of hearing, as its line in the list does.
+    assert_ne!(head_sentence(&seen, "gemini"), "Cursio cannot hear it yet", "{seen}");
+    // The step is still there for whoever wants it, on the line of hooks.
+    assert_eq!(line_of(&seen, "cursio hooks:"), "cursio hooks: Not set up | Set up", "{seen}");
 }

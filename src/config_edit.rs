@@ -893,6 +893,11 @@ pub enum Pick {
     TabSays(config::TabSays),
     /// The extended palette for the looks of both modes at once (`extended_palette_dark` and `extended_palette_light`): one row stands for the two that said it, and a press writes both keys.
     ExtendedPalettes(bool),
+    /// The line round the pane in front as ONE choice (`focus_border` and `focus_border_color`): none turns the line off and leaves the colour as the file has it, so that turning it on again
+    /// finds the colour that was chosen; a colour turns it on in that colour.
+    FocusLine(Option<config::FocusBorderColor>),
+    /// How far Secure Keyboard Entry goes as ONE choice (`secure_keyboard_entry` and `auto_secure_input`): the keys stay two, and `Always` leaves the second as the file has it.
+    SecureKeyboardChoice(config::SecureKeyboard),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1503,6 +1508,18 @@ impl Pick {
                     Change::Set { table: "", key: "density", value: Setting::Text(density.word().to_string()) },
                     Change::Set { table: "", key: "pane_style", value: Setting::Text(style.word().to_string()) },
                 ]
+            }
+            Pick::FocusLine(None) => Pick::FocusBorder(false).changes(),
+            Pick::FocusLine(Some(colour)) => {
+                let mut changes = Pick::FocusBorder(true).changes();
+                changes.extend(Pick::FocusBorderColor(*colour).changes());
+                changes
+            }
+            Pick::SecureKeyboardChoice(choice) => {
+                let (always, at_prompts) = choice.keys();
+                let mut changes = Pick::SecureKeyboardEntry(always).changes();
+                changes.extend(at_prompts.map(|on| Pick::AutoSecureInput(on).changes()).unwrap_or_default());
+                changes
             }
         }
     }

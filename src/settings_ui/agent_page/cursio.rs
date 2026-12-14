@@ -188,9 +188,12 @@ impl SettingsView {
         let says: Vec<(String, Hsla)> = heard.into_iter().map(|words| (words, theme.text_dim)).chain(hooks.says).collect();
         let mut buttons: Vec<AnyElement> = Vec::new();
         // Where the head of the page says that Cursio cannot hear the agent yet its door is there (`agent_page_action`), and the line does not draw a second one.
-        if hooks.set_up && !self.head_carries_set_up(row) {
+        let set_up_here = hooks.set_up && !self.head_carries_set_up(row);
+        if set_up_here {
             buttons.push(self.cursio_set_up_button(agent, cx));
         }
+        // `Not set up` beside `Set up` is one thing said twice: where the button of the line is that step, the button says it (what is not in place yet is under the title).
+        let word_says = !(set_up_here && matches!(row.line.setup, agents_page::Setup::Off));
         if hooks.take_out && self.setup_looking(agent).is_some() {
             // The paths are under the title: the press of this button does what they say, and the other one lets them go.
             let cancel = widgets::button("agent-page-hooks-take-out-cancel", tr!("Cancel"), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.setup_take_out_let_go(cx)));
@@ -212,7 +215,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(px(controls::SM))
-            .child(named(div().flex_none().text_size(px(13.0)).text_color(theme.text_dim).child(hooks.word), || "agent-page-hooks-value".to_string()))
+            .children(word_says.then(|| named(div().flex_none().text_size(px(13.0)).text_color(theme.text_dim).child(hooks.word), || "agent-page-hooks-value".to_string())))
             .children(buttons)
             .into_any_element();
         // words-allow: the owner's own label of the row in his design of the page (`Hooks and skill`): `hooks` is the name of the kind, as the agents' own documents say it

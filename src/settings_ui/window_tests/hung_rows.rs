@@ -79,7 +79,9 @@ fn the_palette_has_a_door_to_a_row_that_hangs_on_a_setting_exactly_while_the_pag
             with_a_door += usize::from(has_a_door);
         }
     }
-    assert!(with_a_door > 10, "most rows of the table are rows that the palette opens Settings at: {with_a_door}");
+    // Mended to the NEW fact (the pack of fewer rows): the rows that hung on the line round the pane in front, on the fade and on the sheet are controls of one row each now, so the table has fewer
+    // rows that wait on a setting and the count of those with a door is six and was over ten.
+    assert!(with_a_door > 4, "most rows of the table are rows that the palette opens Settings at: {with_a_door}");
 }
 
 #[gpui_kit::test]

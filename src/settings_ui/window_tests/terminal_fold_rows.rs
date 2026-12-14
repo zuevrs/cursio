@@ -24,7 +24,9 @@ fn the_page_and_the_table_of_the_search_put_every_row_of_a_fold_in_the_same_fold
                 })
             })
             .expect("the window is open");
-        assert!(drawn.len() > 60, "the page was built with its folds: {drawn:?}");
+        // Mended to the NEW fact (the pack of fewer rows): the line round the pane, the fade, the padding, the lines of a sheet and the secure keyboard are one row each now, so the page has 56 rows in
+        // its folds at the start and was over 60.
+        assert!(drawn.len() > 50, "the page was built with its folds: {drawn:?}");
         let (only_drawn, only_listed): (Vec<_>, Vec<_>) = (drawn.difference(&listed).collect(), listed.difference(&drawn).collect());
         assert!(only_drawn.is_empty() && only_listed.is_empty(), "drawn in a fold and not listed in it: {only_drawn:?}; listed in a fold and not drawn in it: {only_listed:?}");
         let folds: BTreeSet<&str> = drawn.iter().map(|(_, fold)| *fold).collect();

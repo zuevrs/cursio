@@ -95,7 +95,7 @@ fn a_later_on_the_card_of_the_update_from_the_window_holds_the_start_by_itself_b
     let by_itself = cx.update(|cx| view.read(cx).update_goes_by_itself());
     assert!(!said.contains("by itself"), "after Later the card promises no start by itself: {said}");
     assert_eq!(row.detail_when(by_itself), row.detail_when(false), "the sentence of an offered update follows what Later held back");
-    // The person's own word is not held: `Install update when idle` asks for the start whatever Later said.
+    // The person's own word is not held: `Update when idle` asks for the start whatever Later said.
     cx.update(|cx| view.update(cx, |ws, cx| ws.install_update_when_idle(cx)));
     settle(cx, handle);
     assert_ne!(phase(cx, &view), ready(), "a start that the person asked for goes on after Later: {:?}", phase(cx, &view));

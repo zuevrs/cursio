@@ -2,7 +2,7 @@
 //! of Cursio's own part, where the line of status says `Hooks are not installed` and the line of the hooks had the button that lays them. The head's words said the step in the label of that line
 //! (`Needs setup: hooks are not installed`), and its button stood in the frame, so that on a window of 756 points `Set up` was under the fold of a page whose headline asked for it.
 
-use super::agent_page::{pick, the_page};
+use super::agent_page::{pick, the_page_with};
 use super::agents_health::{fine, told};
 use super::*;
 use crate::agents_health::Found;
@@ -39,7 +39,8 @@ fn found_with(hooks: Hooks) -> Vec<(crate::vendors::VendorId, Found)> {
 
 #[gpui_kit::test]
 fn the_head_of_a_page_that_needs_a_step_says_which_in_words_of_its_own_and_carries_its_door_and_the_head_of_a_page_with_no_step_says_its_word_alone(cx: &mut TestAppContext) {
-    let (_guard, handle, view, _home) = the_page(cx, "agent-page-step-head", &[("codex", State::NotFound)]);
+    // Mended to the NEW fact: the head asks for the step of the hooks only of an agent that is used in a Terminal tab (a Thread has the agent's own events), so Claude Code opens there.
+    let (_guard, handle, view, _home) = the_page_with(cx, "agent-page-step-head", &[("codex", State::NotFound)], Config::parse("own_screen_agents = [\"Claude Code\"]\n").unwrap());
     // `the_page` tells the page that the look at the computer found every agent whole, and a page of an agent that is whole has no step to name. What the look found of Claude Code here is that
     // none of Cursio's hooks are in it (the agent is here and signed in): its one step is to lay them, and the line of status of the page says so.
     told(cx, &view, found_with(Hooks::Open));

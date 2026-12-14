@@ -87,6 +87,14 @@ pub(super) fn its_rows() -> &'static [(&'static str, &'static str)] {
     ALL.get_or_init(|| include_str!("rows_of_switches.tsv").lines().filter(|line| !line.is_empty() && !line.starts_with('#')).filter_map(|line| line.split_once('\t')).collect())
 }
 
+/// The rows that hold two switches of the table on purpose: the two keys of Secure Keyboard Entry are one choice on the page (`terminal_page.rs`), and each keeps its command in the palette.
+#[cfg(test)]
+pub(super) const TWO_SWITCHES: [(Page, &str); 1] = [(Page::Terminal, "Secure Keyboard Entry")];
+
+/// The switches whose row keeps its own door although the switch is drawn on it: the switch is one of several controls of the row and not the row's own, so its command is no door to the
+/// row. The fade of the panes has the switch of the window's fade beside its choices (`pane_rows.rs`), and `Enable fade inactive window` does not open the row.
+pub(super) const STAYS_LISTED: [&str; 1] = ["fade-window-inactive"];
+
 /// The row of the page that `switch` is drawn on, in the table of doors: none for a switch that `its_rows` has no line for, or whose row the table of doors does not have.
 pub(crate) fn row_of(switch: &switches::Switch) -> Option<&'static Door> {
     let (_, title) = its_rows().iter().find(|(id, _)| *id == switch.id)?;
@@ -96,7 +104,7 @@ pub(crate) fn row_of(switch: &switches::Switch) -> Option<&'static Door> {
 /// Whether a switch of the palette (`Enable bell`) is drawn on this row of `page` already: the command acts on the row at once, so a line that only opened the page at it would be two lines
 /// for one thing (two ways in to one command). Only the row that a switch is bound to (`row_of`) is covered, and only on the page that the switch is on.
 pub(super) fn covered_by_a_switch(page: Page, title: &str) -> bool {
-    switches::SWITCHES.iter().any(|switch| row_of(switch).is_some_and(|door| door.page == page && door.title == title))
+    switches::SWITCHES.iter().filter(|switch| !STAYS_LISTED.contains(&switch.id)).any(|switch| row_of(switch).is_some_and(|door| door.page == page && door.title == title))
 }
 
 /// The doors that no command is the door to already, for a window of this system: a row that only a Mac's page draws has none where the page is a Windows one.

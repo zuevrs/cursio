@@ -1,4 +1,4 @@
-//! The rows that Windows does not have at all (`build208_win_words_and_dead_rows`, w1 and w2): Secure Keyboard Entry and Protect password prompts of the
+//! The rows that Windows does not have at all (`build208_win_words_and_dead_rows`, w1 and w2): Secure Keyboard Entry of the
 //! Terminal page, and the click on the menu bar icon, of the Keyboard page. They are a Mac's: a lock that the Mac's own keyboard layer keeps, what a click on the icon of its menu
 //! bar does. Where the pages are drawn as Windows draws them they are not drawn and the search is not given them, so that no control stands there that does nothing and no search finds
 //! a row that is not there; where they are drawn as a Mac draws them, every one is there. (The Menu bar icon of the General page and Open Cursio at login were two more until
@@ -11,9 +11,9 @@ use crate::settings_search::{Entry, rank};
 use crate::settings_ui::mac_only;
 
 /// Each of them: the page that has it on a Mac, and its title.
-const THEM: [(Page, &str); 3] = [
+// Mended to the NEW fact (fewer rows): `Protect password prompts` is a choice of the row `Secure Keyboard Entry` (Passwords), so it is no row of its own and is not on this list.
+const THEM: [(Page, &str); 2] = [
     (Page::Terminal, "Secure Keyboard Entry"),
-    (Page::Terminal, "Protect password prompts"),
     // Mended to the NEW fact (build300, items 1 and 3): the menu bar icon and the login item are drawn on Windows now (the tray icon, the `Run` value), so they are not here.
     (Page::Shortcuts, "Menu bar click"),
 ];
@@ -72,7 +72,7 @@ fn a_search_for_the_menu_bar_or_the_lock_of_the_keyboard_finds_their_rows_on_a_m
     assert!(mac.contains(&"General: Show app icon".to_string()), "a Mac finds the row by its name: {mac:?}");
     assert!(mac.contains(&"Keyboard: Menu bar click".to_string()), "and the row of its click, on the page that is called Keyboard: {mac:?}");
     assert!(found_by(&plan, "secure keyboard").contains(&"Terminal: Secure Keyboard Entry".to_string()));
-    assert!(found_by(&plan, "password prompts").contains(&"Terminal: Protect password prompts".to_string()));
+    assert!(found_by(&plan, "password").contains(&"Terminal: Secure Keyboard Entry".to_string()), "the words of the old row of the password prompts find the one row that has them now");
     // Mended to the NEW fact (the calm General page): the login item's row is `Open at login`.
     assert!(found_by(&plan, "login item").contains(&"General: Open at login".to_string()));
     // The row that the View menu's line brings back is found by that menu on a Mac (a PC has none, so its words leave `menu` out, `terminal_page::TAB_LIST_WORDS_PC`).
@@ -101,11 +101,8 @@ fn the_page_and_the_palette_say_one_thing_about_the_lock_of_the_keyboard() {
         Command::ToggleSecureKeyboardEntry.only_on_a_mac(),
         "the row of the page and the command of the palette are both a Mac's, or neither"
     );
-    assert_eq!(
-        mac_only::absent_on(true, Page::Terminal, "Protect password prompts"),
-        mac_only::switch_is_a_macs("auto-secure-input"),
-        "the row and the switch that the palette would make a command of are both a Mac's, or neither"
-    );
+    // Mended to the NEW fact: the switch of the password prompts is a choice of the row above, and it is still a Mac's alone where the palette would make a command of it.
+    assert!(mac_only::switch_is_a_macs("auto-secure-input"), "the switch that the palette would make a command of is a Mac's");
     for (page, title) in THEM {
         assert!(mac_only::absent_on(true, page, title), "{title} is hidden on Windows");
         assert!(!mac_only::absent_on(false, page, title), "{title}: a Mac and Linux draw every row");

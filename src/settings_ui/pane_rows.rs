@@ -11,23 +11,17 @@ pub(super) const AUTOBALANCE: (&str, &str) = (
     "autobalance auto balance equalize even same size equal split pane panes resize open close new automatic share width height divider drag",
 );
 
-/// The row of the fade of the panes that do not have the keyboard.
+/// The row of the fade of the panes that do not have the keyboard: what part of a pane fades, how much, and whether every pane fades while the window is behind another. What it says under its
+/// title and the words a search for it goes by: the amount and the window's switch are controls of this row, so the search finds the row by their words too.
 pub(super) const FADE: (&str, &str) = (
     tr_const!("Dims panes without the keyboard: Surface is frame and head, Content is what is inside"),
-    "fade inactive panes dim dimmed dull surface content both frame head background text screen terminal thread unfocused focus front back less clear not",
+    "fade inactive panes dim dimmed dull surface content both frame head background text screen terminal thread unfocused focus front back less clear not \
+     amount strength light medium strong opacity how much window behind other app away all",
 );
 
-/// The row of how much the fade takes away.
-pub(super) const FADE_AMOUNT: (&str, &str) = (
-    tr_const!("How much of a faded pane is taken away"),
-    "fade amount strength light medium strong opacity dim how much",
-);
-
-/// The row of the fade of every pane while the window is not in front.
-pub(super) const FADE_WINDOW: (&str, &str) = (
-    tr_const!("Draws every pane less clear while another window or app is in front"),
-    "fade window inactive background unfocused behind other app away all panes dim back",
-);
+/// What the amount of the fade and the switch of the window's fade say when their words are rested on.
+pub(super) const FADE_AMOUNT: &str = tr_const!("How much of a faded pane is taken away");
+pub(super) const FADE_WINDOW: &str = tr_const!("Draws every pane less clear while another window or app is in front");
 
 /// The row `Put-away windows` (`put_away_at`, b4149): which corner of the panes the strip of the floating windows that are put away stands in, what it says under its title and the words a search for it goes by.
 pub(super) const PUT_AWAY: (&str, &str) = (
@@ -35,31 +29,20 @@ pub(super) const PUT_AWAY: (&str, &str) = (
     "put away windows floating minimized minimised hidden strip capsules chips taskbar corner bottom top left right panes where",
 );
 
-/// The switch that draws the line round the pane that has the keyboard, or leaves it out, and the words a search for it goes by.
+/// The row of the line round the pane that has the keyboard: what it says under its title and the words a search for it goes by. The colour is the row's own control (the theme's three and the six
+/// hues of the palette, and `Off` before them); the thickness, the opacity and the movement are the controls that stand beside it while the line is on, so the search finds the row by their words too.
 pub(super) const BORDER_ON_ABOUT: &str = tr_const!("Draws a line round the pane that has the keyboard; off, every pane looks alike");
-pub(super) const BORDER_ON_WORDS: &str = "focus border highlight active pane edge edges outline line on off show hide switch keyboard front";
+pub(super) const BORDER_ON_WORDS: &str = "focus border highlight active pane edge edges outline line on off show hide switch keyboard front colour color accent text default theme palette red green \
+     yellow blue magenta cyan hue round thickness strength width thin normal strong thick opacity transparency transparent faint fainter alpha percent animate animation motion fade glide slide \
+     move none reduce motion system settings accessibility";
 
-/// The arrows that say how much of its colour that line is drawn with.
+/// What the words of the line's thickness and opacity say when they are rested on.
 pub(super) const BORDER_OPACITY_ABOUT: &str = tr_const!("How much of its color the line is drawn with, from 10% to 100%");
-pub(super) const BORDER_OPACITY_WORDS: &str = "focus border highlight opacity transparency transparent faint fainter strength alpha percent line pane edge";
+pub(super) const BORDER_STRENGTH: &str = tr_const!("How thick that line is: one, two or three points");
 
-/// The rows of the line round the pane that has the keyboard: its colour (one key, one list of nine words: the theme's own three and the six hues of the
-/// palette, which were a second row before `pack_settings_same_thing_twice_1129`), how thick it is, and how it moves.
-pub(super) const BORDER_COLOUR: (&str, &str) = (
-    tr_const!("The theme's own, its accent or its text color, or a color of the terminal's palette"),
-    "focus border highlight active pane edge outline line colour color accent text default theme keyboard front palette red green yellow blue magenta cyan hue round",
-);
-pub(super) const BORDER_STRENGTH: (&str, &str) = (
-    tr_const!("How thick that line is: one, two or three points"),
-    "focus border highlight active pane edge outline line strength thickness width thin normal strong thick",
-);
 /// The last words are Rex's "Animations are disabled by the Reduce Motion option in System Settings": the line is at the new pane at once wherever
-/// the window moves less (`focus_border.rs`, `widgets::moves`), and a person who chose Fade or Glide and sees nothing move is told why. The words
-/// of the search have `reduce motion`.
-pub(super) const BORDER_ANIMATION: (&str, &str) = (
-    tr_const!("Fade crosses over, Glide slides, None jumps; so does Reduce motion in System Settings"),
-    "focus border highlight active pane edge outline line animate animation motion fade glide slide move none reduce motion system settings accessibility",
-);
+/// the window moves less (`focus_border.rs`, `widgets::moves`), and a person who chose Fade or Glide and sees nothing move is told why.
+pub(super) const BORDER_ANIMATION: &str = tr_const!("Fade crosses over, Glide slides, None jumps; so does Reduce motion in System Settings");
 
 /// What the row `Highlight movement` says under its title, as the system that the window runs on says it: the last words are the system's own switch for less motion, which a
 /// Mac keeps in System Settings under Reduce motion and Windows does not call that. The row and the search's copy of it read it from here.
@@ -72,7 +55,7 @@ pub(super) fn border_animation_about_as(windows: bool) -> &'static str {
     if windows {
         tr!("Fade crosses over, Glide slides, None jumps; so does the system's less-motion setting")
     } else {
-        tr!(BORDER_ANIMATION.0)
+        tr!(BORDER_ANIMATION)
     }
 }
 
@@ -98,13 +81,20 @@ impl SettingsView {
             Pick::FadeInactive,
             cx,
         );
-        // The amount does nothing while no pane is set to fade, so the row is not drawn then (`hung.rs`).
         let amount = self.segments("fade-amount", &FADE_STEPS, fade_step(self.config.fade_amount), Pick::FadeAmount, cx);
         let window = self.switch("fade-window-inactive", self.config.fade_window_inactive, Pick::FadeWindowInactive, cx);
-        // One key holds the colour and ONE row chooses it: the whole table of `FocusBorderColor` (nine words, so a list under a chip), the theme's own colours first and the hues of the palette after them.
-        let colour = self.segments_said("focus-border-colour", &FocusBorderColor::ALL.map(|colour| (colour.label(), colour)), self.config.focus_border_color, Pick::FocusBorderColor, cx);
+        // ONE row for the fade: what fades, how much (not while nothing fades, `hung.rs`), and whether every pane fades while the window is behind another.
+        let fading = self.control_lines(vec![
+            [Some(fade.into_any_element()), hung::something_fades(&self.config).then(|| self.captioned(tr!("Amount"), Some(tr!(FADE_AMOUNT)), amount))].into_iter().flatten().collect(),
+            vec![self.captioned(tr!("In background"), Some(tr!(FADE_WINDOW)), window)],
+        ]);
+        // ONE row for the line round the pane in front. Its first control is a list of what the line is drawn in, with `Off` before the nine colours (`Pick::FocusLine`: off writes `focus_border`
+        // alone, so the colour that was chosen is there when the line is turned on again); the thickness, the opacity and the movement are not drawn while the line is off (`hung::line_is_drawn`).
         let line_on = self.config.focus_border;
-        let line_switch = self.switch("focus-border", line_on, Pick::FocusBorder, cx);
+        let line_looks: Vec<(&'static str, Option<FocusBorderColor>)> =
+            std::iter::once((tr_const!("Off"), None)).chain(FocusBorderColor::ALL.map(|colour| (colour.label(), Some(colour)))).collect();
+        let colour = self.segments_said("focus-border-colour", &line_looks, line_on.then_some(self.config.focus_border_color), Pick::FocusLine, cx);
+        merged::stands_for_switch("focus-border", Pick::FocusBorder(true), Pick::FocusBorder(false), line_on);
         // The opacity goes by a tenth, from the tenth that is nearest to what the file says (it may say any number of the range); an arrow that has nowhere to go is dimmed.
         let said = self.config.focus_border_opacity;
         let opacity = self.stepper_walk(
@@ -118,7 +108,7 @@ impl SettingsView {
         );
         let strength = self.segments_said(
             "focus-border-strength",
-            &FocusBorderStrength::ALL.map(|strength| (tr!(strength.label()), strength)),
+            &FocusBorderStrength::ALL.map(|strength| (strength.label(), strength)),
             self.config.focus_border_strength,
             Pick::FocusBorderStrength,
             cx,
@@ -130,8 +120,14 @@ impl SettingsView {
             Pick::FocusBorderAnimation,
             cx,
         );
+        // One control to a line, so that the row has the same shape in every language (a Russian word is wider than an English one) and its title stays at the left of the stack.
+        let highlight = self.control_stack(vec![
+            vec![self.stacked(tr!("Color"), None, colour)],
+            if line_on { vec![self.stacked(tr!("Thickness"), Some(tr!(BORDER_STRENGTH)), strength)] } else { Vec::new() },
+            if line_on { vec![self.stacked(tr!("Opacity"), Some(tr!(BORDER_OPACITY_ABOUT)), opacity)] } else { Vec::new() },
+            if line_on { vec![self.stacked(tr!("Movement"), Some(border_animation_about()), animation)] } else { Vec::new() },
+        ]);
         let rest = self.switch("pane-buttons-at-rest", self.config.pane_buttons_at_rest, Pick::PaneButtonsAtRest, cx);
-        // What is said of the line (its colour, thickness, opacity and movement) is not drawn while the line is off (`hung.rs`).
         let follows = self.switch("focus-follows-mouse", self.config.focus_follows_mouse, Pick::FocusFollowsMouse, cx);
         // The corner of the strip of the windows that are put away (`put_away_at`): four words, so a list under a chip, as every choice of more than three words is.
         let put_away = self.segments(
@@ -145,17 +141,11 @@ impl SettingsView {
             Item::Heading(tr!("Panes")),
             self.row(tr!("Keep panes even"), tr!(AUTOBALANCE.0), AUTOBALANCE.1, autobalance),
             self.row(tr!("Buttons at rest"), tr!(PANE_BUTTONS_REST_ABOUT), PANE_BUTTONS_REST_WORDS, rest),
-            self.row(tr!("Fade inactive panes"), tr!(FADE.0), FADE.1, fade),
-            self.row(tr!("Fade amount"), tr!(FADE_AMOUNT.0), FADE_AMOUNT.1, amount),
-            self.row(tr!("Fade inactive window"), tr!(FADE_WINDOW.0), FADE_WINDOW.1, window),
+            self.row_tall(tr!("Fade inactive panes"), tr!(FADE.0), FADE.1, fading),
             // Where the strip of the floating windows that are put away stands (`put_away_at`, b4149): the last row of the card, so that nothing above it moves.
             self.row(tr!("Put-away windows"), tr!(PUT_AWAY.0), PUT_AWAY.1, put_away),
             Item::Heading(tr!("Active pane")),
-            self.row(tr!("Highlight active pane"), tr!(BORDER_ON_ABOUT), BORDER_ON_WORDS, line_switch),
-            self.row(tr!("Highlight color"), tr!(BORDER_COLOUR.0), BORDER_COLOUR.1, colour),
-            self.row(tr!("Highlight thickness"), tr!(BORDER_STRENGTH.0), BORDER_STRENGTH.1, strength),
-            self.row(tr!("Highlight opacity"), tr!(BORDER_OPACITY_ABOUT), BORDER_OPACITY_WORDS, opacity),
-            self.row(tr!("Highlight movement"), border_animation_about(), BORDER_ANIMATION.1, animation),
+            self.row_tall(tr!("Highlight active pane"), tr!(BORDER_ON_ABOUT), BORDER_ON_WORDS, highlight),
             self.row(tr!("Focus follows mouse"), tr!(FOCUS_MOUSE.0), FOCUS_MOUSE.1, follows),
         ]
     }

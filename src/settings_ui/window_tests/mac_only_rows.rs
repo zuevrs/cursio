@@ -44,7 +44,8 @@ impl Drop for PretendWindows {
 // keys (`build218_win_thread_comes_up`, t7): a Mac draws their controls, and a Windows page draws no row for either (`ABSENT`), so they are ten. Mended to the NEW fact (build300,
 // items 1 to 3): `Show Cursio`, `Answer agents`, `Next waiting agent` and the row of the icon are not a Mac's alone now (`the_four_keys_...` below holds them), so they are six.
 // And (item 5) `Quick Entry`'s key is not either: a PC brings the small bar with it, so they are five.
-const THEM: [(Page, MacOnly, &[&str]); 5] = [
+// Mended to the NEW fact (fewer rows): the two rows of the lock on what is typed are one row with a choice of three words (`secure-keyboard-entry-off`, `-passwords`, `-always`), so they are four.
+const THEM: [(Page, MacOnly, &[&str]); 4] = [
     (Page::Shortcuts, MacOnly::MenuBarClick, &["menubar-click-quick-entry", "menubar-click-menu"]),
     (Page::Shortcuts, MacOnly::RegionKey, &["shortcut-3", "region-talk"]),
     // MENDED to the new fact: the row `Language` has a fourth word, `Automatic`, so it is a list under the chip `select-voice-language` and not a segment (`voice-language-system`), and the
@@ -54,8 +55,7 @@ const THEM: [(Page, MacOnly, &[&str]); 5] = [
         MacOnly::Dictation,
         &["dictation", "voice-mode-hold", "voice-mode-toggle", "voice-send", "voice-device", "select-voice-language", "voice-input-open", "shortcut-1"],
     ),
-    (Page::Terminal, MacOnly::SecureKeyboardEntry, &["secure-keyboard-entry"]),
-    (Page::Terminal, MacOnly::PasswordPrompts, &["auto-secure-input"]),
+    (Page::Terminal, MacOnly::SecureKeyboardEntry, &["secure-keyboard-entry-off", "secure-keyboard-entry-passwords", "secure-keyboard-entry-always"]),
 ];
 
 /// What each page draws of the four, once as the system of the test has the pages and once as Windows does: the controls only where they work, the
@@ -97,7 +97,7 @@ fn on_windows_the_key_of_the_screen_and_dictation_have_the_one_line_and_no_contr
 }
 
 #[gpui_kit::test]
-fn on_a_mac_the_same_five_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
+fn on_a_mac_the_same_four_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
     each_page_draws(cx, false);
 }
 
