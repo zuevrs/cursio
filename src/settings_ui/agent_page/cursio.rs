@@ -431,8 +431,8 @@ impl SettingsView {
         Some(self.more_line(format!("settings-small-job-{}", choice.key), line))
     }
 
-    /// The account menu in the head: a chip with the account in use, a list of the accounts with `Add account` after them. A pick of an account moves to it; `Add account` opens the form of
-    /// the frame `Cursio in <Agent>`. None for an agent with no accounts and for one that is not here.
+    /// The account menu beside the title of the part `Accounts`: a chip with the account in use, a list of the accounts with `Add account` after them. A pick of an account moves to it; `Add account`
+    /// opens the form of the part. None for an agent with no accounts and for one that is not here.
     pub(super) fn agent_page_account(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let product = account_row::product_of(row.entry).filter(|_| row.state != State::NotFound)?;

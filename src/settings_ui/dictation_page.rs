@@ -88,7 +88,7 @@ impl SettingsView {
         let voice_device = self.switch("voice-device", voice.on_device, Pick::DictationOnDevice, cx);
         let mut rows = calm::calmed_all(vec![
             self.row(tr!(KEY_MODE_TITLE), "", KEY_MODE_WORDS, voice_mode),
-            self.row(tr!(SEND_TITLE), page_words::SENDS_AT_ONCE, SEND_WORDS, voice_send),
+            self.row(tr!(SEND_TITLE), tr!(page_words::SENDS_AT_ONCE), SEND_WORDS, voice_send),
         ]);
         rows.push(self.calm_row(calm::Row::new(DEVICE_TITLE).hint(DEVICE_ABOUT).words(DEVICE_WORDS), voice_device));
         rows.push(self.send_words_row(window, cx));

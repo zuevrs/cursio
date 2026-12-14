@@ -240,7 +240,7 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     let before = drawn(cx, handle);
     let y1_before = before.at("machine-row-1").y;
     let y2_before = before.at("machine-row-2").y;
-    let y_add_before = before.at("add-machine").y;
+    let y_add_before = before.at("machine-add-open").y;
 
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
@@ -270,7 +270,7 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     assert!(after.has("machine-told-0") && after.has("machine-told-1"), "the two that were refused say why");
     // The one that answered that it is ready has nothing more to say: it is one line, and gives the room back, once.
     assert!(!after.has("machine-told-2"), "a computer that is ready says nothing under its line");
-    assert!(same(after.at("add-machine").y, y_add_before - crate::settings_ui::computers::ANSWER_ROOM), "the room of the answer that was ready went back: {} against {y_add_before}", after.at("add-machine").y);
+    assert!(same(after.at("machine-add-open").y, y_add_before - crate::settings_ui::computers::ANSWER_ROOM), "the room of the answer that was ready went back: {} against {y_add_before}", after.at("machine-add-open").y);
 
     // The lines are shut: the unreached computers have no watch, ports, files or meters, and the reached one has them only once pressed.
     for gone in [
@@ -308,11 +308,11 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     let with_raw = drawn(cx, handle);
     assert!(with_raw.has("machine-raw-1"), "what ssh said is under the press");
 
-    // Opening the menu on the reached computer reveals Watch, Agents, Update Cursio, Ports and Files without moving add-machine.
+    // Opening the menu on the reached computer reveals Watch, Agents, Update Cursio, Ports and Files without moving machine-add-open.
     // The two open lines are taller by the row of the picture and the switch for the tab list (b3510, b3512), so the button of the menu may be under the
-    // window's edge: the page is taken to it before the place of add-machine is read, and the press lands on the button and not on what is on top of it.
+    // window's edge: the page is taken to it before the place of machine-add-open is read, and the press lands on the button and not on what is on top of it.
     super::keyboard_page::point_at(cx, handle, &view, "more-machine-2");
-    let y_add_open = drawn(cx, handle).at("add-machine").y;
+    let y_add_open = drawn(cx, handle).at("machine-add-open").y;
     click(cx, handle, "more-machine-2");
     let with_menu = drawn(cx, handle);
     for in_menu in [
@@ -325,5 +325,5 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     ] {
         assert!(with_menu.has(in_menu), "{in_menu} should be in controls when the row menu is open");
     }
-    assert_eq!(with_menu.at("add-machine").y, y_add_open, "opening the floating row menu should not move add-machine");
+    assert_eq!(with_menu.at("machine-add-open").y, y_add_open, "opening the floating row menu should not move machine-add-open");
 }

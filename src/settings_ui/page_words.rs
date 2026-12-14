@@ -26,7 +26,7 @@ pub(super) const TOOLS_FOUND_AT_START: &str =
 
 /// What the one box of a new computer says while it is empty. It is read whole in the box at the width of a small window (640 points),
 /// where the one it had before ("me@mini.local, or a name from your ssh config", with a box for the name beside it) was cut in the middle
-/// of a word (`P2-13`); the name is behind `Name it` now, so that the box has the room.
+/// of a word (`P2-13`); the name is asked for only where the one made from this is taken, so that the box has the room.
 pub(super) const MACHINE_HOST_HINT: &str = tr_const!("user@host, or a name from your ssh config");
 
 /// What is behind the row of a computer, said as the words a person looks for it by: the forwards of its ports, the files that go to it and

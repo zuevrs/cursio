@@ -154,15 +154,6 @@ fn end_and_a_page_on_go_to_the_last_word_and_stay_there(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
-fn name_it_on_the_computers_page_has_the_look_of_the_select_chip(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Computers, &Config::default());
-    let boxes = drawn(cx, handle);
-    let name_it = boxes.at("machine-name-open");
-    assert!(same(name_it.h, controls::CONTROL), "a control tall, as the select's chip is: {name_it:?}");
-    assert!(name_it.w >= controls::SELECT_LEAST - 0.5, "as wide as the chip at the least: {name_it:?}");
-}
-
-#[gpui_kit::test]
 fn the_tab_key_comes_to_the_chip_named_by_its_row_and_an_arrow_opens_the_list_from_the_keyboard(cx: &mut TestAppContext) {
     let (_guard, handle, view) = terminal(cx);
     drawn(cx, handle);

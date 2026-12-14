@@ -19,7 +19,7 @@ const QUICK_TERMINAL: &str = "the quick terminal is a panel of a Mac's alone so 
 const FILE_ADDRESS: &str = "the step gives each path as the address `file://` and the path that a Mac's Services menu hands over, and a Windows path is not read in that form, so no file is found";
 
 /// Every step of the harness, in order of name, with `works` or why not.
-const STEPS: [(&str, &str); 143] = [
+const STEPS: [(&str, &str); 144] = [
     ("action", WORKS),
     ("active", WORKS),
     ("answer_paths", WORKS),
@@ -148,6 +148,9 @@ const STEPS: [(&str, &str); 143] = [
     ("settingsshot", WORKS),
     ("settingsterminalcommand", WORKS),
     ("settingstype", WORKS),
+    // Mended to the new fact: the table is 141 rows, not 140, with `settingstyping`, which types words into the field of a Settings page that has the keyboard, by the field's own input;
+    // it is made of arms that a Windows build has, and has not been run on a PC yet.
+    ("settingstyping", WORKS),
     ("sever", WORKS),
     // Mended to the new fact: the table is 139 rows, not 138, with `shortcutchange`, which gives the data folder of an offscreen run a record of an older version so that the line about changed keys asks; the
     // record is a file of Cursio's own and nothing of the system takes part, and the step has not been run on a PC yet.

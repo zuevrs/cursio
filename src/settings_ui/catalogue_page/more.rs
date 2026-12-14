@@ -369,13 +369,16 @@ impl SettingsView {
         // The words said in the Threads, which the one search finds a message by: an index on the disk, kept apart from the checkpoints'.
         let search_threads = self.switch("search-threads", config.search_threads(), Pick::SearchThreads, cx);
         inside.push(words_named(self.calm_says(tr!(SEARCH_THREADS), Some(SharedString::from(search_threads_about())), SEARCH_THREADS_WORDS, search_threads), "settings-words-search-threads"));
-        // What the plans leave to Settings, for every agent: how the bars say what is left, whether the tab list has a line for each plan, what a Task may cost, and what the agents used lately (each agent's own
-        // plan is in the part `Usage and limits` of its card). Plans are read from this computer's agents only, which a window in front that is another computer says first.
+        // What the plans leave to Settings, for every agent: what the agents used lately, and the three settings of the plans (how the bars say what is left, whether the tab list has a line for each plan,
+        // what a Task may cost). The three stand at the end of the part `Usage and limits` of the card of an agent that tells a plan; only where none does they stand here, so that they can be reached.
+        // Plans are read from this computer's agents only, which a window in front that is another computer says first.
         inside.push(calm::part_title(tr!(PLAN_PART), &theme));
         if self.subs.source.place.is_some() {
             inside.push(Item::About(tr!(crate::settings_ui::subscriptions_page::HERE_ONLY)));
         }
-        inside.extend(self.plan_settings(cx));
+        if !self.plan_settings_on_cards() {
+            inside.extend(self.plan_settings(cx));
+        }
         inside.push(self.used_item(cx));
         // The agents of the person's own: the form of one, the programs that are followed, the ones the palette starts, the profiles and the finder (the two cards that stood under the group above the fold), the line that
         // says the agents on another computer are set up there, and the way out of every agent at once, which stands last: it undoes what the page's Set up did (the way in to every agent at once is the first line of

@@ -9,10 +9,10 @@ use crate::accounts;
 use crate::sessions::Product;
 use std::path::PathBuf;
 
-/// What the row says above the two choices.
+/// What the row is for, on the tip of the line that says which account each works on.
 const PROJECT_ABOUT: &str = tr_const!("A project can work on an account of its own, and stays on it at a limit. Every other folder works on the one in use.");
-/// The choice that gives the project no account of its own.
-pub(in crate::settings_ui) const SAME_ACCOUNT: &str = tr_const!("Same as the one in use");
+/// The choice that gives the project no account of its own: short, because a chip is 160 points at the most and holds the word it shows.
+pub(in crate::settings_ui) const SAME_ACCOUNT: &str = tr_const!("The one in use");
 /// What the agent is on where no account is in use.
 const OWN_LOGIN: &str = tr_const!("the login the agent has by itself");
 
@@ -118,8 +118,15 @@ impl SettingsView {
             Some(own) => tr_f!("{project} works on {account}. Every other folder works on {other}.", project = label, account = own, other = in_use),
             None => tr_f!("{project} works on the one in use: {account}.", project = label, account = in_use),
         };
+        // What the row is for is on the tip of its one line: the foot of the part says one thing, which project works on which account.
         let line = named(
-            div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(line)),
+            div()
+                .id(SharedString::from(format!("agent-account-project-tip-{slug}")))
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(theme.text_dim)
+                .tooltip(widgets::tip_of(tr!(PROJECT_ABOUT).to_string(), None, theme))
+                .child(SharedString::from(line)),
             move || format!("agent-account-project-line-{slug}"),
         );
         Some(
@@ -127,7 +134,6 @@ impl SettingsView {
                 .flex()
                 .flex_col()
                 .gap(px(controls::SM))
-                .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(PROJECT_ABOUT)))
                 .child(div().flex().flex_wrap().items_center().gap_x(px(controls::SM)).gap_y(px(controls::SM)).child(project).child(account))
                 .child(line),
         )

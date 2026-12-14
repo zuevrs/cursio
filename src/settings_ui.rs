@@ -243,6 +243,8 @@ mod typed_paths;
 mod shortcut_change;
 // The kit of forms: the row that holds a line to type, the actions inside its field, the line that tells how a thing stands.
 mod form;
+// Every field of the window in one list, and the one way a script types into the field that has the keyboard (`settingstyping`).
+mod typing;
 
 /// What the bar's popover of the automations asks `SettingsView::show_schedules` for when it wants the empty form and not the form of a
 /// template (whose place in `schedule_form::TEMPLATES` is what it is asked for otherwise).
@@ -1476,7 +1478,7 @@ impl SettingsView {
     pub fn new(config: &Config, theme: Theme, chosen: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let program = cx.new(|cx| Field::new(tr!("A program, like my-agent"), theme, 13.0, window, cx));
         let history_file = cx.new(|cx| {
-            let mut field = Field::new(tr!("Where the shell keeps it, like ~/.cache/zsh/history"), theme, 13.0, window, cx);
+            let mut field = Field::new(tr!("For example: ~/.cache/zsh/history"), theme, 13.0, window, cx);
             field.preset(&config.terminal.history_file, window, cx);
             field
         });
@@ -1500,8 +1502,9 @@ impl SettingsView {
             field
         });
         let this_mac_name = cx.new(|cx| {
-            // The grey hint is what the system calls this computer, as Rex Beta's label field shows it: the name a person would give it first.
-            let mut field = Field::new(crate::osc::this_mac(), theme, 13.0, window, cx);
+            // The grey hint is what the person's own settings call this computer, as Rex Beta's label field shows it: the name a person would give it first, and not what the network calls it (that
+            // may be an address).
+            let mut field = Field::new(crate::osc::this_mac_as_named(), theme, 13.0, window, cx);
             field.preset(&config.this_mac_name, window, cx);
             field
         });
@@ -1768,6 +1771,8 @@ impl SettingsView {
     pub fn show_machines(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Computers, window, cx);
         self.connecting = None;
+        // The door is asked to add one: the form stands open in place of the button.
+        self.computers.adding = true;
         let focus = self.machine_host.read(cx).focus.clone();
         window.focus(&focus, cx);
         // The field is under the list of computers: the page is taken to it where the list is long.
@@ -1775,8 +1780,9 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Usage and limits (the palette's row, the `...` menu's line): the page of the agents, taken to the first of the three settings of the plans, which stand with what the agents used in the fold More of that
-    /// page (the fold opens), and each agent's card has what its plan has left.
+    /// Usage and limits (the palette's row, the `...` menu's line): the page of the agents, taken to the first of the three settings of the plans. They stand at the end of the plan part of the card of an agent
+    /// that tells a plan, and the door lands on that card: the agent of the Thread in front where it has one, else the agent shown last, else the first that has one. Where no agent has a plan part they
+    /// stand in the fold More of the list of the agents (the fold opens).
     pub fn show_subscriptions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_setting_row(Page::Agents, subscriptions_page::SHOW_LEFT, None, window, cx);
     }
@@ -2036,55 +2042,7 @@ impl SettingsView {
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
-            for field in [
-                &self.program,
-                &self.agent_name,
-                &self.agent_command,
-                &self.machine_name,
-                &self.machine_host,
-                &self.history_file,
-                &self.terminal_command,
-                &self.this_mac_name,
-                &self.keys_filter,
-                &self.send_words,
-                &self.fallback,
-                &self.root_field,
-                &self.search,
-                &self.own_filter,
-            ] {
-                field.update(cx, |field, cx| field.set_theme(theme, cx));
-            }
-            for field in self.selection.all() {
-                field.update(cx, |field, cx| field.set_theme(theme, cx));
-            }
-            for field in self.fields.all() {
-                field.update(cx, |field, cx| field.set_theme(theme, cx));
-            }
-            for field in self.computers.all_fields() {
-                field.update(cx, |field, cx| field.set_theme(theme, cx));
-            }
-            for field in self.library.fields() {
-                field.update(cx, |field, cx| field.set_theme(theme, cx));
-            }
-            self.customize.field().update(cx, |field, cx| field.set_theme(theme, cx));
-            for field in self.catalogue.themed_fields() {
-                field.update(cx, |field, cx| field.set_theme(theme, cx));
-            }
-            // The fields of the page of an agent: the model id and the program.
-            for field in self.catalogue.texts.fields() {
-                field.update(cx, |field, cx| field.set_theme(theme, cx));
-            }
-            for field in self.worktree_commands.fields() {
-                field.update(cx, |field, cx| field.set_theme(theme, cx));
-            }
-            for field in self.schedules.form.fields() {
-                field.update(cx, |field, cx| field.set_theme(theme, cx));
-            }
-            // The Plugins page makes its fields when the page opens and keeps them: the one that installs and one for each text setting.
-            for field in self.plugins.install_field.iter().chain(self.plugins.fields.values()) {
-                field.update(cx, |field, cx| field.set_theme(theme, cx));
-            }
-            if let Some(field) = self.console_field() {
+            for field in self.every_field() {
                 field.update(cx, |field, cx| field.set_theme(theme, cx));
             }
             cx.notify();
@@ -2112,9 +2070,11 @@ impl SettingsView {
 
     /// Types into the fields of another computer: its name, or where ssh goes.
     pub fn type_machine(&mut self, host: bool, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // What is typed is typed in the form, so the form is open.
+        self.computers.adding = true;
         let field = if host { &self.machine_host } else { &self.machine_name };
         field.update(cx, |field, cx| field.type_text(text, window, cx));
-        // A name that is typed is a name that is shown: the field is behind `Name it` until something is in it.
+        // A name that is typed is a name that is shown: the field stands under the address only where there is a name in it.
         if !host && !text.is_empty() {
             self.computers.name_open = true;
             cx.notify();
@@ -2673,7 +2633,17 @@ impl SettingsView {
             Ok(one) => one,
             Err(refused) => {
                 if refused.name_made {
+                    // The name that was made from the address is the one that is taken, so it is put in the box of the name, selected and with the keyboard: the line under the box says "that name",
+                    // and a box that stood empty named nothing the person could see or change.
+                    let made = computers::name_from_host(&host);
                     self.computers.name_open = true;
+                    self.machine_name.update(cx, |field, cx| {
+                        field.clear(window, cx);
+                        field.type_text(&made, window, cx);
+                        field.select_all(window, cx);
+                    });
+                    let focus = self.machine_name.read(cx).focus.clone();
+                    window.focus(&focus, cx);
                 }
                 self.machine_note = Some(refused.note);
                 cx.notify();
@@ -2682,6 +2652,8 @@ impl SettingsView {
         };
         self.machine_note = None;
         self.computers.name_open = false;
+        // The computer is on the list: the button is back under it, with how the computer is reached.
+        self.computers.adding = false;
         for field in [&self.machine_name, &self.machine_host] {
             field.update(cx, |field, cx| field.clear(window, cx));
         }
@@ -3047,6 +3019,9 @@ impl SettingsView {
                 } else if in_host && !self.machine_host.read(cx).text().is_empty() {
                     self.machine_note = None;
                     self.machine_host.update(cx, |field, cx| field.clear(window, cx));
+                } else if (in_host || in_machine) && self.computers.adding {
+                    // An empty form is put away, as the form of an account is.
+                    self.machine_form_close(window, cx);
                 } else if in_root && !self.root_field.read(cx).text().is_empty() {
                     self.root_note = None;
                     self.root_field.update(cx, |field, cx| field.clear(window, cx));
@@ -3144,18 +3119,23 @@ impl SettingsView {
                 cx.stop_propagation();
             }
             // The same for another computer, except that its name is not needed: it is made from where ssh goes (`computers::machine_to_add`),
-            // so an empty name box is passed over and is never refused (it was, with "both are needed", which is false of the name).
+            // so an empty name box is passed over and is never refused (it was, with "both are needed", which is false of the name). The name stands under the address and comes last, so where
+            // the address is typed Return in it is the end of the form; where it is not, the keyboard goes to the address first.
             "enter" if in_machine => {
-                let focus = self.machine_host.read(cx).focus.clone();
-                window.focus(&focus, cx);
+                if self.machine_host.read(cx).text().trim().is_empty() {
+                    let focus = self.machine_host.read(cx).focus.clone();
+                    window.focus(&focus, cx);
+                } else {
+                    self.add_machine(window, cx);
+                }
                 cx.stop_propagation();
             }
             "enter" if in_host => {
                 self.add_machine(window, cx);
                 cx.stop_propagation();
             }
-            // The two fields of a form: Tab goes to the other, and Shift-Tab back.
-            "tab" if in_name || in_command || in_machine || in_host => {
+            // The two fields of a form: Tab goes to the other, and Shift-Tab back. The box of a computer's name is there only where it is open: the address has no other to go to before then.
+            "tab" if in_name || in_command || in_machine || (in_host && self.computers.name_open) => {
                 let to = if in_name {
                     &self.agent_command
                 } else if in_command {
@@ -4539,7 +4519,7 @@ impl SettingsView {
     /// while the key is on (`calm::dependents`).
     fn region_talk_row(&self, cx: &mut Context<Self>) -> Vec<Item> {
         calm::dependents(self.config.region.enabled && !mac_only::windows_here(), || {
-            vec![self.row(tr!(keyboard_page::TALK_TITLE), keyboard_page::TALK_ABOUT, "voice microphone region screenshot", self.switch("region-talk", self.config.region.talk, Pick::RegionTalk, cx))]
+            vec![self.row(tr!(keyboard_page::TALK_TITLE), tr!(keyboard_page::TALK_ABOUT), "voice microphone region screenshot", self.switch("region-talk", self.config.region.talk, Pick::RegionTalk, cx))]
         })
     }
 
@@ -4860,7 +4840,7 @@ impl SettingsView {
                         (tr!("Limit reset banner"), page_words::LIMIT_RESET_ABOUT.to_string(), page_words::LIMIT_RESET_WORDS, fold),
                     ]);
                 }
-                entries.push((tr!("Continue after reset"), page_words::LIMIT_GO_ON_ABOUT.to_string(), page_words::LIMIT_GO_ON_WORDS, fold));
+                entries.push((tr!("Continue after reset"), tr!(page_words::LIMIT_GO_ON_ABOUT).to_string(), page_words::LIMIT_GO_ON_WORDS, fold));
                 entries.push((tr!(page_words::LIMIT_NEAR), tr!(page_words::LIMIT_NEAR_ABOUT).to_string(), page_words::LIMIT_NEAR_WORDS, fold));
                 entries
             }
@@ -5240,8 +5220,10 @@ impl SettingsView {
                     (tr!(catalogue_page::more::FENCE_AGENTS), tr!(catalogue_page::more::FENCE_AGENTS_ABOUT).to_string(), catalogue_page::more::FENCE_AGENTS_WORDS, more),
                     (catalogue_page::more::SEARCH_THREADS, catalogue_page::more::search_threads_about().to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
                 ]);
-                // What the plans leave to Settings, for every agent, is a part of the fold: three rows and the Used card (`plan_settings`, `used_item`).
-                entries.extend(self.plan_foot_searchable().into_iter().map(|(title, about, words, _)| (title, about, words, more)));
+                // What the plans leave to Settings, for every agent: the Used card is a part of the fold, and so are the three settings where no agent has a plan part to hold them; where one has, they stand
+                // at the end of that part (`plan_settings_on_cards`) and no fold is opened for them.
+                let on_cards = self.plan_settings_on_cards();
+                entries.extend(self.plan_foot_searchable().into_iter().map(|(title, about, words, _)| (title, about, words, if on_cards && title != tr!(subscriptions_page::USED_LABEL) { None } else { more })));
                 entries.extend([
                     (catalogue_page::more::ADD_AGENT, tr!("The command that runs an agent, as given and never in a shell").to_string(), catalogue_page::more::ADD_AGENT_WORDS, more),
                     (catalogue_page::more::PROGRAMS, tr!("Cursio watches these like the agents it knows").to_string(), catalogue_page::more::PROGRAMS_WORDS, more),

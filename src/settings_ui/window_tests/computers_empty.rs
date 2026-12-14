@@ -1,7 +1,6 @@
 //! Settings, Computers, where there is no computer but this Mac (Rex Beta's Remote Hosts page has a card of that kind): the card of the list says in a picture, a sentence and a line what a
-//! computer is for and shows an address as a real one looks, the field that adds one stands under the card with the words `Add a computer` over it and no button of the same words between them
-//! (b4532: the button only took the person to a field that was drawn right below it; its test, which pressed it, went with it), and the block `SSH agent` stands too, so that a person who has no
-//! computer yet can see that ssh reaches their keys before the first is added.
+//! computer is for and shows an address as a real one looks, the one button that adds one stands under the card (Rex Beta's `Add Remote Host...`) and no second button of the same words is inside it,
+//! and the block `SSH agent` stands too, so that a person who has no computer yet can see that ssh reaches their keys before the first is added.
 
 use super::*;
 use crate::ssh_agent::{Standing, say_in_test};
@@ -12,15 +11,15 @@ fn with_a_computer() -> Config {
 }
 
 #[gpui_kit::test]
-fn a_list_with_only_this_mac_says_what_it_is_for_in_its_card_and_the_field_that_adds_one_is_under_it_with_no_button_between(cx: &mut TestAppContext) {
+fn a_list_with_only_this_mac_says_what_it_is_for_in_its_card_and_the_one_button_that_adds_one_is_under_it_and_none_is_in_it(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = computers_window(cx, &Config::default());
     let boxes = drawn(cx, handle);
-    for name in ["machine-list", "computers-empty", "machine-host"] {
+    for name in ["machine-list", "computers-empty", "machine-add-open"] {
         assert!(boxes.has(name), "{name} is drawn: {:?}", boxes.0.keys().filter(|name| name.starts_with("machine") || name.starts_with("computers")).collect::<Vec<_>>());
     }
-    let (card, empty, field) = (boxes.at("machine-list"), boxes.at("computers-empty"), boxes.at("machine-host"));
+    let (card, empty, field) = (boxes.at("machine-list"), boxes.at("computers-empty"), boxes.at("machine-add-open"));
     assert!(empty.y >= card.y && empty.bottom() <= card.bottom() + 1.0 && empty.x >= card.x - 1.0 && empty.right() <= card.right() + 1.0, "the words are in the card: {empty:?} in {card:?}");
-    assert!(field.y >= card.bottom() - 1.0, "the field that adds one stands under the card: {field:?} under {card:?}");
+    assert!(field.y >= card.bottom() - 1.0, "the button that adds one stands under the card: {field:?} under {card:?}");
     assert!(!boxes.has("computers-add-first"), "a button of the same words as the block under it is the same thing twice: {:?}", boxes.0.keys().filter(|name| name.starts_with("computers")).collect::<Vec<_>>());
 }
 

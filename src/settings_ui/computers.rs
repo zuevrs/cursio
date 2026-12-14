@@ -50,6 +50,10 @@ const SUGGESTION_LINE: f32 = 17.0;
 /// How far the words over the names are from them.
 const SUGGESTION_GAP: f32 = 4.0;
 
+/// How far under the card of the list the button that adds a computer stands (and the form that takes its place): less than half the room between the sections of a page, so that it is read
+/// as the last line of the list and not as the first of the fold under it.
+const ADD_UNDER_LIST: f32 = 8.0;
+
 /// What the line of a computer says (`computer_line`).
 struct Line {
     /// What the probe names of the line end in: the index of the computer in the config, or `this-mac`.
@@ -135,7 +139,7 @@ pub(super) fn glued_end(text: &str) -> String {
 }
 
 /// Why a press on Add adds nothing: the one sentence that says it, and whether the name it stopped on was made from the address
-/// (then `Name it` is opened, since the name is what is to be changed).
+/// (then the field for a name is opened, since the name is what is to be changed).
 pub(super) struct Refused {
     pub(super) note: String,
     pub(super) name_made: bool,
@@ -394,7 +398,9 @@ pub(super) struct Extras {
     pub(super) unfolded: HashSet<String>,
     /// Computers whose `Details` (what ssh said, as it came) are shown in the open part.
     pub(super) details_open: HashSet<String>,
-    /// Whether the name of a computer to add is asked for (`Name it`): left alone it is made from where ssh goes.
+    /// Whether the form that adds a computer is open (`Add a computer` was pressed): until then the page has the one button under the list.
+    pub(super) adding: bool,
+    /// Whether the name of a computer to add is asked for: left alone it is made from where ssh goes, and it is asked for where that name is taken (or a name was typed).
     pub(super) name_open: bool,
     /// The row menu open for a reached computer, and the window position it was opened at.
     pub(super) menu: Option<(String, gpui_kit::Point<gpui_kit::Pixels>)>,
@@ -463,6 +469,7 @@ impl Extras {
             meters_clock: None,
             unfolded: HashSet::new(),
             details_open: HashSet::new(),
+            adding: false,
             name_open: false,
             menu: None,
             over: None,
@@ -2124,9 +2131,12 @@ impl SettingsView {
     pub(super) fn computers_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         #[cfg(test)]
         let words = page_words::COMPUTERS_WORDS;
+        // The button that adds a computer stands close under the list, in the block of the list: a block of its own had the room that the sections of a page have between them, and
+        // a button that is nearer to the fold under it than to the list it adds to is read as the first thing of that fold. A search for `Add a computer` is still given the button's own entry.
+        let list = div().w_full().flex_none().flex().flex_col().gap(px(ADD_UNDER_LIST)).child(self.machine_list(window, cx)).child(self.machine_add(window, cx));
         let mut items = vec![
-            Item::Block { label: tr!("Your computers"), #[cfg(test)] words, body: self.machine_list(window, cx).into_any_element() },
-            Item::Block { label: tr!("Add a computer"), #[cfg(test)] words, body: self.machine_form(window, cx).into_any_element() },
+            Item::Block { label: tr!("Your computers"), #[cfg(test)] words, body: list.into_any_element() },
+            Item::Within { title: tr!("Add a computer"), #[cfg(test)] detail: String::new(), #[cfg(test)] words },
         ];
         // Behind `More`, what is set once and not looked at again, last so that nothing above it moves: what this Mac is called in the list of tabs and in the list above
         // (`this_mac_name_row.rs`), whether the list is only the computers that answer (his A1046c, once there is a computer in it), and the agent that ssh asks for keys, which stands whether or not
@@ -2619,8 +2629,8 @@ impl SettingsView {
         if rows.len() == 1 && !typed.is_empty() {
             rows.push(self.no_computer_matches());
         }
-        // Where there is no computer but this one the card says what the list is for under this Mac's line (Rex Beta's list is a card of that kind). Its button, which took the person to the field,
-        // is out (b4532): the field that adds one stands right under the card with the same words over it (`machine_form`), and Rex's button opens a sheet that this window does not have.
+        // Where there is no computer but this one the card says what the list is for under this Mac's line (Rex Beta's list is a card of that kind). The card has no button of its own: the one
+        // that adds a computer stands under the card (`machine_add`), as Rex Beta's `Add Remote Host...` does, and it opens the form where the button was.
         if self.config.machines.is_empty() {
             rows.push(self.no_computers_state());
         }
@@ -2635,7 +2645,7 @@ impl SettingsView {
     }
 
     /// What stands in the card under this Mac's line while it is the only computer: a small picture, one sentence, what a computer is for and a real address to type, in the state block's own words
-    /// as the other places that are empty say theirs (`controls::state_block`). The field that adds one stands under the card (`machine_form`); there is no button between them.
+    /// as the other places that are empty say theirs (`controls::state_block`). The button that adds one stands under the card (`machine_add`); there is none inside it.
     fn no_computers_state(&self) -> Div {
         let mono = SharedString::from(self.config.font.family.clone());
         let block = controls::state_block(controls::Phase::Empty, controls::Room::Page, tr!(NO_COMPUTERS), &self.theme)
@@ -2710,8 +2720,54 @@ impl SettingsView {
         Some(div().flex_none().flex().flex_col().gap(px(SUGGESTION_GAP)).child(words).child(body))
     }
 
-    /// A way to add a computer: where ssh goes, in one field, and the names that the ssh config gives. What it is called is asked for
-    /// behind `Name it`; left alone it is made from where ssh goes (`machine_to_add`).
+    /// What stands under the list of computers: the ONE button that adds one (Rex Beta's `Add Remote Host...` is the same) until it is pressed, and the form in its place after it. A computer
+    /// that was just added and is being reached says how it goes under the button, where the form stood.
+    fn machine_add(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let inside = if self.computers.adding { self.machine_form(window, cx) } else { self.machine_add_button(cx) };
+        // The search lists this as a line of its own (`Item::Within`: it takes the page to the list that holds it), so the light that says where it went stands here.
+        let gone_to = self.flash.as_ref().is_some_and(|flash| flash.page == self.page && flash.title == tr!("Add a computer"));
+        if gone_to {
+            div().flex_none().relative().child(self.wash(0.0, Form::Control.corner())).child(inside)
+        } else {
+            inside
+        }
+    }
+
+    /// The button that opens the form, with how a computer that was just added is being reached under it.
+    fn machine_add_button(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let steps = self.connecting.as_deref().and_then(|name| self.steps(name));
+        let button = named(
+            widgets::button("machine-add-open", tr!("Add a computer"), Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.machine_form_open(window, cx))),
+            || "machine-add-open".to_string(),
+        );
+        // The button is a stop of the Tab key, under the rows of the list; the keyboard comes back to it when the form is put away.
+        let place = self.stop("machine-add-open", cx);
+        div().flex_none().flex().flex_col().gap(px(10.0)).child(div().flex().track_focus(&place).child(button)).when_some(steps, |column, steps| column.child(steps))
+    }
+
+    /// The form that adds a computer is opened, with the keyboard in the field of where ssh goes.
+    pub(super) fn machine_form_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.computers.adding = true;
+        let focus = self.machine_host.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// The form is put away with what was typed in it, and the button is back under the list.
+    pub(super) fn machine_form_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.computers.adding = false;
+        self.computers.name_open = false;
+        self.machine_note = None;
+        for field in [&self.machine_name, &self.machine_host] {
+            field.update(cx, |field, cx| field.clear(window, cx));
+        }
+        window.focus(&self.stop("machine-add-open", cx), cx);
+        cx.notify();
+    }
+
+    /// The form that adds a computer: where ssh goes, in one field, and the names that the ssh config gives. What it is called is made from where ssh goes (`machine_to_add`); the field of a
+    /// name stands under it only where that name is taken, or one was typed.
     fn machine_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         // The computers that the person's ssh knows: the names its config gives, and under them, quieter, the ones that
@@ -2736,32 +2792,21 @@ impl SettingsView {
 
         let steps = self.connecting.as_deref().and_then(|name| self.steps(name));
         let ready = !typed.is_empty();
-        let host = self.form_well("machine-host", &self.machine_host, false, vec![self.form_act("add-machine", tr!("Add"), form::Act::Use, ready, Self::add_machine, cx)], window, cx);
-        let name_open = self.computers.name_open;
-        let name_field = name_open.then(|| self.form_well("machine-name", &self.machine_name, false, Vec::new(), window, cx));
+        let acts = vec![
+            self.form_act("machine-cancel", tr!("Cancel"), form::Act::Reset, false, Self::machine_form_close, cx),
+            self.form_act("add-machine", tr!("Add"), form::Act::Use, ready, Self::add_machine, cx),
+        ];
+        let host = self.form_well("machine-host", &self.machine_host, false, acts, window, cx);
+        let name_field = self.computers.name_open.then(|| self.form_well("machine-name", &self.machine_name, false, Vec::new(), window, cx));
         // A refusal stands next to the box it is about: the address's under the address, the name's under the name.
         let note = self.machine_note.clone();
         let about_name = note.as_deref() == Some(tr!(NAME_TAKEN));
         let (address_note, name_note) = if about_name { (None, note) } else { (note, None) };
-        // The press that opens the name stands at the end of the title, so that nothing floats under the address box and the row of a refusal is the last thing of the field.
-        let name_it = named(
-            self.row_stop(
-                // The chip of the select, with the chevron that says which way the field under it goes: it is read as a control and not as a label.
-                controls::fold_chip("machine-name-open", tr!("Name it"), name_open, &theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.computers.name_open = !this.computers.name_open;
-                    cx.notify();
-                })),
-                "machine-name-open",
-                cx,
-            ),
-            || "machine-name-open".to_string(),
-        );
         div()
             .flex_none()
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(div().w_full().flex_none().flex().items_center().gap(px(8.0)).child(self.block_title(tr!("Add a computer"), "").flex_1().min_w_0()).child(name_it))
             .children(suggestions)
             .children(seen_before)
             .when_some(goes_to, |column, goes_to| {

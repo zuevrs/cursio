@@ -958,12 +958,18 @@ mod computers_disconnect;
 mod tab_strip;
 // Every page drawn in Russian has its controls under the names they have in English (the names are made of the English of the titles, `i18n::source`).
 mod russian_names;
+// The name of a row and the line under it, on every page drawn in Russian, are the table's words and never an English text that the table has a row for.
+mod russian_rows;
 // The rows of the Quick Terminal on the page of the keys: the switch alone while it is off, the seven rows under it while it is on, what each picks, the key's refusal, the search, and none on a PC.
 mod quick_terminal_rows;
+// `settingstyping` types into the field of the settings that has the keyboard: a one-line field of the kit and a text area, and into nothing where no field has it.
+mod type_in_focus;
 // The older titles of the rows that were joined each find the row that took their place (his A1163d): a person who types one, and a script, meets ONE row
 mod older_titles_found;
 // The two sheets that take Cursio out (b4685): `Take Cursio out of all my agents` at the foot of More and `Remove Cursio from this Mac…` in About: what each says before it begins, the order of the steps, what it says of each agent after, and the one button at the end of the second.
 mod leave_sheets;
+// The three settings of the plans stand at the end of the plan part of the card of an agent that tells a plan, and a door to one lands on the card of that agent.
+mod plan_settings_on_card;
 // The sheet that takes Cursio off a PC, as a PC speaks it: the row, each state of the sheet, and the one button that starts the uninstaller of Setup, has a zip's folder moved to the Recycle Bin, or only shows the folder.
 mod leave_pc_sheets;
 mod bring_in_sheets;

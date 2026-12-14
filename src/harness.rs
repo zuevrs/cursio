@@ -111,6 +111,8 @@
 //!                     `Find an agent` (`find`)
 //! settingsterminalcommand fish -l   type in the field of the Terminal command block, Settings -> Terminal (in place of what was there; `ctl terminal-command-use` is Use)
 //! settingsautomation agent claudee   type into the form of an Automation, Settings -> Automations (`name`, `about`, `when`, `project`, `agent`, `prompt`, `command` or `check` is the field), in place of what was there; with no text the field is emptied
+//! settingstyping -x   type into whichever field of the settings has the keyboard, in place of what was there: any one-line field and the text areas (`Custom instructions`, the two asks).
+//!                     Press the field first (`ctl branch-prefix-field`, `ctl custom-instructions-field`, `ctl this-mac-name-field`); no field with the keyboard is said on stderr
 //! dump /tmp/s.txt     the visible screen as text
 //! history /tmp/h.txt  how many lines of history each terminal holds (a tab in the background lets go of most)
 //! selection /tmp/s.txt   the selected text
@@ -2147,6 +2149,21 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             view.update(cx, |view, cx| {
                                 if !view.type_schedule(&which, &text, window, cx) {
                                     eprintln!("cursio: the form of an Automation has no field called {which:?}");
+                                }
+                            })
+                        });
+                    } else {
+                        eprintln!("cursio: no settings to type in");
+                    }
+                }
+                "settingstyping" => {
+                    // `settingstyping TEXT`: what is typed in the field of the settings that has the keyboard (a press on the field puts it there), instead of what was in it.
+                    let text = unescape(rest);
+                    if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {
+                        let _ = target.update(cx, |_, window, cx| {
+                            view.update(cx, |view, cx| {
+                                if !view.type_in_focus(&text, window, cx) {
+                                    eprintln!("cursio: no field of the settings has the keyboard (press one first with ctl)");
                                 }
                             })
                         });

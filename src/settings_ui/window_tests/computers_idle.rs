@@ -60,7 +60,7 @@ fn an_idle_computer_row_is_one_line_high_and_the_press_that_asks_it_opens_room_f
 
     // And what answers then lands in that room: nothing under it moves.
     let answered = ask(cx, Standing::Failed(no_cursio_there("me@one")));
-    for below in ["machine-row-1", "machine-row-2", "add-machine"] {
+    for below in ["machine-row-1", "machine-row-2", "machine-add-open"] {
         assert_eq!(answered.at(below).y, asking.at(below).y, "{below} moved when the computer answered");
     }
 }
@@ -122,12 +122,14 @@ fn a_sentence_that_is_longer_than_the_card_goes_on_under_itself_and_is_not_cut(c
 
 #[gpui_kit::test]
 fn the_hint_of_the_address_box_is_whole_at_640(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Computers, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
+    // The box is in the form that the button under the list opens.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.machine_form_open(window, cx))).expect("the window is open");
     let boxes = narrow(cx, handle, 640.0, 900.0);
     let host = boxes.at("machine-host");
     let hint = width_of(cx, handle, page_words::MACHINE_HOST_HINT, 13.0);
-    // MENDED to the new fact: `Add` is a word inside the box at its end, so the hint has the room from the padding of the box to that word. The words are the whole of the hint: its last word ends before it.
-    let room = boxes.at("add-machine").x - host.x - controls::MD;
+    // MENDED to the new fact: `Cancel` and `Add` are words inside the box at its end, so the hint has the room from the padding of the box to the first of them. The words are the whole of the hint: its last word ends before it.
+    let room = boxes.at("machine-cancel").x - host.x - controls::MD;
     assert!(hint <= room, "the hint is {hint} points wide and the address box has {room} for it at 640");
     assert!(page_words::MACHINE_HOST_HINT.ends_with("your ssh config"), "{}", page_words::MACHINE_HOST_HINT);
 }

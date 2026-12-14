@@ -392,14 +392,22 @@ impl SettingsView {
     /// is then on the page that stands.
     pub(in crate::settings_ui) fn agent_page_for_row(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
         let is_frame = |frames: &[(&'static str, &'static str)]| frames.iter().any(|(label, _)| tr!(*label) == title);
-        if is_frame(&everyone::AGENT_FRAMES) {
-            if self.catalogue.agent_page.picked.is_none() {
+        // One of the three settings of the plans, where they stand in the plan part of the cards: it is on the card of an agent that has that part, so a card that has none is left for one that has.
+        use crate::settings_ui::subscriptions_page::{IN_LIST, SHOW_LEFT, TASK_BUDGET};
+        let plan_setting = [SHOW_LEFT, IN_LIST, TASK_BUDGET].iter().any(|own| tr!(*own) == title) && self.plan_settings_on_cards();
+        if is_frame(&everyone::AGENT_FRAMES) || plan_setting {
+            let fits = |this: &Self, vendor: VendorId| !plan_setting || this.agent_tells_plan(vendor);
+            if self.catalogue.agent_page.picked.map_or(true, |picked| !fits(self, picked)) {
                 let to = {
                     let lines = self.agent_page_lines();
                     let thread = self.catalogue.agent_page.thread.as_ref().map(|(vendor, _)| *vendor);
-                    let last = self.catalogue.agent_page.last.or(thread).filter(|last| lines.iter().any(|row| row.agent.id() == *last));
+                    // The Thread in front names the agent that the plans' door goes to; for a frame the agent shown last comes first.
+                    let asked = if plan_setting { thread.or(self.catalogue.agent_page.last) } else { self.catalogue.agent_page.last.or(thread) };
+                    let last = asked.filter(|last| lines.iter().any(|row| row.agent.id() == *last && (!plan_setting || self.card_tells_plan(row))));
+                    // A setting of the plans goes to the first agent that has a plan part where the one asked for has none.
+                    let with_plan = lines.iter().find(|row| plan_setting && self.card_tells_plan(row)).map(|row| row.agent.id());
                     // Before the list of agents is in, the first of the first screen is the one: the door cannot wait for the list.
-                    last.or_else(|| lines.first().map(|row| row.agent.id())).or_else(|| welcome::Agent::all().first().map(|agent| agent.id()))
+                    last.or(with_plan).or_else(|| lines.first().map(|row| row.agent.id())).or_else(|| welcome::Agent::all().first().map(|agent| agent.id()))
                 };
                 if let Some(to) = to {
                     self.agent_page_open(Some(to), window, cx);
@@ -445,7 +453,7 @@ impl SettingsView {
         });
         let words = div().flex_grow(1.0).flex_shrink(1.0).flex_basis(px(WORDS_ASKED)).min_w_0().child(
             // The name is the one thing of the head that never gives way. The word of how it stands is beside it where the room of the column has both, and under it where it has not (the
-            // account's chip and the button take their share first, and the word beside the name cut it to `Clau…`); a word that needs three lines takes them and the head grows by them.
+            // button takes its share first, and the word beside the name cut it to `Clau…`); a word that needs three lines takes them and the head grows by them.
             div()
                 .flex()
                 .flex_wrap()
@@ -467,10 +475,9 @@ impl SettingsView {
                 )),
         );
         let action = step.and_then(|step| self.agent_page_action(&row.entry.id, step, cx));
-        // The account in use, where the agent has accounts: a menu of them that ends in Add account.
-        let account = self.agent_page_account(row, cx);
-        // The words, the account and the button are ONE flow that wraps: where the column has not the room for all three side by side the account and the button go under the words, so that
-        // the sentence of what to do (`Cursio cannot hear it yet`) is never cut. Nothing is cut with an ellipsis: the words take the lines they need and the head is as tall as they are.
+        // The words and the button are ONE flow that wraps: where the column has not the room for both side by side the button goes under the words, so that the sentence of what to do
+        // (`Cursio cannot hear it yet`) is never cut. Nothing is cut with an ellipsis: the words take the lines they need and the head is as tall as they are. The account in use is not
+        // here: its menu stands beside the title of the part `Accounts` (`frame_accounts`).
         let flow = div()
             .flex()
             .flex_wrap()
@@ -478,9 +485,8 @@ impl SettingsView {
             .gap_x(px(controls::MD))
             .gap_y(px(controls::SM))
             .child(words)
-            .children(account.map(|menu| div().flex_none().child(menu)))
             .children(action.map(|button| div().flex_none().child(button)));
-        // Where the program is and what version stands UNDER the whole flow, so that it has the width of the column and not what the account's chip leaves of it: it wraps, it is not cut.
+        // Where the program is and what version stands UNDER the whole flow, so that it has the width of the column and not what the button leaves of it: it wraps, it is not cut.
         let right = div().flex_1().min_w_0().flex().flex_col().child(flow).when_some(found, |column, found| {
             column.child(named(
                 div().min_w_0().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(found)),
@@ -618,7 +624,13 @@ impl SettingsView {
                             items.extend(self.agent_page_update_says(row, stand, cx));
                         }
                         agent_card::Part::Accounts => items.push(self.frame_accounts(row, stand, window, cx).unwrap_or_else(|| self.agent_page_no_lines(FRAME_ACCOUNTS))),
-                        agent_card::Part::Plan => items.push(self.frame_plan(row, stand, cx).unwrap_or_else(|| self.agent_page_no_lines(FRAME_PLAN))),
+                        agent_card::Part::Plan => match self.frame_plan(row, stand, cx) {
+                            Some(frame) => {
+                                items.push(frame);
+                                items.extend(self.plan_setting_marks());
+                            }
+                            None => items.push(self.agent_page_no_lines(FRAME_PLAN)),
+                        },
                         agent_card::Part::Starts => match data {
                             Some(data) => {
                                 let (mut start, model) = self.agent_page_start_lines(row, data, cx);
@@ -681,8 +693,27 @@ impl SettingsView {
     }
 
     /// The same under a heading that is not the label that Search finds the frame by: the name of the agent stands in it (`Cursio in Claude Code`).
-    fn agent_page_frame_as(&self, heading: String, label: &'static str, _words: &'static str, name: &'static str, lines: Vec<AnyElement>) -> Item {
+    fn agent_page_frame_as(&self, heading: String, label: &'static str, words: &'static str, name: &'static str, lines: Vec<AnyElement>) -> Item {
+        self.agent_page_frame_beside(heading, label, words, name, None, lines)
+    }
+
+    /// The same with a control at the right of the heading, on the line of the title and at the edge where the controls of the card's rows end (the account in use stands so, beside `Accounts`).
+    fn agent_page_frame_beside(&self, heading: String, label: &'static str, _words: &'static str, name: &'static str, beside: Option<AnyElement>, lines: Vec<AnyElement>) -> Item {
         let theme = self.theme;
+        let title = rhythm::group_label(heading, "", &theme);
+        let head = match beside {
+            Some(control) => div()
+                .w_full()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(controls::MD))
+                .child(div().flex_1().min_w_0().child(title))
+                .child(div().flex_none().pr(px(controls::MD)).child(control))
+                .into_any_element(),
+            None => title.into_any_element(),
+        };
         let body = div()
             .w_full()
             .max_w(px(COLUMN_MOST))
@@ -690,7 +721,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(rhythm::group_label(heading, "", &theme))
+            .child(head)
             .child(named(controls::settings_card(&theme).children(lines), move || format!("agent-page-frame-{name}")));
         Item::Block { label, #[cfg(test)] words: _words, body: body.into_any_element() }
     }

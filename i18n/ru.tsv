@@ -202,8 +202,8 @@ The bar and its tabs under the panes, along the bottom	Панель с вкла�
 Put the tabs at the bottom	Поставить вкладки внизу
 Put the tabs at the top	Поставить вкладки вверху
 Stays beside the panes; its button hides and shows it	Стоит рядом с панелями; кнопка скрывает и показывает
-The whole bar stays along the top; its button hides and shows it	Вся панель стоит вдоль верхнего края; кнопка скрывает и показывает
-The whole bar stays along the foot; its button hides and shows it	Вся панель стоит вдоль нижнего края; кнопка скрывает и показывает
+The whole bar stays along the top; its button hides and shows it	Панель вдоль верхнего края; кнопка скрывает и показывает её
+The whole bar stays along the foot; its button hides and shows it	Панель вдоль нижнего края; кнопка скрывает и показывает её
 Slides out at the left edge or on a swipe right; its pin holds it out	Выезжает у левого края или по свайпу вправо; булавка удерживает
 Slides out at the right edge or on a swipe left; its pin holds it out	Выезжает у правого края или по свайпу влево; булавка удерживает
 The whole bar comes down at the top edge; its pin holds it out	Вся панель опускается у верхнего края; булавка удерживает
@@ -550,7 +550,7 @@ macOS permissions	Разрешения macOS
 Places	Места
 Accounts	Аккаунты
 New tab opens	Новая вкладка открывает
-Show app icon	Показывать значок приложения
+Show app icon	Значок приложения
 Dock and menu bar	Dock и меню
 Dock only	Только Dock
 Menu bar only	Только меню
@@ -798,7 +798,7 @@ Key sequence hints	Подсказки к последовательностям 
 A card lists what the next key does while a prefix is waited for	Карточка показывает, что сделает следующая клавиша, пока ждут префикс
 Keep palette text	Помнить текст палитры
 Panes in palette	Панели в палитре
-Each pane of a tab that has several gets a row in the palette, to go straight to it	У каждой панели вкладки, где их несколько, есть строка в палитре: по ней можно сразу перейти к панели
+Each pane of a tab that has several gets a row in the palette, to go straight to it	Если во вкладке несколько панелей, у каждой есть строка в палитре
 {} or {last}	{} или {last}
 Press the keys. Esc cancels, Backspace removes.	Нажмите клавиши. Esc — отмена, Backspace — убрать.
 Press the keys. Esc cancels.	Нажмите клавиши. Esc — отмена.
@@ -942,7 +942,7 @@ Same as Editor	Как основной редактор
 {} is not installed here; the Editor above opens these files	{} здесь не установлен; эти файлы открывает редактор выше
 “{}” is not one of these editors; the Editor above opens these files	«{}» — не один из этих редакторов; эти файлы открывает редактор выше
 Custom instructions	Свои инструкции
-For example: Answer in French. Keep replies short.	Например: Отвечай по-французски. Отвечай коротко.
+For example: Answer in French.\nKeep replies short.	Например: Отвечай по-французски.\nОтвечай коротко.
 {used} of {most}	{used} из {most}
 Show ignored files	Показывать игнорируемые файлы
 The Files panel also lists what git ignores: node_modules, target	Панель файлов показывает и то, что игнорирует git: node_modules, target
@@ -954,8 +954,8 @@ Commit and pull request asks	Запросы «Коммит» и «Пулл-ре�
 Put on the agent's line by Commit and the pull request ask, up to 1,000 characters each. {branch} and {base} are filled in. Empty: Cursio's own words.	Подставляется в строку агента при «Закоммитить» и запросе pull request, до 1000 символов в каждом. {branch} и {base} подставляются сами. Пусто: слова Cursio.
 Commit	Коммит
 Pull request	Пулл-реквест
-For example: Commit {branch} in small steps, with the ticket number first.	Например: Сделай коммит {branch} небольшими шагами, номер тикета — в начале.
-For example: Open a pull request for {branch} into {base}. Keep the description short.	Например: Открой пулл-реквест из {branch} в {base}. Описание пусть будет коротким.
+For example:\nCommit {branch} in small steps,\nwith the ticket number first.	Например:\nСделай коммит {branch} небольшими шагами,\nномер тикета — в начале.
+For example:\nOpen a pull request for {branch} into {base}.\nKeep the description short.	Например:\nОткрой пулл-реквест из {branch} в {base}.\nОписание пусть будет коротким.
 
 # Settings: the Terminal page: the cursor, the font, the colours, copying, the keyboard, scrolling, resizing and the commands (src/settings_ui.rs, src/settings_ui/terminal_page.rs)
 Cursor	Курсор
@@ -1137,7 +1137,7 @@ Use	Применить
 Reset	Сбросить
 # Settings: the Agents page and the Rail page (src/settings_ui.rs, agent_page.rs, agent_page/, rail_page.rs)
 A program, like my-agent	Программа, например my-agent
-Where the shell keeps it, like ~/.cache/zsh/history	Где оболочка его хранит, например ~/.cache/zsh/history
+For example: ~/.cache/zsh/history	Например: ~/.cache/zsh/history
 Symbols Nerd Font Mono, …	Symbols Nerd Font Mono, …
 A folder, like ~/code	Папка, например ~/code
 A name, like My agent	Название, например My agent
@@ -1158,8 +1158,8 @@ Not given: its list does not have the tools after all	Не выдано: в ег
 Not taken away: its list still has them	Не убрано: в его списке они всё ещё есть
 Add	Добавить
 That is not the name of a program: letters, digits and - _ . + only.	Это не название программы: допустимы только буквы, цифры и знаки «-», «_», «.», «+».
-Show	Показывать
-Hide	Скрывать
+Show	Показать
+Hide	Скрыть
 When behind: only while another app is in front	Когда позади: только пока другое приложение на переднем плане
 Side	Сторона
 Position	Положение
@@ -1168,10 +1168,10 @@ How it starts	Как запускается
 What it has	Что у него есть
 Sessions	Сессии
 Homepage and command	Домашняя страница и команда
-Customize agents…	Настроить агентов…
+Customize agents…	Персонализация…
 Not read yet	Ещё не читается
 Open file	Открыть файл
-Settings file	Файл настроек
+Settings file	Файл с настройками
 Sign in	Войти
 Update	Обновить
 Version	Версия
@@ -1340,7 +1340,7 @@ After 5 minutes	Через 5 минут
 After 30 minutes	Через 30 минут
 After an hour	Через час
 A project can work on an account of its own, and stays on it at a limit. Every other folder works on the one in use.	Проект может работать со своим аккаунтом и остаётся на нём, когда упирается в лимит. Каждая другая папка работает с используемым.
-Same as the one in use	Как используемый
+The one in use	Используемый
 the login the agent has by itself	вход, который агент имеет сам по себе
 {project} works on {account}. Every other folder works on {other}.	{project} работает с аккаунтом {account}. Каждая другая папка работает с {other}.
 {project} works on the one in use: {account}.	{project} работает с используемым аккаунтом: {account}.
@@ -1367,7 +1367,7 @@ Return	Return
 Command-Return	Command-Return
 Queue	Очередь
 Steer	Направить
-Stop and send ends the turn first; Steer puts it into the turn, where the agent can	«Остановить и отправить» сначала завершает ход; «Направить» вставляет сообщение в ход, если агент так умеет
+Stop and send ends the turn first; Steer puts it into the turn, where the agent can	Завершить ход или вставить в него, если агент умеет
 Stop and send	Остановить и отправить
 Thread width	Ширина Треда
 How wide the messages and the field are. Wide uses the whole pane.	Какой ширины сообщения и поле. «Широко» занимает всю панель.
@@ -2283,7 +2283,7 @@ Pane Style	Стиль панелей
 Interface Style	Стиль интерфейса
 About Cursio	О программе Cursio
 Check for Updates…	Проверить обновления…
-Customize Agents…	Настроить агентов…
+Customize Agents…	Персонализация агентов…
 Settings…	Настройки…
 Services	Службы
 Hide Cursio	Скрыть Cursio
@@ -3874,9 +3874,9 @@ Update channel	Канал обновлений
 Select update automation…	Выбрать автоматизацию обновлений…
 Update automation	Автоматизация обновлений
 Stable	Стабильный
-Look for updates	Проверять обновления
-Download updates	Скачивать обновления
-Install updates	Устанавливать обновления
+Look for updates	Проверять
+Download updates	Скачивать
+Install updates	Устанавливать
 Update automatically	Обновлять автоматически
 stable release latest default	стабильный релиз последний по умолчанию
 preview beta pre-release prerelease early next	предпросмотр бета пререлиз ранний следующий
@@ -4162,6 +4162,7 @@ Installing hooks	Устанавливаем хуки
 The extension is installed	Установка расширения завершена
 Moving to {to}	Переходим на {to}
 Version {version}	Версия {version}
+Version not known	Версия неизвестна
 
 # Settings: src/settings_ui/catalogue_page/more.rs
 No thinking or calls; failures and asks stay	Без размышлений и вызовов; остаются сбои и вопросы
@@ -4172,7 +4173,7 @@ Each call has a line of its own	У каждого вызова своя стро
 Each call a line; edits open to their diff	Строка на вызов; правки открыты до изменений
 Edits and commands open to what they show	Правки и команды открыты вместе с выводом
 No thinking	Без размышлений
-Summary includes the changes. The palette's hand-off chooses for one Thread.	Сводка включает изменения. Передача из палитры выбирает для одного Треда.
+Summary includes the changes. The palette's hand-off chooses for one Thread.	В сводке есть изменения; передача из палитры — для одного Треда.
 The index is a file only you can read; it never leaves this Mac. Off deletes it.	Индекс — файл, который можете читать только вы; он никогда не покидает этот Mac. Если выключено, он удаляется.
 The index is a file only you can read; it never leaves this computer. Off deletes it.	Индекс — файл, который можете читать только вы; он никогда не покидает этот компьютер. Если выключено, он удаляется.
 Agents in the palette	Агенты в палитре
@@ -4411,7 +4412,7 @@ First ready	Первый готовый
 # Settings: src/settings_ui/rail_page.rs
 Peeks	Выезжающие плашки
 Programs in list	Программы в списке
-Also a tab with a program running, or one whose program ended until you see it	Также вкладка с запущенной программой или вкладка, программа которой закончилась, пока вы её не увидите
+Also a tab with a program running, or one whose program ended until you see it	Также вкладка с работающей программой или с завершённой, пока вы её не увидели
 Busy pane lines	Строки занятых панелей
 A tab with several busy panes has a line for each of them under its name	У вкладки с несколькими занятыми панелями под названием есть строка для каждой из них
 Tab numbers	Номера вкладок
@@ -4636,7 +4637,7 @@ Agents are asked to name their tab in two to four words; a name you typed stays	
 Agents leave your tab names alone; a name you typed always stays	Агенты не трогают названия ваших вкладок; введённое вами имя остаётся всегда
 An agent can bring a tab to the front when it asks	Агент может вывести вкладку вперёд, когда просит об этом
 An agent can open a tab and leave you a Go button; it never moves you	Агент может открыть вкладку и оставить кнопку «Go»; вас он никуда не переносит
-Agents can start workers, bring a tab forward and use Cursio's tools in a Thread	Агенты могут запускать воркеров, выводить вкладку вперёд и использовать инструменты Cursio в Треде
+Agents can start workers, bring a tab forward and use Cursio's tools in a Thread	Агенты запускают воркеров, выводят вкладку и пользуются инструментами Cursio в Треде
 No agent can start workers, bring a tab forward or use Cursio's tools	Ни один агент не может запускать воркеров, выводить вкладку вперёд или получать инструменты Cursio
 Each worker is a tab of its own, listed under its Manager's row	Каждый воркер — отдельная вкладка, указанная под строкой его Менеджера
 The first worker opens beside its Manager, the second under it, and the rest in tabs	Первый воркер открывается рядом со своим Менеджером, второй — под ним, остальные — во вкладках
@@ -8346,10 +8347,10 @@ Make this agent a manager	Сделать этого агента менедже�
 Unmark this manager	Снять отметку с этого менеджера
 Brief this manager	Дать менеджеру задание
 Open plugins	Открыть плагины
-Customize: skills	Настройка: навыки
-Customize: MCP	Настройка: MCP
-Customize: rules	Настройка: правила
-Customize: hooks	Настройка: хуки
+Customize: skills	Персонализация: навыки
+Customize: MCP	Персонализация: MCP
+Customize: rules	Персонализация: правила
+Customize: hooks	Персонализация: хуки
 Resume agents of the last session	Возобновить агентов последней сессии
 Open in Cursor	Открыть в Cursor
 Open in Zed	Открыть в Zed
@@ -8409,7 +8410,7 @@ Minimize floating pane	Свернуть плавающую панель
 Minimize all floating panes	Свернуть все плавающие панели
 Put the tab list on the right	Поместить список вкладок справа
 Zoom window	Развернуть окно
-Open settings file	Открыть файл настроек
+Open settings file	Файл настроек
 Show the toolbar on hover	Показывать панель инструментов при наведении
 Hide the toolbar	Скрыть панель инструментов
 Reveal toolbar	Показать панель инструментов
@@ -8913,7 +8914,7 @@ Width	Ширина
 Height	Высота
 Hide when unfocused	Скрывать без фокуса
 Hide from sharing	Скрывать при показе экрана
-A terminal in a panel over every app, put away with its shell still running	Терминал в панели поверх всех приложений: когда его убираешь, оболочка в нём продолжает работать
+A terminal in a panel over every app, put away with its shell still running	Терминал в панели поверх всех приложений; убранный, он не закрывает оболочку
 Press it again to put the panel away	Нажмите ещё раз, чтобы убрать панель
 Set a key to show the panel from any app	Задайте сочетание клавиш, чтобы показывать панель из любого приложения
 The screen it comes up on	Экран, на котором она появляется
@@ -9035,7 +9036,7 @@ Removing Cursio…	Удаляем Cursio…
 Cursio is out of {n} agent.	Cursio убран из {n} агента.	Cursio убран из всех {n} агентов.	Cursio убран из всех {n} агентов.
 Cursio is out of {out} of the {all} agents; the rest are below.	Cursio убран из {out} из {all} агентов; остальные ниже.
 Take Cursio out of agents	Убрать Cursio из агентов
-Puts Cursio's status and skill into each agent here. It shows the files first.	Добавляет статус и навык Cursio каждому найденному агенту. Сначала показывает файлы.
+Puts Cursio's status and skill into each agent here. It shows the files first.	Статус и навык Cursio для каждого агента; сначала покажет файлы.
 This window keeps its data in a folder of its own, so it leaves the folders of your agents as they are. Nothing is put in here.	Это окно хранит данные в собственной папке, поэтому не трогает папки ваших агентов. Здесь ничего не добавляется.
 Set up agents in Settings	Настроить агентов в настройках
 Set up…	Настроить…
@@ -9845,7 +9846,7 @@ How long Esc takes a picked answer back	Сколько Esc может верну
 Tile keys	Клавиши плиток
 Ctrl-Opt-1 to 9 open the first nine tiles from any app	Ctrl-Opt-1 – 9 открывают первые девять плиток из любого приложения
 Trackpad taps	Отклик трекпада
-A soft tap when the rail stays out, and when a dragged divider reaches the middle	Мягкий отклик, когда полоса остаётся выдвинутой и когда перетаскиваемый разделитель доходит до середины
+A soft tap when the rail stays out, and when a dragged divider reaches the middle	Мягкий отклик, когда полоса выдвинута и когда разделитель доходит до середины
 A small plate slides out for a moment when an agent finishes or asks	Небольшая плашка ненадолго выезжает, когда агент закончил или спрашивает
 What Cursio finds on this computer.	Что Cursio находит на этом компьютере.
 
@@ -9909,11 +9910,11 @@ The newest, {newest}, is known not to work yet	Новейшая, {newest}, по�
 # Settings: the calm Agents, Tools and Accounts pages (src/settings_ui/agent_page/, teach_page.rs, tools_page.rs, subscriptions_page.rs, accounts_page.rs)
 A Thread started with no project works in a folder made for it, not in your home.	Тред без проекта работает в отдельной папке, а не в вашей домашней.
 A chart, mockup or demo an agent draws in a reply is shown in place, with no network.	График, макет или демо, которые агент рисует в ответе, показываются на месте, без сети.
-A quiet Thread that holds a lot offers to compact; nothing is sent till you press it.	Молчащий Тред с большим контекстом предлагает сжаться; пока вы не нажмёте, ничего не отправляется.
+A quiet Thread that holds a lot offers to compact; nothing is sent till you press it.	Тред с большим контекстом предложит сжаться; без нажатия ничего не уйдёт.
 A wavy line under words the system's dictionary does not know. Right-click for fixes.	Волнистая линия под словами, которых нет в словаре системы. Правый клик покажет исправления.
 Agents control Cursio	Агенты управляют Cursio
 Agent tab names	Названия вкладок от агентов
-An idle Thread lets go of its program to save memory; your next message wakes it.	Простаивающий Тред отпускает свою программу, чтобы сберечь память; ваше следующее сообщение его будит.
+An idle Thread lets go of its program to save memory; your next message wakes it.	Тред без дела бережёт память; сообщение его будит.
 Bars say how much is left, not how much is used	Полосы показывают остаток, а не расход
 Bring tab forward	Выводить вкладку вперёд
 Check spelling	Проверять орфографию
@@ -9924,7 +9925,7 @@ Draw visuals	Рисовать визуальное
 Enter sends, Shift-Enter adds a line; or Ctrl-Enter sends, Enter adds one.	Enter отправляет, Shift-Enter добавляет строку; или Ctrl-Enter отправляет, Enter добавляет строку.
 Every agent	Каждый агент
 Fence agents	Агенты в ограде
-How big the agent's words are in a Thread; your messages and code keep their size.	Размер слов агента в Треде; ваши сообщения и код сохраняют свой размер.
+How big the agent's words are in a Thread; your messages and code keep their size.	Размер слов агента в Треде; ваш текст и код не меняются.
 Idle tabs sleep	Простаивающие вкладки засыпают
 Keep checkpoints	Хранить контрольные точки
 Undo goes back to a saved copy of the folder; without one, it reverses the turn's edits	Отмена возвращает сохранённую копию папки; без неё откатывает правки хода
@@ -9938,7 +9939,7 @@ One quiet line of tips under the field of an empty Thread.	Одна тихая �
 OpenCode, omp and Pi write only in the project and temp folders; the network stays open.	OpenCode, omp и Pi пишут только в папки проекта и временные; сеть остаётся открытой.
 Pin message	Закреплять сообщение
 Pin to-dos	Закреплять список дел
-Queue waits for the turn to end; Steer goes into the turn, where the agent can	«Очередь» ждёт конца хода; «Направить» вставляет сообщение в ход, если агент так умеет
+Queue waits for the turn to end; Steer goes into the turn, where the agent can	«Очередь» ждёт конца хода, «Направить» вставляет в ход
 Removes its status, skill and tools from each agent. It asks first.	Убирает статус, навык и инструменты из каждого агента. Сначала спросит.
 Resume agents	Возобновлять агентов
 Return sends, Shift-Return adds a line; or Command-Return sends, Return adds one.	Return отправляет, Shift-Return добавляет строку; или Command-Return отправляет, Return добавляет строку.
@@ -9963,7 +9964,7 @@ Thread detail	Детали Треда
 Threads at once	Тредов одновременно
 When a turn ends, the empty field shows in gray what you may write next. Tab takes it.	Когда ход кончается, пустое поле серым показывает, что можно написать дальше. Tab принимает.
 Where the Thread works: the folder and the branch in its head.	Где Тред работает: папка и ветка в его шапке.
-While the agent uses the computer, a card at the top right shows each window it sees.	Пока агент работает с компьютером, карточка справа вверху показывает каждое окно, которое он видит.
+While the agent uses the computer, a card at the top right shows each window it sees.	Пока агент работает с компьютером, карточка справа вверху показывает его окна.
 While working	Во время работы
 While you read an answer, a card at the top shows the message it answers.	Пока вы читаете ответ, карточка вверху показывает сообщение, на которое он отвечает.
 Your agents	Ваши агенты

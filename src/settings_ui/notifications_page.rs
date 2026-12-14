@@ -162,12 +162,12 @@ impl SettingsView {
             let told_limit = self.switch("told-limit-reset", told.limit_reset, Pick::NotifyLimitReset, cx);
             vec![
                 self.differing(view, Key::NotifyAgentIdle, self.row(tr!("Agent goes quiet"), tr!("Done or waiting, after this long"), "idle waiting silent", told_quiet), cx),
-                self.row(tr!("Buttons on banners"), page_words::BANNER_BUTTONS_ABOUT, page_words::BANNER_BUTTONS_WORDS, told_buttons),
-                self.row(tr!("Limit reset banner"), page_words::LIMIT_RESET_ABOUT, page_words::LIMIT_RESET_WORDS, told_limit),
+                self.row(tr!("Buttons on banners"), tr!(page_words::BANNER_BUTTONS_ABOUT), page_words::BANNER_BUTTONS_WORDS, told_buttons),
+                self.row(tr!("Limit reset banner"), tr!(page_words::LIMIT_RESET_ABOUT), page_words::LIMIT_RESET_WORDS, told_limit),
             ]
         });
         let go_on = self.switch("settings-limit-go-on", self.config.limit_go_on, Pick::LimitGoOn, cx);
-        rows.push(self.row(tr!("Continue after reset"), page_words::LIMIT_GO_ON_ABOUT, page_words::LIMIT_GO_ON_WORDS, go_on));
+        rows.push(self.row(tr!("Continue after reset"), tr!(page_words::LIMIT_GO_ON_ABOUT), page_words::LIMIT_GO_ON_WORDS, go_on));
         let near = self.switch("settings-limit-near", self.config.limit_near, Pick::LimitNear, cx);
         rows.push(self.row(tr!(page_words::LIMIT_NEAR), tr!(page_words::LIMIT_NEAR_ABOUT), page_words::LIMIT_NEAR_WORDS, near));
         calm::calmed_all(rows)

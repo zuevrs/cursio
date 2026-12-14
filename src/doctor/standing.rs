@@ -139,8 +139,8 @@ impl AgentStanding {
         let installed = self.health.fact(Kind::Installed);
         let update = self.health.fact(Kind::Update);
         let version = match installed.note.as_str() {
-            "Found" => "Version not known".to_string(),
-            version => format!("Version {version}"),
+            "Found" => tr!("Version not known").to_string(),
+            version => tr_f!("Version {version}", version = version),
         };
         let mut lines = vec![match &update.grade {
             Grade::Ok | Grade::Attention(_) => update.note.clone(),

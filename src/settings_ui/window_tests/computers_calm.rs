@@ -255,23 +255,26 @@ fn a_press_on_the_line_of_a_computer_opens_what_there_is_to_say_and_a_second_pre
     assert!(shut.has("try-machine-1") && shut.has("try-machine-2"), "a computer that was never asked has Check");
 }
 
-/// "A new computer is one field": where ssh goes, and Add; the name is behind a press, `Name it`, and is made from the address when
-/// it is left alone.
+/// "A new computer is one button, then one field": the page has the one button under the list and nothing of the form; the button opens the form, which asks where ssh
+/// goes, with Add and Cancel, and the name is made from the address when it is left alone.
 #[gpui_kit::test]
-fn adding_a_computer_asks_for_one_field_and_the_name_is_behind_a_press(cx: &mut TestAppContext) {
+fn adding_a_computer_is_one_button_that_opens_one_field_and_the_name_is_asked_for_only_when_needed(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
     let page = settled(cx, handle);
-    assert!(page.has("machine-host") && page.has("add-machine") && page.has("machine-name-open"), "{:?}", page.0.keys().collect::<Vec<_>>());
-    assert!(!page.has("machine-name"), "the field for a name is shut until it is asked for");
-    let (host, connect) = (page.at("machine-host"), page.at("add-machine"));
+    // MENDED to the new fact: the form is not on the page until the button under the list is pressed, and the chip `Name it` and the small title over the form are gone.
+    assert!(page.has("machine-add-open"), "{:?}", page.0.keys().collect::<Vec<_>>());
+    for gone in ["machine-host", "add-machine", "machine-cancel", "machine-name", "machine-name-open"] {
+        assert!(!page.has(gone), "{gone} is not on the page before the button is pressed");
+    }
+    click(cx, handle, "machine-add-open");
+    let opened = settled(cx, handle);
+    assert!(opened.has("machine-host") && opened.has("add-machine") && opened.has("machine-cancel"), "{:?}", opened.0.keys().collect::<Vec<_>>());
+    assert!(!opened.has("machine-add-open") && !opened.has("machine-name-open"), "the form stands where the button was, and there is no press for a name");
+    assert!(!opened.has("machine-name"), "the field for a name is not there until a name is typed or the made one is taken");
+    let (host, connect) = (opened.at("machine-host"), opened.at("add-machine"));
     // MENDED to the new fact: `Add` is a word inside the field at its end and not a button beside it, so it is on the field's line and not after it.
     assert!(connect.x >= host.x && connect.right() <= host.right() + 1.0 && (host.middle() - connect.middle()).abs() <= 2.0, "the field and Add are on one line: {host:?} {connect:?}");
     assert!(host.w >= 300.0, "the one field has the room: {host:?}");
-    click(cx, handle, "machine-name-open");
-    let named_too = drawn(cx, handle);
-    assert!(named_too.has("machine-name") && named_too.at("machine-name").y >= named_too.at("machine-name-open").bottom() - 1.0, "the name field is under the press that opened it");
-    click(cx, handle, "machine-name-open");
-    assert!(!drawn(cx, handle).has("machine-name"), "and the same press puts it away");
     // What is said of it while it is empty is the one sentence of the page, and it is the hint of the field.
     assert_eq!(page_words::MACHINE_HOST_HINT, "user@host, or a name from your ssh config");
     // Connect with nothing typed in the field adds nothing, and says what is missing.
@@ -284,6 +287,11 @@ fn adding_a_computer_asks_for_one_field_and_the_name_is_behind_a_press(cx: &mut 
     .expect("the window is open");
     assert!(said(cx, &view).contains("machine note: Say where ssh goes"), "{}", said(cx, &view));
     assert!(drawn(cx, handle).has("machine-name"), "a name that was typed is shown");
+    // Cancel puts the form away with what was typed in it, and the button is back.
+    click(cx, handle, "machine-cancel");
+    let shut = drawn(cx, handle);
+    assert!(shut.has("machine-add-open") && !shut.has("machine-host") && !shut.has("machine-name"), "the form is put away: {:?}", shut.0.keys().collect::<Vec<_>>());
+    assert!(cx.update(|cx| view.read(cx).machine_name.read(cx).text().is_empty()), "and what was typed in it is not kept");
 }
 
 /// "A computer that was just added tells what went wrong once": its sentence and its one action stay in its strip while the steps of

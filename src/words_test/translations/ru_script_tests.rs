@@ -10,8 +10,10 @@ fn is_cyrillic(letter: char) -> bool {
     matches!(letter, '\u{0400}'..='\u{052F}' | '\u{1C80}'..='\u{1C8F}' | '\u{2DE0}'..='\u{2DFF}' | '\u{A640}'..='\u{A69F}')
 }
 
-/// The words of `text` (runs of letters) that have a Cyrillic letter and a letter of another script together.
+/// The words of `text` (runs of letters) that have a Cyrillic letter and a letter of another script together. A cell is read as it is written in the table, where a line break is `\n`
+/// and a tab `\t`: those two are signs between words, and their letter is no part of the word that comes after them.
 fn mixed_words(text: &str) -> Vec<String> {
+    let text = text.replace("\\n", "\n").replace("\\t", "\t");
     let mut found = Vec::new();
     let mut word = String::new();
     for letter in text.chars().chain(std::iter::once(' ')) {
@@ -34,6 +36,8 @@ fn a_word_with_a_latin_letter_among_cyrillic_ones_is_found_and_a_word_of_one_scr
     assert!(mixed_words(cyrillic).is_empty(), "a word of Cyrillic letters only is right");
     assert_eq!(mixed_words(latin_first), [latin_first], "a Latin letter among Cyrillic ones is found, as the word it is in, also when it ends the text");
     assert_eq!(mixed_words(&format!("{cyrillic} {latin_first}, {cyrillic}")), [latin_first], "and only that word of a line");
+    // A line break that the table writes as `\n` is a sign between two words, and its letter is no part of the word after it.
+    assert!(mixed_words(&format!("{cyrillic}\\n{cyrillic}\\t{cyrillic}")).is_empty());
     // A word of Latin letters only, a key, a name with a Cyrillic ending after a sign and a number in a word are no fault.
     assert!(mixed_words(&format!("Git, Claude Code, Ctrl-C, {{count}}, {cyrillic}-Git, Git-{cyrillic}, {cyrillic}\u{2019}Git, 3{cyrillic}")).is_empty());
 }

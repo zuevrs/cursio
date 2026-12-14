@@ -9,7 +9,7 @@ use super::*;
 use crate::controls::limits_card;
 use crate::limits::{self, at_hand, Ask};
 use crate::settings_ui::agent_card::{self, Plan};
-use crate::settings_ui::subscriptions_page::HERE_ONLY;
+use crate::settings_ui::subscriptions_page::{HERE_ONLY, USED_LABEL};
 
 /// The words that find the part: its name, and the words that the page of the plans was found by.
 pub(in crate::settings_ui) const FRAME_PLAN: (&str, &str) = (
@@ -30,6 +30,47 @@ impl SettingsView {
     /// The line of the dump of the card that says what its plan part holds, for a script and a test.
     pub(super) fn plan_describe(&self, row: &Listed<'_>, stand: Stand) -> String {
         format!("    plan: {}\n", self.plan_for(row, stand).word())
+    }
+
+    /// Whether the card of this agent has a plan part at all: it is here and something is known of its plan.
+    pub(super) fn card_tells_plan(&self, row: &Listed<'_>) -> bool {
+        let stand = self.run_stand(row.entry, self.agent_page_known(row).stand());
+        self.plan_for(row, stand) != Plan::Nothing
+    }
+
+    /// Whether the card of the agent `vendor` has a plan part, where the three settings of the plans stand.
+    pub(in crate::settings_ui) fn agent_tells_plan(&self, vendor: VendorId) -> bool {
+        self.agent_page_lines().iter().any(|row| row.agent.id() == vendor && self.card_tells_plan(row))
+    }
+
+    /// Whether the three settings of the plans (`Show what's left`, `Limits under tabs`, `Task budget`) stand in the plan part of the cards: some agent has a plan part to hold them. Where none
+    /// has, they stand in the fold More of the list of the agents, as they did, so that a person who uses only agents that tell no plan can still reach them.
+    pub(in crate::settings_ui) fn plan_settings_on_cards(&self) -> bool {
+        self.agent_page_lines().iter().any(|row| self.card_tells_plan(row))
+    }
+
+    /// The three settings of the plans as the last lines of the part, each in the box of its row: they hold for every agent, and stand with the plan of the one that is open.
+    fn plan_setting_lines(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        self.plan_settings(cx)
+            .into_iter()
+            .filter_map(|item| match item {
+                Item::Row(row) => {
+                    let (name, lit) = (format!("agent-page-plan-setting-{}", probe::slug(crate::i18n::source(row.title), || "row".to_string())), self.agent_page_gone_to(row.title));
+                    Some(named(div().w_full().flex_none().child(self.row_line(row, lit)), move || name).into_any_element())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The three settings of the plans as the page is told of them: each stands inside the part (`plan_setting_lines`), so a search that went to one takes the page to the part, where the
+    /// line is lit (`Item::Within`).
+    pub(super) fn plan_setting_marks(&self) -> Vec<Item> {
+        self.plan_foot_searchable()
+            .into_iter()
+            .filter(|(title, ..)| *title != tr!(USED_LABEL))
+            .map(|(title, _detail, _words, _)| Item::Within { title, #[cfg(test)] detail: _detail, #[cfg(test)] words: _words })
+            .collect()
     }
 
     /// The part `Usage and limits` of the card of an agent that is here, or none where nothing is known of a plan of the agent.
@@ -78,6 +119,8 @@ impl SettingsView {
         if self.subs.source.place.is_some() {
             lines.push(self.more_note("agent-page-plan-here-only", tr!(HERE_ONLY)));
         }
+        // What the plans leave to Settings, for every agent, ends the part: how the bars say what is left, whether the tab list has a line for each plan, and what a Task may cost.
+        lines.extend(self.plan_setting_lines(cx));
         Some(self.agent_page_frame(tr!(FRAME_PLAN.0), FRAME_PLAN.1, "plan", lines))
     }
 }

@@ -29,10 +29,6 @@ fn the_name_in_the_head_is_whole_at_every_width_and_the_word_goes_under_it_when_
         assert!(name.w + 1.0 >= whole, "at {window_width} points the name is {} wide, its text is {whole}: it was cut ({name:?}, {word:?})", name.w);
         assert!(word.x >= name.right() - 0.5 || word.y >= name.bottom() - 0.5, "at {window_width} points the word is over the name: {name:?} {word:?}");
         assert!(word.right() <= column.right() + 0.5, "at {window_width} points the word is out of the head: {word:?} {column:?}");
-        if boxes.has("select-agent-page-account") {
-            let menu = boxes.at("select-agent-page-account");
-            assert!(menu.x >= name.right() - 0.5 && menu.x >= word.right() - 0.5 || menu.y >= name.bottom() - 0.5, "at {window_width} points the menu of accounts is over the name: {name:?} {word:?} {menu:?}");
-        }
         // The lines of the head, wherever the word went, are inside the head, which is as tall as they are.
         let last = if boxes.has("agent-page-where") { boxes.at("agent-page-where").bottom() } else { word.bottom().max(name.bottom()) };
         assert!(name.y >= head.y - 0.5 && last <= head.bottom() + 0.5, "at {window_width} points the lines are out of the head: {name:?} {word:?} {head:?} (the last line ends at {last})");
@@ -68,7 +64,7 @@ fn the_sentence_of_what_to_do_is_whole_at_every_width_and_the_head_is_as_tall_as
         assert!(boxes.has("agent-page-hooks-set-up"), "at {window_width} points the head has the door of its step (b5340)");
         let mut last = word.bottom().max(name.bottom());
         // The door is one of the things that wrap in the head; had the line of the frame drawn a second `Set up` it would be that one that the boxes name, far under the head.
-        for kept in ["agent-page-where", "select-agent-page-account", "agent-page-hooks-set-up"] {
+        for kept in ["agent-page-where", "agent-page-hooks-set-up"] {
             if boxes.has(kept) {
                 let spot = boxes.at(kept);
                 assert!(spot.x >= word.right() - 0.5 || spot.y >= word.bottom() - 0.5 || spot.bottom() <= word.y + 0.5, "at {window_width} points {kept} is over the sentence: {word:?} {spot:?}");

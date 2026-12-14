@@ -131,7 +131,7 @@ impl SettingsView {
             .when(ring, move |stop| stop.child(ring_over(&theme, corner)))
     }
 
-    /// The press of a line that opens when it is pressed (a computer's line, an automation's line, a template to start from, `Name it`)
+    /// The press of a line that opens when it is pressed (a computer's line, an automation's line, a template to start from)
     /// made a stop of the Tab key, so that a hand that stays on the keyboard reaches it, and with the one ring round the line, drawn
     /// when a key put the keyboard there. `name` is what the scripts call the stop, the line's own name (`machine-row-0`). Enter and Space
     /// press it as they press a button: GPUI makes a click of the key coming up on the element that has the keyboard, so the line has no

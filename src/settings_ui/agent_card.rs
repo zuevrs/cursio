@@ -2,8 +2,9 @@
 //! what of Cursio is in it), and where the pages that used to hold a part now take a person. The card is drawn by `agent_page`; this file holds the two facts that are not a drawing, so that
 //! they can be read and tested apart from it.
 //!
-//! The Accounts page and the Subscriptions page are no pages of the list any more: what they held is a part of the card of each agent (the accounts and the plan) or a setting for all the agents
-//! (in the fold More of the page that stands before the cards). A door that took a person to one of them (a palette row, the `...` menu's line, a script that presses it) goes to the page of the agents.
+//! The Accounts page and the Subscriptions page are no pages of the list any more: what they held is a part of the card of each agent (the accounts and the plan) or a setting for all the agents.
+//! The three settings of the plans stand at the end of the plan part of a card that has one, and in the fold More of the page that stands before the cards only where no agent has such a part;
+//! the others are in that fold. A door that took a person to one of them (a palette row, the `...` menu's line, a script that presses it) goes to the page of the agents, and to the card that holds the row.
 
 use super::Page;
 use crate::accounts::standing::Place;

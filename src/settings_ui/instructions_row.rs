@@ -16,7 +16,7 @@ pub(in crate::settings_ui) const CUSTOM_INSTRUCTIONS_WORDS: &str =
     "custom instructions system prompt rules preferences tell agents every agent always style language answer reply tone claude codex note first message text";
 
 /// What the text area says while it is empty: the limit is in the field too, and a test holds the number to `CUSTOM_INSTRUCTIONS_MOST`.
-pub(in crate::settings_ui) const CUSTOM_INSTRUCTIONS_PLACEHOLDER: &str = tr_const!("For example: Answer in French. Keep replies short.");
+pub(in crate::settings_ui) const CUSTOM_INSTRUCTIONS_PLACEHOLDER: &str = tr_const!("For example: Answer in French.\nKeep replies short.");
 
 /// How tall the text area is: five lines to begin with, and it grows to twelve before it scrolls.
 const LINES: (usize, usize) = (5, 12);
@@ -104,10 +104,8 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Types into the text area, in place of what was there, and tells what listens as typing does. Only the window tests type into it: no script step
-    /// names this field, so it is not built into the app (a method nobody calls there is a fault of `clippy -D warnings`).
-    #[cfg(all(test, feature = "offscreen"))]
-    pub fn type_custom_instructions(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// Types into the text area, in place of what was there, and tells what listens as typing does (`settingstyping` reaches it when it has the keyboard, `typing.rs`).
+    pub(in crate::settings_ui) fn type_custom_instructions(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         // A text area is typed in where it is seen: its fold is open.
         self.open_more();
         self.instructions.update(cx, |state, cx| {

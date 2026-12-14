@@ -132,5 +132,5 @@ fn a_name_that_is_typed_is_cut_at_the_most_a_heading_shows_and_says_it_was_cut()
     let have = [machine(&format!("{}\u{2026}", "n".repeat(most - 1)), "me@other")];
     let refused = machine_to_add(&"n".repeat(60), "me@devbox", &have).expect_err("the kept name is taken");
     assert_eq!(refused.note, NAME_TAKEN);
-    assert!(!refused.name_made, "the name was typed, so Name it stays as it was");
+    assert!(!refused.name_made, "the name was typed, so its field stays as it was");
 }

@@ -28,6 +28,7 @@ mod detail;
 mod empty;
 pub(in crate::settings_ui) use empty::kind_line;
 mod facts;
+mod pills;
 mod rows;
 mod strip;
 mod switch;
@@ -166,6 +167,11 @@ pub(super) struct CustomizePage {
     menu: bool,
     /// Where the list of agents was opened from, in a window that has no room for a chip for each (`customize_agent_chip`).
     agent_menu: Option<Point<Pixels>>,
+    /// The one row of the strip that goes sideways (the tabs and the agents), the kind and the agent that were chosen when it was last brought to the pill that is lit, and the place of the pill
+    /// that it is still to be brought to (`pills.rs`).
+    pills: ScrollHandle,
+    pills_for: std::cell::Cell<Option<(Sort, Option<VendorId>)>>,
+    pills_want: std::cell::Cell<Option<usize>>,
     /// The scroll of the list, and of the open thing beside it: each pane keeps its own.
     list_scroll: ScrollHandle,
     detail_scroll: ScrollHandle,
@@ -214,6 +220,9 @@ impl CustomizePage {
             ticks: Ticks::FIRST,
             menu: false,
             agent_menu: None,
+            pills: ScrollHandle::new(),
+            pills_for: std::cell::Cell::new(None),
+            pills_want: std::cell::Cell::new(None),
             list_scroll: ScrollHandle::new(),
             detail_scroll: ScrollHandle::new(),
             narrowed_by: std::cell::RefCell::new(None),

@@ -131,12 +131,14 @@ fn the_rows_that_moved_from_the_old_card_are_here_and_do_what_they_did(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn an_agent_with_accounts_has_the_account_menu_in_its_head_and_one_without_has_none(cx: &mut TestAppContext) {
+fn an_agent_with_accounts_has_the_account_menu_beside_the_title_of_accounts_and_one_without_has_none(cx: &mut TestAppContext) {
     let (_guard, handle, view, home) = the_page(cx, "agent-page-cursio-accounts", &[]);
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.accounts_stand_in(home.join("accounts")))).expect("the window is open");
     let boxes = pick_open(cx, handle, &view, "claude");
-    let (head, menu) = (boxes.at("agent-page-head"), boxes.at("select-agent-page-account"));
-    assert!(menu.x >= head.x - 0.5 && menu.right() <= head.right() + 0.5 && menu.y >= head.y - 0.5 && menu.bottom() <= head.bottom() + 0.5, "the menu is in the head: {menu:?} in {head:?}");
+    // MENDED to the new fact: the menu is not in the head any more, it stands on the line of the title `Accounts`, right over the card of the accounts.
+    let (head, frame, menu) = (boxes.at("agent-page-head"), boxes.at("agent-page-frame-accounts"), boxes.at("select-agent-page-account"));
+    assert!(menu.y >= head.bottom() - 0.5, "the menu is not in the head: {menu:?} under {head:?}");
+    assert!(menu.bottom() <= frame.y + 0.5 && frame.y - menu.bottom() < 24.0, "it is on the line of the title, right over the card of Accounts: {menu:?} over {frame:?}");
     // Its last entry makes the form of a new account, which stands in the frame of Cursio's own part.
     click(cx, handle, "select-agent-page-account");
     click(cx, handle, "agent-page-account-add-account");

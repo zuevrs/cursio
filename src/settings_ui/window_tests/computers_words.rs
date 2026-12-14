@@ -36,7 +36,9 @@ fn connect(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setti
 
 #[gpui_kit::test]
 fn every_sentence_under_the_address_box_is_one_line_at_640(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Computers, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
+    // The rows of the form are there once the button that adds a computer has been pressed.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.machine_form_open(window, cx))).expect("the window is open");
     let boxes = narrow(cx, handle, 640.0, 900.0);
     let note = boxes.at("machine-host-note");
     let room = note.w - 2.0 * controls::MD;

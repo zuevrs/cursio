@@ -35,9 +35,11 @@ impl SettingsView {
         if lines.is_empty() {
             return None;
         }
-        // An agent that keeps accounts has the part under the heading `Accounts`, one that signs in on its own screen under `Sign in`; a search finds both by the one name.
+        // An agent that keeps accounts has the part under the heading `Accounts`, one that signs in on its own screen under `Sign in`; a search finds both by the one name. The menu of the account
+        // in use stands beside the title, where the accounts are.
         let heading = if product.is_some() { tr!(FRAME_ACCOUNTS.0) } else { tr!("Sign in") };
-        Some(self.agent_page_frame_as(heading.to_string(), tr!(FRAME_ACCOUNTS.0), FRAME_ACCOUNTS.1, if product.is_some() { "accounts" } else { "sign-in" }, lines))
+        let menu = self.agent_page_account(row, cx);
+        Some(self.agent_page_frame_beside(heading.to_string(), tr!(FRAME_ACCOUNTS.0), FRAME_ACCOUNTS.1, if product.is_some() { "accounts" } else { "sign-in" }, menu, lines))
     }
 
     /// One line of the part with the words under its title and, at its right, a control: the same line as `cursio_line`, but each quiet line is named by the caller (the names that scripts read of the

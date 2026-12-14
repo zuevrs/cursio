@@ -1357,9 +1357,17 @@ impl Shell {
                 cx.notify();
             }
             WorkspaceEvent::Subscriptions => {
+                let fresh = self.settings_window.is_none();
                 self.open_settings(window, cx);
                 self.subscriptions_into_settings(cx);
-                self.in_settings_window(cx, |settings, window, cx| settings.show_subscriptions(window, cx));
+                // The Thread in front names the agent whose card the door lands on, where that agent has a plan part (`agent_page_for_row`); a window that was just made took it as it was made.
+                let thread = self.workspace().and_then(|workspace| workspace.read(cx).front_thread(cx));
+                self.in_settings_window(cx, |settings, window, cx| {
+                    if !fresh {
+                        settings.agent_page_thread(thread, cx);
+                    }
+                    settings.show_subscriptions(window, cx);
+                });
             }
             WorkspaceEvent::OpenPlugins => {
                 self.open_settings(window, cx);

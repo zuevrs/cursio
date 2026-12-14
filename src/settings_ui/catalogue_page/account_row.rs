@@ -206,18 +206,18 @@ impl SettingsView {
                 .flex_1()
                 .min_w_0()
                 .cursor_pointer()
-                .text_size(px(12.5))
+                .text_size(px(13.0))
                 .text_color(theme.text)
                 .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
+                // What a vendor may make of logins that take turns is said on the name of the switch and not under it: the foot of the part is the one line of the project's account.
+                .tooltip(widgets::tip_of(tr!(ROTATE_WORDS).to_string(), None, theme))
                 .child(tr!(ROTATE));
             let failed = match &said {
                 Some(Said::Rotation(text)) => Some(line(text.clone(), theme.danger)),
                 _ => None,
             };
-            let words = named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(tr!(ROTATE_WORDS))), move || format!("agent-account-auto-words-{slug}"));
-            lines.push(
-                div().flex().flex_col().gap(px(2.0)).child(div().flex().items_center().gap(px(controls::SM)).child(switched).child(label)).child(words).children(failed).into_any_element(),
-            );
+            // The name, and at the right the switch: where every other switch of the card is.
+            lines.push(div().flex().flex_col().gap(px(2.0)).child(div().flex().items_center().gap(px(controls::SM)).child(label).child(switched)).children(failed).into_any_element());
         }
         // The last of the part: what gives a project an account of its own (`account_project.rs`).
         lines.extend(self.project_account_row(product, cx).map(|row| row.into_any_element()));
@@ -395,8 +395,8 @@ impl SettingsView {
 
 /// The words of the switch.
 pub(in crate::settings_ui) const ROTATE: &str = tr_const!("Move to the next account at a limit");
-/// The sentence under the switch: a company may read logins that take turns at a limit as misuse of an account, so the switch is for a person whose company's terms allow it. The switch is off until it is turned on
-/// (`accounts::auto_rotate_in`).
+/// The sentence on the tip of the switch's name: a company may read logins that take turns at a limit as misuse of an account, so the switch is for a person whose company's terms allow it. The switch is
+/// off until it is turned on (`accounts::auto_rotate_in`).
 const ROTATE_WORDS: &str = tr_const!("A vendor may read logins that take turns at a limit as misuse. Turn this on only if the terms of the vendor allow it.");
 
 /// The words of the line of an account.

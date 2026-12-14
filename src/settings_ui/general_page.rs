@@ -151,8 +151,9 @@ impl SettingsView {
     /// Which artwork the app's icon has in the Dock: the Mac's own look, the light one or the dark one (`app_icon_art`, `dock_icon.rs`). It stands right after the row of where the icon
     /// is. A Mac's alone, so a Windows page does not draw it (`mac_only::ABSENT`).
     fn app_icon_art_item(&self, cx: &mut Context<Self>) -> Item {
-        // Three tiles, each the picture of its artwork with its name under it, the one in use raised (`presets.rs`), as the cards of the theme are.
-        self.row_tall(tr!("App icon artwork"), app_icon_art_about(), APP_ICON_ART_WORDS, self.app_icon_presets(cx))
+        // Three tiles, each the picture of its artwork with its name under it, the one in use raised (`presets.rs`), as the cards of the theme are. The tiles are wider than the words they would
+        // leave a wide row, so they go under the words and the line of the hint is whole.
+        words_room(self.row_tall(tr!("App icon artwork"), app_icon_art_about(), APP_ICON_ART_WORDS, self.app_icon_presets(cx)), APP_ICON_ROOM)
     }
 }
 

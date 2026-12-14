@@ -855,8 +855,8 @@ impl SettingsView {
             // One small picture of a tab's marks between the heading and the rows that choose them: it follows them as they change (b3327).
             Item::Block { label: "", #[cfg(test)] words: "", body: self.tab_icons_preview() },
             self.row(tr!("Agent icons"), tr!(AGENT_ICONS_ABOUT), AGENT_ICONS_WORDS, agent_icons),
-            self.row(super::rail_page::COLOUR_ROW.0, super::rail_page::COLOUR_ROW.1, super::rail_page::COLOUR_ROW.2, tab_icon_colour),
-            self.row(super::rail_page::SHELL_ROW.0, super::rail_page::SHELL_ROW.1, super::rail_page::SHELL_ROW.2, shell_icons),
+            self.row(tr!(super::rail_page::COLOUR_ROW.0), tr!(super::rail_page::COLOUR_ROW.1), super::rail_page::COLOUR_ROW.2, tab_icon_colour),
+            self.row(tr!(super::rail_page::SHELL_ROW.0), tr!(super::rail_page::SHELL_ROW.1), super::rail_page::SHELL_ROW.2, shell_icons),
             // The icons of the other two lists stand beside the icons of the tabs: Calm is what they always were (build148).
             self.row(tr!("File icons"), tr!(FILE_ICONS_ABOUT), FILE_ICONS_WORDS, file_icons),
             // The colour of the pictures on the tab icons, after the icons themselves (b3324).
@@ -1250,7 +1250,7 @@ impl SettingsView {
             self.row(tr!("Web links"), tr!("Where a click on a web link in a pane opens it"), super::trusted_links::WEB_LINKS_WORDS, web_links),
             // What a program's link may do on this Mac stands with what a program may copy to it: a card of its own over one row is not a card
             // (`terminal_calm.rs`), so the row is the last of this one and the kinds that were said Always for (`trusted_links.rs`) follow it.
-            self.row(tr!("App links"), super::trusted_links::APP_LINKS.0, super::trusted_links::APP_LINKS.1, app_links),
+            self.row(tr!("App links"), tr!(super::trusted_links::APP_LINKS.0), super::trusted_links::APP_LINKS.1, app_links),
             Item::Heading(tr!("Trusted links")),
             Item::Block {
                 label: tr!("Trusted links"),

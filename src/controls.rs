@@ -1993,12 +1993,6 @@ pub fn select_chip(id: impl Into<ElementId>, value: impl Into<SharedString>, ope
     chip_face(id, value, open, assets::CHEVRON_DOWN, theme)
 }
 
-/// The same face for a line that opens a place under it and not a list (`Name it` on the Computers page): the chevron says which way
-/// it goes, and it is not lit while it is open, since what opens is not a list that has the keyboard.
-pub fn fold_chip(id: impl Into<ElementId>, value: impl Into<SharedString>, open: bool, theme: &Theme) -> Stateful<Div> {
-    chip_face(id, value, false, if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, theme)
-}
-
 fn chip_face(id: impl Into<ElementId>, value: impl Into<SharedString>, open: bool, chevron: &'static str, theme: &Theme) -> Stateful<Div> {
     chip_face_led(id, None, value, open, chevron, theme)
 }

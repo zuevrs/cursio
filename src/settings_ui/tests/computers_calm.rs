@@ -1,5 +1,5 @@
 //! What a press on Add makes of what is typed, without a window: the Computers page asks for one field (where ssh goes) and makes the
-//! name of the computer from it, unless the name was given behind `Name it`. (The page itself is `window_tests/computers_calm.rs`.)
+//! name of the computer from it, unless a name was typed in the field that opens for one. (The page itself is `window_tests/computers_calm.rs`.)
 
 use super::*;
 use crate::settings_ui::computers::{machine_to_add, name_from_host};

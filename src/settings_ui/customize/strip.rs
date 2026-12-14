@@ -1,7 +1,7 @@
-//! The strip over the two panes of Customize: what the page is for and how many agents are here, the search with the places and the one door of the kind, the tabs of the kinds each with
-//! how many things it holds, and the agents as chips that carry their names and their own counts. It stands still while the list and the open thing scroll under it, so the first screen
-//! answers what the agents have, and which of them has what, before anything is pressed. A window under `NARROW` points keeps the agents in one chip that opens a list, so that the strip does
-//! not take the screen from the list.
+//! The strip over the two panes of Customize: what the page is for and how many agents are here, the search with the places and the one door of the kind, and ONE row of pills that goes
+//! sideways (`pills.rs`): the tabs of the kinds each with how many things it holds, then the agents as chips that carry their names and their own counts. It stands still while the list and the
+//! open thing scroll under it, so the first screen answers what the agents have, and which of them has what, before anything is pressed. A window under `NARROW` points keeps the agents in one
+//! chip that opens a list, so that the strip does not take the screen from the list.
 
 use super::facts::Look;
 use super::*;
@@ -18,7 +18,27 @@ impl SettingsView {
     pub(super) fn customize_strip(&self, list: Option<&Customize>, look: &Look, sorts: &[Sort], narrow: bool, carries: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let here: &[VendorId] = list.map(|list| list.here.as_slice()).unwrap_or_default();
-        let agents = (here.len() > 1).then(|| if narrow { self.customize_agent_chip(here, list, look, cx) } else { self.customize_agent_chips(here, list, look, cx) });
+        // The tabs, then (where more than one agent is here) a short line and the agents: one row that goes sideways, with the places of the two pills that are lit in it.
+        let mut pills = self.customize_tabs(sorts, list, look, cx);
+        let active_tab = sorts.iter().position(|&sort| sort == self.customize.sort);
+        let mut active_agent = None;
+        if here.len() > 1 {
+            pills.push(self.customize_pills_divider());
+            let first = pills.len();
+            if narrow {
+                pills.push(self.customize_agent_chip(here, list, look, cx));
+                active_agent = Some(first);
+            } else {
+                pills.extend(self.customize_agent_chips(here, list, look, cx));
+                active_agent = Some(first + self.customize.filter.and_then(|agent| here.iter().position(|&id| id == agent)).map_or(0, |ix| ix + 1));
+            }
+        }
+        // While the first read is out nothing is known of the agents, and the strip says nothing of them: `No agent here` is for a read that found none.
+        let count = match list {
+            None => SharedString::default(),
+            Some(_) if here.is_empty() => SharedString::from(tr!("No agent here")),
+            Some(_) => SharedString::from(tr_n!(here.len(), "{n} agent here", "{n} agents here")),
+        };
         div()
             .w_full()
             .flex_none()
@@ -36,15 +56,10 @@ impl SettingsView {
                     // The words stand where the title above them does, and the count where the close sign ends.
                     .px(px(controls::MD))
                     .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(tr!(LEAD)))
-                    .child(div().flex_none().text_size(px(12.0)).text_color(theme.text_faint).child(if here.is_empty() {
-                        SharedString::from(tr!("No agent here"))
-                    } else {
-                        SharedString::from(tr_n!(here.len(), "{n} agent here", "{n} agents here"))
-                    })),
+                    .child(div().flex_none().text_size(px(12.0)).text_color(theme.text_faint).child(count)),
             )
             .child(self.customize_top(self.customize.sort, carries, narrow, window, cx))
-            .child(self.customize_tabs(sorts, list, look, cx))
-            .children(agents)
+            .child(self.customize_pills(pills, active_tab, active_agent))
     }
 
     /// The search, the menu of places and the one door of the kind, in one row (the door is left out when the empty list under it carries it).
@@ -184,25 +199,29 @@ impl SettingsView {
         )
     }
 
-    /// The tabs of the kinds that an agent here has, each with how many things it holds under what is narrowed (`Look::tab_count`).
-    fn customize_tabs(&self, sorts: &[Sort], list: Option<&Customize>, look: &Look, cx: &mut Context<Self>) -> Div {
+    /// The tabs of the kinds that an agent here has, each with how many things it holds under what is narrowed (`Look::tab_count`), as pills of the one row.
+    fn customize_tabs(&self, sorts: &[Sort], list: Option<&Customize>, look: &Look, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
-        div().w_full().flex().flex_wrap().gap(px(2.0)).children(sorts.iter().map(|&sort| {
-            let id = format!("customize-pill-{}", sort.slug());
-            let number = list.and_then(|list| look.tab_count(list, sort));
-            let tab = controls::chip(SharedString::from(id.clone()), tr!(sort.title()), theme)
-                .boxed(controls::CONTROL)
-                .selected(self.customize.sort == sort)
-                .child(div().text_size(px(11.5)).text_color(theme.text_faint).child(number.map(|number| number.to_string()).unwrap_or_default()))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.customize.sort = sort;
-                    this.customize_open_none(cx);
-                    this.customize.menu = false;
-                    this.customize.agent_menu = None;
-                    cx.notify();
-                }));
-            named(tab, move || id).into_any_element()
-        }))
+        sorts
+            .iter()
+            .map(|&sort| {
+                let id = format!("customize-pill-{}", sort.slug());
+                let number = list.and_then(|list| look.tab_count(list, sort));
+                let tab = controls::chip(SharedString::from(id.clone()), tr!(sort.title()), theme)
+                    .boxed(controls::CONTROL)
+                    .selected(self.customize.sort == sort)
+                    .child(div().text_size(px(11.5)).text_color(theme.text_faint).child(number.map(|number| number.to_string()).unwrap_or_default()))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.customize.sort = sort;
+                        this.customize_open_none(cx);
+                        this.customize.menu = false;
+                        this.customize.agent_menu = None;
+                        cx.notify();
+                    }));
+                // A pill keeps its own width in the row, which goes sideways and does not squeeze them.
+                div().flex_none().child(named(tab, move || id)).into_any_element()
+            })
+            .collect()
     }
 
     /// One chip: the words, and the number that follows them; it stands lit while the list is narrowed to what it names. A mark goes before the words when it has one.
@@ -233,8 +252,8 @@ impl SettingsView {
             .children(number.map(|number| div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(number.to_string()))))
     }
 
-    /// The agents as chips that have their names and their own counts, `All agents` first: wide windows draw them all, wrapped under the tabs.
-    fn customize_agent_chips(&self, here: &[VendorId], list: Option<&Customize>, look: &Look, cx: &mut Context<Self>) -> Div {
+    /// The agents as chips that have their names and their own counts, `All agents` first: wide windows draw them all, after the tabs in the one row.
+    fn customize_agent_chips(&self, here: &[VendorId], list: Option<&Customize>, look: &Look, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let sort = self.customize.sort;
         let all_count = list.map(|list| look.rows_for(list, sort, None).len());
         let all = named(
@@ -260,12 +279,13 @@ impl SettingsView {
                 })),
                 move || id,
             )
+            .into_any_element()
         });
-        div().w_full().flex().flex_wrap().gap(px(6.0)).child(all).children(chips)
+        std::iter::once(all.into_any_element()).chain(chips).collect()
     }
 
     /// The agents of a narrow window: one chip that says which is chosen and how many things it holds, and opens the list of them (`customize_agent_menu`).
-    fn customize_agent_chip(&self, here: &[VendorId], list: Option<&Customize>, look: &Look, cx: &mut Context<Self>) -> Div {
+    fn customize_agent_chip(&self, here: &[VendorId], list: Option<&Customize>, look: &Look, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let sort = self.customize.sort;
         let (words, card, number) = match self.customize.filter.filter(|agent| here.contains(agent)) {
@@ -281,7 +301,7 @@ impl SettingsView {
                 cx.notify();
             }))
             .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint));
-        div().w_full().flex().child(named(chip, || "customize-agent-menu".to_string()))
+        named(chip, || "customize-agent-menu".to_string()).into_any_element()
     }
 
     /// The list that the agents' chip opens in a narrow window: every agent with its mark, its name and its count, the one that is chosen ticked. Each row keeps the name of the chip that a wide

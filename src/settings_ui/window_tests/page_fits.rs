@@ -76,6 +76,7 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
 fn a_mac_that_ssh_names_computers_on_offers_them_as_chips_while_they_are_few_and_as_one_select_after(cx: &mut TestAppContext) {
     // MENDED to the new fact (the names are a flow of chips under their words while they are few and fit in two lines, and ONE select from there, `controls::choice_shape`): ten names in the
     // config are the chip of a select and no longer a chip each, so the test asks for the one that stands. The lines `SSH ROW` still say how long the page is with the names and without them.
+    // MENDED to the new fact: the names stand in the form that adds a computer, which the button under the list opens, so the form is open before the page is measured.
     let host = |name: String, found| crate::machines::SshHost { name, host_name: None, user: None, port: None, proxy_jump: None, found };
     for (found, row, count) in [
         (crate::machines::Found::Config, "From your ssh config", 1),
@@ -83,6 +84,7 @@ fn a_mac_that_ssh_names_computers_on_offers_them_as_chips_while_they_are_few_and
         (crate::machines::Found::Config, "From your ssh config", 10),
     ] {
         let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.machine_form_open(window, cx))).expect("the window is open");
         narrow(cx, handle, 640.0, 900.0);
         // DELETED (`computers_empty.rs`): the assertion that the bare page goes down by no more than the lead of its head, a pin of the page's length (see `GOES_DOWN_AT_640`).
         // DELETED: the assertion that one name adds no more than a row of 26 points and a gap of 10 to the page: the names stand under their words now, and how tall that is is a look.

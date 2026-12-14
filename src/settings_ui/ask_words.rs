@@ -23,8 +23,8 @@ const COMMIT_LABEL: &str = tr_const!("Commit");
 const PULL_REQUEST_LABEL: &str = tr_const!("Pull request");
 
 /// What a text area says while it is empty.
-pub(in crate::settings_ui) const COMMIT_PLACEHOLDER: &str = tr_const!("For example: Commit {branch} in small steps, with the ticket number first.");
-pub(in crate::settings_ui) const PULL_REQUEST_PLACEHOLDER: &str = tr_const!("For example: Open a pull request for {branch} into {base}. Keep the description short.");
+pub(in crate::settings_ui) const COMMIT_PLACEHOLDER: &str = tr_const!("For example:\nCommit {branch} in small steps,\nwith the ticket number first.");
+pub(in crate::settings_ui) const PULL_REQUEST_PLACEHOLDER: &str = tr_const!("For example:\nOpen a pull request for {branch} into {base}.\nKeep the description short.");
 
 /// How tall a text area is: three lines to begin with, and it grows to eight before it scrolls.
 const LINES: (usize, usize) = (3, 8);
@@ -201,9 +201,7 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Types into the text area of an ask, in place of what was there, and tells what listens as typing does. Only the window tests type into it: no script step names these fields, so it is not built into
-    /// the app (a method nobody calls there is a fault of `clippy -D warnings`).
-    #[cfg(all(test, feature = "offscreen"))]
+    /// Types into the text area of an ask, in place of what was there, and tells what listens as typing does (`settingstyping` reaches it when it has the keyboard, `typing.rs`).
     pub(in crate::settings_ui) fn type_ask_words(&mut self, ask: Ask, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         // A text area is typed in where it is seen: its fold is open.
         self.open_more();

@@ -1,5 +1,5 @@
 //! The rows of Computers and Automations are reached with the Tab key (P3-1 of the third audit): a row that opens is a stop with the
-//! ring, Enter and Space open it and shut it again as a press does, and `Name it` and the templates to start from are stops too.
+//! ring, Enter and Space open it and shut it again as a press does, and the button that adds a computer and the templates to start from are stops too.
 //! Until then Tab went over the buttons and the switches and never to a row, so Details, Forget, Run now, Edit and Delete could be
 //! reached with the mouse only.
 
@@ -75,9 +75,9 @@ fn at(stops: &[(String, bool)], name: &str) -> usize {
 }
 
 /// A computer's line is a stop, with the ring, and in the order the lines are drawn (this Mac first); Enter opens the line and Space
-/// puts it away; what is under an open line (its buttons) is reached by Tab from the line; and `Name it` is a stop under the list.
+/// puts it away; what is under an open line (its buttons) is reached by Tab from the line; and the button that adds a computer is a stop under the list.
 #[gpui_kit::test]
-fn tab_comes_to_each_computer_row_and_to_name_it_and_enter_and_space_open_and_shut_a_row(cx: &mut TestAppContext) {
+fn tab_comes_to_each_computer_row_and_to_the_add_button_and_enter_and_space_open_and_shut_a_row(cx: &mut TestAppContext) {
     let config = Config { machines: vec![machine("studio", "me@studio"), machine("denied", "me@denied"), machine("away", "me@away")], ..Config::default() };
     let (_guard, handle, view) = settings_window(cx, Page::Computers, &config);
     cx.update_window(handle, |_, _, cx| {
@@ -96,8 +96,8 @@ fn tab_comes_to_each_computer_row_and_to_name_it_and_enter_and_space_open_and_sh
     let rows = ["machine-row-this-mac", "machine-row-0", "machine-row-1", "machine-row-2"];
     let places: Vec<usize> = rows.iter().map(|row| at(&stops, row)).collect();
     assert!(places.windows(2).all(|pair| pair[0] < pair[1]), "the rows are stops in the order they are drawn: {places:?} in {stops:?}");
-    assert!(at(&stops, "machine-name-open") > places[3], "Name it is under the list: {stops:?}");
-    for name in rows.iter().copied().chain(["machine-name-open"]) {
+    assert!(at(&stops, "machine-add-open") > places[3], "the button that adds a computer is under the list: {stops:?}");
+    for name in rows.iter().copied().chain(["machine-add-open"]) {
         assert!(stops.iter().any(|(stop, ring)| stop == name && *ring), "the ring is drawn on {name}: {stops:?}");
     }
     // The buttons of the strips (Try again) are stops too, as they were: the rows come between them in the order of the page.
@@ -125,13 +125,15 @@ fn tab_comes_to_each_computer_row_and_to_name_it_and_enter_and_space_open_and_sh
     let shut_walk = stops_before(cx, handle, &view, "machine-row-2");
     assert!(open_walk > shut_walk, "an open row has stops of its own between it and the next row ({open_walk} against {shut_walk})");
 
-    // Enter on Name it opens the field for a name, and a second Enter puts it away.
-    assert!(tab_to(cx, handle, &view, "machine-name-open", 80), "Tab comes to Name it");
-    assert!(!cx.update(|cx| view.read(cx).computers.name_open));
+    // Enter on the button that adds a computer opens the form with the keyboard in the field of where ssh goes, and Escape puts the empty form away.
+    assert!(tab_to(cx, handle, &view, "machine-add-open", 80), "Tab comes to the button that adds a computer");
+    assert!(!cx.update(|cx| view.read(cx).computers.adding));
     tap(cx, handle, "enter");
-    assert!(cx.update(|cx| view.read(cx).computers.name_open), "Enter on Name it opens the field for a name");
-    tap(cx, handle, "space");
-    assert!(!cx.update(|cx| view.read(cx).computers.name_open), "and Space shuts it");
+    assert!(cx.update(|cx| view.read(cx).computers.adding), "Enter on the button opens the form");
+    let at_the_address = cx.update_window(handle, |_, window, cx| view.read(cx).machine_host.read(cx).focus.is_focused(window)).expect("the window is open");
+    assert!(at_the_address, "the keyboard is in the field of where ssh goes");
+    tap(cx, handle, "escape");
+    assert!(!cx.update(|cx| view.read(cx).computers.adding), "and Escape puts the form away, with the button back under the list");
 }
 
 /// An automation's line is a stop followed by its own switch; Enter opens it (its history, Run now, Edit and Delete are then reached by

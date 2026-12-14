@@ -761,6 +761,26 @@ pub fn this_mac() -> String {
     named_by_a_scene(std::env::var("CURSIO_THIS_MAC").ok().as_deref()).unwrap_or_else(name_of_the_system)
 }
 
+/// What this Mac is called in the person's own settings (System Settings, General, About: `Rustam's MacBook Pro`), for the grey hint of the field that names it. `this_mac` is what the network says
+/// and may be an address; this is the name a person would give it first. A name that a scene or a test gave comes first, and a system that gives no name (or is not a Mac) says what `this_mac` does.
+/// It asks the system, so it is asked once for a window and not in a loop.
+pub fn this_mac_as_named() -> String {
+    named_by_a_scene(std::env::var("CURSIO_THIS_MAC").ok().as_deref()).or_else(computer_name).unwrap_or_else(name_of_the_system)
+}
+
+/// The name that the person's settings give this Mac, read from the system; none where it says nothing or does not answer in a moment. A test never asks the system.
+#[cfg(all(target_os = "macos", not(test)))]
+fn computer_name() -> Option<String> {
+    let (ok, said, _) = crate::catalogue::output_of_binary_within_up_to(std::path::Path::new("/usr/sbin/scutil"), &["--get", "ComputerName"], std::time::Duration::from_secs(2), 1024)?;
+    let name = said.trim();
+    (ok && !name.is_empty()).then(|| name.to_string())
+}
+
+#[cfg(not(all(target_os = "macos", not(test))))]
+fn computer_name() -> Option<String> {
+    None
+}
+
 /// The name in `CURSIO_THIS_MAC` when there is one: a value that is empty, or only blanks, is no name, so a variable that is set and says
 /// nothing leaves the system's name as it is.
 fn named_by_a_scene(said: Option<&str>) -> Option<String> {

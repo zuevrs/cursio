@@ -33,9 +33,11 @@ fn the_computers_page_offers_the_names_of_the_home_it_runs_in_and_not_those_of_t
     let ssh = home.path().join(".ssh");
     std::fs::create_dir_all(&ssh).expect("a .ssh folder in the home");
     std::fs::write(ssh.join("config"), "Host pinned-box\n  HostName 10.9.9.9\n").expect("a config");
-    let (_guard, handle, _view) = settings_window(cx, Page::Computers, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
     // The read that the window asks for when it opens is done, as another test of the process would leave it.
     cx.run_until_parked();
+    // MENDED to the new fact: the names stand in the form that adds a computer, and the form is behind the button under the list, so the button is pressed first.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.machine_form_open(window, cx))).expect("the window is open");
     let boxes = narrow(cx, handle, 1000.0, 900.0);
     assert!(boxes.has("ssh-host-pinned-box"), "the name of the config of the test's home is offered; drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
 }
