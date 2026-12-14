@@ -204,7 +204,7 @@ fn level_of(line: Option<&str>, log: Option<&ChatLog>) -> Level {
 /// the Thread works in, where the project has one of its own, and the one in use everywhere else.
 pub(super) fn account_of(who: &str, folder: Option<&Path>) -> Option<PathBuf> {
     let product = crate::accounts::product_for_command(&[], who)?;
-    crate::accounts::active_env_for(product, folder).map(|(_, dir)| dir)
+    crate::accounts::active_env_within(&crate::accounts::accounts_dir(), product, folder).map(|(_, dir)| dir)
 }
 
 /// The time of day on this computer's clock at a moment, `22:05`. A picture and a script that run with a clock of their own say the same time

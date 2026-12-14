@@ -129,7 +129,7 @@ impl Workspace {
         let Some(who) = self.panes.get(&target).and_then(|held| held.terminal.read(cx).chat().map(|log| log.who.clone())) else { return false };
         let cwd = self.current_directory(cx);
         let merged = catalogue::merged(&self.config);
-        let dirs = agents::search_dirs();
+        let dirs = agents::search_dirs_within();
         // An agent that asked to sign in in a Thread here (this Thread may be that one) and has said nothing since is not the one for a new Thread (`as_asked`).
         let signed_out = self.signed_out_here(&merged.entries, cx);
         let state_of = |entry: &catalogue::Entry| as_asked(entry, catalogue::standing(entry, &dirs, &self.found), &signed_out);
@@ -183,7 +183,7 @@ impl Workspace {
     /// Whether the page has an agent among its tiles: one that is here and that is a row of the list (`is_a_row`), which is the page's own rule for showing tiles at all.
     fn has_an_agent_to_choose(&self) -> bool {
         let merged = catalogue::merged(&self.config);
-        let dirs = agents::search_dirs();
+        let dirs = agents::search_dirs_within();
         merged.entries.iter().any(|entry| entry.kind == EntryKind::Acp && is_a_row(entry, &catalogue::standing(entry, &dirs, &self.found)))
     }
 
@@ -297,7 +297,7 @@ impl Workspace {
         let entry = merged.entries.iter().find(|entry| entry.id == id && entry.kind == EntryKind::Acp).cloned()?;
         let can_start = match there {
             Some(there) => catalogue::probe(&entry, &[], there).can_start(),
-            None => catalogue::standing(&entry, &agents::search_dirs(), &self.found).can_start(),
+            None => catalogue::standing(&entry, &agents::search_dirs_within(), &self.found).can_start(),
         };
         if !can_start {
             return None;

@@ -9,6 +9,7 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 // ---- where a program is
 
@@ -158,6 +159,105 @@ pub fn find_program(name: &str, path_var: &OsStr) -> Option<PathBuf> {
     find_in(name, &split_search_path(path_var))
 }
 
+// ---- the folders of a PATH, asked together
+
+/// How long the thread that draws the window waits, in all, for the folders of a PATH (or the folders of a few projects) to answer what is asked of each of them (`asked_of_dirs`): a folder on a
+/// network share that is gone holds whoever asks it for the system's own time-out, which is half a minute and more. A folder that is well answers in microseconds, so this is a ceiling that a machine
+/// whose folders are well never meets. A test is given longer: a thread that is late on a loaded machine is no folder that does not answer (`stuck_disk::patience` is the same).
+pub fn dirs_within() -> Duration {
+    if cfg!(test) { Duration::from_secs(5) } else { Duration::from_millis(250) }
+}
+
+/// The folders that a question is out for, and when each of those questions began. A question that is out for a folder for longer than its wait is not asked again while it is out: a share that is
+/// gone would hold one more thread for every question that is asked of it, for as long as it is gone, and the window asks about once a second.
+fn questions_out() -> std::sync::MutexGuard<'static, std::collections::HashMap<PathBuf, Vec<Instant>>> {
+    static OUT: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, Vec<Instant>>>> = std::sync::OnceLock::new();
+    OUT.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A question that is out for a folder. It is let go when it is dropped: when the system call that it waits in returns, or the thread that asks ends in some other way.
+struct Out {
+    dir: PathBuf,
+    begun: Instant,
+}
+
+impl Out {
+    /// Begins a question for `dir`, unless an earlier one has been out for longer than `overdue` and has not come back: that one is still held by the folder, and a second would be held too.
+    fn begin(dir: &Path, overdue: Duration) -> Option<Out> {
+        let begun = Instant::now();
+        let mut out = questions_out();
+        let earlier = out.entry(dir.to_path_buf()).or_default();
+        if earlier.iter().any(|at| begun.saturating_duration_since(*at) > overdue) {
+            return None;
+        }
+        earlier.push(begun);
+        Some(Out { dir: dir.to_path_buf(), begun })
+    }
+}
+
+impl Drop for Out {
+    fn drop(&mut self) {
+        let mut out = questions_out();
+        let emptied = out.get_mut(&self.dir).is_some_and(|begun| {
+            if let Some(at) = begun.iter().position(|at| *at == self.begun) {
+                begun.swap_remove(at);
+            }
+            begun.is_empty()
+        });
+        if emptied {
+            out.remove(&self.dir);
+        }
+    }
+}
+
+/// What `ask` says of each folder of `dirs`, asked of all of them at once, each on a thread of its own, and waited for until `within` is up, in all. One entry for each folder, in the order of `dirs`,
+/// and none for a folder that had not answered by then: it counts as having nothing for this answer, its thread ends when the system call that it waits in returns, and nothing is kept of it (the next
+/// question asks it again; one that is still out after `within` is not asked a second time, `Out`). A folder that the list names twice has the answer of the first. The folders that a window looks for
+/// programs in are asked so: a share that is gone must hold the window for one wait, and not for the time-out of every `stat` that it would make there.
+pub fn asked_of_dirs<T: Clone + Send + 'static>(dirs: &[PathBuf], within: Duration, ask: impl Fn(&Path) -> T + Send + Sync + 'static) -> Vec<Option<T>> {
+    let until = Instant::now() + within;
+    let ask = std::sync::Arc::new(ask);
+    let (tell, hear) = std::sync::mpsc::channel::<(usize, Option<T>)>();
+    let mut asked = 0;
+    for (at, dir) in dirs.iter().enumerate() {
+        if dirs[..at].contains(dir) {
+            continue;
+        }
+        let (ask, tell, dir) = (ask.clone(), tell.clone(), dir.clone());
+        let spawned = std::thread::Builder::new().name("dirs-answer".into()).spawn(move || {
+            let answer = Out::begin(&dir, within).map(|_out| ask(&dir));
+            let _ = tell.send((at, answer));
+        });
+        // A thread that could not be made is a folder that does not answer.
+        asked += usize::from(spawned.is_ok());
+    }
+    drop(tell);
+    let mut answers: Vec<Option<T>> = dirs.iter().map(|_| None).collect();
+    for _ in 0..asked {
+        let Some(wait) = until.checked_duration_since(Instant::now()) else { break };
+        match hear.recv_timeout(wait) {
+            Ok((at, answer)) => answers[at] = answer,
+            Err(_) => break,
+        }
+    }
+    // What came in while the last wait ended is there too.
+    while let Ok((at, answer)) = hear.try_recv() {
+        answers[at] = answer;
+    }
+    for at in 0..dirs.len() {
+        if let Some(first) = dirs[..at].iter().position(|dir| *dir == dirs[at]) {
+            answers[at] = answers[first].clone();
+        }
+    }
+    answers
+}
+
+/// The folders of `dirs` that answered `look` (a look at the folder, whose answer is that it was made) within `within`, in their order: a folder that did not is left out, as a folder with no program in it
+/// is, and the lookups of programs that go on in the others find what they always found.
+pub fn dirs_that_answer(dirs: &[PathBuf], within: Duration, look: impl Fn(&Path) + Send + Sync + 'static) -> Vec<PathBuf> {
+    asked_of_dirs(dirs, within, look).into_iter().zip(dirs).filter_map(|(answer, dir)| answer.map(|()| dir.clone())).collect()
+}
+
 /// The program that an agent's command line starts, with no quotes round it: its first word that is no `NAME=value` (`agents::binary_of`). On Windows
 /// a word that opens a double quote that it does not close is a way with a space in it (`"C:\Program Files\nodejs\agent.cmd" --flag`: the line was cut
 /// at the space), and the program is what is between that quote and the next; a Unix reads a word as it always did.
@@ -243,6 +343,9 @@ mod stuck_disk_tests;
 
 #[cfg(test)]
 mod error_mode_tests;
+
+#[cfg(test)]
+mod dirs_answer_tests;
 
 #[cfg(test)]
 mod tests {

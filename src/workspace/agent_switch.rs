@@ -671,7 +671,7 @@ impl Workspace {
         let mut kept = self.start_kept.borrow_mut();
         if kept.at.is_none_or(|at| at.elapsed() >= START_KEEPS) {
             let merged = catalogue::merged(&self.config);
-            let dirs = agents::search_dirs();
+            let dirs = agents::search_dirs_within();
             let states = merged.entries.iter().map(|entry| catalogue::standing(entry, &dirs, &self.found)).collect();
             *kept = StartKept { at: Some(Instant::now()), merged, states, screens: self.screen_lines() };
         }
@@ -838,7 +838,7 @@ impl Workspace {
         let cwd = terminal.cwd.clone().or_else(|| log.folder());
         let merged = catalogue::merged(&self.config);
         let entry = merged.entries.iter().find(|entry| entry.id == agent && entry.kind == EntryKind::Acp)?.clone();
-        if !catalogue::standing(&entry, &agents::search_dirs(), &self.found).can_start() {
+        if !catalogue::standing(&entry, &agents::search_dirs_within(), &self.found).can_start() {
             return None;
         }
         let line = self.screen_line_for(&entry.name, form)?;
@@ -878,7 +878,7 @@ impl Workspace {
         if same_agent(&entry, &who) {
             return;
         }
-        let dirs = agents::search_dirs();
+        let dirs = agents::search_dirs_within();
         if !catalogue::standing(&entry, &dirs, &self.found).can_start() {
             let line = entry.how_to_install.first().map(|hint| hint.command.clone());
             if let Some(line) = &line {

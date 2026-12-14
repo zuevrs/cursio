@@ -217,6 +217,9 @@ pub(super) fn stamp_of(product: Product, agent: &[String], tools: &str, folder: 
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     tools.hash(&mut hasher);
+    // The folders that the programs are looked for in are asked together for a moment at most: a timer of the window is no place to wait for a share that is gone (`agents::search_dirs_within`).
+    let dirs = crate::agents::search_dirs_within();
+    let on_path = |name: &str| crate::agents::find(name, &dirs).unwrap_or_else(|| PathBuf::from(name));
     match crate::adapters::start_of(agent) {
         crate::adapters::Start::Direct { in_use, argv, .. } => {
             in_use.folder.hash(&mut hasher);
@@ -226,13 +229,13 @@ pub(super) fn stamp_of(product: Product, agent: &[String], tools: &str, folder: 
         }
         crate::adapters::Start::AsGiven { .. } => {
             if let Some(program) = agent.first() {
-                touch(&mut hasher, &crate::agents::on_path(program));
+                touch(&mut hasher, &on_path(program));
             }
         }
     }
     let card = product.spec();
     for binary in card.binaries {
-        touch(&mut hasher, &crate::agents::on_path(binary));
+        touch(&mut hasher, &on_path(binary));
     }
     let signed_in = card.first_screen.signed_in;
     if let Some(home) = crate::procinfo::home() {
@@ -243,7 +246,7 @@ pub(super) fn stamp_of(product: Product, agent: &[String], tools: &str, folder: 
     for name in signed_in.vars {
         std::env::var_os(name).is_some_and(|value| !value.is_empty()).hash(&mut hasher);
     }
-    crate::accounts::active_env_for_in(&crate::accounts::accounts_dir(), product, Some(folder), 0).hash(&mut hasher);
+    crate::accounts::active_env_within(&crate::accounts::accounts_dir(), product, Some(folder)).hash(&mut hasher);
     hasher.finish()
 }
 

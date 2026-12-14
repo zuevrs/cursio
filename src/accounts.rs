@@ -1101,11 +1101,36 @@ pub fn active_env(product: Product) -> Option<(&'static str, PathBuf)> {
 /// The account that the project of `folder` works on, when it has one of its own (`use_for_project_in`): the project is the deepest of the stored folders that `folder` is in (or is a copy of: a
 /// Worktree of the project is the project's), and its account has to be one that is there. None where no stored project holds the folder, or its account is gone: the folder works on the one in use.
 fn project_account_of(base: &Path, store: &Store, product: Product, folder: &Path) -> Option<String> {
+    project_account_among(base, store, product, |projects| projects.iter().map(|project| crate::projects::belongs_to(project, folder)).collect())
+}
+
+/// `project_account_of` for the thread that draws the window and for its timers: whether `folder` belongs to each project that has an account of its own is asked of all of them at once, for `within`
+/// at most in all (`os_exec::asked_of_dirs`), because reading a project's repository for its copies (`belongs`, which is `projects::belongs_to`) holds whoever asks it for as long as its disk does not
+/// answer. A project that had not answered counts as not holding the folder for this answer, and is asked again the next time.
+fn project_account_within(
+    base: &Path,
+    store: &Store,
+    product: Product,
+    folder: &Path,
+    within: std::time::Duration,
+    belongs: impl Fn(&Path, &Path) -> bool + Send + Sync + 'static,
+) -> Option<String> {
+    let folder = folder.to_path_buf();
+    project_account_among(base, store, product, move |projects| {
+        crate::os_exec::asked_of_dirs(projects, within, move |project| belongs(project, &folder)).into_iter().map(|answer| answer.unwrap_or(false)).collect()
+    })
+}
+
+/// The account of the deepest of the projects with an account of its own that `belong` says hold the folder: it is given those projects' folders and says, for each and in their order, whether the folder is in it.
+fn project_account_among(base: &Path, store: &Store, product: Product, belong: impl FnOnce(&[PathBuf]) -> Vec<bool>) -> Option<String> {
     let ps = store.products.get(product_slug(product)).filter(|ps| !ps.projects.is_empty())?;
     let names = profile_names_in(base, store, product);
-    ps.projects
-        .iter()
-        .filter(|(project, account)| names.contains(account) && crate::projects::belongs_to(Path::new(project.as_str()), folder))
+    let own: Vec<(&String, &String)> = ps.projects.iter().filter(|(_, account)| names.contains(account)).collect();
+    let places: Vec<PathBuf> = own.iter().map(|(project, _)| PathBuf::from(project.as_str())).collect();
+    own.into_iter()
+        .zip(belong(&places))
+        .filter(|(_, holds)| *holds)
+        .map(|(own, _)| own)
         .max_by_key(|(project, _)| Path::new(project.as_str()).components().count())
         .map(|(_, account)| account.clone())
 }
@@ -1113,10 +1138,22 @@ fn project_account_of(base: &Path, store: &Store, product: Product, folder: &Pat
 /// Returns the `(ENV_VAR, dir)` of the account that an agent that works in `folder` runs on: the account of the project that holds the folder, where it has one of its own, and the one in use
 /// everywhere else, and for no folder (`active_env_in`). What an agent that begins a turn asks, with the folder it works in (`acp::Engine::account_moved`); `_now` stays for the callers that pass it.
 pub fn active_env_for_in(base: &Path, product: Product, folder: Option<&Path>, _now: i64) -> Option<(&'static str, PathBuf)> {
+    active_env_choosing(base, product, |store| folder.and_then(|folder| project_account_of(base, store, product, folder)))
+}
+
+/// `active_env_for_in` for the thread that draws the window and for its timers (the look at a holder, the plan of a Thread that goes on by itself): the projects' repositories are asked together and
+/// waited for a moment at most (`project_account_within`), so that a project on a disk that does not answer holds no frame and no tick. What runs off the window's thread asks `active_env_for_in`.
+pub fn active_env_within(base: &Path, product: Product, folder: Option<&Path>) -> Option<(&'static str, PathBuf)> {
+    active_env_choosing(base, product, |store| {
+        folder.and_then(|folder| project_account_within(base, store, product, folder, crate::os_exec::dirs_within(), crate::projects::belongs_to))
+    })
+}
+
+/// The `(ENV_VAR, dir)` of the account that `own` names for the folder, or else of the one in use.
+fn active_env_choosing(base: &Path, product: Product, own: impl FnOnce(&Store) -> Option<String>) -> Option<(&'static str, PathBuf)> {
     let var = env_var(product)?;
     let store = load_store(base);
-    let own = folder.and_then(|folder| project_account_of(base, &store, product, folder));
-    let name = own.or_else(|| store.products.get(product_slug(product)).and_then(|ps| ps.active.clone()))?;
+    let name = own(&store).or_else(|| store.products.get(product_slug(product)).and_then(|ps| ps.active.clone()))?;
     Some((var, profile_dir_in(base, product, &name)))
 }
 
@@ -1834,6 +1871,9 @@ mod not_text_paths_tests;
 // A message of limits that says "try again in" a hundred thousand times is read in the time of its length.
 #[cfg(test)]
 mod relative_reset_tests;
+// The account of a project is read for the thread that draws the window in a moment, whatever a project's disk does.
+#[cfg(test)]
+mod within_tests;
 
 #[cfg(test)]
 mod tests {

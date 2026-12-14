@@ -136,7 +136,8 @@ impl Workspace {
 
         let candidates = agents::candidates(&config);
         let binaries: Vec<&str> = candidates.iter().flat_map(Agent::programs).collect();
-        let found = agents::installed(&binaries, &agents::search_dirs());
+        // The folders of the PATH are asked together for a moment at most, for a share that is gone holds each look in it: the window must be on the screen before it is (`agents::search_dirs_within`).
+        let found = agents::installed(&binaries, &agents::search_dirs_within());
 
         let extras = Extras {
             machines: state.machines.clone(),

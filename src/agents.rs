@@ -822,6 +822,16 @@ pub fn search_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// `search_dirs` for what the thread that draws the window asks, and for its timers: the folders of it that answered when they were all asked at once, for a moment at most in all
+/// (`os_exec::asked_of_dirs`), in their order. A folder on a share that is gone holds each `stat` that is made in it for half a minute and more, and a window that looked for the programs of its
+/// agents in it stood still; here it is left out for this answer, like a folder with no program in it, and asked again the next time. The look that each folder is asked to make is the one that a lookup
+/// of a program makes there: a name that is not in it. Where every folder is well the list is `search_dirs`, as it always was. What runs off the window's thread asks `search_dirs` and waits.
+pub fn search_dirs_within() -> Vec<PathBuf> {
+    crate::os_exec::dirs_that_answer(&search_dirs(), crate::os_exec::dirs_within(), |dir| {
+        let _ = std::fs::metadata(dir.join(".cursio-asks-nothing"));
+    })
+}
+
 /// The places under a person's home that programs of this kind install to, which a window from the Dock has not on its PATH: the folders of the installers of the agents and of
 /// the tools they need, and where `npm install -g` and the managers of Node put a program (`node_dirs`). Where a variable moved bun or cargo to another folder it comes before the usual ones, and
 /// the profiles of nix come after them (`manager_dirs`). `var` says what a variable is, so that a test can hand in its own.
