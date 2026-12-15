@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How often, in seconds, the panes of the runs that go on are looked at.
 const LOOK_EVERY: i64 = 2;
@@ -47,6 +47,16 @@ const CHAIN_CAP: usize = 3;
 
 pub(crate) fn unix_now() -> Unix {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_secs() as i64)
+}
+
+/// A stretch of the wall clock that the steady clock did not go through, at least this long, is a sleep of the computer (or a step of the clock forward) and not a slow turn of the loop.
+const SLEPT: i64 = 60;
+
+/// What of `wall` seconds on the wall clock was slept, when `steady` is how long the clock that stands still while the computer sleeps went on: none for a stretch under `SLEPT`, and none
+/// for a wall clock that stood still or went back (`Engine::put_back` is for that).
+fn slept_by(wall: i64, steady: Duration) -> i64 {
+    let lost = wall.saturating_sub(i64::try_from(steady.as_secs()).unwrap_or(i64::MAX));
+    if lost >= SLEPT { lost } else { 0 }
 }
 
 /// The Automations that wait for something on GitHub (`on github pr_opened`): what is asked of the host for them, and what the host keeps between two looks.
@@ -369,6 +379,8 @@ pub struct Engine {
     github_asked: Unix,
     /// When the zone of this computer was last looked at.
     zoned: Unix,
+    /// For a run that goes on: the seconds in which the computer slept or the clock was stepped forward (`slept`). They are no part of its age. In memory only: a server that starts again ends what was going.
+    slept: HashMap<u64, i64>,
     /// The Automations that the guard switched off since the last `take_switched_off`: the thread writes `enabled = false` for each into the config.
     switched_off: Vec<String>,
 }
@@ -405,6 +417,7 @@ impl Engine {
             rescued: Vec::new(),
             github_asked: now - github::EVERY,
             zoned: now,
+            slept: HashMap::new(),
             switched_off: Vec::new(),
         };
         engine.arm(config, now, true);
@@ -498,6 +511,20 @@ impl Engine {
         }
     }
 
+    /// The computer slept, or the clock was stepped forward, for `by` seconds in which the runs that go on did not work (the thread finds it by `slept_by`). That stretch is no part of their age, so
+    /// that a night asleep is no time out, and the panes of a run are ended at twice the time that it could work. The history keeps the time that a run began at.
+    pub fn slept(&mut self, by: i64) {
+        if by <= 0 {
+            return;
+        }
+        for run in self.runs.iter().filter(|run| !run.status.over()) {
+            *self.slept.entry(run.id).or_default() += by;
+        }
+        for (at, _) in &mut self.deadlines {
+            *at += by;
+        }
+    }
+
     /// How many things keep the server from ending when nothing else does: the schedules that are on and have a time to come (a moment that
     /// has run has none), and the runs that go on.
     pub fn wanted(&self) -> usize {
@@ -559,6 +586,7 @@ impl Engine {
         if !self.chains.is_empty() {
             let kept: HashSet<u64> = self.runs.iter().map(|run| run.id).collect();
             self.chains.retain(|id, _| kept.contains(id));
+            self.slept.retain(|id, _| kept.contains(id));
         }
     }
 
@@ -857,7 +885,7 @@ impl Engine {
                 continue;
             };
             let max = self.max_minutes(&self.runs[at].schedule);
-            let age = now - self.runs[at].started;
+            let age = now - self.runs[at].started - self.slept.get(&id).copied().unwrap_or(0);
             let looks = host.look(id, &self.runs[at].seats, age);
             let (status, note) = judge(&looks, age, max);
             let run = &mut self.runs[at];
@@ -1537,8 +1565,14 @@ fn work(setup: Setup, inbox: Receiver<Message>) {
     }
     let mut host = Live::new(config, setup.socket.clone());
     let mut seen = stamp(setup.watched.as_deref());
+    let (mut wall, mut steady) = (unix_now(), Instant::now());
     loop {
-        match inbox.recv_timeout(setup.pause(engine.wanted())) {
+        let heard = inbox.recv_timeout(setup.pause(engine.wanted()));
+        // The wall clock went on and the steady one, which stands still while the computer sleeps, did not: the runs that go on were not working in that time.
+        let now = unix_now();
+        engine.slept(slept_by(now - wall, steady.elapsed()));
+        (wall, steady) = (now, Instant::now());
+        match heard {
             Err(RecvTimeoutError::Disconnected) => break,
             #[cfg(all(test, unix))]
             Ok(Message::Stop) => break,
@@ -1621,6 +1655,8 @@ mod future_run_tests;
 
 #[cfg(test)]
 mod put_back_tests;
+#[cfg(test)]
+mod slept_run_tests;
 
 #[cfg(test)]
 mod zone_change_tests;

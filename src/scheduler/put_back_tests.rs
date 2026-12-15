@@ -5,9 +5,9 @@ use super::*;
 
 /// A host whose seats work for ever, that remembers the ages it was asked about and the panes it was told to end.
 #[derive(Default)]
-struct Hung {
-    ages: Vec<i64>,
-    closed: Vec<u32>,
+pub(super) struct Hung {
+    pub(super) ages: Vec<i64>,
+    pub(super) closed: Vec<u32>,
 }
 
 impl Host for Hung {
@@ -40,9 +40,9 @@ impl Host for Hung {
 }
 
 /// The time the schedule of these tests begins its run at.
-const BEGUN: Unix = 1_760_000_000 + 100 * 3600;
+pub(super) const BEGUN: Unix = 1_760_000_000 + 100 * 3600;
 
-fn engine() -> Engine {
+pub(super) fn engine() -> Engine {
     let text = "[[schedule]]\nname = \"slow\"\nwhen = \"every 100h\"\ntz = \"UTC\"\ncommand = \"./slow.sh\"\nproject = \"/tmp\"\nmax_minutes = 10\n";
     let config = Config::parse(text).unwrap();
     assert_eq!(config.schedules.problems, Vec::<String>::new());

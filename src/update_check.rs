@@ -504,6 +504,8 @@ mod feed_doors_tests;
 mod now_tests;
 #[cfg(test)]
 mod download_tests;
+#[cfg(test)]
+mod lock_clock_tests;
 // What each failure of a download says, and the failures that the page of the release is a way round.
 #[cfg(test)]
 mod failure_words_tests;

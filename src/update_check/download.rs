@@ -522,12 +522,14 @@ impl Drop for Lock {
 }
 
 /// Whether the lock at `path` is held: its number is a process that is there and it is not older than `STALE`. A lock that has no number yet (a window
-/// has just made it and not written it) is held for `JUST_MADE`, and after that it is a leftover.
+/// has just made it and not written it) is held for `JUST_MADE`, and after that it is a leftover. A lock that is not there is not held. One whose time is ahead of the clock (the clock was put back while
+/// its window downloads) has no age to go by: the process that wrote its number says whether it is held, and a lock with no number is a leftover.
 fn held(path: &Path) -> bool {
-    let age = std::fs::metadata(path).and_then(|meta| meta.modified()).ok().and_then(|made| made.elapsed().ok()).unwrap_or(STALE);
+    let Ok(made) = std::fs::metadata(path).and_then(|meta| meta.modified()) else { return false };
+    let age = made.elapsed();
     match std::fs::read_to_string(path).ok().and_then(|text| text.trim().parse::<os_process::Pid>().ok()) {
-        Some(pid) => age < STALE && os_process::exists(pid),
-        None => age < JUST_MADE,
+        Some(pid) => age.map_or(true, |age| age < STALE) && os_process::exists(pid),
+        None => age.is_ok_and(|age| age < JUST_MADE),
     }
 }
 
