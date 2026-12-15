@@ -263,7 +263,7 @@ fn free(which: Which, pressed: bool) -> bool {
 }
 
 fn start(which: Which, pressed: bool) -> bool {
-    // What costs nothing is asked first: the look at the folders for the program is made only for a question that may be asked.
+    // The cheaper question first: whether one may be asked at all, then whether the program is here (what the window last heard of it and, for Grok, whether its service's socket is there).
     if !free(which, pressed) || !here(which) {
         return false;
     }

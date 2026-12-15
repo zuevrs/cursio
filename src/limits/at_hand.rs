@@ -199,9 +199,9 @@ impl Here {
     }
 }
 
-/// Whether the program that answers for the agent of this name is on this computer: Claude Code needs none and Codex's is known by its first answer (`Outcome::NotHere`); for the others it is looked for
-/// where programs are (`limits::can_ask_here`), and for Grok that includes its background service running, which the window never starts for the sake of a limit. The places that say a plan ask at every
-/// frame, so what the folders said is kept for `LOOK_KEPT`: a program that is installed while the window is open has its line within that time.
+/// Whether the program that answers for the agent of this name is on this computer: Claude Code needs none and Codex's is known by its first answer (`Outcome::NotHere`); for the others it is read from
+/// where the window last heard its programs to be (`limits::can_ask_here`), and for Grok that includes its background service running, which the window never starts for the sake of a limit. The places that
+/// say a plan ask at every frame, so what was read is kept for `LOOK_KEPT`: a program that is installed while the window is open has its line a moment later, once the window has asked its folders again.
 pub fn here(name: &str) -> bool {
     match teller(name).map(|teller| teller.product) {
         None => false,
@@ -210,11 +210,11 @@ pub fn here(name: &str) -> bool {
     }
 }
 
-/// How long a look at the folders for an agent's program is kept.
+/// How long what was read of an agent's program is kept.
 #[cfg(not(test))]
 const LOOK_KEPT: Duration = Duration::from_secs(2);
 
-/// What the folders said of each agent's program, and when: one look serves every place of a frame.
+/// What was read of each agent's program, and when: one reading serves every place of a frame.
 #[cfg(not(test))]
 static LOOKS: std::sync::Mutex<Vec<(&'static str, Instant, bool)>> = std::sync::Mutex::new(Vec::new());
 
