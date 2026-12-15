@@ -1823,6 +1823,13 @@ fn plain(value: Option<&Value>) -> String {
     }
 }
 
+/// The number beside the bar of a progress, in whole per cent: the nearest, but never `100%` before the bar is full (`0.996` is `99%`, since the bar is not), and never under nothing or
+/// over the whole. The window and the plain lines of a surface say it with this one function, so that a bar and its words cannot differ.
+pub(crate) fn progress_percent(value: f32) -> String {
+    let whole = if value >= 1.0 { 100 } else { ((value.max(0.0) * 100.0).round() as u32).min(99) };
+    format!("{whole}%")
+}
+
 fn some_text(text: String) -> Option<String> {
     let text = text.trim().to_string();
     (!text.is_empty()).then_some(text)
@@ -2134,7 +2141,7 @@ impl Layout<'_> {
             "progress" => {
                 let label = rich(p.get("label"));
                 match p.get("value").and_then(Value::as_f64) {
-                    Some(value) => format!("{label} {:.0}%", value * 100.0).trim().to_string(),
+                    Some(value) => format!("{label} {}", progress_percent(value as f32)).trim().to_string(),
                     None => label,
                 }
             }
@@ -2612,6 +2619,9 @@ mod panel_pictures_tests;
 // A program that ends inside an APC string.
 #[cfg(test)]
 mod program_ends_tests;
+// The number of a progress, in the plain lines of a surface.
+#[cfg(test)]
+mod progress_lines_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

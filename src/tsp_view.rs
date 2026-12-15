@@ -16,7 +16,7 @@ use crate::probe;
 use crate::scale::px;
 use crate::terminal::Terminal;
 use crate::theme::{Theme, mix, to_hsla};
-use crate::tsp::{self, Ask, Hears, Input, blocks};
+use crate::tsp::{self, Ask, Hears, Input, blocks, progress_percent};
 use crate::view::TerminalView;
 use crate::whole_letters::WholeLetters as _;
 use crate::{assets, controls, highlight, widgets};
@@ -2526,12 +2526,6 @@ impl Render for TspView {
 /// keyboard, and the character that it types under the C (`ć` of a Polish one, `&` of a Czech one) goes to the field and not to the program as an interrupt.
 fn interrupts(keys: &gpui_kit::Keystroke) -> bool {
     keys.key == "c" && keys.modifiers.control && !keys.modifiers.alt
-}
-
-/// The number beside the bar of a progress, in whole per cent: the nearest, but never `100%` before the bar is full (`0.996` is `99%`, since the bar is not).
-fn progress_percent(value: f32) -> String {
-    let whole = if value >= 1.0 { 100 } else { ((value.max(0.0) * 100.0).round() as u32).min(99) };
-    format!("{whole}%")
 }
 
 #[cfg(test)]
