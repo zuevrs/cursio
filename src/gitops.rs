@@ -276,6 +276,9 @@ mod at_the_bound_tests;
 /// What every call is told whatever the shell has: the variables that change a patch are taken away, and what keeps a program from asking a person is set.
 #[cfg(test)]
 mod standing_env_tests;
+/// A clone rooted in the person's home says what it tracks, and not what the person keeps beside it.
+#[cfg(test)]
+mod home_top_tests;
 /// The top of the working tree that a project's folder is in: where the files that `status` names are found (b4014). The window alone asks it.
 mod top;
 #[allow(unused_imports)]
@@ -1557,8 +1560,13 @@ pub fn parse_status(said: &[u8]) -> Status {
 
 /// What has changed in a project, in the index and in the folder, and which branch it is on.
 pub fn status(root: &Path) -> Result<Status, Error> {
+    status_under(root, &crate::os_paths::home_dir())
+}
+
+/// `status` for a person whose home is `home`: a root that holds it is not asked for the files that git does not know (`disk::untracked_asked`).
+fn status_under(root: &Path, home: &Path) -> Result<Status, Error> {
     let started = Instant::now();
-    let ran = git(root, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"], QUICK, true, None)?;
+    let ran = git(root, &["status", "--porcelain=v2", "--branch", "-z", disk::untracked_asked(root, home)], QUICK, true, None)?;
     if !ran.ok() {
         return Err(refused(root, &ran));
     }

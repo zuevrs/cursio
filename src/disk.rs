@@ -694,6 +694,16 @@ pub fn index_up_to(root: &Path, cap: usize) -> Vec<String> {
 /// [`index_up_to`] that walks for no longer than `time`. A walk that is not done by then, or that has found `cap` files, ends with the files it has, and the project is noted as a large one (`with_large`): a person
 /// whose project is a spool of files, or a disk that is slow, is told so and is not made to wait for the end of it.
 fn index_within(root: &Path, cap: usize, time: Duration) -> Vec<String> {
+    index_under(root, &crate::os_paths::home_dir(), cap, time)
+}
+
+/// `index_within` for a person whose home is `home`. A root that holds more than a project (`too_wide_to_index`: the home, and the folders that hold it) is not walked, and is noted as one that is not
+/// searched whole, which the window says once: what a walk of it gives is the first of whatever the person and every program of the computer keep there, and not the files of a project.
+fn index_under(root: &Path, home: &Path, cap: usize, time: Duration) -> Vec<String> {
+    if too_wide_to_index(root, home) {
+        note_large(root);
+        return Vec::new();
+    }
     walk_files(root, cap, &[], None, Some(time))
 }
 
@@ -1047,13 +1057,24 @@ fn read_within(command: &mut std::process::Command, patience: Duration) -> Resul
     }
 }
 
+/// What git is asked of the files that it does not know: of a project, all that are new and not ignored; of a folder that holds more than a project (`too_wide_to_index`: the person's home, where a clone of the
+/// dotfiles may be rooted) none, so that what is looked at is what git tracks, and a look at the home is not a walk of everything that the person keeps in it. `gitops::status` asks the same way.
+pub(crate) fn untracked_asked(root: &Path, home: &Path) -> &'static str {
+    if too_wide_to_index(root, home) { "--untracked-files=no" } else { "--untracked-files=normal" }
+}
+
 /// What has changed in a project: what `git status` says. A folder that is no
 /// clone has none. Where git is not, or is too slow, the problem.
 pub fn status(root: &Path) -> Result<Vec<Change>, String> {
+    status_under(root, &crate::os_paths::home_dir())
+}
+
+/// `status` for a person whose home is `home`.
+fn status_under(root: &Path, home: &Path) -> Result<Vec<Change>, String> {
     if !root.join(".git").exists() {
         return Ok(Vec::new());
     }
-    ask_git(root, &["status", "--porcelain=v1", "-z", "--untracked-files=normal"]).map(|bytes| parse_status(&bytes))
+    ask_git(root, &["status", "--porcelain=v1", "-z", untracked_asked(root, home)]).map(|bytes| parse_status(&bytes))
 }
 
 /// How many lines were put in and taken out of each file that git knows, since
@@ -1271,7 +1292,7 @@ pub fn project_default(root: &Path, git: &Path) -> Option<String> {
 /// What `git status --porcelain=v2 --branch` says of a project: how many files differ and how far its branch is from the
 /// one it follows. Nothing when git is not here, or too slow (it is asked as every other question is: with no lock taken).
 pub fn branch_status(root: &Path) -> Option<crate::facts::Status> {
-    let said = ask_git(root, &["status", "--porcelain=v2", "--branch", "--untracked-files=normal"]).ok()?;
+    let said = ask_git(root, &["status", "--porcelain=v2", "--branch", untracked_asked(root, &crate::os_paths::home_dir())]).ok()?;
     Some(crate::facts::parse_status_v2(&said))
 }
 
@@ -2161,3 +2182,8 @@ mod disk_changes_form_tests;
 #[cfg(test)]
 #[path = "disk_at_the_bound_tests.rs"]
 mod disk_at_the_bound_tests;
+
+// The person's home as the top of a project: not walked, not asked for what is new in it, and said so once.
+#[cfg(test)]
+#[path = "disk_home_top_tests.rs"]
+mod disk_home_top_tests;

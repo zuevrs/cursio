@@ -170,13 +170,24 @@ fn left_out(path: &str) -> bool {
     path.split('/').any(|part| NEVER.contains(&part))
 }
 
+/// What git is asked for to list the files of a project: those that it tracks, and those that are new and not ignored. Of a root that holds more than a project (the home, where a clone of the dotfiles
+/// may be rooted: `disk::too_wide_to_index`) only those that it tracks, so that the list is not a walk of everything that the person keeps there.
+pub(crate) fn list_words(root: &Path, home: &Path) -> Vec<&'static str> {
+    let mut words = vec!["ls-files", "-z", "--cached"];
+    if !crate::disk::too_wide_to_index(root, home) {
+        words.push("--others");
+    }
+    words.push("--exclude-standard");
+    words
+}
+
 /// Every file of the project, from its root, sorted: what git lists (tracked, and new and not ignored), else what a walk
 /// finds. A file that git lists and that is gone from the folder is not one.
 pub fn files_of(root: &Path) -> Vec<String> {
     let from_git = root
         .join(".git")
         .exists()
-        .then(|| crate::disk::ask_git(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).ok())
+        .then(|| crate::disk::ask_git(root, &list_words(root, &crate::os_paths::home_dir())).ok())
         .flatten()
         .map(|bytes| {
             let names = bytes.split(|byte| *byte == 0).filter(|name| !name.is_empty());

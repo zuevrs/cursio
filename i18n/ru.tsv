@@ -6100,6 +6100,7 @@ Opened the first {MOST_DROPPED_TABS} folders as tabs; {n} more was left out	Пе
 + {} more	+ ещё {}
 + {more} more	+ ещё {more}
 {shown} is large: only part of it is listed.	В {shown} слишком много файлов: показана только часть.
+{shown} is too wide to search whole: open a folder in it.	Папка {shown} слишком широка для поиска целиком: откройте в ней нужную папку.
 # src/workspace/tab_hook.rs
 Not a Manager	Не Менеджер
 Already under {lead}	Уже подчинён: {lead}

@@ -347,7 +347,13 @@ impl Workspace {
         for root in crate::disk::with_large(std::mem::take) {
             if self.facts.large.insert(root.clone()) {
                 let shown = projects::shown(&root, crate::procinfo::home().as_deref());
-                cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is large: only part of it is listed.", shown = shown)));
+                // The home, and the folders that hold it, are not walked at all (`disk::too_wide_to_index`): there is no part of them that is listed.
+                let words = if crate::disk::too_wide_to_index(&root, &crate::os_paths::home_dir()) {
+                    tr_f!("{shown} is too wide to search whole: open a folder in it.", shown = shown)
+                } else {
+                    tr_f!("{shown} is large: only part of it is listed.", shown = shown)
+                };
+                cx.emit(WorkspaceEvent::Tell(words));
             }
         }
     }

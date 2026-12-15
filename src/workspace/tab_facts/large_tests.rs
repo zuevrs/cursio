@@ -37,7 +37,13 @@ fn a_folder_that_was_found_large_is_said_once_and_a_second_one_is_said_beside_it
     assert_eq!(told.borrow().len(), 2, "one more, for the other folder: {:?}", told.borrow());
     assert!(told.borrow()[1].contains("archive"), "{:?}", told.borrow());
 
+    // The home is not walked at all (`disk::too_wide_to_index`), so what is said of it is not that a part of it is listed.
+    crate::disk::note_large(&crate::os_paths::home_dir());
+    with(cx, handle, &workspace, |ws, _, cx| ws.say_large_folders(cx));
+    assert_eq!(told.borrow().len(), 3, "the home is said too: {:?}", told.borrow());
+    assert!(!told.borrow()[2].contains("only part of it is listed"), "no part of the home is listed: {:?}", told.borrow());
+
     // And nothing is said when nothing was found.
     with(cx, handle, &workspace, |ws, _, cx| ws.say_large_folders(cx));
-    assert_eq!(told.borrow().len(), 2);
+    assert_eq!(told.borrow().len(), 3);
 }
