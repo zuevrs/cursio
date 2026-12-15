@@ -129,6 +129,8 @@ impl Workspace {
             }
             return Err(if terminal.read(cx).signing_in() {
                 tr!("The agent is signing in: try again in a moment").to_string()
+            } else if terminal.read(cx).lost {
+                tr!(crate::chat_states::LOST_WAY_BACK).to_string()
             } else {
                 tr!("Reconnecting: try again when it is back").to_string()
             });
@@ -167,6 +169,8 @@ impl Workspace {
         }
         Err(if terminal.read(cx).signing_in() {
             tr!("The agent is signing in: try again in a moment").to_string()
+        } else if terminal.read(cx).lost {
+            tr!(crate::chat_states::LOST_WAY_BACK).to_string()
         } else {
             tr!("Reconnecting: try again when it is back").to_string()
         })

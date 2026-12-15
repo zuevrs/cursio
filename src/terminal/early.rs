@@ -152,6 +152,12 @@ impl Terminal {
         program_is_up(self.heard_chat, self.awaiting)
     }
 
+    /// A pane whose program has said no word yet, for the tests of what a start says before the program is up: a Thread that a test tells by hand has heard it (`heard_chat`).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn program_not_heard(&mut self) {
+        self.heard_chat = false;
+    }
+
     /// How long ago the start of the agent began, on the clock that the window's waits are counted on (`start_began`): the age of the start of a Thread whose
     /// agent is not up yet (`live_line::START_AFTER` and `quiet_start::LOADING_AFTER` are counted on it). The pane is the start: a Thread is shown from its first frame (`begin_thread_view`) and asks
     /// for its agent at once, so the age does not depend on whether anything has drawn the Thread (a tab in the background is as old as it is).

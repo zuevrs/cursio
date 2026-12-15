@@ -30,6 +30,7 @@ pub(crate) mod say {
     pub const TOO_LONG: &str = tr_const!("The messages are too long for this model");
     pub const NO_ACCESS: &str = tr_const!("This account has no access to the model");
     pub const TIMED_OUT: &str = tr_const!("The service did not answer in time");
+    pub const NO_ANSWER: &str = tr_const!("The agent did not answer in time");
     pub const NO_ADDRESS: &str = tr_const!("The address of the service was not found");
     pub const NOT_VERIFIED: &str = tr_const!("The certificate of the service was not accepted");
     pub const REGION: &str = tr_const!("The service is not available from this country or network");
@@ -69,6 +70,9 @@ pub(crate) enum Cause {
     Told,
     /// The agent was given up on for taking too long to start (build240): the one sentence of the Thread for all of the engine's words of it, and what the agent printed is behind `more`.
     DidNotStart,
+    /// The agent said nothing for as long as a session may take to open (`Engine::session_lapsed_words`): the Thread did not open because the agent never answered, and it did not stop, so the line says that and
+    /// not that it stopped with an error. The engine's own words, with the time, are behind `more`.
+    NoAnswer,
     /// The agent's provider refused the request, and the agent said so only in its own log, which the engine read (`acp::engine::own_log`, `fix182`, b721). The sentence is the agent's own, written
     /// for a person (OpenCode's says to subscribe, with the link): it is the line as it stands, with the engine's lead-in that says whose it is. It is no limit of an account of ours to switch,
     /// and the same message would be refused again, so what is offered is another model and, beside it, the agent that a Thread can go on with (`also`).
@@ -138,6 +142,7 @@ impl Cause {
             Cause::NoReason => tr!(words::NO_REASON).to_string(),
             Cause::Told => own_line(parts),
             Cause::DidNotStart => tr!(words::DID_NOT_START).to_string(),
+            Cause::NoAnswer => tr!(say::NO_ANSWER).to_string(),
             // The agent's own sentence runs on, and is cut where its own limit says (`MOST_PROVIDER_LINE`), not at the one line of the others.
             Cause::ProviderRefused => return super::provider_line(&parts.whole),
             // Two sentences, what happened and what still works: wider than one line of the others, as a provider's own sentence is (it wraps in the card).
@@ -179,6 +184,7 @@ impl Cause {
             Cause::NoReason
             | Cause::Told
             | Cause::DidNotStart
+            | Cause::NoAnswer
             | Cause::SilentNote
             | Cause::Declined
             | Cause::AccountRefused
@@ -556,6 +562,7 @@ pub(crate) const ROWS: &[Row] = &[
     // What the engine and the cards say in words of their own comes before every row that reads a shape: these sentences are known by where they come from, and a shape would read a
     // refusal that says `limit` as a limit of an account, or a start that was given up on as a service that did not answer.
     Row { #[cfg(test)] stands_for: "an agent that was given up on for taking too long to start", cause: Cause::DidNotStart, check: Some(is_given_up_on), ..NONE },
+    Row { #[cfg(test)] stands_for: "an agent that said nothing for as long as a session may take to open", cause: Cause::NoAnswer, check: Some(is_session_lapse), ..NONE },
     Row { #[cfg(test)] stands_for: "a refusal of the agent's provider that its own log said", cause: Cause::ProviderRefused, check: Some(is_provider_refusal), ..NONE },
     Row { #[cfg(test)] stands_for: "an account of a kind that the agent's provider no longer takes", cause: Cause::AccountRefused, check: Some(is_account_refusal), ..NONE },
     Row { #[cfg(test)] stands_for: "the note of a card about the silence of its agent", cause: Cause::SilentNote, check: Some(is_silent_note), ..NONE },
@@ -1055,6 +1062,11 @@ fn silent_note_line(said: &str) -> Option<String> {
 /// Whether the engine gave up on the agent for taking too long to start (`is_start_timeout`: its three sentences, one for each way that a start is waited for).
 fn is_given_up_on(parts: &Parts) -> bool {
     super::is_start_timeout(&parts.whole)
+}
+
+/// Whether the engine gave up on a session that the agent was asked for and never answered (`is_session_timeout`).
+fn is_session_lapse(parts: &Parts) -> bool {
+    super::is_session_timeout(&parts.whole)
 }
 
 /// Whether the engine told the failure with the agent's own words of a refusal of its provider (`own_log::told`).

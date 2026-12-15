@@ -6718,6 +6718,7 @@ The Mac is busy (load {})	Mac занят (нагрузка {})
 It has not answered yet.{download}{busy} Its Terminal may show why.	Он ещё не ответил.{download}{busy} Его Терминал может показать причину.
 It has not answered yet.{download}{busy}	Он ещё не ответил.{download}{busy}
 Your shell is slow to start.	Ваша оболочка медленно запускается.
+Your shell is slow to start.{busy} The Terminal may show why.	Ваша оболочка медленно запускается.{busy} Терминал может показать причину.
 Waiting for the shell to start {who}.	Ждём, пока оболочка запустит {who}.
 Waiting for {who} to answer.	Ждём ответа от {who}.
 Waiting for {who} to open the session.	Ждём, пока {who} откроет сессию.
@@ -7731,6 +7732,8 @@ Its folder is gone: {name}	Его папки больше нет: {name}
 Hermes starts a background service first. That can take a minute, and longer the first time.	Hermes сначала запускает фоновую службу. Это может занять минуту, а в первый раз дольше.
 Not resumed: something else is running in this pane.	Не возобновлено: в этой панели уже что-то запущено.
 Not resumed: reconnecting. Try again when it is back.	Не возобновлено: идёт переподключение. Повторите, когда связь вернётся.
+Not resumed: Cursio's background server went away. Quit Cursio and open it again.	Не возобновлено: фоновый сервер Cursio пропал. Завершите Cursio и откройте его снова.
+Disconnected: quit Cursio and open it again to bring this Thread back	Отключено: завершите Cursio и откройте его снова, чтобы вернуть этот Тред
 Not resumed: Cursio does not know how to start this agent again.	Не возобновлено: Cursio не знает, как снова запустить этого агента.
 # src/chat_states/errors_form.rs
 The agent stopped with an error	Агент остановился с ошибкой
@@ -7741,6 +7744,7 @@ The request was refused	Запрос отклонён
 The messages are too long for this model	Сообщения слишком длинны для этой модели
 This account has no access to the model	У этого аккаунта нет доступа к модели
 The service did not answer in time	Сервис не ответил вовремя
+The agent did not answer in time	Агент не ответил вовремя
 The address of the service was not found	Адрес сервиса не найден
 The certificate of the service was not accepted	Сертификат сервиса не принят
 The service is not available from this country or network	Сервис недоступен из этой страны или сети

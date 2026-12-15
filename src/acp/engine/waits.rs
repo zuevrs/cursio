@@ -15,7 +15,7 @@
 //! can be brought back (`can_wake`: a message does it), and ended where it cannot, and a note says what was done and what may remain. A Stop for a message sent now keeps its own words and its own wait
 //! (`Hurry`), for the message is waiting behind it.
 //!
-//! THE START. A start that has gone on for `wait_ladder::WAYS_AT` has a Stop on the line over the rows, and until the agent has a session the engine takes it as the person giving the start up (`stop_the_start`).
+//! THE START. A start that has gone on for `wait_ladder::DOOR_AT` has a Stop on the line over the rows, and until the agent has a session the engine takes it as the person giving the start up (`stop_the_start`).
 //!
 //! THE HISTORY. A line that an agent prints while it replays a session, that opens as JSON and is not JSON, is a line of the history that cannot be read. It is counted, and when the replay is over the
 //! Thread says once, quietly, how many were left out (`tell_unread_lines`), with the first of them behind `More`, as the row of a record of the agent's own has its details, and in the window's log. The rows that
@@ -151,7 +151,7 @@ impl Engine {
         self.guard.on && self.chat.on && matches!(self.phase, Phase::Init(_) | Phase::Auth(_) | Phase::Session(_))
     }
 
-    /// The person gave a start up (the Stop of the line over the rows, from `wait_ladder::WAYS_AT` on): the wait ends here and the program is let go of, as a start that did not answer is (`fatal`), and the
+    /// The person gave a start up (the Stop of the line over the rows, from `wait_ladder::DOOR_AT` on): the wait ends here and the program is let go of, as a start that did not answer is (`fatal`), and the
     /// Thread says that it was the person's doing, so that what stands in the room is the card of a Thread that did not start, with its ways on (`Try again`, `Open in Terminal`).
     pub(super) fn stop_the_start(&mut self, out: &mut Vec<Out>) {
         let name = self.vendor().map_or_else(|| self.who.clone(), |card| card.display_name.to_string());

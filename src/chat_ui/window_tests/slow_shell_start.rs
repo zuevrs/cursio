@@ -7,7 +7,7 @@
 
 use super::silent_start::{at, bottom, drawn, drawn_with_the_line, starting, steady};
 use super::*;
-use crate::chat_ui::cards::{SLOW_SHELL, under_starting};
+use crate::chat_ui::cards::{SLOW_SHELL, shell_words, under_late, under_starting};
 use std::time::Duration;
 
 /// What every agent's silent line says, with the way to its Terminal where it has one: the words that follow the sentence of a slow shell.
@@ -18,6 +18,40 @@ fn the_words_of_a_slow_shell_go_before_what_is_known_of_a_silent_agent_and_a_she
     assert_eq!(under_starting(false, SILENT.to_string()), SILENT);
     assert_eq!(under_starting(true, SILENT.to_string()), format!("{SLOW_SHELL} {SILENT}"));
     assert!(SLOW_SHELL.starts_with("Your shell is slow to start"), "{SLOW_SHELL}");
+}
+
+#[test]
+fn a_shell_that_is_not_through_has_started_no_agent_and_what_is_said_is_of_the_shell_alone() {
+    let silent = SILENT.to_string();
+    // The program is up (it said a word, or the notes say that the shell started it): the agent is the one that is silent, as it always was.
+    assert_eq!(under_late(true, true, "Claude Code", None, true, silent.clone()), under_starting(true, silent.clone()));
+    assert_eq!(under_late(false, false, "Claude Code", None, true, silent.clone()), silent, "a shell that was not slow changes nothing");
+    assert_eq!(under_late(false, true, "Claude Code", None, true, silent.clone()), silent);
+    // It is not: the agent was never started, so nothing is said of its not having answered, and an agent that has a screen of its own has the way to it named.
+    let shell = under_late(true, false, "Claude Code", None, true, silent.clone());
+    assert_eq!(shell, shell_words("Claude Code", None, true));
+    assert!(shell.starts_with(SLOW_SHELL.trim_end_matches('.')), "{shell}");
+    assert!(!shell.contains(silent.split('.').next().unwrap_or_default()), "{shell}");
+    assert_ne!(shell, SLOW_SHELL, "the way to the Terminal is named for an agent that has one");
+    assert_eq!(shell_words("An agent with no card", None, true), SLOW_SHELL, "and is not named for one that has none");
+}
+
+#[gpui_kit::test]
+fn a_start_whose_shell_is_slow_and_whose_program_is_not_up_says_the_shells_words_after_the_wait_too(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, _handle, terminal, view) = starting(cx, "Claude Code");
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.set_slow_shell(cx);
+            terminal.program_not_heard();
+        });
+        let shell = view.read(cx).silent_describe(cx).expect("a start has words under it");
+        assert_ne!(shell, format!("{SLOW_SHELL} {SILENT}"), "the shell has not started the agent: {shell}");
+        assert!(!shell.contains(SILENT.split('.').next().unwrap_or_default()), "{shell}");
+        // The program says its first word: it was up, and it is the agent that is silent, as it was.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: false, session: None }], cx));
+        assert_eq!(view.read(cx).silent_describe(cx), Some(format!("{SLOW_SHELL} {SILENT}")));
+    });
 }
 
 #[gpui_kit::test]

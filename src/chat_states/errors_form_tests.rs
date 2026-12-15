@@ -52,10 +52,11 @@ fn shapes() -> Vec<Shape> {
 }
 
 /// The names that the fixtures give the causes, and for the two limits which one it is.
-const CAUSES: [(&str, Cause, Option<LimitKind>); 30] = [
+const CAUSES: [(&str, Cause, Option<LimitKind>); 31] = [
     ("no_reason", Cause::NoReason, None),
     ("told", Cause::Told, None),
     ("did_not_start", Cause::DidNotStart, None),
+    ("no_answer", Cause::NoAnswer, None),
     ("provider_refused", Cause::ProviderRefused, None),
     ("account_refused", Cause::AccountRefused, None),
     ("silent_note", Cause::SilentNote, None),
@@ -92,7 +93,7 @@ fn cause_named(name: &str) -> (Cause, Option<LimitKind>) {
 /// What each cause says as its line and as its button, as a person reads them. The line of a limit has a wait or a hint after it, and the line of the
 /// engine's own sentence is that sentence. (`too_long` is not in it: the word of its button was pinned here and is the one that carries the summary now, b3401; the
 /// shapes below check what that cause is told as and what it offers.)
-const SAYS: [(&str, &str, &str); 20] = [
+const SAYS: [(&str, &str, &str); 21] = [
     ("no_reason", "The agent gave no reason", "Try again"),
     ("declined", "The agent declined to answer", "Try again"),
     ("no_model", "This model is not available", "Switch model"),
@@ -105,6 +106,7 @@ const SAYS: [(&str, &str, &str); 20] = [
     ("session_gone", "The agent no longer has the earlier messages", "Try again"),
     ("not_loaded", "The agent could not load the earlier messages", "Try again"),
     ("timed_out", "The service did not answer in time", "Try again"),
+    ("no_answer", "The agent did not answer in time", "Try again"),
     ("no_address", "The address of the service was not found", "Try again"),
     ("not_verified", "The certificate of the service was not accepted", "Try again"),
     ("region", "The service is not available from this country or network", "Try again"),
@@ -271,6 +273,11 @@ pub(super) const NEIGHBOURS: &[(&str, &str, &str)] = &[
         "an agent that was given up on for taking too long to start",
         "the agent did not answer when Cursio started it: does it speak the Agent Client Protocol?",
         "the agent said nothing for 30s after it was asked for a session",
+    ),
+    (
+        "an agent that said nothing for as long as a session may take to open",
+        "the agent said nothing for 2m after it was asked for a session",
+        "the agent said nothing for 2m after it was asked to stop",
     ),
     (
         "a refusal of the agent's provider that its own log said",

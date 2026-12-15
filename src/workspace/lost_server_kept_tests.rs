@@ -46,3 +46,35 @@ fn a_thread_whose_server_was_lost_is_saved_with_its_session_as_a_thread_that_is_
     let saved = layout.tabs[0].agents.get(&1).expect("the layout has the Thread of the pane");
     assert_eq!(saved.session.as_deref(), Some("lost-kept-1"));
 }
+
+#[gpui_kit::test]
+fn a_message_to_a_lost_server_is_told_what_brings_the_thread_back_and_one_to_a_link_that_is_picked_up_again_is_told_to_try_again(cx: &mut TestAppContext) {
+    let _store = no_accounts("lost-say");
+    let (_guard, handle, ws) = window(cx, quiet_workspace);
+    cx.update_window(handle, |_, window, cx| {
+        ws.update(cx, |ws, cx| {
+            tab_of(ws, &[1], "thread", window, cx);
+            let events = [Event::Reset, hello("lost-say-1"), Event::Started];
+            ws.panes[&1].terminal.clone().update(cx, |terminal, cx| terminal.hears(&events, cx));
+        })
+    })
+    .expect("the window is open");
+    let down = |cx: &mut TestAppContext, reconnecting: bool, lost: bool| {
+        cx.update(|cx| {
+            ws.read(cx).panes[&1].terminal.clone().update(cx, |terminal, _| {
+                terminal.reconnecting = reconnecting;
+                terminal.lost = lost;
+            })
+        })
+    };
+    let say = |cx: &mut TestAppContext| cx.update(|cx| ws.update(cx, |ws, cx| ws.say_to_agent(1, "go on", &Default::default(), cx)));
+
+    down(cx, true, false);
+    let waiting = say(cx).expect_err("a link that is down takes no message");
+    assert_eq!(waiting, tr!("Reconnecting: try again when it is back"), "a link that is picked up again comes back by itself");
+
+    down(cx, false, true);
+    let lost = say(cx).expect_err("a server that is gone takes no message");
+    assert_eq!(lost, tr!(crate::chat_states::LOST_WAY_BACK), "a server that is gone does not come back: what brings the Thread back is said");
+    assert_ne!(lost, waiting);
+}

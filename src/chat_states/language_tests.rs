@@ -139,7 +139,7 @@ fn the_title_of_a_thread_that_did_not_open_names_the_agent_in_either_language() 
 
 #[test]
 fn a_note_of_a_press_that_could_not_be_carried_out_is_known_by_its_key_and_by_the_words_of_the_table() {
-    for note in [NOT_SENT_NOT_OPEN, ended::NOT_RESUMED_BUSY, ended::NOT_RESUMED_RECONNECTING, ended::NOT_RESUMED_UNKNOWN] {
+    for note in [NOT_SENT_NOT_OPEN, ended::NOT_RESUMED_BUSY, ended::NOT_RESUMED_LOST, ended::NOT_RESUMED_RECONNECTING, ended::NOT_RESUMED_UNKNOWN] {
         assert!(is_refusal(note), "{note}");
     }
     assert!(!is_refusal("the agent ended (exit code 1)"), "a note of the engine is no note of the window");

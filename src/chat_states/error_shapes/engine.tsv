@@ -1,5 +1,7 @@
 # What the engine says of a failed turn in its own sentences, and the words that say nothing: the `told` rows are the line as it was written, the rest are a row each.
 told	The answer did not come after pi tried again
+no_answer	the agent said nothing for 2m after it was asked for a session
+no_answer	the agent said nothing for 30s after it was asked for a session
 told	it stopped before it was up
 told	The model omp is using reads text only, so the picture did not go
 told	The model Claude Code is using reads text only, so the picture did not go

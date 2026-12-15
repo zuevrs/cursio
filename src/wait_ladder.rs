@@ -6,10 +6,11 @@
 //!
 //! - from `WORD_AT` the state says its own first word (`Starting Claude Code`, `Loading the Thread`, `Reconnecting`);
 //! - from `STILL_AT` a quiet second line says what is still waited for and for how long (`still waiting for Claude Code · 12s`);
-//! - from `WAYS_AT` the ways out stand beside it: the ones that belong to this wait (`Wait::ways`) and no others.
+//! - from `Wait::ways_at` the ways out stand beside it: the ones that belong to this wait (`Wait::ways`) and no others, from `DOOR_AT` for a start and `WAYS_AT` for the rest.
 //!
 //! A session that is being opened is a START, and it takes the rungs that the line of a new Thread's start has: a spinner from `WORD_AT`, its first words from `SAYS_AT`, its seconds from
-//! `COUNT_AT` and its one way out, `Stop waiting`, from `DOOR_AT`. The line under the field and the page read these constants and not numbers of their own.
+//! `COUNT_AT` and its way out, `Stop waiting` (and the agent's own screen beside it, for a start that is not a session), from `DOOR_AT`. The line under the field, the pill, the line over the rows and the page read
+//! these constants and not numbers of their own.
 //!
 //! What is here is arithmetic of a duration and one table of which ways belong to which wait. It reads no clock (whoever draws is told how old the wait is), draws nothing and says no word of its
 //! own: the window words each rung in its own vocabulary and draws a way as the pill that the card of a failure has (`cards::error_button`), so there is no new kind of control. A table test
@@ -26,7 +27,7 @@ pub const WORD_AT: Duration = Duration::from_millis(400);
 /// From how old a wait is the second line, which says what is still waited for and for how long. (The page of a session that opens has no second line: it is a start, and a start
 /// climbs the rungs below, which the line of a new Thread's start has too.)
 pub const STILL_AT: Duration = Duration::from_secs(10);
-/// From how old a wait are the ways out beside it.
+/// From how old a wait are the ways out beside it (a start has its door earlier, at `DOOR_AT`).
 pub const WAYS_AT: Duration = Duration::from_secs(30);
 
 // The rungs of a START. The line under the field of a new Thread and the page of a session that opens both read them from here, so that one wait has one clock. They are told the age of
@@ -114,11 +115,13 @@ impl Wait {
         }
     }
 
-    /// From how old the ways of this wait stand beside it: a session that opens has its door from `DOOR_AT`, where the line of a start has it, and the other waits from `WAYS_AT`.
+    /// From how old the ways of this wait stand beside it: a start, and a session that opens (which is a start), have their door from `DOOR_AT` wherever their line stands (under the field of an
+    /// empty Thread, in the pill over the field, or over the rows), and the other waits from `WAYS_AT`. The engine gives a start up by itself at thirty seconds, so a door that waited for the
+    /// thirtieth second would come at the moment that the card of a failed start takes its place.
     pub fn ways_at(self) -> Duration {
         match self {
-            Wait::Loading => DOOR_AT,
-            Wait::Starting | Wait::Reconnecting | Wait::Silent | Wait::SigningIn => WAYS_AT,
+            Wait::Starting | Wait::Loading => DOOR_AT,
+            Wait::Reconnecting | Wait::Silent | Wait::SigningIn => WAYS_AT,
         }
     }
 }
@@ -216,8 +219,8 @@ mod tests {
     /// that loads does, where it came at 300 ms and that page at 250. And mended again: the ways of a session that opens stand from the start's tenth second, not the thirtieth.)
     #[test]
     fn the_ladder_of_every_wait_is_one_table() {
-        // The age from which the ways of a wait stand: the door of a start for a session that opens, thirty seconds for every other wait.
-        let ways_from = |wait: Wait| if wait == Wait::Loading { MS(10_000) } else { MS(30_000) };
+        // The age from which the ways of a wait stand: the door of a start for a start and for a session that opens, thirty seconds for every other wait.
+        let ways_from = |wait: Wait| if matches!(wait, Wait::Starting | Wait::Loading) { MS(10_000) } else { MS(30_000) };
         let all_ways = |wait: Wait, age: Duration| if age >= ways_from(wait) { wait.ways() } else { &[][..] };
         let rows: Vec<Row> = {
             let mut rows = Vec::new();
@@ -268,8 +271,18 @@ mod tests {
         assert!(wait_ladder(Wait::Loading, DOOR_AT - MS(1)).ways.is_empty(), "no door before it");
         assert_eq!(wait_ladder(Wait::Loading, DOOR_AT).ways, [Way::Stop]);
         assert_eq!(wait_ladder(Wait::Loading, SECS(3600)).ways, [Way::Stop], "and it stays as long as the wait does");
-        // The line of a start over the rows of a Thread that is already open (`Wait::Starting`) keeps its ways at the thirtieth second: it is another wait, and not this page.
-        assert_eq!(Wait::Starting.ways_at(), WAYS_AT);
+    }
+
+    /// A start has one door clock wherever its line stands: the room, the pill and the line over the rows all read `wait_ladder`, and it opens the door at the tenth second, not at the thirtieth
+    /// at which the engine gives the start up by itself (mended to the new fact: the line over the rows kept its Stop and `Open in Terminal` until the thirtieth second, while the line of an
+    /// empty Thread had `Stop waiting` at the tenth).
+    #[test]
+    fn a_start_has_its_door_at_the_tenth_second_wherever_its_line_stands() {
+        assert_eq!(Wait::Starting.ways(), [Way::Stop, Way::OpenInTerminal]);
+        assert_eq!(Wait::Starting.ways_at(), DOOR_AT);
+        assert!(wait_ladder(Wait::Starting, DOOR_AT - MS(1)).ways.is_empty());
+        assert_eq!(wait_ladder(Wait::Starting, DOOR_AT).ways, [Way::Stop, Way::OpenInTerminal]);
+        assert!(DOOR_AT < SECS(30), "the door is there before the engine gives the start up");
     }
 
     /// A person meets the rungs of a start in this order: the spinner, the first words, the seconds, the door.

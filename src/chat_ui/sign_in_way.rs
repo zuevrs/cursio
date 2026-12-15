@@ -6,6 +6,12 @@
 
 use super::*;
 
+/// What the pill says while the agent signs itself in, in the browser: whose sign-in it is (the agent of the Thread, by its name where it has one).
+pub(super) fn signing_words(who: &str) -> String {
+    let who = if who.is_empty() { tr!("the agent") } else { who };
+    tr_f!("Signing in to {who}\u{2026}", who = who)
+}
+
 impl ChatView {
     /// The line for the agent of this Thread that says what happens at the terminal (`firstrun::thread_sign_in_words`), from its card: the one that its start line or its name finds. None where the
     /// Thread has no agent that is known by a card, and where the card sends no way to the terminal.
@@ -59,11 +65,10 @@ impl ChatView {
     /// no place in a Thread for it, and the terminal has (`Input::SignInAtTerminal`: the engine gives up the attempt and runs the card's line there).
     pub(super) fn signing_parts(&self, who: &str, escape: bool, cx: &Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
-        let who = if who.is_empty() { tr!("the agent") } else { who };
         // The words are cut where the pane is narrow (the pill shrinks, `edge`), and the button that answers is not: it is what the pill is for.
         let mut parts = vec![
             widgets::spinner(12.0, theme.working(), "chat-signing-in-spin"),
-            named(div().min_w_0().truncate().child(SharedString::from(tr_f!("Signing in to {who}\u{2026}", who = who))), || "chat-signing-in".to_string()).into_any_element(),
+            named(div().min_w_0().truncate().child(SharedString::from(signing_words(who))), || "chat-signing-in".to_string()).into_any_element(),
         ];
         if escape {
             let view = cx.weak_entity();
@@ -95,18 +100,27 @@ impl ChatView {
     /// The way out of a wait that a pill on the field's top edge holds (`wait_ladder::Way::Stop`): the quiet button of the pill, of its size and the size of its words, which tells the engine `input`.
     pub(super) fn pill_door(&self, name: &'static str, input: chat::Input, cx: &Context<Self>) -> AnyElement {
         let view = cx.weak_entity();
-        let button = widgets::button(name, tr!("Stop waiting"), widgets::Kind::Quiet, self.theme)
-            .flex_none()
-            .h(px(CHIP))
-            .px(px(S2))
-            .text_size(px(META))
-            .on_click(move |_: &ClickEvent, _, cx| {
-                view.update(cx, |this, cx| {
-                    this.tell(&input, cx);
-                    cx.notify();
-                })
-                .ok();
-            });
+        self.pill_button(name, tr!("Stop waiting"), move |_: &ClickEvent, _, cx| {
+            view.update(cx, |this, cx| {
+                this.tell(&input, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+    }
+
+    /// The way from a pill on the field's top edge to the agent's own screen at the session of the Thread (`wait_ladder::Way::OpenInTerminal`), beside its door: the same button.
+    pub(super) fn pill_terminal(&self, name: &'static str, cx: &Context<Self>) -> AnyElement {
+        let view = cx.weak_entity();
+        self.pill_button(name, tr!("Open in Terminal"), move |_: &ClickEvent, _, cx| {
+            view.update(cx, |_, cx| cx.emit(ChatEvent::OpenTerminal)).ok();
+        })
+    }
+
+    /// A quiet button of the size of the pill that it stands in and of the words in it. The kit sets the words of a button by its size class and not by `text_size`, so the class is the small one
+    /// (`pill_shape` does the same for the pills of a card): the doors of a pill were a size over its words.
+    fn pill_button(&self, name: &'static str, label: &'static str, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {
+        let button = widgets::button(name, label, widgets::Kind::Quiet, self.theme).with_size(Size::XSmall).flex_none().h(px(CHIP)).px(px(S2)).text_size(px(META)).on_click(press);
         named(button, || name.to_string()).into_any_element()
     }
 }

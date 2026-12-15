@@ -11,7 +11,7 @@ use crate::sessions::Product;
 pub(crate) mod adapter_words;
 pub(crate) mod ended;
 // The rest of what `ended` and `errors_form` offer is named by the window's `chat_states`, which draws it, so that a build with no window carries no name that it has no use for.
-pub use ended::{DeadEnd, DeadEndButton, Ended, ended_reason, install_line_of, NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN};
+pub use ended::{DeadEnd, DeadEndButton, Ended, ended_reason, install_line_of, LOST_WAY_BACK, NOT_RESUMED_BUSY, NOT_RESUMED_LOST, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN};
 // Only a test of the window asks for this one, through `chat_states`, so a build that has no tests does not use it.
 #[allow(unused_imports)]
 pub use ended::state_buttons_of;
@@ -406,7 +406,7 @@ pub const NOT_SENT_NOT_OPEN: &str = tr_const!("The Thread is not open: use Try a
 /// what the program said. The note is the words of the table where whoever made it asked for them (`tr!`) and the English text that is their key
 /// where it did not, so both are known by it.
 pub(crate) fn is_refusal(text: &str) -> bool {
-    [NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN, NOT_SENT_NOT_OPEN].into_iter().any(|key| text == key || text == tr!(key))
+    [NOT_RESUMED_BUSY, NOT_RESUMED_LOST, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN, NOT_SENT_NOT_OPEN].into_iter().any(|key| text == key || text == tr!(key))
 }
 
 /// The last press that the window could not carry out, in its words: what is said under the buttons of the card, where the press was.
@@ -801,6 +801,13 @@ pub fn clean_error_words(raw: &str) -> &str {
 pub(crate) fn is_start_timeout(text: &str) -> bool {
     let text = text.trim();
     text.starts_with("the agent did not answer when Cursio started it") || (text.starts_with('`') && text.contains(" did not start the agent in "))
+}
+
+/// Whether `text` is what the engine says when the agent has said nothing for as long as a session may take to open (`Engine::session_lapsed_words`): not a start that was given up on (the program was
+/// there, and answered `initialize`), and no stop with an error either, so the Thread says that the agent did not answer in time.
+pub(crate) fn is_session_timeout(text: &str) -> bool {
+    let text = text.trim();
+    text.starts_with("the agent said nothing for ") && text.contains(" after it was asked for a session")
 }
 
 /// The thing the agent printed, as the engine's words of a start that was given up on carry it: the first line of it (`the first it printed was: ...`), or, for an agent whose card says that its

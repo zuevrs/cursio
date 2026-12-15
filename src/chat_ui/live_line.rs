@@ -42,6 +42,7 @@
 //! over `ROLL` (300 ms). The seconds are no word that rolls: they change where they stand, once a second, in digits of one width.
 
 use super::*;
+use super::door::{Door, FirstLine};
 use crate::chat::reconnect::Reconnecting;
 use crate::wait_ladder::{Wait, Way, wait_ladder};
 
@@ -81,6 +82,10 @@ pub(super) const HOLD: Duration = widgets::Dur::HOLD;
 pub(super) const ROLL: Duration = widgets::Tempo::ROLL.time;
 /// How far the new words of a changed verb rise to their place, in points: a word in one dim line moves a little, not the 8 that a card does.
 const ENTRY_RISE: f32 = 3.0;
+/// How much harder than the box of the doors the words of the line shrink when the pane is too narrow: flex shrinks the parts in proportion to `shrink * width`, so a factor this large takes
+/// the whole of what is short from the words while they have any width to give, and leaves the doors less than a millionth of a point short of their own width, which is none to the eye
+/// and none to the wrap that leaves a door out (a door is left out only where the words are gone and it still does not fit, never to make a few more letters of the words).
+const WORDS_GIVE_WAY: f32 = 1.0e9;
 /// How long a START is quiet (build240, his A709: «может тогда не показывать что они грузятся при открытии?», and his answer after the study of ten
 /// apps, which show nothing at the open of a Thread): the line of the start comes this long after the start began, and the room and the pill that need
 /// that line to have come come with it. It was two seconds, and the starts of his own window take 3.6 to 4.7 s (omp, Claude Code, Codex), so `Starting omp…`
@@ -122,7 +127,7 @@ pub(super) struct LiveLine {
     /// it is never held, and it is the only thing the line adds to the verb while it stands.
     pub not_stopped: Option<String>,
     /// The ways out of a wait that has gone on long (`wait_ladder`): a silent agent that the engine said so of (`Event::Silent`; `quiet` has the words) has `Keep waiting` and `Open in Terminal`
-    /// beside the Stop, and a start that has gone on for `wait_ladder::WAYS_AT` has the Stop and `Open in Terminal`. Empty for every other line.
+    /// beside the Stop, and a start that has gone on for `wait_ladder::DOOR_AT` has the Stop and `Open in Terminal`. Empty for every other line.
     pub ways: &'static [crate::wait_ladder::Way],
     /// `Stop and send again` stands beside the Stop (`stall_for`): the stream has told nothing for the three minutes of a stall, no call is open and nothing in the turn changed anything on the disk. One press
     /// stops the turn and says the same message once more.
@@ -137,6 +142,16 @@ pub(super) struct LiveLine {
 pub(super) fn quiet_words(quiet_secs: u64) -> Option<String> {
     (quiet_secs >= QUIET_FROM).then(|| tr_f!("no word for {took}", took = crate::elapsed::took_secs(quiet_secs)))
 }
+
+/// Whether the notice of a silence of `said` seconds (`quiet_words`, `stalled_words`, `silent_words`) says the number that the time of a turn of `turn` seconds says: the agent has said nothing since the turn began,
+/// give or take the frame that first saw it. The notice stays, for it says what to do, and the time is left out.
+pub(super) fn says_the_same_time(turn: u64, said: Option<u64>) -> bool {
+    said.is_some_and(|said| said.abs_diff(turn) <= SAME_TIME_WITHIN)
+}
+
+/// How many seconds apart the time of a turn and the seconds of a silence may be and still be the same number to a person: the frame in which the line first saw the agent silent comes up to a second after
+/// its turn began.
+const SAME_TIME_WITHIN: u64 = 2;
 
 /// What the line says of an agent whose stream has told nothing for `quiet_secs` while no call, helper or wait of the engine's is at work (`Facts::stream`): none before
 /// `STALL_FROM`. These words take the place of the notice of a quiet agent (`quiet_words`) and have the same Stop beside them, for a long think and a stream that went dead look
@@ -1113,6 +1128,9 @@ impl Live {
                 // while it stands the notice of a quiet agent and the words of a wait for an answer have nothing to add to it.
                 let not_stopped = facts.not_stopped.then(not_stopped_words);
                 let (quiet, waits) = if not_stopped.is_some() || stopping { (None, None) } else { (quiet, waits) };
+                // The seconds that the notice of a silence says (what the engine told, or the window's own count). A turn in which the agent has said nothing at all has the same number as its own time,
+                // and a number said twice is noise: the notice says it, with what to do about it, and the time stands only where it tells something else.
+                let said_silent = quiet.as_ref().map(|_| told_silent.unwrap_or(silent));
                 // The press and the reason are of a turn that goes on as it was: a Stop that is on its way, or has not been heard, has the words and the button of its own. A turn that began with no message of the
                 // person's has none to say again.
                 let (again, why) = match stall.filter(|_| not_stopped.is_none() && !stopping) {
@@ -1199,8 +1217,8 @@ impl Live {
                         // The notice of a quiet agent has the Stop too, for every agent (`fix182`, b721): a person who reads `no word from OpenCode for 1m`
                         // should not have to look for the button that ends it.
                         // The reason that the press is not there has the Stop beside it too, over a call that is open as over a turn that changed files: the Stop alone is what the person has.
-                        let (time, count, tried, stop) =
-                            (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop || quiet.is_some() || ways.contains(&Way::Stop) || why.is_some() || again);
+                        let time = line.time.clone().filter(|_| !says_the_same_time(secs, said_silent));
+                        let (count, tried, stop) = (line.count.clone(), line.tries.clone(), line.stop || quiet.is_some() || ways.contains(&Way::Stop) || why.is_some() || again);
                         Shown {
                             line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits, not_stopped, ways, again, why },
                             alpha,
@@ -1336,6 +1354,54 @@ fn ghost(entry: &Entry, details: gpui_kit::Hsla) -> AnyElement {
     named(old, || "chat-live-ghost".to_string()).into_any_element()
 }
 
+/// The ways out that stand at the end of the line, in the order of the table (`Wait::ways`): the Stop (the Force stop where a stop was not heard, which is the one Stop of the line in the word that says
+/// what it does now), then go on waiting, then the agent's own screen, then `Stop and send again`, the one press that ends a stalled turn and says its message once more. They are one box that the words
+/// give way to (`WORDS_GIVE_WAY`) and that wraps once the words are gone: a door that does not fit whole beside the ones before it falls to a second line that the box has no height for, so it is left out
+/// and never cut by the pane's edge (`Stop and send again` in Russian was cut at its sixth letter in a Thread of 400 points, and so was the screen's door of a start). A door that is left out is not drawn at
+/// all (`Door`): it is not under a click and it takes no key, as it is not seen.
+fn ways_out(line: &LiveLine, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
+    let mut doors: Vec<AnyElement> = Vec::new();
+    if line.not_stopped.is_some() {
+        doors.push(force_stop_button(theme, view, cx));
+    } else if line.stop {
+        doors.push(stop_button(theme, view, cx));
+    }
+    if line.ways.contains(&Way::KeepWaiting) {
+        doors.push(keep_waiting_button(theme, view, cx));
+    }
+    if line.ways.contains(&Way::OpenInTerminal) {
+        doors.push(terminal_button(theme, view, cx));
+    }
+    if line.again {
+        doors.push(send_again_button(theme, view, cx));
+    }
+    if doors.is_empty() {
+        return None;
+    }
+    let first_line = FirstLine::default();
+    // The box that is a part of the line may not be narrower than its widest door (its own `min-width` is the widest part that it holds, which an `overflow_hidden` of its own would take away), and the
+    // one inside it, one line high, is where a door that does not fit falls out of sight.
+    Some(
+        div()
+            .child(
+                div()
+                    .h(px(ROOM - AIR))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .overflow_hidden()
+                    .children(doors.into_iter().map(|door| div().flex_none().ml(px(S1)).child(Door::new(&first_line, door)))),
+            )
+            .into_any_element(),
+    )
+}
+
+/// A part of the line whose words are cut with an ellipsis in a narrow pane: it shrinks before the doors at the end of the line do (`WORDS_GIVE_WAY`).
+fn gives_way(mut words: Div) -> Div {
+    words.style().flex_shrink = Some(WORDS_GIVE_WAY);
+    words
+}
+
 fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let line = &shown.line;
     // The new words of a verb that changed rise into place as they clear (`Entry`); a line at rest is drawn as it always was.
@@ -1375,7 +1441,7 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         .text_color(inks.details)
         .child(verb)
         .when(!line.rest.is_empty(), |this| {
-            this.child(rest_el(&line.verb, &line.rest).text_color(inks.details).when(entering, |rest| rest.relative().top(px(rise)).opacity(ink)))
+            this.child(gives_way(rest_el(&line.verb, &line.rest)).text_color(inks.details).when(entering, |rest| rest.relative().top(px(rise)).opacity(ink)))
         })
         .when_some(line.count.clone(), |this, count| this.child(named(counts(div().flex_none()).child(SharedString::from(count)), || "chat-live-count".to_string())))
         .when_some(line.tries.clone(), |this, tries| {
@@ -1392,34 +1458,27 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         // A narrow pane cuts these words with an ellipsis and never wraps them: the line is one line.
         .when_some(line.quiet.clone(), |this, quiet| {
             let says = crate::graphemes::head(&crate::probe::slug(&quiet, || "quiet".to_string()), 64).to_string();
-            let words = counts(div().min_w_0().truncate()).child(SharedString::from(format!("\u{b7} {quiet}")));
+            let words = counts(gives_way(div().min_w_0().truncate())).child(SharedString::from(format!("\u{b7} {quiet}")));
             this.child(named(named(words, || "chat-live-quiet".to_string()), move || format!("chat-live-quiet-says-{says}")))
         })
         // Why the press that stops the turn and says its message again is not offered: after today's words, in the same ink, with the Stop alone beside them.
         .when_some(line.why.clone(), |this, why| {
             let says = crate::graphemes::head(&crate::probe::slug(&why, || "why".to_string()), 64).to_string();
-            let words = counts(div().min_w_0().truncate()).child(SharedString::from(format!("\u{b7} {why}")));
+            let words = counts(gives_way(div().min_w_0().truncate())).child(SharedString::from(format!("\u{b7} {why}")));
             this.child(named(named(words, || "chat-live-why".to_string()), move || format!("chat-live-why-says-{says}")))
         })
         .when_some(line.waits.clone(), |this, waits| {
             let says = crate::graphemes::head(&crate::probe::slug(&waits, || "waits".to_string()), 64).to_string();
-            let words = counts(div().min_w_0().truncate()).child(SharedString::from(format!("\u{b7} {waits}")));
+            let words = counts(gives_way(div().min_w_0().truncate())).child(SharedString::from(format!("\u{b7} {waits}")));
             this.child(named(named(words, || "chat-live-waits".to_string()), move || format!("chat-live-waits-says-{says}")))
         })
         // A Stop that the agent has not heard: in the warning ink, which reads as text (`legible`), cut by an ellipsis in a narrow pane as the others are.
         .when_some(line.not_stopped.clone(), |this, not_stopped| {
             let says = crate::graphemes::head(&crate::probe::slug(&not_stopped, || "not-stopped".to_string()), 64).to_string();
-            let words = counts(div().min_w_0().truncate()).text_color(legible(theme.warn, theme)).child(SharedString::from(format!("\u{b7} {not_stopped}")));
+            let words = counts(gives_way(div().min_w_0().truncate())).text_color(legible(theme.warn, theme)).child(SharedString::from(format!("\u{b7} {not_stopped}")));
             this.child(named(named(words, || "chat-live-not-stopped".to_string()), move || format!("chat-live-not-stopped-says-{says}")))
         })
-        // The words that say that the agent has not stopped have the button that does something about it beside them (it is the one Stop of the line, in the word that says what it does now).
-        .when(line.not_stopped.is_some(), |this| this.child(div().flex_none().ml(px(S1)).child(force_stop_button(theme, view, cx))))
-        .when(line.stop && line.not_stopped.is_none(), |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))))
-        // The other ways out of a wait that has gone on long stand beside the Stop, in the order of the table (`Wait::ways`): go on waiting, or look at the agent in its own screen.
-        .when(line.ways.contains(&Way::KeepWaiting), |this| this.child(div().flex_none().ml(px(S1)).child(keep_waiting_button(theme, view, cx))))
-        .when(line.ways.contains(&Way::OpenInTerminal), |this| this.child(div().flex_none().ml(px(S1)).child(terminal_button(theme, view, cx))))
-        // `Stop and send again` after the Stop and the ways out that stand beside it: the one press that ends a stalled turn and says its message once more.
-        .when(line.again, |this| this.child(div().flex_none().ml(px(S1)).child(send_again_button(theme, view, cx))))
+        .when_some(ways_out(line, theme, view, cx), |this, doors| this.child(doors))
         .when_some(shown.entry.as_ref().filter(|entry| entry.went < 1.0), |this, entry| this.child(ghost(entry, inks.details)));
     let below = crate::design::motion::TRAY_IN.rise * (1.0 - shown.alpha);
     let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha).relative().top(px(below)));

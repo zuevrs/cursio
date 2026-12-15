@@ -222,6 +222,33 @@ fn the_pill_of_a_thread_that_is_woken_has_the_door_of_a_start_at_the_second_that
     assert_eq!(said_so(), [crate::chat::Input::StopWaiting], "the press tells the engine to stop waiting for the start");
 }
 
+#[gpui_kit::test]
+fn the_doors_of_that_pill_are_whole_in_it_or_left_out_and_the_stop_stays_in_a_narrow_pane_in_russian(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let mut told = vec![message("hi"), Event::Started, Event::Said { text: "hello".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 1 }];
+    told.extend([Event::Asleep { on: true }, Event::Asleep { on: false }, Event::Hello { who: WHO.into(), cwd: "/w".into(), ready: false, session: Some("s-1".into()) }]);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, told);
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(crate::wait_ladder::DOOR_AT.as_millis() as u64 + 1);
+    let right = |one: (f32, f32, f32, f32)| one.0 + one.2;
+    let wide = drawn(cx, handle, &view, 860.0, 900.0);
+    let pill = wide["chat-edge"];
+    for door in ["chat-start-pill-stop", "chat-start-pill-terminal"] {
+        assert!(wide.contains_key(door) && right(wide[door]) <= right(pill) + 0.5, "{door}: in a wide pane both doors are in the pill: {:?}", names(&wide));
+    }
+    for width in [600.0, 440.0, 380.0, 320.0] {
+        let boxes = drawn(cx, handle, &view, width, 900.0);
+        let pill = boxes["chat-edge"];
+        let stop = boxes.get("chat-start-pill-stop").copied().unwrap_or_else(|| panic!("at {width} the Stop is drawn: {:?}", names(&boxes)));
+        assert!(right(stop) <= right(pill) + 0.5 && stop.1 + stop.3 <= pill.1 + pill.3 + 0.5, "at {width} the Stop stands whole in the pill: {stop:?} {pill:?}");
+        // The other door is whole in the pill, or it is left out and is not drawn at all.
+        if let Some(screen) = boxes.get("chat-start-pill-terminal") {
+            assert!(right(*screen) <= right(pill) + 0.5 && screen.1 + screen.3 <= pill.1 + pill.3 + 0.5, "at {width} the other door is not cut by the pill's edge: {screen:?} {pill:?}");
+        }
+    }
+}
+
 /// The seconds that the line counts, from the name of the box that holds them (`chat-live-time-4s`).
 fn counted(boxes: &Boxes) -> Option<&str> {
     boxes.keys().find_map(|name| name.strip_prefix("chat-live-time-"))

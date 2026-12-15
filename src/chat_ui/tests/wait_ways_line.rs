@@ -76,17 +76,40 @@ fn a_stop_on_its_way_and_a_turn_that_is_sent_again_have_words_of_their_own() {
     assert!(shown.line.ways.is_empty(), "{shown:?}");
 }
 
+/// Mended to the new fact: the door of a start was the thirtieth second here and is the tenth, as it is in the room and in the pill (`Wait::Starting.ways_at()`). The engine gives a start up by
+/// itself at thirty seconds, so a door from the thirtieth came at the moment the card of a failed start took the line's place.
 #[test]
-fn a_start_that_goes_on_has_the_stop_and_the_terminal_from_thirty_seconds_and_not_before() {
+fn a_start_that_goes_on_has_the_stop_and_the_terminal_from_ten_seconds_and_not_before() {
     let t0 = Instant::now();
-    for secs in [7, 12, 29] {
+    for secs in [7, 9] {
         let shown = Live::default().lay(starting_for(Duration::from_secs(secs)).as_ref(), t0, true).line.expect("a start past its quiet has its line");
         assert!(shown.line.ways.is_empty() && !shown.line.stop, "{secs} s into the start: {shown:?}");
     }
-    for secs in [30, 31, 600] {
+    for secs in [10, 12, 29, 30, 31, 600] {
         let shown = Live::default().lay(starting_for(Duration::from_secs(secs)).as_ref(), t0, true).line.expect("a start past its quiet has its line");
         assert_eq!(shown.line.ways, [Way::Stop, Way::OpenInTerminal], "{secs} s into the start");
         assert!(shown.line.stop, "the Stop button of the line is drawn for it: {shown:?}");
+    }
+}
+
+/// The three places that draw the door of a start (the line under the field of an empty Thread, the pill over the field, the line over the rows) read one clock, and it is the ladder's: at every second
+/// of a start each of them offers what `wait_ladder` says and nothing else.
+#[test]
+fn the_three_places_of_a_start_open_their_doors_at_the_second_that_the_ladder_does() {
+    use crate::chat_ui::cards::{offers_stop_waiting, offers_terminal};
+    let t0 = Instant::now();
+    for secs in 0..=40 {
+        let age = Duration::from_secs(secs);
+        let ladder = crate::wait_ladder::wait_ladder(Wait::Starting, age).ways;
+        let (stop, terminal) = (ladder.contains(&Way::Stop), ladder.contains(&Way::OpenInTerminal));
+        assert_eq!((offers_stop_waiting(age, false, true), offers_terminal(age, false, true)), (stop, terminal), "the line under the field and the pill, {secs} s into the start");
+        let shown = Live::default().lay(starting_for(age).as_ref(), t0, true).line;
+        // The line over the rows comes with its quiet and says nothing before it; where it is there its ways are the ladder's.
+        if let Some(shown) = shown {
+            assert_eq!(shown.line.ways, ladder, "the line over the rows, {secs} s into the start");
+        } else {
+            assert!(ladder.is_empty() || secs < 6, "{secs} s into the start: the door has no line to stand on");
+        }
     }
 }
 

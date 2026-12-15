@@ -154,6 +154,7 @@ mod verb_entry;
 mod say_it_once;
 // The line of a wait that has gone on long: the agent that the engine says has been silent (`Event::Silent`) and the start that goes on, with the ways out beside them.
 mod wait_ways_line;
+mod wait_words;
 mod wheel_glide;
 mod slow_frames;
 mod thread_cards;

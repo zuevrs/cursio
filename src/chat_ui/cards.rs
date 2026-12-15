@@ -83,6 +83,7 @@ pub(super) fn starting_view(
     so_far: SoFar,
     printed: Option<String>,
     stop: Option<OnStopWaiting>,
+    screen: Option<OnStopWaiting>,
 ) -> AnyElement {
     Starting {
         who: who.to_string(),
@@ -99,6 +100,7 @@ pub(super) fn starting_view(
         beat: so_far.beat,
         printed,
         stop,
+        screen,
     }
     .into_any_element()
 }
@@ -115,6 +117,14 @@ pub(super) const STOP_WAITING_FROM: Duration = crate::wait_ladder::DOOR_AT;
 /// `Terminal::program_is_up`: known by its own first word as well as by the notes of this computer, so that a Computer far away has the door too). A start that waits for the shell has none, and a press would be typed into it.
 pub(super) fn offers_stop_waiting(waited: Duration, preparing: bool, up: bool) -> bool {
     waited >= STOP_WAITING_FROM && !preparing && up
+}
+
+/// Whether the line of a start that has gone on for `waited` offers `Open in Terminal` beside `Stop waiting`, from the same second (`STOP_WAITING_FROM`, which is where the ladder gives a start its ways,
+/// `Wait::Starting`): where no fetch card has its own Stop and where the agent has a screen of its own where it runs (`has_screen`). It does not wait for the program to be up: a shell that is slow to
+/// start, which keeps the program from being up, is the very thing that the screen of the Thread shows, and the line names that Terminal as the place to look (`silent_words_for`), so the way there
+/// stands beside the words.
+pub(super) fn offers_terminal(waited: Duration, preparing: bool, has_screen: bool) -> bool {
+    waited >= STOP_WAITING_FROM && !preparing && has_screen
 }
 
 /// What the start has gone through before this frame: how long it has gone on (`Terminal::start_age`) and whether the shell that starts the agent was slow
@@ -490,7 +500,7 @@ fn silent_words_for(who: &str, command: Option<&str>, local: bool, bad: Option<&
     if let Some(note) = card.and_then(|card| card.acp_quirks.silent_start_note()) {
         return note.to_string();
     }
-    let product = card.and_then(|card| crate::sessions::Product::named(card.display_name)).or_else(|| crate::sessions::Product::named(who));
+    let product = product_of(card, who);
     // The engine's own test of a launcher (`Engine::launcher`: the first word of the agent's command, `asked::fetches`), named as `fetches` reads it.
     let download = program
         .first()
@@ -498,11 +508,26 @@ fn silent_words_for(who: &str, command: Option<&str>, local: bool, bad: Option<&
         .map(|first| format!(" {}", tr_f!("{launcher} may still be downloading it.", launcher = crate::os_paths::last_part(first))))
         .unwrap_or_default();
     let busy = busy_clause(local).map(|words| format!(" {words}.")).unwrap_or_default();
-    if product.is_some_and(|product| product.has_screen(local)) {
+    if has_screen_of(product, local) {
         tr_f!("It has not answered yet.{download}{busy} Its Terminal may show why.", download = download, busy = busy)
     } else {
         tr_f!("It has not answered yet.{download}{busy}", download = download, busy = busy)
     }
+}
+
+/// The product that an agent is, by the card of its program or by the name it was given.
+fn product_of(card: Option<&'static crate::vendors::VendorSpec>, who: &str) -> Option<crate::sessions::Product> {
+    card.and_then(|card| crate::sessions::Product::named(card.display_name)).or_else(|| crate::sessions::Product::named(who))
+}
+
+fn has_screen_of(product: Option<crate::sessions::Product>, local: bool) -> bool {
+    product.is_some_and(|product| product.has_screen(local))
+}
+
+/// Whether the agent has a screen of its own where it runs (`Product::has_screen`), as its line names it: where it has none the line names no door to it and offers none.
+pub(super) fn has_screen(who: &str, command: Option<&str>, local: bool) -> bool {
+    let program = program_words(command);
+    has_screen_of(product_of(crate::vendors::acp_vendor(&program, who, false), who), local)
 }
 
 /// `silent_words_for` with no version told: the words of the card's quirk where it has one, and what is true of every agent.
@@ -539,6 +564,8 @@ struct Starting {
     beat: bool,
     /// The way out of a start that goes on (`STOP_WAITING_FROM`): none where the program that would be told is not up (`offers_stop_waiting`).
     stop: Option<OnStopWaiting>,
+    /// The way to the agent's own screen beside it (`offers_terminal`).
+    screen: Option<OnStopWaiting>,
 }
 
 /// A run of frames that the line of the start was drawn in (a keyed state lasts as long as the frames follow each other, and the line is not
@@ -551,19 +578,22 @@ struct Silent {
 impl RenderOnce for Starting {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme;
-        let first = |words: String, door: Option<AnyElement>| {
+        let first = |words: String, doors: Vec<AnyElement>| {
+            // The words are set in digits of one width, so that the count that a long start has (`Starting omp… 14s`) changes where it stands, a second at a time, and moves nothing
+            // beside it; it is plain text and rolls no more.
+            let words = named(div().min_w_0().font_features(motion::tabular()).child(SharedString::from(words)), || "chat-starting-words".to_string());
+            let spinner = widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-starting");
+            let line = div().flex().gap(px(S2)).text_size(px(THREAD_ROW)).text_color(dim(theme));
             named(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .text_size(px(THREAD_ROW))
-                    .text_color(dim(theme))
-                    .child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-starting"))
-                    // The words are set in digits of one width, so that the count that a long start has (`Starting omp… 14s`) changes where it stands, a second at a time, and moves nothing
-                    // beside it; it is plain text and rolls no more.
-                    .child(named(div().min_w_0().font_features(motion::tabular()).child(SharedString::from(words)), || "chat-starting-words".to_string()))
-                    .children(door),
+                if doors.is_empty() {
+                    line.items_center().child(spinner).child(words)
+                } else {
+                    // The ways out go to a line of their own under the words where they do not all stand beside them (a narrow pane, a long word of the language), and the words keep
+                    // their own width: a Thread of 380 points had them in one column, a word to a line, between two doors.
+                    line.items_start()
+                        .child(div().h(px(PILL)).flex().items_center().child(spinner))
+                        .child(div().min_w_0().flex().flex_wrap().items_center().gap_x(px(S2)).gap_y(px(S1)).child(words).children(doors))
+                },
                 || "chat-starting".to_string(),
             )
         };
@@ -594,7 +624,7 @@ impl RenderOnce for Starting {
         // A slow shell is a fact of the start and not of the time that went by: a picture that takes no count and no silent line has it.
         let slow = self.slow_shell && self.preparing.is_none();
         if steady() {
-            let line = first(starting_words_for(&self.who, self.preparing), None);
+            let line = first(starting_words_for(&self.who, self.preparing), Vec::new());
             return if slow { stacked(line, under(tr!(SLOW_SHELL).to_string())) } else { line.into_any_element() };
         }
         let now = widgets::now();
@@ -604,7 +634,7 @@ impl RenderOnce for Starting {
         // not silent, and the install's own time is not counted against it (b865). Its wait for a word begins when the install is over.
         if self.preparing.is_some() {
             state.update(cx, |silent, _| *silent = Silent { since: now, looked: Duration::ZERO });
-            let line = first(starting_words_for(&self.who, self.preparing), None);
+            let line = first(starting_words_for(&self.who, self.preparing), Vec::new());
             // An agent that says it is getting itself ready and whose card knows why its start is long (`slow_start_reason`: Hermes Agent sets up the dependencies of a data root that has none, which took minutes) says it under
             // that line too, so that the seconds do not read as a hang. The first install of an adapter that Cursio makes (`pi`) has no such card and keeps the line alone.
             // What the agent printed last stands under both: a dependency sync that goes on for minutes is the start that most needs the one sign of life (`Event::Printing` is told while the install lasts too).
@@ -617,12 +647,18 @@ impl RenderOnce for Starting {
         let after = silent_after(&self.who, self.command.as_deref());
         // `Stop waiting`, at the end of the line, once the start has gone on past `STOP_WAITING_FROM`, where `offers_stop_waiting` says (the program that the press is told to is up, and no fetch card
         // has its own Stop). The line is drawn again each second, so the door comes in the frame after the tenth.
-        let door = self
+        let stop = self
             .stop
             .clone()
             .filter(|_| offers_stop_waiting(waited, self.preparing.is_some(), self.up))
             .map(|stop| stop_waiting_button(theme, stop, cx));
-        let line = first(starting_words_from(&self.who, self.preparing, waited, from), door);
+        // And the agent's own screen beside it, from the same second, whether the program is up or not (`offers_terminal`).
+        let screen = self
+            .screen
+            .clone()
+            .filter(|_| offers_terminal(waited, self.preparing.is_some(), has_screen(&self.who, self.command.as_deref(), self.local)))
+            .map(|open| start_terminal_button(theme, open, cx));
+        let line = first(starting_words_from(&self.who, self.preparing, waited, from), stop.into_iter().chain(screen).collect());
         // What the start waits for, from the moment its count begins: a slow shell is the fact that says it already, and a silent agent's own line begins by saying that it has not answered.
         let awaiting = self.awaiting.filter(|awaiting| !(slow && *awaiting == crate::switch_timeline::Awaiting::Shell)).map(|awaiting| (awaiting, awaiting_words(&self.who, awaiting, self.goes_back)));
         // The line is different from what is drawn at a few moments (when its count begins, at each change of it, at the end of the wait), and no one
@@ -670,7 +706,8 @@ impl RenderOnce for Starting {
             Some((awaiting, words)) if awaiting != crate::switch_timeline::Awaiting::Agent => format!("{words} {silent}"),
             _ => silent,
         };
-        printed(waited, stacked(line, under(under_starting(slow, silent))))
+        let under_words = under_late(slow, self.up, &self.who, self.command.as_deref(), self.local, silent);
+        printed(waited, stacked(line, under(under_words)))
     }
 }
 
@@ -682,6 +719,15 @@ fn stop_waiting_button(theme: Theme, stop: OnStopWaiting, cx: &App) -> AnyElemen
             .key_context(crate::controls::stop_context("chat-start-stop"))
             .on_click(move |event: &ClickEvent, window, cx| stop(event, window, cx)),
         || "chat-start-stop".to_string(),
+    )
+    .into_any_element()
+}
+
+/// The `Open in Terminal` of the line of a start, beside its `Stop waiting` (`offers_terminal`): the pill that the card of a failed start has, which takes the Thread to the agent's own screen at its session.
+fn start_terminal_button(theme: Theme, open: OnStopWaiting, cx: &App) -> AnyElement {
+    named(
+        error_button(Button::new("chat-start-terminal").label(tr!("Open in Terminal")), theme, cx).on_click(move |event: &ClickEvent, window, cx| open(event, window, cx)),
+        || "chat-start-terminal".to_string(),
     )
     .into_any_element()
 }
@@ -716,6 +762,24 @@ pub(super) fn under_starting(slow_shell: bool, silent: String) -> String {
     if slow_shell { format!("{} {silent}", tr!(SLOW_SHELL)) } else { silent }
 }
 
+/// What stands under the first line of a start once the wait for the agent's first word is over: the silent agent's words (`silent`), with the sentence of a slow shell first (`under_starting`), and where the shell
+/// is slow and the program is not up (`Terminal::program_is_up`), the words of the shell alone (`shell_words`): a shell that is not through has not started the agent, and what the agent has not answered is no fact yet.
+pub(super) fn under_late(slow: bool, up: bool, who: &str, command: Option<&str>, local: bool, silent: String) -> String {
+    if slow && !up { shell_words(who, command, local) } else { under_starting(slow, silent) }
+}
+
+/// What the line under `Starting` says once the wait for the agent's first word is over where the shell that starts the agent is not through (`slow_shell`) and the program that it runs is not up:
+/// the agent has not been started, so `It has not answered yet` would be said of an agent that does not exist, and so would a launcher's download. What is known is that the shell is slow, that a Mac that is busy
+/// says so (`busy_clause`), and that the Terminal of the Thread, where the agent has one (`has_screen`), shows the shell getting through its startup files.
+pub(super) fn shell_words(who: &str, command: Option<&str>, local: bool) -> String {
+    let busy = busy_clause(local).map(|words| format!(" {words}.")).unwrap_or_default();
+    if has_screen(who, command, local) {
+        tr_f!("Your shell is slow to start.{busy} The Terminal may show why.", busy = busy)
+    } else {
+        format!("{}{busy}", tr!(SLOW_SHELL))
+    }
+}
+
 /// A command that a sentence names is read, and typed, as one thing, so the wrap of the line must not break it at its spaces: the spaces of every card's line to sign in with that has any are held together by the no-break
 /// space (b4751: the note of OpenCode ended a line with `opencode auth` and began the next with `login.`). Only what is drawn is changed: the words as the card has them, and as a script is told them (`silent_describe`), are not.
 fn held_together(words: String) -> String {
@@ -731,7 +795,10 @@ impl ChatView {
         let log = terminal.chat()?;
         let starting = !log.ready && !log.over && log.items.is_empty() && log.asked().is_none();
         let slow = terminal.slow_shell() && log.preparing.is_none();
-        starting.then(|| under_starting(slow, silent_words_for(&log.who, terminal.chat_command(), self.local, self.silent_bad.words())))
+        starting.then(|| {
+            let silent = silent_words_for(&log.who, terminal.chat_command(), self.local, self.silent_bad.words());
+            under_late(slow, terminal.program_is_up(), &log.who, terminal.chat_command(), self.local, silent)
+        })
     }
 
     /// What the line of the start says now (`starting_words_for`), for the `chat` step of a script and for a test: `Starting X`, or the first

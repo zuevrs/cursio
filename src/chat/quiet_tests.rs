@@ -407,6 +407,7 @@ fn what_the_states_of_a_thread_say_is_never_machine_speech() {
     use crate::thread_states::{self, words};
     let own = [
         thread_states::NOT_RESUMED_BUSY.to_string(),
+        thread_states::NOT_RESUMED_LOST.to_string(),
         thread_states::NOT_RESUMED_RECONNECTING.to_string(),
         thread_states::NOT_RESUMED_UNKNOWN.to_string(),
         thread_states::NOT_SENT_NOT_OPEN.to_string(),

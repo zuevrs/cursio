@@ -1,4 +1,5 @@
 use super::*;
+use super::door::{Door, FirstLine};
 use crate::design::{Form, Shaped};
 use crate::reasons::{Reason, Spot};
 
@@ -6,6 +7,16 @@ use crate::reasons::{Reason, Spot};
 pub(in crate::chat_ui) mod queue_drag;
 /// The keyboard among the lines that wait: Up from the field, the arrows, and the keys that act on the line that is lit.
 pub(in crate::chat_ui) mod queue_walk;
+
+/// What the pill over the field says of a link that is made again (`reconnecting`, with the second line of its wait once it is old enough) and of a server that is gone for good, which is no link that is
+/// picked up again: it says the one thing that brings the Thread back, where a pill that only said `Disconnected` left the person to guess it.
+pub(super) fn link_words(reconnecting: bool, still: Option<crate::wait_ladder::Still>) -> String {
+    match (reconnecting, still) {
+        (true, Some(still)) => tr_f!("Reconnecting\u{2026} {took}", took = crate::elapsed::took_secs(still.secs)),
+        (true, None) => tr!("Reconnecting\u{2026}").to_string(),
+        (false, _) => tr!(crate::chat_states::LOST_WAY_BACK).to_string(),
+    }
+}
 
 impl ChatView {
     // ---- the line under the messages
@@ -555,11 +566,7 @@ impl ChatView {
         if term.reconnecting || term.lost {
             // A link that is picked up again says how long it has been, from ten seconds, and from thirty the pill is the way to try it now (`wait_ladder`).
             let rung = crate::wait_ladder::wait_ladder(crate::wait_ladder::Wait::Reconnecting, term.reconnecting_for().unwrap_or_default());
-            let text = match (term.reconnecting, rung.still) {
-                (true, Some(still)) => SharedString::from(tr_f!("Reconnecting\u{2026} {took}", took = crate::elapsed::took_secs(still.secs))),
-                (true, None) => SharedString::from(tr!("Reconnecting\u{2026}")),
-                (false, _) => SharedString::from(tr!("Disconnected")),
-            };
+            let text = SharedString::from(link_words(term.reconnecting, rung.still));
             let now_or_later = term.reconnecting && rung.ways.contains(&crate::wait_ladder::Way::ReconnectNow);
             let dot = if term.reconnecting {
                 widgets::spinner(12.0, theme.warn, "chat-reconnect-spin")
@@ -610,14 +617,28 @@ impl ChatView {
             }
             // The pill is the line of the start where that line cannot stand, so it says what the line says on the same clock: the seconds from the second where the count of this agent's start
             // begins, and `Stop waiting` where the line offers it (`offers_stop_waiting`). The words are cut where the pane is narrow, and the door is not: it is what the wait needs.
-            let (age, up, from) = {
+            let (age, up, from, screen) = {
                 let term = self.terminal.read(cx);
-                (term.start_age(), term.program_is_up(), count_from_for(&log.who, term.chat_command()))
+                (term.start_age(), term.program_is_up(), count_from_for(&log.who, term.chat_command()), has_screen(&log.who, term.chat_command(), self.local))
             };
             let preparing = log.preparing.as_ref().map(|(_, secs)| *secs);
             let words = div().min_w_0().truncate().child(SharedString::from(starting_words_from(&log.who, preparing, age, from)));
             let pill = pill.child(widgets::spinner(12.0, theme.working(), "chat-start")).child(words);
-            let pill = if offers_stop_waiting(age, preparing.is_some(), up) { pill.child(self.pill_door("chat-start-pill-stop", chat::Input::StopWaiting, cx)) } else { pill };
+            let first_line = FirstLine::default();
+            let mut doors = Vec::new();
+            if offers_stop_waiting(age, preparing.is_some(), up) {
+                doors.push(Door::new(&first_line, self.pill_door("chat-start-pill-stop", chat::Input::StopWaiting, cx)));
+            }
+            if offers_terminal(age, preparing.is_some(), screen) {
+                doors.push(Door::new(&first_line, self.pill_terminal("chat-start-pill-terminal", cx)));
+            }
+            // The doors are one box that gives way with the words and wraps: the one that does not fit whole beside the first falls to a line that the box has no height for, and is left out (a
+            // pane of 400 points had the words gone and the second door cut by the pill's edge); `Door` draws none of what is left out, so a door that is not seen takes no key either.
+            let pill = if doors.is_empty() {
+                pill
+            } else {
+                pill.child(div().child(div().h(px(CHIP)).flex().flex_wrap().items_center().gap_x(px(S2)).overflow_hidden().children(doors)))
+            };
             return Some(pill.into_any_element());
         }
         // What waits for the user is said by the card over the field and by the dot of the tab, and by nothing else (see `ask_dock`).

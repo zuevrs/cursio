@@ -360,6 +360,8 @@ mod model_name;
 // How narrow the Thread's pane is, said once (`class`): the parts of the Thread that change for a narrow pane ask it (`build158_thread_narrow_rules`).
 mod give_up;
 mod narrow;
+// A door of a wait in a box that wraps is left out whole where the wrap sends it to the line that the box has no height for (not drawn, not under a click, no key).
+mod door;
 // A call that a model printed as words and did not make (`<｜DSML｜function_calls> ...`), read as what it is: a quiet block that opens to the text, and
 // never paragraphs of angle brackets.
 mod printed_call;

@@ -1481,7 +1481,11 @@ impl Terminal {
     /// program of a Thread that said it is over while it is still named in front: the engine's word comes before the shell's prompt does (the
     /// server looks at what is in front once a tick, and later on a busy machine), and the band that offers the press is already up.
     pub fn resume_refusal(&self) -> Option<&'static str> {
-        if self.lost || self.reconnecting {
+        // A server that is gone for good is said so, with the one thing that brings the Thread back: `Try again when it is back` of a link that is picked up again would wait for what does not come.
+        if self.lost {
+            return Some(tr!(crate::chat_states::NOT_RESUMED_LOST));
+        }
+        if self.reconnecting {
             return Some(tr!(crate::chat_states::NOT_RESUMED_RECONNECTING));
         }
         let replaceable = self

@@ -1462,6 +1462,8 @@ impl ChatView {
                     Some(std::rc::Rc::new(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.tell(&crate::chat::Input::StopWaiting, cx);
                     }))),
+                    // And the agent's own screen beside it, the way that the line names where the agent is silent (`cards::offers_terminal`).
+                    Some(std::rc::Rc::new(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::OpenTerminal)))),
                 )
             })
         };

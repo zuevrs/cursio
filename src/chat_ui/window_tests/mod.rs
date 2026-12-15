@@ -564,6 +564,7 @@ mod composer_one_row;
 mod slow_frames_told;
 mod scroll_cost;
 mod slow_shell_start;
+mod doors_narrow;
 mod omp_login_sheet;
 mod omp_logout_sheet;
 mod silent_busy;

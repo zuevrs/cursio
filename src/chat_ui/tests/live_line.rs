@@ -3,7 +3,7 @@
 //! frame. `window_tests::live_line` draws it.
 
 use crate::chat::{ChatLog, Event, Item, Retrying, Tool, ToolState};
-use crate::chat_ui::live_line::{Facts, HOLD, Live, QUIET_FROM, ROOM, Standing, doing_of, facts as facts_of_log, quiet_words, words, writing};
+use crate::chat_ui::live_line::{Facts, HOLD, Live, QUIET_FROM, ROOM, Standing, doing_of, facts as facts_of_log, quiet_words, says_the_same_time, words, writing};
 use std::time::{Duration, Instant};
 
 fn at(base: Instant, ms: u64) -> Instant {
@@ -511,11 +511,30 @@ fn the_silence_counts_as_the_time_does_and_is_never_held() {
     let mut said = Vec::new();
     for secs in 60..=64 {
         let shown = live.lay(Some(&heard(None, secs, 3)), at(t0, secs * 1000), true).line.unwrap().line;
-        said.push((shown.time.clone().unwrap(), shown.quiet.clone().unwrap()));
+        // Mended to the new fact: a turn that has told nothing since it began has one number for its time and its silence, and the line says it once, in the silence (it said `1m` and `no word for 1m`).
+        assert_eq!(shown.time, None, "{secs} s: the time of the turn is the silence, said once: {shown:?}");
+        said.push(shown.quiet.clone().unwrap());
     }
-    assert_eq!(said[0], ("1m".to_string(), quiet_words(60).unwrap()));
-    assert_eq!(said[4], ("1m 4s".to_string(), quiet_words(64).unwrap()), "each second says its own number, in the frame it is told in");
+    assert_eq!(said[0], quiet_words(60).unwrap());
+    assert_eq!(said[4], quiet_words(64).unwrap(), "each second says its own number, in the frame it is told in");
     assert!(said.windows(2).all(|pair| pair[0] != pair[1]), "{said:?}");
+}
+
+#[test]
+fn a_time_is_left_out_only_where_the_silence_says_the_same_number() {
+    assert!(says_the_same_time(70, Some(70)));
+    assert!(says_the_same_time(71, Some(70)), "the frame that first saw the silence comes up to a second after the turn began");
+    assert!(!says_the_same_time(100, Some(70)), "a turn that told something first has two numbers");
+    assert!(!says_the_same_time(70, None), "no silence is said, so nothing is said twice");
+}
+
+#[test]
+fn a_turn_that_told_something_before_it_went_silent_says_its_time_and_its_silence_as_the_two_numbers_they_are() {
+    let (mut live, t0) = (Live::default(), Instant::now());
+    up_at(&mut live, t0, &heard(None, 30, 3));
+    let shown = live.lay(Some(&heard(None, 100, 3)), at(t0, 70_000), true).line.unwrap().line;
+    assert_eq!(shown.time.as_deref(), Some("1m 40s"), "{shown:?}");
+    assert_eq!(shown.quiet, quiet_words(70), "{shown:?}");
 }
 
 #[test]
@@ -611,11 +630,13 @@ fn a_thread_that_stops_standing_forgets_how_long_it_was_quiet() {
 fn a_clock_that_is_stepped_by_hand_counts_the_seconds_of_the_turn_on_it_too() {
     let (mut live, t0) = (Live::default(), Instant::now());
     let stepped = |news| Facts { stepped: true, ..heard(None, 0, news) };
-    live.lay(Some(&stepped(3)), t0, false);
-    live.lay(Some(&stepped(3)), at(t0, 300), false);
+    live.lay(Some(&stepped(2)), t0, false);
+    live.lay(Some(&stepped(2)), at(t0, 300), false);
+    // Mended to the new fact: the agent told something ten seconds in, so the time of the turn and the silence are two numbers (a silence from the turn's first second is one, said once).
+    live.lay(Some(&stepped(3)), at(t0, 10_000), false);
     let shown = live.lay(Some(&stepped(3)), at(t0, 70_000), false).line.unwrap().line;
     assert_eq!(shown.time.as_deref(), Some("1m 10s"), "the real clock of the turn is not moved by a script: the stepped one is read");
-    assert_eq!(shown.quiet, quiet_words(70));
+    assert_eq!(shown.quiet, quiet_words(60));
     let unstepped = live.lay(Some(&heard(None, 0, 3)), at(t0, 70_001), false).line.unwrap().line;
     assert_eq!(unstepped.time, None, "a clock that is not stepped says what the turn told, and the quiet words are counted on the frames");
 }

@@ -51,6 +51,22 @@ fn other_words_are_not_taken_for_a_start_that_was_given_up_on() {
 }
 
 #[test]
+fn a_session_that_the_agent_never_answered_is_told_as_that_and_not_as_a_stop_with_an_error() {
+    use super::errors_form::say;
+    for said in ["the agent said nothing for 2m after it was asked for a session", "the agent said nothing for 30s after it was asked for a session"] {
+        assert!(is_session_timeout(said), "{said}");
+        assert!(!is_start_timeout(said), "{said}: the program was there and spoke, so it is no start that was given up on");
+        let plain = plain_error(said);
+        assert_eq!(plain.line, tr!(say::NO_ANSWER), "{said}");
+        assert_ne!(plain.line, tr!(say::STOPPED), "{said}: the agent did not stop");
+        assert_eq!(plain.action, Some(Action::TryAgain), "{said}");
+    }
+    for said in ["the agent said nothing for 2m after it was asked to stop", "the agent ended (exit code 1)", "no session: Resource not found", ""] {
+        assert!(!is_session_timeout(said), "{said:?}");
+    }
+}
+
+#[test]
 fn the_sentence_names_the_agent_where_it_is_known() {
     assert_eq!(did_not_start_line("Claude Code"), "Claude Code did not start in time");
     assert_eq!(did_not_start_line("  omp "), "omp did not start in time");
