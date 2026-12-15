@@ -45,6 +45,16 @@ mod update_run_tests;
 mod zip_tests;
 #[cfg(test)]
 mod hostile_cuts_tests;
+#[cfg(test)]
+mod ansi_tests;
+#[cfg(test)]
+mod held_stage_tests;
+#[cfg(test)]
+mod read_only_tests;
+#[cfg(test)]
+mod stand_in_release_tests;
+#[cfg(test)]
+mod words_tests;
 
 /// Where the folders of the builds are, below `%LOCALAPPDATA%`: the place that Windows names for a program that one person installs.
 #[cfg(test)]
@@ -229,6 +239,16 @@ impl Install {
         self.root.join(STUB)
     }
 
+    /// Whether a build can be put beside the others: each comes in a folder of its own in the root (`stage_zip` makes the folder of its try there first), so a root that nobody may add to (a folder
+    /// under `C:\Program Files` that an administrator made, a share that is read-only) takes none. A window that runs from one is told so before its card offers an update that would be downloaded
+    /// whole and then refused. The look makes the folder of a try that no build is named by and takes it away at once; one that a kill leaves is swept as any other try's is.
+    pub fn takes_a_build(&self) -> bool {
+        let probe = self.root.join(format!("{STAGE}probe-{}", std::process::id()));
+        let made = std::fs::create_dir(&probe).is_ok();
+        let _ = std::fs::remove_dir(&probe);
+        made
+    }
+
     /// The program of a build, when `version` can be a folder's name.
     pub fn exe(&self, version: &str) -> Option<PathBuf> {
         is_version(version).then(|| self.root.join(version).join(EXE))
@@ -334,8 +354,13 @@ impl Install {
         // The folders that killed tries of other builds left a day ago or more go; a younger one may be a second window's try, and stays.
         sweep_old_stages(&self.root, SystemTime::now());
         let stage = self.root.join(format!("{STAGE}{version}"));
-        // What a killed try left is of no use to this one.
-        let _ = std::fs::remove_dir_all(&stage);
+        // What a killed try left is of no use to this one. A folder that cannot be taken away (a program holds a file of it: a scan of what that try wrote, a viewer, a second window at the same
+        // build) stops the try with the reason that the system gave: going on would meet the folder again at `create_dir`, and the caller takes `AlreadyExists` for a build that is there.
+        match std::fs::remove_dir_all(&stage) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
         std::fs::create_dir(&stage)?;
         let built = stage.join(version);
         let done = unzip::extract(zip, &stage)
@@ -343,7 +368,7 @@ impl Install {
             .map_err(io::Error::other)
             .and_then(|()| match std::fs::metadata(built.join(EXE)) {
                 Ok(meta) if meta.is_file() && meta.len() > 0 => Ok(()),
-                _ => Err(io::Error::other(format!("the zip did not open to a {version}/{EXE}"))),
+                _ => Err(io::Error::other(tr_f!("the zip did not open to a {path}", path = format!("{version}/{EXE}")))),
             })
             .and_then(|()| {
                 // A folder of this name with no program in it is what an earlier try left (the program is checked above): it goes, and the whole one takes its place.

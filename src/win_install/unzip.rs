@@ -32,27 +32,73 @@ pub(super) fn tar_program() -> PathBuf {
     }
 }
 
-/// Runs `tar` with these words and gives what it wrote to its output, or in words why it did not end well (what it said of it, first line only).
-fn run(words: &[&OsStr]) -> Result<Vec<u8>, String> {
+/// Runs `tar` with these words and gives what it wrote to its output, or in words why it did not end well: `failed` makes the sentence of what it said of it (first line only).
+fn run(words: &[&OsStr], failed: fn(&[u8]) -> String) -> Result<Vec<u8>, String> {
     let output = crate::os_exec::command(tar_program()).args(words).stdin(Stdio::null()).output().map_err(|error| io_words::not_started("tar", &error))?;
     if output.status.success() {
         return Ok(output.stdout);
     }
-    Err(could_not_read(&output.stderr))
+    Err(failed(&output.stderr))
 }
 
-/// The sentence for a `tar` that ended with an error: the first line that it wrote to its error output, and no more than a line.
-pub(super) fn could_not_read(stderr: &[u8]) -> String {
-    let said = String::from_utf8_lossy(stderr);
-    let said = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("it ended with an error");
+/// What `tar` wrote, as text. It names a path in the ANSI page of the computer (a profile folder with a Russian name comes in the bytes of windows-1251), which is no UTF-8 and, read as UTF-8, is a row of
+/// replacement marks where the name of the folder was: what is UTF-8 is taken as it is, and the rest is read in that page.
+fn tar_text(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_string(),
+        Err(_) => in_ansi_page(bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned()),
+    }
+}
+
+/// `bytes` as the ANSI page of this computer has them, as text; none where there is no such page (not Windows) or the system cannot read them in it.
+#[cfg(windows)]
+fn in_ansi_page(bytes: &[u8]) -> Option<String> {
+    /// The number that `MultiByteToWideChar` is given for the ANSI page of the computer.
+    const CP_ACP: u32 = 0;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MultiByteToWideChar(page: u32, flags: u32, from: *const u8, from_len: i32, to: *mut u16, to_len: i32) -> i32;
+    }
+
+    let from_len = i32::try_from(bytes.len()).ok().filter(|len| *len > 0)?;
+    // SAFETY: with no room for an answer the call only counts the letters that `from_len` bytes make, and reads no more bytes than that.
+    let room = unsafe { MultiByteToWideChar(CP_ACP, 0, bytes.as_ptr(), from_len, std::ptr::null_mut(), 0) };
+    let mut letters = vec![0u16; usize::try_from(room).ok().filter(|room| *room > 0)?];
+    // SAFETY: the call writes at most `room` letters, which is the room that `letters` has, and reads the same bytes as before.
+    let made = unsafe { MultiByteToWideChar(CP_ACP, 0, bytes.as_ptr(), from_len, letters.as_mut_ptr(), room) };
+    letters.truncate(usize::try_from(made).ok()?);
+    Some(String::from_utf16_lossy(&letters))
+}
+
+#[cfg(not(windows))]
+fn in_ansi_page(_: &[u8]) -> Option<String> {
+    None
+}
+
+/// The first line that `tar` wrote to its error output, and no more than a line.
+fn what_tar_said(stderr: &[u8]) -> String {
+    let said = tar_text(stderr);
+    let said = said.lines().map(str::trim).find(|line| !line.is_empty()).map_or_else(|| tr!("it ended with an error").to_string(), str::to_string);
     // What a program said is cut between the clusters of its letters and not in one: a flag or an accent that is half there is another letter.
-    format!("tar could not read the zip: {}", crate::graphemes::head(said, 160))
+    crate::graphemes::head(&said, 160).to_string()
 }
 
-/// The names that the zip holds, as `tar` lists them: one for each entry.
+/// The sentence for a `tar` that could not make the list of the zip: it could not read it (a zip that is cut short, that is no zip, or that is not there).
+pub(super) fn could_not_read(stderr: &[u8]) -> String {
+    tr_f!("tar could not read the zip: {said}", said = what_tar_said(stderr))
+}
+
+/// The sentence for a `tar` that could not write what the zip holds (a disk that is full, a folder that nobody may add to, a file that a program holds): it is the writing that failed, and
+/// "could not read" sent a person to look at the zip, which was whole.
+pub(super) fn could_not_unpack(stderr: &[u8]) -> String {
+    tr_f!("tar could not unpack the zip: {said}", said = what_tar_said(stderr))
+}
+
+/// The names that the zip holds, as `tar` lists them (in the ANSI page, as it writes all it says, so read by `tar_text`): one for each entry.
 pub(super) fn names_of(zip: &Path) -> Result<Vec<String>, String> {
-    let listing = run(&[OsStr::new("-t"), OsStr::new("-f"), zip.as_os_str()])?;
-    Ok(String::from_utf8_lossy(&listing).lines().map(|line| line.trim_end_matches('\r').to_string()).filter(|line| !line.is_empty()).collect())
+    let listing = run(&[OsStr::new("-t"), OsStr::new("-f"), zip.as_os_str()], could_not_read)?;
+    Ok(tar_text(&listing).lines().map(|line| line.trim_end_matches('\r').to_string()).filter(|line| !line.is_empty()).collect())
 }
 
 /// A name as the sentence shows it: its first 60 letters, cut where a whole cluster ends (a flag or an accent that is half there is another letter), and then
@@ -66,37 +112,37 @@ fn shown(name: &str) -> String {
 /// is a name and nothing more: an update never replaces them, so only the folder of the build is moved out of the folder of the try. The program of the build must be in the zip.
 pub(super) fn check_names(version: &str, names: &[String]) -> Result<(), String> {
     if names.is_empty() {
-        return Err("the zip holds nothing".to_string());
+        return Err(tr!("the zip holds nothing").to_string());
     }
     if names.len() > MOST_ENTRIES {
-        return Err(format!("the zip names {} files, which no release does", names.len()));
+        return Err(tr_f!("the zip names {count} files, which no release does", count = names.len()));
     }
     let mut has_program = false;
     for name in names {
         let path = name.strip_suffix('/').unwrap_or(name);
         let plain = !path.is_empty() && name.len() <= LONGEST_PATH && name.bytes().all(|byte| (byte.is_ascii_graphic() || byte == b' ') && !b"\\:<>\"|?*".contains(&byte));
         if !plain || name.starts_with('/') {
-            return Err(format!("the zip has a path that is not plain: {}", shown(name)));
+            return Err(tr_f!("the zip has a path that is not plain: {name}", name = shown(name)));
         }
         let parts: Vec<&str> = path.split('/').collect();
         if parts.iter().any(|part| part.is_empty() || *part == "." || *part == ".." || part.ends_with('.') || part.ends_with(' ') || is_device(part)) {
-            return Err(format!("the zip has a path that leaves its folder or that Windows reads in another way: {}", shown(name)));
+            return Err(tr_f!("the zip has a path that leaves its folder or that Windows reads in another way: {name}", name = shown(name)));
         }
         match parts.as_slice() {
             [_] if !name.ends_with('/') => {}
             [folder, rest @ ..] if *folder == version => has_program |= rest == [EXE] && !name.ends_with('/'),
-            _ => return Err(format!("the zip has {}, which is not in the folder of build {version}", shown(name))),
+            _ => return Err(tr_f!("the zip has {name}, which is not in the folder of build {version}", name = shown(name), version = version)),
         }
     }
     if !has_program {
-        return Err(format!("the zip holds no {version}/{EXE}"));
+        return Err(tr_f!("the zip holds no {path}", path = format!("{version}/{EXE}")));
     }
     Ok(())
 }
 
 /// Opens the zip into `into`, which is empty and is the folder of this try alone. Nothing that is already there is written over.
 pub(super) fn extract(zip: &Path, into: &Path) -> Result<(), String> {
-    run(&[OsStr::new("-x"), OsStr::new("-k"), OsStr::new("-f"), zip.as_os_str(), OsStr::new("-C"), into.as_os_str()]).map(|_| ())
+    run(&[OsStr::new("-x"), OsStr::new("-k"), OsStr::new("-f"), zip.as_os_str(), OsStr::new("-C"), into.as_os_str()], could_not_unpack).map(|_| ())
 }
 
 /// Whether what `tar` wrote into `dir` is what the list named and nothing else, and all of it plain files and plain folders: a link (or anything else that is neither) is
@@ -124,10 +170,10 @@ fn walk(dir: &Path, within: &str, named: &std::collections::BTreeSet<String>) ->
         let name = entry.file_name().to_string_lossy().into_owned();
         let here = if within.is_empty() { name } else { format!("{within}/{name}") };
         if kind.is_symlink() || !(kind.is_file() || kind.is_dir()) {
-            return Err(format!("the zip holds a link or another thing that is no file: {}", shown(&here)));
+            return Err(tr_f!("the zip holds a link or another thing that is no file: {name}", name = shown(&here)));
         }
         if !named.contains(&here) {
-            return Err(format!("the zip wrote {}, which its list did not name", shown(&here)));
+            return Err(tr_f!("the zip wrote {name}, which its list did not name", name = shown(&here)));
         }
         if kind.is_dir() {
             walk(&entry.path(), &here, named)?;

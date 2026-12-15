@@ -2,7 +2,7 @@
 //! is held here as text because Inno Setup's compiler (`ISCC.exe`) is on no computer that runs these tests: that it compiles is owed to one that has it.
 
 use super::{STUB, read, unix};
-use crate::win_install::{CURRENT, EXE, LAUNCHER, PREVIOUS, pointer_text};
+use crate::win_install::{CURRENT, LAUNCHER, PREVIOUS, pointer_text};
 use crate::testkit::win_install::UNDER_LOCAL;
 
 const SCRIPT: &str = "release/windows/cursio.iss";
@@ -73,11 +73,15 @@ fn the_files_it_installs_are_the_tree_that_package_ps1_makes_with_the_pointer_la
         assert!(package.contains(&format!("'{name}'")), "package.ps1 does not write {name}, which the installer installs");
         assert!(text.contains(&format!("\\{name}\"")), "{SCRIPT} does not install {name}");
     }
-    // The icon of the entry names the program of the build, as win_install does. The shortcut and the start of the app after the setup run the
-    // stub, which follows `current` and starts the program of that build, and not a program of one build and not the launcher: a double-click on
-    // the launcher makes the console of a batch file, which is what the stub is there to spare. A console that is not there needs no `runminimized`.
-    assert!(text.contains(&format!("UninstallDisplayIcon={{app}}\\{{#Version}}\\{EXE}")));
-    assert!(text.contains(&format!("IconFilename: \"{{app}}\\{{#Version}}\\{EXE}\"")));
+    // The icon of the entry and of the line in the list of apps is the stub's, which has the same icon built into it as the program of a build has (`resource::PROGRAMS`), and which stands in
+    // the same place for every build. An update takes a build away once three newer ones are there, and an icon that was in the folder of that build is then the blank page of a file with no
+    // icon, in the Start menu and in the list. The shortcut and the start of the app after the setup run the stub, which follows `current` and starts the program of that build, and not a
+    // program of one build and not the launcher: a double-click on the launcher makes the console of a batch file, which is what the stub is there to spare. A console that is not there needs no `runminimized`.
+    assert!(text.contains(&format!("UninstallDisplayIcon={{app}}\\{STUB}\n")));
+    assert!(text.contains(&format!("IconFilename: \"{{app}}\\{STUB}\"")));
+    for line in text.lines().filter(|line| line.contains("IconFilename") || line.starts_with("UninstallDisplayIcon")) {
+        assert!(!line.contains("{#Version}"), "an icon in the folder of one build is gone when an update takes that build away: {line}");
+    }
     let entries: Vec<String> = ["Icons", "Run"].iter().flat_map(|name| section(&text, name)).filter(|line| line.contains("Filename:")).collect();
     assert_eq!(entries.len(), 2, "the Start menu entry and the start after the setup: {entries:?}");
     for entry in &entries {

@@ -50,7 +50,7 @@ fn a_name_with_a_slash_is_run_as_it_says() {
 #[test]
 fn on_windows_npms_own_folder_is_a_place_to_look_in_though_the_path_does_not_name_it() {
     let npm = crate::os_paths::config_dir().join("npm");
-    let places = search_dirs_of_the_process();
+    let places = search_dirs_of_the_process_by(true);
     assert!(places.contains(&npm), "the places: {places:?}");
 }
 

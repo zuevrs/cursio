@@ -36,7 +36,9 @@ To update a Cursio that is already here:
   step, Cursio does it for you when this window cannot be seen (minimized, hidden or behind every other window), nothing is running or waiting
   for you, and you have been away for a few minutes. With another step, press Restart to update when it suits you, and the new version opens
   and this window closes. The programs in your panes keep running; if the new version cannot take them over, the card says so first and
-  asks. The old version stays in its folder, for a way back.
+  asks. The old version stays in its folder, for a way back. To go back, open the file current in Notepad, write the name of that folder in it
+  (one line; after an update from the window the file previous holds that name), save it and start cursio-launch.exe again. A later update
+  takes the oldest folders away, and three stay.
   The files beside the folders (cursio.cmd, cursio-launch.exe and this text) are not replaced this way: when a release says so, run the
   setup again.
 

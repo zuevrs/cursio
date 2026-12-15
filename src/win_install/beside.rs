@@ -67,9 +67,9 @@ fn discard(install: &Install, version: &str) {
 /// Asks the program in the folder of `version` who it is (`ask`: `says::ask`, or a test's own answer), and compares the language it speaks with `ours`. A build that is not
 /// there, that cannot say, or that names another version than the one that was meant is no build to start: it is taken away, and the words say why.
 pub fn check(install: &Install, version: &str, ours: u32, ask: impl FnOnce(&Path) -> Result<Said, String>) -> Result<Checked, String> {
-    let exe = install.exe(version).filter(|exe| exe.is_file()).ok_or_else(|| format!("the new build {version} is not in its folder"))?;
+    let exe = install.exe(version).filter(|exe| exe.is_file()).ok_or_else(|| tr_f!("the new build {version} is not in its folder", version = version))?;
     let said = ask(&exe).and_then(|said| {
-        if said.version == version { Ok(said) } else { Err(format!("the program in the folder of {version} says it is {}", said.version)) }
+        if said.version == version { Ok(said) } else { Err(tr_f!("the program in the folder of {version} says it is {said}", version = version, said = said.version)) }
     });
     match said {
         Ok(said) => Ok(Checked { version: version.to_string(), language: says::compare(said.wire, ours) }),
@@ -81,10 +81,20 @@ pub fn check(install: &Install, version: &str, ours: u32, ask: impl FnOnce(&Path
 }
 
 /// Makes the build of `version` current: `previous` names the one that was, and the builds that the planner of a Computer's update takes away are removed, but not one
-/// that runs. The pointer is written whole, so that it names the old build or the new one and never half of either.
+/// that runs. The pointer is written whole, so that it names the old build or the new one and never half of either. It is not written at all where the small program that starts the
+/// build is not beside the builds: the restart that follows is that program's start, the pointer decides what every later start is (a double-click, the Start menu, a link), and a card that says the
+/// restart could not be made, over a pointer that already names the new build, leaves a person on a build that nothing was said of.
 pub fn switch(install: &Install, version: &str) -> Result<Applied, String> {
+    if !install.stub().is_file() {
+        return Err(no_small_program());
+    }
     let plan = install.plan(version)?;
     install.apply(&plan).map_err(|error| io_words::why(&error))
+}
+
+/// The sentence for a small program that is not beside the builds: it is the one file that an update from a window does not bring, and the setup brings it again.
+fn no_small_program() -> String {
+    tr_f!("{stub} is not beside the builds, so run the setup again", stub = STUB)
 }
 
 /// The command that starts the window of the build that is current: the small program that stands beside the folders of the builds, run from there with no word.
@@ -98,7 +108,7 @@ pub fn start_command(install: &Install) -> Command {
 /// not bring, and the setup brings it again.
 pub fn start(install: &Install) -> Result<(), String> {
     if !install.stub().is_file() {
-        return Err(format!("{STUB} is not beside the builds, so run the setup again"));
+        return Err(no_small_program());
     }
     start_command(install).spawn().map(drop).map_err(|error| io_words::not_started(STUB, &error))
 }

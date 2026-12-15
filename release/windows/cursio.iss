@@ -60,7 +60,9 @@ OutputDir={#Output}
 OutputBaseFilename=cursio-{#Version}-windows-x64-setup
 WizardStyle=modern
 UninstallDisplayName=Cursio
-UninstallDisplayIcon={app}\{#Version}\cursio.exe
+; The icon is the small program's, which has the same one built in and stands in the same place for every build: the folder of one build goes when an update takes that build away, and an icon that was in
+; it is then the blank page of a file with no icon, in this list and in the Start menu.
+UninstallDisplayIcon={app}\cursio-launch.exe
 ChangesEnvironment=yes
 ; Each build has a folder of its own, so no file of a program that runs is written over: nothing has to be closed.
 CloseApplications=no
@@ -83,7 +85,7 @@ Source: "{#Source}\cursio-launch.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\current"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Cursio"; Filename: "{app}\cursio-launch.exe"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\{#Version}\cursio.exe"; AppUserModelID: "dev.cursio.terminal"
+Name: "{autoprograms}\Cursio"; Filename: "{app}\cursio-launch.exe"; WorkingDir: "{%USERPROFILE}"; IconFilename: "{app}\cursio-launch.exe"; AppUserModelID: "dev.cursio.terminal"
 
 [Registry]
 ; The words of the folder menu are the ones of the Mac's service of the same name. The icon is the launcher's, whose path is the same for every build, so that an update

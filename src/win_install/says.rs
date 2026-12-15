@@ -19,10 +19,18 @@ const ANSWER: Duration = Duration::from_secs(30);
 /// The most of its output that is read: an answer is a line.
 const MOST_SAID: u64 = 4096;
 
+/// What a new build that did not start is told as: it is not there, or the system says why it was not run (`io_words::not_started` with the noun of this sentence in the language of the window).
+fn did_not_start(error: &std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return tr!("the new build was not found").to_string();
+    }
+    tr_f!("the new build did not start: {why}", why = io_words::why_not_run(tr!("the new build"), error))
+}
+
 /// Runs `program` with `flag` and gives the last line it printed, or in words why there is none.
 fn says(program: &Path, flag: &str) -> Result<String, String> {
     let spawned = crate::os_exec::command(program).arg(flag).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-    let mut child = spawned.map_err(|error| io_words::not_started("the new build", &error))?;
+    let mut child = spawned.map_err(|error| did_not_start(&error))?;
     let until = Instant::now() + ANSWER;
     let status = loop {
         match child.try_wait() {
@@ -31,7 +39,7 @@ fn says(program: &Path, flag: &str) -> Result<String, String> {
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("the new build did not answer in {} seconds", ANSWER.as_secs()));
+                return Err(tr_f!("the new build did not answer in {seconds} seconds", seconds = ANSWER.as_secs()));
             }
             Err(error) => return Err(io_words::why(&error)),
         }
@@ -41,9 +49,9 @@ fn says(program: &Path, flag: &str) -> Result<String, String> {
         let _ = out.take(MOST_SAID).read_to_end(&mut said);
     }
     if !status.success() {
-        return Err(format!("the new build ended with an error when it was asked {flag}"));
+        return Err(tr_f!("the new build ended with an error when it was asked {flag}", flag = flag));
     }
-    String::from_utf8_lossy(&said).lines().map(str::trim).rev().find(|line| !line.is_empty()).map(str::to_string).ok_or_else(|| format!("the new build said nothing when it was asked {flag}"))
+    String::from_utf8_lossy(&said).lines().map(str::trim).rev().find(|line| !line.is_empty()).map(str::to_string).ok_or_else(|| tr_f!("the new build said nothing when it was asked {flag}", flag = flag))
 }
 
 /// The number of the language that the program at `program` speaks (`--wire`).
@@ -55,7 +63,7 @@ pub fn wire_of(program: &Path) -> Result<u32, String> {
 /// The sentence for a program that said something that is no number when it was asked its language.
 pub(super) fn not_a_number(said: &str) -> String {
     // Cut between the clusters of its letters (`graphemes::head`), as every line of a program's own words is.
-    format!("the new build said {:?} for its language, which is no number", crate::graphemes::head(said, 40))
+    tr_f!("the new build said {said} for its language, which is no number", said = format!("{:?}", crate::graphemes::head(said, 40)))
 }
 
 /// The version that the program at `program` says it is (`--version`: `cursio 0.1.0-alpha.4`), without the name.

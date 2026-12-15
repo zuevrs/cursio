@@ -7,7 +7,7 @@
 use super::beside::{Checked, check, install_around, put_beside, start, start_command, switch};
 use super::says::{Language, Said};
 use super::zip_tests::{release, write_zip};
-use super::{CURRENT, EXE, STUB};
+use super::{CURRENT, EXE, Install, STUB};
 use crate::testkit::scratch::fresh;
 use std::path::Path;
 
@@ -96,4 +96,26 @@ fn a_build_that_came_in_a_zip_is_asked_who_it_is_before_it_is_made_current_and_t
     std::fs::remove_file(root.join(STUB)).unwrap();
     let missing = start(&install).unwrap_err();
     assert!(missing.contains(STUB) && missing.contains("setup"), "{missing}");
+}
+
+#[test]
+fn a_build_is_not_made_current_while_the_small_program_that_starts_it_is_not_beside_the_builds() {
+    let world = fresh("win-install-beside-no-stub");
+    let root = world.join("Programs").join("Cursio");
+    for version in ["0.1.0-alpha.4", "0.1.0-alpha.5"] {
+        std::fs::create_dir_all(root.join(version)).unwrap();
+        std::fs::write(root.join(version).join(EXE), version).unwrap();
+    }
+    std::fs::write(root.join(CURRENT), "0.1.0-alpha.4\r\n").unwrap();
+    let install = Install::at(&root);
+
+    // The restart that follows a switch is the small program's start, and with none the card says to run the setup. The pointer decides what every later start is (a double-click, the Start menu, a
+    // link), so it is not moved for a restart that cannot be made: a card that says the build did not start and a pointer that already names it leave the person on a build that nothing was said of.
+    let said = switch(&install, "0.1.0-alpha.5").unwrap_err();
+    assert!(said.contains(STUB) && said.contains("setup"), "{said}");
+    assert_eq!(install.current().as_deref(), Some("0.1.0-alpha.4"), "the next start is the build that ran");
+    assert_eq!(install.previous(), None, "and no way back was written for a change that did not happen");
+    std::fs::write(root.join(STUB), b"small program").unwrap();
+    switch(&install, "0.1.0-alpha.5").unwrap();
+    assert_eq!(install.current().as_deref(), Some("0.1.0-alpha.5"));
 }

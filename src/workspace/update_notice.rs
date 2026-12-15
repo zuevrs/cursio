@@ -748,8 +748,9 @@ impl Workspace {
         if self.machine.is_some() {
             return;
         }
-        // Whether this window can bring a build in beside itself is known before the first row is made (`learn` gives Cursio's row its button by it).
-        self.update.install = crate::win_install::beside::this_install();
+        // Whether this window can bring a build in beside itself is known before the first row is made (`learn` gives Cursio's row its button by it). A folder of builds that nobody may add to
+        // takes none: the row then opens the page of the release, and not a press that downloads the whole zip and is refused at the first folder it makes.
+        self.update.install = crate::win_install::beside::this_install().filter(|install| install.takes_a_build());
         self.update.see_mac();
         let repo = update_check::release_repo();
         // Asked in a moment at the most: this runs on the thread that draws the window, as the window starts, and a folder or a home that does not answer holds each plain look for half a minute.

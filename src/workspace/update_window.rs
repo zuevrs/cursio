@@ -141,11 +141,11 @@ pub(super) fn choice(phase: Option<&Phase>) -> Choice {
 }
 
 /// What the card says when the update stopped: why, and that its button is `Retry`, which is the way on (the page's button says the same word). A reason that already names its own step
-/// (`so try again in a minute`, `so run the setup again`) is not told a second time.
+/// (`so try again in a minute`, `so run the setup again`: found by those words in the language of the window, which the reason is in) is not told a second time.
 pub(super) fn update_failed_words(why: &str) -> String {
     let why = why.trim().trim_end_matches('.');
     let said = tr_f!("The update stopped: {why}", why = why);
-    if why.contains("try again") || why.contains("run the setup") {
+    if why.contains(tr!("try again")) || why.contains(tr!("run the setup")) {
         return format!("{said}.");
     }
     // A certificate that was not accepted is mended at the clock of this Mac, so that is the step: pressing `Retry` first would stop in the same place.

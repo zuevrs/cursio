@@ -6269,6 +6269,8 @@ The quick terminal is running a program that the restart would end.	В быст�
 Restart anyway	Всё равно перезапустить
 The update stopped: {why}	Обновление остановлено: {why}
 Press Retry to try again	Нажмите «Повторить»
+try again	повторите
+run the setup	запустите установку
 Opening the download	Открываем загрузку
 Checking the new build	Проверяем новую сборку
 Downloaded and checked. Your panes cannot go on in this build, so the restart ends them.	Скачано и проверено. Панели не смогут продолжить в этой сборке, поэтому перезапуск их завершит.
@@ -9039,6 +9041,30 @@ the new Cursio could not be put in place ({why}), so the old one stays	новы�
 the new Cursio could not be put in place ({why}); the old one is in {place}	новый Cursio не удалось поставить на место ({why}); старый лежит в {place}
 the old Cursio could not be put back ({why}); it is in {place}	старый Cursio не удалось вернуть ({why}); он лежит в {place}
 the new build did not start, so the old one was put back	новая сборка не запустилась, поэтому возвращена старая
+# src/win_install (the update of a PC: the words of what stopped it, besides those of the card in src/workspace/update_window.rs)
+the zip holds nothing	в zip-архиве ничего нет
+the zip names {count} files, which no release does	в zip-архиве названо файлов: {count}, а в выпусках их столько не бывает
+the zip has a path that is not plain: {name}	в zip-архиве есть путь с необычными символами: {name}
+the zip has a path that leaves its folder or that Windows reads in another way: {name}	в zip-архиве есть путь, который выходит за пределы своей папки или который Windows читает иначе: {name}
+the zip has {name}, which is not in the folder of build {version}	в zip-архиве есть {name} вне папки сборки {version}
+the zip holds no {path}	в zip-архиве нет {path}
+the zip holds a link or another thing that is no file: {name}	в zip-архиве есть ссылка или другая запись, которая не файл: {name}
+the zip wrote {name}, which its list did not name	из zip-архива записано {name}, которого нет в его списке
+the zip did not open to a {path}	после распаковки zip-архива нет {path} или он пустой
+tar could not read the zip: {said}	tar не смог прочитать zip-архив: {said}
+tar could not unpack the zip: {said}	tar не смог распаковать zip-архив: {said}
+it ended with an error	завершился с ошибкой
+the new build	новая сборка
+the new build was not found	новая сборка не найдена
+the new build did not start: {why}	новая сборка не запустилась: {why}
+the new build did not answer in {seconds} seconds	новая сборка не ответила за {seconds} с
+the new build ended with an error when it was asked {flag}	новая сборка завершилась с ошибкой на запрос {flag}
+the new build said nothing when it was asked {flag}	новая сборка ничего не ответила на запрос {flag}
+the new build said {said} for its language, which is no number	новая сборка назвала свой язык {said}, а это не число
+# src/os_fs.rs (the rename that Windows refuses for a moment: what the card says when the file that names the build could not be put over)
+another program holds it, or it is read-only, and it did not let go for a second	его держит другая программа или он только для чтения, и за секунду он не освободился
+another program holds it, or it is read-only, and it did not let go at once	его держит другая программа или он только для чтения, и он не освободился сразу
+it is marked read-only	он помечен как только для чтения
 # The card that chooses the scene behind the Threads, where the front Thread has a choice of its own (src/chat_ui/scene_card.rs)
 This Thread	Этот Тред
 Follow the project	Как в проекте

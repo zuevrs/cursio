@@ -4,8 +4,10 @@
 
 use super::agent_switch::agent_missing_words;
 use super::handoff::{hand_off_failed_words, session_file_missing_words};
-use super::update_window::update_failed_words;
+use super::update_window::{ANOTHER_WINDOW_WORDS, UNCHECKED_AGAIN_WORDS, update_failed_words};
 use crate::chat_ui::side::{Why, folder_missing_words};
+use crate::i18n::Lang;
+use crate::testkit::i18n::forced::speak;
 
 #[test]
 fn an_agent_that_is_not_installed_says_the_line_to_paste_or_where_to_look() {
@@ -26,6 +28,27 @@ fn an_update_that_stopped_says_that_retry_tries_again_unless_the_reason_says_it(
     assert_eq!(update_failed_words("Bad checksum, so the file was removed."), "The update stopped: Bad checksum, so the file was removed. Press Retry to try again.", "one full stop, the reason's own taken off");
     assert_eq!(update_failed_words("the download did not come, so try again in a minute"), "The update stopped: the download did not come, so try again in a minute.", "a reason with its own step is not told twice");
     assert_eq!(update_failed_words("Cursio.exe is not beside the builds, so run the setup again"), "The update stopped: Cursio.exe is not beside the builds, so run the setup again.");
+}
+
+/// The reason is in the language of the window when the card is made, so the words that tell a reason with a step of its own from one without were the English ones of a sentence that was in Russian: the card
+/// said to run the setup again and then to press `Retry`, which does not mend what the setup does, and told "try again in a minute" twice.
+#[test]
+fn a_reason_that_names_its_own_step_is_not_told_the_step_of_the_button_in_a_russian_window_either() {
+    let _speaking = speak(Lang::Ru);
+    let retry = tr!("Press Retry to try again");
+    assert_ne!(retry, "Press Retry to try again", "the words of the button are in Russian");
+    let with_a_step = [
+        tr!(ANOTHER_WINDOW_WORDS).to_string(),
+        tr!(UNCHECKED_AGAIN_WORDS).to_string(),
+        tr!("the download did not come, so try again in a minute").to_string(),
+        tr_f!("{stub} is not beside the builds, so run the setup again", stub = "cursio-launch.exe"),
+    ];
+    for why in with_a_step {
+        let card = update_failed_words(&why);
+        assert!(!card.contains(retry), "the button's step comes after a reason that says its own: {card}");
+    }
+    let card = update_failed_words(tr!("the download could not be started"));
+    assert!(card.ends_with(&format!(". {retry}.")), "a reason with no step of its own still gets the button's: {card}");
 }
 
 #[test]

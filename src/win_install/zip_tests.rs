@@ -135,9 +135,17 @@ fn a_release_zip_opens_into_the_folder_of_its_build_and_a_hostile_or_broken_one_
     // taken away with the folder of the try, and no folder of a build is left.
     let half = write_zip(&world, "half.zip", &[("9.9.7/cursio.exe".to_string(), program.clone()), ("9.9.7/a".to_string(), b"a file".to_vec()), ("9.9.7/a/b".to_string(), b"under a file".to_vec())]);
     let broken = install.stage_zip("9.9.7", &half).unwrap_err();
-    assert!(broken.to_string().starts_with("tar could not read the zip"), "the system's tar is what stopped it, after it had written the first two: {broken}");
+    assert!(broken.to_string().starts_with("tar could not unpack the zip"), "the system's tar is what stopped it, after it had written the first two, and it was the writing and not the reading that failed: {broken}");
     assert_eq!(names(&root), ["9.9.9"], "a half opened zip leaves no folder of a build, and no folder of the try");
     assert_eq!(install.versions(), ["9.9.9"]);
+
+    // A zip that is cut short cannot be read to the end: where it is the list that `tar` cannot make, that is said as reading, and where the list is made and the opening fails, as opening.
+    let whole = std::fs::read(write_zip(&world, "whole.zip", &release("9.9.6", &program))).unwrap();
+    let cut = world.join("cut.zip");
+    std::fs::write(&cut, &whole[..whole.len() / 2]).unwrap();
+    let cut_short = install.stage_zip("9.9.6", &cut).unwrap_err().to_string();
+    assert!(cut_short.starts_with("tar could not read the zip") || cut_short.starts_with("tar could not unpack the zip"), "{cut_short}");
+    assert_eq!(names(&root), ["9.9.9"], "a zip that is cut leaves no folder of a build, and no folder of the try");
 
     // The build that was kept is untouched by all of it.
     assert_eq!(std::fs::read(&exe).unwrap(), program);

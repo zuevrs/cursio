@@ -955,12 +955,14 @@ mod windows_rename {
 
     /// What a refusal that did not go away is told as, in words that go after a colon. The system's own text (`Access is denied`, or a
     /// sentence in the language of the person's Windows) does not say that a program is holding the file, which is what it nearly always is.
-    const HELD: &str = "another program holds it, or it is read-only, and it did not let go for a second";
+    /// These three are said in the language of the window at the moment that they are made (`tr!`): a card that tells a person that the file of the pointer could not be
+    /// put over says it as it is shown, and what an error carries is shown as it is.
+    const HELD: &str = tr_const!("another program holds it, or it is read-only, and it did not let go for a second");
     /// The same where the wait was for a few milliseconds (`QUICK`).
-    const HELD_QUICK: &str = "another program holds it, or it is read-only, and it did not let go at once";
+    const HELD_QUICK: &str = tr_const!("another program holds it, or it is read-only, and it did not let go at once");
     /// What a file that is marked read-only is told as. Nothing that is waited for mends it, so it is told at once and not after the wait: a
     /// Unix puts a file over one whose mode is 0444 (a rename asks the folder and not the file), a Windows will not.
-    const READ_ONLY: &str = "it is marked read-only";
+    const READ_ONLY: &str = tr_const!("it is marked read-only");
 
     /// Whether the refusal is one that a moment mends: access denied (which is also what a file that is read-only says), or in use.
     fn for_the_moment(error: &io::Error) -> bool {
@@ -983,10 +985,10 @@ mod windows_rename {
                 Err(error) if error.kind() == io::ErrorKind::PermissionDenied && to.is_dir() => return Err(io::Error::from(io::ErrorKind::IsADirectory)),
                 // A file that is read-only is refused for as long as the mark is on it, so no wait is spent on it (a second at every write is a window
                 // that stands still when the file is one that a writer on its thread asks for again and again).
-                Err(error) if error.kind() == io::ErrorKind::PermissionDenied && is_read_only(to) => return Err(io::Error::new(error.kind(), READ_ONLY)),
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied && is_read_only(to) => return Err(io::Error::new(error.kind(), tr!(READ_ONLY))),
                 Err(error) if for_the_moment(&error) && began.elapsed() < patience => std::thread::sleep(pause),
                 // The kind stays what it was, for a caller that goes by it.
-                Err(error) if for_the_moment(&error) => return Err(io::Error::new(error.kind(), held)),
+                Err(error) if for_the_moment(&error) => return Err(io::Error::new(error.kind(), tr!(held))),
                 done => return done,
             }
         }
