@@ -500,6 +500,11 @@ mod user_state;
 mod table_big;
 // A file that an answer names in code, as a chip with its name and its lines (b3265).
 mod file_chip;
+/// The folder that the chips of files hold for the Thread `of`: what a test of the window that closes Threads asks, from outside the Thread's own module.
+#[cfg(test)]
+pub(crate) fn file_folder_kept(of: gpui_kit::EntityId) -> Option<PathBuf> {
+    file_chip::kept_root(of)
+}
 // The question that a press on a link of another computer asks first, `Open external link?` (b3266).
 mod link_ask;
 // The field that changes what was said already, as Cursor's composer does: a queued message taken back, or the goal written again, with the words in the empty field, the banner over

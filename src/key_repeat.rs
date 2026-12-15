@@ -191,3 +191,6 @@ fn toggles(keystroke: &Keystroke, window: &Window, cx: &App) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod closed_window_tests;

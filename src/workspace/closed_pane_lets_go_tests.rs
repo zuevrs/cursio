@@ -8,8 +8,8 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::window;
 use super::*;
 use crate::chat::{Event, How};
-use crate::testkit::steps::{settle, with};
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use crate::testkit::steps::{settle, settle_clock, with};
+use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
@@ -69,6 +69,17 @@ fn made_by(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId)
 
 /// The pane is drawn, closed by the key's own way (`request_close_pane`), and the window draws on; the names of what is still alive are told.
 fn alive_after_close(cx: &mut TestAppContext, pane: PaneId, told: Vec<Event>, then: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)) -> Vec<&'static str> {
+    alive_after(cx, pane, told, then, |ws, window, cx| ws.request_close_pane(pane, false, window, cx))
+}
+
+/// `alive_after_close` with the close that `close` makes: the key's own way asks first about a pane where an agent works or waits, and `Stop and close` is what ends such a pane.
+fn alive_after(
+    cx: &mut TestAppContext,
+    pane: PaneId,
+    told: Vec<Event>,
+    then: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>),
+    close: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>),
+) -> Vec<&'static str> {
     let (_guard, handle, workspace) = scene(cx, pane, told);
     // The pane is drawn, as it is while a person has it in front of them.
     settle(cx, handle);
@@ -77,21 +88,25 @@ fn alive_after_close(cx: &mut TestAppContext, pane: PaneId, told: Vec<Event>, th
     settle(cx, handle);
     let made = made_by(cx, &workspace, pane);
     assert!(!made.is_empty(), "the pane made something");
-    with(cx, handle, &workspace, |ws, window, cx| ws.request_close_pane(pane, false, window, cx));
+    with(cx, handle, &workspace, close);
     assert!(cx.update(|cx| !workspace.read(cx).panes.contains_key(&pane)), "the pane is gone from the window");
     for _ in 0..4 {
         settle(cx, handle);
     }
-    // The window keeps the input handler of the field that last had the keyboard until another field takes it: one field for the whole window, never one for each pane that was
-    // closed. So the keyboard goes to the search of the palette and back before what is left is counted.
-    with(cx, handle, &workspace, |ws, window, cx| ws.toggle_palette(window, cx));
+    the_keyboard_goes_to_the_palette_and_back(cx, handle, &workspace);
+    made.into_iter().filter(|(_, alive)| alive()).map(|(name, _)| name).collect()
+}
+
+/// The window keeps the input handler of the field that last had the keyboard until another field takes it: one field for the whole window, never one for each pane that was
+/// closed. So the keyboard goes to the search of the palette and back before what is left is counted.
+fn the_keyboard_goes_to_the_palette_and_back(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    with(cx, handle, workspace, |ws, window, cx| ws.toggle_palette(window, cx));
     settle(cx, handle);
     settle(cx, handle);
-    with(cx, handle, &workspace, |ws, window, cx| ws.toggle_palette(window, cx));
+    with(cx, handle, workspace, |ws, window, cx| ws.toggle_palette(window, cx));
     for _ in 0..2 {
         settle(cx, handle);
     }
-    made.into_iter().filter(|(_, alive)| alive()).map(|(name, _)| name).collect()
 }
 
 #[gpui_kit::test]
@@ -148,4 +163,167 @@ fn a_thread_that_had_the_keyboard_and_is_closed_from_behind_lets_go_of_what_it_m
         ws.focus_current(window, cx);
     });
     assert!(alive.is_empty(), "a Thread that had the keyboard and was closed from behind still holds: {alive:?}");
+}
+
+/// A Thread with a little of each kind of row that it draws: a thought, a tool that ran and printed, an answer with a table and a block of code in it, a note of the window's own, and a turn that
+/// is over.
+fn every_kind_of_row() -> Vec<Event> {
+    let turn = [
+        Event::User { text: "Fix the build and say what changed".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Thought { text: "The manifest names a crate that is gone.".into() },
+        Event::ToolBegan { id: "call-1".into(), title: "cargo test".into(), kind: "execute".into(), parent: None, agent: None, args: None },
+        Event::ToolEnded { id: "call-1".into(), title: "cargo test".into(), ok: true, details: vec![crate::chat::Detail::Output("12 passed".into())], stopped: false },
+        Event::Said { text: "| file | change |\n|---|---|\n| `src/a.rs` | fixed |\n\n```rust\nfn main() {}\n```\n".into(), fresh: true },
+        Event::Note { text: "Saved to the Thread".into(), bad: false },
+        Event::Done { how: How::Fine, words: "Done".into(), secs: 9 },
+    ];
+    hello().into_iter().chain(turn).collect()
+}
+
+/// A Thread that waits at a question of the agent's: a turn at work, and a card that asks to run something.
+fn waiting_at_a_question() -> Vec<Event> {
+    let turn = [
+        Event::User { text: "Run the tests".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Working { doing: Some("thinking".into()), secs: 1 },
+        Event::Ask {
+            id: 1,
+            what: crate::chat::AskKind::Permission,
+            title: "Run the tests?".into(),
+            details: vec![crate::chat::Detail::Output("$ cargo test".into())],
+            offers: vec!["Allow once".into(), "Reject".into()],
+            shape: crate::chat::Shape::default(),
+        },
+    ];
+    hello().into_iter().chain(turn).collect()
+}
+
+/// A Thread at work: a turn that has begun and not ended, with a tool in hand.
+fn at_work() -> Vec<Event> {
+    let turn = [
+        Event::User { text: "Fix the build".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Working { doing: Some("reading".into()), secs: 4 },
+        Event::ToolBegan { id: "call-2".into(), title: "cargo build".into(), kind: "execute".into(), parent: None, agent: None, args: None },
+    ];
+    hello().into_iter().chain(turn).collect()
+}
+
+#[gpui_kit::test]
+fn a_thread_with_every_kind_of_row_that_is_closed_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    let alive = alive_after_close(cx, 7161, every_kind_of_row(), |_, _, _| {});
+    assert!(alive.is_empty(), "a Thread with a thought, a tool, a table, a block of code and a note that was closed still holds: {alive:?}");
+}
+
+#[gpui_kit::test]
+fn a_thread_that_waits_at_a_question_and_is_closed_for_good_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    let alive = alive_after(cx, 7171, waiting_at_a_question(), |_, _, _| {}, |ws, window, cx| ws.close_tab_for_good(0, window, cx));
+    assert!(alive.is_empty(), "a Thread that waited at a question and was closed still holds: {alive:?}");
+}
+
+#[gpui_kit::test]
+fn a_thread_at_work_that_is_closed_for_good_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    let alive = alive_after(cx, 7181, at_work(), |_, _, _| {}, |ws, window, cx| ws.close_tab_for_good(0, window, cx));
+    assert!(alive.is_empty(), "a Thread at work that was closed still holds: {alive:?}");
+}
+
+/// A Thread writes down the folder that it looks in for the files its answers name (`file_chip::keep_root`) under its own number in the app, and no Thread that is made later is given that
+/// number: what a closed Thread leaves in that table stays for as long as the app runs. The Thread beside it, which stays, keeps its own.
+#[gpui_kit::test]
+fn the_folder_that_a_closed_thread_looked_in_for_files_is_let_go_of_and_the_thread_beside_it_keeps_its_own(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        tab_of(&mut ws, &[7191, 7192], "threads", window, cx);
+        tab_of(&mut ws, &[7193], "shell", window, cx);
+        ws.active = 0;
+        for pane in [7191, 7192] {
+            ws.panes[&pane].terminal.update(cx, |terminal, cx| terminal.hears(&hello(), cx));
+            ws.chat_changed(pane, window, cx);
+        }
+        ws
+    });
+    settle(cx, handle);
+    settle(cx, handle);
+    let views = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        [7191, 7192].map(|pane| ws.panes[&pane].chat.as_ref().expect("the pane is a Thread").entity_id())
+    });
+    let folder = |view| crate::chat_ui::file_folder_kept(view);
+    assert!(
+        folder(views[0]).is_some() && folder(views[1]).is_some(),
+        "the frame of each Thread writes down the folder it looks in: {:?}",
+        views.map(folder)
+    );
+    let made = made_by(cx, &workspace, 7191);
+    with(cx, handle, &workspace, |ws, window, cx| ws.request_close_pane(7191, false, window, cx));
+    for _ in 0..4 {
+        settle(cx, handle);
+    }
+    the_keyboard_goes_to_the_palette_and_back(cx, handle, &workspace);
+    let alive: Vec<&str> = made.into_iter().filter(|(_, alive)| alive()).map(|(name, _)| name).collect();
+    assert!(alive.is_empty(), "the Thread that was closed still holds: {alive:?}");
+    assert_eq!(folder(views[0]), None, "the folder of the Thread that was closed is not kept");
+    assert!(folder(views[1]).is_some(), "the Thread that stayed has its folder still: {:?}", folder(views[1]));
+}
+
+/// The names of what a window's panes made that is still alive once the window has been closed, as the red button of its title bar closes it, and the clock has gone on for a while: the
+/// window's own model and what each pane of its two tabs made (`pane` is a Thread told `told`, and a stand-in shell beside it).
+fn alive_after_window_closes(cx: &mut TestAppContext, pane: PaneId, told: Vec<Event>) -> Vec<&'static str> {
+    let (_guard, handle, workspace) = scene(cx, pane, told);
+    settle(cx, handle);
+    settle(cx, handle);
+    let mut made = made_by(cx, &workspace, pane);
+    made.extend(made_by(cx, &workspace, pane + 1));
+    watch(&mut made, "the model of the window", &workspace);
+    cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
+    drop(workspace);
+    for _ in 0..8 {
+        settle_clock(cx);
+    }
+    made.into_iter().filter(|(_, alive)| alive()).map(|(name, _)| name).collect()
+}
+
+/// A window that is closed lets go of its model and of everything that its panes made. Nothing that the window started (a timer that asks the model again, a watch, a table that holds a pane) may
+/// keep it: a window that is opened and closed would leave its whole Thread behind.
+#[gpui_kit::test]
+fn a_window_with_a_finished_thread_that_is_closed_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    let alive = alive_after_window_closes(cx, 7301, spoken());
+    assert!(alive.is_empty(), "a window with a finished Thread that was closed still holds: {alive:?}");
+}
+
+#[gpui_kit::test]
+fn a_window_with_a_thread_at_work_that_is_closed_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    let alive = alive_after_window_closes(cx, 7311, at_work());
+    assert!(alive.is_empty(), "a window with a Thread at work that was closed still holds: {alive:?}");
+}
+
+#[gpui_kit::test]
+fn a_window_with_a_thread_that_waits_at_a_question_that_is_closed_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    let alive = alive_after_window_closes(cx, 7321, waiting_at_a_question());
+    assert!(alive.is_empty(), "a window with a Thread that waits at a question that was closed still holds: {alive:?}");
+}
+
+/// A view with nothing in it, for the window below.
+struct Bare;
+
+impl gpui_kit::Render for Bare {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui_kit::IntoElement {
+        gpui_kit::div()
+    }
+}
+
+/// The same steps as the windows above, with nothing of the app in the window: a view that is alive here is held by the test platform, and one that is alive in the windows above is held by the app.
+#[gpui_kit::test]
+fn a_window_of_nothing_that_is_closed_lets_go_of_its_view(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window(cx, |_, _| Bare);
+    settle(cx, handle);
+    let mut made: Made = Vec::new();
+    watch(&mut made, "the view of the window", &view);
+    cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
+    drop(view);
+    for _ in 0..8 {
+        settle_clock(cx);
+    }
+    assert!(made.iter().all(|(_, alive)| !alive()), "the test platform keeps the view of a window that was closed");
 }

@@ -325,6 +325,8 @@ pub fn run() {
         cx.on_window_closed(|_, window| macos::forget_pane_glass(window)).detach();
         // What the registries of the caption's pill and of the bar's rows kept of a window goes with it (`caption::pill::forget_closed_windows`).
         crate::caption::pill::forget_closed_windows(cx);
+        // The boxes that go sideways, which a window's last frame offered, go with it (`sideways::forget_closed_windows`).
+        crate::sideways::forget_closed_windows(cx);
 
         // What the window opens in: a test's word (`CURSIO_THEME`), else what was picked last time (a scheme's id,
         // `dark` or `light`), else what the file says; the system's light or dark when none of them says.

@@ -202,6 +202,12 @@ fn root_of(of: gpui_kit::EntityId) -> Option<std::sync::Arc<PathBuf>> {
     ROOTS.with(|roots| roots.borrow().get(&of).cloned())
 }
 
+/// The folder that the table holds for the Thread `of`, as a test of the window reads it: no frame asks for it this way.
+#[cfg(test)]
+pub(super) fn kept_root(of: gpui_kit::EntityId) -> Option<PathBuf> {
+    root_of(of).map(|root| root.as_ref().clone())
+}
+
 /// The Markdown of a Thread's words, with the plugin of the file chips added where the Thread has a folder: `extensions` is what the chips of GitHub made (`issue_chip::extensions`), and the
 /// revision that a view is told to parse again by is theirs and the folder's, so that a Thread that moves to another folder reads its words again.
 pub(super) fn with_files(extensions: MarkdownExtensions, theme: Theme, door: &WeakEntity<ChatView>) -> MarkdownExtensions {

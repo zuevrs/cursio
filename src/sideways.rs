@@ -13,7 +13,7 @@
 //!
 //! The handles are the window thread's own, as the elements are, and are kept by window so that two windows do not tell each other's.
 
-use gpui_kit::{Pixels, Point, ScrollHandle, Window, WindowId};
+use gpui_kit::{App, Pixels, Point, ScrollHandle, Window, WindowId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -23,6 +23,9 @@ thread_local! {
     /// The window whose last step across was heard by the first listener of the capture phase and has not come to the last one: taken by a box on the way.
     static UNREACHED: Cell<Option<WindowId>> = const { Cell::new(None) };
 }
+
+/// What the table kept of a window that closes: nothing is let go of yet.
+pub(crate) fn forget_closed_windows(_cx: &mut App) {}
 
 /// A window begins to build its frame: what its last frame offered is let go, and this frame offers its own.
 pub fn begin_frame(window: &Window) {
@@ -218,3 +221,6 @@ mod tests {
         assert_eq!(offered_in(id), 0);
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+mod closed_window_tests;
