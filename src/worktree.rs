@@ -2792,9 +2792,19 @@ fn archive_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
     let entries = list(&repo_of(&args)?)?;
     let entry = find_made(&entries, name)?;
     let mode = if args.flag(&["--force"]) { Mode::Force } else { Mode::Remove };
+    // Git does not count the files that it ignores (a `.env`, a local database), so the plain mode alone would take them with the folder, and Archive Task warns of them before it does.
+    // Here nobody is asked, and a program that calls this (`worktree_archive` of the tools) is never given `--force`: what a person may miss keeps the task, as it does in a clean-up that
+    // nobody watches. `--force` is the person's own word for taking it all.
+    let held_back = if mode == Mode::Force { None } else { clean::ignored_keeps(entry) };
     // What the person gave to run before a task goes (`worktree_removed_command`) is run as the window's removal runs it (`archive_with`): after the last check that could keep
     // the task, in its folder. A command that ends badly does not keep the task; it makes this a failed run, as the command of a new task does.
-    let done = archive_with(&repo_of(&args)?, &entry.path, mode, config.worktree_removed_command.as_deref())?;
+    let done = match &held_back {
+        Some(why) => {
+            let main = entries.first().ok_or(tr!("the project has no worktree"))?;
+            Archived { state: state_of(entry, main), removed: false, branch_deleted: false, kept: Some(why.said()), before: Setup::Nothing }
+        }
+        None => archive_with(&repo_of(&args)?, &entry.path, mode, config.worktree_removed_command.as_deref())?,
+    };
     let own = own_command_line(&done.before);
     let command_failed = own.as_ref().is_some_and(|(_, bad)| *bad);
     if let Some(why) = &done.kept {
@@ -2808,7 +2818,7 @@ fn archive_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
         if let Some((line, _)) = &own {
             println!("{line}");
         }
-        if done.state.at_risk() {
+        if done.state.at_risk() || held_back.is_some() {
             println!("(--force takes it away anyway; its commits stay on {})", entry.branch.as_deref().unwrap_or("its branch"));
         }
         return Ok(1);

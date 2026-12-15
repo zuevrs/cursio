@@ -250,17 +250,25 @@ pub(super) fn gone(why: &str) -> bool {
     super::is_no_task(why)
 }
 
+/// Why the Worktree of `entry` is not to be taken away by whoever cannot be asked: it holds files that git ignores and that a person may miss (a setting, a key, a database),
+/// or what git ignores in it could not be looked at to the end. Git does not count those as changes, so `archive` alone would take them with the folder. None where nothing is in the way.
+pub(super) fn ignored_keeps(entry: &Entry) -> Option<Why> {
+    match super::ignored::look_for_loss(entry, super::size::Limits::default()) {
+        Some(found) if found.matters() => Some(Why::Ignored(found.named.len() + found.other)),
+        // The look ended before it had been through what a person could miss: that is no answer either.
+        Some(found) if found.cut => Some(Why::Unread),
+        Some(_) => None,
+        None => Some(Why::Unread),
+    }
+}
+
 /// The removal itself, which is Archive Task's: with `Merged` (the commits are the merged pull request's) what is not committed is looked at
 /// AGAIN first, so that the words are the verdict's own; `archive_with` then keeps it on a look of its own and asks git without `--force`. `before` is what the person gave to run in the Worktree just before it goes (`worktree_removed_command`), which `archive_with` runs
 /// as Archive Task does, after the last of its checks. `None` is a Worktree that was taken away meanwhile. The merged-Task pass, the idle pass and the caps all take a Worktree through
 /// here, so the one look at what git ignores is here: a file that Archive Task would warn of stays, and so does a folder that could not be looked at, since nobody is here to say yes.
 pub(super) fn remove(project: &Path, entry: &Entry, mode: Mode, before: Option<&str>) -> Option<What> {
-    match super::ignored::look_for_loss(entry, super::size::Limits::default()) {
-        Some(found) if found.matters() => return Some(What::Stays(Why::Ignored(found.named.len() + found.other))),
-        // The look ended before it had been through what a person could miss: that is no answer either.
-        Some(found) if found.cut => return Some(What::Stays(Why::Unread)),
-        Some(_) => {}
-        None => return Some(What::Stays(Why::Unread)),
+    if let Some(why) = ignored_keeps(entry) {
+        return Some(What::Stays(why));
     }
     if mode == Mode::Merged {
         match archive(project, &entry.path, Mode::Check) {

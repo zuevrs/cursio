@@ -119,6 +119,34 @@ fn the_idle_pass_leaves_the_task_with_a_setting_in_it_and_still_cleans_the_one_b
     let _ = fs::remove_dir_all(dir);
 }
 
+/// The words of a command line, as the program gets them.
+fn args_of(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| word.to_string()).collect()
+}
+
+#[test]
+fn the_command_line_keeps_a_task_with_what_a_person_would_miss_and_only_force_takes_it() {
+    let Some((dir, top)) = project("cli", ".env\ntarget/\n") else { return };
+    let repo = top.display().to_string();
+    let config = Config::default();
+    // What a person types and what the tools of an agent run (`--json`, and never `--force`) for a Task that holds a setting: nothing goes, and the answer is that it was kept.
+    let mine = made(&top, "mine", 1);
+    put(&mine, ".env", "TOKEN=1\n");
+    for words in [args_of(&["mine", "--repo", &repo]), args_of(&["mine", "--json", "--repo", &repo])] {
+        assert_eq!(archive_task_in(&config, &words), Ok(1), "{words:?}");
+        assert_eq!(fs::read_to_string(mine.join(".env")).unwrap(), "TOKEN=1\n", "{words:?}: the setting is as it was");
+    }
+    // A Task that holds only what a build makes again goes by the same words, as it did.
+    let built = made(&top, "built", 1);
+    put(&built, "target/debug/app", "bin");
+    assert_eq!(archive_task_in(&config, &args_of(&["built", "--json", "--repo", &repo])), Ok(0));
+    assert!(!built.exists(), "what a build makes again is no loss");
+    // `--force` is the person's own word, and takes the setting with the folder.
+    assert_eq!(archive_task_in(&config, &args_of(&["mine", "--force", "--repo", &repo])), Ok(0));
+    assert!(!mine.exists());
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn a_big_folder_of_what_a_build_makes_again_does_not_hide_a_setting_that_comes_after_it() {
     let Some((dir, top)) = project("room", ".env\nnode_modules/\n") else { return };
