@@ -2646,6 +2646,7 @@ impl ChatView {
         view.approval_follows(cx);
         view.read_earlier_prompts(cx);
         view.forget_fields_when_let_go(window, cx);
+        file_chip::forget_when_let_go(cx);
         view
     }
 }

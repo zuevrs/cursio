@@ -197,6 +197,13 @@ pub(super) fn keep_root(of: gpui_kit::EntityId, root: Option<PathBuf>) {
     });
 }
 
+/// Has the table let go of the folder of the Thread whose context this is, once the Thread is let go. The table is kept by the Thread's number, which no Thread that is made later is given, so
+/// what a Thread that was closed left in it stayed for as long as the app ran (`closed_pane_lets_go_tests`).
+pub(super) fn forget_when_let_go(cx: &mut Context<ChatView>) {
+    let of = cx.entity_id();
+    cx.on_release(move |_, _| keep_root(of, None)).detach();
+}
+
 /// The folder that the Thread `of` looks for files in, as its last frame set it.
 fn root_of(of: gpui_kit::EntityId) -> Option<std::sync::Arc<PathBuf>> {
     ROOTS.with(|roots| roots.borrow().get(&of).cloned())
