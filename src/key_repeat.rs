@@ -93,6 +93,11 @@ thread_local! {
     static SYNTHETIC: Cell<bool> = const { Cell::new(false) };
 }
 
+/// What the table holds for a window that has closed goes with it: no window that is opened later is given its number, so a table that stayed was kept for as long as the app ran.
+fn forget_window(window: WindowId) {
+    KEYS.with(|all| all.borrow_mut().remove(&window));
+}
+
 /// Runs `work` on the keys of `window`. A script or a test (`flavour::scripted`) sends presses and no releases, so what a person's hand does with a key is not to be judged from them.
 fn with_keys<T>(window: &Window, work: impl FnOnce(&mut Keys) -> T) -> T {
     let id = window.window_handle().window_id();
@@ -123,6 +128,7 @@ pub fn install(cx: &mut App) {
         }
     });
     cx.set_global(Installed { _subscription: subscription });
+    cx.on_window_closed(|_, window| forget_window(window)).detach();
 }
 
 /// The first listener of a window's root, for every press: a press that the system says is held (`KeyDownEvent::is_held`) tells the table that it repeats keys, and a held Escape goes no
