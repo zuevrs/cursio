@@ -212,16 +212,22 @@ pub(super) fn status_of(state: &State, busy: bool) -> &'static str {
     if busy { tr!("checking\u{2026}") } else { state.word() }
 }
 
-/// What a row is. `thread` is how the config has the agent open (a Thread, where it asks for one), `both` whether it can open both
-/// ways, and `look` how an agent of the first run stands, which is asked only for an agent that is here and can be set up.
-pub(super) fn line_of(entry: &Entry, state: &State, busy: bool, thread: bool, both: bool, look: &dyn Fn(welcome::Agent) -> Look) -> Line {
+/// How the list of agents tells where an agent opens (`Line::opens`): `Some(true)` for a Thread and `Some(false)` for the Terminal where the agent can open both ways, and none where it opens one
+/// way only (there is no choice to ask). The row (`line_for`) and the line of what was heard of the agent (`agent_heard`) both ask it here, so that the two never say another way.
+pub(super) fn opens_as(config: &Config, entry: &Entry) -> Option<bool> {
+    let thread = agents::opens_in(config, &entry.name) == agents::Form::Chat;
+    agents::both_ways().contains(&entry.name.as_str()).then_some(thread)
+}
+
+/// What a row is. `opens` is how the row tells where the agent opens (`opens_as`), and `look` how an agent of the first run stands, which is asked only for an agent that is here and can be set up.
+pub(super) fn line_of(entry: &Entry, state: &State, busy: bool, opens: Option<bool>, look: &dyn Fn(welcome::Agent) -> Look) -> Line {
     let follows = follows(entry).filter(|_| *state != State::NotFound);
     let looked = follows.map(look);
     Line {
         status: status_of(state, busy),
         follows,
         setup: looked.as_ref().map_or(Setup::Nothing, setup_of),
-        opens: both.then_some(thread),
+        opens,
         hears: looked.as_ref().map_or(Hears::Other, hears_of),
     }
 }
@@ -821,9 +827,7 @@ impl SettingsView {
 
     /// The row of an agent as the person is told it: its state, whether it can be set up and how far that has gone, and how it opens.
     pub(super) fn line_for(&self, entry: &Entry, state: &State, busy: bool, places: &Places) -> Line {
-        let both = agents::both_ways().contains(&entry.name.as_str());
-        let thread = agents::opens_in(&self.config, &entry.name) == agents::Form::Chat;
-        line_of(entry, state, busy, thread, both, &|agent| places.look(agent))
+        line_of(entry, state, busy, opens_as(&self.config, entry), &|agent| places.look(agent))
     }
 
     /// Whether this agent's files are being changed now, and to what (`true` is Set up, `false` is Take out): its row says so in place of
@@ -1114,10 +1118,7 @@ impl SettingsView {
         }
         let agent = VendorId::from(follows(entry)?);
         let since = self.setup.heard_at.map_or(Duration::ZERO, |at| at.elapsed());
-        // How the row of the list tells where the agent opens (`line_for`): an agent of one way only has no choice to ask.
-        let thread = agents::opens_in(&self.config, &entry.name) == agents::Form::Chat;
-        let opens = agents::both_ways().contains(&entry.name.as_str()).then_some(thread);
-        heard_said(self.setup.heard.get(&agent).map(|ago| *ago + since), in_terminal(entry, opens))
+        heard_said(self.setup.heard.get(&agent).map(|ago| *ago + since), in_terminal(entry, opens_as(&self.config, entry)))
     }
 
     /// A test's answer of the server: who was heard and how long ago, as `heard_ask` would have set it a moment ago.

@@ -51,6 +51,30 @@ fn the_long_form_of_a_path_of_a_drive_is_that_path() {
     assert_eq!(without_verbatim(r"\\?\C:"), r"\\?\C:", "a drive with no folder is no path of the long form");
 }
 
+/// `without_verbatim` is text only, so this reads the same on every system (the test above is for Windows, where the paths are made into files): the prefix of the long form goes from a drive that a
+/// backslash follows, and from nothing else.
+#[test]
+fn the_prefix_of_the_long_form_is_taken_off_before_a_drive_and_before_nothing_else() {
+    assert_eq!(without_verbatim(r"\\?\C:\Users\me\a.rs"), r"C:\Users\me\a.rs");
+    assert_eq!(without_verbatim(r"\\?\c:\a.rs"), r"c:\a.rs", "the letter of a drive may be small");
+    assert_eq!(without_verbatim(r"\\?\D:\"), r"D:\", "a drive and its root");
+    for left in [
+        r"\\?\UNC\server\share\a.rs",
+        r"\\.\pipe\x",
+        r"\\?\C:",
+        r"\\?\C:a.rs",
+        r"\\?\1:\a.rs",
+        "\\\\?\\\u{43f}:\\a.rs",
+        r"\\?\",
+        r"\\?\Volume{1}\a.rs",
+        r"C:\Users\me\a.rs",
+        r"/work/alpha/a.rs",
+        "",
+    ] {
+        assert_eq!(without_verbatim(left), left, "{left:?} is no path of a drive in the long form, and stays as it is");
+    }
+}
+
 /// A name with a drive and no root (`C:notes.md`) is below the current folder of that drive. Joined as it stood it was `C:notes.md` itself, which the system reads against the folder that Cursio is in:
 /// the file of another folder, or none, for a press on a line of the Thread that names a file of the Thread's own folder.
 #[cfg(windows)]

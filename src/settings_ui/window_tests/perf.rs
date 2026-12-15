@@ -68,15 +68,15 @@ fn search_results_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &En
     cx.update(|cx| view.read(cx).results_shown.clone())
 }
 
-#[gpui_kit::test]
-fn search_queries_give_the_same_rows_in_order_including_library_and_automations(cx: &mut TestAppContext) {
+/// Every page, as the table of the search has its rows (`searchable_of`) and as the page lists them, in the language that this window speaks: one line for each page or row where the two have drifted
+/// apart, with a plain config and with one that turns on the rows that need it. Every page of both configs is compared before it says so, so that one run says all that has drifted apart.
+fn table_and_pages_drift(cx: &mut TestAppContext) -> Vec<String> {
     let rich_config = Config::parse(
         "[voice]\nenabled = true\n[region]\nenabled = true\n[notifications]\nenabled = true\n\
          [[schedule]]\nname = \"Morning triage\"\nwhen = \"daily 09:00\"\ncommand = \"echo ok\"\n",
     )
     .expect("valid config");
 
-    // Every page of both configs is compared before the test fails, so that one run says all that has drifted apart.
     let mut drifted = Vec::new();
     for (which, config) in [("default config", Config::default()), ("rich config", rich_config)] {
         let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
@@ -109,6 +109,21 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
         })
         .expect("the window is open");
     }
+    drifted
+}
+
+/// The lock-step again in a window that speaks Russian. In English `tr!` changes nothing, so a name or a line that the table gives in English and its page in Russian (or the other way round) reads
+/// equal there, and a search then lists a hit in English in the middle of a Russian window, and a press on it, a door of the palette or a link does not find the row by the name that the page draws it by.
+#[gpui_kit::test]
+fn the_table_of_the_search_gives_the_same_rows_as_the_pages_in_a_window_that_speaks_russian(cx: &mut TestAppContext) {
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let drifted = table_and_pages_drift(cx);
+    assert!(drifted.is_empty(), "searchable_of(page) must match searchable(items(page)) exactly in Russian too:\n{}", drifted.join("\n"));
+}
+
+#[gpui_kit::test]
+fn search_queries_give_the_same_rows_in_order_including_library_and_automations(cx: &mut TestAppContext) {
+    let drifted = table_and_pages_drift(cx);
     assert!(drifted.is_empty(), "searchable_of(page) must match searchable(items(page)) exactly:\n{}", drifted.join("\n"));
 
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());

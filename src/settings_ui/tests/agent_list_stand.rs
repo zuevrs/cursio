@@ -70,7 +70,7 @@ fn the_list_asks_a_step_of_an_agent_used_in_a_terminal_tab_whose_hooks_are_not_a
     for (agent, kind, hooks, skill, opens, state, in_list, on_page, hears) in table {
         let entry = entry(agent, kind);
         let look = |_: welcome::Agent| Look { hooks: hooks.clone(), skill: skill.clone(), ..Look::default() };
-        let line = line_of(&entry, &state, false, opens.unwrap_or(false), opens.is_some(), &look);
+        let line = line_of(&entry, &state, false, opens, &look);
         let said = format!("{} ({kind:?}, {hooks:?}, {skill:?}, opens {opens:?}, {state:?})", agent.title());
         assert_eq!(line.hears, hears, "{said}");
         assert_eq!(rows::stand_of(&state, &line), on_page, "the page: {said}");
@@ -83,7 +83,7 @@ fn hooks_that_a_file_of_the_project_has_are_heard_and_ask_no_step_of_the_list() 
     let codex = entry(welcome::Agent::Codex, Kind::Acp);
     for (hearing, step) in [(Hearing::Project, false), (Hearing::Local, false), (Hearing::User, true), (Hearing::Not, true)] {
         let look = |_: welcome::Agent| Look { hooks: Some(Hooks::Open), skill: Some(Has::Installed), beside: Some(hearing) };
-        let line = line_of(&codex, &State::Ready, false, false, true, &look);
+        let line = line_of(&codex, &State::Ready, false, Some(false), &look);
         assert_eq!(line.hears == Hears::Not, step, "{hearing:?}");
         assert_eq!(matches!(listed_setup(&codex, &line), Setup::Off | Setup::Part(_)), step, "{hearing:?}");
     }
@@ -95,18 +95,18 @@ fn an_agent_that_cursio_has_nothing_to_put_into_asks_no_step_and_a_line_that_is_
     let off = |_: welcome::Agent| Look { hooks: Some(Hooks::Open), skill: Some(Has::Not), ..Look::default() };
     // The person's own agent has no hooks or skill of Cursio's to put in, and one that is not here has nothing set up in it.
     let own = Entry { name: "My agent".to_string(), own: true, ..codex.clone() };
-    let mine = line_of(&own, &State::Ready, false, false, true, &off);
+    let mine = line_of(&own, &State::Ready, false, Some(false), &off);
     assert_eq!((mine.setup.clone(), mine.hears), (Setup::Nothing, Hears::Other));
     assert_eq!(listed_setup(&own, &mine), Setup::Nothing);
-    let gone = line_of(&codex, &State::NotFound, false, false, true, &off);
+    let gone = line_of(&codex, &State::NotFound, false, Some(false), &off);
     assert_eq!((gone.setup.clone(), gone.hears), (Setup::Nothing, Hears::Other));
     assert_eq!(listed_setup(&codex, &gone), Setup::Nothing);
     // What is all in place stays so, and what is left alone is kept as it is and is not a step.
     let on = |_: welcome::Agent| Look { hooks: Some(Hooks::Done), skill: Some(Has::Installed), ..Look::default() };
-    let line = line_of(&codex, &State::Ready, false, false, true, &on);
+    let line = line_of(&codex, &State::Ready, false, Some(false), &on);
     assert_eq!(listed_setup(&codex, &line), Setup::On);
     let left = |_: welcome::Agent| Look { hooks: Some(Hooks::Trouble("not valid".into())), skill: Some(Has::Not), ..Look::default() };
-    let line = line_of(&codex, &State::Ready, false, false, true, &left);
+    let line = line_of(&codex, &State::Ready, false, Some(false), &left);
     assert_eq!(listed_setup(&codex, &line), line.setup, "what is left alone is kept, and is not a step");
 }
 

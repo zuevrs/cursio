@@ -6,7 +6,7 @@ use super::*;
 use crate::catalogue::{self, Entry, State};
 use crate::library::{Agent as Who, State as Has};
 use crate::welcome::Standing as Hooks;
-use agents_page::{Can, Look, Places, Setup, can_of, change, follows, line_of, setup_of, setup_words, status_of};
+use agents_page::{Can, Look, Places, Setup, can_of, change, follows, line_of, opens_as, setup_of, setup_words, status_of};
 use catalogue_page::rows::{self, Step};
 
 fn entry(name: &str) -> Entry {
@@ -202,19 +202,35 @@ fn rows_for_a_table_of_agent_states_have_the_status_the_choice_the_word_and_the_
         (entry("pi"), State::Found, false, true, &on, "found", Some(false), Setup::On, "Installed", "no button"),
     ];
     for (entry, state, thread, both, look, status, opens, setup, word, button) in table {
-        let line = line_of(&entry, &state, false, thread, both, look);
+        let line = line_of(&entry, &state, false, both.then_some(thread), look);
         assert_eq!((line.status, line.opens, line.setup.clone()), (status, opens, setup), "{} ({state:?})", entry.name);
         let stand = rows::stand_of(&state, &line);
         let step = rows::step_of(&entry, &line, stand).map_or("no button", Step::label);
         assert_eq!((rows::word_of(stand, None), step), (word, button), "{} ({state:?})", entry.name);
     }
     // While Check asks it, the word says so, and nothing else about the row moves.
-    let checking = line_of(&entry("Claude Code"), &State::Ready, true, true, true, &on);
+    let checking = line_of(&entry("Claude Code"), &State::Ready, true, Some(true), &on);
     assert_eq!((checking.status, checking.opens, checking.setup), ("checking\u{2026}", Some(true), Setup::On));
     assert_eq!(rows::working_of(true, None), Some("Checking\u{2026}"));
     assert_eq!(rows::working_of(false, Some(true)), Some("Setting up\u{2026}"));
     assert_eq!(rows::working_of(false, Some(false)), Some("Taking out\u{2026}"));
     assert_eq!(rows::working_of(false, None), None);
+}
+
+/// The row of the list and the line of what was heard of the agent both tell where it opens by this one answer (`opens_as`).
+#[test]
+fn where_an_agent_opens_is_the_choice_of_its_person_for_an_agent_of_two_ways_and_none_for_an_agent_of_one() {
+    let claude = entry("Claude Code");
+    let screen = crate::config::Config::parse("own_screen_agents = [\"Claude Code\"]\n").unwrap();
+    assert_eq!(opens_as(&crate::config::Config::default(), &claude), Some(true), "a Thread where nothing is said");
+    assert_eq!(opens_as(&screen, &claude), Some(false), "the Terminal where the list says it");
+    let word = crate::config::Config::parse("own_screen_agents = [\"Claude Code\"]\n\n[agent_start.claude]\nopen_in = \"thread\"\n").unwrap();
+    assert_eq!(opens_as(&word, &claude), Some(true), "the word of its card beats the older list");
+    // An agent that has no other form, and a program of the person's own that goes by no name of the table's: there is no choice to ask, whatever the config says.
+    for config in [&crate::config::Config::default(), &screen] {
+        assert_eq!(opens_as(config, &entry("Aider")), None, "Aider has no Thread of its own");
+        assert_eq!(opens_as(config, &Entry { own: true, ..entry("My agent") }), None);
+    }
 }
 
 #[test]
@@ -223,14 +239,14 @@ fn a_row_that_is_part_way_set_up_needs_one_step_so_that_set_up_finishes_it() {
     // one step` and its button, Set up, which finishes it the same way.
     let part = |_: welcome::Agent| Look { hooks: Some(Hooks::Done), skill: Some(Has::Not), ..Look::default() };
     let claude = entry("Claude Code");
-    let line = line_of(&claude, &State::Ready, false, true, true, &part);
+    let line = line_of(&claude, &State::Ready, false, Some(true), &part);
     assert_eq!(line.setup, Setup::Part(vec!["skill"]));
     let stand = rows::stand_of(&State::Ready, &line);
     assert_eq!(rows::word_of(stand, None), "Needs setup");
     assert_eq!(rows::step_of(&claude, &line, stand), Some(Step::SetUp(welcome::Agent::Claude)));
     // What Cursio cannot read, or what is somebody else's, is left alone: the row is ready, has no button, and its panel says why.
     let left = |_: welcome::Agent| Look { hooks: Some(Hooks::Trouble("not JSON".to_string())), skill: Some(Has::Not), ..Look::default() };
-    let line = line_of(&claude, &State::Ready, false, true, true, &left);
+    let line = line_of(&claude, &State::Ready, false, Some(true), &left);
     assert_eq!(line.setup, Setup::Left("not JSON".to_string()));
     let stand = rows::stand_of(&State::Ready, &line);
     assert_eq!((rows::word_of(stand, None), rows::step_of(&claude, &line, stand)), ("Ready", None));

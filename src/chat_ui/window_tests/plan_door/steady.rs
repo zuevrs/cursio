@@ -34,9 +34,9 @@ fn the_buttons_under_a_plan_keep_their_boxes_while_copy_plan_says_copied(cx: &mu
 #[gpui_kit::test]
 fn the_buttons_under_a_plan_keep_their_boxes_while_save_to_file_says_saved(cx: &mut TestAppContext) {
     let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
-    let folder = base.join(format!("cursio-plan-steady-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("a folder");
+    // The folder goes away with the test whether it passes or an assert fails (`Scratch`), and is under the temporary folder as the system spells it.
+    let scratch = crate::testkit::scratch::Scratch::new_in(&base, "plan-steady");
+    let folder = scratch.create().to_path_buf();
     // The Thread works in a folder of this computer, so that the row has `Save to file…`.
     let mut events = vec![Event::Hello { who: "Claude Code".into(), cwd: folder.to_string_lossy().into_owned(), ready: true, session: Some("s-plan".into()) }];
     events.extend(asked(Some((APPROVE, true)), true));
@@ -50,6 +50,5 @@ fn the_buttons_under_a_plan_keep_their_boxes_while_save_to_file_says_saved(cx: &
     let after = drawn(cx, handle, 860.0);
     assert!(!after.contains_key("chat-plan-save-card-ask-1"), "the plan is saved and the card is put away: {:?}", names_with(&after, "chat-plan-save"));
     let moved = moved(&before, &after, &["chat-plan-copy-ask-1", "chat-plan-save-ask-1", "chat-plan-implement-ask-1"]);
-    let _ = std::fs::remove_dir_all(&folder);
     assert!(moved.is_empty(), "no button under a plan moves when `Save to file…` is done:\n{}", moved.join("\n"));
 }
