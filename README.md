@@ -9,9 +9,9 @@
 
 # Cursio
 
-**From the first message to the merged pull request, in one window.**
+**Run every coding agent side by side.**
 
-Cursio is an agentic development environment for the agents you already use: Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity and eight more coding agents, with a Thread and a git Worktree for each task, and review and undo for every turn. It is an app for the Mac, and there is a first build for Windows 11.
+Cursio is an ADE for the agents you already use: Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity and eight more coding agents. Each has its Thread and its own terminal one key away, and you keep them side by side, in tabs or floating. It is fast and native, written in Rust, for the Mac and for Windows 11 (a first build).
 
 [![Release](https://img.shields.io/github/v/release/zuevrs/cursio?include_prereleases&style=flat-square&labelColor=0e1b2b&color=c0561f)](https://github.com/zuevrs/cursio/releases/latest) ![Mac, macOS 15+, Apple silicon](https://img.shields.io/badge/Mac-macOS_15%2B_%C2%B7_Apple_silicon-0e1b2b?style=flat-square) ![Windows 11, first build](https://img.shields.io/badge/Windows-11_%C2%B7_first_build-0e1b2b?style=flat-square) [![Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-0e1b2b?style=flat-square)](LICENSE)
 
@@ -21,8 +21,8 @@ Cursio is an agentic development environment for the agents you already use: Cla
 [**Download**](https://github.com/zuevrs/cursio/releases/latest) · [Website](https://cursio.dev) · [Guide](docs/GUIDE.md) · [Reference](docs/REFERENCE.md) · [Issues](https://github.com/zuevrs/cursio/issues)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/task-dark.png">
-  <img alt="A Task in its own Worktree. The Thread of Claude Code ends with the three files it changed, and at the right the Branch view says that pull request 12 is ready to merge and has a Merge button." src="docs/readme/task-light.png" width="820">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
+  <img alt="Cursio with three Threads side by side. Claude Code has answered and offers a fix, Codex is running the tests, and Antigravity asks to edit docs/design.md, with the change shown and the buttons Always allow, Reject and Allow." src="docs/readme/hero-light.png" width="820">
 </picture>
 
 </div>
@@ -43,26 +43,18 @@ On a PC? There is a first build for 64-bit Windows 11, and the runs that are wri
 
 ## What it does
 
-### From a task to a pull request
-
-- *New task...* in the palette (⌘P) opens a Thread, and its first message makes the Worktree and goes on in it.
-- A Task is a git Worktree with an agent already in it, so every job has a checkout of its own and agents never trip over each other.
-- Look at what changed, create the pull request and squash it in, without leaving the window.
-- The pull request and its checks come from `gh`, the GitHub command line program, signed in as you.
-
-### Every agent in one window
+### Set up the agents you use
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/hero-dark.png">
-  <img alt="Cursio with three Threads side by side. Claude Code has answered and offers a fix, Codex is running the tests, and Antigravity asks to edit docs/design.md, with the change shown and the buttons Always allow, Reject and Allow." src="docs/readme/hero-light.png" width="820">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/settings-agents-dark.png">
+  <img alt="Settings, Agents: Claude Code, Codex, Gemini CLI, OpenCode, Droid, Aider and Amp are ready, and Cursor Agent and omp say that they need one step, each with a Set up button." src="docs/img/settings-agents-light.png" width="820">
 </picture>
 
-- Claude Code, Codex, Antigravity and the others run side by side, each in its own tab or pane.
-- ⌘T opens a tab with a page of tiles, one for each agent that is here, and ⌘D splits the pane.
-- Press ⌘P and type an agent's name to start it in a new tab, or beside the pane you are in with ⌘Return.
+- Cursio finds the coding agents that are on your computer, and the first screen offers to set them up. *Set up agents* (the first screen, Settings, Agents, and the palette) puts Cursio's status and skill into each agent, shows the files first, and does it on one press.
+- ⌘T opens a tab with a page of tiles, one for each agent that is here, the Browser and the Terminal.
 - A program of yours is an agent too: `[[agents]]` in the config names it.
 
-### A Thread to review, a Terminal when you want it
+### A Thread for every agent, and its own terminal one key away
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/thread-dark.png">
@@ -70,8 +62,16 @@ On a PC? There is a first build for 64-bit Windows 11, and the runs that are wri
 </picture>
 
 - A Thread draws what the agent says and does. The files it read and the commands it ran are one quiet line that opens into rows, and its questions are cards with Allow and Reject.
-- At the end of a turn it lists what changed, with Review, Undo all and Keep all.
 - Every agent keeps its own screen, a Terminal, and ⌃⌘T turns the same session into a Thread. Press it again to go back to the agent's own screen, in the session it was in.
+- A Thread can go on with another agent from the list of agents, in the same pane. The old messages stay above a divider, and a card says what was carried.
+- At the end of a turn the Thread lists what changed, with Review, Undo all and Keep all.
+
+### Side by side, in tabs or floating
+
+- ⌘D splits the pane and ⌘T opens a tab. Press ⌘P and type an agent's name to start it in a new tab, or beside the pane you are in with ⌘Return.
+- ⌃⌘P pops a pane out of the split as a floating one over the others, and the same key docks it again. A float you do not need now can be put away to a strip at the foot of the panes.
+- The list of tabs stands at the side or along the top, and each tab says whether its agent is working, needs you, has failed or is done.
+- Ask an agent to start others and they are listed under it, each a tab of its own. *Beside* on a helper's card brings it next to its Manager, and one press sends it back to its tab.
 
 ### One agent runs the others
 
@@ -84,23 +84,29 @@ On a PC? There is a first build for 64-bit Windows 11, and the runs that are wri
 - Mark an agent as a Manager and it starts workers, who do not have to be of its own kind.
 - The Board keeps the whole family on one card and tells you when a worker asks something, and you answer on the card.
 
-### Never miss a question
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/board-dark.png">
   <img alt="The Board, which shows every tab that has an agent. Codex asks whether to drop the legacy table, and the answers are buttons on its card. Antigravity failed, Claude Code is at work, and OpenCode is done." src="docs/readme/board-light.png" width="820">
 </picture>
 
-- Each tab says whether its agent is working, needs you, has failed or is done, and ⌘J goes to the next pane that needs you.
-- The Board puts every tab that has an agent on one screen. An agent that asks has a card with its answers to click.
+### Never miss a question
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/readme/rail-dark.png">
   <img alt="The card that the rail opens for Antigravity, which asks whether it may edit docs/design.md. It shows the words you asked and three answers to click, Allow once, Always allow and Reject, with a field to reply in." src="docs/readme/rail-light.png" width="466">
 </picture>
 
-- When Cursio is behind other windows, a thin rail at the edge of the screen shows a dot while an agent asks or has failed. Point at it and it opens into a plate with a mark and a dot for every agent. Click one, answer on its card, and the agent goes on.
+- ⌘J goes to the next pane that needs you.
+- On the Mac, when Cursio is behind other windows, a thin rail at the edge of the screen shows a dot while an agent asks or has failed. Point at it and it opens into a plate with a mark and a dot for every agent. Click one, answer on its card, and the agent goes on.
 - What you start lives in a session server, so the programs keep running when you close the window, and opening it again brings them back.
+
+### And around the agents
+
+- The Browser is a kind of tab, as the Terminal is. Beside a Thread it is a pane, and a link in a Thread to a local address opens the page there.
+- Automations start an agent or a command by the clock (every few minutes, hourly, daily, on weekdays, once, or when a file changes), in the project you name.
+- Another computer shows in the same window over plain `ssh`, with its own tabs and agents.
+- Settings, Appearance, has Cursio's own looks and others, one for the light side and one for the dark, and `theme = "auto"` follows the system.
+- A Task is a git Worktree with an agent already in it, started by *New task...* in the palette (⌘P), so every job has a checkout of its own. You can look at what changed, create the pull request and squash it in without leaving the window; the pull request and its checks come from `gh`, signed in as you.
 
 ## Works with
 

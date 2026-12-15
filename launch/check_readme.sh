@@ -14,9 +14,11 @@ fail=0
 say() { echo "check_readme: $*"; fail=1; }
 
 # The first screen: the mark, the title, then the headline of the website. The title is the first heading; it is no longer line 1, the mark stands above it.
+# MENDED to the new fact (the owner's order of 2026-12-15): the headline is again "Run every coding agent side by side." The line of 2026-12-14, "From the first message to the merged pull
+# request, in one window.", put the pull request first, and what the app is for is the agents side by side, each in its Thread and its terminal, with the pull request a small part.
 title=$(grep -n '^# ' "$readme" | head -n 1)
 [ "${title#*:}" = "# Cursio" ] || say "the first heading is not '# Cursio'"
-sed -n "$(( ${title%%:*} + 1 )),$(( ${title%%:*} + 4 ))p" "$readme" | grep -qF 'From the first message to the merged pull request, in one window.' || say "the headline 'From the first message to the merged pull request, in one window.' is not under the title"
+sed -n "$(( ${title%%:*} + 1 )),$(( ${title%%:*} + 4 ))p" "$readme" | grep -qF 'Run every coding agent side by side.' || say "the headline 'Run every coding agent side by side.' is not under the title"
 
 # No GIF and no table. Badges are allowed now (the release, the Mac, Windows, the licence), and they name this repository only.
 grep -qiE '\.gif' "$readme" && say "README.md names a GIF: the first page shows stills, and the GIFs stay in docs/img/gif"
@@ -86,7 +88,7 @@ grep -qF 'docs/WINDOWS.md' "$readme" && say "README.md links docs/WINDOWS.md, wh
 # line after the headline), and GitHub takes at most 350 characters.
 settings=launch/GITHUB_SETTINGS.md
 if [ -f "$settings" ]; then
-  sentence=$(awk 'found && NF { print; exit } /^\*\*From the first message to the merged pull request, in one window\.\*\*$/ { found = 1 }' "$readme")
+  sentence=$(awk 'found && NF { print; exit } /^\*\*Run every coding agent side by side\.\*\*$/ { found = 1 }' "$readme")
   description=$(awk '/^\*\*Description\*\*/ { want = 1; next } want && /^```/ { if (inside) exit; inside = 1; next } want && inside { print }' "$settings")
   [ -n "$description" ] || say "$settings has no description block under '**Description**'"
   [ "$description" = "$sentence" ] || say "$settings: the description is not the README's sentence"

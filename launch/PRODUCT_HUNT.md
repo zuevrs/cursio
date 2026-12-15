@@ -27,11 +27,11 @@ At most 60 characters. The first row is the one to use.
 
 | Text | Characters |
 | --- | --- |
-| `An agentic development environment` | 34 |
-| `Every coding agent, one development environment.` | 48 |
-| `Threads, worktrees and undo for every coding agent` | 50 |
+| `A fast ADE for every coding agent` | 33 |
+| `Run every coding agent side by side` | 35 |
+| `Every coding agent in its Thread, side by side` | 46 |
 
-Product Hunt shows `Cursio` and the tagline together, so the first row makes the listing read "Cursio, an agentic development environment": the name with the words that tell it from the unrelated services that use the same word. The second row is the landing page's headline once it says so.
+Product Hunt shows `Cursio` and the tagline together, so the first row makes the listing read "Cursio, a fast ADE for every coding agent": the name with the words that tell it from the unrelated services that use the same word. The second row is the landing page's headline.
 
 ## Description
 
@@ -39,10 +39,10 @@ At most 260 characters. The first row is the one to use.
 
 | Text | Characters |
 | --- | --- |
-| `Cursio is an agentic development environment for Claude Code, Codex, Gemini CLI and other coding agents you already use: a Thread and a Worktree for each task, review and undo for every turn. Free, open source (Apache-2.0); macOS 15 or newer, Apple silicon.` | 257 |
-| `Cursio is an agentic development environment for Claude Code, Codex, Gemini CLI and other coding agents you already use: a Thread and a Worktree for each task, review and undo for every turn.` | 191 |
+| `Cursio is an ADE (agentic development environment) for Claude Code, Codex, Gemini CLI and the other coding agents you use. Each has its Thread and its own terminal a key away, side by side, in tabs or floating. Fast, native, free; Mac and Windows.` | 247 |
+| `Cursio is an ADE for Claude Code, Codex, Gemini CLI and the other coding agents you use. Each has its Thread and its own terminal one key away, side by side, in tabs or floating, on the Mac and on Windows.` | 205 |
 
-The first sentence is the README's own. "Open source" is true once the repository is public, which the plan has happen before this launch.
+The first sentence says what the README says, and spells out ADE once, because a listing is read by people who have not met the word. "Open source" is true once the repository is public, which the plan has happen before this launch.
 
 ## Pictures
 
@@ -50,7 +50,7 @@ Five, 1270 by 760 pixels, in `launch/product-hunt/`, to be uploaded in this orde
 
 | File | What it shows | Made from |
 | --- | --- | --- |
-| `launch/product-hunt/01-hero.png` | the headline, the one sentence and a Thread with its pull request open and ready to merge | `docs/img/social-preview.png` |
+| `launch/product-hunt/01-hero.png` | the headline, the one sentence and two Threads side by side | `docs/img/social-preview.png` |
 | `launch/product-hunt/02-thread-at-work.png` | a Thread: Claude Code reads files, searches, edits two and runs the tests, with the field to write to it below | `docs/img/thread-at-work-dark.png` |
 | `launch/product-hunt/03-thread-asks.png` | a Thread where the agent asks to edit a file: the change as a diff, with Always allow, Reject and Allow | `docs/img/thread-asks-dark.png` |
 | `launch/product-hunt/04-branch-ready.png` | one task in its own worktree: three files changed, Review and Undo all, and the panel beside it saying it is ready to merge | `docs/img/branch-ready-dark.png` |
@@ -66,7 +66,7 @@ One: `docs/img/gif/rail-reply.gif`. Two agents ask side by side. The rail at the
 
 Product Hunt calls it the maker comment, "the first comment on a launch, written by the maker". It is a story and not an advertisement, it is his, and it is in his own voice. These are the points, in the order a reader needs them.
 
-1. What it is: the sentence of the description.
+1. What it is: the sentence of the description, and what an ADE is, said once.
 2. Where it stands: an alpha (say the version the releases page shows that day), free, Apache-2.0, for Macs with Apple silicon and macOS 15 or newer, and a first build for Windows 11.
 3. Why he made it: one honest reason in his own words. This is the one point nobody can write for him.
 4. What to try first: start two agents, go to another app, and wait for the dot on the thin rail at the edge of the screen; the card it opens answers the agent from there. It is what the GIF shows.
@@ -79,9 +79,9 @@ Product Hunt's own rule is "Never ask for upvotes", and it asks for "feedback, c
 A draft of the facts, to be rewritten:
 
 ```text
-Cursio is an agentic development environment for Claude Code, Codex, Gemini CLI and other coding agents you already use: a Thread and a Worktree for each task, review and undo for every turn.
+Cursio is an ADE, an agentic development environment, for Claude Code, Codex, Gemini CLI and the other coding agents you already use: each has its Thread and its own terminal one key away, and they sit side by side, in tabs or floating.
 
-It is an alpha, free and open source (Apache-2.0), for Macs with Apple silicon and macOS 15 or newer; there is a first build for Windows 11.
+It is an alpha, free and open source (Apache-2.0), fast and native, written in Rust, for Macs with Apple silicon and macOS 15 or newer; there is a first build for Windows 11.
 
 Try it and tell me what is missing: https://github.com/zuevrs/cursio/releases
 ```

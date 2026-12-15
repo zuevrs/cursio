@@ -5,15 +5,15 @@ commands at the end, and reads the two pinned texts and the ten issues before th
 
 ## The About box
 
-**Description** (the README's own two sentences, 242 characters; the limit is 350):
+**Description** (the README's own three sentences, 332 characters; the limit is 350):
 
 ```
-Cursio is an agentic development environment for the agents you already use: Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity and eight more coding agents, with a Thread and a git Worktree for each task, and review and undo for every turn. It is an app for the Mac, and there is a first build for Windows 11.
+Cursio is an ADE for the agents you already use: Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity and eight more coding agents. Each has its Thread and its own terminal one key away, and you keep them side by side, in tabs or floating. It is fast and native, written in Rust, for the Mac and for Windows 11 (a first build).
 ```
 
 **Website:** `https://cursio.dev`
 
-**Topics** (18; the limit is 20): `rust`, `gpui`, `macos`, `agentic-coding`, `developer-tools`, `coding-agents`, `claude-code`, `codex`, `gemini-cli`, `opencode`,
+**Topics** (19; the limit is 20): `rust`, `gpui`, `macos`, `windows`, `agentic-coding`, `developer-tools`, `coding-agents`, `claude-code`, `codex`, `gemini-cli`, `opencode`,
 `cursor-agent`, `ai-agents`, `agent-orchestration`, `developer-tools`, `native-app`, `agentic-coding`, `mcp`, `acp`.
 
 **Features:** Issues on. Discussions on. Private vulnerability reporting stays on, because `SECURITY.md` sends people to it.
@@ -245,8 +245,8 @@ Check the disk image with `shasum -a 256 -c Cursio-VERSION-arm64.dmg.sha256` in 
 
 ```sh
 gh repo edit zuevrs/cursio --homepage https://cursio.dev --enable-discussions \
-  --description "Cursio is an agentic development environment for the agents you already use: Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity and eight more coding agents, with a Thread and a git Worktree for each task, and review and undo for every turn. It is an app for the Mac, and there is a first build for Windows 11." \
-  --add-topic rust --add-topic gpui --add-topic macos --add-topic agentic-coding --add-topic developer-tools --add-topic coding-agents \
+  --description "Cursio is an ADE for the agents you already use: Claude Code, Codex, Gemini CLI, Cursor Agent, Antigravity and eight more coding agents. Each has its Thread and its own terminal one key away, and you keep them side by side, in tabs or floating. It is fast and native, written in Rust, for the Mac and for Windows 11 (a first build)." \
+  --add-topic rust --add-topic gpui --add-topic macos --add-topic windows --add-topic agentic-coding --add-topic developer-tools --add-topic coding-agents \
   --add-topic claude-code --add-topic codex --add-topic gemini-cli --add-topic opencode --add-topic cursor-agent --add-topic ai-agents \
   --add-topic agent-orchestration --add-topic developer-tools --add-topic native-app --add-topic agentic-coding --add-topic mcp --add-topic acp
 gh label create "agent: Claude Code" --repo zuevrs/cursio --color ededed --description "Concerns Claude Code"
