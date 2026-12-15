@@ -27,6 +27,7 @@ use futures::channel::mpsc::unbounded;
 use gpui_kit::{ClipboardItem, Context, EventEmitter, Task};
 use log::info;
 use std::borrow::Cow;
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -360,6 +361,10 @@ pub struct Terminal {
     id: u32,
     sink: Arc<Sink>,
     inbox: Arc<std::sync::Mutex<Vec<Incoming>>>,
+    /// What was taken from the inbox and is not applied yet: the rest of a burst, in the order that it came, with what came after it behind (`flush_incoming_within`).
+    rest: VecDeque<Incoming>,
+    /// The vector that the inbox was swapped for when it was taken: empty, with the room it had, so that the reader fills the inbox again without asking for that room again.
+    spare: Vec<Incoming>,
     link: Link,
     wake_pending: Arc<AtomicBool>,
     scrollback: usize,
@@ -808,6 +813,8 @@ impl Terminal {
             id,
             sink,
             inbox,
+            rest: VecDeque::new(),
+            spare: Vec::new(),
             link: Link::Live,
             wake_pending,
             scrollback,
@@ -3493,57 +3500,54 @@ impl Terminal {
     }
 
     /// Applies any incoming terminal, notice, or chat events that have arrived in the inbox without waiting for the
-    /// 3-millisecond batching timer of `pump`.
+    /// 3-millisecond batching timer of `pump`, and what is left of a burst that the pump is still taking.
     pub fn flush_incoming(&mut self, cx: &mut Context<Self>) {
         if !self.light {
             apply_restored_offset(self.id, &self.term);
         }
-        let batch = self
-            .inbox
-            .lock()
-            .map(|mut inbox| std::mem::take(&mut *inbox))
-            .unwrap_or_default();
-        if !batch.is_empty() {
-            self.handle_events(batch, cx);
+        self.take_inbox();
+        if self.rest.is_empty() {
+            return;
         }
+        let batch: Vec<Incoming> = self.rest.drain(..).collect();
+        self.sink.took(batch.iter().map(inbox_weight).sum());
+        self.handle_events(batch, cx);
     }
 
-    /// `flush_incoming` for the pane's pump: what came is applied in order for `budget` at most, and what is left stands at the front of the inbox for the next slice. A saved Thread told
+    /// Moves what the reader put into the inbox behind the rest of the burst that still waits. The inbox is swapped for the spare vector, which is empty and has the room that the inbox had, so
+    /// that the reader goes on filling it without asking for that room again, and the rest of a burst is never copied into a new vector, however long it is.
+    fn take_inbox(&mut self) {
+        if let Ok(mut inbox) = self.inbox.lock() {
+            std::mem::swap(&mut *inbox, &mut self.spare);
+        }
+        self.rest.extend(self.spare.drain(..));
+    }
+
+    /// `flush_incoming` for the pane's pump: what came is applied in order for `budget` at most, and what is left waits in `rest` for the next slice. A saved Thread told
     /// again from its first row is one burst of tens of thousands of events, and all of them were applied before the window drew or took a key. The clock is looked at after each chunk,
     /// which is bounded by the number of its events and by the bytes of their text (`chunk_length`). At least one chunk of events is always applied, so that a budget of nothing still
-    /// makes way. Whether some events are left.
+    /// makes way. What came while a slice ran stands behind what was left of the burst. Whether some events are left.
     fn flush_incoming_within(&mut self, budget: Duration, cx: &mut Context<Self>) -> bool {
         if !self.light {
             apply_restored_offset(self.id, &self.term);
         }
-        let batch = self
-            .inbox
-            .lock()
-            .map(|mut inbox| std::mem::take(&mut *inbox))
-            .unwrap_or_default();
-        if batch.is_empty() {
+        self.take_inbox();
+        if self.rest.is_empty() {
             return false;
         }
         let began = Instant::now();
-        let mut rest = batch.into_iter();
         loop {
-            let length = chunk_length(rest.as_slice().iter().map(inbox_weight));
-            let chunk: Vec<Incoming> = rest.by_ref().take(length).collect();
+            let length = chunk_length(self.rest.iter().map(inbox_weight));
+            let chunk: Vec<Incoming> = self.rest.drain(..length).collect();
+            self.sink.took(chunk.iter().map(inbox_weight).sum());
             self.handle_events(chunk, cx);
-            if rest.len() == 0 {
+            if self.rest.is_empty() {
                 return false;
             }
             if began.elapsed() >= budget {
-                break;
+                return true;
             }
         }
-        let left: Vec<Incoming> = rest.collect();
-        if let Ok(mut inbox) = self.inbox.lock() {
-            // What came while the slice ran stands behind what was left of the burst.
-            let later = std::mem::replace(&mut *inbox, left);
-            inbox.extend(later);
-        }
-        true
     }
 
 }

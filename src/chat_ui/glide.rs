@@ -424,11 +424,18 @@ fn with_the_part_before(first: usize, from: usize) -> usize {
 /// The answer that is cut into a row for each block for the first time is another case: its one row becomes a part, and the blocks that the one row held are in view already (`first_cut` says
 /// how many of them there were, for the item). The rows after those are new: they came, and glide in as the parts of an answer in parts do. Where it is not known (`first_cut` says none), the cut is
 /// no row that came.
+#[cfg(test)]
 pub(super) fn parts_that_came(before: &[RowEntry], after: &[RowEntry], lead: usize, first_cut: impl Fn(usize) -> Option<usize>) -> std::ops::Range<usize> {
-    let at = lead + before.len();
-    let Some(first) = after.get(before.len()) else { return at..at };
-    let Some(last) = before.last().filter(|last| last.ix == first.ix) else { return at..at };
-    let added = after[before.len()..].iter().take_while(|row| row.ix == first.ix).count();
+    parts_that_came_from(0, before, after, lead, first_cut)
+}
+
+/// `parts_that_came`, where `before` are only the rows from the place `shared` on of the rows that stood: the rows before that place were not made again, and are the first of `after`.
+pub(super) fn parts_that_came_from(shared: usize, before: &[RowEntry], after: &[RowEntry], lead: usize, first_cut: impl Fn(usize) -> Option<usize>) -> std::ops::Range<usize> {
+    let was = shared + before.len();
+    let at = lead + was;
+    let Some(first) = after.get(was) else { return at..at };
+    let Some(last) = before.last().or_else(|| shared.checked_sub(1).and_then(|prev| after.get(prev))).filter(|last| last.ix == first.ix) else { return at..at };
+    let added = after[was..].iter().take_while(|row| row.ix == first.ix).count();
     let Some(held) = (if last.parts_len > 1 { Some(0) } else { first_cut(first.ix).map(|blocks| blocks.saturating_sub(1)) }) else { return at..at };
     if held >= added {
         return at..at;
@@ -439,16 +446,23 @@ pub(super) fn parts_that_came(before: &[RowEntry], after: &[RowEntry], lead: usi
 /// The list rows that came as further parts of an answer that was already cut into rows, when they were put in before the rows that follow it: the turn ended
 /// while the last words of the answer were still being let out, so the footer of the turn is a row already and the next block of the answer is laid out above it
 /// (`lead` and `first_cut` are as in `parts_that_came`). Empty where what changed is not that.
+#[cfg(test)]
 pub(super) fn parts_that_came_before_rows(before: &[RowEntry], after: &[RowEntry], lead: usize, first_cut: impl Fn(usize) -> Option<usize>) -> std::ops::Range<usize> {
+    parts_that_came_before_rows_from(0, before, after, lead, first_cut)
+}
+
+/// `parts_that_came_before_rows`, where `before` are only the rows from the place `shared` on of the rows that stood (see `parts_that_came_from`).
+pub(super) fn parts_that_came_before_rows_from(shared: usize, before: &[RowEntry], after: &[RowEntry], lead: usize, first_cut: impl Fn(usize) -> Option<usize>) -> std::ops::Range<usize> {
     let same = |a: &RowEntry, b: &RowEntry| a.ix == b.ix && a.part == b.part;
-    let front = before.iter().zip(after).take_while(|(a, b)| same(a, b)).count();
-    let back = before[front..].iter().rev().zip(after[front..].iter().rev()).take_while(|(a, b)| same(a, b)).count();
+    let was = shared + before.len();
+    let front = shared + before.iter().zip(after.iter().skip(shared)).take_while(|(a, b)| same(a, b)).count();
+    let back = before[front - shared..].iter().rev().zip(after[front..].iter().rev()).take_while(|(a, b)| same(a, b)).count();
     let came = after.len().saturating_sub(front + back);
     let at = lead + front;
     // Rows were put in the middle and none went, and the rows before them end with an answer: one that was in parts, or one that is cut into parts now.
-    let Some(answer) = front.checked_sub(1).map(|last| before[last]) else { return at..at };
+    let Some(answer) = front.checked_sub(1).map(|last| if last < shared { after[last] } else { before[last - shared] }) else { return at..at };
     let Some(held) = (if answer.parts_len > 1 { Some(0) } else { first_cut(answer.ix).map(|blocks| blocks.saturating_sub(1)) }) else { return at..at };
-    if front + back != before.len() || !after[front..front + came].iter().all(|row| row.ix == answer.ix) || held >= came {
+    if front + back != was || !after[front..front + came].iter().all(|row| row.ix == answer.ix) || held >= came {
         return at..at;
     }
     at + held..at + came
@@ -1089,6 +1103,48 @@ mod tests {
         assert_eq!(parts_that_came(&whole, &[row(0, 0, 1), row(1, 0, 2), row(1, 1, 2)], 0, held(2)), 2..2, "it held both: the second row is a block that was in view");
         assert_eq!(parts_that_came(&whole, &[row(0, 0, 1), row(1, 0, 4), row(1, 1, 4), row(1, 2, 4), row(1, 3, 4)], 0, held(2)), 3..5, "it held two: the third and the fourth are new");
         assert_eq!(parts_that_came(&whole, &[row(0, 0, 1), row(1, 0, 2), row(1, 1, 2)], 0, |ix| (ix == 0).then_some(1)), 2..2, "what is known of another item says nothing of this one");
+    }
+
+    #[test]
+    fn the_rows_that_came_are_the_same_whether_the_rows_that_were_not_made_again_are_held_or_not() {
+        let row = |ix, part, parts_len| RowEntry { ix, part, parts_len, sig: 0 };
+        let alphabet = [row(0, 0, 1), row(1, 0, 1), row(1, 0, 2), row(1, 1, 2), row(1, 2, 3), row(2, 0, 1)];
+        // Every list of up to `most` rows of the alphabet.
+        let lists = |most: usize| {
+            let mut all: Vec<Vec<RowEntry>> = vec![Vec::new()];
+            let mut last: Vec<Vec<RowEntry>> = vec![Vec::new()];
+            for _ in 0..most {
+                last = last.iter().flat_map(|list| alphabet.iter().map(move |next| [&list[..], &[*next][..]].concat())).collect();
+                all.extend(last.iter().cloned());
+            }
+            all
+        };
+        let held = |blocks: usize| move |ix: usize| (ix == 1).then_some(blocks);
+        let mut checked = 0;
+        for before in lists(3) {
+            for shared in 0..=before.len() {
+                for more in lists(3) {
+                    let after = [&before[..shared], &more[..]].concat();
+                    for lead in [0, 2] {
+                        let tail = &before[shared..];
+                        assert_eq!(parts_that_came_from(shared, tail, &after, lead, none), parts_that_came(&before, &after, lead, none), "{before:?} to {after:?} sharing {shared}");
+                        assert_eq!(parts_that_came_from(shared, tail, &after, lead, held(1)), parts_that_came(&before, &after, lead, held(1)), "{before:?} to {after:?} sharing {shared}, held");
+                        assert_eq!(
+                            parts_that_came_before_rows_from(shared, tail, &after, lead, none),
+                            parts_that_came_before_rows(&before, &after, lead, none),
+                            "{before:?} to {after:?} sharing {shared}, before the rows"
+                        );
+                        assert_eq!(
+                            parts_that_came_before_rows_from(shared, tail, &after, lead, held(2)),
+                            parts_that_came_before_rows(&before, &after, lead, held(2)),
+                            "{before:?} to {after:?} sharing {shared}, before the rows, held"
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 100_000, "{checked}");
     }
 
     #[gpui_kit::test]

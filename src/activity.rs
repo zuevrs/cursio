@@ -9,7 +9,7 @@
 //! characters, `line` at most 40, `card` two lines). `Stand` and `rank` are the one order of what a person looks at first.
 
 use crate::acp::Detail;
-use crate::chat::{AskKind, Item, Tool, ToolState};
+use crate::chat::{Ask, AskKind, Item, Tool, ToolState};
 use crate::deed_voice::Call;
 use crate::facts::{cut_chars, cut_middle};
 use crate::wire::AgentState;
@@ -969,10 +969,15 @@ impl Doing {
     /// The act it is at, or was last at, in words: `Reading src/lib.rs`, for the list of a tab's last steps. Thinking is no step, and
     /// what it asks is said by the card of what asks.
     pub fn act_words(&self) -> Option<String> {
-        match self.now.as_ref()? {
-            now @ Now::At { .. } => Some(now_words(now, Size::Card)),
-            _ => None,
-        }
+        act_words_of(self.now.as_ref())
+    }
+}
+
+/// `Doing::act_words`, of what is going on (`now_of_items`) where the rest of the doing is not asked.
+pub fn act_words_of(now: Option<&Now>) -> Option<String> {
+    match now? {
+        now @ Now::At { .. } => Some(now_words(now, Size::Card)),
+        _ => None,
     }
 }
 
@@ -1113,16 +1118,7 @@ pub fn of_items(items: &[Item], working: bool) -> Doing {
                 }
             }
             Item::Thought(_) => tally.note(Verb::Think),
-            Item::Ask(ask) if ask.answer.is_none() => {
-                asks = Some(match ask.what {
-                    AskKind::Permission => match Call::of_ask(turn, ask) {
-                        Some(call) => Now::Approval(one_line(&call.what(), KEPT)),
-                        None => Now::Approval(one_line(&ask.title, KEPT)),
-                    },
-                    AskKind::Question => Now::Asks(one_line(&ask.title, KEPT)),
-                    AskKind::Plan => Now::Asks(tr!("approve the plan").to_string()),
-                });
-            }
+            Item::Ask(ask) if ask.answer.is_none() => asks = Some(now_asking(turn, ask)),
             _ => {}
         }
     }
@@ -1139,6 +1135,58 @@ pub fn of_items(items: &[Item], working: bool) -> Doing {
         (None, None) => None,
     };
     Doing { now, tally, lapse: None }
+}
+
+/// What an agent says it does while it waits for the answer to `ask`, which stands in `turn`.
+fn now_asking(turn: &[Item], ask: &Ask) -> Now {
+    match ask.what {
+        AskKind::Permission => match Call::of_ask(turn, ask) {
+            Some(call) => Now::Approval(one_line(&call.what(), KEPT)),
+            None => Now::Approval(one_line(&ask.title, KEPT)),
+        },
+        AskKind::Question => Now::Asks(one_line(&ask.title, KEPT)),
+        AskKind::Plan => Now::Asks(tr!("approve the plan").to_string()),
+    }
+}
+
+/// What `of_items` says is going on (`Doing::now`) and nothing of what the turn has done: the question that waits for its answer, else the call that began last of those that go on. It is read
+/// from the end of the turn and counts none of the calls that ended, so a turn of a thousand calls asks the allocator for no more than one of ten. The line under the rows, the pill over the
+/// field and the chips ask it in every frame, and none of them says what the turn has done.
+pub fn now_of_items(items: &[Item], working: bool) -> Option<Now> {
+    let from = items.len().saturating_sub(TURN);
+    let turn = &items[from..];
+    let start = turn.iter().rposition(|item| matches!(item, Item::User { .. })).map_or(0, |at| at + 1);
+    let turn = &turn[start..];
+    let waiting = turn.iter().rev().find_map(|item| match item {
+        Item::Ask(ask) if ask.answer.is_none() => Some(ask),
+        _ => None,
+    });
+    if let Some(ask) = waiting {
+        return Some(now_asking(turn, ask));
+    }
+    let refused = refused_calls(turn);
+    let mut going: Vec<&Tool> = Vec::new();
+    for item in turn.iter().rev() {
+        if let Item::Tool(tool) = item
+            && tool.parent.is_none()
+            && tool.state == ToolState::Running
+            && !refused.contains(tool.id.as_str())
+        {
+            going.push(tool);
+            if going.len() == RUNNING {
+                break;
+            }
+        }
+    }
+    match going.first() {
+        Some(last) => {
+            let act = Act::of_tool(last);
+            let same = going.iter().filter(|tool| Act::of_tool(tool).verb == act.verb).count() as u32;
+            Some(Now::At { act, same })
+        }
+        None if working => Some(Now::Thinking),
+        None => None,
+    }
 }
 
 /// The ids of the calls of `turn` that a refused permission stands for: the agent asked leave to run them and the answer was no (`Skip`, Escape, `Reject`), so they did not run. The window pairs
@@ -1249,9 +1297,41 @@ fn looks_as(tool: &Tool) -> Option<Verb> {
     if tool.kind != "execute" || went_badly(tool) {
         return None;
     }
-    Some(match inspection(&object_of(&tool.kind, &tool.title))?.0 {
-        Looks::Read => Verb::Read,
-        Looks::List | Looks::Search => Verb::Search,
+    command_looks(&tool.title)
+}
+
+/// How many commands `command_looks` keeps the answer for, and the longest title that it keeps one for: a window of a turn holds a few thousand calls, and a script of many lines is not one that is asked again.
+const COMMANDS_KEPT: usize = 8192;
+const LONGEST_KEPT: usize = 512;
+
+thread_local! {
+    /// What a command that was asked about says it is (`command_looks`), by its title.
+    static COMMANDS: std::cell::RefCell<std::collections::HashMap<String, Option<Verb>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// What the title of a command call says it does, where it only looks (`looks_as`). The words of a title do not change, and the turn that is at work is read again for every call that comes (the
+/// counts of the rail, the kinds of the tools it ran): the same few thousand titles were taken apart each time, a dozen requests of the allocator for each. They are taken apart once.
+fn command_looks(title: &str) -> Option<Verb> {
+    let looks = |title: &str| {
+        inspection(&object_of("execute", title)).map(|(looks, _)| match looks {
+            Looks::Read => Verb::Read,
+            Looks::List | Looks::Search => Verb::Search,
+        })
+    };
+    if title.len() > LONGEST_KEPT {
+        return looks(title);
+    }
+    COMMANDS.with(|kept| {
+        if let Some(known) = kept.borrow().get(title) {
+            return *known;
+        }
+        let said = looks(title);
+        let mut kept = kept.borrow_mut();
+        if kept.len() >= COMMANDS_KEPT {
+            kept.clear();
+        }
+        kept.insert(title.to_string(), said);
+        said
     })
 }
 
@@ -2340,6 +2420,105 @@ mod tests {
             answer: Some(crate::chat::Answer { label: None, ok: true }),
         }));
         assert_eq!(of_items(&[user(), answered], false).now, None);
+    }
+
+    /// Every list of up to `most` rows of `alphabet`.
+    fn lists_of(alphabet: &[Item], most: usize) -> Vec<Vec<Item>> {
+        let mut all: Vec<Vec<Item>> = vec![Vec::new()];
+        let mut last: Vec<Vec<Item>> = vec![Vec::new()];
+        for _ in 0..most {
+            last = last.iter().flat_map(|list| alphabet.iter().map(move |next| list.iter().cloned().chain([next.clone()]).collect())).collect();
+            all.extend(last.iter().cloned());
+        }
+        all
+    }
+
+    #[test]
+    fn what_is_going_on_is_the_same_whether_the_turn_is_read_whole_or_from_its_end() {
+        let ask = |what: AskKind, call: Option<&str>, answer: Option<bool>| {
+            Item::Ask(Box::new(Ask {
+                id: 1,
+                what,
+                title: "run cargo test".into(),
+                details: Vec::new(),
+                offers: Vec::new(),
+                shape: crate::chat::Shape { call: call.map(str::to_string), ..Default::default() },
+                answer: answer.map(|ok| crate::chat::Answer { label: None, ok }),
+            }))
+        };
+        let Item::Tool(mut child) = tool("c1", "execute", "ls", ToolState::Running) else { unreachable!() };
+        child.parent = Some("a1".into());
+        let alphabet = vec![
+            user(),
+            Item::User { text: "later".into(), queued: true, files: Vec::new() },
+            tool("r1", "read", "Read a.rs", ToolState::Running),
+            tool("r2", "execute", "cargo test", ToolState::Running),
+            tool("a1", SUBAGENT, "Task", ToolState::Running),
+            tool("d1", "read", "Read b.rs", ToolState::Done),
+            Item::Tool(child),
+            ask(AskKind::Permission, Some("r2"), None),
+            ask(AskKind::Permission, Some("r2"), Some(false)),
+            ask(AskKind::Question, None, None),
+            Item::Thought("hm".into()),
+            Item::Said("text".into()),
+        ];
+        let mut says = std::collections::HashSet::new();
+        for items in lists_of(&alphabet, 4) {
+            for working in [true, false] {
+                let now = now_of_items(&items, working);
+                assert_eq!(now, of_items(&items, working).now, "working {working}, after {items:?}");
+                says.insert(now.as_ref().map(std::mem::discriminant));
+            }
+        }
+        assert!(says.len() >= 4, "the rows made few kinds of what is going on: {}", says.len());
+        // A turn that is longer than what is read of a chat is read through its last rows, and what goes on in them is what is said.
+        let mut long: Vec<Item> = vec![tool("far", "read", "Read far.rs", ToolState::Running)];
+        long.extend((0..TURN).map(|n| tool(&format!("t{n}"), "read", "Read a.rs", ToolState::Done)));
+        long.push(tool("near", "execute", "cargo build", ToolState::Running));
+        assert_eq!(now_of_items(&long, true), of_items(&long, true).now);
+        assert_eq!(now_of_items(&long, true), Some(Now::At { act: act(Verb::Run, "cargo build"), same: 1 }));
+    }
+
+    #[test]
+    fn what_is_going_on_asks_the_allocator_for_the_same_in_a_turn_of_any_length() {
+        use crate::testkit::alloc::asked_in;
+        let turn = |calls: usize| -> Vec<Item> {
+            let mut items = vec![user()];
+            items.extend((0..calls).map(|n| tool(&format!("t{n}"), "execute", &format!("cargo build -p crate{n}"), ToolState::Done)));
+            items.push(tool("last", "read", "Read src/lib.rs", ToolState::Running));
+            items
+        };
+        let ask_of = |calls: usize| {
+            let items = turn(calls);
+            let (now, asked) = asked_in(|| now_of_items(&items, true));
+            assert_eq!(now, Some(Now::At { act: act(Verb::Read, "src/lib.rs"), same: 1 }));
+            asked
+        };
+        let (short, long) = (ask_of(20), ask_of(2000));
+        assert!(long.requests <= short.requests && long.bytes <= short.bytes + 64, "a turn of 2000 calls asks for more than one of 20: {short:?} against {long:?}");
+    }
+
+    #[test]
+    fn the_kinds_of_a_turn_that_was_read_before_are_found_again_without_taking_its_commands_apart() {
+        use crate::testkit::alloc::asked_in;
+        let turn = |calls: usize| -> Vec<Item> {
+            let mut items = vec![user()];
+            items.extend((0..calls).map(|n| tool(&format!("t{n}"), "execute", &format!("cargo build -p crate{n}"), ToolState::Done)));
+            items.push(tool("look", "execute", "rg -n needle src", ToolState::Done));
+            items.push(tool("edit", "edit", "Edit src/lib.rs", ToolState::Done));
+            items
+        };
+        let kinds_of = |calls: usize| {
+            let items = turn(calls);
+            let (first, cold) = asked_in(|| turn_kinds(&items));
+            let (again, warm) = asked_in(|| turn_kinds(&items));
+            assert_eq!(first, ["execute", "search", "edit"]);
+            assert_eq!(again, first);
+            (cold, warm)
+        };
+        let ((cold_short, warm_short), (cold_long, warm_long)) = (kinds_of(20), kinds_of(1000));
+        assert!(cold_long.requests > cold_short.requests + 500, "each command is taken apart once: {cold_short:?} then {cold_long:?}");
+        assert!(warm_long.requests <= warm_short.requests && warm_long.bytes <= warm_short.bytes, "a turn of 1000 calls asks for more than one of 20 once it was read: {warm_short:?} against {warm_long:?}");
     }
 
     #[test]

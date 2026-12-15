@@ -1,7 +1,7 @@
 //! A long Thread's rows are written to their file and read back by several threads, each a stretch of the rows, and everything comes out as it does when one pass does it all: the same
 //! bytes, the same rows under the same numbers, the same quiet notes for what a damaged file cannot give. The window's own thread asks little of the allocator while it waits.
 
-use super::filed_rows::{lines_of, lines_read, threads_for, written, STRETCH, UNREADABLE};
+use super::filed_rows::{lines_of, lines_read, threads_for, written_to, STRETCH, UNREADABLE};
 use super::{Detail, How, Item, Rows, Tool, ToolState};
 use crate::testkit::alloc::asked_in;
 use crate::testkit::scratch::Scratch;
@@ -37,6 +37,35 @@ fn kept_here(row: &Item) -> bool {
     matches!(row, Item::Checkpoint { .. })
 }
 
+/// What a file that takes the rows is given, the pieces one by one: the bytes in the order they came, and the biggest piece.
+#[derive(Default)]
+struct Pieces {
+    bytes: Vec<u8>,
+    biggest: usize,
+    count: usize,
+}
+
+impl std::io::Write for Pieces {
+    fn write(&mut self, piece: &[u8]) -> std::io::Result<usize> {
+        self.bytes.extend_from_slice(piece);
+        self.biggest = self.biggest.max(piece.len());
+        self.count += 1;
+        Ok(piece.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What the rows put into a file, and the numbers of the rows that no line can say. MENDED to the new fact that the rows go into the file a wave of stretches at a time (`written_to`) and are
+/// no longer made into one text of all of them: the test puts the pieces together and says the same of the bytes as before.
+fn written(rows: &[Item]) -> (Vec<u8>, Vec<usize>) {
+    let mut file = Pieces::default();
+    let kept_at = written_to(&mut file, rows).unwrap();
+    (file.bytes, kept_at)
+}
+
 fn the_file_of(folder: &Path) -> std::path::PathBuf {
     let mut names: Vec<_> = std::fs::read_dir(folder).unwrap().flatten().map(|entry| entry.path()).collect();
     names.sort();
@@ -48,12 +77,24 @@ fn the_rows_of_a_long_thread_are_written_by_several_threads_and_say_what_one_pas
     for count in [STRETCH * 2, STRETCH * 2 + 1, STRETCH * 3 + 7, STRETCH * 9 + 5, STRETCH * 20] {
         let rows = long_rows(count);
         assert!(threads_for(count) >= 2, "{count} rows are enough for stretches");
-        let (text, kept_at) = written(&rows).unwrap();
+        let (text, kept_at) = written(&rows);
         let (one_pass, one_pass_kept) = lines_of(&rows, 0).unwrap();
         assert!(text == one_pass, "{count} rows: the lines are the same bytes in the same order");
         assert_eq!(kept_at, one_pass_kept, "{count} rows: the numbers of the rows that no line can say");
         assert_eq!(kept_at, (0..count).filter(|at| kept_here(&rows[*at])).collect::<Vec<_>>());
     }
+}
+
+#[test]
+fn the_rows_of_a_long_thread_go_into_their_file_a_stretch_at_a_time_and_never_as_one_piece_of_all_of_them() {
+    // A file that was handed the whole text of a Thread in one piece held all of it in memory, twice, while it was written (the stretches, and the text that they were joined into).
+    let count = STRETCH * 20;
+    let rows = long_rows(count);
+    let mut file = Pieces::default();
+    written_to(&mut file, &rows).unwrap();
+    assert!(file.count >= 20, "a piece for each of the {} stretches at least, and not one for all: {} pieces", count / STRETCH, file.count);
+    assert!(file.biggest * 10 < file.bytes.len(), "no piece is a tenth of the file or more: the biggest is {} of {} bytes", file.biggest, file.bytes.len());
+    assert!(file.bytes == lines_of(&rows, 0).unwrap().0, "and the pieces say what one pass says, in its order");
 }
 
 #[test]

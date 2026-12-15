@@ -1,6 +1,6 @@
 //! What a pane's pump does with a burst of events that came at once, such as a saved Thread told again from its first row (`Terminal::flush_incoming_within`): the events are applied in
-//! the order they came, a slice at a time, what is left waits at the front of the inbox, and what comes in between stands behind it. The rule is pinned by what is applied after each slice
-//! and never by how long it took.
+//! the order they came, a slice at a time, what is left waits in the pane ahead of whatever comes in between, and a sender that is faster than the window is held back to a named size of
+//! chat text that nobody has applied yet (`Proxy::wait_for_room`). The rule is pinned by what is applied after each slice and never by how long it took.
 
 use super::*;
 use crate::chat::{Event, Item};
@@ -36,8 +36,13 @@ fn put_in_inbox(cx: &mut TestAppContext, terminal: &Entity<Terminal>, names: imp
     });
 }
 
+/// How many events wait to be applied: the rest of the burst that the pane holds, and what the reader put into the inbox after it. MENDED to the new fact that what is left of a burst waits in
+/// the pane and is no longer put back at the front of the inbox: the count is of both, and the rule that is pinned (nothing is lost, the order is kept) is the same.
 fn waiting(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> usize {
-    cx.update(|cx| terminal.read(cx).inbox.lock().expect("the inbox").len())
+    cx.update(|cx| {
+        let terminal = terminal.read(cx);
+        terminal.rest.len() + terminal.inbox.lock().expect("the inbox").len()
+    })
 }
 
 /// The words of the messages that the Thread holds, in order.
@@ -163,4 +168,60 @@ fn a_burst_of_long_events_is_applied_a_chunk_of_bytes_at_a_time_in_order(cx: &mu
     assert!(!slice(cx, &terminal, Duration::ZERO), "the last two make the last chunk, and nothing is left");
     assert_eq!(said(cx, &terminal), burst, "every event is in, once and in order");
     assert_eq!(waiting(cx, &terminal), 0);
+}
+
+/// A sender that is faster than the window: it asks the reader's question for room before each event, as the reader does before each frame, and puts the event in at once. It says the most
+/// that was waiting unapplied after any event, which is what a Thread told again fills the inbox with where nobody asks.
+fn fast_sender(proxy: Proxy, events: usize, most: usize, padding: usize) -> std::thread::JoinHandle<usize> {
+    std::thread::spawn(move || {
+        let mut peak = 0;
+        for at in 0..events {
+            proxy.wait_for_room(most, Duration::from_secs(60));
+            let event = Event::User { text: format!("fast {at}{}", " ".repeat(padding)), queued: false, files: Vec::new() };
+            proxy.send(Incoming::Chat(serde_json::to_string(&event).expect("an event is JSON")));
+            peak = peak.max(proxy.unapplied());
+        }
+        peak
+    })
+}
+
+#[gpui_kit::test]
+fn a_sender_that_is_faster_than_the_window_is_held_to_a_named_size_and_none_of_what_it_says_is_lost(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(94, cx);
+    begin(cx, &terminal);
+    let proxy = cx.update(|cx| terminal.read(cx).sink.proxy_for_test());
+    let (events, padding, most) = (2_000, 1_000, 64 * 1024);
+    let sender = fast_sender(proxy.clone(), events, most, padding);
+    // The window takes one chunk a slice, and the sender has no work between its events: left alone it has said all of the two megabytes before the window has applied a tenth of them.
+    while !sender.is_finished() {
+        slice(cx, &terminal, Duration::ZERO);
+    }
+    let peak = sender.join().expect("the sender ran to its end");
+    while slice(cx, &terminal, Duration::ZERO) {}
+
+    let one_event = padding + 200;
+    assert!(peak <= most + one_event, "{peak} bytes of chat text waited at once: the size that the reader holds to is {most}, and one event more");
+    let said = said(cx, &terminal);
+    assert_eq!(said.len(), events, "every event is heard");
+    assert!(said.iter().enumerate().all(|(at, text)| text.trim_end() == format!("fast {at}")), "once, and in the order that it was said");
+    assert_eq!(proxy.unapplied(), 0, "and nothing is left counted when the window has taken up all of it");
+}
+
+#[test]
+fn the_reader_holds_back_only_while_more_is_unapplied_than_the_named_size_and_ends_the_wait_at_its_patience() {
+    let (tx, _rx) = unbounded();
+    let proxy = Proxy::buffered(tx, Arc::default(), Arc::default());
+    assert!(proxy.wait_for_room(100, Duration::from_secs(60)), "nothing waits: the reader does not wait either");
+
+    proxy.send(Incoming::Chat("x".repeat(101)));
+    proxy.send(Incoming::Pty(PtyEvent::Title("a title weighs nothing".into())));
+    assert_eq!(proxy.unapplied(), 101, "the text of a chat event is counted, and no other event");
+    let began = Instant::now();
+    assert!(!proxy.wait_for_room(100, Duration::from_millis(30)), "over the size, and nobody takes it up: the patience ends the wait, and the reader goes on");
+    assert!(began.elapsed() >= Duration::from_millis(30), "and it waited for as long as it was to");
+
+    proxy.took(2);
+    assert!(proxy.wait_for_room(100, Duration::from_secs(60)), "a window that took up a little has made room: no wait");
+    proxy.took(1_000_000);
+    assert_eq!(proxy.unapplied(), 0, "what was never counted (a test fills the inbox by hand) does not take the count below nothing");
 }

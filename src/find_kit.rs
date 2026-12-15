@@ -255,7 +255,11 @@ impl Matcher {
                 }
                 places
             }
-            How::Folded(needle) => spans_of(text, &needle.chars().map(fold).collect::<Vec<char>>(), true, false),
+            How::Folded(needle) => {
+                let mut places = Vec::new();
+                walk_spans(text, needle.chars().map(fold), true, false, |place| places.push(place));
+                places
+            }
             How::Whole { needle, folded } => spans_of(text, needle, *folded, true),
             How::Pattern { regex, whole } => regex
                 .find_iter(text)
@@ -263,6 +267,46 @@ impl Matcher {
                 .map(|hit| hit.range())
                 .collect(),
         }
+    }
+
+    /// How many places `places` finds in `text`, counted without making the list of them: a bar that only counts (the find in a long Thread asks it of every answer that says the words, for each letter that is typed)
+    /// asks this one. Where the words have a line break in them, or are a pattern (which may reach over lines), the list is made and counted.
+    pub fn count_places(&self, text: &str) -> usize {
+        let in_line = |line: &str| match &self.how {
+            How::Exact(needle) => {
+                let (mut count, mut from) = (0, 0);
+                while let Some(place) = next_place(line, needle, from) {
+                    from = place.end;
+                    count += 1;
+                }
+                count
+            }
+            How::Folded(needle) => {
+                let mut count = 0;
+                walk_spans(line, needle.chars().map(fold), true, false, |_| count += 1);
+                count
+            }
+            How::Whole { needle, folded } => {
+                let mut count = 0;
+                walk_spans(line, needle.iter().copied(), *folded, true, |_| count += 1);
+                count
+            }
+            How::Nothing | How::Invalid | How::Pattern { .. } => 0,
+        };
+        let by_line = match &self.how {
+            How::Nothing | How::Invalid => return 0,
+            How::Pattern { .. } => false,
+            How::Exact(needle) | How::Folded(needle) => !needle.contains('\n'),
+            How::Whole { needle, .. } => !needle.contains(&'\n'),
+        };
+        if !by_line {
+            return self.places(text).len();
+        }
+        // A line that has no place of its own and says the words (a letter written the other way) is one place as a whole, as `places` has it.
+        text.split('\n').map(|line| match in_line(line) {
+            0 => usize::from(self.says(line)),
+            found => found,
+        }).sum()
     }
 
     /// Every place of `text` that says the words, in the order of the text, for a find that lights them one by one and counts them: where each is (`spans`), and for a line that says the words
@@ -291,8 +335,14 @@ impl Matcher {
 /// only where the match stands by itself (`stands_alone`).
 fn spans_of(text: &str, needle: &[char], folded: bool, whole: bool) -> Vec<Range<usize>> {
     let mut spans = Vec::new();
-    if needle.is_empty() {
-        return spans;
+    walk_spans(text, needle.iter().copied(), folded, whole, |place| spans.push(place));
+    spans
+}
+
+/// `spans_of`, each place given to `found` as it is met, so that a reader that only counts them makes no list of them. The letters of the words come from an iterator that is made again for each place tried.
+fn walk_spans<I: Iterator<Item = char> + Clone>(text: &str, needle: I, folded: bool, whole: bool, mut found: impl FnMut(Range<usize>)) {
+    if needle.clone().next().is_none() {
+        return;
     }
     let mut next = 0;
     for (start, first) in text.char_indices() {
@@ -302,7 +352,7 @@ fn spans_of(text: &str, needle: &[char], folded: bool, whole: bool) -> Vec<Range
         let mut chars = text[start..].chars();
         let mut length = 0;
         let mut last = first;
-        let said = needle.iter().all(|&want| {
+        let said = needle.clone().all(|want| {
             let Some(got) = chars.next() else { return false };
             last = got;
             length += got.len_utf8();
@@ -318,10 +368,9 @@ fn spans_of(text: &str, needle: &[char], folded: bool, whole: bool) -> Vec<Range
         if whole && !stands_alone(text[..start].chars().next_back(), first, last, text[end..].chars().next()) {
             continue;
         }
-        spans.push(start..end);
+        found(start..end);
         next = end;
     }
-    spans
 }
 
 /// Whether `text` has `needle` in it where it stands by itself (`folded`: each letter of the text is made small before it is compared). The text is in the one form (`fold::form`), as the
@@ -491,3 +540,5 @@ mod text_folding_tests;
 mod lines_tests;
 #[cfg(test)]
 mod places_tests;
+#[cfg(test)]
+mod count_tests;

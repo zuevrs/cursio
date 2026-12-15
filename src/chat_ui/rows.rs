@@ -363,27 +363,56 @@ pub(super) fn signatures_from_with_tree(log: &chat::ChatLog, slots: &[Slot], fro
         .collect()
 }
 
-pub(super) fn signatures_from_cut(
+/// The signatures of the rows as they were before a look, as far as the look needs them: how many there were, and the rows themselves from the place that was made again on. The rows before
+/// that place were not touched, so they are not held twice: a word of an answer that is written in a Thread of thousands of turns copies nothing of the turns before.
+pub(super) struct WasSigns {
+    /// The rows before this place are still the first of the list.
+    shared: usize,
+    /// The rows that stood from `shared` on.
+    tail: Vec<u64>,
+}
+
+impl WasSigns {
+    /// All the rows that stood were made again.
+    pub(super) fn whole(old: Vec<u64>) -> Self {
+        Self { shared: 0, tail: old }
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.shared + self.tail.len()
+    }
+
+    /// How many of the first rows are the same in `now` as they were.
+    pub(super) fn kept(&self, now: &[u64]) -> usize {
+        let shared = self.shared.min(now.len());
+        shared + self.tail.iter().zip(now.iter().skip(self.shared)).take_while(|(then, now)| then == now).count()
+    }
+}
+
+/// Makes the signatures again from the first of the last turn (`turn_cut`) on, in the list that is there (`sigs`, the rows from `from`): the rows before the cut are as they were and stay where they
+/// are. What stood from the cut on is given back, for the look to tell what came and what went. Where the cut is not in the list, all of it is made again.
+pub(super) fn signatures_updated(
     log: &chat::ChatLog,
     slots: &[Slot],
     from: usize,
     tree: &chat_tools::Tree,
     turn_cut: usize,
-    prev_sigs: &[u64],
+    sigs: &mut Vec<u64>,
     last_plan: Option<usize>,
-) -> Vec<u64> {
+) -> WasSigns {
     let keep = turn_cut.saturating_sub(from);
-    if keep == 0 || prev_sigs.len() <= keep {
-        return signatures_from_with_tree(log, slots, from, tree);
+    if keep == 0 || sigs.len() <= keep {
+        let whole = signatures_from_with_tree(log, slots, from, tree);
+        return WasSigns::whole(std::mem::replace(sigs, whole));
     }
     let again = log.retry().map(|retry| retry.row);
-    let mut out = Vec::with_capacity(log.items.len().saturating_sub(from));
-    out.extend_from_slice(&prev_sigs[..keep]);
+    let tail = sigs.split_off(keep);
+    sigs.reserve(log.items.len().saturating_sub(turn_cut));
     for (offset, item) in log.items[turn_cut..].iter().enumerate() {
         let at = turn_cut + offset;
-        out.push(signature_at(log, slots, tree, at, item, again, last_plan));
+        sigs.push(signature_at(log, slots, tree, at, item, again, last_plan));
     }
-    out
+    WasSigns { shared: keep, tail }
 }
 
 /// What a queued message says in its line: the first line of its words, or how many files it carries when it has no words.

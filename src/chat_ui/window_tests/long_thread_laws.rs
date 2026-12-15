@@ -3,7 +3,7 @@
 //! long the Thread is, and a Thread that is lived in for a day is long.
 
 use super::follow_and_line::{began, hear};
-use super::long_thread_counts::{Cost, STREAM, Watch, measure, run_long_turn};
+use super::long_thread_counts::{Cost, Line, STREAM, Watch, measure, run_long_turn};
 use super::long_thread_tests::*;
 use super::scroll_scan::*;
 use super::*;
@@ -189,4 +189,64 @@ fn what_the_line_says_of_a_turn_that_the_rows_keep_is_what_a_new_read_of_it_says
         assert_eq!(pill_counts_helpers(&log), several, "after {} rows", fresh.len());
     }
     assert!(with_words >= 30, "the line had words for few of the steps: {with_words}");
+}
+
+/// What a word that streams into the last answer costs once the person has been up to the first message, and the rows of every turn are built (the list was widened to the top).
+fn a_streamed_word_with_every_row_built(cx: &mut TestAppContext, turns: usize) -> Cost {
+    let scene = Scene { name: "law", history: Vec::new(), later: Vec::new(), front: true, find: false };
+    let opened = with_test_calls(Calls::Grouped, || scene.open(cx, BIG));
+    let watch = Watch::new(cx, &opened);
+    let (handle, terminal, view) = (opened.handle, opened.terminal.clone(), opened.view.clone());
+    let batches = history_batches(turns);
+    let events: usize = batches.iter().map(Vec::len).sum();
+    hear(cx, handle, &terminal, &view, before_the_history(events));
+    for batch in batches {
+        hear(cx, handle, &terminal, &view, batch);
+    }
+    hear(cx, handle, &terminal, &view, after_the_history(events));
+    opened.settle(cx, 600);
+    cx.update(|cx| view.update(cx, |view, cx| view.glide_to(0, cx)));
+    opened.settle(cx, 1500);
+    opened.to_the_end(cx);
+    let built = cx.update(|cx| view.read(cx).rows.len());
+    assert!(built > turns * 8, "the rows of the turns were built: {built} rows for {turns} turns");
+    hear(cx, handle, &terminal, &view, vec![user("And the rows after those"), Event::Started, said("First words of another answer ".into(), true)]);
+    opened.settle(cx, 300);
+    measure(cx, &opened, &watch, |cx| {
+        for k in 0..STREAM {
+            opened.pass(cx, FRAME);
+            hear(cx, handle, &terminal, &view, vec![said(format!("token{k} "), false)]);
+        }
+    })
+}
+
+#[gpui_kit::test]
+fn a_word_that_streams_into_the_last_answer_copies_none_of_the_rows_that_were_built_for_the_turns_before_it(cx: &mut TestAppContext) {
+    let (short, long) = (a_streamed_word_with_every_row_built(cx, 100), a_streamed_word_with_every_row_built(cx, 400));
+    for part in [Phase::Sync, Phase::Signs, Phase::Rows] {
+        let (one, other) = (short.phases[part as usize], long.phases[part as usize]);
+        assert!(
+            other.bytes <= one.bytes + (STREAM as u64) * 4 * 1024 && other.requests <= one.requests + (STREAM as u64) * 4,
+            "{}: a word asks for more bytes in a Thread of 400 turns than in one of 100: {one:?} against {other:?}",
+            part.name()
+        );
+    }
+}
+
+/// What one more call of a turn that is at work and has `calls` calls asks of the allocator in each part of the window's work, for one call: a frame is drawn before each, and the events of the
+/// call are told.
+fn one_more_call(cx: &mut TestAppContext, calls: usize) -> Line {
+    let (lines, _) = run_long_turn(cx, calls);
+    lines.into_iter().find(|line| line.op == "long_turn_one_more_call").expect("a call was added to the turn")
+}
+
+#[gpui_kit::test]
+fn one_more_call_asks_the_allocator_for_the_same_in_a_turn_of_sixteen_times_the_calls(cx: &mut TestAppContext) {
+    let (short, long) = (one_more_call(cx, 100), one_more_call(cx, 1_600));
+    let per = |line: &Line, part: Phase| line.cost.phases[part as usize].requests / line.per as u64;
+    // The draw of the frame that follows a change read the whole turn to say what it was doing, and a turn of sixteen times the calls was read sixteen times as long.
+    let (one, other) = (per(&short, Phase::Frame), per(&long, Phase::Frame));
+    assert!(other <= one + one / 4 + 64, "a frame after a call asks for more in a turn of 1,600 calls than in one of 100: {one} against {other} requests");
+    let (one, other) = (short.cost.asked.requests / short.per as u64, long.cost.asked.requests / long.per as u64);
+    assert!(other <= one + one / 4, "one more call asks for more in a turn of 1,600 calls than in one of 100: {one} against {other} requests");
 }

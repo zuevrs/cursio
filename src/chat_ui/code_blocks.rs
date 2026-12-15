@@ -328,7 +328,7 @@ pub(super) struct Site {
 impl Site {
     /// How many places of the words this text has.
     pub(super) fn count(&self, matcher: &Matcher) -> usize {
-        if self.code { super::find_lights::count_lines(&self.words, matcher) } else { matcher.places(&self.words).len() }
+        if self.code { super::find_lights::count_lines(&self.words, matcher) } else { matcher.count_places(&self.words) }
     }
 }
 

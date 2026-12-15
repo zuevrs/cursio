@@ -35,6 +35,8 @@ mod aside_tests;
 #[cfg(test)]
 mod piece_tests;
 #[cfg(test)]
+mod parts_tests;
+#[cfg(test)]
 mod copy_tests;
 #[cfg(test)]
 mod disk_failure_tests;
@@ -104,6 +106,13 @@ pub fn write(path: &Path, bytes: &[u8], mode: Mode) -> Result<()> {
 /// program that holds the file either: it tries the rename for a few milliseconds and says that it could not (`os_fs::rename_over_quick`).
 pub fn write_quick(path: &Path, bytes: &[u8], mode: Mode) -> Result<()> {
     put(path, mode, false, |file| file.write_all(bytes))
+}
+
+/// `write_quick` for a file that is made of parts: `fill` is given the new file and puts the parts into it one after another, and the file takes its place only when `fill` has put in
+/// the last. The whole is never held in memory at once, which is the point where it is tens of megabytes (the rows of a long Thread are written a stretch at a time). A `fill` that fails
+/// leaves the file at `path` as it was and nothing beside it.
+pub fn write_quick_in_parts(path: &Path, mode: Mode, fill: impl FnOnce(&mut dyn std::io::Write) -> Result<()>) -> Result<()> {
+    put(path, mode, false, |file| fill(file))
 }
 
 /// The copy of a file that is kept at `copy` before `file` is replaced or taken away. `bytes` is what `file` holds, as the caller read

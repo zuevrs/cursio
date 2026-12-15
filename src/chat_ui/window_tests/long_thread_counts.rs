@@ -74,6 +74,22 @@ pub(super) fn measure(cx: &mut TestAppContext, opened: &Opened, watch: &Watch, w
     Cost { asked, phases, rows_asked, list_edits, notified: watch.notified.get(), micros }
 }
 
+/// What steps that ran one after another cost together, as the one step that they make.
+fn summed(costs: &[Cost]) -> Cost {
+    let mut total = Cost::default();
+    for cost in costs {
+        total.asked = Asked { bytes: total.asked.bytes + cost.asked.bytes, requests: total.asked.requests + cost.asked.requests };
+        for (all, part) in total.phases.iter_mut().zip(&cost.phases) {
+            *all = Asked { bytes: all.bytes + part.bytes, requests: all.requests + part.requests };
+        }
+        total.rows_asked += cost.rows_asked;
+        total.list_edits += cost.list_edits;
+        total.notified += cost.notified;
+        total.micros += cost.micros;
+    }
+    total
+}
+
 /// One line of the table: what a step cost at a size, as it was run `per` times (frames, words that streamed, steps).
 #[derive(Clone, Debug)]
 pub(super) struct Line {
@@ -373,6 +389,16 @@ pub(super) fn run_long_turn(cx: &mut TestAppContext, calls: usize) -> (Vec<Line>
         }
     });
     step(&mut lines, "long_turn_one_more_call", 10, cost);
+
+    // What the rail and the tabs ask of the Thread for each thing that it is told: what the turn is doing and has done, read from the rows again once for each change (`ChatLog::doing`).
+    let mut reads = Vec::new();
+    for k in 0..10 {
+        hear(cx, handle, &terminal, &view, call_events(calls + 10 + k));
+        reads.push(measure(cx, &opened, &watch, |cx| {
+            cx.update(|cx| terminal.read(cx).chat().map(|log| log.doing().tally.agents));
+        }));
+    }
+    step(&mut lines, "long_turn_rail_reads", 10, summed(&reads));
 
     hear(cx, handle, &terminal, &view, vec![said("First words of an answer ".into(), true)]);
     opened.settle(cx, 300);

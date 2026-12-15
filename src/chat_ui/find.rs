@@ -1310,3 +1310,5 @@ mod sender_tests;
 mod closing_words_tests;
 #[cfg(test)]
 mod places_tests;
+#[cfg(test)]
+mod hit_cost_tests;

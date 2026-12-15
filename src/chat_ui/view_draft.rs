@@ -979,21 +979,22 @@ impl ChatView {
             && self.sigs.len() > turn_cut - from
             && prev_last_plan == now_last_plan
             && prev_last_footer == now_last_footer;
-        let sigs = if can_incremental_from_cut {
-            signatures_from_cut(log, &slots, from, &self.tree, turn_cut, &self.sigs, now_last_plan)
+        // The signatures of the turns before the last stay where they are, and are not copied for each word that comes (`signatures_updated`).
+        let was_sigs = if can_incremental_from_cut {
+            signatures_updated(log, &slots, from, &self.tree, turn_cut, &mut self.sigs, now_last_plan)
         } else {
-            signatures_from_with_tree(log, &slots, from, &self.tree)
+            let whole = signatures_from_with_tree(log, &slots, from, &self.tree);
+            WasSigns::whole(std::mem::replace(&mut self.sigs, whole))
         };
         #[cfg(test)]
         counted::switch(Phase::Sync);
         let waiting = std::mem::replace(&mut self.waiting, waiting_at_end(log));
-        let before = std::mem::replace(&mut self.sigs, sigs.clone());
         // The rows are those of the items from `from` on, so that the ones that came are the items from here.
         if widgets::moves() && !initial_long {
             let now = widgets::now();
-            note_arrivals(&mut self.arrived, before.len(), &sigs, now);
+            note_arrivals(&mut self.arrived, was_sigs.len(), &self.sigs, now);
             // A message that waited and was taken has a row now, where it has no more than the line over the field before.
-            note_taken_from(&mut self.arrived, &log.items, &was.slots, was.at, &slots, from, &sigs, now);
+            note_taken_from(&mut self.arrived, &log.items, &was.slots, was.at, &slots, from, &self.sigs, now);
         }
         // The end of a turn that comes now is stamped with the time it came, whether it is that of this turn or of a replay; so is what the
         // user says (the time of day in the pill that shows over it while it is pointed at). The moment is the one that the row reads as now
@@ -1069,13 +1070,13 @@ impl ChatView {
         let scrolled_up = self.reader_is_away(cx);
         // What waited was taken back: only the rows from the first that is not as it was are told as new, and what was opened stays
         // open. Any other loss of rows is that it began again.
-        let shrank = sigs.len() < before.len();
-        let kept = if shrank { before.iter().zip(&sigs).take_while(|(then, now)| then == now).count() } else { 0 };
+        let shrank = self.sigs.len() < was_sigs.len();
+        let kept = if shrank { was_sigs.kept(&self.sigs) } else { 0 };
         // A note of the window's own that was taken off the end (`retracted`) is taken back as a message that waited is: nothing that was open shuts.
         // The rows that went are counted, not the rows from the first that is not as it was: a row before the note may be drawn another way with the
         // note gone (an answer's copy line stands in the room above the next row, `Slot::over`), and that is no sign that the Thread began again.
         let retracted = std::mem::take(&mut self.retracted);
-        let taken_back = shrank && (before.len() - kept <= waiting || (retracted > 0 && before.len() - sigs.len() <= retracted + waiting));
+        let taken_back = shrank && (was_sigs.len() - kept <= waiting || (retracted > 0 && was_sigs.len() - self.sigs.len() <= retracted + waiting));
         self.unread = if shrank && !taken_back {
             0
         } else {
@@ -1094,11 +1095,11 @@ impl ChatView {
             }
         };
         self.read_mark = Some(mark);
-        let began = shrank && !taken_back || initial_long || (before.is_empty() && from == 0 && log.items.len() > chat_msgs::FIRST);
+        let began = shrank && !taken_back || initial_long || (was_sigs.len() == 0 && from == 0 && log.items.len() > chat_msgs::FIRST);
         // The rows that are left out are looked for again when it began again, and when the conversation has grown to twice what is
         // built while the reader is at its end and has not asked for more: the top is let go, as it is far from sight (see `window`).
         let target = initial_target
-            .or_else(|| (began || (!self.widened && sigs.len() >= 2 * chat_msgs::FIRST)).then(|| chat_msgs::first_from(&log.items)));
+            .or_else(|| (began || (!self.widened && self.sigs.len() >= 2 * chat_msgs::FIRST)).then(|| chat_msgs::first_from(&log.items)));
         // The reader is at the end (or has not looked yet: the list that has not been laid out is not following anything, and is not
         // scrolled up either).
         let moves_on = !began && target.is_some_and(|target| target > from) && !self.list.read(cx).is_scrolled_up();
@@ -1166,28 +1167,30 @@ impl ChatView {
             self.list.update(cx, |list, cx| list.reset(count, cx));
             return;
         }
-        let now_rows = if can_incremental_from_cut && cut_fresh_same {
+        // The rows of the turns before the last stay where they are, as their signatures do (`shared` of them): what stood from the cut on is what the list is told about.
+        let (shared, before_rows) = if can_incremental_from_cut && cut_fresh_same {
             let keep_rows = self.rows.partition_point(|entry| entry.ix < turn_cut);
-            let mut out = Vec::with_capacity(keep_rows + (log.items.len() - turn_cut));
-            out.extend_from_slice(&self.rows[..keep_rows]);
-            out.extend(build_rows_range(log, &self.slots, &self.sigs, from, turn_cut..log.items.len(), now_last_footer, &self.said_blocks));
-            out
+            let old = self.rows.split_off(keep_rows);
+            self.rows.reserve(log.items.len() - turn_cut);
+            self.rows.extend(build_rows_range(log, &self.slots, &self.sigs, from, turn_cut..log.items.len(), now_last_footer, &self.said_blocks));
+            (keep_rows, old)
         } else {
-            build_rows_range(log, &self.slots, &self.sigs, from, from..log.items.len(), now_last_footer, &self.said_blocks)
+            let now_rows = build_rows_range(log, &self.slots, &self.sigs, from, from..log.items.len(), now_last_footer, &self.said_blocks);
+            (0, std::mem::replace(&mut self.rows, now_rows))
         };
-        let before_rows = std::mem::replace(&mut self.rows, now_rows);
+        let old_len = shared + before_rows.len();
         if taken_back {
-            let kept_rows = before_rows.iter().zip(&self.rows).take_while(|(a, b)| a.same_layout(**b)).count();
-            self.list.update(cx, |list, cx| list.splice(lead + kept_rows..lead + before_rows.len(), self.rows.len() - kept_rows, cx));
+            let kept_rows = shared + before_rows.iter().zip(&self.rows[shared..]).take_while(|(a, b)| a.same_layout(**b)).count();
+            self.list.update(cx, |list, cx| list.splice(lead + kept_rows..lead + old_len, self.rows.len() - kept_rows, cx));
             return;
         }
-        if self.rows.len() >= before_rows.len()
-            && before_rows.iter().zip(&self.rows).all(|(a, b)| a.ix == b.ix && a.part == b.part)
+        if self.rows.len() >= old_len
+            && before_rows.iter().zip(&self.rows[shared..]).all(|(a, b)| a.ix == b.ix && a.part == b.part)
         {
             let mut changed_ranges: Vec<std::ops::Range<usize>> = Vec::new();
-            for (r, (old, now)) in before_rows.iter().zip(&self.rows).enumerate() {
+            for (r, (old, now)) in before_rows.iter().zip(&self.rows[shared..]).enumerate() {
                 if !old.same_layout(*now) {
-                    let row = lead + r;
+                    let row = lead + shared + r;
                     if let Some(last) = changed_ranges.last_mut().filter(|range| range.end == row) {
                         last.end = row + 1;
                     } else {
@@ -1195,10 +1198,10 @@ impl ChatView {
                     }
                 }
             }
-            let added = self.rows.len() - before_rows.len();
+            let added = self.rows.len() - old_len;
             if added > 0 {
                 // The rows that are added to the parts of an answer that was cut into rows already are rows that came (see `glide`).
-                self.glide.grew(super::glide::parts_that_came(&before_rows, &self.rows, lead, |ix| self.said_blocks.first_cut_of(ix)), widgets::now());
+                self.glide.grew(super::glide::parts_that_came_from(shared, &before_rows, &self.rows, lead, |ix| self.said_blocks.first_cut_of(ix)), widgets::now());
             }
             if added > 0 || !changed_ranges.is_empty() {
                 self.list.update(cx, |list, cx| {
@@ -1215,11 +1218,10 @@ impl ChatView {
                 });
             }
         } else {
-            let kept_rows = before_rows.iter().zip(&self.rows).take_while(|(a, b)| a.same_layout(**b)).count();
-            let old_len = before_rows.len();
+            let kept_rows = shared + before_rows.iter().zip(&self.rows[shared..]).take_while(|(a, b)| a.same_layout(**b)).count();
             let new_len = self.rows.len();
             // The turn ended while the last words of its answer were being let out: the next block of the answer is put in above the footer, and comes by the glide (see `glide`).
-            let came = super::glide::parts_that_came_before_rows(&before_rows, &self.rows, lead, |ix| self.said_blocks.first_cut_of(ix));
+            let came = super::glide::parts_that_came_before_rows_from(shared, &before_rows, &self.rows, lead, |ix| self.said_blocks.first_cut_of(ix));
             if !came.is_empty() {
                 self.glide.grew(came, widgets::now());
             }

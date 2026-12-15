@@ -263,12 +263,23 @@ pub struct Proxy {
     tx: UnboundedSender<Incoming>,
     inbox: Option<Arc<Mutex<Vec<Incoming>>>>,
     wake_pending: Arc<AtomicBool>,
+    /// The bytes of chat text that the pane has heard and the window has not taken up yet, in the inbox or taken from it and waiting for their turn (`took`): the reader looks at it before it
+    /// feeds the pane more (`wait_for_room`).
+    unapplied: Arc<AtomicUsize>,
 }
+
+/// How much chat text a pane may have heard and not applied before the reader holds back for the window (`Proxy::wait_for_room`): a Thread told again from its first row comes faster than the
+/// window applies it, and all of it stood in the inbox, a second copy of the Thread's words, for as long as the window took.
+pub(crate) const INBOX_MOST: usize = 16 * 1024 * 1024;
+
+/// The longest that the reader holds back for the window before it takes the next frame. It never stands still: the server cuts a window whose line takes nothing for ten seconds, and keeps one
+/// that is slow and moves (`Lag`).
+pub(crate) const INBOX_PATIENCE: Duration = Duration::from_millis(20);
 
 impl Proxy {
     #[cfg(test)]
     pub fn new(tx: UnboundedSender<Incoming>, wake_pending: Arc<AtomicBool>) -> Proxy {
-        Proxy { tx, inbox: None, wake_pending }
+        Proxy { tx, inbox: None, wake_pending, unapplied: Arc::default() }
     }
 
     pub fn buffered(
@@ -276,16 +287,44 @@ impl Proxy {
         inbox: Arc<Mutex<Vec<Incoming>>>,
         wake_pending: Arc<AtomicBool>,
     ) -> Proxy {
-        Proxy { tx, inbox: Some(inbox), wake_pending }
+        Proxy { tx, inbox: Some(inbox), wake_pending, unapplied: Arc::default() }
     }
 
     pub fn send(&self, incoming: Incoming) {
         if let Some(inbox) = &self.inbox {
+            if let Incoming::Chat(json) = &incoming {
+                self.unapplied.fetch_add(json.len(), Ordering::Relaxed);
+            }
             lock(inbox).push(incoming);
             let _ = self.tx.unbounded_send(Incoming::Pty(PtyEvent::Wakeup));
         } else {
             let _ = self.tx.unbounded_send(incoming);
         }
+    }
+
+    /// The window took up `bytes` of chat text: they are applied, or on their way to be, and no longer hold the reader back. What was never counted (a test puts events into the inbox by hand)
+    /// does not take the count below nothing.
+    pub fn took(&self, bytes: usize) {
+        let _ = self.unapplied.try_update(Ordering::Relaxed, Ordering::Relaxed, |held| Some(held.saturating_sub(bytes)));
+    }
+
+    /// How many bytes of chat text the pane has heard and the window has not taken up yet.
+    pub fn unapplied(&self) -> usize {
+        self.unapplied.load(Ordering::Relaxed)
+    }
+
+    /// Holds the reader back while the pane has heard more than `most` bytes of chat text that the window has not taken up, for `patience` at most, and says whether there is room when it
+    /// goes on. The window applies what it heard in slices between its frames and keys, and a reader that does not wait fills the inbox with the whole of a long Thread; one that waits
+    /// without end stops the line, and every pane and every answer with it. So the wait is for room and ends when there is some, or when `patience` is over, and then one frame goes in.
+    pub fn wait_for_room(&self, most: usize, patience: Duration) -> bool {
+        if self.unapplied() <= most {
+            return true;
+        }
+        let until = Instant::now() + patience;
+        while self.unapplied() > most && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        self.unapplied() <= most
     }
 
     fn wake(&self) {
@@ -400,6 +439,19 @@ impl Sink {
     /// that many rows.
     pub fn keeps(&self, rows: usize) {
         self.history.store(rows, Ordering::Relaxed);
+    }
+
+    /// The window took up `bytes` of the chat text that this pane heard (`Proxy::took`).
+    pub fn took(&self, bytes: usize) {
+        self.proxy.took(bytes);
+    }
+
+    /// What the reader is given for the pane, for a test that plays a sender that is faster than the window: the same inbox and the same count of what waits in it, and a wake that goes
+    /// nowhere, because the test's own scheduler allows no other thread to wake a task and the test takes up the inbox by hand.
+    #[cfg(test)]
+    pub(crate) fn proxy_for_test(&self) -> Proxy {
+        let (tx, _unheard) = unbounded();
+        Proxy { tx, ..self.proxy.clone() }
     }
 
     /// Says how big a cell of the pane is in points, as the window draws it: a picture that a program puts on the screen covers as many rows and
@@ -3094,6 +3146,8 @@ fn listen_until_broken(shared: &Arc<Shared>, reader: &mut BufReader<UnixStream>)
         match frame {
             Outgoing::Output { pane, data } => {
                 if let Some(sink) = sink(pane) {
+                    // A Thread told again comes faster than the window applies it: the reader waits a little for the room, and never for long.
+                    sink.proxy.wait_for_room(INBOX_MOST, INBOX_PATIENCE);
                     sink.feed(&data);
                 }
             }
@@ -3444,6 +3498,11 @@ mod ends_tests;
 #[cfg(test)]
 #[path = "session_greeting_tests.rs"]
 mod greeting_tests;
+
+/// What the reader of the line does while a pane holds more chat text than the window has applied (`Proxy::wait_for_room`).
+#[cfg(test)]
+#[path = "session_back_pressure_tests.rs"]
+mod back_pressure_tests;
 
 /// What the sink says of the blocks of the terminal it feeds (`Sink::found`).
 #[cfg(test)]

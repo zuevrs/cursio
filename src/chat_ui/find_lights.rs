@@ -105,7 +105,7 @@ pub(super) fn lit_lines(lines: &mut [CodeLine], lights: &Lights) {
 pub(super) fn count_lines(code: &str, matcher: &Matcher) -> usize {
     code.split('\n')
         .take(CODE_FIRST)
-        .map(|line| if line.contains('\t') { matcher.places(&line.replace('\t', "    ")).len() } else { matcher.places(line).len() })
+        .map(|line| if line.contains('\t') { matcher.count_places(&line.replace('\t', "    ")) } else { matcher.count_places(line) })
         .sum()
 }
 

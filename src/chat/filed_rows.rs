@@ -526,9 +526,12 @@ impl Rows {
                     let _ = std::fs::remove_file(&old.path);
                 }
                 let rows = self.live.get().map(Vec::as_slice).unwrap_or_default();
-                let (text, kept_at) = written(rows)?;
                 let path = folder.join(format!("{}.rows", NEXT_FILE.fetch_add(1, Ordering::Relaxed)));
-                atomic_file::write_quick(&path, &text, atomic_file::PRIVATE)?;
+                let mut kept_at = Vec::new();
+                atomic_file::write_quick_in_parts(&path, atomic_file::PRIVATE, |file| {
+                    kept_at = written_to(file, rows)?;
+                    Ok(())
+                })?;
                 (path, kept_at, facts_of(rows), last_said_of(rows))
             }
         };
@@ -781,19 +784,33 @@ pub(super) fn lines_of(rows: &[Item], first: usize) -> std::io::Result<(Vec<u8>,
     Ok((text, kept_at))
 }
 
-/// The lines of a whole Thread's rows, one after another as the rows are: a long Thread's stretches are written by threads at the same time.
-pub(super) fn written(rows: &[Item]) -> std::io::Result<(Vec<u8>, Vec<usize>)> {
-    let threads = threads_for(rows.len());
-    if threads <= 1 {
-        return lines_of(rows, 0);
+/// The lines of a whole Thread's rows put into `file` one after another as the rows are, and the numbers of the rows that no line can say. A long Thread's lines are made a wave of stretches at a
+/// time, a stretch to each thread, and a wave is put into the file and let go of before the next is made: what is held is a wave of the lines (a few megabytes) and not all of them twice, as
+/// the stretches and as the one text that they were joined into, which at 6,400 turns was eighty megabytes asked for in one piece.
+pub(super) fn written_to(file: &mut dyn std::io::Write, rows: &[Item]) -> std::io::Result<Vec<usize>> {
+    let wave = STRETCH * threads_for(rows.len());
+    let mut kept_at = Vec::new();
+    for (number, rows) in rows.chunks(wave).enumerate() {
+        for (text, kept) in stretches_of(rows, number * wave)? {
+            file.write_all(&text)?;
+            kept_at.extend(kept);
+        }
     }
-    let size = rows.len().div_ceil(threads);
+    Ok(kept_at)
+}
+
+/// The lines of each stretch of `rows`, in order, made by threads at the same time: the window's own thread makes them where there is one stretch alone. `first` is the number of the first of
+/// `rows` in its Thread.
+fn stretches_of(rows: &[Item], first: usize) -> std::io::Result<Vec<(Vec<u8>, Vec<usize>)>> {
+    if rows.len() <= STRETCH {
+        return Ok(vec![lines_of(rows, first)?]);
+    }
     let stretches: Vec<std::io::Result<(Vec<u8>, Vec<usize>)>> = std::thread::scope(|scope| {
         let started: Vec<_> = rows
-            .chunks(size)
+            .chunks(STRETCH)
             .enumerate()
             .map(|(part, stretch)| {
-                let write = move || lines_of(stretch, part * size);
+                let write = move || lines_of(stretch, first + part * STRETCH);
                 // A thread that the system cannot give is no reason to leave a stretch unwritten: it is written here.
                 std::thread::Builder::new().name("rows-write".into()).spawn_scoped(scope, write).map_err(|_| write)
             })
@@ -806,15 +823,7 @@ pub(super) fn written(rows: &[Item]) -> std::io::Result<(Vec<u8>, Vec<usize>)> {
             })
             .collect()
     });
-    let mut stretches = stretches.into_iter().collect::<std::io::Result<Vec<_>>>()?;
-    let total: usize = stretches.iter().map(|(text, _)| text.len()).sum();
-    let (mut text, mut kept_at) = stretches.remove(0);
-    text.reserve(total - text.len());
-    for (more, kept) in stretches {
-        text.extend_from_slice(&more);
-        kept_at.extend(kept);
-    }
-    Ok((text, kept_at))
+    stretches.into_iter().collect()
 }
 
 /// What each line of `bytes` says, in order: none for a line that cannot be read, and one more none for what follows the last newline. A long file is cut at newlines into `parts` stretches
