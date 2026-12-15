@@ -184,6 +184,7 @@ pub fn run() {
     crate::adapters::install_ahead(crate::adapters::ahead::on_in(&config));
 
     let application = harness::application(scripted).with_assets(assets::Assets);
+    crate::start_log::once("platform_made");
     // The Dock icon was clicked while the window was away.
     application.on_reopen(|_| summon::send(summon::Command::Show));
     // A folder was dropped on the Dock icon, or given to the app by Finder or by `open -a Cursio FOLDER`: it is queued for the window,
@@ -195,7 +196,11 @@ pub fn run() {
         crate::spotlight::hear_selection();
     }
     application.run(move |cx| {
+        crate::start_log::once("launched");
+        // The list of the font families is made while the kit starts and the window is made (`termfont::installed` is where the first frame asks for it).
+        crate::termfont::list_ahead(cx);
         gpui_kit::init(cx);
+        crate::start_log::once("kit_ready");
         // Windows posts a banner only for a program that has told GPUI who it is (`os_identity`): told here, before any window could ask for one.
         #[cfg(windows)]
         crate::os_identity::tell_gpui(cx);
@@ -300,6 +305,7 @@ pub fn run() {
         // The twins of the chords that the layout in use cannot type as written (the French `&` for `cmd-1`, the `}` that Shift and `]` make), after the
         // swap: they are written for it, and bound again each time the keyboard layout changes (`app/layout_keys.rs`).
         layout_keys::follow(cx, library_keys);
+        crate::start_log::once("keys_bound");
         set_menus(cx);
         crate::workspace::agent_window::install(cx);
         cx.on_window_closed(|cx, _| {
@@ -342,6 +348,7 @@ pub fn run() {
         theme::apply_component_theme(&(if glass { look.glassy_with(crate::glass_style::strength().moved(config.glass_amount.0)) } else { look }).on(behind.backdrop()), cx);
         controls::tune(cx);
         theme::sync_scrollbar_motion(cx);
+        crate::start_log::once("theme_applied");
 
         let window_size = (config.window.width, config.window.height);
         let saved = match env_pair("CURSIO_POS") {
@@ -842,6 +849,13 @@ fn view_choices() -> Vec<MenuItem> {
 }
 
 pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
+    let began = std::time::Instant::now();
+    set_menus_now(cx);
+    // Every call is said, with how long it took: the menu bar is built again whenever a check in it changes, and a start that builds it twice shows it.
+    crate::start_log::note("menus_set", began.elapsed().as_millis());
+}
+
+fn set_menus_now(cx: &mut gpui_kit::App) {
     cx.set_menus(vec![
         Menu::new(tr!("Cursio")).items([
             MenuItem::action(tr!("About Cursio"), About),

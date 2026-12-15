@@ -609,6 +609,7 @@ impl Shell {
         // A family that the file does not name is the one this Mac is best at: its text system is asked, once.
         let mut config = config;
         config.font.settle_for(crate::termfont::installed(cx));
+        crate::start_log::once("fonts_listed");
         let config_over_fullscreen = config.hotkey.over_fullscreen;
         // The rail's windows are given their Spaces as they open: they are to know what the file says by then.
         #[cfg(target_os = "macos")]

@@ -39,6 +39,9 @@ pub const TOTAL_CAP: u64 = 200 * 1024 * 1024;
 pub const FILE_CAP: u64 = 32 * 1024 * 1024;
 /// How long a file is kept without its pane coming back for it.
 pub const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// How long the file of a pane that is up is left as it is while the pane still has what the file says, before it is written once more: `prune` takes a file that is older than `MAX_AGE`, and a
+/// pane that runs for weeks and says the same thing every second is not one that nobody came back to.
+pub const REWRITE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// What a pane had, as it is kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,6 +54,17 @@ pub struct Saved {
     pub lines: u32,
     /// The lines, as text that draws them again: a line ends in `\r\n`, except the last.
     pub text: Vec<u8>,
+}
+
+impl Saved {
+    /// What the file says, as one number, but for when it was written: the size of the screen, how many lines, and the lines. Two of these that agree are two files that say the same.
+    pub fn digest(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (self.cols, self.rows, self.lines).hash(&mut hasher);
+        self.text.hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
 /// Where the files of the panes are kept, under the state folder.

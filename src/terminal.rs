@@ -628,6 +628,9 @@ pub struct Terminal {
     /// What the pane was asked to send, one entry for each call of `write` (a test reads it: a window's session is a closed stand-in that keeps nothing).
     #[cfg(test)]
     written: std::cell::RefCell<Vec<Vec<u8>>>,
+    /// The layout says that this pane was a Thread whose program had spoken: when the server tells that the conversation is on and the program is in front, the program is asked to say
+    /// all of it again at once, and not at its next beat (`early::asks_again_now`).
+    asks_when_told: bool,
     /// The wait for the server's picture of a pane of another Computer has lasted `LOADING_AFTER` (`attach` starts the clock): the pane says that it
     /// is loading until the picture comes (`loading_from`, `t5` of `build97_p3_threads_browser_computers`). It is the timer that says it, so that a
     /// window that is driven by a test clock sees what a person sees.
@@ -920,6 +923,7 @@ impl Terminal {
             handed_on: Default::default(),
             #[cfg(test)]
             written: Default::default(),
+            asks_when_told: false,
             loading_due: false,
             _loading_timer: None,
             cede: Default::default(),
@@ -2043,6 +2047,9 @@ impl Terminal {
             cx.notify();
         }
         self.hears_password(password, cx);
+        if self.asks_when_told {
+            self.ask_thread_again_if_told();
+        }
         // What the agent says of the session it is in is so, whatever the user has moved on from.
         let prev_session = self.agent_session.clone();
         let prev_agent = self.agent_name.clone();
@@ -3597,6 +3604,9 @@ pub(crate) fn apply_restored_offset<T: alacritty_terminal::event::EventListener>
 pub(crate) fn lighten_term<T: alacritty_terminal::event::EventListener>(term: &mut Term<T>) -> usize {
     let offset = term.grid().display_offset();
     term.set_options(emulator(LIGHT_LINES));
+    // The grid holds a thousand blank rows ready for the lines to come, which the lowered limit leaves as they are: a terminal that waits in the background does not need them
+    // (`Grid::truncate` gives them back, and the next line that scrolls takes them again).
+    term.grid_mut().truncate();
     offset
 }
 
@@ -3758,6 +3768,11 @@ mod reset_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_not_started_tests.rs"]
 mod not_started_tests;
+
+/// A Thread that a layout brings back asks for its rows when the server says it is one, and not by its next beat (`expect_thread_again`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_ask_again_tests.rs"]
+mod ask_again_tests;
 
 /// How often a pane tells its window that a program rang the bell: once for what a look takes, however many rings it holds.
 #[cfg(all(test, feature = "offscreen"))]

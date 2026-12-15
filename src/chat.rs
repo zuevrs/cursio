@@ -1610,6 +1610,19 @@ impl Hearing {
         self.waits = false;
         self.whole = false;
     }
+
+    /// For a window that knows before it hears a word that the program has spoken and is there (a layout that it was brought back by says so): it asks at once, and not at the first
+    /// thing it hears, which for a Thread at rest is its beat (a second apart, three once it has rested for a minute, five while it sleeps). What comes before the program begins
+    /// again is not taken, as after any other ask. Whether it asks: not a window that has heard the program already, or has asked.
+    pub fn ask_now(&mut self) -> bool {
+        if self.whole || self.waits {
+            return false;
+        }
+        self.speaks = true;
+        self.whole = true;
+        self.waits = true;
+        true
+    }
 }
 
 // ---- what a window keeps -------------------------------------------------------------

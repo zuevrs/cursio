@@ -3,7 +3,39 @@
 use super::*;
 use std::path::Path;
 
+/// Whether a Thread that a layout brought back is asked for its rows now: it waits to be (`waiting`), the server has told the key of its conversation (`key_told`: the pane runs a Thread
+/// and it is not over), a program and not the shell is in front, and the window has no word of the program yet (`spoke`: a conversation of the pane, or a word of the program heard).
+pub(super) fn asks_again_now(waiting: bool, key_told: bool, process: Option<&str>, spoke: bool) -> bool {
+    waiting && key_told && !spoke && process.is_some_and(|process| !is_shell(process))
+}
+
 impl Terminal {
+    /// The layout says that this pane was a Thread whose program had spoken: it is asked to say all of it again as soon as the server tells that its conversation is on, and not by its
+    /// first word. That is its next beat, a second apart, three once it has rested for a minute and five while it sleeps (`acp::engine`), so a window that came back to Threads that
+    /// had rested showed each one's own screen for up to that long before its Thread (a window that is made on a pane that it started has no use for it: it hears the program from the start).
+    pub fn expect_thread_again(&mut self) {
+        self.asks_when_told = true;
+    }
+
+    /// The server's word about the pane has come (`apply_info`): a Thread that waits to be asked is asked now, with what a late window answers the first word of a program with
+    /// (`hear_chat`, `Next::Ask`): the program says it all again from its first row, and what comes before that is not taken.
+    pub(super) fn ask_thread_again_if_told(&mut self) {
+        let spoke = self.chat.is_some() || self.heard_chat;
+        // The program spoke by itself first, or the pane keeps its own screen: there is nothing to ask for.
+        if spoke || self.tsp {
+            self.asks_when_told = false;
+            return;
+        }
+        if !asks_again_now(self.asks_when_told, self.sink.knows_chat_key(), self.process.as_deref(), spoke) || !self.chat_hearing.ask_now() {
+            return;
+        }
+        self.asks_when_told = false;
+        self.heard_chat = true;
+        self.starting_record = None;
+        self.write(chat::input_command(&chat::Input::Resend).into_bytes());
+        crate::start_log::note("thread_asked", self.id);
+    }
+
     /// The Thread of a pane that was started with the line of one, shown from the pane's first frame: what the program's own first `Hello`
     /// says (who it is with as the line names it, and the folder) with no agent ready. The pane is a Thread, with a field to write in and the
     /// words of the wait, and not a bare shell for as long as the shell takes to start, with the line that is typed into it echoed across the

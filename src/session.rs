@@ -491,10 +491,15 @@ impl Sink {
     }
 
     /// The server told the key of the pane: from now on a conversation that carries it is heard.
-    fn hold_key(&self, key: chat::Token) {
+    pub(crate) fn hold_key(&self, key: chat::Token) {
         if key.is_whole() {
             lock(&self.chatter).key = Some(key);
         }
+    }
+
+    /// Whether the server has told the key of this pane and the conversation is not over: the pane runs a Thread, whose program is there to be asked.
+    pub(crate) fn knows_chat_key(&self) -> bool {
+        lock(&self.chatter).key.is_some()
     }
 
     /// What `cursio acp` said of its conversation, when it comes with the key of this pane. What else says one (a file that

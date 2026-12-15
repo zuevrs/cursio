@@ -6902,9 +6902,15 @@ fn spawn_line(command: &str) -> String {
 /// How long a pane must be quiet before its scrollback is saved.
 const QUIET_BEFORE_SAVING: Duration = Duration::from_secs(2);
 
+/// Whether the file of a pane that was last written as `kept` (what it said, `scrollsave::Saved::digest`, and when) says `digest` already at `now`, and is not so old that it is written once more.
+fn file_says_it_already(kept: Option<(u64, Instant)>, digest: u64, now: Instant) -> bool {
+    kept.is_some_and(|(then, at)| then == digest && now.saturating_duration_since(at) < scrollsave::REWRITE_EVERY)
+}
+
 /// Saves the scrollback of a pane into `state_dir` when there is something in it that is not on disk and the program has been quiet
 /// for `quiet` (`None`: whatever the program is doing, as the server ends). The text is made with the pane locked and
-/// written with it free again.
+/// written with it free again. A program that printed what it had printed (the program of a Thread paints the same screen at every beat) leaves the file as it is, for a day at the most
+/// (`scrollsave::REWRITE_EVERY`), and the end of the server writes whatever it is.
 fn save_pane_in(state_dir: &std::path::Path, pane: &Pane, lines: usize, quiet: Option<Duration>, force: bool) {
     let saved = {
         let mut inner = lock(&pane.inner);
@@ -6914,16 +6920,19 @@ fn save_pane_in(state_dir: &std::path::Path, pane: &Pane, lines: usize, quiet: O
         inner.unsaved = false;
         // What is kept on disk is the last rows of the whole history, which a pane that let go of its old one has not got.
         inner.wake();
-        snapshot::scrollback(&inner.term, lines).map(|(text, rows)| scrollsave::Saved {
+        let made = snapshot::scrollback(&inner.term, lines).map(|(text, rows)| scrollsave::Saved {
             cols: inner.size.cols,
             rows: inner.size.rows,
             saved_at: scrollsave::now(),
             lines: rows as u32,
             text,
-        })
+        });
+        made.map(|saved| (saved.digest(), saved)).filter(|(digest, _)| force || !file_says_it_already(inner.light.kept, *digest, Instant::now()))
     };
-    if let Some(saved) = saved {
-        let _ = scrollsave::write(state_dir, pane.id, &saved);
+    if let Some((digest, saved)) = saved
+        && scrollsave::write(state_dir, pane.id, &saved).is_ok()
+    {
+        lock(&pane.inner).light.kept = Some((digest, Instant::now()));
     }
 }
 
@@ -6934,6 +6943,11 @@ fn keep_scrollback_in(server: &Server, state_dir: &std::path::Path, lines: usize
     if lines == 0 {
         if !*cleared {
             scrollsave::clear(state_dir);
+            // What the files said is gone with them: a pane is written again at its next print when the setting comes back.
+            let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
+            for pane in panes {
+                lock(&pane.inner).light.kept = None;
+            }
             *cleared = true;
         }
         return;
@@ -8176,6 +8190,11 @@ mod background_tests;
 #[cfg(test)]
 #[path = "server_disk_failure_tests.rs"]
 mod disk_failure_tests;
+
+/// The scrollback that is kept on disk is not written again while the pane says what the file says (the program of a Thread paints the same screen at every beat).
+#[cfg(test)]
+#[path = "server_scroll_same_tests.rs"]
+mod scroll_same_tests;
 
 /// Every refusal that the server and the tools word for an agent: each starts `refused:`, names a way that is the agent's, and none tells the
 /// agent to raise or change a limit that is the person's (fix132 r1: a real Manager that was refused wrote a bigger cap into the person's file).

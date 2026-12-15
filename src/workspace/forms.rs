@@ -330,6 +330,7 @@ impl Workspace {
                 pane.chat = Some(chat);
                 pane.chat_shown = !signing_in;
                 pane._subscriptions.push(focused);
+                crate::start_log::note("thread_view", id);
             }
             // A pane that a layout was saved with as a page that nobody answered is the page again now that its Thread is up (`start_tab`).
             if self.pending_pages.remove(&id) {

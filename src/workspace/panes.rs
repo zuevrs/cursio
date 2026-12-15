@@ -513,6 +513,10 @@ impl Workspace {
                             if saved.chat && !saved.spoken && crate::procinfo::is_shell(&info.process) && let Some(command) = saved.command.as_deref() {
                                 terminal.ended_before_it_spoke(command, cwd.map(PathBuf::from), cx);
                             }
+                            // A Thread that had spoken and is still up asks for its rows as soon as the server tells it is one, and does not wait for its beat to say so.
+                            if saved.chat && saved.spoken {
+                                terminal.expect_thread_again();
+                            }
                         });
                         self.ask_restored_thread(made, saved, window, cx);
                     }

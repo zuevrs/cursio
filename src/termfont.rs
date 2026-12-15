@@ -377,6 +377,22 @@ pub fn installed(cx: &gpui_kit::App) -> &'static [String] {
     }
 }
 
+/// Starts the list of the families at the launch, on a thread of its own, so that it is made while the window is: the first frame waits for `installed` (a pane draws in the family that this Mac
+/// is best at where the file names none), and the list is twenty milliseconds of the hundred and forty that the first frame is waited for. `installed` finds it done, or waits for the rest of
+/// it (`OnceLock::get_or_init` holds the ones that ask until the first has answered), so nothing asks for a family before the list and the carried symbols are there. Where no thread could be
+/// made the first to ask makes the list, as it did.
+#[cfg(not(test))]
+pub fn list_ahead(cx: &gpui_kit::App) {
+    let text_system = cx.text_system().clone();
+    let _ = std::thread::Builder::new().name("font-list".into()).spawn(move || {
+        INSTALLED.get_or_init(|| listed(&text_system));
+    });
+}
+
+/// A test asks for no list (`installed` gives it none).
+#[cfg(test)]
+pub fn list_ahead(_cx: &gpui_kit::App) {}
+
 /// Discovers the installed monospace families once off the window thread. In tests this uses a deterministic list and
 /// increments the lookup counter without calling CoreText.
 pub fn discover_monospace(text_system: &gpui_kit::TextSystem) -> Vec<String> {

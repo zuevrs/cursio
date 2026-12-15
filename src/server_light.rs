@@ -100,6 +100,10 @@ pub(super) fn grace_under(pressure: crate::memory::pressure::Pressure, grace: Du
 #[path = "server_light_pressure_tests.rs"]
 mod pressure_tests;
 
+#[cfg(test)]
+#[path = "server_light_trim_tests.rs"]
+mod trim_tests;
+
 /// What the server lets go of in a pane, and when the pane was last wanted.
 pub(super) struct Light {
     /// The oldest rows of the history while they are let go.
@@ -107,11 +111,19 @@ pub(super) struct Light {
     /// When a window last attached to the pane, left it or resized it, or the pane was last brought back. A window that stays attached
     /// does not move it.
     pub(super) used: Instant,
+    /// How many rows of history the pane held when its program last printed something that changed it, and since when it has held that many. A program that only beats (the one of a
+    /// Thread says something once a second or so) prints but does not scroll, and what does not scroll takes no spare row of the grid (`PaneInner::trim_if_due`).
+    pub(super) grown: (usize, Instant),
+    /// The time of `grown` when the spare rows were last given back, so that a pane whose history has not changed since is not trimmed again.
+    pub(super) trimmed: Option<Instant>,
+    /// What the file of the scrollback of the pane last said when it was written (`scrollsave::Saved::digest`) and when, so that a program that paints what it painted before, as the one of a Thread does at
+    /// every beat, is not written to the disk again (`save_pane_in`).
+    pub(super) kept: Option<(u64, Instant)>,
 }
 
 impl Light {
     pub(super) fn new() -> Light {
-        Light { cold: None, used: Instant::now() }
+        Light { cold: None, used: Instant::now(), grown: (0, Instant::now()), trimmed: None, kept: None }
     }
 }
 
@@ -156,6 +168,23 @@ impl PaneInner {
         grid.truncate();
         self.light.cold = Some(cold);
         rows
+    }
+
+    /// Gives back the rows that the grid holds ready for the lines to come, once no window has asked for the pane and its history has not changed for `after`. The grid takes a thousand rows
+    /// at the first line that scrolls into its history and keeps them blank until they are used (`Grid::truncate` frees them): four megabytes for a pane of a hundred and ten columns,
+    /// which a pane with little history, the pane of a Thread for one, would hold for as long as the server lives, because only a history of `KEEP + WORTH` rows is worth lightening.
+    /// The program of a Thread prints all the time (its beat is a print) and never scrolls, so what counts here is not that the pane printed but that its history grew
+    /// (`PaneInner::parse_output`). A pane that scrolls again takes the rows again, and is trimmed again after another grace. Whether rows were given back: not for a pane that is
+    /// lightened (`lighten` did it) or whose history has not changed since the last time.
+    pub(super) fn trim_if_due(&mut self, now: Instant, after: Duration) -> bool {
+        let (_, since) = self.light.grown;
+        let still = now.saturating_duration_since(self.light.used) >= after && now.saturating_duration_since(since) >= after;
+        if !still || self.light.cold.is_some() || self.light.trimmed == Some(since) {
+            return false;
+        }
+        self.light.trimmed = Some(since);
+        self.term.grid_mut().truncate();
+        true
     }
 
     /// Brings the rows back that were let go of, as they were. Nothing to do for a pane that was not lightened, which is nearly
@@ -204,21 +233,28 @@ impl PaneInner {
         self.wake();
         self.tape_heard(bytes);
         osc::advance(&mut self.parser, &mut self.term, &mut self.taps, Some(&self.events), bytes);
+        let held = self.term.history_size();
+        if held != self.light.grown.0 {
+            self.light.grown = (held, Instant::now());
+        }
     }
 }
 
 impl Server {
-    /// One look at every pane, to lighten the ones that are due; the memory that was let go of is handed back to the system once, after
-    /// the last of them. Says how many panes it lightened.
+    /// One look at every pane, to lighten the ones that are due, and to give back the spare rows of those that have too little history to be lightened; the memory that was let go of is handed
+    /// back to the system once, after the last of them. Says how many panes it lightened.
     pub(super) fn lighten_idle_panes(&self, now: Instant, after: Duration) -> usize {
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
-        let mut lightened = 0;
+        let (mut lightened, mut trimmed) = (0, 0);
         for pane in panes {
-            if lock(&pane.inner).lighten_if_due(now, after) > 0 {
+            let mut inner = lock(&pane.inner);
+            if inner.lighten_if_due(now, after) > 0 {
                 lightened += 1;
+            } else if inner.trim_if_due(now, after) {
+                trimmed += 1;
             }
         }
-        if lightened > 0 {
+        if lightened + trimmed > 0 {
             crate::memory::give_back();
         }
         lightened

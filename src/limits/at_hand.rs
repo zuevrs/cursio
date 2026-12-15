@@ -265,22 +265,60 @@ pub fn due(now: Instant, last: Option<Instant>, in_front: bool, returned: Option
     since >= FLOOR && (since >= EVERY || returned.is_some_and(|back| last < back))
 }
 
-/// When each agent was last asked, and when the person last came back to the window.
-#[derive(Default)]
+/// How long the cheap question (`Timers::could_pick`) leaves an agent out after the list of the agents that are switched on did not have it, the first time. An agent that is not on is never asked, so it is
+/// due for as long as the window is in front, and without this the list would be made at every tick for it. The wait doubles at each look that finds it out again, up to `UNLISTED_FOR`.
+pub const UNLISTED_FIRST: Duration = Duration::from_secs(2);
+/// The longest wait of an agent that is out of the list: how long a program that is installed, or an agent that is switched on, may wait to be asked for the first time.
+pub const UNLISTED_FOR: Duration = Duration::from_secs(30);
+
+/// When each agent was last asked, when the person last came back to the window, and which agents the list of those that are on did not have when it was last made.
+#[derive(Clone, Default)]
 pub struct Timers {
     last: HashMap<&'static str, Instant>,
     was_in_front: bool,
     returned: Option<Instant>,
+    /// The agents that were not in the list: when it was made, and how long they stay out of the cheap question after it.
+    unlisted: HashMap<&'static str, (Instant, Duration)>,
 }
 
 impl Timers {
-    /// The agent to ask now, of those that `candidates` names (the agents that are switched on, here and signed in, with how each is asked), the first in their order that is due; none while a question
-    /// is out (`busy`): one agent at a time. It notes that the person has come back to the window, which is the window being in front where it was not at the last look.
-    pub fn pick(&mut self, now: Instant, in_front: bool, candidates: &[(&'static str, Tells)], busy: bool) -> Option<&'static str> {
+    /// Notes that the person has come back to the window, which is the window being in front where it was not at the last look.
+    fn look_at_front(&mut self, now: Instant, in_front: bool) {
         if in_front && !self.was_in_front {
             self.returned = Some(now);
         }
         self.was_in_front = in_front;
+    }
+
+    /// Whether `pick` could name an agent now, of any of `tellers` (every agent that has a plan to read, with how it is asked, switched on or not): the question that comes first, so that the list of the agents
+    /// that are switched on, which is made from what the window knows of the programs on this computer, is made only where it can matter. A window that is not in front, or whose agents were all asked lately,
+    /// has nothing to pick, and a tick of it costs a clock and a comparison. Where it says no, `pick` would have said none for the agents that were in the last list, whichever of `tellers` are switched on; an agent
+    /// that was not in it is looked for again after its wait (`listed`).
+    pub fn could_pick(&mut self, now: Instant, in_front: bool, tellers: impl IntoIterator<Item = (&'static str, Tells)>) -> bool {
+        self.look_at_front(now, in_front);
+        tellers.into_iter().any(|(name, tells)| {
+            let out = self.unlisted.get(name).is_some_and(|(at, wait)| now.saturating_duration_since(*at) < *wait);
+            !out && due(now, self.last.get(name).copied(), in_front, self.returned, tells)
+        })
+    }
+
+    /// What the list of the agents that are on said at `now`: `candidates` are those of `tellers` that are in it. An agent that is not is left out of the cheap question for a wait that doubles each time the list
+    /// is made and does not have it (`UNLISTED_FIRST`, then up to `UNLISTED_FOR`), and one that is, is in it again at once.
+    pub fn listed(&mut self, now: Instant, tellers: impl IntoIterator<Item = &'static str>, candidates: &[(&'static str, Tells)]) {
+        for name in tellers {
+            if candidates.iter().any(|(on, _)| *on == name) {
+                self.unlisted.remove(name);
+            } else {
+                let wait = self.unlisted.get(name).map_or(UNLISTED_FIRST, |(_, wait)| (*wait * 2).min(UNLISTED_FOR));
+                self.unlisted.insert(name, (now, wait));
+            }
+        }
+    }
+
+    /// The agent to ask now, of those that `candidates` names (the agents that are switched on, here and signed in, with how each is asked), the first in their order that is due; none while a question
+    /// is out (`busy`): one agent at a time.
+    pub fn pick(&mut self, now: Instant, in_front: bool, candidates: &[(&'static str, Tells)], busy: bool) -> Option<&'static str> {
+        self.look_at_front(now, in_front);
         if busy {
             return None;
         }
@@ -301,6 +339,18 @@ pub fn may_ask_by_itself() -> bool {
 #[cfg(not(test))]
 static TIMERS: std::sync::Mutex<Option<Timers>> = std::sync::Mutex::new(None);
 
+/// Whether the window could ask an agent by itself at this tick, whichever agents are switched on (`Timers::could_pick`): put before the list of those is made, once a tick of the window, so that a
+/// window that is not in front, or in a script, or whose agents were asked lately, or that has not got the agents that are asked by themselves (`Timers::listed`), does not look at the programs on this
+/// computer for nothing.
+#[cfg(not(test))]
+pub fn could_ask_by_itself() -> bool {
+    if !may_ask_by_itself() {
+        return false;
+    }
+    let mut timers = TIMERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    timers.get_or_insert_with(Timers::default).could_pick(Instant::now(), super::in_front(), TELLERS.iter().map(|teller| (teller.product.name(), teller.tells)))
+}
+
 /// The window's own asking, once a tick: of the agents in `on` (switched on, here and signed in), asks the first that is due, unless a question is out already. The name of the agent asked.
 #[cfg(not(test))]
 pub fn by_itself(on: &[&str]) -> Option<&'static str> {
@@ -308,13 +358,15 @@ pub fn by_itself(on: &[&str]) -> Option<&'static str> {
         return None;
     }
     let candidates: Vec<(&'static str, Tells)> = TELLERS.iter().filter(|teller| on.contains(&teller.product.name())).map(|teller| (teller.product.name(), teller.tells)).collect();
-    if candidates.is_empty() {
-        return None;
-    }
     let busy = TELLERS.iter().any(|teller| super::ask_state_for(teller.product.name()) == Ask::Asking);
     let mut timers = TIMERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let timers = timers.get_or_insert_with(Timers::default);
     let now = Instant::now();
+    // What the list had, said before anything else: a window whose list has none of the agents that are asked by themselves would otherwise find each of them due at every tick.
+    timers.listed(now, TELLERS.iter().map(|teller| teller.product.name()), &candidates);
+    if candidates.is_empty() {
+        return None;
+    }
     let name = timers.pick(now, super::in_front(), &candidates, busy)?;
     // Whether or not the question could be started (the program went away, a question of another kind is out), the agent is looked at again after the cadence and not at every tick.
     timers.started(name, now);
@@ -334,6 +386,11 @@ pub(super) fn pressed(name: &str) {
 #[cfg(test)]
 pub fn by_itself(_: &[&str]) -> Option<&'static str> {
     None
+}
+
+#[cfg(test)]
+pub fn could_ask_by_itself() -> bool {
+    false
 }
 
 #[cfg(test)]
@@ -518,5 +575,151 @@ mod tests {
     fn a_test_and_a_scripted_run_never_ask_by_themselves() {
         assert!(!may_ask_by_itself());
         assert_eq!(by_itself(&["Codex", "Antigravity"]), None);
+        assert!(!could_ask_by_itself(), "and the list of the agents that are on is not even made");
+    }
+
+    /// Every agent that has a plan to read, as the window's tick puts them to `could_pick`.
+    fn tellers() -> Vec<(&'static str, Tells)> {
+        TELLERS.iter().map(|teller| (teller.product.name(), teller.tells)).collect()
+    }
+
+    #[test]
+    fn the_cheap_question_says_yes_only_where_an_agent_is_due() {
+        let start = Instant::now();
+        let mut timers = Timers::default();
+        assert!(!Timers::default().could_pick(start, false, tellers()), "not while Cursio is not the app in front");
+        assert!(timers.could_pick(start, true, tellers()), "the window has just opened: no agent was asked in this run");
+        for (name, tells) in tellers() {
+            if tells == Tells::ByItself {
+                timers.started(name, start);
+            }
+        }
+        for secs in [1, 2, 60, 299, 300, 539] {
+            assert!(!timers.could_pick(at(secs, start), true, tellers()), "{secs} s after every question: nothing is due");
+        }
+        assert!(timers.could_pick(at(540, start), true, tellers()), "at the cadence");
+        assert!(!timers.could_pick(at(5000, start), false, tellers()), "however long ago, not in the background");
+    }
+
+    #[test]
+    fn the_cheap_question_sees_the_person_come_back() {
+        let start = Instant::now();
+        let mut timers = Timers::default();
+        for (name, tells) in tellers() {
+            if tells == Tells::ByItself {
+                timers.started(name, start);
+            }
+        }
+        assert!(!timers.could_pick(start, true, tellers()));
+        assert!(!timers.could_pick(at(100, start), false, tellers()), "away");
+        assert!(!timers.could_pick(at(200, start), true, tellers()), "back inside the floor");
+        assert!(!timers.could_pick(at(250, start), false, tellers()), "away again");
+        assert!(timers.could_pick(at(310, start), true, tellers()), "the floor has passed and the person had come back: only the cheap question has seen the return");
+    }
+
+    #[test]
+    fn asking_the_cheap_question_first_changes_no_decision() {
+        // The window's tick as it is now (the cheap question, then `pick` where it says yes) against `pick` at every tick: the same agent at the same second, over two hours of a window that goes to
+        // the back and to the front, with a question out now and then.
+        let all = tellers();
+        let on: Vec<(&'static str, Tells)> = all.iter().copied().filter(|(name, tells)| *tells == Tells::ByItself && *name != "Antigravity").collect();
+        let start = Instant::now();
+        let (mut every_tick, mut cheap_first) = (Timers::default(), Timers::default());
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as u32
+        };
+        let (mut in_front, mut out_until, mut asked, mut picks, mut ticks_picked) = (true, 0u64, 0, 0, 0);
+        for secs in 0..7200u64 {
+            let now = at(secs, start);
+            if next() % 300 == 0 {
+                in_front = !in_front;
+            }
+            if secs >= out_until && next() % 500 == 0 {
+                out_until = secs + 1 + u64::from(next() % 20);
+            }
+            let busy = secs < out_until;
+            let wanted = every_tick.pick(now, in_front, &on, busy);
+            let got = if cheap_first.could_pick(now, in_front, all.iter().copied()) {
+                ticks_picked += 1;
+                // The list is made on a tick that says yes, and says which agents it had.
+                cheap_first.listed(now, all.iter().map(|(name, _)| *name), &on);
+                cheap_first.pick(now, in_front, &on, busy)
+            } else {
+                None
+            };
+            assert_eq!(got, wanted, "second {secs}");
+            if let Some(name) = wanted {
+                picks += 1;
+                every_tick.started(name, now);
+                cheap_first.started(name, now);
+            }
+            if next() % 900 == 0 {
+                // A press asks an agent too.
+                asked += 1;
+                every_tick.started("Codex", now);
+                cheap_first.started("Codex", now);
+            }
+        }
+        assert!(picks > 10 && asked > 0, "the run is long enough to ask often ({picks} questions, {asked} presses)");
+        // Antigravity is never on here: it is due for as long as the window is in front, but once the list has not had it the question leaves it out for a wait that grows to `UNLISTED_FOR`, so the
+        // list is made on a few ticks of the window at the front and not on each (this was every tick of a window at the front, before an agent that is not on was left out).
+        assert!(ticks_picked < 700, "the cheap question must say no at most ticks ({ticks_picked} ticks of 7200)");
+    }
+
+    #[test]
+    fn an_agent_that_is_not_on_is_looked_for_again_after_a_wait_that_grows() {
+        let all = tellers();
+        let start = Instant::now();
+        let mut timers = Timers::default();
+        let mut yes = Vec::new();
+        for secs in 0..=120u64 {
+            let now = at(secs, start);
+            if timers.could_pick(now, true, all.iter().copied()) {
+                yes.push(secs);
+                timers.listed(now, all.iter().map(|(name, _)| *name), &[]);
+            }
+        }
+        assert_eq!(yes, vec![0, 2, 6, 14, 30, 60, 90, 120], "the list is made when the window has just opened, then after 2, 4, 8, 16 and then 30 seconds at the most");
+    }
+
+    #[test]
+    fn an_agent_that_is_switched_on_later_is_asked_within_the_longest_wait() {
+        let all = tellers();
+        let start = Instant::now();
+        let mut timers = Timers::default();
+        let late = [("Antigravity", Tells::ByItself)];
+        let mut asked = None;
+        for secs in 0..=120u64 {
+            let now = at(secs, start);
+            if timers.could_pick(now, true, all.iter().copied()) {
+                // Nobody is on until the fortieth second, when Antigravity is switched on.
+                let on: &[(&'static str, Tells)] = if secs >= 40 { &late } else { &[] };
+                timers.listed(now, all.iter().map(|(name, _)| *name), on);
+                if let Some(name) = timers.pick(now, true, on, false) {
+                    asked = Some((name, secs));
+                    break;
+                }
+            }
+        }
+        let (name, secs) = asked.expect("an agent that is switched on is asked");
+        assert_eq!(name, "Antigravity");
+        assert!(secs >= 40 && secs <= 40 + UNLISTED_FOR.as_secs(), "asked at {secs} s: no later than the longest wait after it was switched on");
+    }
+
+    #[test]
+    fn a_window_whose_agents_were_all_asked_asks_no_more_than_the_clock() {
+        let all = tellers();
+        let start = Instant::now();
+        let mut timers = Timers::default();
+        assert!(timers.could_pick(start, true, all.iter().copied()), "the window has just opened");
+        for (name, tells) in &all {
+            if *tells == Tells::ByItself {
+                timers.started(name, start);
+            }
+        }
+        let yes = (1..540u64).filter(|secs| timers.could_pick(at(*secs, start), true, all.iter().copied())).count();
+        assert_eq!(yes, 0, "nine minutes of ticks in front, and no tick needs the list of the agents that are on");
     }
 }

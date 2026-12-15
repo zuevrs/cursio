@@ -25,7 +25,8 @@ impl Workspace {
     /// (`limits::at_hand::by_itself`: when the window opens, when the person comes back to it, then about every nine minutes while it is in front; never one agent twice in five minutes, never two questions at once,
     /// and nothing in a test, a script or a picture). The numbers are read on this Mac, so a window that is another computer's asks nothing. Whether a question was started.
     pub(super) fn ask_limits_by_itself(&mut self) -> bool {
-        if self.machine.is_some() {
+        // The list of the agents that are switched on is made from what the window knows of the programs on this computer: it is not made for a tick that could ask nobody.
+        if self.machine.is_some() || !crate::limits::at_hand::could_ask_by_itself() {
             return false;
         }
         let agents = self.agents_on();
