@@ -400,6 +400,28 @@ fn written(keys: &Keystroke) -> Option<String> {
     writes.then_some(text)
 }
 
+/// What Escape does on a card that asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Escaped {
+    /// The bar of the find is open over the plan or the question: Escape shuts it and the card keeps its question.
+    CloseFind,
+    /// Words stand in the field of the answer: a question that is skipped takes them with it, so Escape only lets go of the field, and the next one skips.
+    LeaveField,
+    /// The question is let go of: a permission is refused when the agent offers a refusal, and else it is left unanswered.
+    Skip,
+}
+
+/// What Escape does, from what the card shows: whether the find is open, whether the keyboard is in the field of the answer, and what stands in that field.
+pub(super) fn escape_does(find_open: bool, in_field: bool, words: &str) -> Escaped {
+    if find_open {
+        Escaped::CloseFind
+    } else if in_field && !words.trim().is_empty() {
+        Escaped::LeaveField
+    } else {
+        Escaped::Skip
+    }
+}
+
 /// Where a key goes while a question waits and the keyboard is in the card (not in its field): what the card uses is its own (`reach` rows
 /// can be keyed; `permits` is a permission, which has buttons and no rows to step through; `pages` is a card with a pager, whose arrow
 /// keys go back and on), a character it has no use for begins a message in the field of the message, Command-V pastes there, and any other
@@ -1059,10 +1081,13 @@ impl ChatView {
         match keys.key.as_str() {
             "escape" => {
                 // The bar of the find is open over the plan or the question: Escape shuts it first and the card keeps its question; the next Escape lets go of it.
-                if self.find.is_open() {
-                    self.close_find(window, cx);
-                } else {
-                    self.ask_act(Act::Skip, window, cx);
+                match escape_does(self.find.is_open(), in_field, &words) {
+                    Escaped::CloseFind => self.close_find(window, cx),
+                    Escaped::LeaveField => {
+                        window.focus(&self.ask.focus, cx);
+                        cx.notify();
+                    }
+                    Escaped::Skip => self.ask_act(Act::Skip, window, cx),
                 }
                 true
             }
@@ -1419,6 +1444,19 @@ mod tests {
         assert_eq!(ask_key_target(&key("escape"), 0, true, false), Keyed::Card);
         assert_eq!(ask_key_target(&key("up"), 0, true, false), Keyed::Past);
         assert_eq!(ask_key_target(&key("down"), 0, true, false), Keyed::Past);
+    }
+
+    #[test]
+    fn escape_in_a_field_with_words_lets_go_of_the_field_and_does_not_skip_the_question() {
+        // Words typed for an answer are not thrown away by a key that is pressed to leave the field: the next Escape, on the card, skips.
+        assert_eq!(escape_does(false, true, "the second one, because it is cheaper"), Escaped::LeaveField);
+        assert_eq!(escape_does(false, false, "the second one"), Escaped::Skip, "on the card there is no field to leave");
+        // An empty field, or one with blanks only, has nothing to lose.
+        assert_eq!(escape_does(false, true, ""), Escaped::Skip);
+        assert_eq!(escape_does(false, true, " \n "), Escaped::Skip);
+        // The find that is open is shut first, whatever stands in the field.
+        assert_eq!(escape_does(true, true, "words"), Escaped::CloseFind);
+        assert_eq!(escape_does(true, false, ""), Escaped::CloseFind);
     }
 
     #[test]

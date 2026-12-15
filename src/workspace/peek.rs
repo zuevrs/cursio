@@ -18,6 +18,7 @@ mod more;
 mod near;
 pub(in crate::workspace) mod pile;
 mod trim;
+pub(in crate::workspace) mod unsaid;
 mod select_all;
 mod pick;
 mod rows;
@@ -500,6 +501,10 @@ impl Card {
         if let Some(anchor) = peek.writing.as_mut() {
             diff::follow(std::slice::from_mut(anchor), &peek.path, shown);
         }
+        self.comment_unsaid.follow(&peek.root, &peek.path, shown);
+        if let Some((_, line)) = self.field_for.as_mut().filter(|(root, _)| *root == peek.root) {
+            diff::follow(std::slice::from_mut(line), &peek.path, shown);
+        }
     }
 
     /// The file, the head of the piece at `ix`, and which part of the file is shown: what staging that piece alone needs
@@ -816,19 +821,21 @@ impl Workspace {
         }
         // The comment takes its piece of the change along: the head of the hunk and the lines around the line.
         let anchor = diff::Comment::on(&peek.path, on, "").in_hunk(piece, line);
-        let before = self
-            .files
-            .card
-            .review
-            .as_ref()
-            .filter(|review| review.root == peek.root)
-            .and_then(|review| review.comments.iter().find(|comment| comment.is_on_the_line_of(&anchor)))
-            .map(|comment| comment.said.clone())
-            .unwrap_or_default();
+        let root = peek.root.clone();
+        // What stands in the place of the comment was typed for the line that it was last open under: where it was not put down it is kept for that line, and what was kept for this one comes back.
+        self.comment_keep_unsaid(cx);
+        let saved = self.comment_saved(&root, &anchor);
+        let unsaid = self.files.card.comment_unsaid.take(&root, &anchor);
+        let restored = unsaid.is_some();
+        let before = unsaid.or(saved).unwrap_or_default();
+        self.files.card.field_for = Some((root, anchor.clone()));
         let field = self.comment_field(window, cx);
         field.update(cx, |field, cx| {
             field.preset(&before, window, cx);
-            field.select_all(window, cx);
+            // A comment that was written is selected to be written over; words that were let go of are the person's to go on with.
+            if !restored {
+                field.select_all(window, cx);
+            }
         });
         if let Some(peek) = self.files.card.peek.as_mut() {
             peek.writing = Some(anchor);
@@ -836,6 +843,20 @@ impl Workspace {
         let focus = field.read(cx).focus.clone();
         window.focus(&focus, cx);
         cx.notify();
+    }
+
+    /// The words of the review on a line of a project, where it has some.
+    fn comment_saved(&self, root: &Path, anchor: &diff::Comment) -> Option<String> {
+        let review = self.files.card.review.as_ref().filter(|review| review.root == root)?;
+        review.comments.iter().find(|comment| comment.is_on_the_line_of(anchor)).map(|comment| comment.said.clone())
+    }
+
+    /// The words in the place of the comment, typed for the line that it was last opened under (`field_for`), are kept for that line when they were not put down (`unsaid`).
+    fn comment_keep_unsaid(&mut self, cx: &mut Context<Self>) {
+        let Some((root, line)) = self.files.card.field_for.take() else { return };
+        let Some(typed) = self.files.card.field.as_ref().map(|field| field.read(cx).text().to_string()) else { return };
+        let saved = self.comment_saved(&root, &line).unwrap_or_default();
+        self.files.card.comment_unsaid.keep(&root, &line, &typed, &saved);
     }
 
     /// What is typed goes down on its line, and the keyboard is the change's again. Nothing typed takes back
@@ -1809,6 +1830,9 @@ mod more_tests;
 mod add_key_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod revert_key_tests;
+// The words typed for a comment and let go of come back with their line (`peek/unsaid.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+mod unsaid_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod sent_notes_tests;
 #[cfg(all(test, feature = "offscreen"))]

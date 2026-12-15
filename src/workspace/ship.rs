@@ -22,6 +22,8 @@ use serde_json::Value;
 pub(in crate::workspace) mod branch;
 // What the Branch view shows of one commit that a person opened, and of the base they picked to compare with: what is kept for it, and what is asked.
 pub(in crate::workspace) mod commit_view;
+// What a pull request sheet held when it was closed before it did its work, kept for the next one of the same project.
+mod sheet_words;
 
 /// How many branches the pull request sheet offers to go into.
 const MOST_BASES: usize = 6;
@@ -1063,6 +1065,8 @@ pub(super) struct Sheet {
     pub root: Option<PathBuf>,
     /// Which pull request the sheet changes, when it is not making one.
     pub editing: Option<Edit>,
+    /// The title and the description that the sheet put into its fields itself (the subject of the last commit, or what GitHub had): what the person changed from them is kept when the sheet is closed.
+    pub started: (String, String),
 }
 
 /// The pull request that a sheet changes, and its title and description as GitHub had them when they were read (none until then): `Save` is for what differs from them.
@@ -1196,6 +1200,8 @@ pub(super) struct Ship {
     pub prs: Prs,
     pub chip: bool,
     pub sheet: Option<Sheet>,
+    /// The title and the description of the sheet that was closed last before it did its work (`sheet_words`): they come back into the next sheet for the same project and pull request.
+    pub sheet_words: Option<sheet_words::SheetWords>,
     /// The project that `problem`, `note`, `last_message`, `amend` and the commit box are for. They are put away when another
     /// project is shown, and come back with it.
     pub shown: Option<PathBuf>,
@@ -2376,7 +2382,7 @@ impl Workspace {
         let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
         let editing_sheet = editing.map(|number| Edit { number, was: None });
         self.files.card.ship.sheet =
-            Some(Sheet { title, body, bases: Vec::new(), base: 0, draft: false, state, focus: focus.clone(), work: None, _typing: typing, trunk: None, root, editing: editing_sheet });
+            Some(Sheet { title, body, bases: Vec::new(), base: 0, draft: false, state, focus: focus.clone(), work: None, _typing: typing, trunk: None, root, editing: editing_sheet, started: (String::new(), String::new()) });
         window.focus(&focus, cx);
         if loading && let Ok((place, root)) = self.ship_target() {
             let work = cx.spawn_in(window, async move |this, cx| {
@@ -2417,14 +2423,27 @@ impl Workspace {
                 if matches!(sheet.state, SheetState::Loading) {
                     sheet.state = SheetState::Ready;
                 }
+                sheet.started = (title.clone(), body.clone());
                 let (title_field, body_field) = (sheet.title.clone(), sheet.body.clone());
                 title_field.update(cx, |field, cx| field.preset(&title, window, cx));
                 body_field.update(cx, |field, cx| field.set_value(body, window, cx));
+                self.ship_sheet_restore(window, cx);
             }
             Ok(_) => sheet.state = SheetState::Unusable(gitops::Error::Failed { code: None, output: tr!("GitHub answered with another pull request.").to_string() }),
             Err(error) => sheet.state = SheetState::Unusable(error),
         }
         cx.notify();
+    }
+
+    /// The words of a sheet that was closed before it did its work come back into the sheet that is opened for the same project and the same pull request, over what the sheet read for itself.
+    fn ship_sheet_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        let Some(sheet) = ship.sheet.as_ref() else { return };
+        let number = sheet.editing.as_ref().map(|edit| edit.number);
+        let Some(kept) = ship.sheet_words.take_if(|kept| kept.are_for(sheet.root.as_deref(), number)) else { return };
+        let (title, body) = (sheet.title.clone(), sheet.body.clone());
+        title.update(cx, |field, cx| field.preset(&kept.title, window, cx));
+        body.update(cx, |field, cx| field.set_value(kept.body, window, cx));
     }
 
     /// `Save` of the sheet that changes a pull request: the title and the description that stand in its fields are put on it, away from the window like every other ask. Nothing is asked where nothing
@@ -2462,6 +2481,8 @@ impl Workspace {
         match said {
             Ok(_) => {
                 sheet.state = SheetState::Ready;
+                // What is in the fields is on the pull request now: it is what the sheet began with, and nothing of it is kept when the sheet goes.
+                sheet.started = (sheet.title.read(cx).text().to_string(), sheet.body.read(cx).value().to_string());
                 // The chip is of this pull request: GitHub is asked at once, for the title that it shows.
                 ship.prs.watcher.nudge();
                 self.ship_close_sheet(window, cx);
@@ -2485,9 +2506,11 @@ impl Workspace {
             sheet.state = SheetState::Ready;
         }
         if let Some(subject) = subject {
+            sheet.started = (subject.clone(), String::new());
             let title = sheet.title.clone();
             title.update(cx, |title, cx| title.preset(&subject, window, cx));
         }
+        self.ship_sheet_restore(window, cx);
         cx.notify();
     }
 
@@ -2497,7 +2520,12 @@ impl Workspace {
         if ship.sheet.as_ref().is_some_and(|sheet| matches!(sheet.state, SheetState::Making)) {
             return;
         }
-        if ship.sheet.take().is_some() {
+        if let Some(sheet) = ship.sheet.take() {
+            // What the person wrote in it is kept for the next sheet of the same project, unless the pull request was made.
+            let made = matches!(sheet.state, SheetState::Made(_));
+            let (title, body) = (sheet.title.read(cx).text().to_string(), sheet.body.read(cx).value().to_string());
+            let number = sheet.editing.as_ref().map(|edit| edit.number);
+            ship.sheet_words = sheet_words::SheetWords::of(sheet.root.as_deref(), number, (&sheet.started.0, &sheet.started.1), (&title, &body), made);
             // What is being written for the sheet is not wanted when it is shut, and what it said of the last try goes with it.
             if ship.write.running() == Some(super::ship_text::Aim::PullRequest) {
                 ship.write.cancel();

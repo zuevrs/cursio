@@ -245,6 +245,10 @@ pub(super) struct Card {
     pub(super) typed: super::typed_keep::Typed,
     /// The place a comment is typed in, made the first time it is wanted.
     pub(super) field: Option<Entity<Field>>,
+    /// The line that the words in that place were last typed for, and its project: what is typed there and not put down is kept for it when another line is opened (`unsaid`).
+    pub(super) field_for: Option<(PathBuf, crate::diff::Comment)>,
+    /// Words typed for a comment on a line and left without being put down, kept for their lines for as long as the window runs.
+    pub(super) comment_unsaid: super::peek::unsaid::Unsaid,
     scroll_sessions: ScrollHandle,
     scroll_changes: ScrollHandle,
     /// The names the user gave to sessions (by `sessions::name_key`): they are said where the first thing
