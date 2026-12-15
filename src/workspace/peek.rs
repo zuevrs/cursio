@@ -74,7 +74,8 @@ fn review_ends_asks(count: usize) -> String {
 }
 
 impl Workspace {
-    /// How many review comments of this window are not added to a prompt yet (an edited one counts again): words that were written here and are in no file, so they end with the window.
+    /// How many review comments of this window are not added to a prompt yet (an edited one counts again): words that were written here. A file keeps them against a crash after a pause in
+    /// the typing (`typed_keep.rs`), and a way out that puts them away by choice asks.
     pub fn comments_waiting(&self) -> usize {
         self.files.card.review.as_ref().map_or(0, |review| diff::tally(&review.comments).ready())
     }
@@ -85,13 +86,15 @@ impl Workspace {
     }
 
     /// Whether the end of the window may go on while `waiting` comments (of this window or of another one that the app holds) are not on a prompt: the first press says how many go and
-    /// the window stays, the same press again, after the time to read it, says yes (`confirm.rs`).
+    /// the window stays, the same press again, after the time to read it, says yes (`confirm.rs`). The yes takes the files of the comments away too (`comments_given_up`): the question says
+    /// that they are discarded, so none of them may come back at the next start.
     pub fn ask_before_dropping_comments(&mut self, waiting: usize, cx: &mut Context<Self>) -> bool {
         if !self.closing_pinned.press(REVIEW_ENDS_ASKED, Instant::now(), false) {
             self.put_question(review_ends_asks(waiting), cx);
             return false;
         }
         self.question_over(cx);
+        self.comments_given_up(cx);
         true
     }
 
@@ -1808,6 +1811,9 @@ mod add_key_tests;
 mod sent_notes_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod other_review_tests;
+// The comments and the message that a window that was killed had are back in the next one (`typed_keep.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+mod typed_keep_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod review_chip_tests;
 #[cfg(all(test, feature = "offscreen"))]

@@ -91,6 +91,8 @@ impl Workspace {
         subscriptions.push(cx.on_app_quit({
             move |this: &mut Workspace, cx: &mut Context<Workspace>| {
                 this.save_now(cx);
+                // What was typed in the last moments is not left for a pause that the end of the app does not wait for (`typed_keep.rs`).
+                this.typed_write(cx);
                 async {}
             }
         }));

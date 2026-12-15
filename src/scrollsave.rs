@@ -642,7 +642,7 @@ pub fn clear_draft_in(state: &Path, keys: &[String]) {
     }
 }
 
-fn prune_drafts(state: &Path, keep: Option<&Path>) {
+pub(crate) fn prune_drafts(state: &Path, keep: Option<&Path>) {
     let Ok(entries) = fs::read_dir(drafts_folder(state)) else {
         return;
     };

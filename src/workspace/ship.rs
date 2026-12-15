@@ -1306,6 +1306,11 @@ impl Ship {
         self.shown.as_deref().is_none_or(|shown| shown == root)
     }
 
+    /// The words that were in the box when another project was shown: none for a project that put none away.
+    pub(super) fn parked_text(&self, root: &Path) -> Option<&str> {
+        self.parked.get(root).map(|kept| kept.text.as_str())
+    }
+
     /// Something went wrong in a project: said in its view when it is the one shown, and when it is shown again if not.
     fn failed(&mut self, root: &Path, problem: Problem) {
         if self.is_shown(root) {
@@ -1760,9 +1765,14 @@ impl Workspace {
         // The box and the notes are of the project that is shown: another one is put away with its words, and comes back with them.
         if let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) {
             let text = self.ship_text(cx);
+            let was = self.files.card.ship.shown.clone();
             if let Some(back) = self.files.card.ship.show(&root, &text)
                 && let Some(field) = self.files.card.ship.message.clone()
             {
+                // The words that are put away go to their file before the box is given another project's, and not after a pause (`typed_keep.rs`).
+                if let Some(was) = was {
+                    self.typed_put_commit(&was, &text);
+                }
                 field.update(cx, |field, cx| field.set_value(back, window, cx));
             }
         }
@@ -1829,6 +1839,7 @@ impl Workspace {
         {
             self.focus_current(window, cx);
         }
+        self.typed_follow(window, cx);
     }
 
     /// Takes the keyboard for a question that Escape answers.
@@ -2015,6 +2026,10 @@ impl Workspace {
                     _ => {}
                 }
             }
+        }
+        // A commit or its undoing changed the words of a box with no key pressed: the file of those words follows now.
+        if matches!(what, Do::Commit { .. } | Do::Undo) {
+            self.typed_commit_changed(&root, cx);
         }
         if !elsewhere {
             // A change that is looked at is read again: it may have been put in the index, or taken out of it.

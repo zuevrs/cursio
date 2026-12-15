@@ -2371,9 +2371,10 @@ impl Shell {
         true
     }
 
-    /// The end of the app, or the close of the window, puts away the review comments that no prompt has taken: they are held by the windows and kept in no file, and putting them away by hand asks
-    /// (`Workspace::ask_before_dropping_comments`). The first press says how many go and the end waits, the same press again, after the time to read it, goes on. The count is of every Computer's window
-    /// and of the windows that hold an agent taken out of them, and the question is put in the one in front, where it is read. A run that is scripted has nobody to ask. True when it asked and the end waits.
+    /// The end of the app, or the close of the window, puts away the review comments that no prompt has taken. A file keeps them against a crash (`typed_keep.rs`), but putting them away by choice asks
+    /// (`Workspace::ask_before_dropping_comments`): the first press says how many go and the end waits, the same press again, after the time to read it, goes on, and every window's files of comments go
+    /// with it. The count is of every Computer's window and of the windows that hold an agent taken out of them, and the question is put in the one in front, where it is read. A run that is scripted has
+    /// nobody to ask. True when it asked and the end waits.
     fn comments_wait(&mut self, cx: &mut Context<Self>) -> bool {
         if self.scripted {
             return false;
@@ -2390,7 +2391,21 @@ impl Shell {
             return false;
         }
         let front = self.workspace().unwrap_or_else(|| self.local());
-        !front.update(cx, |workspace, cx| workspace.ask_before_dropping_comments(waiting, cx))
+        let waits = !front.update(cx, |workspace, cx| workspace.ask_before_dropping_comments(waiting, cx));
+        if !waits {
+            let every: Vec<_> = self
+                .list
+                .iter()
+                .filter_map(|machine| match &machine.slot {
+                    Slot::Ready { workspace, .. } => Some(workspace.clone()),
+                    _ => None,
+                })
+                .collect();
+            for workspace in every {
+                workspace.update(cx, |workspace, cx| workspace.comments_given_up(cx));
+            }
+        }
+        waits
     }
 
     fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -25,3 +25,5 @@ mod closed_kept;
 #[cfg(all(test, feature = "offscreen"))] mod arrange_more_window_tests;
 // A look that got no answer is made again by itself, and what that look says and does not say (`update_now.rs`).
 #[cfg(all(test, feature = "offscreen"))] mod update_look_again_window_tests;
+// What a person typed in the Changes panel and nobody took yet (review comments, the message of a commit) is kept in files, as a Thread's draft is (`typed_keep.rs`).
+mod typed_keep;
