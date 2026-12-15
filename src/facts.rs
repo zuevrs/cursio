@@ -583,9 +583,10 @@ pub fn card_with(facts: &Facts, now: u64, family: &[&str]) -> Vec<Row> {
             rows.push(row("Branch", name, Tone::Calm));
         }
         if branch.dirty > 0 {
-            let many = if branch.dirty == 1 { "file" } else { "files" };
             let tone = if accent { Tone::Calm } else { Tone::Dirty };
-            rows.push(row(CHANGES, format!("{} {many} changed", branch.dirty), tone));
+            // A counted noun, as every other count of files is: the form follows the count in Russian, and a count from a thousand up has its comma.
+            let changed = tr_n!(branch.dirty, "{n} file changed", "{n} files changed", n = crate::diff::thousands(branch.dirty as usize));
+            rows.push(row(CHANGES, changed, tone));
         }
         let (ahead, behind) = (branch.ahead, branch.behind);
         if ahead > 0 || behind > 0 {
@@ -1655,6 +1656,8 @@ mod family_tests;
 mod well_tests;
 #[cfg(test)]
 mod lead_in_tests;
+#[cfg(test)]
+mod changes_words_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
