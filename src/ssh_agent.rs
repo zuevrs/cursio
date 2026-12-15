@@ -69,7 +69,6 @@ pub fn mac_socket() -> Option<String> {
     }
     #[cfg(not(test))]
     {
-        use std::process::Stdio;
         use std::sync::Mutex;
         use std::time::{Duration, Instant};
         static KEPT: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
@@ -79,14 +78,22 @@ pub fn mac_socket() -> Option<String> {
         {
             return socket.clone();
         }
-        let said = crate::os_exec::command("/bin/launchctl").args(["getenv", "SSH_AUTH_SOCK"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok();
-        let socket = said
-            .filter(|said| said.status.success())
-            .map(|said| String::from_utf8_lossy(&said.stdout).trim().to_string())
-            .filter(|path| !path.is_empty());
+        let socket = launch_service_says(std::path::Path::new("/bin/launchctl"), LAUNCH_SERVICE_WITHIN);
         *kept = Some((Instant::now(), socket.clone()));
         socket
     }
+}
+
+/// How long the launch service is waited for. It answers at once. The ssh that Cursio starts for a computer wait for the answer behind one lock (`mac_socket`), so a service that is stuck
+/// and is waited for without an end would leave every computer that is connected after it with a connection that never begins.
+#[cfg(not(test))]
+const LAUNCH_SERVICE_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The socket that `program` (`launchctl`) says `SSH_AUTH_SOCK` is for the person who is logged in: none when it says nothing, fails, or does not answer within `within` (it is ended then, and
+/// whatever it started).
+fn launch_service_says(program: &std::path::Path, within: std::time::Duration) -> Option<String> {
+    let (ok, said, _) = crate::catalogue::output_of_binary_within_up_to(program, &["getenv", "SSH_AUTH_SOCK"], within, 4096)?;
+    Some(said.trim().to_string()).filter(|path| ok && !path.is_empty())
 }
 
 /// Puts the socket that the choice in the config means into the environment of an ssh that is about to start. Nothing is changed for `System`, which is what a file that says nothing gives.
@@ -198,5 +205,35 @@ mod tests {
         }
         assert_eq!(Choice::default(), Choice::System);
         assert_eq!(crate::config::Config::default().ssh_agent, Choice::System);
+    }
+
+    /// A program that stands in for `launchctl` and runs `body`, in a folder of its own.
+    #[cfg(unix)]
+    fn launch_service(name: &str, body: &str) -> (crate::testkit::scratch::Scratch, std::path::PathBuf) {
+        let dir = crate::testkit::scratch::Scratch::new(name);
+        let program = crate::testkit::stage::executable(&dir.create().join("launchctl"), format!("#!/bin/sh\n{body}\n"));
+        (dir, program)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_socket_that_the_launch_service_names_is_what_it_prints_and_none_when_it_fails_or_is_silent() {
+        let within = crate::testkit::slack_for(std::time::Duration::from_secs(20));
+        let (_named, named) = launch_service("launch-service-names", "echo /private/tmp/launch/Listeners");
+        assert_eq!(launch_service_says(&named, within).as_deref(), Some("/private/tmp/launch/Listeners"));
+        let (_failed, failed) = launch_service("launch-service-fails", "echo /private/tmp/launch/Listeners\nexit 1");
+        assert_eq!(launch_service_says(&failed, within), None, "a program that failed has no say");
+        let (_silent, silent) = launch_service("launch-service-silent", "exit 0");
+        assert_eq!(launch_service_says(&silent, within), None);
+        assert_eq!(launch_service_says(std::path::Path::new("/no/such/launchctl"), within), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_service_that_does_not_answer_is_let_go_of_when_its_time_is_up() {
+        let (_dir, program) = launch_service("launch-service-stuck", "sleep 30");
+        let began = std::time::Instant::now();
+        assert_eq!(launch_service_says(&program, std::time::Duration::from_millis(300)), None);
+        assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(20)), "the program was waited for until it ended");
     }
 }
