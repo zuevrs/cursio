@@ -3,7 +3,8 @@
 //! minute later the same request may pass, and nothing was done by the agent, so the table sends it again as it does the service's other
 //! failures. A 403 with no such mark stays what it was: a sign-in, never sent again. The pages below are made by hand, from how a block page
 //! words itself and from the way Codex's refusal line carries `cf-ray`: no agent was seen saying them, so they are no row of the table
-//! (`Row::seen` is the proof that one was).
+//! (`Row::seen` is the proof that one was). What the agent calls the page does not change that: Claude Code says `Failed to authenticate` and
+//! `authentication_failed` for it, under the code of "authentication is required", and it is still the edge and not the person.
 
 use super::*;
 
@@ -83,7 +84,81 @@ fn only_the_403_is_let_through_and_what_else_the_page_says_still_counts() {
     never("403 Forbidden, cloudflare: model_not_found", Why::ModelGone);
     never("403 Forbidden, cloudflare: blocked by the content policy", Why::Refused);
     never("403 Forbidden, cloudflare: invalid_request_error", Why::BadRequest);
-    // Where the agent's own field says it was a sign-in, that is what counts, and its words are not looked at (a kind is read first).
+    // Where the agent's own field says it was a limit, a model or a bad request, that is what counts, and its words are not looked at (a kind is read first).
     let said = failure(BLOCKED[0], None);
+    assert_eq!(decide(&Facts { cause: Some(FailureCause::RateLimit), ..facts(&said) }), Verdict::Never(Why::Limit));
+    // Mended to the new fact: a kind of SignedOut was read first here too and was never sent again, and it no longer outweighs a page of the edge that says
+    // no other word of a sign-in (`a_block_page_that_the_agent_calls_a_sign_in_is_sent_again...` below). A page that says one of its own still is a sign-in.
+    let said = failure("403 Forbidden, cloudflare: invalid x-api-key", None);
     assert_eq!(decide(&Facts { cause: Some(FailureCause::SignedOut), ..facts(&said) }), Verdict::Never(Why::SignedOut));
+}
+
+/// What Claude Code 2.1.341 says when a firewall's block page answers the request it had signed: its words for an authentication that failed, and the
+/// page's title after the status.
+const CLAUDE_PAGE: &str = "Failed to authenticate. API Error: 403 Attention Required! / Cloudflare";
+
+fn coded(code: i64, message: &str, details: Option<&str>) -> Failure {
+    Failure { code, message: message.to_string(), data: details.map(|details| json!({"details": details})) }
+}
+
+#[test]
+fn a_block_page_that_the_agent_calls_a_sign_in_is_sent_again_and_signing_in_is_not_offered_for_it() {
+    let pages = [
+        CLAUDE_PAGE,
+        "Failed to authenticate. API Error: 403 Attention Required! | Cloudflare",
+        "Failed to authenticate. API Error: 403 <title>Just a moment...</title>",
+        "Authentication failed: 403 Forbidden, cf-ray: 8a1b2c3d4e5f6a7b-AMS",
+    ];
+    for page in pages {
+        // Under the code of "authentication is required" with the page as the message and as the details after the protocol's own words, and under the
+        // code of an internal error, where only the word `authenticate` says a sign-in.
+        for said in [coded(AUTH_REQUIRED, page, None), coded(AUTH_REQUIRED, "Authentication required", Some(page)), coded(INTERNAL_ERROR, page, None)] {
+            assert_eq!(decide(&facts(&said)), EIGHT, "{page:?} under {}", said.code);
+            // And where the agent's own field says signed out (Claude Code's `authentication_failed`), which is read before the words are.
+            let kind = Facts { cause: Some(FailureCause::SignedOut), ..facts(&said) };
+            assert_eq!(decide(&kind), EIGHT, "{page:?} under {} as a kind", said.code);
+            assert_eq!(decide(&Facts { tried: TRIES, ..kind }), Verdict::Never(Why::TriesUsed), "{page:?}: as often as the service's other failures");
+            assert_eq!(kind_of(None, &said), Some(Kind::Server), "{page:?}: the wait line says what it is");
+        }
+    }
+}
+
+#[test]
+fn a_sign_in_is_still_a_sign_in_where_the_403_is_no_page_of_the_edge_or_the_page_says_one_of_its_own() {
+    let signed_out = |said: Failure| {
+        assert_eq!(decide(&facts(&said)), Verdict::Never(Why::SignedOut), "{:?} under {}", said.message, said.code);
+        let kind = Facts { cause: Some(FailureCause::SignedOut), ..facts(&said) };
+        assert_eq!(decide(&kind), Verdict::Never(Why::SignedOut), "{:?} under {} as a kind", said.message, said.code);
+    };
+    for code in [AUTH_REQUIRED, INTERNAL_ERROR] {
+        // A 403 with no mark of the edge: the service does not take the key.
+        signed_out(coded(code, "Failed to authenticate. API Error: 403 Forbidden", None));
+        signed_out(coded(code, "Failed to authenticate. API Error: 401 invalid x-api-key", None));
+        // The page of the edge that also says a word of a sign-in that is no part of its status.
+        signed_out(coded(code, "Failed to authenticate. API Error: 403 Attention Required! / Cloudflare: invalid x-api-key", None));
+        signed_out(coded(code, "Failed to authenticate. API Error: 403 Attention Required! / Cloudflare: claude is not signed in: use /login", None));
+        // A 401 is the service not knowing the person, whoever's page it is on.
+        signed_out(coded(code, "Failed to authenticate. API Error: 401 Unauthorized: <title>Attention Required! | Cloudflare</title>", None));
+    }
+    // The marks of the edge with no 403 say nothing of a refusal: the agent's own code is believed.
+    signed_out(coded(AUTH_REQUIRED, "Authentication required: Attention Required! | Cloudflare", None));
+    signed_out(coded(AUTH_REQUIRED, "Authentication required", Some("cf-ray: 8a1b2c3d4e5f6a7b-AMS")));
+}
+
+#[test]
+fn the_engine_reads_a_page_of_the_edge_as_no_sign_in_by_the_same_words_that_send_it_again() {
+    for page in BLOCKED.iter().copied().chain([CLAUDE_PAGE]) {
+        assert!(is_edge_refusal(&coded(AUTH_REQUIRED, page, None)), "{page:?}");
+        assert!(is_edge_refusal(&coded(INTERNAL_ERROR, "Authentication required", Some(page))), "{page:?} as the details");
+    }
+    for said in [
+        "Failed to authenticate. API Error: 403 Forbidden",
+        "Failed to authenticate. API Error: 401 invalid x-api-key",
+        "403 Forbidden, cloudflare: invalid x-api-key",
+        "403 Forbidden, cloudflare: claude is not signed in: use /login",
+        "401 Unauthorized: <title>Attention Required! | Cloudflare</title>",
+        "Attention Required! | Cloudflare",
+    ] {
+        assert!(!is_edge_refusal(&coded(AUTH_REQUIRED, said, None)), "{said:?}");
+    }
 }

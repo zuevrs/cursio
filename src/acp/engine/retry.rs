@@ -342,14 +342,16 @@ pub(super) fn decide(facts: &Facts) -> Verdict {
     if facts.tried >= TRIES {
         return Verdict::Never(Why::TriesUsed);
     }
-    // A kind that the agent said is the answer, and its words are not looked at: a reworded message is no other failure.
-    if let Some(cause) = facts.cause {
+    let text = words_of(facts.failure);
+    // A kind that the agent said is the answer, and its words are not looked at: a reworded message is no other failure. The one kind that is
+    // looked behind is a sign-in that was said of a block page of the edge: an agent says it for any 403 that met a request it had signed, and
+    // that page is the edge refusing this one request (`edge_refusal`), so its words are read.
+    if let Some(cause) = facts.cause.filter(|cause| *cause != FailureCause::SignedOut || !edge_refusal(&text)) {
         return match refused_by(cause) {
             Some(why) => Verdict::Never(why),
             None => Verdict::Retry(WAITS[facts.tried as usize]),
         };
     }
-    let text = words_of(facts.failure);
     if let Some(why) = never(facts.failure, &text) {
         return Verdict::Never(why);
     }
@@ -383,7 +385,12 @@ fn said_by(agent: Option<VendorId>, text: &str) -> Option<Kind> {
 /// What a failure says that is never to be asked again, whatever else it says. It is looked for before the table is: a limit that
 /// is worded with an `overloaded_error` in it is a limit.
 fn never(failure: &Failure, text: &str) -> Option<Why> {
-    if failure.wants_signing_in() || crate::vendors::is_signed_out_error(failure.code, failure.data.as_ref()) || says_signed_out(text) {
+    // The code of "authentication is required" and a word like `authenticate` say a sign-in for every agent, but not under the 403 of a block page
+    // of the edge, which is no refusal of the person (`edge_refusal`): the words of such a page that are a sign-in of their own still are.
+    if says_signed_out(text)
+        || crate::vendors::is_signed_out_error(failure.code, failure.data.as_ref())
+        || (failure.wants_signing_in() && !is_edge_block(text))
+    {
         return Some(Why::SignedOut);
     }
     if crate::accounts::is_rate_limit_error(text) || says_any(text, LIMIT) {
@@ -438,6 +445,18 @@ const EDGE_MARKS: &[&str] = &["cloudflare", "cf-ray", "attention required", "jus
 /// later is let through, so, unlike a plain `403 Forbidden` (a key that is not taken), it is the kind that is sent again.
 fn is_edge_block(text: &str) -> bool {
     says_any(text, REFUSAL_STATUS) && says_any(text, EDGE_MARKS)
+}
+
+/// Whether the failure is a block page of the edge (`is_edge_block`) that says no word of a sign-in besides its 403 (`says_signed_out`). Whatever the
+/// agent calls such a failure (the code of "authentication is required", `Failed to authenticate`, a kind of signed out), it is the edge refusing this one
+/// request, and signing in changes nothing; Claude Code words it so for the page of a firewall.
+fn edge_refusal(text: &str) -> bool {
+    is_edge_block(text) && !says_signed_out(text)
+}
+
+/// `edge_refusal` for a failure: the engine does not tell such a page as a sign-in (`Engine::cause_of`).
+pub(super) fn is_edge_refusal(failure: &Failure) -> bool {
+    edge_refusal(&words_of(failure))
 }
 
 /// Whether `text` says that the person is not signed in (`SIGNED_OUT`), where the 403 of an edge's block page is not such a word: only the

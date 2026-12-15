@@ -9,10 +9,10 @@
 //! | pi writes                                   | the engine hears                                                                               |
 //! |---------------------------------------------|------------------------------------------------------------------------------------------------|
 //! | `response` of a command we asked            | the answer of the request that asked (`initialize`, `session/new`, `set_config_option`, ...)   |
-//! | `message_update` `text_delta`               | `agent_message_chunk`                                                                          |
+//! | `message_update` `text_delta`               | `agent_message_chunk` (the first words after a thought wait `ANSWER_HOLD` for more thought)    |
 //! | `message_update` `thinking_delta`           | `agent_thought_chunk`                                                                          |
 //! | `message_end` of a shown extension message | `tool_call` and `tool_call_update` named by the extension, with its words (`extension_message_rows`) |
-//! | `tool_execution_start` / `_update` / `_end` | `tool_call` / `tool_call_update` (in progress) / `tool_call_update` (completed or failed)       |
+//! | `tool_execution_start` / `_update` / `_end` | `tool_call` / `tool_call_update` (in progress) / `tool_call_update` (completed or failed); pending while a question of leave is open |
 //! | `queue_update`                              | nothing: it is read (a Stop empties the queue), and the Thread's own queue is never named by it  |
 //! | `compaction_start` / `_end` (`auto_` too)   | `compaction_update` (in progress, completed, failed, cancelled)                                |
 //! | `auto_retry_start` / `_end`                 | a `notice` (the tries), and the failure of the turn where the last try failed                  |
@@ -90,6 +90,12 @@ mod compaction_replay_tests;
 #[cfg(test)]
 mod reopen_tests;
 
+#[cfg(test)]
+mod leave_tests;
+
+#[cfg(test)]
+mod held_words_tests;
+
 /// The words of the refusal that asks a person to sign in: the adapter's own (`pi-acp`), so that the Thread says the same on both roads.
 const SIGN_IN_WORDS: &str = "Authentication required: Configure an API key or log in with an OAuth provider.";
 
@@ -108,6 +114,17 @@ const MOST_ASKED: usize = 512;
 
 /// The most dialogs that wait for an answer at once.
 const MOST_DIALOGS: usize = 32;
+
+/// The most calls of tools that are kept as not yet heard of again (`PiRpcBridge::quiet_calls`): a pi that never ends its calls cannot make the list grow without end.
+const MOST_QUIET_CALLS: usize = 64;
+
+/// How long the first words of an answer that comes after a thought wait for more thought to come. A provider that sends a little reasoning after its answer began would be shown as thought,
+/// answer, thought, answer; with the words held the thought comes first and the answer after it. Nothing is cut: the words are told in their place when the time is up, when the
+/// thought ends, or when the message does.
+const ANSWER_HOLD: Duration = Duration::from_millis(200);
+
+/// The most that is held of an answer: more than this is told at once, whatever the time.
+const MOST_HELD_BYTES: usize = 4096;
 
 /// The levels of thinking that `set_thinking_level` takes (`pi --help`: `--thinking <level>`): what the slider offers where pi does not say its own list (`get_available_thinking_levels`).
 const LEVELS: [&str; 6] = ["off", "minimal", "low", "medium", "high", "xhigh"];
@@ -274,6 +291,19 @@ impl Outs {
         }
         self.wire(json!({"jsonrpc": "2.0", "id": id, "error": error}));
     }
+}
+
+/// What of a message of the model was told last (`PiRpcBridge::last_told`): the first words of an answer that comes after a thought are held for a little (`ANSWER_HOLD`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LastTold {
+    Nothing,
+    Thought,
+    Answer,
+}
+
+/// Whether a request of an extension asks the person for leave: a choice or a yes or no. A text that it asks for is no leave.
+fn asks_leave(request: &ExtensionUiRequest) -> bool {
+    matches!(request, ExtensionUiRequest::Select { .. } | ExtensionUiRequest::Confirm { .. })
 }
 
 /// A failure of the engine's request, in words.
@@ -801,6 +831,16 @@ pub struct PiRpcBridge {
     last_context: u64,
     dialogs: HashMap<u64, ExtensionUiRequest>,
     next_dialog: u64,
+    /// The calls of tools that pi began (`tool_execution_start`) and has said nothing of since: an extension that asks for leave before a tool runs asks it in this time, and the question is about them.
+    quiet_calls: Vec<String>,
+    /// The calls among them that were told as not begun (`pending`) while such a question was open, and are told as at work when it is answered.
+    held_calls: Vec<String>,
+    /// What of the model's message in hand was told last: a thought or its answer.
+    last_told: LastTold,
+    /// The first words of an answer that came after a thought, and when they began to wait for more thought (`ANSWER_HOLD`).
+    held_words: Option<(String, Instant)>,
+    /// How long they wait: `ANSWER_HOLD`.
+    hold: Duration,
     /// The program was started with only the tools that read (`reads_only`): what a side is asked to be.
     reads_only: bool,
     /// Where the tools of the Thread are, as the engine named them in the request that began or went back to a session (`keep_door`): the address and its key as one line of JSON, which only the extension of pi is told, by the
@@ -847,6 +887,11 @@ impl PiRpcBridge {
             last_context: 0,
             dialogs: HashMap::new(),
             next_dialog: 0,
+            quiet_calls: Vec::new(),
+            held_calls: Vec::new(),
+            last_told: LastTold::Nothing,
+            held_words: None,
+            hold: ANSWER_HOLD,
             reads_only: false,
             door: None,
         }
@@ -995,6 +1040,11 @@ impl PiRpcBridge {
             Err(_) => omp_rpc::ExtensionUiResponse::cancelled(request.id()),
         };
         to.pi.push(reply.to_json_line());
+        // The leave was given or refused: the calls that waited for it are at work, or pi ends them, which it says by itself.
+        if asks_leave(&request) {
+            let session = self.session_id();
+            self.release_calls(&session, to);
+        }
     }
 
     /// A session to begin (`session/new`) or to go back to (`session/load`). The first of a program is the one that pi started in: it is asked what it is. A later one is pi's own
@@ -1267,11 +1317,27 @@ impl PiRpcBridge {
     }
 
     fn set_model(&mut self, id: Value, value: &str, to: &mut Outs) {
-        let Some((provider, model)) = value.split_once('/').filter(|(provider, model)| !provider.is_empty() && !model.is_empty()) else {
+        let Some((provider, model)) = self.model_named(value) else {
             to.refuse(id, failed(-32602, format!("pi names a model as provider/model, not {value}")));
             return;
         };
-        self.ask(Asked::SetModel { id }, json!({"type": "set_model", "provider": provider, "modelId": model}), to);
+        let mut command = json!({"type": "set_model", "modelId": model});
+        if let Some(provider) = provider {
+            command["provider"] = json!(provider);
+        }
+        self.ask(Asked::SetModel { id }, command, to);
+    }
+
+    /// The provider and the id that pi knows the model `value` by (`model_value` made `value` of them), where it is a model that pi listed: the entry of the list says each, and the place of
+    /// a slash in `value` says neither, for a provider may be named by an address (`a/b`) and a model may be listed with no provider at all, which pi then matches by its id alone. A value that
+    /// the list does not have (it is older than pi's own settings) is cut at its first slash as before, and pi says whether it has such a model; one with no slash to cut at is none.
+    fn model_named(&self, value: &str) -> Option<(Option<String>, String)> {
+        if let Some(model) = self.models.iter().find(|model| model_value(model).as_deref() == Some(value)) {
+            let id = word(model, "id").or_else(|| word(model, "modelId"))?;
+            return Some((word(model, "provider").map(str::to_string), id.to_string()));
+        }
+        let (provider, model) = value.split_once('/').filter(|(provider, model)| !provider.is_empty() && !model.is_empty())?;
+        Some((Some(provider.to_string()), model.to_string()))
     }
 
     // ---- from pi --------------------------------------------------------------------------------------------------------------------------------------
@@ -1283,6 +1349,10 @@ impl PiRpcBridge {
         let record: Value = crate::lone_halves::value_of(line.trim())?;
         let kind = record.get("type").and_then(Value::as_str)?.to_string();
         let mut to = Outs::default();
+        // Words of an answer that wait are told before anything that is no part of the message goes on: its end, a call, a question, an answer to a command.
+        if kind != "message_update" {
+            self.release_words(&mut to);
+        }
         match kind.as_str() {
             "response" => self.answered(&record, &mut to),
             "extension_ui_request" => self.dialog(&record, &mut to),
@@ -1641,6 +1711,7 @@ impl PiRpcBridge {
 
     /// The turn ends with a failure, in pi's words. What pi was at work on, if it was at work, is not touched: a prompt that pi refused began no run.
     fn fail_turn(&mut self, why: &str, to: &mut Outs) {
+        self.release_words(to);
         if let Some(turn) = self.turn.take() {
             to.refuse(turn.id, failure_of(why));
         }
@@ -1650,6 +1721,7 @@ impl PiRpcBridge {
 
     /// The turn ends as the run did: stopped, failed in the model's last call, or well.
     fn answer_turn(&mut self, to: &mut Outs) {
+        self.release_words(to);
         let Some(turn) = self.turn.take() else { return };
         if turn.aborted {
             to.answer(turn.id, json!({"stopReason": "cancelled"}));
@@ -1672,6 +1744,9 @@ impl PiRpcBridge {
         self.expect_more = false;
         self.aborting = false;
         self.abort_at_start = false;
+        self.quiet_calls.clear();
+        self.held_calls.clear();
+        self.last_told = LastTold::Nothing;
     }
 
     /// The run is over, and pi will not go on by itself: the turn is answered, what waited for answers that will not come is taken back, and the figures are asked for.
@@ -1696,6 +1771,92 @@ impl PiRpcBridge {
         }
     }
 
+    /// Whether a question of an extension that asks for leave (a choice, or a yes or no) is open.
+    fn leave_asked(&self) -> bool {
+        self.dialogs.values().any(asks_leave)
+    }
+
+    /// A call of a tool begins. Where a question about leave is open it has not run, and its row is begun as not begun (`pending`).
+    fn call_begins(&mut self, id: &str, row: &mut Value) {
+        if self.quiet_calls.iter().any(|call| call == id) {
+            return;
+        }
+        if self.quiet_calls.len() >= MOST_QUIET_CALLS {
+            let gone = self.quiet_calls.remove(0);
+            self.held_calls.retain(|call| *call != gone);
+        }
+        self.quiet_calls.push(id.to_string());
+        if self.leave_asked() {
+            row["status"] = json!("pending");
+            self.held_calls.push(id.to_string());
+        }
+    }
+
+    /// pi said something more of a call (what it printed, or its end): it has run, whatever a question about leave says.
+    fn call_spoke(&mut self, id: &str) {
+        self.quiet_calls.retain(|call| call != id);
+        self.held_calls.retain(|call| call != id);
+    }
+
+    /// A question about leave was put to the person: the calls that pi began and has said nothing of since wait for the answer, and are told as not begun (`pending`).
+    fn hold_calls(&mut self, session: &str, to: &mut Outs) {
+        for id in self.quiet_calls.clone() {
+            if !self.held_calls.contains(&id) {
+                to.update(session, json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "pending"}));
+                self.held_calls.push(id);
+            }
+        }
+    }
+
+    /// A question about leave was answered, or taken back. Where no other is open the calls that waited for it are told as at work (`in_progress`).
+    fn release_calls(&mut self, session: &str, to: &mut Outs) {
+        if self.leave_asked() {
+            return;
+        }
+        for id in std::mem::take(&mut self.held_calls) {
+            if self.quiet_calls.contains(&id) {
+                to.update(session, json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "in_progress"}));
+            }
+        }
+    }
+
+    /// Words of the model's answer, told as they come. The first words of an answer that comes after a thought wait a little (`ANSWER_HOLD`) in case the thought goes on, and are told in their
+    /// place behind it.
+    fn answer_words(&mut self, words: &str, to: &mut Outs) {
+        if let Some((held, _)) = self.held_words.as_mut() {
+            held.push_str(words);
+            if held.len() >= MOST_HELD_BYTES {
+                self.release_words(to);
+            }
+        } else if self.last_told == LastTold::Thought && !self.hold.is_zero() && words.len() < MOST_HELD_BYTES {
+            self.held_words = Some((words.to_string(), Instant::now()));
+        } else {
+            to.update(&self.session_id(), json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": words}}));
+            self.last_told = LastTold::Answer;
+        }
+    }
+
+    /// A thought of the model, told as it comes: in front of the words of an answer that wait.
+    fn thought_words(&mut self, words: &str, to: &mut Outs) {
+        to.update(&self.session_id(), json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": words}}));
+        self.last_told = LastTold::Thought;
+    }
+
+    /// The words of an answer that wait are told now, behind what was thought while they waited.
+    fn release_words(&mut self, to: &mut Outs) {
+        if let Some((words, _)) = self.held_words.take() {
+            to.update(&self.session_id(), json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": words}}));
+            self.last_told = LastTold::Answer;
+        }
+    }
+
+    /// The words that wait are told when their time is up. The bridge has no clock of its own, and the time is seen at the next record of the message.
+    fn release_if_due(&mut self, to: &mut Outs) {
+        if self.held_words.as_ref().is_some_and(|(_, since)| since.elapsed() >= self.hold) {
+            self.release_words(to);
+        }
+    }
+
     /// What pi says as it goes.
     fn event(&mut self, kind: &str, record: &Value, to: &mut Outs) {
         let session = self.session_id();
@@ -1704,6 +1865,7 @@ impl PiRpcBridge {
                 self.streaming = true;
                 self.ended = false;
                 self.expect_more = false;
+                self.last_told = LastTold::Nothing;
                 // The Stop that came while pi was still taking the prompt in: the run exists now, so the abort has something to reach.
                 if std::mem::take(&mut self.abort_at_start) {
                     self.aborting = true;
@@ -1732,17 +1894,21 @@ impl PiRpcBridge {
                     self.last_call(message);
                 }
             }
-            "message_start" => {}
+            "message_start" => self.last_told = LastTold::Nothing,
             "message_update" => {
+                self.release_if_due(to);
                 let event = record.get("assistantMessageEvent").unwrap_or(&Value::Null);
                 let delta = event.get("delta").and_then(Value::as_str).filter(|delta| !delta.is_empty());
                 match (event.get("type").and_then(Value::as_str), delta) {
-                    (Some("text_delta"), Some(delta)) => to.update(&session, json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": delta}})),
-                    (Some("thinking_delta"), Some(delta)) => to.update(&session, json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": delta}})),
+                    (Some("text_delta"), Some(delta)) => self.answer_words(delta, to),
+                    (Some("thinking_delta"), Some(delta)) => self.thought_words(delta, to),
+                    // The thought is over, or the message is: there is no more of it for the words to wait for.
+                    (Some("thinking_end" | "done" | "error"), _) => self.release_words(to),
                     _ => {}
                 }
             }
             "message_end" => {
+                self.last_told = LastTold::Nothing;
                 if let Some(message) = record.get("message") {
                     if message["role"] == "assistant" {
                         self.last_call(message);
@@ -1758,10 +1924,13 @@ impl PiRpcBridge {
             "tool_execution_start" => {
                 let Some(id) = word(record, "toolCallId") else { return };
                 let name = word(record, "toolName").unwrap_or("tool");
-                to.update(&session, tool_call_row(id, name, record.get("args").unwrap_or(&Value::Null)));
+                let mut row = tool_call_row(id, name, record.get("args").unwrap_or(&Value::Null));
+                self.call_begins(id, &mut row);
+                to.update(&session, row);
             }
             "tool_execution_update" => {
                 let Some(id) = word(record, "toolCallId") else { return };
+                self.call_spoke(id);
                 let mut content = record.get("partialResult").map(omp_rpc::tool_content).unwrap_or_default();
                 // Where a command has printed nothing yet pi's update says its line for no output, which the command did not print.
                 if word(record, "toolName") == Some("bash") {
@@ -1773,6 +1942,7 @@ impl PiRpcBridge {
             }
             "tool_execution_end" => {
                 let Some(id) = word(record, "toolCallId") else { return };
+                self.call_spoke(id);
                 let name = word(record, "toolName").unwrap_or("tool");
                 let failed = record.get("isError").and_then(Value::as_bool).unwrap_or(false);
                 to.update(&session, tool_result_row(id, name, record.get("result").unwrap_or(&Value::Null), failed));
@@ -1930,7 +2100,12 @@ impl PiRpcBridge {
                 };
                 match shown {
                     Some(message) => {
+                        let asks = asks_leave(&request);
                         self.dialogs.insert(self.next_dialog, request);
+                        // An extension asks for leave before a tool runs, after pi began its call: the tools that have said nothing since wait for the answer, and their rows say so before the question is shown.
+                        if asks {
+                            self.hold_calls(&session, to);
+                        }
                         to.engine.push(message);
                     }
                     None if waits && !id.is_empty() => to.pi.push(omp_rpc::ExtensionUiResponse::cancelled(id).to_json_line()),

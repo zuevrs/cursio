@@ -114,6 +114,17 @@ pub(crate) mod words {
         format!("{head}. {then}")
     }
 
+    /// The line of a limit that is one model's, as the agent worded it (`Opus limit reached`): the model, and when it lifts where the program said. The account is not out, so there is
+    /// no plan to check: where it did not say, the person tries again later, or asks another model.
+    pub fn model_limit(model: &str, wait: Option<&str>) -> String {
+        let head = tr_f!("{model} limit reached", model = model);
+        let then = match wait {
+            Some(wait) => tr_f!("Try again in {wait}", wait = wait),
+            None => tr!(TRY_AGAIN_LATER).to_string(),
+        };
+        format!("{head}. {then}")
+    }
+
     /// The one quiet line under the message of a person whose turn the agent ended with nothing said: no words, no thought, no call, no plan
     /// (`fix193`, b820). The name is the agent's, as its card names it (`ChatLog::author_of`), and never the model's; a turn of no known
     /// agent says `The agent`.

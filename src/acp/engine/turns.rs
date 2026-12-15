@@ -564,10 +564,13 @@ impl Engine {
         let product = crate::accounts::product_for_command(&self.opts.command, &self.who);
         // A project that works on an account of its own: the limit is that account's and nothing is rotated. The account in use did not run into it, and the project stays on the account it was given.
         let of_project = product.and_then(|product| crate::accounts::note_limit_of_project_in(base, product, self.watched_folder(), error_text, now));
+        // A limit of one model is told by the model's name; the account is not written off for it (`accounts::model_limit_of`).
+        let model = crate::accounts::model_limit_of(error_text);
+        let limit = model.as_deref().map_or_else(|| "Rate limit".to_string(), |model| format!("{model} limit"));
         if let Some((account, not_saved)) = of_project {
             let note = match not_saved {
-                Some(why) => format!("Rate limit reached on profile {account}; {}", crate::accounts::could_not_save(&why)),
-                None => format!("Rate limit reached on profile {account}; this project works on it and stays on it"),
+                Some(why) => format!("{limit} reached on profile {account}; {}", crate::accounts::could_not_save(&why)),
+                None => format!("{limit} reached on profile {account}; this project works on it and stays on it"),
             };
             let shown = self.look.yellow(&format!("  {note}"));
             self.note(out, &shown);
@@ -575,9 +578,12 @@ impl Engine {
         }
         let outcome = product.and_then(|product| crate::accounts::on_rate_limit_in(base, product, error_text, now));
         let rotated = outcome.as_ref().is_some_and(|outcome| outcome.auto_rotated);
-        let note = outcome.map(|outcome| outcome.note()).unwrap_or_else(|| {
-            "Rate limit reached on profile default; next ready profile: none (add one with `cursio account add`)".to_string()
-        });
+        let note = outcome
+            .map(|outcome| match &model {
+                Some(model) => outcome.note_of_model(model),
+                None => outcome.note(),
+            })
+            .unwrap_or_else(|| format!("{limit} reached on profile default; next ready profile: none (add one with `cursio account add`)"));
         // The window shows the rate limit in `turn_error_line` (no second copy of the error as a Note row).
         let shown = self.look.yellow(&format!("  {note}"));
         self.note(out, &shown);

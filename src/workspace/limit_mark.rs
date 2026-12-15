@@ -10,14 +10,17 @@ use super::limit_resume;
 use crate::accounts;
 
 /// The head's one chip, the second line of a tab, a line of the list of what goes on, the foot of a card of the Board and the state in the bar of the Quick Entry, for a failure that is a
-/// limit: `Limit · back in 2h`, or `Limit` where nothing certain is said of when it resets. None for what the agent did not word as a limit.
+/// limit: `Limit · back in 2h`, or `Limit` where nothing certain is said of when it resets. A limit that is one model's names it (`Opus limit · back in 2h`, `Opus limit`): the account's
+/// other models work. None for what the agent did not word as a limit.
 pub(crate) fn words(said: &str, now: i64) -> Option<String> {
     if !accounts::is_rate_limit_error(said) {
         return None;
     }
-    Some(match limit_resume::reset_of(said, None, now) {
-        Some(at) => tr_f!("Limit \u{b7} back in {}", crate::elapsed::span_fine(at - now)),
-        None => tr!("Limit").to_string(),
+    Some(match (limit_resume::reset_of(said, None, now), accounts::model_limit_of(said)) {
+        (Some(at), None) => tr_f!("Limit \u{b7} back in {}", crate::elapsed::span_fine(at - now)),
+        (Some(at), Some(model)) => tr_f!("{model} limit \u{b7} back in {wait}", model = model, wait = crate::elapsed::span_fine(at - now)),
+        (None, None) => tr!("Limit").to_string(),
+        (None, Some(model)) => tr_f!("{model} limit", model = model),
     })
 }
 
@@ -54,12 +57,10 @@ mod tests {
 
     #[test]
     fn the_refusals_that_claude_words_this_way_are_a_limit_with_no_clock_of_their_own() {
-        // Said with no reset: `Limit` and never a `back in` that nothing told.
+        // Said with no reset: `Limit` and never a `back in` that nothing told. (The refusals that name a model, `You've hit your Opus limit`, were in this list and are no more: the word
+        // `Limit` that they pinned is the model's name now, and what they say is held by `a_limit_of_one_model_names_the_model_and_no_other_limit_does`.)
         for said in [
-            "You've hit your Opus limit",
-            "You\u{2019}ve hit your Fable limit",
             "You've hit your spend limit",
-            "You've reached your Opus limit",
             "You're out of extra usage",
             "Your org is out of usage",
             "Your seat type does not include this model",
@@ -73,12 +74,30 @@ mod tests {
     }
 
     #[test]
+    fn a_limit_of_one_model_names_the_model_and_no_other_limit_does() {
+        // The account's other models work: the chip says which one is out, and says no time that nothing told.
+        for (said, model) in [("You've hit your Opus limit", "Opus"), ("You\u{2019}ve hit your Fable limit", "Fable"), ("You've reached your Opus 4.1 limit", "Opus 4.1")] {
+            let line = words(said, NOW).unwrap();
+            assert!(line.contains(model), "{said:?}: {line}");
+            assert!(!line.contains("back in"), "{said:?}: {line}");
+        }
+        // The time that its words give is told as it is for any limit.
+        let line = words("You've hit your Opus limit \u{b7} resets Jan 17, 8am (UTC)", NOW).unwrap();
+        assert!(line.contains("Opus") && line.contains("2d"), "{line}");
+        // A limit that is the account's names no model: it is the line of every limit that says nothing of one.
+        for said in ["You've hit your limit", "You've hit your spend limit", "You've hit your usage limit", "Your org is out of usage"] {
+            assert_eq!(words(said, NOW), words("Rate limit reached", NOW), "{said:?}");
+        }
+    }
+
+    #[test]
     fn a_clock_that_names_its_zone_says_how_long_it_is_away_and_one_that_does_not_stays_the_bare_word() {
         // NOW is 2027-01-15 08:00 UTC. `UTC` and `UTC+3` are zones that need no file on the disk.
         assert_eq!(words("5-hour limit reached \u{b7} resets 10am (UTC)", NOW).as_deref(), Some("Limit \u{b7} back in 2h"));
         assert_eq!(words("5-hour limit reached \u{b7} resets 6:20pm (UTC)", NOW).as_deref(), Some("Limit \u{b7} back in 10h 20m"));
         assert_eq!(words("You've hit your limit \u{b7} resets tomorrow 9am (UTC+3)", NOW).as_deref(), Some("Limit \u{b7} back in 22h"));
-        assert_eq!(words("You've hit your Opus limit \u{b7} resets Jan 17, 8am (UTC)", NOW).as_deref(), Some("Limit \u{b7} back in 2d"));
+        // A clock that is a date is read as one (this was said of an Opus limit, which names its model now and says the same time).
+        assert_eq!(words("You've hit your limit \u{b7} resets Jan 17, 8am (UTC)", NOW).as_deref(), Some("Limit \u{b7} back in 2d"));
         // The same words with no zone, with a zone that is not one, or with no am or pm say that a limit was met and no more.
         for said in [
             "5-hour limit reached \u{b7} resets 10am",

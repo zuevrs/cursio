@@ -102,6 +102,25 @@ fn the_model_chip_sets_the_model_and_the_slider_sets_the_level_and_each_answer_s
 }
 
 #[test]
+fn a_model_is_set_by_the_provider_and_the_id_that_pi_listed_it_with_and_not_by_where_a_slash_is() {
+    let mut rig = Rig::new(None);
+    // A provider that is named by the address of its endpoint, and a model that pi lists with no provider at all: pi finds the first by that provider and the second by its id alone.
+    let mut bare = model("", "bare-model", "Bare", false);
+    bare.as_object_mut().expect("a model is an object").remove("provider");
+    rig.pi.models.push(model("my.host:8080/v1", "local-model", "Local", false));
+    rig.pi.models.push(bare);
+    rig.up();
+    rig.talk.heard();
+    for (value, provider, id) in [("my.host:8080/v1/local-model", Some("my.host:8080/v1"), "local-model"), ("bare-model", None, "bare-model"), ("openrouter/vendor/plain", Some("openrouter"), "vendor/plain")] {
+        rig.talk.says(chat::Input::Set { id: "model".into(), value: value.into() });
+        rig.serve();
+        let sent = rig.commands_of("set_model").pop().expect("the model was asked of pi");
+        assert_eq!((sent.get("provider").and_then(Value::as_str), sent["modelId"].as_str()), (provider, Some(id)), "{value}: {sent}");
+        assert_eq!(picked(&rig.talk.heard(), "model"), value, "the chip says the model pi has on");
+    }
+}
+
+#[test]
 fn a_pi_that_does_not_say_its_levels_leaves_the_slider_with_the_six_that_its_flag_names() {
     let mut rig = Rig::new(None);
     rig.pi.refuses.insert("get_available_thinking_levels".into(), "Unknown command: get_available_thinking_levels".into());

@@ -147,6 +147,10 @@ impl QuotaStatus {
 
     /// Infers a quota / rate-limit status change from an agent error or status message.
     pub fn from_error_message(message: &str, now: i64) -> Option<QuotaStatus> {
+        // A limit of one model (`You've hit your Opus limit`) is not the account's: the other models of it work, and it is not written off for all of them.
+        if model_limit_of(message).is_some() {
+            return None;
+        }
         if is_rate_limit_error(message) {
             return Some(QuotaStatus::Exhausted { reset_at: parse_reset_at(message, now) });
         }
@@ -218,7 +222,7 @@ fn is_quota_warning(lower: &str) -> bool {
         || lower.contains("low credits")
 }
 
-/// Whether the words say that the plan's own allowance is used up, as Claude words it: `You've hit your Opus limit`, `You've reached your
+/// Whether the words say that the plan's own allowance is used up, as Claude words it (one model's is told from the account's by `model_limit_of`): `You've hit your Opus limit`, `You've reached your
 /// spend limit`, `You're out of extra usage`, `Your org is out of usage`, a `seat type` or a `usage allocation` that does not allow the call, a
 /// model that `requires usage credits`, an organization whose `prepaid balance is insufficient` and an account that `has no available quota`.
 /// `hit your` and `reached your` count only with `limit` in the same sentence (`you've hit your stride` is no limit), and the apostrophe of
@@ -256,6 +260,54 @@ fn sentences(text: &str) -> impl Iterator<Item = &str> {
         rest = after;
         Some(sentence)
     })
+}
+
+/// The families of the models that Claude names in the words of a limit that is one model's (`You've hit your Opus limit`). Any other name between `your` and `limit` is a kind of limit of the account
+/// (`spend`, `usage`, `weekly`, `session`), which is no model.
+const LIMITED_MODELS: [&str; 5] = ["opus", "sonnet", "haiku", "fable", "mythos"];
+
+/// The model that a limit is of, as its words name it (`Opus`, `Opus 4.1`), where that is the only limit in them: `You've hit your Opus limit · resets 6:20pm` is, and so are the same words in the
+/// body of a `429`, and so is a refusal that carries the adapter's kind for the week of one model (`seven_day_opus`). The account is not out: its other models work. None for every other limit
+/// (`You've hit your limit`, `your spend limit`, a rate limit), and for words that name a model in one sentence and say another limit in the next: that is the account's, and it is taken as
+/// it always was.
+pub fn model_limit_of(text: &str) -> Option<String> {
+    // The kind that the adapter gives the week of one model (`rateLimitType` `seven_day_opus`) names it where the words do not, whatever else the same body calls the refusal (`rate_limit`).
+    let week_of = text
+        .split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_'))
+        .find_map(|word| crate::limits::model_of_rate_limit_type(&word.to_ascii_lowercase()));
+    if let Some(model) = week_of {
+        return is_rate_limit_error(text).then(|| model.to_string());
+    }
+    let mut model = None;
+    for said in sentences(text) {
+        match model_of_sentence(said) {
+            Some(name) => {
+                model.get_or_insert(name);
+            }
+            None if is_rate_limit_error(said) => return None,
+            None => {}
+        }
+    }
+    model
+}
+
+/// The model that one sentence says a limit of (`hit your Opus limit`, `reached your Fable limit`), as it was written.
+fn model_of_sentence(said: &str) -> Option<String> {
+    let lower = said.to_ascii_lowercase();
+    ["hit your ", "reached your "].iter().find_map(|lead| {
+        let from = lower.find(lead)? + lead.len();
+        let to = from + lower[from..].find(" limit")?;
+        let name = said[from..to].trim();
+        names_a_model(name).then(|| name.to_string())
+    })
+}
+
+/// Whether the words between `your` and `limit` are a model: a family of Claude's and at most a version after it (`Opus`, `Opus 4.1`).
+fn names_a_model(name: &str) -> bool {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    (1..=3).contains(&words.len())
+        && words.first().is_some_and(|first| LIMITED_MODELS.contains(&first.to_ascii_lowercase().as_str()))
+        && words.iter().all(|word| word.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-')))
 }
 
 fn has_status_429(lower: &str) -> bool {
@@ -1191,12 +1243,18 @@ pub fn project_account_in(base: &Path, product: Product, folder: &Path) -> Optio
 
 /// A limit that an agent ran into where `folder` is. Where the project of the folder works on an account of its own the limit is that account's: it is noted against it, as `on_rate_limit_in`
 /// notes one against the account in use, and nothing is rotated, since the account in use did not run into it and a project that was given an account stays on it. `Some((account, why))` where
-/// it is so, with the cause when the note could not be kept; None for every other folder, whose limit is the one in use's (`on_rate_limit_in`).
+/// it is so, with the cause when the note could not be kept; None for every other folder, whose limit is the one in use's (`on_rate_limit_in`). The limit of one model (`model_limit_of`) is told
+/// and not noted: the account stays ready for its other models.
 pub fn note_limit_of_project_in(base: &Path, product: Product, folder: Option<&Path>, error_message: &str, now: i64) -> Option<(String, Option<String>)> {
     env_var(product)?;
     let account = project_account_in(base, product, folder?)?;
-    let reset_at = parse_reset_at(error_message, now);
-    let not_saved = set_status_in(base, product, &account, QuotaStatus::Exhausted { reset_at }, now).err();
+    // The limit of one model is told as it was, and the account is left as it is: its other models work (`model_limit_of`).
+    let not_saved = if model_limit_of(error_message).is_some() {
+        None
+    } else {
+        let reset_at = parse_reset_at(error_message, now);
+        set_status_in(base, product, &account, QuotaStatus::Exhausted { reset_at }, now).err()
+    };
     Some((account, not_saved))
 }
 
@@ -1465,20 +1523,29 @@ pub struct RateLimitOutcome {
 impl RateLimitOutcome {
     /// Human-readable actionable note emitted when a turn fails with a rate-limit error.
     pub fn note(&self) -> String {
+        self.note_of("Rate limit")
+    }
+
+    /// The same note for the limit of one model (`model_limit_of`), which names the model in the place of `Rate limit`: the account is not written off, and the note says so.
+    pub fn note_of_model(&self, model: &str) -> String {
+        format!("{}; the other models of it still work", self.note_of(&format!("{model} limit")))
+    }
+
+    fn note_of(&self, limit: &str) -> String {
         if let Some(why) = &self.not_saved {
-            return format!("Rate limit reached on profile {}; {}", self.exhausted_profile, could_not_save(why));
+            return format!("{limit} reached on profile {}; {}", self.exhausted_profile, could_not_save(why));
         }
         match (&self.next_profile, self.auto_rotated) {
             (Some(next), true) => format!(
-                "Rate limit reached on profile {}; next ready profile: {} (auto-rotated active profile)",
+                "{limit} reached on profile {}; next ready profile: {} (auto-rotated active profile)",
                 self.exhausted_profile, next.profile
             ),
             (Some(next), false) => format!(
-                "Rate limit reached on profile {}; next ready profile: {}",
+                "{limit} reached on profile {}; next ready profile: {}",
                 self.exhausted_profile, next.profile
             ),
             (None, _) => format!(
-                "Rate limit reached on profile {}; no other ready profile available",
+                "{limit} reached on profile {}; no other ready profile available",
                 self.exhausted_profile
             ),
         }
@@ -1487,7 +1554,8 @@ impl RateLimitOutcome {
 
 /// Handles a rate-limit error for `product` in `base`: marks the current profile exhausted and either
 /// automatically switches the active profile (when `auto_rotate` is enabled) or returns the next ready
-/// profile and its handoff environment without changing `active`.
+/// profile and its handoff environment without changing `active`. The limit of one model (`model_limit_of`)
+/// marks nothing: the account stays ready for its other models.
 pub fn on_rate_limit_in(
     base: &Path,
     product: Product,
@@ -1507,7 +1575,21 @@ pub fn on_rate_limit_in(
         .clone();
     let should_rotate = auto_rotate_in(base, product);
     let mut not_saved = None;
-    let next_profile = if should_rotate {
+    // The limit of one model is not the account's: the account is left as it is, its other models work, and a message to another of them is not warned of. Where a rotation is asked for the
+    // account that is ready next takes the Thread, which may have the model (`model_limit_of`).
+    let next_profile = if model_limit_of(error_message).is_some() {
+        match next_available_profile_in(base, product, now).filter(|next| *next != current) {
+            Some(next) if should_rotate => match use_profile_in(base, product, &next, now) {
+                Ok(info) => Some(info),
+                Err(why) => {
+                    not_saved = Some(why);
+                    None
+                }
+            },
+            Some(next) => Some(build_profile_info(base, &load_store(base), product, &next, now)),
+            None => None,
+        }
+    } else if should_rotate {
         match rotate_on_limit_with_error_in(base, product, &current, Some(error_message), now) {
             Ok(next) => next,
             Err(why) => {
@@ -1901,6 +1983,9 @@ mod kept_answer_tests;
 // The refusals of an account that cannot pay for the call are limits too, and no warning word turns them back.
 #[cfg(test)]
 mod claude_credit_words_tests;
+// A limit that names one model is that model's: the account is not written off for it, and the words name the model.
+#[cfg(test)]
+mod model_limit_tests;
 
 #[cfg(test)]
 mod tests {
@@ -2162,25 +2247,32 @@ mod tests {
         // `hit your` or `reached your` with `limit` in the same sentence, a straight and a curly apostrophe, and the
         // words of an account that has no usage left.
         for msg in [
-            "You've hit your Opus limit \u{b7} resets 6:20pm (Asia/Calcutta)",
-            "You\u{2019}ve hit your Opus limit",
-            "You've hit your Fable limit",
             "You've hit your spend limit",
-            "You've reached your Fable limit. Resets tomorrow 9am (Europe/Moscow)",
             "You\u{2019}ve reached your spend limit",
-            // A dot inside a model's name does not end the sentence that holds `limit`.
-            "You've hit your Opus 4.1 limit",
             "You're out of extra usage \u{b7} resets Nov 14, 5am (Asia/Calcutta)",
             "You\u{2019}re out of usage for now",
             "Your org is out of usage",
             "Your seat type does not include this model",
             "Your usage allocation for this month is used up",
             // A warning word beside the same refusals does not make a warning of them.
-            "Warning: you've hit your Opus limit",
             "Warning: your org is out of extra usage",
         ] {
             assert!(is_rate_limit_error(msg), "expected a limit: {msg}");
             assert!(matches!(QuotaStatus::from_error_message(msg, now), Some(QuotaStatus::Exhausted { .. })), "expected Exhausted: {msg}");
+        }
+        // Mended to the new fact: a refusal that names one model (`You've hit your Opus limit`) is still a limit, and so is told, but it is that model's and not the account's: the account is
+        // not written off for its other models, so no `Exhausted` is read from it. (These were in the list above, which pinned the account as out.)
+        for msg in [
+            "You've hit your Opus limit \u{b7} resets 6:20pm (Asia/Calcutta)",
+            "You\u{2019}ve hit your Opus limit",
+            "You've hit your Fable limit",
+            "You've reached your Fable limit. Resets tomorrow 9am (Europe/Moscow)",
+            // A dot inside a model's name does not end the sentence that holds `limit`.
+            "You've hit your Opus 4.1 limit",
+            "Warning: you've hit your Opus limit",
+        ] {
+            assert!(is_rate_limit_error(msg), "expected a limit: {msg}");
+            assert_eq!(QuotaStatus::from_error_message(msg, now), None, "a limit of one model is not the account's: {msg}");
         }
         for msg in [
             "You've hit your stride",

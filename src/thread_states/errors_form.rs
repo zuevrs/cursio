@@ -151,7 +151,7 @@ impl Cause {
             Cause::Declined => tr!(words::REFUSED).to_string(),
             Cause::NoModel => tr!(words::MODEL_NOT_AVAILABLE).to_string(),
             Cause::NoAllowedModel => crate::io_words::with_next(tr!(say::NO_ALLOWED_MODEL), tr!(say::OPEN_ITS_SCREEN)),
-            Cause::Limit => words::limit(limit_kind(parts), None),
+            Cause::Limit => limit_line(parts, None),
             Cause::NoBalance => tr!(words::NO_BALANCE).to_string(),
             Cause::SigningInFailed => tr!(words::SIGN_IN_FAILED).to_string(),
             Cause::ProxySignIn => tr!(say::PROXY_SIGN_IN).to_string(),
@@ -660,6 +660,31 @@ pub(crate) const ROWS: &[Row] = &[
         ],
         ..NONE
     },
+    // The block page of an edge network is the edge refusing one request, and no word on the person's sign-in whatever the agent calls it (Claude Code says `Failed to authenticate` for it): it
+    // comes before the rows of a sign-in and of an account that may not use the model, since it is neither. A page that also says a sign-in of its own (a key that is not taken, `/login`) is that
+    // sign-in still.
+    Row {
+        #[cfg(test)]
+        stands_for: "the block page of an edge network, which an agent may word as a refusal of the sign-in",
+        cause: Cause::Refused,
+        check: Some(is_edge_page),
+        unless: &[
+            "not_signed_in",
+            "not_logged_in",
+            "/login",
+            "invalid_api_key",
+            "invalid_x_api_key",
+            "incorrect_api_key",
+            "no_api_key_for_provider_route",
+            "api_key_is_missing",
+            "authentication_error",
+            "unauthorized",
+            "permission_error",
+            "token_has_expired",
+            "401",
+        ],
+        ..NONE
+    },
     Row {
         #[cfg(test)]
         stands_for: "a login that is missing or has run out",
@@ -948,6 +973,14 @@ fn is_held(parts: &Parts) -> bool {
     is_in_use(&parts.lower())
 }
 
+/// Whether the words are the page that an edge network puts in front of a service when it blocks a request: the status of a refusal (`403`, `Forbidden`) and a mark of whose page it is (its own
+/// name, the id of the request that its header carries, the titles of its block and of its check). The same request a little later is let through, so it is a refusal as it was made. The engine reads
+/// the same page to send the turn again (`retry::is_edge_block`).
+fn is_edge_page(parts: &Parts) -> bool {
+    (parts.status == Some(403) || parts.says("403") || parts.says("forbidden"))
+        && ["cloudflare", "cf_ray", "attention_required", "just_a_moment"].iter().any(|mark| parts.says(mark))
+}
+
 /// Whether `word` of a text is an address and not a word: it has a scheme (`https://`), begins `www.`, or is a host and a port (`api.example.com:443`).
 fn is_address(word: &str) -> bool {
     let word = word.trim_matches(|ch: char| matches!(ch, '(' | ')' | '[' | ']' | '<' | '>' | '"' | '\'' | '`' | ',' | ';'));
@@ -1111,5 +1144,13 @@ pub(crate) fn tell(said: &str, next_profile: Option<&str>, next_agent: Option<Ve
         (None, Some(agent)) => Action::ContinueWith(agent),
         (None, None) => Action::TryAgain,
     };
-    (cut_at_word(&words::limit(limit_kind(&parts), wait.as_deref()), MOST_LINE), Some(action), None)
+    (cut_at_word(&limit_line(&parts, wait.as_deref()), MOST_LINE), Some(action), None)
+}
+
+/// The line of a limit: the model's where the words say that the limit is one model's (`Opus limit reached`, the account's other models work), else which kind of limit it is (`limit_kind`).
+fn limit_line(parts: &Parts, wait: Option<&str>) -> String {
+    match crate::accounts::model_limit_of(&parts.whole) {
+        Some(model) => words::model_limit(&model, wait),
+        None => words::limit(limit_kind(parts), wait),
+    }
 }

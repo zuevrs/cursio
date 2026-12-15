@@ -130,7 +130,8 @@ pub fn parse_claude_statusline(json: &str) -> Option<Limits> {
 
 /// What the adapter of Claude Code says of the allowance in the `usage_update` that follows a turn, in `_meta["_claude/rateLimit"]` (`fix185` t3,
 /// b742; `claude-agent-acp` 0.99.0, `acp-agent.js` 6187): the SDK's rate-limit info, of which `rateLimitType` says the window (`five_hour` or
-/// `seven_day`: the others, `seven_day_opus`, `seven_day_sonnet` and `overage`, are not windows of the chip), `resetsAt` says when it resets in
+/// `seven_day`: the others, `seven_day_opus`, `seven_day_sonnet` and `overage`, are not windows of the chip; the week of one model is read for the line of a limit by
+/// `model_of_rate_limit_type`), `resetsAt` says when it resets in
 /// Unix seconds, and `utilization` is the part that is used, a fraction from 0 to 1 that Claude Code's own screen multiplies by a hundred (it is
 /// left out while nothing is near a limit: then nothing is known of how much is used). A window that was `rejected` is all used, with a figure or
 /// without. `now` is when it was told. One window at most, for each update says one; `save_claude` puts it with what was told before.
@@ -146,6 +147,17 @@ pub fn parse_claude_rate_limit(update: &Value, now: i64) -> Option<Limits> {
         _ => return None,
     }
     Some(told)
+}
+
+/// The model whose own week the adapter's `rateLimitType` names: `seven_day_opus` is Opus's and `seven_day_sonnet` Sonnet's. They are no window of the chip (`parse_claude_rate_limit`
+/// leaves them out), but a refusal of one of them is the limit of that one model and not of the account, and the line of the limit says which (`accounts::model_limit_of`). None for
+/// every other kind, and for a word that is not the kind as the adapter writes it.
+pub fn model_of_rate_limit_type(kind: &str) -> Option<&'static str> {
+    match kind {
+        "seven_day_opus" => Some("Opus"),
+        "seven_day_sonnet" => Some("Sonnet"),
+        _ => None,
+    }
 }
 
 /// What a line of a Codex rollout says of the limits, when it is a `token_count` event that has some: `primary` is the

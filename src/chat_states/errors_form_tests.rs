@@ -304,6 +304,11 @@ pub(super) const NEIGHBOURS: &[(&str, &str, &str)] = &[
     ("a sign in that was tried and failed", "signing in failed: the browser was closed", "signing in is not needed"),
     ("a proxy that wants a sign in of its own", "HTTP/1.1 407 Proxy Authentication Required", "Authentication failed for https://llm-proxy.corp.example/v1"),
     ("a proxy that blocked the connection", "CONNECT api.example.com:443 blocked by proxy", "Connection reset by peer talking to https://proxy.example.com/v1/messages"),
+    (
+        "the block page of an edge network, which an agent may word as a refusal of the sign-in",
+        "Failed to authenticate. API Error: 403 Attention Required! | Cloudflare",
+        "Failed to authenticate. API Error: 403 Forbidden",
+    ),
     ("a login that is missing or has run out", "HTTP 401 Unauthorized", "The author of the file is not named"),
     ("an account that may not use it", "403 Forbidden", "Permission denied (publickey)."),
     ("what was asked is longer than the model takes", "prompt is too long: 215000 tokens > 200000 maximum", "The file is too long to show"),

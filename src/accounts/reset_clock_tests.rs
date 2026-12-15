@@ -38,9 +38,10 @@ fn a_clock_and_a_zone_in_a_limits_words_are_read_as_the_instant_they_mean() {
     assert_eq!(parse_reset_at("You're out of extra usage \u{b7} resets Nov 14, 5am (Asia/Calcutta)", NOW), Some(utc(2025, 11, 13, 23, 30)));
     // A clock that has passed today is the next day's, and `at` and the case of the letters change nothing.
     assert_eq!(parse_reset_at("You've hit your limit \u{b7} Resets at 6AM (Europe/Moscow)", NOW), Some(utc(2025, 10, 10, 3, 0)));
-    // The reset that these words give is what `from_error_message` stores for the profile that said them.
+    // The reset that these words give is what `from_error_message` stores for the profile that said them. (Mended to the new fact: the sentence here was `You've hit your Opus limit`,
+    // which is one model's limit and stores nothing for the account now; the clock is the same, and so is what it is read as.)
     assert_eq!(
-        QuotaStatus::from_error_message("You've hit your Opus limit \u{b7} resets 6:20pm (Asia/Calcutta)", NOW),
+        QuotaStatus::from_error_message("You've hit your limit \u{b7} resets 6:20pm (Asia/Calcutta)", NOW),
         Some(QuotaStatus::Exhausted { reset_at: Some(utc(2025, 10, 9, 12, 50)) })
     );
 }

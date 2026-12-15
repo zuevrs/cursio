@@ -140,6 +140,45 @@ fn a_thread_is_given_what_the_shell_exports_and_the_process_has_not_and_nothing_
 }
 
 #[test]
+fn a_leading_tilde_is_the_home_folder_as_pi_takes_it_and_no_other_word_is_changed() {
+    let home = Path::new("/home/ann");
+    let taken = |value: &str| home_taken(OsString::from(value), home);
+    assert_eq!(taken("~"), OsString::from("/home/ann"));
+    assert_eq!(taken("~/pi-work"), OsString::from("/home/ann/pi-work"));
+    assert_eq!(taken("~/a/b"), OsString::from("/home/ann/a/b"));
+    // The home folder and the rest are put one after the other, as pi puts them: no place is made of two slashes.
+    assert_eq!(taken("~//x"), OsString::from("/home/ann//x"));
+    // `~user` is another person's home, which pi does not look up; a `~` that is not the first letter, and a word with none, are as they were said.
+    for stays in ["~user", "~user/pi", "~x/y", "/work/~/pi", "work/~", "pi-work", "/abs/pi", "", " ~/x"] {
+        assert_eq!(taken(stays), OsString::from(stays), "{stays}");
+    }
+}
+
+#[test]
+fn the_folder_of_pi_is_found_where_its_variable_says_a_tilde_and_the_variable_of_another_agent_is_read_as_it_stands() {
+    if !process_has_none() {
+        return;
+    }
+    let _home = crate::procinfo::pin_home_in_test(std::path::PathBuf::from("/home/ann"));
+    let _shell = pin_in_test(&[("PI_CODING_AGENT_DIR", "~/pi-work"), ("CODEX_HOME", "~/codex")]);
+    assert_eq!(var_os("PI_CODING_AGENT_DIR"), Some(OsString::from("/home/ann/pi-work")), "the word is read with the home folder in its place");
+    assert_eq!(crate::plugins::Which::Pi.folder(), Path::new("/home/ann/pi-work"), "where its skills and extensions are listed");
+    assert_eq!(crate::sessions::Homes::here_for(None).expect("a home folder").pi, Path::new("/home/ann/pi-work"), "and where its sessions are");
+    assert_eq!(var_os("CODEX_HOME"), Some(OsString::from("~/codex")), "Codex does not take the tilde, and is not read as if it did");
+}
+
+#[test]
+fn what_the_shell_says_of_the_folder_of_pi_with_a_tilde_is_kept_and_a_tilde_of_another_agent_or_a_user_is_not_a_way() {
+    let said = "cursio-home:PI_CODING_AGENT_DIR=~/pi-work\ncursio-home:CODEX_HOME=~/codex\n";
+    let ways = parse(said, HOMES);
+    assert_eq!(ways.get("PI_CODING_AGENT_DIR"), Some(&OsString::from("~/pi-work")), "pi takes the tilde itself: the word is kept as it was said");
+    assert!(!ways.contains_key("CODEX_HOME"), "a way that is not from the root is not taken for an agent that does not take the tilde: {ways:?}");
+    for no_way in ["~ann/pi", "~ann", "pi-work", "x/~/y"] {
+        assert!(!parse(&format!("cursio-home:PI_CODING_AGENT_DIR={no_way}\n"), HOMES).contains_key("PI_CODING_AGENT_DIR"), "{no_way}");
+    }
+}
+
+#[test]
 fn the_places_that_read_an_agents_folder_find_the_moved_one_where_the_window_has_no_variable_and_the_default_where_the_shell_has_none() {
     if !process_has_none() {
         return;

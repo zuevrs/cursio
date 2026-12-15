@@ -140,6 +140,13 @@ impl Engine {
     /// cause for every agent, and the card of the agent that is here reads the rest of its `data` (Claude Code's `errorKind`, Codex's
     /// `codexErrorInfo`, omp's `httpStatus`). `None` where nothing is said that the card knows: the words are read then, as they always were.
     pub(super) fn cause_of(&self, failure: &Failure) -> Option<FailureCause> {
+        // The block page of an edge network is no refusal of the person, whatever the agent calls it (Claude Code says `Failed to authenticate` for it): signing in changes nothing, so it is not
+        // told as a sign-in, and its words are read as they are (`retry::is_edge_refusal`).
+        self.cause_said(failure).filter(|cause| *cause != FailureCause::SignedOut || !retry::is_edge_refusal(failure))
+    }
+
+    /// What the failure says its cause is, by the code, the words and the fields of the agent (`cause_of`).
+    fn cause_said(&self, failure: &Failure) -> Option<FailureCause> {
         if failure.wants_signing_in() {
             return Some(FailureCause::SignedOut);
         }

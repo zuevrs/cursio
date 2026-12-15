@@ -266,6 +266,7 @@ Empty: automatic name	Пусто: автоматическое имя
 # The Thread's states, the limits, what runs and the note of a press that could not be carried out (src/chat_states.rs, src/words_running.rs, i18n slice 14)
 Rate limit reached	Достигнут лимит запросов
 Plan limit reached	Достигнут лимит тарифа
+{model} limit reached	Достигнут лимит модели {model}
 Check your plan	Проверьте тариф
 Try again later	Повторите позже
 Try again in {wait}	Повторите через {wait}
@@ -5503,6 +5504,8 @@ This shell cannot take a message of several lines as its first one, so the agent
 Went on by itself at {}, when the limit reset	Продолжил сам в {}, когда сбросился лимит
 # src/workspace/limit_mark.rs
 Limit · back in {}	Лимит · вернётся через {}
+{model} limit · back in {wait}	Лимит {model} · вернётся через {wait}
+{model} limit	Лимит {model}
 # src/workspace/limit_resume.rs
 Limit reset: {name}	Лимит сброшен: {name}
 It stopped at its limit and can go on	Остановился на лимите и может продолжить

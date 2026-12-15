@@ -163,15 +163,16 @@ impl StandIn {
             })),
             "prompt" => self.disposition.map(|disposition| json!({"disposition": disposition})),
             "set_model" => {
-                let (provider, id) = (command["provider"].as_str().unwrap_or_default(), command["modelId"].as_str().unwrap_or_default());
-                match self.models.iter().find(|model| model["provider"] == provider && model["id"] == id).cloned() {
+                // pi finds the model by the provider and the id exactly as its list gave them: a model that the list gives no provider is found by naming none.
+                let (provider, id) = (command.get("provider"), command["modelId"].as_str().unwrap_or_default());
+                match self.models.iter().find(|model| model.get("provider") == provider && model["id"] == id).cloned() {
                     Some(found) => {
                         self.model = found.clone();
                         Some(found)
                     }
                     None => {
                         response["success"] = json!(false);
-                        response["error"] = json!(format!("Model not found: {provider}/{id}"));
+                        response["error"] = json!(format!("Model not found: {}/{id}", provider.and_then(Value::as_str).unwrap_or_default()));
                         None
                     }
                 }

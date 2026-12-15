@@ -253,6 +253,24 @@ fn a_folder_that_a_variable_of_the_card_names_is_the_agents_own_too_where_it_is_
     assert_eq!(places(VendorId::Omp, &scene, &home, &twice).own, [home.join(".omp")], "a place is said once");
 }
 
+#[test]
+fn a_tilde_that_pi_takes_as_the_home_folder_is_that_folder_where_it_may_write_and_no_other_tilde_is() {
+    let scene = scene("tilde");
+    let home = scene.join("home");
+    let env = |name: &str| match name {
+        "PI_CODING_AGENT_DIR" => Some(OsString::from("~/pi-work")),
+        "OMP_CODING_AGENT_DIR" => Some(OsString::from("~/omp-work")),
+        _ => None,
+    };
+    // pi reads `~/pi-work` of its variable as `pi-work` in the home folder, and the fence lets it write there.
+    assert_eq!(places(VendorId::Pi, &scene, &home, &env).own, [home.join(".pi"), home.join("pi-work")]);
+    // The variable of pi is read the same by omp, which is a fork of it; the variable that is omp's own is read as it stands, and a path that is not whole is nobody's.
+    assert_eq!(places(VendorId::Omp, &scene, &home, &env).own, [home.join(".omp"), home.join("pi-work")]);
+    // `~user`, and a `~` that is not the first letter, are not the home folder.
+    let other = |_: &str| Some(OsString::from("~someone/x"));
+    assert_eq!(places(VendorId::Pi, &scene, &home, &other).own, [home.join(".pi")]);
+}
+
 // ---- the line of a Terminal -----------------------------------------------------------------------------------------------------------
 
 /// The line that `guarded` makes for `plain` in `folder`, with the ground of `scene` and no variable in the environment of the process.

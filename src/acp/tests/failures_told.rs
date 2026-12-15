@@ -560,6 +560,31 @@ fn the_state_that_the_kind_says_is_the_state_that_a_thread_shows_whatever_the_wo
     }
 }
 
+/// The page that an edge network puts in front of the service when it blocks a request, as Claude Code words it: with the code and the kind of a sign-in that failed.
+const EDGE_PAGE: &str = "Failed to authenticate. API Error: 403 Attention Required! | Cloudflare";
+
+#[test]
+fn the_block_page_of_an_edge_network_is_not_told_as_a_sign_in_whatever_the_agent_calls_it() {
+    use crate::thread_states::{Action, plain_error};
+    let sign_in_failed = || Some(json!({"errorKind": "authentication_failed"}));
+    let mut talk = agent(&CLAUDE);
+    say(&mut talk, "fix the build");
+    fail_with(&mut talk, -32000, EDGE_PAGE, sign_in_failed());
+    let (how, said_words) = the_end(&talk.heard());
+    assert_eq!(how, chat::How::Failed);
+    assert_eq!(said_words, told_as(None, "Claude Code", EDGE_PAGE), "no lead of a sign-in in front of the page");
+    let plain = plain_error(&said_words);
+    assert_eq!(plain.action, Some(Action::TryAgain), "a sign-in would change nothing: {said_words}");
+    // The same words with no mark of an edge are the person's login that the agent says they are.
+    let plain_403 = "Failed to authenticate. API Error: 403 Forbidden";
+    let mut talk = agent(&CLAUDE);
+    say(&mut talk, "fix the build");
+    fail_with(&mut talk, -32000, plain_403, sign_in_failed());
+    let (_, said_words) = the_end(&talk.heard());
+    assert_eq!(said_words, told_as(Some(NOT_SIGNED_IN), "Claude Code", plain_403));
+    assert_eq!(plain_error(&said_words).action, Some(Action::SignIn), "{said_words}");
+}
+
 /// An engine of the agent's card that sends a turn that failed in a way that may pass again, with the wait that the window is told of.
 fn retrying(command: &[&str]) -> Talk {
     let mut talk = Talk::new(Options { command: command.iter().map(|word| word.to_string()).collect(), ..chatty() });
@@ -621,6 +646,29 @@ fn a_failure_whose_kind_says_it_is_never_to_be_asked_again_is_not_sent_again_wha
         let told = talk.heard();
         assert!(tries_told(&told).is_empty(), "{data}: {message}: {told:?}");
         assert_eq!(the_end(&told).0, chat::How::Failed, "{data}: {message}");
+    }
+}
+
+#[test]
+fn the_block_page_of_an_edge_network_is_sent_again_though_the_agent_calls_it_a_sign_in_that_failed() {
+    let sign_in_failed = || Some(json!({"errorKind": "authentication_failed"}));
+    let mut talk = retrying(&CLAUDE);
+    say(&mut talk, "fix the build");
+    talk.heard();
+    fail_with(&mut talk, -32000, EDGE_PAGE, sign_in_failed());
+    let told = talk.heard();
+    // The first wait is 8 s moved by up to a fifth either way for the Thread's session (`retry::spread`), told in whole seconds: 7 to 10.
+    assert!(matches!(tries_told(&told).as_slice(), [(1, 3, Some(7..=10))]), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Done { .. })), "the turn waits, it is not over: {told:?}");
+    // The person's own login, said with the same code and kind, is not asked again.
+    for said in ["Failed to authenticate. API Error: 403 Forbidden", "Failed to authenticate. API Error: 401 invalid x-api-key"] {
+        let mut talk = retrying(&CLAUDE);
+        say(&mut talk, "fix the build");
+        talk.heard();
+        fail_with(&mut talk, -32000, said, sign_in_failed());
+        let told = talk.heard();
+        assert!(tries_told(&told).is_empty(), "{said}: {told:?}");
+        assert_eq!(the_end(&told).0, chat::How::Failed, "{said}");
     }
 }
 

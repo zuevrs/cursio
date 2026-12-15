@@ -76,10 +76,30 @@ fn script_for(shell: &Path, names: &[&str]) -> Option<String> {
     }
 }
 
+/// The variables whose agent reads a leading `~` of the value as the person's home folder: pi does it to `PI_CODING_AGENT_DIR` (`~` is the home folder and `~/x` is `x` in it), so a person who
+/// wrote the variable where no shell expands it (in quotes, or in a file of the system) has a folder that pi finds and a way that is no place at all to a reader that takes it as it stands.
+/// The variable of another agent is read as it stands: an agent that does not take the `~` would not have that place, and it is not read as if it did.
+const HOME_TAKEN: &[&str] = &["PI_CODING_AGENT_DIR"];
+
+/// `value` with a leading `~` or `~/` taken as the folder `home`, as pi takes it (`home` and the rest of the value put one after the other, so that `~//x` is as it is for pi). `~user`, a `~` that is
+/// not the first letter, and a value that is not text are left as they are.
+fn home_taken(value: OsString, home: &Path) -> OsString {
+    let rest = value.to_str().and_then(|text| text.strip_prefix('~')).filter(|rest| rest.is_empty() || rest.starts_with('/')).map(str::to_string);
+    match rest {
+        Some(rest) => {
+            let mut taken = home.as_os_str().to_owned();
+            taken.push(rest);
+            taken
+        }
+        None => value,
+    }
+}
+
 /// Whether `value` is the way of a folder as an agent would take it: whole, from the root, with nothing in it that is no part of a path. A way that is not from the root is another place at each
-/// prompt, and is not taken.
-fn is_a_way(value: &str) -> bool {
-    !value.trim().is_empty() && Path::new(value).is_absolute() && !value.chars().any(char::is_control)
+/// prompt, and is not taken. Where the agent takes a leading `~` as the home folder (`HOME_TAKEN`) a way that begins with it is from the root.
+fn is_a_way(name: &str, value: &str) -> bool {
+    let from_home = HOME_TAKEN.contains(&name) && (value == "~" || value.starts_with("~/"));
+    !value.trim().is_empty() && (Path::new(value).is_absolute() || from_home) && !value.chars().any(char::is_control)
 }
 
 /// What the shell said, as the way of each of `names` that it gave: the lines that carry the mark, whatever the startup files printed besides. The last line of a name wins.
@@ -88,7 +108,7 @@ fn parse(said: &str, names: &[&str]) -> HashMap<String, OsString> {
     for line in said.lines() {
         let Some(rest) = line.find(MARK).map(|at| &line[at + MARK.len()..]) else { continue };
         let Some((name, value)) = rest.split_once('=') else { continue };
-        if names.contains(&name) && is_a_way(value) {
+        if names.contains(&name) && is_a_way(name, value) {
             ways.insert(name.to_string(), OsString::from(value));
         }
     }
@@ -144,9 +164,20 @@ pub(crate) fn from_the_shell(name: &str) -> Option<OsString> {
 }
 
 /// The value of the variable `name` as an agent that the person starts in a terminal would have it: the process's own where it has one, else what the login shell exports. Where the shell has not
-/// been asked yet, or has not answered, it is the process's own or none: this never waits and never asks, so the thread that draws can call it.
+/// been asked yet, or has not answered, it is the process's own or none: this never waits and never asks, so the thread that draws can call it. Where the agent takes a leading `~` of the value as the
+/// person's home folder (`HOME_TAKEN`), the value is given with the home folder in its place, which is the place that the agent has.
 pub(crate) fn var_os(name: &str) -> Option<OsString> {
-    std::env::var_os(name).or_else(|| from_the_shell(name))
+    let value = std::env::var_os(name).or_else(|| from_the_shell(name))?;
+    match crate::procinfo::home() {
+        Some(home) => Some(as_taken(name, value, &home)),
+        None => Some(value),
+    }
+}
+
+/// `value` of the variable `name` as the agent that reads it takes it: where the agent takes a leading `~` as the person's home folder (`HOME_TAKEN`) the folder `home` is in its place,
+/// and every other value, and every other variable, is as it stands. For a reader that has the value from somewhere that is not `var_os` (the line of a pane, the environment of a start).
+pub(crate) fn as_taken(name: &str, value: OsString, home: &Path) -> OsString {
+    if HOME_TAKEN.contains(&name) { home_taken(value, home) } else { value }
 }
 
 /// Waits, `patience` at most, for the ask of the shell where it was begun and has not answered.

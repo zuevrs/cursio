@@ -1151,6 +1151,12 @@ mod hostile_tests;
 mod failed_load_tests;
 #[cfg(test)]
 mod language_tests;
+// A limit that names one model is told by the model: the Thread's line of it.
+#[cfg(test)]
+mod model_limit_line_tests;
+// The block page of an edge network is a refused request and no sign-in, whatever the agent calls it.
+#[cfg(test)]
+mod edge_page_line_tests;
 // What a line of a failure's words is read as, and what the card says was being done (b2587).
 #[cfg(test)]
 mod said_plain_tests;

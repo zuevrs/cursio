@@ -157,7 +157,14 @@ fn own_places(vendor: VendorId, home: &Path, env: &dyn Fn(&str) -> Option<OsStri
     };
     let mut places = vec![settings];
     places.extend(card.own_places.iter().chain(more_places(vendor)).map(|rel| home.join(rel)));
-    places.extend(card.config_env_vars.iter().filter_map(|name| env(name)).map(PathBuf::from).filter(|dir| dir.is_absolute()));
+    // A `~` that the agent takes as the home folder (pi does, for `PI_CODING_AGENT_DIR`) is the folder it writes to, so it is that folder here, and not a path that is nobody's.
+    places.extend(
+        card.config_env_vars
+            .iter()
+            .filter_map(|name| env(name).map(|value| crate::moved_homes::as_taken(name, value, home)))
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute()),
+    );
     let mut places: Vec<PathBuf> = places.iter().map(|place| resolved(place)).collect();
     let mut seen = std::collections::HashSet::new();
     places.retain(|place| seen.insert(place.clone()));
