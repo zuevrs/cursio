@@ -149,7 +149,7 @@ fn the_prompt_of_a_start_is_one_word_of_the_line_in_the_words_of_the_shell_that_
         assert_eq!(start_line_in(Dialect::Cmd, "claude", Some(prompt)), None, "{prompt:?}");
     }
     assert_eq!(start_line_in(Dialect::Cmd, "claude", Some("say \"hi\"")), None);
-    assert!(start_line_in(Dialect::PowerShell, "claude", Some("say \"hi\"")).is_some(), "PowerShell has a spelling for a double quote");
+    assert!(start_line_in(Dialect::PowerShell, "claude", Some("say \"hi\"")).is_some(), "PowerShell 7 has a spelling for a double quote (`start_line` leaves it out for Windows PowerShell, which the dialect does not tell)");
     // No prompt, or one of blanks, is a line of the command alone, in every shell.
     for dialect in [Dialect::Posix, Dialect::PowerShell, Dialect::Cmd] {
         assert_eq!(start_line_in(dialect, "claude --resume", None).as_deref(), Some("claude --resume\n"));
@@ -184,11 +184,13 @@ fn on_windows_the_prompt_is_spelt_for_the_shell_that_the_pane_starts_with() {
     let prompt = Some("it's \"x\"");
     for (shell, line) in [
         (r"C:\Program Files\PowerShell\7\pwsh.exe", Some("claude 'it''s \"x\"'\n")),
-        (r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", Some("claude 'it''s \"x\"'\n")),
+        // Windows PowerShell hands a program a word with a `"` in it changed (`os_shell::windows_powershell_tests`), so there is no line for it there; PowerShell 7 writes it right.
+        (r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", None),
         (r"C:\Windows\System32\cmd.exe", None),
         (r"C:\Program Files\Git\usr\bin\bash.exe", Some("claude 'it'\\''s \"x\"'\n")),
     ] {
         assert_eq!(start_line("claude", prompt, Path::new(shell)).as_deref(), line, "{shell}");
     }
     assert_eq!(start_line("claude", Some("it's"), Path::new(r"C:\Windows\System32\cmd.exe")).as_deref(), Some("claude \"it's\"\n"));
+    assert_eq!(start_line("claude", Some("it's"), Path::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")).as_deref(), Some("claude 'it''s'\n"));
 }

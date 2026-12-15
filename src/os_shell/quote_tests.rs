@@ -207,6 +207,18 @@ fn powershell_reads_every_word_as_the_name_and_a_name_that_begins_with_a_dash_is
 }
 
 #[test]
+fn a_word_that_ends_in_a_backslash_is_in_quotes_for_powershell_so_that_its_line_is_one_command() {
+    // A `\` at the end of a line goes on in the next one to the reading that decides whether a line is one command (`agents::one_simple_command`), which is what takes an agent that is a shim through `cmd`.
+    assert_eq!(PowerShell.quote("C:\\x\\").as_deref(), Some("'C:\\x\\'"));
+    assert_eq!(PowerShell.quote("\\").as_deref(), Some("'\\'"));
+    assert_eq!(PowerShell.quote("C:\\x\\y").as_deref(), Some("C:\\x\\y"), "a backslash inside a word is nothing");
+    for prompt in ["C:\\x\\", "\\", "a\\b\\"] {
+        let line = start_line_in(Dialect::PowerShell, "codex", Some(prompt)).expect("a line");
+        assert!(crate::agents::one_simple_command(line.trim_end_matches('\n')), "{line:?}");
+    }
+}
+
+#[test]
 fn a_name_with_a_control_character_has_no_word_in_any_shell() {
     let hard = ["a\nb", "a\rb", "a\tb", "a\u{1b}[31mb", "a\0b", "a\u{7f}b", "\n"];
     let forms: [&dyn Typed; 3] = [&Posix, &PowerShell, &Cmd];

@@ -105,6 +105,25 @@ fn the_english_twin_says_every_size_as_an_english_window_does_in_a_window_of_any
 }
 
 #[test]
+fn a_record_that_is_kept_in_english_says_a_size_in_english_in_a_window_of_any_language() {
+    // What an English window says, at the edges of the table and at sizes all the way up, is what the twin says in a Russian one.
+    let mut in_english = Vec::new();
+    let mut bytes = 0u64;
+    while bytes < 1 << 40 {
+        in_english.push((bytes, size_words(bytes)));
+        bytes += 1 + bytes / 97;
+    }
+    in_english.extend(TABLE.iter().map(|(bytes, said)| (*bytes, said.to_string())));
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    for (bytes, said) in &in_english {
+        assert_eq!(&size_words_in_english(*bytes), said, "{bytes} bytes in a Russian window");
+    }
+    assert_eq!(size_words_in_english(2048usize), "2.0 KB");
+    assert_eq!(size_words_in_english(-1i64), "0 B");
+    assert_ne!(size_words(5 * GB), size_words_in_english(5 * GB), "the window's own words stay the window's");
+}
+
+#[test]
 fn a_russian_window_has_the_units_and_the_decimal_comma_of_russian() {
     let _speaking = i18n::forced::speak(Lang::Ru);
     let said: Vec<String> = [0, 812, KB, 1536, 15 * KB, 2_000_000, 5 * GB, u64::MAX].into_iter().map(size_words).collect();

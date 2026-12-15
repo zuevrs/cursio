@@ -394,15 +394,58 @@ pub fn command_args(shell: &Path) -> Vec<&'static str> {
 
 /// Puts the line that a shell is to run after its words (`command_args` or `login_args`): as one argument, which `Command` quotes for the
 /// shells of a Windows that read an argument the way a program does, except for `cmd`, which reads quotes by rules of its own and is given
-/// the line exactly as it was written.
+/// the line exactly as it was written, and for a Git Bash, whose runtime reads the command line of its own way (`msys_quoted`) and takes no more than `MSYS_SCRIPT_MOST` bytes of it
+/// (a longer line is in the environment of the bash, `long_line_script`).
 pub fn push_line<'a>(command: &'a mut std::process::Command, shell: &Path, line: &str) -> &'a mut std::process::Command {
     #[cfg(windows)]
-    if dialect_of(shell) == Dialect::Cmd {
+    {
         use std::os::windows::process::CommandExt as _;
-        return command.raw_arg(line);
+        if dialect_of(shell) == Dialect::Cmd {
+            return command.raw_arg(line);
+        }
+        if matches!(unix_shell(&shell.to_string_lossy()), Some(UnixShell::GitBash)) {
+            if line.len() > MSYS_SCRIPT_MOST {
+                command.env(LONG_LINE_VARIABLE, line);
+                return command.raw_arg(msys_quoted(&long_line_script()));
+            }
+            return command.raw_arg(msys_quoted(line));
+        }
     }
     let _ = shell;
     command.arg(line)
+}
+
+/// The most of a script that the runtime of a Git Bash is given by `-c` and keeps: a longer one is cut at 8,186 bytes, and what stands after that is not run, with no word said (a line of 12,000 bytes ran as its first 8,186; measured
+/// with Git for Windows 2.56, and the same whatever the length of the path of the program is). The line of a command that an agent asks to have run can be as long as the file it writes with a here-document.
+#[cfg(any(windows, test))]
+const MSYS_SCRIPT_MOST: usize = 8_000;
+
+/// The variable that holds a line that is longer than `MSYS_SCRIPT_MOST` for the bash that runs it (`long_line_script`): an environment has room for 32,767 characters of one value.
+#[cfg(any(windows, test))]
+const LONG_LINE_VARIABLE: &str = "CURSIO_SHELL_LINE";
+
+/// The short script that runs the line that is in `LONG_LINE_VARIABLE`: the bash takes the line into a variable of its own, and the variable of the environment is gone before the line is run, so that no program that the line starts
+/// is given it again.
+#[cfg(any(windows, test))]
+fn long_line_script() -> String {
+    format!("__cursio_line=\"${LONG_LINE_VARIABLE}\"; unset {LONG_LINE_VARIABLE}; eval \"$__cursio_line\"")
+}
+
+/// `line` as one word of the command line of a program of MSYS, which a Git Bash is: in `"`, and with a `\` in front of each `\` and each `"` of it. That runtime reads the command line of its own way, halving each run of
+/// backslashes wherever it stands, where `Command::arg` writes a `\` of its own only in front of a `"` (the rules of the C runtime): `echo 'a\\b'` was run as `echo 'a\b'`. This spelling was run through a real Git Bash
+/// with every printable character in fourteen forms and came out as it went in each time (`git_bash_line_tests`).
+#[cfg(any(windows, test))]
+fn msys_quoted(line: &str) -> String {
+    let mut word = String::with_capacity(line.len() + 2);
+    word.push('"');
+    for ch in line.chars() {
+        if matches!(ch, '\\' | '"') {
+            word.push('\\');
+        }
+        word.push(ch);
+    }
+    word.push('"');
+    word
 }
 
 /// What a login shell is given to run `program` with `args` as one command, in which no word is quoted by us and none is read by the
@@ -560,7 +603,8 @@ pub fn with_bin_for(shell: &Path, line: &str) -> String {
 /// The line that starts an agent in a pane (`agent start`, the palette, `Open in Terminal`), typed into the shell of the pane. What npm makes of an agent
 /// is a `.cmd` shim with a `.ps1` beside it, and PowerShell takes the `.ps1` first, which a computer that has not allowed scripts (its default) refuses to run
 /// (`running scripts is disabled on this system`): `codex` typed there starts nothing. Its own `cmd` runs the shim, so for PowerShell a line of one plain
-/// program whose file is a `.cmd` or a `.bat` (`found` says where a bare name is: `agents::find` of the folders of the search) goes through `cmd /c`.
+/// program whose file is a `.cmd` or a `.bat` (`found` says where a bare name is: `agents::find` of the folders of the search) goes through `cmd /c`, and each word of it in `'` that `cmd` would read as
+/// more than the word (a prompt `a>b`) is spelt as `cmd` reads it (`spelt_for_cmd`).
 /// A Git Bash runs a file by the name that it has and adds no ending to it, so where the only file of the program is a `.cmd` (the installer of Cursor Agent
 /// leaves `cursor-agent.cmd` and `cursor-agent.ps1`, and nothing that a bash finds by the bare name: `bash: cursor-agent: command not found`) the line names
 /// that file with its ending. npm leaves a script with no ending beside its shim, which the bare name finds, and that is left as it was. `cmd` reads a bare
@@ -590,7 +634,7 @@ pub fn through_cmd_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<
         return line.to_string();
     };
     if !git_bash {
-        return format!("cmd /c {line}");
+        return format!("cmd /c {}", spelt_for_cmd(line));
     }
     // The script that npm leaves beside its shim is what a bash runs by the bare name, and it is not asked to run the shim instead.
     if file.with_extension("").is_file() {
@@ -656,11 +700,102 @@ fn powershell_chain(commands: &[&str], ending: &str, found: &impl Fn(&str) -> Op
         if command.is_empty() || !crate::agents::one_simple_command(command) {
             return None;
         }
-        spelt.push(if batch_file(command, found).is_some() { format!("cmd /c {command}") } else { command.to_string() });
+        spelt.push(if batch_file(command, found).is_some() { format!("cmd /c {}", spelt_for_cmd(command)) } else { command.to_string() });
     }
     let last = spelt.pop()?;
     let joined = spelt.iter().rev().fold(last, |after, command| PowerShell.and_then(command, &after));
     Some(format!("{joined}{ending}"))
+}
+
+/// Whether `ch` is a single quote to PowerShell: `'` and the typographic ones (`PowerShell::single_quoted`).
+#[cfg(any(windows, test))]
+fn is_single_quote(ch: char) -> bool {
+    matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}')
+}
+
+/// The text of the word in single quotes that `rest` begins with, as PowerShell reads it (a quote that is followed by another is that quote, once), and the bytes that the word takes up to and with its closing quote.
+/// None where `rest` does not begin with such a word, or it has no end.
+#[cfg(any(windows, test))]
+fn single_quoted_word(rest: &str) -> Option<(String, usize)> {
+    let mut chars = rest.char_indices();
+    if !is_single_quote(chars.next()?.1) {
+        return None;
+    }
+    let mut text = String::new();
+    while let Some((at, ch)) = chars.next() {
+        if !is_single_quote(ch) {
+            text.push(ch);
+            continue;
+        }
+        let end = at + ch.len_utf8();
+        match rest[end..].chars().next() {
+            Some(next) if is_single_quote(next) => {
+                chars.next();
+                text.push(next);
+            }
+            _ => return Some((text, end)),
+        }
+    }
+    None
+}
+
+/// `text` as `cmd` has to be given it for the program that `cmd /c` runs to get exactly that one word, where `cmd` would read more than the word: what Windows PowerShell and PowerShell 7 write into the command line of `cmd` is the
+/// word as it is, put in `"` only when it has a space in it, with a `"` of its own unmarked, and `cmd` reads `&`, `|`, `<`, `>`, `^` and a bracket outside a quote as its own, a `"` as the end of a quote, and `%NAME%` even
+/// between quotes (a prompt `a>b` made a file `b` of the folder and the program was given `a`). So a word that has a `"` or a `%`, one with none of them and no space that has one of the others, and one with a space that ends in
+/// `\` (which the program reads as the escape of the quote after it) is put in `"` the way that Rust spells an argument for a batch file: `"` is written `""`, each `\` before a `"` or the end twice, and each `%` as `%%cd:~,%`, which `cmd`
+/// reads as that `%` and no start of a name. Every other word is as it was. None for a word with a control character, which has no spelling.
+#[cfg(any(windows, test))]
+fn cmd_word(text: &str) -> Option<String> {
+    if text.chars().any(char::is_control) {
+        return None;
+    }
+    let spaced = text.contains(char::is_whitespace);
+    let reads_more = text.contains(['"', '%']) || (spaced && text.ends_with('\\')) || (!spaced && text.contains(['&', '|', '<', '>', '^', '(', ')']));
+    if !reads_more {
+        return Some(text.to_string());
+    }
+    let mut word = String::with_capacity(text.len() + 2);
+    word.push('"');
+    let mut backslashes = 0;
+    for ch in text.chars() {
+        match ch {
+            '\\' => {
+                backslashes += 1;
+                word.push(ch);
+                continue;
+            }
+            '"' => {
+                word.push_str(&"\\".repeat(backslashes));
+                word.push_str("\"\"");
+            }
+            '%' => word.push_str("%%cd:~,%"),
+            _ => word.push(ch),
+        }
+        backslashes = 0;
+    }
+    word.push_str(&"\\".repeat(backslashes));
+    word.push('"');
+    Some(word)
+}
+
+/// A line of PowerShell that `cmd /c` is put in front of, with each word in single quotes that `cmd` would read as more than that word written as `cmd_word` has it (a word in `'` is what a prompt is typed as, and PowerShell hands
+/// `cmd` the text of it, and not the word). A word in `"`, a bare word and the rest of the line are as they were.
+#[cfg(any(windows, test))]
+fn spelt_for_cmd(line: &str) -> String {
+    let mut out = String::with_capacity(line.len() + 8);
+    let mut rest = line;
+    while let Some(first) = rest.chars().next() {
+        if let Some((text, taken)) = single_quoted_word(rest) {
+            let spelt = cmd_word(&text).filter(|spelt| *spelt != text).and_then(|spelt| PowerShell::single_quoted(&spelt));
+            out.push_str(spelt.as_deref().unwrap_or(&rest[..taken]));
+            rest = &rest[taken..];
+            continue;
+        }
+        let taken = if first == '"' { quoted_len(rest) } else { first.len_utf8() };
+        out.push_str(&rest[..taken]);
+        rest = &rest[taken..];
+    }
+    out
 }
 
 /// How a line that is typed into a shell is spelt: a name quoted so that the shell reads it as one word, a folder entered, and two commands
@@ -755,11 +890,30 @@ impl PowerShell {
         word.push('\'');
         Some(word)
     }
+
+    /// Whether Windows PowerShell hands a program `text` as it is, when `text` is the one word in `'` that a line gives the program (a prompt). It writes the command line of the program itself: a `"` of the word
+    /// goes into it as it is, so the program reads it as a quote of its own (`say "hi"` arrives as `say hi`, `a " b` as two words); a word with a space in it is put in `"`, and a `\` at its end then escapes the quote
+    /// that closes it (`C:\My Dir\` arrives as `C:\My Dir"`); an empty word is left out. PowerShell 7.3 and later write all of them right, so this is asked of Windows PowerShell only (`is_windows_powershell`).
+    #[cfg(any(windows, test))]
+    pub(crate) fn windows_powershell_keeps(text: &str) -> bool {
+        !text.is_empty() && !text.contains('"') && !(text.ends_with('\\') && text.contains(char::is_whitespace))
+    }
+}
+
+/// Whether `shell` is Windows PowerShell (`powershell`, version 5.1) and not PowerShell 7 (`pwsh`).
+#[cfg(any(windows, test))]
+fn is_windows_powershell(shell: &Path) -> bool {
+    program_name(&shell.to_string_lossy()) == "powershell"
 }
 
 impl Typed for PowerShell {
     fn quote(&self, text: &str) -> Option<String> {
-        let plain = !text.is_empty() && !text.starts_with('-') && text.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '\\' | '/' | '.' | '_' | '-' | ':'));
+        // A `\` at the end of a bare word is in quotes: to the reading that decides whether a line is one command (`agents::one_simple_command`) a `\` at the end of a line goes on in the next, and the line of an
+        // agent that is a shim then goes through `cmd` no more.
+        let plain = !text.is_empty()
+            && !text.starts_with('-')
+            && !text.ends_with('\\')
+            && text.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '\\' | '/' | '.' | '_' | '-' | ':'));
         if plain { Some(text.to_string()) } else { Self::single_quoted(text) }
     }
 
@@ -858,17 +1012,109 @@ pub(crate) fn typed_form() -> &'static dyn Typed {
 
 /// The line that starts `command` in a new pane with `prompt` as the one word after it, typed into the shell `shell` that the pane starts with: what the server types for
 /// the `agents.start` of a plugin. A prompt of white space alone is none. A Unix types into the POSIX shell always (`typed_form`), and so does a Git Bash on Windows: the
-/// prompt is a word in `'` with a `'` inside it written `'\''`, a line break and a tab kept, as this line was always written. None where `shell` has no spelling of the prompt
-/// (`start_line_in`): the caller says why, and nothing is typed.
+/// prompt is a word in `'` with a `'` inside it written `'\''`, a line break and a tab kept, as this line was always written; one that begins with `/` has a second `/` in front of it, which
+/// the runtime of Git Bash would take for a path of its own (`git_bash_word`). None where `shell` has no spelling of the prompt (`start_line_in`), or where the line that is typed would give the
+/// program another prompt than the one that was written (`prompt_is_kept`): the caller says why, and nothing is typed.
 pub(crate) fn start_line(command: &str, prompt: Option<&str>, shell: &Path) -> Option<String> {
+    start_line_with(command, prompt, shell, &|name| crate::agents::find(name, &crate::agents::search_dirs()))
+}
+
+/// `start_line` where `found` says where a bare program name is, as `start_line_for` asks it when the line is typed: what a prompt becomes on the way depends on whether the program is started itself or by
+/// way of `cmd` (a shim of npm), so the same question is asked here, of the same thing, and a test hands in its own.
+pub(crate) fn start_line_with(command: &str, prompt: Option<&str>, shell: &Path, found: &dyn Fn(&str) -> Option<PathBuf>) -> Option<String> {
     #[cfg(windows)]
     let dialect = dialect_of(shell);
     #[cfg(not(windows))]
     let dialect = {
-        let _ = shell;
+        let _ = (shell, found);
         Dialect::Posix
     };
-    start_line_in(dialect, command, prompt)
+    // The runtime of a Git Bash writes a word that looks like a path as a Windows path for the program that it starts (`git_bash_word`).
+    #[cfg(windows)]
+    let slashed;
+    #[cfg(windows)]
+    let prompt = match prompt {
+        Some(prompt) if matches!(unix_shell(&shell.to_string_lossy()), Some(UnixShell::GitBash)) => {
+            slashed = git_bash_word(prompt)?;
+            Some(slashed.as_str())
+        }
+        other => other,
+    };
+    let line = start_line_in(dialect, command, prompt)?;
+    #[cfg(windows)]
+    if let Some(prompt) = prompt.map(str::trim).filter(|prompt| !prompt.is_empty())
+        && !prompt_is_kept(shell, command, &line, prompt, found)
+    {
+        return None;
+    }
+    Some(line)
+}
+
+/// Whether the program that `line` starts is given `prompt` as it was written, by the way that the line is typed (`start_line_for`). Windows PowerShell writes the command line of a program itself, and it writes some words wrong
+/// (`PowerShell::windows_powershell_keeps`); where the program is a shim of npm the line goes through `cmd` instead (`through_cmd_for`), and the word is spelt for `cmd` (`cmd_word`), so that it arrives whatever it is. A Git Bash
+/// names the `.cmd` of such a shim itself, and the runtime of the bash makes the command line that `cmd` reads, which has no spelling of some words (`git_bash_cmd_keeps`); the program itself is given what the bash was given.
+/// A line of more than one command is read as if it started the program itself: the way it is typed is not asked for each of the commands.
+#[cfg(windows)]
+fn prompt_is_kept(shell: &Path, command: &str, line: &str, prompt: &str, found: &dyn Fn(&str) -> Option<PathBuf>) -> bool {
+    let git_bash = matches!(unix_shell(&shell.to_string_lossy()), Some(UnixShell::GitBash));
+    if !git_bash && !(dialect_of(shell) == Dialect::PowerShell && is_windows_powershell(shell)) {
+        return true;
+    }
+    let by_cmd = commands_of(command.trim()).len() == 1 && through_cmd_for(shell, line, found) != line;
+    if git_bash { !by_cmd || git_bash_cmd_keeps(prompt) } else { by_cmd || PowerShell::windows_powershell_keeps(prompt) }
+}
+
+/// Whether the runtime of a Git Bash takes `first`, the first word of a prompt, for a path, and writes it as a Windows path in the command line of a program that is not a bash's own (`/review` is
+/// `C:/Program Files/Git/review`, `/a/b` is `A:/b`). That is a word with a `/` that begins with it, one that has a mark in front of the `/` (`@/x`, `$/x`, `(/x)`), one with `=` or `"` right before it (`--dir=/x`,
+/// `name=/x`), and one that is a dash and a letter and the `/` (`-I/x`); as it was tried, a word that begins with a letter, a digit, a dot or a `~` is left as it is (`src/main.rs`, `./x`, `~/x`,
+/// `http://x/y`), and so is every word after the first.
+#[cfg(any(windows, test))]
+fn git_bash_reads_a_path(first: &str) -> bool {
+    let Some(slash) = first.find('/') else { return false };
+    let before = &first[..slash];
+    let mut letters = before.chars();
+    let Some(head) = letters.next() else { return true };
+    if before.ends_with(['=', '"']) || (head == '-' && before.ends_with([',', ':'])) {
+        return true;
+    }
+    if head == '-' && before.len() == 2 {
+        return letters.next().is_some_and(char::is_alphabetic);
+    }
+    !(head.is_alphanumeric() || "'*-.:?[\\]`~".contains(head))
+}
+
+/// The prompt as it is typed into a Git Bash, so that a program that it starts is given the prompt and not a path: `//` at the start of a word is read as one `/` that is no path, as long as no other `/` is in
+/// the word (`//review` is `/review`, `//a/b` is a place on a network and stays as it is), so a prompt that begins with `/` and has no other (`/init`, `/model sonnet`: the commands of an agent) is typed with one more. The
+/// runtime leaves the whole word alone where it has a `'`, a `*`, a `?`, a `[`, a `]`, a backtick, a `:` or a `;` in it (`/review it's` arrives as it is, and the second `/` of `//review it's` would stay in it), so such a prompt is typed
+/// as it is. Where a letter and a `:` follow the `/` (`/c: what is it`) the runtime reads a drive and writes `c:` without the `/`, and a `:` or a `;` of the word keeps nothing: there only a quote, a `*`, a `?`, a `[`, a `]`, a backtick or
+/// two `:` side by side make it leave the word alone, and the rest is typed with the second `/`. A `\` of the word is written as a `/` by the runtime whatever is done, and a `~` or an `@` right after the `/` keeps the second one: those
+/// prompts have no spelling. None for a prompt that would be read as a path and has no spelling that is not (`/review src/lib.rs`, `--dir=/x`).
+#[cfg(any(windows, test))]
+fn git_bash_word(prompt: &str) -> Option<String> {
+    let prompt = prompt.trim();
+    if !git_bash_reads_a_path(prompt.split_whitespace().next().unwrap_or_default()) {
+        return Some(prompt.to_string());
+    }
+    if !prompt.starts_with('/') || prompt[1..].contains('/') || prompt.contains('\\') {
+        return None;
+    }
+    let mut after_the_slash = prompt[1..].chars();
+    let drive = after_the_slash.next().is_some_and(|ch| ch.is_ascii_alphabetic()) && after_the_slash.next() == Some(':');
+    let left_alone = if drive { prompt.contains(['\'', '*', '?', '[', ']', '`']) || prompt.contains("::") } else { prompt.contains(['\'', '*', '?', '[', ']', '`', ':', ';']) };
+    if left_alone {
+        return Some(prompt.to_string());
+    }
+    (!prompt[1..].starts_with(['~', '@'])).then(|| format!("/{prompt}"))
+}
+
+/// Whether `cmd` reads `prompt` as the one word that it is, when a Git Bash starts a shim by the name of its `.cmd` (`through_cmd_for`). The runtime of the bash writes the command line of the program itself and Windows runs `cmd`
+/// on it (measured with Git for Windows 2.56 and a shim that writes down the words it is given): a word is in `"` where it has a space or a tab in it and bare where it has none, a `"` of the word is written `\"` and
+/// `cmd` reads it as the end of a quote, `&`, `|`, `<`, `>` and `^` of a bare word are `cmd`'s own (`x&ver` ran `ver`, `x>y` made a file `y`), and a `%name%` is read even between quotes. The words that have none of these,
+/// and no break of a line, arrive as they were written.
+#[cfg(any(windows, test))]
+fn git_bash_cmd_keeps(prompt: &str) -> bool {
+    let quoted = prompt.contains([' ', '\t']);
+    !prompt.contains('"') && prompt.matches('%').count() < 2 && (quoted || !prompt.contains(['&', '|', '<', '>', '^'])) && !prompt.chars().any(|ch| ch.is_control() && ch != '\t')
 }
 
 /// `start_line` for a shell of this `dialect`. PowerShell reads `'` doubled where POSIX reads `'\''`, and `cmd` has the `"` only, so a prompt typed in the POSIX form is a
@@ -937,6 +1183,29 @@ mod bounded_presses_tests;
 // The shell of a pane on Windows is asked for where nothing may wait: PowerShell 7 is read from the kept answer of the folders of the PATH, and the first question is bounded.
 #[cfg(test)]
 mod default_shell_asked_tests;
+
+#[cfg(test)]
+mod windows_powershell_tests;
+
+// A prompt that begins with `/` is no path to the program that a Git Bash starts with it.
+#[cfg(test)]
+mod git_bash_paths_tests;
+
+// A word in single quotes that `cmd /c` runs a shim with is read by `cmd` as the word and no more.
+#[cfg(test)]
+mod cmd_words_tests;
+
+// The line that a Git Bash is run with is in quotes for the runtime of MSYS.
+#[cfg(test)]
+mod git_bash_line_tests;
+
+// A line is handed to a shell that is started with it by `push_line` and no other door.
+#[cfg(test)]
+mod shell_line_door_tests;
+
+// A prompt that is typed for an agent that is a `.cmd` shim, in the two shells that start it by way of `cmd`.
+#[cfg(test)]
+mod shim_prompts_tests;
 
 #[cfg(test)]
 mod tests {
