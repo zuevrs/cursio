@@ -128,10 +128,10 @@ const HOSTS: &[(&str, &str)] = &[
         the kind of computer this is, which `vendors/update_feed.rs` names for Apple silicon, an Intel Mac and Linux on x86-64 and for no other kind, where nothing is asked; made by `curl` as above; \
         only the `version` of the file is read; the same switch)"),
     ("raw.githubusercontent.com", "the small file of agent versions that are known not to work (`known_bad_file.rs`: ONE file, `known_bad.json`, at the head of the repository that the \
-        check for the newest Cursio asks about; `curl` as that check does it, at most once an hour, in a release build only and where `check_updates` is not off; 64 KiB and 10 s at the \
-        most, https only; a list of words, nothing in it is run, installed or opened; a copy is kept in `known_bad.json` and a 404 lets it go)"),
+        check for the newest Cursio asks about; `curl` as that check does it, at most once an hour, in a release build only and where `check_updates` is not off; 64 KiB and 45 s a try at \
+        the most, https only; a list of words, nothing in it is run, installed or opened; a copy is kept in `known_bad.json` and only a 404 or a 410 lets it go)"),
     ("cdn.agentclientprotocol.com", "the list of agents of the official registry (`acp_registry.rs`: ONE request for `registry/v1/latest/registry.json`, made by `curl` only when a person \
-        presses Open under `Find an agent` in Settings, Agents, never when the page opens; 1 MiB and 10 s at the most; a copy of a day is kept in `acp-registry.json` and read in its place; \
+        presses Open under `Find an agent` in Settings, Agents, never when the page opens; 1 MiB and 20 s at the most; a copy of a day is kept in `acp-registry.json` and read in its place; \
         nothing is downloaded, installed or run, and Add only fills a form; there is no setting, and deleting the copy forgets it)"),
     ("duckduckgo.com", "the address field of the browser card, when what is typed is no address and `browser_search` is `duckduckgo`, as it is until the file says another (the engines' addresses are `SearchEngine::address` in \
         `config.rs`, and `browser/stream.rs` makes the search from the one that is chosen; the command and the agent's tool never search)"),
@@ -143,7 +143,7 @@ const HOSTS: &[(&str, &str)] = &[
     ("www.google.com", "the page of Chrome that `Install Chrome` opens in the person's own browser (`settings_ui/browser_card.rs`, `workspace/browser_view.rs`) and that the line for an agent names when no browser was found (`browser/standing.rs`): opened by a click or shown, never fetched by Cursio; and the address field of the browser card, when what is typed is no address and `browser_search` is `google` (`config.rs`, `SearchEngine::address`; as `duckduckgo.com`)"),
     ("claude.ai", "an install line that the first run and the Agents page SHOW, copy or type into a terminal for the person to run (`firstrun.rs`; never run by Cursio)"),
     ("cursor.com", "the newest version of an installed Cursor Agent (`vendors/cursor.rs`, build285: ONE request for the page of its install script, `cursor.com/install`, made by `curl` as the \
-        other feeds are, 64 KiB and 10 s at the most, https only, nothing followed; the page is read as text, one line of it, and never run, installed or opened; the same switch), an install line \
+        other feeds are, 64 KiB and 45 s at the most, https only, nothing followed; the page is read as text, one line of it, and never run, installed or opened; the same switch), an install line \
         (as above) and a homepage of the catalogue (`firstrun.rs`, `catalogue.rs`), the download page of the Cursor editor (`editor/table.rs`: the link of the \
         Editor row of Settings, Projects, when no editor is installed; opened in the person's own browser by a click, never fetched), and, on Windows, the address of Cursor Agent's page in the \
         words that say where to look in the place of a line (`vendors/cursor.rs`)"),
