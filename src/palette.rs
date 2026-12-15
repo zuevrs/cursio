@@ -941,8 +941,8 @@ pub enum Command {
     ChangeTerminalFont,
     /// The size of the terminal's text in points, typed (`font.size`, b5139: the stepper `Font size` of Settings, whose range it keeps); the window follows at once, as it does for `Bigger` and `Smaller`. It has no key of its own.
     ChangeFontSize,
-    /// How far apart the characters of the terminal are drawn, typed as a percentage of the width the font gives (`10%`) or as points (`1pt`), and 0 for the font's own (`font.cell_width`, b5141: the stepper
-    /// `Character spacing` of Settings). It has no key of its own.
+    /// How far apart the characters of the terminal are drawn, typed as the percentage of the width the font gives that the row of Settings shows (`110%`, 100 for the font's own), or as a move from it
+    /// (`+10%`) or in points (`1pt`) as before (`font.cell_width`, b5141: the stepper `Cell width` of Settings). It has no key of its own.
     ChangeCharacterSpacing,
     /// The room at the two sides of the terminal's text in points, typed (`terminal.padding_x`, b5143: the stepper `Horizontal padding` of Settings, whose range it keeps); the panes follow at once, as they
     /// do for a press there. It has no key of its own.

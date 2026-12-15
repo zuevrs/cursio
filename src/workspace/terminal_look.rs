@@ -171,30 +171,42 @@ fn spacing_bounds() -> (i32, i32) {
     ((CELL_WIDTH_PERCENT.0 - 100.0).round() as i32, (CELL_WIDTH_PERCENT.1 - 100.0).round() as i32)
 }
 
-/// What a person typed as the spacing, as the width it makes: a percentage of the width the font gives, moved (`10%`, `+10%`, `-5%`: 0 is the font's own), or points (`1`, `1pt`, `-0.5pt`), as Rex
-/// Beta's command takes them. A percentage is rounded to a whole one, as the Terminal page's stepper counts, and points to a tenth.
+/// The least and the most that the width may be, in percent of the width the font gives, as the Terminal page counts it: 80 and 130.
+fn share_bounds() -> (i32, i32) {
+    (CELL_WIDTH_PERCENT.0.round() as i32, CELL_WIDTH_PERCENT.1.round() as i32)
+}
+
+/// What a person typed as the spacing, as the width it makes: the percentage of the width the font gives that the Terminal page shows (`110%`: 100 is the font's own), or by how much it is moved
+/// from that (`+10%`, `-5%`), or points (`1`, `1pt`, `-0.5pt`), as Rex Beta's command takes them. A percentage without a sign is read as the page counts it, and as a move where it is too small to be
+/// that (`10%` was always a move, and a share is 80 to 130, a move -20 to +30, so the two cannot be taken for each other). A percentage is rounded to a whole one, as the page's stepper counts, and
+/// points to a tenth.
 pub(super) fn spacing_for(text: &str) -> Result<CellWidth, String> {
     // The minus that a keyboard layout or a paste may give is the sign, not a letter.
     let typed = text.trim().replace('\u{2212}', "-").to_lowercase();
     if typed.is_empty() {
-        return Err(tr!("Type a spacing: a percentage such as 10%, or points such as 1pt").to_string());
+        return Err(tr!("Type a spacing in percent, such as 110%").to_string());
     }
     let (number, percent) = match typed.strip_suffix('%') {
         Some(number) => (number.trim(), true),
         None => (without_unit(&typed), false),
     };
-    let Some(moved) = number.parse::<f64>().ok().filter(|moved| moved.is_finite()) else {
+    let Some(typed_number) = number.parse::<f64>().ok().filter(|number| number.is_finite()) else {
         return Err(tr_f!("{typed} is not a spacing", typed = told_back(&typed)));
     };
     if percent {
-        let moved = moved.round() as i64;
-        let (least, most) = spacing_bounds();
-        if !(i64::from(least)..=i64::from(most)).contains(&moved) {
-            return Err(tr_f!("A character spacing moves from {least} to {most} percent", least = least, most = most));
-        }
-        return Ok(CellWidth::Percent(100.0 + moved as f32));
+        let said = typed_number.round() as i64;
+        let (fewest, widest) = share_bounds();
+        let (narrower, wider) = spacing_bounds();
+        let share = if !typed.starts_with(['+', '-']) && (i64::from(fewest)..=i64::from(widest)).contains(&said) {
+            said
+        } else if (i64::from(narrower)..=i64::from(wider)).contains(&said) {
+            100 + said
+        } else {
+            return Err(tr_f!("A character spacing goes from {least} to {most} percent", least = fewest, most = widest));
+        };
+        return Ok(CellWidth::Percent(share as f32));
     }
-    let points = ((moved * 10.0).round() / 10.0) as f32;
+    let points = ((typed_number * 10.0).round() / 10.0) as f32;
     let limit = points_bound();
     if !(-limit..=limit).contains(&points) {
         return Err(tr_f!("A character spacing moves from {least} to {most} points", least = -limit, most = limit));
@@ -203,16 +215,10 @@ pub(super) fn spacing_for(text: &str) -> Result<CellWidth, String> {
     Ok(if points == 0.0 { CellWidth::default() } else { CellWidth::Points(points) })
 }
 
-/// How a spacing is told, as it can be typed again: `+10%`, `-5%`, `+1pt` and `0` for the font's own.
-pub(super) fn spacing_words(width: CellWidth) -> String {
-    match width {
-        CellWidth::Percent(share) => {
-            let moved = (share - 100.0).round() as i32;
-            if moved == 0 { "0".to_string() } else { format!("{moved:+}%") }
-        }
-        CellWidth::Points(0.0) => "0".to_string(),
-        CellWidth::Points(points) => format!("{}{}pt", if points < 0.0 { "-" } else { "+" }, plain(points.abs())),
-    }
+/// How a spacing is told, in the one unit of the Terminal page's row (`Cell width`): the percentage of the width the font gives, `110%`, `100%` for the font's own. A width that the file keeps in
+/// points is told as the nearest percentage at this size of the text, as the page tells it. Typed again, it is the same width in percent.
+pub(super) fn spacing_words(width: CellWidth, font_size: f32) -> String {
+    format!("{:.0}%", width.approx_percent(font_size).round())
 }
 
 /// What a person typed as a colour: nothing is the look's own, `#rrggbb` (or `#rgb`) is that colour, and anything else is no colour.
@@ -273,8 +279,10 @@ impl Workspace {
 
     /// `Change character spacing...`: the spacing now is in the line.
     pub(super) fn ask_character_spacing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let hint = tr!("Character spacing: a percentage like 10%, or points like 1pt; 0 is the font's own").to_string();
-        self.ask_terminal_look(CHARACTER_SPACING, spacing_words(self.config.font.cell_width), hint, window, cx);
+        let (least, most) = share_bounds();
+        let hint = tr_f!("Character spacing in percent, {least} to {most}; 100 is the font\u{2019}s own", least = least, most = most);
+        let (width, size) = (self.config.font.cell_width, self.config.font.size);
+        self.ask_terminal_look(CHARACTER_SPACING, spacing_words(width, size), hint, window, cx);
     }
 
     /// `Change horizontal padding...` and `Change vertical padding...` (b5143): the room now is in the line, with the least, the most and the usual one under it.
@@ -340,7 +348,11 @@ impl Workspace {
             CHARACTER_SPACING => match spacing_for(text) {
                 Ok(width) => {
                     cx.emit(WorkspaceEvent::Setting(Pick::FontCellWidth(width)));
-                    let said = if width.is_usual() { tr!("Character spacing is the width the font gives").to_string() } else { tr_f!("Character spacing is now {spacing}", spacing = spacing_words(width)) };
+                    let said = if width.is_usual() {
+                        tr!("Character spacing is the width the font gives").to_string()
+                    } else {
+                        tr_f!("Character spacing is now {spacing}", spacing = spacing_words(width, self.config.font.size))
+                    };
                     self.notice(said, false, cx);
                 }
                 Err(why) => self.ask_again(CHARACTER_SPACING, text, why, window, cx),

@@ -7,11 +7,7 @@ use super::*;
 use crate::i18n::{self, Lang};
 
 /// The labels that a page may show as they are although the table has a row for them, each with the reason. THE TABLE ONLY SHRINKS: a label that is mended is taken out.
-const SHOWN_IN_ENGLISH: &[(&str, &str, &str)] = &[
-    ("fade-amount", "Light", "the row of the table for `Light` is the word of a theme (`Светлая`, light-coloured), which says another thing of an amount; the three words of the track wait for words of their own"),
-    ("fade-amount", "Medium", "one word of the track `Light | Medium | Strong`, which is translated whole or not at all"),
-    ("fade-amount", "Strong", "one word of the track `Light | Medium | Strong`, which is translated whole or not at all"),
-];
+const SHOWN_IN_ENGLISH: &[(&str, &str, &str)] = &[];
 
 #[gpui_kit::test]
 fn no_word_of_a_choice_on_any_page_is_an_english_text_that_the_table_would_translate_in_a_window_that_speaks_russian(cx: &mut TestAppContext) {

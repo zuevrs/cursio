@@ -3308,6 +3308,21 @@ impl SettingsView {
         self.choices_tipped(id, options, current, pick, None, &[], &english, cx)
     }
 
+    /// `segments_said` for a track whose words are not the ones its names were made of: each option has the English that the window says, the English that names it (`ID-NAME`, which does not change
+    /// when a word does) and its value.
+    fn segments_said_as<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        options: &[(&'static str, &'static str, T)],
+        current: T,
+        pick: fn(T) -> Pick,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let named: Vec<&'static str> = options.iter().map(|(_, name, _)| *name).collect();
+        let options = options.iter().map(|(label, _, value)| (SharedString::from(tr!(*label)), *value)).collect();
+        self.choices_tipped(id, options, current, pick, None, &[], &named, cx)
+    }
+
     /// `segments`, and `tips` say what a word of the track tells when it is rested on: the place of the word and the one line (`widgets::tip`).
     fn segments_tipped<T: Copy + PartialEq + 'static>(
         &self,

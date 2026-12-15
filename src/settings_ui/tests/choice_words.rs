@@ -20,3 +20,26 @@ fn every_word_of_a_choice_that_is_made_from_a_table_has_a_russian_row() {
         assert!(said.chars().any(|letter| ('\u{400}'..='\u{4ff}').contains(&letter)), "{word:?} is said as {said:?} in a Russian window");
     }
 }
+
+/// The three steps of the fade say three different words in each language, and the first is not the word that the table keeps for a theme: `Light` was one text of two places, so that the track stood
+/// in English in a Russian window. The steps keep the names that scripts press them by, whatever the words.
+#[test]
+fn the_three_steps_of_the_fade_say_three_words_of_their_own_in_english_and_in_russian() {
+    use crate::config::{FADE_STEPS, FADE_WORDS};
+    use crate::i18n::{self, Lang};
+    assert_eq!(FADE_STEPS.map(|(name, _)| name), ["Light", "Medium", "Strong"], "the names of the steps are what `fade-amount-NAME` is pressed by");
+    for lang in [Lang::En, Lang::Ru] {
+        let _speaking = crate::testkit::i18n::forced::speak(lang);
+        let said: Vec<&str> = FADE_WORDS.into_iter().map(i18n::text).collect();
+        let mut apart = said.clone();
+        apart.sort_unstable();
+        apart.dedup();
+        assert_eq!(apart.len(), FADE_STEPS.len(), "{lang:?}: each step has a word of its own: {said:?}");
+        assert!(!said.contains(&i18n::text("Light")), "{lang:?}: no step says the word of a theme: {said:?}");
+        if lang == Lang::Ru {
+            for (word, shown) in FADE_WORDS.iter().zip(&said) {
+                assert!(shown.chars().any(|letter| ('\u{400}'..='\u{4ff}').contains(&letter)), "{word:?} is said as {shown:?} in a Russian window");
+            }
+        }
+    }
+}

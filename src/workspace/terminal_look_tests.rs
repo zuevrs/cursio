@@ -290,10 +290,19 @@ fn a_size_out_of_the_range_is_asked_again_and_escape_leaves_without_writing(cx: 
 // ---- b5141: how far apart the characters are -------------------------------------------------------------------------------------------------
 
 #[test]
-fn a_spacing_is_a_percentage_moved_or_points_and_nothing_moved_is_the_fonts_own() {
+fn a_spacing_is_the_percentage_the_page_shows_or_a_move_or_points_and_nothing_moved_is_the_fonts_own() {
     for (typed, want) in [
+        // The share that the row `Cell width` shows, taken as it is told.
+        ("110%", CellWidth::Percent(110.0)),
+        (" 95 % ", CellWidth::Percent(95.0)),
+        ("107.6%", CellWidth::Percent(108.0)),
+        ("80%", CellWidth::Percent(80.0)),
+        ("130%", CellWidth::Percent(130.0)),
+        ("100%", CellWidth::default()),
+        // A move from the font's own, as it was always taken: with a sign, or small enough to be no share.
         ("10%", CellWidth::Percent(110.0)),
         ("+10%", CellWidth::Percent(110.0)),
+        ("+30%", CellWidth::Percent(130.0)),
         ("-5%", CellWidth::Percent(95.0)),
         ("\u{2212}5%", CellWidth::Percent(95.0)),
         (" 10 % ", CellWidth::Percent(110.0)),
@@ -321,9 +330,13 @@ fn what_is_no_spacing_or_is_out_of_the_range_is_refused_with_a_reason() {
     for typed in ["", "   ", "%", "pt", "wide", "1 0", "10%%", "--5", "nan", "inf", "-inf", "1e999", "10em"] {
         assert!(spacing_for(typed).is_err(), "{typed:?}");
     }
-    for typed in ["31%", "-21%", "130%", "1000%", "12.1", "-12.1", "13pt", "100", "1e3"] {
+    // MENDED to the new fact: `130%` is the widest share that the page shows, no more a move of 130 that is out of the range; what is refused now is next to the ends of both readings.
+    for typed in ["31%", "-21%", "79%", "131%", "+95%", "-80%", "1000%", "12.1", "-12.1", "13pt", "100", "1e3"] {
         assert!(spacing_for(typed).is_err(), "{typed:?} is out of the range");
     }
+    // What refuses a share tells the range of the page's own numbers, the least and the most of it.
+    let why = spacing_for("131%").unwrap_err();
+    assert!(why.contains("80") && why.contains("130"), "{why}");
     for typed in ["x".repeat(3000), "7".repeat(3000) + "z"] {
         let why = spacing_for(&typed).unwrap_err();
         assert!(why.chars().count() < 80, "a long line is not told back whole: {} chars", why.chars().count());
@@ -333,7 +346,7 @@ fn what_is_no_spacing_or_is_out_of_the_range_is_refused_with_a_reason() {
 #[test]
 fn the_range_of_a_spacing_is_the_one_the_file_holds_a_width_to() {
     // What the question lets through is what `font.cell_width` keeps as it is written: a width that the file would move into its range is refused here, and one that it keeps is let through unchanged.
-    for typed in ["-20%", "30%", "12", "-12", "0", "10%", "-0.5pt"] {
+    for typed in ["-20%", "30%", "12", "-12", "0", "10%", "-0.5pt", "80%", "110%", "130%"] {
         let width = spacing_for(typed).unwrap();
         assert_eq!(width.within(), width, "{typed:?} is inside the range of the file");
     }
@@ -342,20 +355,38 @@ fn the_range_of_a_spacing_is_the_one_the_file_holds_a_width_to() {
         let width = if typed.ends_with('%') { CellWidth::Percent(100.0 + typed.trim_end_matches('%').parse::<f32>().unwrap()) } else { CellWidth::Points(typed.parse().unwrap()) };
         assert_ne!(width.within(), width, "{typed:?} is outside the range of the file");
     }
+    // A share that is typed as the page counts it: the one past either end is refused, as the file would move it.
+    for share in [79.0_f32, 131.0] {
+        assert!(spacing_for(&format!("{share}%")).is_err(), "{share}%");
+        assert_ne!(CellWidth::Percent(share).within(), CellWidth::Percent(share), "{share}% is outside the range of the file");
+    }
 }
 
+// MENDED to the new fact: a spacing is told in the one unit of the page's row (a percentage of the font's own width, 100 for the font's own), where it was told as a move or in points. What is told is
+// still what can be typed again, and a width that the file keeps in points is told as the share that the page shows for it.
 #[test]
 fn every_spacing_that_is_told_can_be_typed_again_and_is_written_and_read_back() {
-    for width in [CellWidth::default(), CellWidth::Percent(110.0), CellWidth::Percent(95.0), CellWidth::Percent(80.0), CellWidth::Percent(130.0), CellWidth::Points(1.0), CellWidth::Points(-0.5), CellWidth::Points(12.0)] {
-        let told = spacing_words(width);
+    let size = 13.0;
+    for width in [CellWidth::default(), CellWidth::Percent(110.0), CellWidth::Percent(95.0), CellWidth::Percent(80.0), CellWidth::Percent(130.0)] {
+        let told = spacing_words(width, size);
         assert_eq!(spacing_for(&told), Ok(width), "{width:?} is told as {told:?}");
         for start in [crate::config::TEMPLATE, ""] {
             let text = crate::config_edit::apply(start, &Pick::FontCellWidth(width).changes()).unwrap();
             assert_eq!(Config::parse(&text).unwrap().font.cell_width, width, "{width:?} in {text}");
         }
     }
-    assert_eq!(spacing_words(CellWidth::default()), "0");
-    assert_eq!(spacing_words(CellWidth::Points(0.0)), "0");
+    for width in [CellWidth::Points(1.0), CellWidth::Points(-0.5), CellWidth::Points(12.0)] {
+        let told = spacing_words(width, size);
+        let share = width.approx_percent(size).round();
+        assert!(told.ends_with('%') && !told.contains("pt"), "{width:?} is told in percent, not in points: {told:?}");
+        assert_eq!(told, format!("{share}%"), "and it is the share that the page shows for it");
+        if (80.0..=130.0).contains(&share) {
+            assert_eq!(spacing_for(&told), Ok(CellWidth::Percent(share)), "{told:?} typed again is that share");
+        } else {
+            assert!(spacing_for(&told).is_err(), "{told:?} is past the range of a width and is asked again, not written");
+        }
+    }
+    assert_eq!(spacing_words(CellWidth::default(), size), spacing_words(CellWidth::Points(0.0), size), "the font's own is told in one way");
 }
 
 #[gpui_kit::test]
@@ -363,7 +394,10 @@ fn the_spacing_question_has_the_spacing_in_use_in_its_line_and_return_hands_on_t
     let o = open(cx, "[font]\ncell_width = \"+1pt\"\n");
     let said = run(cx, &o, Command::ChangeCharacterSpacing);
     assert!(said.starts_with("palette: question"), "{said}");
-    assert!(said.contains(&format!("query \"{}\"", spacing_words(CellWidth::Points(1.0)))), "the line holds the spacing in use: {said}");
+    // A width that the file keeps in points is in the line as the share that the row of the page shows for it, never in points.
+    let font = Config::parse("[font]\ncell_width = \"+1pt\"\n").unwrap().font;
+    let share = format!("{:.0}%", font.cell_width.approx_percent(font.size).round());
+    assert!(said.contains(&format!("query \"{share}\"")), "the line holds the spacing in use: {said}");
     type_words(cx, &o, "10%");
     press(cx, &o, "enter");
     assert_eq!(*o.heard.borrow(), [Pick::FontCellWidth(CellWidth::Percent(110.0))]);

@@ -12401,7 +12401,7 @@ pub use pane_look::{FADE_DEFAULT, FadeInactive, FocusBorderAnimation, FocusBorde
 #[allow(unused_imports)]
 pub use pane_look::{fade_amount_of, fade_step, line_opacity_of, line_opacity_step};
 #[allow(unused_imports)]
-pub use pane_look::FADE_STEPS;
+pub use pane_look::{FADE_STEPS, FADE_WORDS};
 
 // The two keys of Secure Keyboard Entry as the one choice that the Terminal page draws.
 mod secure_keyboard;

@@ -3,7 +3,7 @@
 //! cursor's and the scrolling's rows do (`terminal_page.rs`).
 
 use super::*;
-use crate::config::{FADE_STEPS, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, PutAwayAt, fade_step, line_opacity_of, line_opacity_step};
+use crate::config::{FADE_STEPS, FADE_WORDS, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, PutAwayAt, fade_step, line_opacity_of, line_opacity_step};
 
 /// What the row of autobalance says under its title, and the words a search for it goes by.
 pub(super) const AUTOBALANCE: (&str, &str) = (
@@ -81,7 +81,9 @@ impl SettingsView {
             Pick::FadeInactive,
             cx,
         );
-        let amount = self.segments("fade-amount", &FADE_STEPS, fade_step(self.config.fade_amount), Pick::FadeAmount, cx);
+        // Each step says its word from the table and is pressed by the name it always had (`fade-amount-light`).
+        let steps: Vec<(&'static str, &'static str, f32)> = FADE_STEPS.iter().zip(FADE_WORDS).map(|((name, amount), word)| (word, *name, *amount)).collect();
+        let amount = self.segments_said_as("fade-amount", &steps, fade_step(self.config.fade_amount), Pick::FadeAmount, cx);
         let window = self.switch("fade-window-inactive", self.config.fade_window_inactive, Pick::FadeWindowInactive, cx);
         // ONE row for the fade: what fades, how much (not while nothing fades, `hung.rs`), and whether every pane fades while the window is behind another.
         let fading = self.control_lines(vec![

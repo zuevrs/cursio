@@ -48,6 +48,10 @@ pub const FADE_DEFAULT: f32 = 0.3;
 /// the step that is nearest to it (`fade_step`), as it does for the scroll speed.
 pub const FADE_STEPS: [(&str, f32); 3] = [("Light", 0.2), ("Medium", 0.3), ("Strong", 0.6)];
 
+/// What the window says for each step of `FADE_STEPS`, in the same order: the three words of the strength of the glass, which the table has in Russian. The steps keep their own names above for what
+/// is pressed by name (`fade-amount-light`); the table's word for `Light` is a theme's (`Светлая`, light-coloured) and says another thing of an amount.
+pub const FADE_WORDS: [&str; 3] = [tr_const!("Subtle"), tr_const!("Medium"), tr_const!("Strong")];
+
 /// The amount that a window uses for what the file says: held to the range, and the default for what is not a number (TOML has `nan`).
 pub fn fade_amount_of(said: f32) -> f32 {
     if said.is_finite() { said.clamp(FADE_LEAST, FADE_MOST) } else { FADE_DEFAULT }
