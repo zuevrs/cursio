@@ -6061,6 +6061,22 @@ impl Server {
         true
     }
 
+    /// Runs one job of the plugins (an install, an update, a roll back, a look for newer ones) on a thread of its own, called `name`. The window was told when the job began that it is at work
+    /// (`what`), and says so until it is told how the job ended, which the job does itself. A thread that could not be made, and one that dies of a panic in the middle, tell the end here, as a
+    /// failure: else the window would say that the job is at work for as long as it lives.
+    fn run_plugin_job(client: &Arc<Client>, name: &'static str, what: String, job: impl FnOnce() + Send + 'static) {
+        let (told, dying) = (client.clone(), what.clone());
+        let spawned = threads::named(name.to_string()).spawn(move || {
+            let _dies = threads::on_panic(move || {
+                told.reply(&plugin_job_failed(&dying, "It stopped before it was done".to_string()));
+            });
+            job();
+        });
+        if let Err(error) = spawned {
+            client.reply(&plugin_job_failed(&what, format!("It could not be started: {}", crate::io_words::why(&error))));
+        }
+    }
+
     /// Serves one window until it goes away.
     fn spawn_plugin_install(
         self: &Arc<Self>,
@@ -6076,9 +6092,12 @@ impl Server {
             done: false,
             error: false,
         });
-        let _ = std::thread::Builder::new()
-            .name("plugin-install".into())
-            .spawn(move || {
+        let (window, what) = (client.clone(), format!("install:{source}"));
+        Self::run_plugin_job(
+            &window,
+            "plugin-install",
+            what,
+            move || {
                 let (cfg, _) = config::Config::load();
                 let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, false);
                 match crate::plugin_install::install_plugin(&source, ref_.as_deref(), build, &opts) {
@@ -6101,7 +6120,8 @@ impl Server {
                         });
                     }
                 }
-            });
+            },
+        );
     }
 
     fn spawn_plugin_update(self: &Arc<Self>, client: Arc<Client>, id: String) {
@@ -6112,9 +6132,12 @@ impl Server {
             done: false,
             error: false,
         });
-        let _ = std::thread::Builder::new()
-            .name("plugin-update".into())
-            .spawn(move || {
+        let (window, what) = (client.clone(), format!("update:{id}"));
+        Self::run_plugin_job(
+            &window,
+            "plugin-update",
+            what,
+            move || {
                 let (cfg, _) = config::Config::load();
                 let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, false);
                 match crate::plugin_install::update_plugin(&id, &opts) {
@@ -6139,7 +6162,8 @@ impl Server {
                         });
                     }
                 }
-            });
+            },
+        );
     }
 
     fn spawn_plugin_rollback(self: &Arc<Self>, client: Arc<Client>, id: String) {
@@ -6161,9 +6185,12 @@ impl Server {
             done: false,
             error: false,
         });
-        let _ = std::thread::Builder::new()
-            .name("plugin-rollback".into())
-            .spawn(move || {
+        let (window, what) = (client.clone(), format!("rollback:{id}"));
+        Self::run_plugin_job(
+            &window,
+            "plugin-rollback",
+            what,
+            move || {
                 let (cfg, _) = config::Config::load();
                 let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, false);
                 match crate::plugin_install::rollback_plugin(&id, &opts) {
@@ -6186,7 +6213,8 @@ impl Server {
                         });
                     }
                 }
-            });
+            },
+        );
     }
 
     fn spawn_plugin_outdated(self: &Arc<Self>, client: Arc<Client>) {
@@ -6197,9 +6225,12 @@ impl Server {
             done: false,
             error: false,
         });
-        let _ = std::thread::Builder::new()
-            .name("plugin-outdated".into())
-            .spawn(move || {
+        let window = client.clone();
+        Self::run_plugin_job(
+            &window,
+            "plugin-outdated",
+            "outdated".to_string(),
+            move || {
                 let (cfg, _) = config::Config::load();
                 let opts = crate::plugin_install::InstallOptions::from_env_and_config(&cfg, false);
                 let entries = crate::plugin_install::outdated_plugins(&opts);
@@ -6220,7 +6251,8 @@ impl Server {
                     done: true,
                     error: false,
                 });
-            });
+            },
+        );
     }
 
     pub fn serve(self: &Arc<Self>, stream: UnixStream) {
@@ -6418,6 +6450,11 @@ impl Server {
         surfaces.fences.retain(|_, (window, _)| window.id != client);
         surfaces.opens.retain(|_, (window, ..)| window.id != client);
     }
+}
+
+/// What a window is told when the job of a plugin (`run_plugin_job`) ended in a way that its own code did not tell.
+fn plugin_job_failed(what: &str, text: String) -> Reply {
+    Reply::PluginProgress { what: what.to_string(), text, done: true, error: true }
 }
 
 fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
@@ -7909,6 +7946,11 @@ mod answer_guard_tests;
 #[cfg(test)]
 #[path = "server_plugin_doors_tests.rs"]
 mod plugin_doors_tests;
+
+/// A job of a plugin whose thread was not made, or died, still ends for the window that was told it began (`run_plugin_job`).
+#[cfg(test)]
+#[path = "server_plugin_job_tests.rs"]
+mod plugin_job_tests;
 
 /// Two helpers whose Worktrees changed one file (b28): who is asked and when, what the cards and the Manager are told, and how often.
 #[cfg(test)]
