@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use crate::os_socket::Stream as UnixStream;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant, SystemTime};
+use sends::{Out, Wire, Writer, write_frames};
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -103,6 +104,8 @@ pub enum Incoming {
     Progress(crate::progress::Progress),
     /// The level of effort that the agent in the pane says its last turn ran at, or none where it says none (`Reply::Ran`).
     Ran(Option<String>),
+    /// What became of a message that the window gave to the line for this pane and asked to follow (`Session::input_marked`): said once for each try.
+    Attempt(Attempt, Outcome),
 }
 
 /// What the window is told that is about no pane it shows.
@@ -1009,7 +1012,7 @@ fn fate_of(waiting: &Waiting) -> Fate {
 
 enum Link {
     /// Talking: what is sent goes to the thread that writes.
-    Up(mpsc::Sender<Vec<u8>>),
+    Up(Writer),
     /// Broken, and being picked up again.
     Mending(Vec<Waiting>),
     /// The server is gone.
@@ -1142,7 +1145,7 @@ struct Shared {
 /// A connection that has been greeted.
 struct Open {
     reader: BufReader<UnixStream>,
-    writer: mpsc::Sender<Vec<u8>>,
+    writer: Writer,
     stream: UnixStream,
     server_id: u64,
     panes: Vec<PaneInfo>,
@@ -1232,16 +1235,21 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
     // read says that the line is gone.
     let _ = reader.get_ref().set_read_timeout(None);
 
-    let (writer, frames) = mpsc::channel::<Vec<u8>>();
-    std::thread::Builder::new()
-        .name("session writes".into())
-        .spawn(move || {
-            while let Ok(frame) = frames.recv() {
-                if write_half.write_all(&frame).is_err() {
-                    break;
-                }
-            }
-        })?;
+    // A write that fails cuts the line, so that the reader finds out at once, and a reader that is done with it cuts it for a writer that waits on it: the messages that are
+    // followed are told what became of them either way (`sends`).
+    let (queue, frames) = mpsc::channel::<Out>();
+    let wire = Arc::new(Wire::new());
+    let cutter = Arc::new(kept.try_clone()?);
+    let (follows, cuts) = (wire.clone(), cutter.clone());
+    wire.on_cut(move || {
+        let _ = cutter.shutdown(std::net::Shutdown::Both);
+    });
+    std::thread::Builder::new().name("session writes".into()).spawn(move || {
+        write_frames(frames, write_half, &follows, || {
+            let _ = cuts.shutdown(std::net::Shutdown::Both);
+        })
+    })?;
+    let writer = Writer::new(queue, wire, list_frame());
     Ok(Open {
         reader,
         writer,
@@ -1418,7 +1426,9 @@ impl Session {
             turning: Turning::default(),
         });
         standing::enter(&shared);
-        Session::listen(&shared, open.reader)?;
+        let wire = open.writer.wire().clone();
+        bind_wire(&shared, &wire);
+        Session::listen(&shared, open.reader, wire)?;
         // A server of this Mac that can turn into another build in place is told that this window wants to hear of it, and asked to turn when it is of another build than this window.
         hear_of_turns(&shared);
         // The managers and any parent with children that were there already: what their panes did is asked for, and told as it goes on.
@@ -1442,11 +1452,11 @@ impl Session {
 
     /// Starts the thread that reads from the server, and looks for it again
     /// when the conversation breaks.
-    fn listen(shared: &Arc<Shared>, reader: BufReader<UnixStream>) -> std::io::Result<()> {
+    fn listen(shared: &Arc<Shared>, reader: BufReader<UnixStream>, wire: Arc<Wire>) -> std::io::Result<()> {
         let shared = shared.clone();
         std::thread::Builder::new()
             .name("session reads".into())
-            .spawn(move || run(shared, reader))?;
+            .spawn(move || run(shared, reader, wire))?;
         Ok(())
     }
 
@@ -2273,13 +2283,26 @@ impl Session {
         {
             let _ = open.writer.send(wire::control(&Request::Away { away }));
         }
+        let wire = open.writer.wire().clone();
+        bind_wire(&self.shared, &wire);
         *lock(&self.shared.link) = Link::Up(open.writer);
-        let _ = Session::listen(&self.shared, open.reader);
+        let _ = Session::listen(&self.shared, open.reader, wire);
     }
 
     /// Types into a pane. Says whether it was sent: while the conversation is down it is not, and not kept either
     /// (a key that is said minutes late, to a screen that has moved on, does harm), so what shows the pane has to say so.
     pub fn input(&self, pane: u32, bytes: &[u8]) -> bool {
+        self.type_in(pane, bytes, None)
+    }
+
+    /// `input` for a message that the window follows: when it answers true the message is queued for the line, and the pane is told once what became of it (`Incoming::Attempt`:
+    /// it did not leave, the server read it, or the line ended before that was known). Nothing is said again, here or later. A message that is typed while the server turns into
+    /// another build is kept and said to it as ordinary typing is, and is not followed.
+    pub fn input_marked(&self, pane: u32, bytes: &[u8], attempt: Attempt) -> bool {
+        self.type_in(pane, bytes, Some(attempt))
+    }
+
+    fn type_in(&self, pane: u32, bytes: &[u8], mark: Option<Attempt>) -> bool {
         // While the server turns into another build what is typed is kept, and said to it as soon as it is back: nothing typed in that moment is lost, and the person is not told that anything was not sent.
         if self.shared.turning.on.load(Ordering::Acquire) {
             let link = lock(&self.shared.link);
@@ -2288,7 +2311,10 @@ impl Session {
                 return true;
             }
         }
-        let sent = send_about(&self.shared, pane, wire::input(pane, bytes), Fate::Drop);
+        let sent = match mark {
+            None => send_about(&self.shared, pane, wire::input(pane, bytes), Fate::Drop),
+            Some(attempt) => send_about_marked(&self.shared, pane, wire::input(pane, bytes), attempt),
+        };
         if sent && matches!(self.shared.reach, Some(Reach { pace: Pace::Far { .. }, .. })) {
             ask_after_key(&self.shared);
         }
@@ -2634,6 +2660,37 @@ fn send_about(shared: &Shared, pane: u32, frame: Vec<u8>, fate: Fate) -> bool {
     send_through(&mut link, frame, fate)
 }
 
+/// `send_about` for a message that is followed (`Session::input_marked`): it is sent only on a link that is up, as typing is, and the ledger of that connection tells what became of it.
+fn send_about_marked(shared: &Shared, pane: u32, frame: Vec<u8>, attempt: Attempt) -> bool {
+    let link = lock(&shared.link);
+    if lock(&shared.gone).contains(&pane) {
+        return false;
+    }
+    match &*link {
+        Link::Up(writer) => writer.send_marked(frame, pane, attempt),
+        Link::Mending(_) | Link::Down => false,
+    }
+}
+
+/// The frame that asks a server for the list of its panes, which every server answers (once for each, in the order of the asking): the question that a followed message is put
+/// before, and what is counted wherever it comes from.
+fn list_frame() -> &'static [u8] {
+    static FRAME: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    FRAME.get_or_init(|| wire::control(&Request::List))
+}
+
+/// Says to a pane what became of a message that it gave to the line (`Incoming::Attempt`), for the connection that `wire` is the ledger of. A pane that was let go of hears nothing.
+fn bind_wire(shared: &Arc<Shared>, wire: &Wire) {
+    let shared = Arc::downgrade(shared);
+    wire.bind(move |report| {
+        let Some(shared) = shared.upgrade() else { return };
+        let sink = lock(&shared.sinks).get(&report.pane).cloned();
+        if let Some(sink) = sink {
+            sink.proxy.send(Incoming::Attempt(report.attempt, report.outcome));
+        }
+    });
+}
+
 /// The pane that a request of the window is about, for what it says of one pane by its number: what is typed into it, its size, that it is let
 /// go of, ended or started anew, parked, floated, renamed, made a manager, put under one, or put in another's place. These are the words that
 /// are not to reach a server that has no such pane (`send_about`): `Restart` ends the shell of whatever pane has the number there, and `Say`
@@ -2691,10 +2748,10 @@ fn announce(shared: &Shared, event: impl Fn() -> Incoming) {
 
 /// The life of one window's conversation: listening, and when it breaks,
 /// looking for the server again, until there is none to be found.
-fn run(shared: Arc<Shared>, mut reader: BufReader<UnixStream>) {
+fn run(shared: Arc<Shared>, mut reader: BufReader<UnixStream>, mut wire: Arc<Wire>) {
     let mut mended: Option<Instant> = None;
     loop {
-        listen_until_broken(&shared, &mut reader);
+        listen_until_broken(&shared, &mut reader, &wire);
         if shared.closed.load(Ordering::Acquire) {
             break;
         }
@@ -2704,8 +2761,9 @@ fn run(shared: Arc<Shared>, mut reader: BufReader<UnixStream>) {
             std::thread::sleep(Duration::from_millis(250));
         }
         match mend(&shared) {
-            Some(next) => {
+            Some((next, fresh)) => {
                 reader = next;
+                wire = fresh;
                 mended = Some(Instant::now());
             }
             None => break,
@@ -2718,7 +2776,7 @@ fn run(shared: Arc<Shared>, mut reader: BufReader<UnixStream>) {
 /// Looks for the server again. A server on this Mac that is running is found at once; one that is not is looked for a
 /// little while, and then given up on. A far one is looked for for as long as the window shows it, with longer and
 /// longer pauses; what no waiting mends is said, once, and waited out until a person asks for another try.
-fn mend(shared: &Arc<Shared>) -> Option<BufReader<UnixStream>> {
+fn mend(shared: &Arc<Shared>) -> Option<(BufReader<UnixStream>, Arc<Wire>)> {
     let reach = shared.reach.as_ref()?;
     *lock(&shared.link) = Link::Mending(Vec::new());
     announce(shared, || Incoming::Reconnecting);
@@ -2738,11 +2796,11 @@ fn mend(shared: &Arc<Shared>) -> Option<BufReader<UnixStream>> {
         }
         let error = match (reach.existing)().and_then(|stream| greet(stream, reach.greeting)) {
             Ok(open) => {
-                let reader = resume(shared, open);
+                let (reader, wire) = resume(shared, open);
                 if far {
                     tell(shared, Condition::Up);
                 }
-                return Some(reader);
+                return Some((reader, wire));
             }
             Err(error) => error,
         };
@@ -2779,7 +2837,7 @@ fn mend(shared: &Arc<Shared>) -> Option<BufReader<UnixStream>> {
 /// Picks the conversation up on a new connection. When it is the server we
 /// knew, every pane asks for its screen again; when it is a different one (the
 /// old one ended, and something started another), the panes are gone.
-fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
+fn resume(shared: &Arc<Shared>, open: Open) -> (BufReader<UnixStream>, Arc<Wire>) {
     let Open {
         reader,
         writer,
@@ -2796,6 +2854,9 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         wake,
         pid,
     } = open;
+    // What was followed on the connection that ended was told when it ended: this one has a ledger of its own.
+    let wire = writer.wire().clone();
+    bind_wire(shared, &wire);
     if let Some(name) = lock(&shared.machine).clone() {
         crate::wake::clear_sent(&name);
         crate::tailscale::clear_episode(&name);
@@ -2962,7 +3023,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     if !lost.is_empty() {
         lock(&shared.sinks).retain(|id, _| !lost.contains(id));
     }
-    reader
+    (reader, wire)
 }
 
 /// Whether this window's server is the standalone one of this Mac: the one that outlives the window and that the window may ask to turn into its own build.
@@ -3147,7 +3208,7 @@ impl<R: std::io::Read> std::io::Read for Counting<'_, R> {
 }
 
 /// Reads from the server until the conversation breaks.
-fn listen_until_broken(shared: &Arc<Shared>, reader: &mut BufReader<UnixStream>) {
+fn listen_until_broken(shared: &Arc<Shared>, reader: &mut BufReader<UnixStream>, wire: &Wire) {
     let sink = |pane: u32| lock(&shared.sinks).get(&pane).cloned();
     while let Ok(frame) =
         wire::read_raw(&mut Counting { inner: &mut *reader, total: &shared.received }).and_then(|raw| raw.into_outgoing())
@@ -3439,6 +3500,8 @@ fn listen_until_broken(shared: &Arc<Shared>, reader: &mut BufReader<UnixStream>)
             // panes that were started while it was down.
             // The answers to the question that only sees that the server is there (see `watch`) are not news.
             Outgoing::Reply(Reply::Panes(panes)) => {
+                // The answer to a question that came after a message is what says that the server read it (`sends`).
+                wire.answered();
                 lock(&shared.feel.trip).answered(Instant::now());
                 let wanted = shared.lists_wanted.try_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1));
                 for info in panes.into_iter().filter(|_| wanted.is_ok()) {
@@ -3485,7 +3548,24 @@ fn listen_until_broken(shared: &Arc<Shared>, reader: &mut BufReader<UnixStream>)
             Outgoing::Reply(_) => {}
         }
     }
+    // The line is over: what was written whole and was not answered is told as unsure, and the messages that the writer was given and cannot write are told as not sent.
+    wire.end();
 }
+
+/// What became of a message that the window gave to the line: said once for each, and never said again (`Writer`, `Wire`).
+#[path = "session_sends.rs"]
+mod sends;
+pub(crate) use sends::{Attempt, Outcome};
+
+/// The ledger of the messages that the window follows: what each says of a write that fails, a line that ends and a server that answers.
+#[cfg(test)]
+#[path = "session_sends_tests.rs"]
+mod sends_tests;
+
+/// What the window is told of a message that it gave to the line, over the real session and a far end that a test writes.
+#[cfg(test)]
+#[path = "session_sends_wire_tests.rs"]
+mod sends_wire_tests;
 
 /// The sessions of this process as the rows of the Diagnostics page, and what the stream of events is told of them (`links_now`).
 #[path = "session_standing.rs"]

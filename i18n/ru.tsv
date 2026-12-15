@@ -10266,3 +10266,6 @@ Tip	Совет
 Important	Важно
 Warning	Предупреждение
 Caution	Осторожно
+# src/terminal/sends.rs
+Not sent: the connection broke first, so the Up arrow in an empty field brings it back	Не отправлено: соединение оборвалось раньше, поэтому стрелка вверх в пустом поле вернёт сообщение
+May not have arrived: the connection broke after, so the Up arrow in an empty field brings it back	Возможно, не дошло: соединение оборвалось после, поэтому стрелка вверх в пустом поле вернёт его

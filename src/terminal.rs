@@ -12,7 +12,7 @@ use crate::notify::{self, Activity};
 use crate::osc::{Finished, Notice};
 use crate::picture_cache::RetiredTextures;
 use crate::procinfo::{home, is_shell};
-use crate::session::{GridSize, Incoming, Proxy, Session, Sink};
+use crate::session::{Attempt, GridSize, Incoming, Proxy, Session, Sink};
 use crate::theme::TermPalette;
 use crate::wire::{AgentState, PaneStatus, Request, Spawn};
 use alacritty_terminal::event::Event as PtyEvent;
@@ -35,6 +35,7 @@ use std::time::{Duration, Instant};
 mod across;
 mod early;
 mod reset;
+mod sends;
 pub use early::PREVIEW_HOLD;
 
 /// How a quiet carry-on note tells the person where to find another session: in the one search (`⌘⇧S` on a Mac, `Command::GotoSessions`, and the keys that the
@@ -474,6 +475,8 @@ pub struct Terminal {
     /// What the Thread keeps of itself when it goes on with another agent: its one title, the rows above the agent's own session, the pointer that
     /// waits for the person's first words (`across`, `fix176_thread_across_agents`).
     across: across::Across,
+    /// The messages that were said to the agent and that the line has not yet told the server read, and the ones that it told went wrong (`sends`).
+    sends: sends::Sends,
     /// What this window knows of who tells it the conversation: whether
     /// the program speaks, and whether what was heard is all of it (the
     /// program keeps it, and says it again when it is asked).
@@ -860,6 +863,7 @@ impl Terminal {
             pointer_waits: false,
             picks_wait: false,
             across: across::Across::default(),
+            sends: sends::Sends::default(),
             chat_hearing: chat::Hearing::default(),
             status_since: None,
             status_heard: None,
@@ -1096,6 +1100,7 @@ impl Terminal {
                 Incoming::SyncUntil(until) => self.hold_until(until, cx),
                 Incoming::Progress(said) => self.hear_progress(said, cx),
                 Incoming::Ran(level) => self.hear_ran(level),
+                Incoming::Attempt(attempt, outcome) => self.hear_attempt(attempt, outcome, cx),
             }
         }
         if (!titles_only || title_news) && chat_news {
@@ -1932,11 +1937,21 @@ impl Terminal {
     /// sign-in goes on, nor while the link to the session server is down or being mended (see `Session::input`), so
     /// whoever meant to say it keeps what it had, and says so.
     pub fn send_chat(&self, input: &chat::Input) -> bool {
+        self.send_chat_as(input, None)
+    }
+
+    /// `send_chat` for a message of the person's that the window follows to the server (`Session::input_marked`, `sends`): when it was sent, `attempt` is what the line tells
+    /// of it, once.
+    pub(crate) fn send_chat_marked(&self, input: &chat::Input, attempt: Attempt) -> bool {
+        self.send_chat_as(input, Some(attempt))
+    }
+
+    fn send_chat_as(&self, input: &chat::Input, attempt: Option<Attempt>) -> bool {
         // While the agent's sign-in goes on, what reads the keys is the sign-in: it is not to be typed into it.
         if self.signing_in() {
             return false;
         }
-        let sent = self.write(chat::input_command(input).into_bytes());
+        let sent = self.write_as(chat::input_command(input).into_bytes(), attempt);
         #[cfg(all(test, feature = "offscreen"))]
         let sent = sent || LINK_PRETENDED_UP.with(std::cell::Cell::get);
         sent
@@ -2817,6 +2832,11 @@ impl Terminal {
     /// Sends bytes to the program as if they were typed. Whether they were sent (see `Session::input`): bytes that are typed while the pane's
     /// login shell is not asked for yet are kept and go out with its start (`held_input`), and say that they were not sent now.
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) -> bool {
+        self.write_as(bytes, None)
+    }
+
+    /// `write`, with the line asked to tell what became of the bytes (`attempt`, `Session::input_marked`): a Thread's message of the person's goes this way and nothing else does.
+    fn write_as(&self, bytes: impl Into<Cow<'static, [u8]>>, attempt: Option<Attempt>) -> bool {
         let bytes = bytes.into();
         if bytes.is_empty() || (self.replaying.get() && crate::server::window_write(&bytes).is_typing()) {
             return false;
@@ -2841,7 +2861,10 @@ impl Terminal {
             self.hold(&bytes);
             return false;
         }
-        self.session.input(self.id, &bytes)
+        match attempt {
+            Some(attempt) => self.session.input_marked(self.id, &bytes, attempt),
+            None => self.session.input(self.id, &bytes),
+        }
     }
 
     /// From now on what a person types into this pane is kept, in order, and not sent: the agent that was in it was let go of (`workspace::asleep_watch`), and the first key brings
