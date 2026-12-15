@@ -191,8 +191,9 @@ enum How {
     Nothing,
     /// A pattern that does not parse: no text says it either.
     Invalid,
-    /// The words made small, looked for in a text made small: capitals do not count, and a match may be inside a word.
-    Folded(String),
+    /// The words made small, looked for in a text made small: capitals do not count, and a match may be inside a word. `letters` are the same words one letter at a time, each made small as a text's
+    /// letter is when the places are counted (`fold`), made once for all the texts that are asked.
+    Folded { words: String, letters: Vec<char> },
     /// The words as they are, in the one form (`fold::form`), looked for in a text in the one form: a letter and its mark apart are the letter written as one (b4368).
     Exact(String),
     /// The words as letters (in the one form, as `Exact` has them), looked for where they stand by themselves; `folded` where capitals do not count.
@@ -213,7 +214,9 @@ impl Matcher {
         } else if options.case {
             How::Exact(crate::fold::form(query).into_owned())
         } else {
-            How::Folded(crate::fold::lower(query))
+            let words = crate::fold::lower(query);
+            let letters = words.chars().map(fold).collect();
+            How::Folded { words, letters }
         };
         Matcher { how }
     }
@@ -226,9 +229,15 @@ impl Matcher {
     /// Whether `text` says the words. Under the ways that read letters (the letters as typed, capitals counting, a whole word, a pattern) a letter written as one character and the same letter
     /// written as a letter and its mark are one letter (b4368), and a match that would end between a letter and its mark, or begin at a mark, is none.
     pub fn says(&self, text: &str) -> bool {
+        self.says_with(text, || crate::fold::lower(text))
+    }
+
+    /// `says`, for a bar that reads the same texts again for each letter that is typed: where the words are read in a text made small and in the one form (`fold::lower`, the first switch's way, for a text
+    /// that is not plain ASCII), that text is asked of `small_form` and not made here, so that the caller can keep it. Every other way reads `text` itself and never asks.
+    pub fn says_with<S: AsRef<str>>(&self, text: &str, small_form: impl FnOnce() -> S) -> bool {
         match &self.how {
             How::Nothing | How::Invalid => false,
-            How::Folded(needle) => says_folded(text, needle),
+            How::Folded { words, .. } => says_folded(text, words, small_form),
             How::Exact(needle) => next_place(&crate::fold::form(text), needle, 0).is_some(),
             How::Whole { needle, folded } => says_whole(&crate::fold::form(text), needle, *folded),
             How::Pattern { regex, whole } => {
@@ -255,9 +264,9 @@ impl Matcher {
                 }
                 places
             }
-            How::Folded(needle) => {
+            How::Folded { letters, .. } => {
                 let mut places = Vec::new();
-                walk_spans(text, needle.chars().map(fold), true, false, |place| places.push(place));
+                walk_spans(text, letters.iter().copied(), true, false, |place| places.push(place));
                 places
             }
             How::Whole { needle, folded } => spans_of(text, needle, *folded, true),
@@ -281,9 +290,9 @@ impl Matcher {
                 }
                 count
             }
-            How::Folded(needle) => {
+            How::Folded { letters, .. } => {
                 let mut count = 0;
-                walk_spans(line, needle.chars().map(fold), true, false, |_| count += 1);
+                walk_spans(line, letters.iter().copied(), true, false, |_| count += 1);
                 count
             }
             How::Whole { needle, folded } => {
@@ -296,7 +305,7 @@ impl Matcher {
         let by_line = match &self.how {
             How::Nothing | How::Invalid => return 0,
             How::Pattern { .. } => false,
-            How::Exact(needle) | How::Folded(needle) => !needle.contains('\n'),
+            How::Exact(needle) | How::Folded { words: needle, .. } => !needle.contains('\n'),
             How::Whole { needle, .. } => !needle.contains(&'\n'),
         };
         if !by_line {
@@ -341,12 +350,14 @@ fn spans_of(text: &str, needle: &[char], folded: bool, whole: bool) -> Vec<Range
 
 /// `spans_of`, each place given to `found` as it is met, so that a reader that only counts them makes no list of them. The letters of the words come from an iterator that is made again for each place tried.
 fn walk_spans<I: Iterator<Item = char> + Clone>(text: &str, needle: I, folded: bool, whole: bool, mut found: impl FnMut(Range<usize>)) {
-    if needle.clone().next().is_none() {
-        return;
-    }
+    let Some(head) = needle.clone().next() else { return };
     let mut next = 0;
     for (start, first) in text.char_indices() {
         if start < next {
+            continue;
+        }
+        // The first letter of the words is held up first, here, and the rest only where it is the same: most places of a text fail at it.
+        if (if folded { fold(first) } else { first }) != head {
             continue;
         }
         let mut chars = text[start..].chars();
@@ -401,12 +412,13 @@ fn says_whole(text: &str, needle: &[char], folded: bool) -> bool {
 }
 
 /// Whether the letters of the words under the first switch are in `text`: the text made small and in the one form holds them, and not where a match would cut a letter from its mark.
-/// Plain ASCII on both sides has no mark to cut and is looked at as it always was.
-fn says_folded(text: &str, needle_lower: &str) -> bool {
-    if text.is_ascii() && needle_lower.is_ascii() {
-        return contains_folded(text, needle_lower);
+/// Plain ASCII on both sides has no mark to cut and is looked at as it always was; a plain ASCII text has no letter that a word with another one in it could be (both are small and in the one form),
+/// so it does not say it. Any other text is looked in made small and in the one form, as `folded` gives it (asked only then).
+fn says_folded<S: AsRef<str>>(text: &str, needle_lower: &str, folded: impl FnOnce() -> S) -> bool {
+    if text.is_ascii() {
+        return needle_lower.is_ascii() && contains_folded(text, needle_lower);
     }
-    next_place(&crate::fold::lower(text), needle_lower, 0).is_some()
+    next_place(folded().as_ref(), needle_lower, 0).is_some()
 }
 
 /// A mark that is put on the letter before it: a combining character of a canonical class other than 0 (the acute of `e` and an acute, the breve of `и` and a breve, the two marks of the
@@ -542,3 +554,6 @@ mod lines_tests;
 mod places_tests;
 #[cfg(test)]
 mod count_tests;
+
+#[cfg(test)]
+mod says_with_tests;

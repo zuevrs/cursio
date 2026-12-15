@@ -1750,6 +1750,9 @@ pub struct ChatView {
     find: find::Find,
     find_field: Entity<Field>,
     find_told: u64,
+    /// The turns of a find over a long Thread that is not over in the time of a frame (`find_go_on`), and whether the list is to go to the match when it is.
+    find_task: Option<gpui_kit::Task<()>>,
+    find_scroll: bool,
     /// The field that heads the menu of the model while that menu is open (`model_search`): where the words of a script's `type` go
     /// when the keyboard is in it. Only a pointer: the field goes with its menu.
     model_search: Option<WeakEntity<Field>>,
@@ -2537,9 +2540,15 @@ impl ChatView {
             his_pick: None,
             code_pick: None,
             pane_press: None,
-            find: find::Find::default(),
+            find: {
+                let mut find = find::Find::default();
+                find.set_budget(find::Budget::in_a_frame());
+                find
+            },
             find_field,
             find_told: told_at_first,
+            find_task: None,
+            find_scroll: false,
             model_search: None,
             prefill_seq: 0,
             suggestion_away: 0,

@@ -207,6 +207,12 @@ impl Workspace {
         let mut out = chat_head(pane.shows_chat(), &log.who, &log.cwd, log.ready);
         if let Some(chat) = &pane.chat {
             out.push_str(&format!("draft: {:?}\n", chat.read(cx).draft(cx)));
+            if let Some(line) = chat.read(cx).find_line() {
+                out.push_str(&line);
+                if let Some(took) = chat.read(cx).find_took_line() {
+                    out.push_str(&took);
+                }
+            }
             if let Some((ix, words)) = chat.read(cx).editing_draft(cx) {
                 out.push_str(&format!("editing #{ix}: {words:?}\n"));
             }

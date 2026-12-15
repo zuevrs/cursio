@@ -8,6 +8,9 @@ use crate::design::{Form, Shaped};
 /// still takes its hit to the top edge (`reveal`) and is not changed by it.
 pub(super) const FOUND_AT: f32 = 1.0 / 3.0;
 
+/// How long the window waits between two turns of a find that reads more rows than a frame can spare (`find_go_on`): the frames that are due are drawn and the keys that came are taken in that time.
+const FIND_TURNS_APART: std::time::Duration = std::time::Duration::from_millis(1);
+
 /// How far over a row that stands `room` points under the top of a list `height` points high the list is to be taken back, so that the row
 /// stands `FOUND_AT` of the height under the top: the point that far over the row is put at the top of the list and the row comes down with
 /// it. None where the list would not heed it, a request that does not reach over the top of the list is none to it: a pane so low that the
@@ -238,6 +241,16 @@ impl ChatView {
         !self.states.read(cx).hides_the_list(cx) && self.narrow_class() != narrow::Class::Tiny
     }
 
+    /// What a script reads of the find while the bar is open: `find: done` and the count once every row is read, `find: reading` before (`wait_for chat 30000 find: done`).
+    pub(crate) fn find_line(&self) -> Option<String> {
+        self.find.is_open().then(|| format!("find: {} {}\n", if self.find.is_pending() { "reading" } else { "done" }, self.find.label()))
+    }
+
+    /// How long the last pass of the find took, from the words that were typed to the last row that was read, for a script that measures it (`find took: 212.4 ms`).
+    pub(crate) fn find_took_line(&self) -> Option<String> {
+        self.find.took().map(|took| format!("find took: {:.1} ms\n", took.as_secs_f64() * 1000.0))
+    }
+
     /// Whether the bar of the find is open: the pane's head leaves its card out while it is (`workspace::pane_view`).
     pub(crate) fn find_is_open(&self) -> bool {
         self.find.is_open()
@@ -356,6 +369,7 @@ impl ChatView {
     pub(super) fn find_update(&mut self, scroll: bool, cx: &mut Context<Self>, change: impl FnOnce(&mut find::Find, &crate::chat::Rows)) {
         let (was, was_asked, was_read) = (self.find.item(), self.find.query().to_string(), self.find.options());
         if let Some(log) = self.terminal.read(cx).chat() {
+            self.find.see_rows(&log.items);
             // What the rows leave out, the find leaves out, whatever it was told before: a Thread that is made under `Hide calls` or `Show thinking` has a find that was never told, and so has
             // one whose choice came while it was not caught up (`set_hide_calls`). Said as it is already, these two do nothing.
             self.find.leave_out_thoughts(self.thought_rows == Thoughts::Off, &log.items);
@@ -364,12 +378,70 @@ impl ChatView {
             change(&mut self.find, &log.items);
             self.find_told = log.told;
         }
+        // Rows that are too many to be read in the time of a frame are read in turns (`find_go_on`), and the list goes to the match when they are all read, if a person asked for that.
+        let pending = self.find.is_pending();
+        let scroll = if pending {
+            self.find_scroll |= scroll;
+            false
+        } else {
+            scroll || std::mem::take(&mut self.find_scroll)
+        };
         let now = self.find.item();
         self.find_rows(was, now, was_asked != self.find.query() || was_read != self.find.options(), cx);
         if let Some(ix) = now.filter(|_| scroll) {
             self.glide_to(ix, cx);
         }
+        if pending {
+            self.find_go_on(cx);
+        }
         cx.notify();
+    }
+
+    /// The next turns of a find that was left unfinished (`Find::is_pending`) are made one after the other, with a moment between them for the frames to be drawn and the keys to be taken.
+    fn find_go_on(&mut self, cx: &mut Context<Self>) {
+        if self.find_task.is_some() {
+            return;
+        }
+        self.find_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(FIND_TURNS_APART).await;
+                let more = this
+                    .update(cx, |this, cx| {
+                        let more = this.find_turn(cx);
+                        if !more {
+                            this.find_task = None;
+                        }
+                        more
+                    })
+                    .unwrap_or(false);
+                if !more {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// One turn of the find that was left unfinished, over the rows as they are. Whether it goes on: when every row is read, the rows that the match asks for are measured, and the list goes to it if a
+    /// person asked for that with the words that were typed.
+    fn find_turn(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.find.is_open() || !self.find.is_pending() {
+            return false;
+        }
+        let Some(log) = self.terminal.read(cx).chat() else { return false };
+        self.find.go_on_rows(&log.items);
+        self.find_told = log.told;
+        // The bar has nothing new to show until the last row is read: a turn that is not the last draws nothing, so the frames are for the reader.
+        if self.find.is_pending() {
+            return true;
+        }
+        cx.notify();
+        let now = self.find.item();
+        self.find_rows(None, now, true, cx);
+        if let Some(ix) = now.filter(|_| std::mem::take(&mut self.find_scroll)) {
+            self.glide_to(ix, cx);
+        }
+        self.find_scroll = false;
+        false
     }
 
     /// The row of a match is shown whole while it is the one looked at (`found_open`, `found_in_run`): when the match moves from `was` to

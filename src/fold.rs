@@ -37,7 +37,7 @@ pub fn form(text: &str) -> Cow<'_, str> {
 /// this one call, so that a letter written as itself and the same letter written as a letter and its mark are one letter. A text that is plain
 /// ASCII, or is in the form already, costs no copy beyond the lower-casing it always had.
 pub fn lower(text: &str) -> String {
-    let lowered = text.to_lowercase();
+    let lowered = small(text);
     // The change is taken first and `lowered` is moved after: the form that `form` gives borrows it until the match is over.
     let changed = match form(&lowered) {
         Cow::Borrowed(_) => None,
@@ -51,6 +51,28 @@ pub fn lower(text: &str) -> String {
 
 /// The `i` and the dot above that a dotted capital `İ` is made small as.
 const DOT_ON_I: &str = "i\u{307}";
+
+/// `text.to_lowercase()`, read from the table of `letter` for the characters whose small form is the one character that `letter` says. The three that are not one-for-one are left to `to_lowercase`
+/// itself, and so is a text that has one of them or a character the table does not hold: the dotted capital (two characters), the capital sigma (small by the word it is in) and the sigma that ends a word
+/// (`letter` reads it as the middle one). A Russian text is no ASCII, and the lookup in the ranges of `to_lowercase` costs a search for each of its letters.
+fn small(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let table = small_letters();
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch.is_ascii() {
+            out.push(ch.to_ascii_lowercase());
+            continue;
+        }
+        match table.get(ch as usize) {
+            Some(&lowered) if lowered != 0 && !matches!(ch, '\u{130}' | '\u{3a3}' | '\u{3c2}') => out.push(char::from_u32(u32::from(lowered)).unwrap_or(ch)),
+            _ => return text.to_lowercase(),
+        }
+    }
+    out
+}
 
 /// A name as the file holds it: its words joined by a dash, so that a run of spaces, tabs and line ends is ONE dash. The name that a person typed is kept as it was typed; this is the form it is cut
 /// to for the name of a computer, of a task and of a pane, and, with `held`, the form two of them are compared in. It is one function so that the places that cut a name and the places that compare it cannot
@@ -69,10 +91,34 @@ pub fn held(text: &str) -> String {
 /// place of a character and so cannot hold a whole text): the first character of `char::to_lowercase` (so `İ` is `i`), and the sigma that ends a word is the sigma that stands in the
 /// middle of one (b2728: `ς` has no capital of its own, so a text of capitals made small by itself has `σ` where a word of small letters has `ς`).
 pub fn letter(ch: char) -> char {
+    if ch.is_ascii() {
+        return ch.to_ascii_lowercase();
+    }
+    if let Some(&small) = small_letters().get(ch as usize)
+        && small != 0
+    {
+        return char::from_u32(u32::from(small)).unwrap_or(ch);
+    }
+    letter_slowly(ch)
+}
+
+/// What `letter` says for a character, asked of `char::to_lowercase` (which looks the character up in a table of ranges, a search for each one) and the one rule of the sigma.
+fn letter_slowly(ch: char) -> char {
     match ch {
         '\u{3c2}' => '\u{3c3}',
         other => other.to_lowercase().next().unwrap_or(other),
     }
+}
+
+/// `letter_slowly` for every character of the first plane, made once by that very function, so that a character reads the same through the table (0 is a character that the table does not hold:
+/// it is asked of `letter_slowly`). A find asks for the small form of each character of each answer it reads, for each letter that is typed, and the Russian ones are no ASCII.
+fn small_letters() -> &'static [u16] {
+    static TABLE: std::sync::OnceLock<Box<[u16]>> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        (0..=0xffffu32)
+            .map(|code| char::from_u32(code).map_or(0, |ch| u16::try_from(u32::from(letter_slowly(ch))).unwrap_or(0)))
+            .collect()
+    })
 }
 
 /// What a list that a person reads by names is put in order by, so that it stands as a Russian dictionary has it (his A1152g, «Да, как в словаре»; the tabs under `list_sort = "title"`, the heads
@@ -136,6 +182,59 @@ mod tests {
         for (capital, small) in [('A', 'a'), ('\u{419}', '\u{439}'), ('\u{130}', 'i'), ('\u{1c5}', '\u{1c6}'), ('\u{df}', '\u{df}'), ('\u{3c3}', '\u{3c3}'), ('1', '1')] {
             assert_eq!(letter(capital), small, "{capital:?}");
         }
+    }
+
+    /// The table that `letter` reads is made by the function that it stands for, so that no character reads another way through it: every character there is, the ones of the first plane that the table
+    /// holds and the others that it does not (a Deseret capital is one of them).
+    #[test]
+    fn a_letter_is_the_same_through_the_table_for_every_character_there_is() {
+        let mut held = 0;
+        for code in 0..=0x10ffffu32 {
+            let Some(ch) = char::from_u32(code) else { continue };
+            assert_eq!(letter(ch), letter_slowly(ch), "U+{code:04X}");
+            held += usize::from(code <= 0xffff && small_letters()[code as usize] != 0);
+        }
+        assert!(held > 60_000, "the table holds the characters of the first plane: {held}");
+        assert_eq!(letter('\u{10400}'), '\u{10428}', "a character past the first plane is asked of the function itself");
+    }
+
+    /// A text made small through the table is the text that `to_lowercase` makes: every character alone, and texts that mix the ones that are not one-for-one (the dotted capital, the capitals and the
+    /// final form of the sigma, a Kelvin sign, a capital that grows) with words round them, in every order that a few thousand mixed texts come in.
+    #[test]
+    fn a_text_is_made_small_through_the_table_as_to_lowercase_makes_it() {
+        for code in 0..=0x10ffffu32 {
+            let Some(ch) = char::from_u32(code) else { continue };
+            let one = ch.to_string();
+            assert_eq!(small(&one), one.to_lowercase(), "U+{code:04X}");
+        }
+        let pool: Vec<char> = "aZ k_ \n\t0\u{130}\u{131}\u{3a3}\u{3c3}\u{3c2}\u{391}\u{3b1}\u{410}\u{43f}\u{419}\u{438}\u{306}\u{301}\u{307}\u{212a}\u{23a}\u{1e9e}\u{df}\u{1c5}\u{10400}\u{10428}\u{1f600}\u{fb01}\u{d55c}\u{1112}"
+            .chars()
+            .collect();
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        for _ in 0..6000 {
+            let mut text = String::new();
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            for _ in 0..1 + (seed >> 60) as usize {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                text.push(pool[(seed >> 33) as usize % pool.len()]);
+            }
+            assert_eq!(small(&text), text.to_lowercase(), "{text:?}");
+            assert_eq!(lower(&text), lower_as_it_was(&text), "{text:?}");
+        }
+        for text in ["", "Plain ASCII", "\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{41c}\u{418}\u{420}", "\u{39f}\u{394}\u{3a5}\u{3a3}\u{3a3}\u{395}\u{3a5}\u{3a3} \u{3a3}"] {
+            assert_eq!(small(text), text.to_lowercase(), "{text:?}");
+        }
+    }
+
+    /// `lower` as it was written before the table: the text made small by `to_lowercase`, in the form, and without the dot of the dotted capital.
+    fn lower_as_it_was(text: &str) -> String {
+        let lowered = text.to_lowercase();
+        let changed = match form(&lowered) {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(folded) => Some(folded),
+        };
+        let folded = changed.unwrap_or(lowered);
+        if folded.contains(DOT_ON_I) { folded.replace(DOT_ON_I, "i") } else { folded }
     }
 
     /// b2728: the dotted capital of Turkish is the `i` of whoever types `istanbul`: made small it is an `i` and a dot above, and the dot is let go, in the text and in the query alike;

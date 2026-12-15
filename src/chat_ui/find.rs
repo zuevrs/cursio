@@ -11,6 +11,7 @@ use super::hidden_calls::{HideCalls, hides_call, hides_thoughts};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// How the row of an item stands to the find: it is the match that is looked at, or one of the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +63,9 @@ const MOST_COUNTED: usize = 256 * 1024;
 /// How many bytes of the words of answers are kept for counting while the bar is open (`Find::said_sites`): past it the ones kept are let go and made again where they are asked for.
 const MOST_SITE_BYTES: usize = 24 * 1024 * 1024;
 
+/// How many bytes of texts made small are kept while the bar is open (`Find::folded`): past it the ones kept are let go and made again where they are asked for.
+const MOST_FOLDED_BYTES: usize = 32 * 1024 * 1024;
+
 /// The signature of an item that the pass left out (`Find::leaves_out`): no real signature is this one.
 const LEFT_OUT: u64 = 0;
 
@@ -100,6 +104,10 @@ pub struct Find {
     /// answer's Markdown again. `said_site_bytes` is how much they hold.
     said_sites: HashMap<(usize, u64), Arc<[Site]>>,
     said_site_bytes: usize,
+    /// The words of items that are not plain ASCII, made small and in the one form (`fold::lower`), by the length and hash of the words as they are, while the bar is open: each letter that is typed
+    /// looks in them again, and making them costs more than looking. `folded_bytes` is how much they hold.
+    folded: HashMap<(usize, u64), Arc<str>>,
+    folded_bytes: usize,
     /// Lowercased needle (the words as typed where capitals count) and item bounds of the last search pass, used to narrow from `matches` when a
     /// new query extends the previous one, read the same way (`last_options`).
     last_needle: String,
@@ -122,6 +130,90 @@ pub struct Find {
     /// What the pass that goes on knows of its rows: the rows that it is made over and how many of the first ones are as the verdicts saw them (`refresh_rows`). Both are only for the length of that pass.
     pass_rows: Option<RowsMark>,
     pass_held: usize,
+    /// How much of the items one turn of a pass reads before it leaves the rest for the next (`Budget`).
+    budget: Budget,
+    /// The pass that was left for the next turn: it holds what it has read of the items and where it stopped, and while it is there the bar knows of no match (`is_pending`).
+    pass: Option<Pass>,
+    /// The rows as the window last saw them, for a pass that is left to find out later which of them were changed in between (`see_rows`).
+    seen: Option<RowsMark>,
+    /// How long the last pass took, from the words that were asked to the last row that was read (`took`): none while a pass is on.
+    took: Option<Duration>,
+    /// The steps of the walk that were asked for while the words were still being read (Enter, the arrows, Command-G): one forward counts one, one back counts minus one. They are taken when the
+    /// matches are known, from the place that the walk stands on then, so that a press that came a moment too soon is not lost (`step`).
+    owed: i32,
+}
+
+/// How much of the items one turn of a pass reads. A pass over a Thread of a hundred thousand rows reads them all in the time of many frames, and the window is not to be held up that long by one letter that
+/// is typed: it reads for as long as a frame can spare, and the rest is read in the turns that follow, between the frames and the keys.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Budget {
+    /// The pass is made whole, in one go.
+    #[default]
+    Whole,
+    /// A turn reads items for as long as this.
+    Time(Duration),
+    /// A turn reads this many items: what a test uses, which counts and never times.
+    #[cfg(test)]
+    Items(usize),
+}
+
+impl Budget {
+    /// What the window gives a turn: ten milliseconds, which is more than half of a frame and leaves the other half for the frame. The tests of the window have the whole pass in one go, as it always was: a
+    /// debug build reads a long Thread slower than the time, and what a test says would stand on how fast the machine is.
+    pub fn in_a_frame() -> Budget {
+        if cfg!(test) { Budget::Whole } else { Budget::Time(Duration::from_millis(10)) }
+    }
+}
+
+/// What one turn of a pass has read, and what it may.
+struct Slice {
+    budget: Budget,
+    begun: Instant,
+    read: usize,
+}
+
+impl Slice {
+    fn of(budget: Budget) -> Slice {
+        Slice { budget, begun: Instant::now(), read: 0 }
+    }
+
+    /// Whether the turn has read what it was given, asked before each item: a turn reads one at least, so that a pass always goes on, and the clock is looked at once in four items.
+    fn used_up(&self) -> bool {
+        match self.budget {
+            Budget::Whole => false,
+            #[cfg(test)]
+            Budget::Items(most) => self.read >= most.max(1),
+            Budget::Time(span) => self.read > 0 && self.read % 4 == 0 && self.begun.elapsed() >= span,
+        }
+    }
+}
+
+/// A pass over the items that was left for the next turn: the words it looks for, what it has read so far, and what stood before it, which stands again where the pass is let go of (`Find::look`).
+#[derive(Debug)]
+struct Pass {
+    needle: String,
+    matcher: Matcher,
+    pairs: super::govern::PermissionPairs,
+    /// The item that was looked at when the pass began: it stays the one while it still says the words.
+    was: Option<usize>,
+    /// The rows that the verdicts are of, once the pass is over (`Find::verdicts_of`), and the rows as they were when the pass last looked at them: which of the rows that it has read were changed since.
+    mark: Option<RowsMark>,
+    seen: Option<RowsMark>,
+    /// The matches and their places as they were found before the pass: it is what longer words narrow from, and it is shown again if the pass is let go of.
+    prior_matches: Vec<usize>,
+    prior_counts: Vec<Places>,
+    /// When the words were asked (`Find::took`).
+    began: Instant,
+    kind: Reading,
+}
+
+/// How a pass reads the items.
+#[derive(Debug)]
+enum Reading {
+    /// Every item, in order: the one at `at` is next. `before` is what the pass before it said of them, which is taken where `held` of the first rows are as they were then.
+    All { before: Vec<Verdict>, verdicts: Vec<Verdict>, next: Vec<usize>, counts: Vec<Places>, at: usize, held: usize },
+    /// The items that said the shorter words, from the one at `from` of them on, as far as `unchanged_end`, and then the items from `tail` on, which came after the pass before it.
+    Narrowed { from: usize, unchanged_end: usize, next: Vec<usize>, counts: Vec<Places>, tail: usize },
 }
 
 impl Find {
@@ -157,7 +249,8 @@ impl Find {
         if self.on_plan.is_some_and(|step| !lit.contains(&step)) {
             self.on_plan = None;
         }
-        if self.on_plan.is_none() && self.matches.is_empty() {
+        // While the rows are still being read no row is known to say the words, so no step is the first place either.
+        if self.on_plan.is_none() && self.matches.is_empty() && self.pass.is_none() {
             self.on_plan = lit.first().copied();
         }
         self.plan = lit;
@@ -264,6 +357,11 @@ impl Find {
         self.said_by_hash.shrink_to_fit();
         self.said_sites = HashMap::new();
         self.said_site_bytes = 0;
+        self.folded = HashMap::new();
+        self.folded_bytes = 0;
+        self.pass = None;
+        self.owed = 0;
+        self.seen = None;
         self.last_needle.clear();
         self.verdicts = Vec::new();
         self.verdicts_of = None;
@@ -309,6 +407,11 @@ impl Find {
         if !self.open {
             return;
         }
+        // A pass that was left for the next turn goes on over the rows as they are, from the first one that was changed since it looked at them: that is what its next turn does (`go_on_rows`), and a
+        // turn made here for each chunk of an answer would only be one more between two frames.
+        if self.pass.is_some() {
+            return;
+        }
         self.last_needle.clear();
         self.pass_held = self.verdicts_of.map_or(0, |of| rows.first_changed_since(of));
         self.pass_rows = Some(rows.mark());
@@ -318,14 +421,30 @@ impl Find {
     }
 
     fn look(&mut self, items: &[Item]) {
-        // The row that was looked at stays the one while the words are typed on, also when the walk is on a step of the card for the time being.
-        let was = self.matches.get(self.current).copied();
+        // The steps that were asked for while the words were read were for matches that are not found now: the words, the switches or what is left out are another.
+        self.owed = 0;
+        self.look_again(items);
+    }
+
+    /// `look` for the same words over the rows as they are now (`go_on`): the steps that wait for the matches are still wanted.
+    fn look_again(&mut self, items: &[Item]) {
+        // A pass that was left for later (`Budget`) is for words or rows that are not these: what it read is let go of, and what the pass before it found stands again, for the words that narrow from it.
+        // The row that was looked at stays the one while the words are typed on, also when the walk is on a step of the card for the time being, and so does it through the passes that were left.
+        let was = match self.pass.take() {
+            Some(left) => {
+                self.matches = left.prior_matches;
+                self.counts = left.prior_counts;
+                left.was
+            }
+            None => self.matches.get(self.current).copied(),
+        };
         if items.len() < self.said_plain.len() {
             self.said_plain.truncate(items.len());
         }
         let first_sig = items.first().map(quick_item_sig);
         let tail_sig = items.last().map(quick_item_sig);
         if blank(&self.query) {
+            self.took = None;
             self.matches.clear();
             self.counts.clear();
             self.before.clear();
@@ -354,64 +473,236 @@ impl Find {
             && first_sig == self.last_first_sig
             && self.last_items_len > 0
             && items.get(self.last_items_len - 1).map(quick_item_sig) == self.last_tail_sig;
-        if can_narrow {
+        let prior_matches = std::mem::take(&mut self.matches);
+        let prior_counts = std::mem::take(&mut self.counts);
+        let kind = if can_narrow {
             let unchanged_end = self.last_items_len;
-            let mut next = Vec::with_capacity(self.matches.len());
-            let mut counts = Vec::with_capacity(self.matches.len());
-            if needle == self.last_needle {
-                let kept = self.matches.iter().take_while(|&&at| at < unchanged_end).count();
-                next.extend_from_slice(&self.matches[..kept]);
-                counts.extend_from_slice(&self.counts[..kept]);
+            let mut next = Vec::with_capacity(prior_matches.len());
+            let mut counts = Vec::with_capacity(prior_matches.len());
+            // With the same words the items that said them stand as they were, up to where the last pass ended; with longer ones each of them is counted again (`read_narrowed`).
+            let from = if needle == self.last_needle {
+                let kept = prior_matches.iter().take_while(|&&at| at < unchanged_end).count();
+                next.extend_from_slice(&prior_matches[..kept]);
+                counts.extend_from_slice(&prior_counts[..kept]);
+                prior_matches.len()
             } else {
-                // Longer words are said in fewer places: each item that still says them is counted again.
-                let prev = std::mem::take(&mut self.matches);
-                for at in prev {
-                    if at >= unchanged_end {
-                        break;
-                    }
-                    if let Some(places) = self.item_places(at, &items[at], items, &pairs, &matcher) {
-                        next.push(at);
-                        counts.push(places);
-                    }
-                }
-            }
-            for (offset, item) in items[unchanged_end..].iter().enumerate() {
-                let at = unchanged_end + offset;
-                if let Some(places) = self.item_places(at, item, items, &pairs, &matcher) {
-                    next.push(at);
-                    counts.push(places);
-                }
-            }
-            self.matches = next;
-            self.counts = counts;
-            // This pass did not read every item: what it knows of the others is only that they did not say the shorter words.
-            self.verdicts.clear();
-            self.verdicts_of = None;
+                0
+            };
+            Reading::Narrowed { from, unchanged_end, next, counts, tail: unchanged_end }
         } else {
             let before = std::mem::take(&mut self.verdicts);
-            let mut verdicts = Vec::with_capacity(items.len());
-            let mut next = Vec::new();
-            let mut counts = Vec::new();
-            for (at, item) in items.iter().enumerate() {
-                let verdict = self.read(at, item, items, &pairs, &matcher, before.get(at));
-                if verdict.says {
-                    next.push(at);
-                    counts.push(verdict.places);
-                }
-                verdicts.push(verdict);
+            Reading::All { before, verdicts: Vec::with_capacity(items.len()), next: Vec::new(), counts: Vec::new(), at: 0, held: self.pass_held }
+        };
+        self.took = None;
+        let pass = Pass { needle, matcher, pairs, was, mark: self.pass_rows, seen: self.pass_rows.or(self.seen), prior_matches, prior_counts, began: Instant::now(), kind };
+        self.work(items, pass);
+    }
+
+    /// A turn of a pass: items are read until the turn has used what it is given (`Budget`), and the pass is over then, or it is left for the next turn (`go_on`).
+    fn work(&mut self, items: &[Item], mut pass: Pass) -> bool {
+        let mut slice = Slice::of(self.budget);
+        let over = match pass.kind {
+            Reading::All { .. } => self.read_all(items, &mut pass, &mut slice),
+            Reading::Narrowed { .. } => self.read_narrowed(items, &mut pass, &mut slice),
+        };
+        if over {
+            self.finish(items, pass);
+        } else {
+            // What was found before is not what is found for these words: none of it is shown while the pass is left, and the walk has nowhere to go.
+            self.before.clear();
+            self.total = 0;
+            self.current = 0;
+            self.pass = Some(pass);
+        }
+        over
+    }
+
+    /// Every item is read, in order, from where the pass was: what it says of the words, and how many places.
+    fn read_all(&mut self, items: &[Item], pass: &mut Pass, slice: &mut Slice) -> bool {
+        let Pass { kind: Reading::All { before, verdicts, next, counts, at, held }, pairs, matcher, .. } = pass else { return true };
+        if *at > items.len() {
+            *at = items.len();
+            verdicts.truncate(*at);
+            let kept = next.partition_point(|&place| place < *at);
+            next.truncate(kept);
+            counts.truncate(kept);
+        }
+        self.pass_held = *held;
+        let over = loop {
+            if *at >= items.len() {
+                break true;
             }
-            self.matches = next;
-            self.counts = counts;
-            self.verdicts = verdicts;
-            self.verdicts_of = self.pass_rows;
+            if slice.used_up() {
+                break false;
+            }
+            let verdict = self.read(*at, &items[*at], items, pairs, matcher, before.get(*at));
+            if verdict.says {
+                next.push(*at);
+                counts.push(verdict.places);
+            }
+            verdicts.push(verdict);
+            *at += 1;
+            slice.read += 1;
+        };
+        self.pass_held = 0;
+        over
+    }
+
+    /// The items that said the shorter words are read again, each of them counted for the longer ones, and then the items that came after the last pass.
+    fn read_narrowed(&mut self, items: &[Item], pass: &mut Pass, slice: &mut Slice) -> bool {
+        let Pass { kind: Reading::Narrowed { from, unchanged_end, next, counts, tail }, prior_matches, pairs, matcher, .. } = pass else { return true };
+        while *from < prior_matches.len() {
+            let at = prior_matches[*from];
+            if at >= *unchanged_end {
+                *from = prior_matches.len();
+                break;
+            }
+            if slice.used_up() {
+                return false;
+            }
+            // Longer words are said in fewer places: each item that still says them is counted again.
+            if let Some(places) = self.item_places(at, &items[at], items, pairs, matcher) {
+                next.push(at);
+                counts.push(places);
+            }
+            *from += 1;
+            slice.read += 1;
+        }
+        while *tail < items.len() {
+            if slice.used_up() {
+                return false;
+            }
+            if let Some(places) = self.item_places(*tail, &items[*tail], items, pairs, matcher) {
+                next.push(*tail);
+                counts.push(places);
+            }
+            *tail += 1;
+            slice.read += 1;
+        }
+        true
+    }
+
+    /// The pass has read every item: what it found is what the bar says, and the item that was looked at stays the one while it still says the words.
+    fn finish(&mut self, items: &[Item], pass: Pass) {
+        let Pass { needle, was, mark, began, kind, .. } = pass;
+        self.took = Some(began.elapsed());
+        match kind {
+            Reading::All { verdicts, next, counts, .. } => {
+                self.matches = next;
+                self.counts = counts;
+                self.verdicts = verdicts;
+                self.verdicts_of = mark;
+            }
+            Reading::Narrowed { next, counts, .. } => {
+                self.matches = next;
+                self.counts = counts;
+                // This pass did not read every item: what it knows of the others is only that they did not say the shorter words.
+                self.verdicts.clear();
+                self.verdicts_of = None;
+            }
         }
         self.last_needle = needle;
         self.last_options = self.options;
         self.last_items_len = items.len();
-        self.last_first_sig = first_sig;
-        self.last_tail_sig = tail_sig;
+        self.last_first_sig = items.first().map(quick_item_sig);
+        self.last_tail_sig = items.last().map(quick_item_sig);
         self.current = keep(&self.matches, was);
         self.settle(was);
+        self.take_owed_steps();
+    }
+
+    /// The steps that were asked for while the words were read are taken now, one after the other from the place that the walk stands on: as many as were asked, round the places (a whole round of them
+    /// leaves the walk where it was).
+    fn take_owed_steps(&mut self) {
+        let owed = std::mem::take(&mut self.owed);
+        let places = self.total + self.plan.len();
+        if owed == 0 || places == 0 {
+            return;
+        }
+        for _ in 0..owed.unsigned_abs() as usize % places {
+            self.step(owed > 0);
+        }
+    }
+
+    /// Whether a pass was left for the next turn: the matches are not known yet, and the bar says nothing of them.
+    pub fn is_pending(&self) -> bool {
+        self.pass.is_some()
+    }
+
+    /// How long the last pass took, from the words that were asked to the last row that was read: what a script that waits for the find reads (`ChatView::find_took_line`).
+    pub fn took(&self) -> Option<Duration> {
+        self.took
+    }
+
+    /// How much one turn of a pass may read: the window sets what a frame can spare (`Budget::Time`), and the tests count (`Budget::Items`).
+    pub fn set_budget(&mut self, budget: Budget) {
+        self.budget = budget;
+    }
+
+    /// The rows that the next pass is made over, as they are now: a pass that is left for a later turn finds out by them which of its rows were changed in between (`go_on_rows`).
+    pub fn see_rows(&mut self, rows: &Rows) {
+        self.seen = Some(rows.mark());
+    }
+
+    /// The next turn of a pass that was left, over the rows as they are now: what was read of the rows that were changed since is read again, and the rest goes on from where it was. Whether the pass is over.
+    pub fn go_on_rows(&mut self, rows: &Rows) -> bool {
+        let changed = match &self.pass {
+            None => return true,
+            Some(pass) => pass.seen.map_or(0, |seen| rows.first_changed_since(seen)),
+        };
+        self.go_on(rows, changed, Some(rows.mark()))
+    }
+
+    /// `go_on_rows` for items that are told where they were changed (`changed` is the first that was, `usize::MAX` where none was and 0 where it is not known).
+    fn go_on(&mut self, items: &[Item], changed: usize, seen: Option<RowsMark>) -> bool {
+        let Some(mut pass) = self.pass.take() else { return true };
+        if changed != usize::MAX {
+            // The matches of shorter words are the ground of a narrowed pass, and a change in the rows is a change in what they were: the words are looked for in every row, as a refresh does.
+            if matches!(pass.kind, Reading::Narrowed { .. }) {
+                self.pass = Some(pass);
+                self.last_needle.clear();
+                self.seen = seen;
+                self.look_again(items);
+                return self.pass.is_none();
+            }
+            pass.pairs = super::govern::PermissionPairs::of_told(items, self.history);
+            pass.seen = seen;
+            if pass.mark.is_some() {
+                pass.mark = seen;
+            }
+            let hides = self.skip_calls != HideCalls::Nothing;
+            let Pass { kind: Reading::All { before, verdicts, next, counts, at, held }, pairs, matcher, .. } = &mut pass else { unreachable!("a narrowed pass was restarted") };
+            if changed < *at {
+                *at = changed;
+            }
+            *at = (*at).min(items.len());
+            verdicts.truncate(*at);
+            // What the pass before it knew of rows is not ground for rows that have changed since: they are read, not taken from it.
+            before.clear();
+            *held = 0;
+            // What a question says stands on the rows round it, and so does whether a call is left out when the Thread leaves some out (a permission that is paired with it, and answered): of the rows that were
+            // read already those are read again, as a pass that reads every row reads them.
+            for (ix, verdict) in verdicts.iter_mut().enumerate() {
+                let item = &items[ix];
+                let again = match item {
+                    Item::Ask(_) => true,
+                    Item::Tool(_) => hides && (verdict.sig == LEFT_OUT) != self.leaves_out(ix, item, items, pairs),
+                    _ => false,
+                };
+                if again {
+                    *verdict = self.read(ix, item, items, pairs, matcher, None);
+                }
+            }
+            next.clear();
+            counts.clear();
+            for (ix, verdict) in verdicts.iter().enumerate() {
+                if verdict.says {
+                    next.push(ix);
+                    counts.push(verdict.places);
+                }
+            }
+        }
+        self.work(items, pass)
     }
 
     /// The sums that the places are walked by, and where the walk is inside its item: the place stays where it was while the item that was looked at still says the words (and has that many places),
@@ -431,7 +722,7 @@ impl Find {
         };
     }
 
-    fn said_plain_at(&mut self, at: usize, text: &str) -> &str {
+    fn said_plain_at(&mut self, at: usize, text: &str) -> Arc<str> {
         let len = text.len();
         let hash = quick_str_hash(text);
         if self.said_plain.len() <= at {
@@ -445,7 +736,28 @@ impl Find {
                 .clone();
             self.said_plain[at] = Some(CachedSaidPlain { len, hash, plain });
         }
-        &self.said_plain[at].as_ref().unwrap().plain
+        self.said_plain[at].as_ref().unwrap().plain.clone()
+    }
+
+    /// Whether `text` says the words (`Matcher::says`), with the text made small and in the one form kept for the next letter that is typed: only a text that is not plain ASCII is made so.
+    fn says_in(&mut self, text: &str, matcher: &Matcher) -> bool {
+        matcher.says_with(text, || self.folded_text(text))
+    }
+
+    /// `text` made small and in the one form (`fold::lower`), made once while the bar is open for the texts that have the same length and hash.
+    fn folded_text(&mut self, text: &str) -> Arc<str> {
+        let key = (text.len(), quick_str_hash(text));
+        if let Some(folded) = self.folded.get(&key) {
+            return folded.clone();
+        }
+        let folded: Arc<str> = Arc::from(crate::fold::lower(text));
+        if self.folded_bytes > MOST_FOLDED_BYTES {
+            self.folded.clear();
+            self.folded_bytes = 0;
+        }
+        self.folded_bytes += folded.len();
+        self.folded.insert(key, folded.clone());
+        folded
     }
 
     /// What the item at `at` says of the words, as it was said by the pass before (`before`) when it is the same item: its signature is the one that it had then, and what it says does not stand on the
@@ -548,7 +860,7 @@ impl Find {
         READS.with(|reads| reads.set(reads.get() + 1));
         if let Item::Said(text) = item {
             let plain = self.said_plain_at(at, text);
-            return matcher.says(plain);
+            return self.says_in(&plain, matcher);
         }
         if self.query.contains('\n') {
             return matcher.says(&words_at(items, at, item, pairs));
@@ -562,12 +874,12 @@ impl Find {
             Item::User { text, files, .. } => {
                 // A prompt that another agent sent has its mark in front of its words (`control::tagged`): the row says the words, and the head over them says who sent it. The mark is not shown.
                 let sender = crate::control::untagged(text);
-                matcher.says(sender.as_ref().map_or(text.as_str(), |sender| sender.words))
+                self.says_in(sender.as_ref().map_or(text.as_str(), |sender| sender.words), matcher)
                     || sender.as_ref().is_some_and(|sender| matcher.says(&super::rows::sender_name(sender)))
                     || files.iter().any(|file| matcher.says(crate::os_paths::last_part(file)))
             }
             Item::Said(_) => unreachable!(),
-            Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => matcher.says(text),
+            Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => self.says_in(text, matcher),
             Item::Report { name, state, said, .. } => matcher.says(&report_words(name, *state, said)),
             Item::Failure(failure) => matcher.says(&super::notes::failure_words(failure)),
             Item::Tool(tool) => {
@@ -604,8 +916,14 @@ impl Find {
     }
 
     /// The arrow keys, Enter and Command-G: the next place of the walk, toward newer rows (`forward`), or the one before it, toward older. The places are the rows that say the words, oldest first,
-    /// and after the last of them the steps of the plan's card that say them (`plan_lights`); at an end the walk goes round to the other. Whether there was a place to go to.
+    /// and after the last of them the steps of the plan's card that say them (`plan_lights`); at an end the walk goes round to the other. Whether there was a place to go to. While the rows are still being read
+    /// (`is_pending`) no place is known: the step is kept and taken when they are all read, so that an Enter that comes a moment too soon is not lost.
     pub fn step(&mut self, forward: bool) -> bool {
+        if self.pass.is_some() {
+            // The places are not known yet: the step is kept, and taken when the last row is read (`take_owed_steps`).
+            self.owed = self.owed.saturating_add(if forward { 1 } else { -1 });
+            return true;
+        }
         let rows = self.total;
         let total = rows + self.plan.len();
         if total == 0 {
@@ -714,7 +1032,7 @@ impl Find {
 
     /// Something is asked and neither an item nor a step of the plan's card says it.
     pub fn nothing_found(&self) -> bool {
-        !blank(&self.query) && self.matches.is_empty() && self.plan.is_empty()
+        !blank(&self.query) && self.pass.is_none() && self.matches.is_empty() && self.plan.is_empty()
     }
 
     /// What the count says: `2 of 5`; `No matches` when something is asked and nothing says it; `Invalid pattern` where the words are a pattern that does not parse
@@ -724,6 +1042,9 @@ impl Find {
             String::new()
         } else if self.pattern_is_invalid() {
             tr!("Invalid pattern").to_string()
+        } else if self.pass.is_some() {
+            // The rows are still being read: no count is known, and no count is better than a wrong one.
+            String::new()
         } else if self.matches.is_empty() && self.plan.is_empty() {
             tr!("No matches").to_string()
         } else {
@@ -1312,3 +1633,5 @@ mod closing_words_tests;
 mod places_tests;
 #[cfg(test)]
 mod hit_cost_tests;
+#[cfg(test)]
+mod slices_tests;
