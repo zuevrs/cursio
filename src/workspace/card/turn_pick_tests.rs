@@ -296,5 +296,6 @@ fn the_arrows_go_to_the_turn_before_and_after_in_the_list_and_stop_at_its_ends()
 fn what_a_turn_that_has_no_line_to_show_says_and_how_its_files_are_counted() {
     assert!(nothing_to_show(ChangeKind::Renamed).contains("moved"));
     assert!(nothing_to_show(ChangeKind::TypeChanged).contains("not in a line"));
-    assert_eq!([0, 1, 2, 1200].map(files_words), ["no files", "1 file", "2 files", "1200 files"]);
+    // Mended to the new fact: a count of a thousand or more is written with its thousands told apart, as every count of the window is (`i18n::counted`).
+    assert_eq!([0, 1, 2, 1200].map(files_words), ["no files", "1 file", "2 files", "1,200 files"]);
 }

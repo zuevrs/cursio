@@ -13,7 +13,8 @@
 //!   the value first and give the finished piece as a hole.
 //! - `tr_n!(n, "{n} agent", "{n} agents")` picks the form of a counted noun by the language's own rule (English: 1 is one, any other is many;
 //!   Russian has three: 1, 21, 101 are one; 2 to 4, 22 to 24 are few; 0, 5 to 20, 11 to 14, 25 are many). A table row for it has the English
-//!   one-form as its key and the three forms after it; the count is the hole `{n}`, and a form may leave it out.
+//!   one-form as its key and the three forms after it; the count is the hole `{n}` (written with its thousands told apart, `1,234`, unless the
+//!   caller names the number itself: `n = diff::at_least(count, cut)`), and a form may leave it out.
 //! - `tr_const!("Text")` is only the text, for a place that cannot call a function (a `const` or a `static`): it marks the text as one the window
 //!   says, for the checks that keep the table and the code together, and does nothing else.
 //!
@@ -395,8 +396,10 @@ fn counted_in(table: Option<&Table>, lang: Lang, n: u64, written: [&'static str;
     let said = table.and_then(|table| table.counted.get(written[0])).map(|forms| forms[form(lang, n)]);
     let template = said.unwrap_or(written[form(Lang::En, n)]);
     // The names the caller gave come first and the plain count last, for `render` takes the first name that matches: a caller that says the number its own way
-    // (`n = thousands(count)`: `1,234 lines`) is heard, and the count only picks the form.
-    let count: &dyn Display = &n;
+    // (`n = at_least(count, cut)`: `3,000+ files`) is heard, and the count only picks the form. A count that is not named is said as every count of the window is,
+    // with its thousands told apart (`diff::thousands`: `1,234 lines`, `1 234 строки`), so that a place that forgot to name it does not write `1234`.
+    let said = crate::diff::thousands_in(lang, usize::try_from(n).unwrap_or(usize::MAX));
+    let count: &dyn Display = &said;
     let mut all: Vec<(&str, &dyn Display)> = names.to_vec();
     all.push(("n", count));
     render(template, &[], &all).unwrap_or_else(|| template.to_string())
@@ -476,6 +479,10 @@ mod choosing_tests;
 
 #[cfg(all(test, feature = "gui"))]
 mod kit_strings_tests;
+
+/// How the count of a counted noun is written when the caller does not name it: with its thousands told apart, in each language.
+#[cfg(test)]
+mod count_tests;
 
 #[cfg(test)]
 mod tests {
@@ -574,9 +581,9 @@ mod tests {
         let word: &dyn Display = &"one";
         assert_eq!(counted_in(None, Lang::En, 1, written, &[("n", word)]), "one line");
         assert_eq!(counted_in(None, Lang::En, 2, written, &[("n", word)]), "one lines");
-        // The macro passes the name on in the same way, and a count that is not named is said as it is.
+        // The macro passes the name on in the same way. Mended to the new fact: a count that is not named is said with its thousands told apart, as every count of the window is.
         assert_eq!(tr_n!(1234, "{n} line", "{n} lines", n = "1,234"), "1,234 lines");
-        assert_eq!(tr_n!(1234, "{n} line", "{n} lines"), "1234 lines");
+        assert_eq!(tr_n!(1234, "{n} line", "{n} lines"), "1,234 lines");
     }
 
     #[test]
