@@ -671,6 +671,38 @@ fn a_program_that_ended_since_the_card_asked_takes_the_line_away_and_the_next_pr
     assert_eq!(kit.version_of(&kit.app), NEWEST);
 }
 
+/// A program of the quick terminal and review comments that no prompt has taken are both lost with the restart: the card asks about the program on its own line, the window asks about the comments
+/// after it, and the yes to the program stands while the comments are asked about, so that nothing is asked twice and nothing is moved before both are answered.
+#[gpui_kit::test]
+fn a_program_and_review_comments_are_each_asked_about_once_before_anything_is_moved(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let kit = kit("mac-window-held-and-comments", Image::Good(crate::wire::VERSION));
+    let (_guard, handle, view) = open(cx, &kit, "install_updates = true\n", kit.programs());
+    let quits = count_quits(cx, &view);
+    assert_eq!(to_ready(cx, handle, &view), Some(Phase::Ready(Language::Same)));
+    let _shell = a_shell_of_the_panel(cx, &view, "sleep");
+    cx.update(|cx| view.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/some/project"), 2, 0)));
+    // The program is asked about first, on the card's own line.
+    press_at_once(cx, handle, &view);
+    assert_eq!(detail(cx, &view), tr!(HELD_WORDS));
+    assert!(nothing_moved(&kit) && quits.get() == 0);
+    // Its yes brings the question of the comments, and the line of the card stays as it was: the program is not asked about a second time.
+    crate::widgets::advance_clock(READ_FOR);
+    press_at_once(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Ready(Language::Same)), "the comments are asked about before anything is moved");
+    assert_eq!(detail(cx, &view), tr!(HELD_WORDS), "the yes to the program stands");
+    let said = cx.update(|cx| view.read(cx).notes_for_test());
+    assert!(said.len() == 1 && said[0].contains("2 comments"), "the window says how many comments go: {said:?}");
+    assert!(nothing_moved(&kit) && quits.get() == 0);
+    // The press after the time to read that question answers it, and goes on: the new app is put in place, the helper is started and the window quits, once.
+    cx.update(|cx| view.update(cx, |ws, _| ws.age_quit_confirm_for_test(Duration::from_secs(1))));
+    crate::widgets::advance_clock(READ_FOR);
+    press(cx, handle, &view);
+    assert_eq!(phase(cx, &view), Some(Phase::Leaving));
+    assert_eq!(kit.version_of(&kit.app), NEWEST);
+    assert_eq!(quits.get(), 1);
+}
+
 /// The start that goes by itself waits for a program of the quick terminal as it waits for a command of an agent, and never asks: the person is not at the window to answer.
 #[gpui_kit::test]
 fn the_start_that_goes_by_itself_waits_for_a_program_of_the_quick_terminal_and_goes_when_it_has_ended(cx: &mut TestAppContext) {

@@ -17,6 +17,7 @@
 //! Where a program of the quick terminal would end with the restart (its shell is the app's own, where the panes stay in the session server), the card asks first and moves nothing: its line
 //! (`HELD_WORDS`) takes the place of its sentence, the card stays at its button, and the press after the time to read it goes on (`leave_step`). The question comes before the new build is put in
 //! place and its helper started, which a quit that is refused afterwards could not take back. The start that goes by itself waits for such a program, as it waits for a command of an agent (`Busy`).
+//! Review comments that no prompt has taken are kept by the window alone: the start that goes by itself waits for them too (`Busy::unsent`), and a press on the button asks about them as a quit does.
 //!
 //! Only a window that runs from one of the folders of `win_install` (`Notice::install`) or from an app that can be replaced (`Notice::mac`, `mac_install`) has any of this; every other window keeps the button that
 //! opens the page of the release. The steps that differ (the file is a zip opened into a folder, or a dmg opened and its app copied out; the pointer is written, or the app is exchanged; the small program of the
@@ -430,15 +431,27 @@ impl Workspace {
 
     /// Whether the restart may begin now (`leave_step`). Where a program of the quick terminal would end with it and the person was not asked, the card asks (`HELD_WORDS`, in place of its sentence) and the
     /// update waits for the next press, which answers it. This comes before anything is moved: the new app is put in place of this one and the helper that opens it is started in ways that a quit that is
-    /// refused afterwards cannot take back.
+    /// refused afterwards cannot take back. Review comments that no prompt has taken are asked about after that, in the window's own words for them (`ask_before_dropping_comments`), as a quit asks.
     fn update_inside_may_leave(&mut self, cx: &mut Context<Self>) -> bool {
         let runs = self.update_ends_a_program(cx);
         let now = crate::widgets::clock_elapsed();
         let Some(inside) = self.update.inside.as_mut() else { return false };
+        let yes_to_the_program = inside.asked;
         let (step, asked) = leave_step(Some(&inside.phase), inside.asked, now, runs);
         inside.asked = asked;
         match step {
-            Leave::Go => true,
+            Leave::Go => {
+                // The comments are kept by this window alone, and the quit that comes of this restart is told nothing (`update_is_leaving`), so the press that begins it is where they are asked about. The yes
+                // to a program stands while they are, so that the card does not put its own question a second time.
+                let waiting = self.comments_waiting();
+                if waiting == 0 || self.ask_before_dropping_comments(waiting, cx) {
+                    return true;
+                }
+                if let Some(inside) = self.update.inside.as_mut() {
+                    inside.asked = yes_to_the_program;
+                }
+                false
+            }
             Leave::Ask => {
                 // What `Update when idle` waited for is over: the person's own press is what goes on from here.
                 self.update.when_idle = None;
