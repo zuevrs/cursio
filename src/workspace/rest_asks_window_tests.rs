@@ -348,9 +348,9 @@ fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Work
                 });
             });
         }
-        let read_before = crate::agents::kept_programs::reads_here();
+        let read_before = crate::testkit::programs_first::kept_asks_by_this_thread();
         park(cx)?;
-        let read_by_tasks = crate::agents::kept_programs::reads_here() - read_before;
+        let read_by_tasks = crate::testkit::programs_first::kept_asks_by_this_thread() - read_before;
         if read_by_tasks > 0 {
             seen.read_by_tasks.push((now.get(), read_by_tasks));
         }

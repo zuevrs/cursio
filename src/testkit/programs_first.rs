@@ -96,6 +96,12 @@ pub fn only_these() -> Option<Vec<PathBuf>> {
     ALONE.with(|held| held.get() > 0).then(|| FIRST.with(|first| first.borrow().clone()))
 }
 
+/// How many times this thread has asked where a program is of the table that a window keeps (`agents::kept_programs`): a test of a window at rest reads this before and after a quiet while,
+/// since the app answers each ask from memory and a test, which keeps no table, answers it with a look at the folders.
+pub fn kept_asks_by_this_thread() -> usize {
+    crate::agents::kept_programs::reads_here()
+}
+
 /// `dirs` with the folders that this thread has put first before them. What `agents::search_dirs` hands out in a test.
 pub fn put_first(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
     ASKED.with(|asked| asked.set(asked.get() + 1));
