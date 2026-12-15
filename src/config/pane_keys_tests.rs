@@ -133,6 +133,18 @@ fn the_reference_has_a_row_for_each_key_of_the_fade_that_says_what_it_does_and_w
     }
 }
 
+/// The reference names the three steps of the amount by the words that the row of Settings says for them. The words are read from the table that the row is drawn from (`FADE_WORDS`) and not
+/// written here, so that a word that Settings changes is a word that the reference has to change with it.
+#[test]
+fn the_row_of_fade_amount_names_the_three_steps_by_the_words_that_settings_says_for_them() {
+    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::En);
+    let row = row_of("fade_amount");
+    for ((_, amount), word) in FADE_STEPS.iter().zip(FADE_WORDS) {
+        let said = format!("`{}` {amount}", crate::i18n::text(word));
+        assert!(row.contains(&said), "the row of fade_amount does not say {said}: {row}");
+    }
+}
+
 // DELETED the pin of the default thickness of the line: it fixed the look (the line is no longer the one point it was drawn with before the thickness could be chosen), and no new pin says
 // what it is now. The colour and the movement are as they were.
 #[test]
