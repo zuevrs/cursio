@@ -17,6 +17,8 @@ use super::session_show::{self, Piece, quiet_line, quiet_pieces, show_funnel};
 use crate::session_notes::Notes;
 use super::session_tail::{only_in_archived, tail_of, Tail};
 use super::*;
+use crate::empty_steps::Empty;
+use crate::workspace::next_step::Door;
 use std::collections::BTreeSet;
 use crate::design::{Form, Lit, Shaped};
 
@@ -1583,6 +1585,8 @@ impl Workspace {
         let items = &cached.items;
         let filter = &cached.filter;
         let arranged = &cached.arranged;
+        // The sentence that says the search lets no session through is drawn: it has its own button, and a count of what was left out is not said again under it.
+        let mut none_match = false;
         if let Some(trouble) = self.earlier_trouble(root) {
             // What the reading said is the line under the sentence, and the button asks again.
             let why = Why::said(&trouble, SharedString::from(self.config.font.family.clone()));
@@ -1590,22 +1594,15 @@ impl Workspace {
             list = list.child(StateBlock::failed(Room::Panel, tr!("The earlier sessions did not load"), why, again, &theme).named("state-sessions-failed"));
         } else if rows.is_empty() && !card.asking.iter().any(|asking| asking.root == root) {
             let others = !self.card_askers().is_empty();
-            let empty = quiet(
-                assets::CHAT,
-                match (self.session_all(), others) {
-                    // The sessions of the other folders stand behind the lines under this one: the list is empty of the projects' sessions, and not of every session there is.
-                    (true, _) if !self.rest_lines(root).is_empty() => tr!("No sessions in your projects"),
-                    (true, _) => tr!("No sessions in any folder"),
-                    (false, true) => self.place().map_or(tr!("No sessions in this project"), |place| place.no_sessions()),
-                    (false, false) => tr!("No sessions here"),
-                },
-                theme,
-            );
-            // What the list is for, and the one thing to do from an empty one: the plus of the head does the same.
-            let new_thread = |this: &mut Self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| this.toggle_palette(window, cx);
-            list = list.child(
-                empty.hint(tr!(SESSIONS_ARE_FOR)).action("sessions-new-thread", tr!("New Thread"), cx.listener(new_thread)).named("state-sessions-empty"),
-            );
+            let state = match (self.session_all(), others) {
+                // The sessions of the other folders stand behind the lines under this one: the list is empty of the projects' sessions, and not of every session there is.
+                (true, _) if !self.rest_lines(root).is_empty() => Empty::SessionsInProjects,
+                (true, _) => Empty::SessionsAnywhere,
+                (false, true) => self.place().map_or(Empty::SessionsInProject, |place| place.empty()),
+                (false, false) => Empty::SessionsHere,
+            };
+            // The one thing to do from an empty list is the plus of the head and the key of a new Thread: the chip is that command.
+            list = list.child(self.next_step(state, &[], None, cx));
         } else if arranged.pinned.is_empty() && arranged.rest.is_empty() && !items.is_empty() {
             list = list.child(if only_in_archived(filter, arranged) {
                 // What was searched for is among the archived sessions only: a line that says so, and a press of it lists them. "No session
@@ -1615,12 +1612,14 @@ impl Workspace {
                 // Every session here is behind `No title (N)`, the row under: it says it, so no line does (design26 s2).
                 div().into_any_element()
             } else {
-                let words = match (filter.narrows(), arranged.untitled > 0) {
-                    (true, _) => tr!("No session matches that"),
-                    (false, true) => tr!("Every session here is archived or has no title"),
-                    (false, false) => tr!("Every session here is archived"),
-                };
-                quiet(assets::SEARCH, words, theme).into_any_element()
+                match (filter.narrows(), arranged.untitled > 0) {
+                    (true, _) => {
+                        none_match = true;
+                        self.next_step(Empty::SessionsNoMatch, &[], Some(Self::session_filter_clear as Door), cx).into_any_element()
+                    }
+                    (false, true) => self.next_step(Empty::SessionsArchivedOrUntitled, &[], None, cx).into_any_element(),
+                    (false, false) => self.next_step(Empty::SessionsArchived, &[], None, cx).into_any_element(),
+                }
             });
         }
         let now = sessions::wall_now();
@@ -1745,7 +1744,7 @@ impl Workspace {
         }
         // What the field, the chips and the funnel leave out is said under the rows, so that a list that looks short is not taken for all there is.
         let hidden = self.sessions_hidden(&cached);
-        if hidden > 0 {
+        if hidden > 0 && !none_match {
             list = list.child(self.hidden_row(hidden));
         }
         (list, cached.items)

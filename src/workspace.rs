@@ -56,6 +56,7 @@ mod auto_clean;
 mod model_reads;
 mod open_repo;
 mod prompts;
+mod next_step;
 mod quiet;
 mod recent_path_list;
 mod tab_facts;
@@ -549,6 +550,8 @@ mod awake;
 mod project_settings_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod first_thread_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod first_minute_tests;
 // `New Manager` of the palette: a Thread that is marked a Manager and briefed, with nothing sent.
 #[cfg(all(test, feature = "offscreen"))]
 mod new_manager_tests;

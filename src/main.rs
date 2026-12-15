@@ -309,6 +309,9 @@ mod chat_offer;
 mod chat_msgs;
 #[cfg(feature = "gui")]
 mod chat_states;
+// Every place that has nothing to show, with its one sentence and its one action, in one table.
+#[cfg(feature = "gui")]
+mod empty_steps;
 #[cfg(feature = "gui")]
 mod quiet_start;
 #[cfg(feature = "gui")]

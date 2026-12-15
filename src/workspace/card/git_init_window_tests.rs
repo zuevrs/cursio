@@ -67,7 +67,8 @@ fn the_button_asks_first_and_the_same_press_after_the_pause_starts_a_repository_
     click(cx, handle, "changes-git-init", "changes-git-init");
     assert!(!root.join(".git").exists(), "the first press only asks");
     assert!(said(cx, &view).contains("changes init: asked\n"), "{}", said(cx, &view));
-    assert!(said(cx, &view).contains(&format!("changes state line: A git repository will start in {}\n", root.file_name().unwrap().to_string_lossy())), "the line names the folder: {}", said(cx, &view));
+    // The question is the one sentence of the panel (it was a line under the state): it names the folder, and the button under it is the answer.
+    assert!(said(cx, &view).contains(&format!("changes state: A git repository will start in {}\n", root.file_name().unwrap().to_string_lossy())), "the sentence names the folder: {}", said(cx, &view));
     assert!(spots(cx, handle, "changes-git-init").contains_key("changes-git-init"), "the same button is there to answer with");
 
     // The same press, once the question could be read, makes the repository: `.git`, and nothing else in the folder.
@@ -78,7 +79,8 @@ fn the_button_asks_first_and_the_same_press_after_the_pause_starts_a_repository_
         settle(cx, handle);
     }
     let told = said(cx, &view);
-    assert!(told.contains("changes state: No changes\n"), "the panel reads the new repository: {told}");
+    // A clean repository says `No changes` in one sentence that names the branch where it is known (`No changes on main`), so that the test asks for the words and not for the branch.
+    assert!(told.lines().any(|line| line.starts_with("changes state: No changes")), "the panel reads the new repository: {told}");
     assert!(!told.contains("changes init:"), "and offers no button for one: {told}");
     assert!(!spots(cx, handle, "changes-git-init").contains_key("changes-git-init"), "the button is gone");
     view.read_with(cx, |ws, _| {
@@ -111,7 +113,7 @@ fn a_start_that_git_refused_says_why_and_the_button_beside_it_asks_git_again(cx:
     for _ in 0..4 {
         settle(cx, handle);
     }
-    assert!(said(cx, &view).contains("changes state: No changes\n"), "{}", said(cx, &view));
+    assert!(said(cx, &view).lines().any(|line| line.starts_with("changes state: No changes")), "{}", said(cx, &view));
     assert!(!spots(cx, handle, "").contains_key("state-changes-init-failed"), "the failure is gone with the repository");
 }
 

@@ -191,7 +191,14 @@ fn faults_in(said: &[Said]) -> Vec<String> {
 
 #[test]
 fn the_words_of_every_state_follow_the_same_rules() {
-    let said = said_in_the_sources();
+    let mut said = said_in_the_sources();
+    // The table of the empty places (`empty_steps`) is no call that the lint can read from the text: its sentences are fed in, and so is what its chips say when they are rested on.
+    for pair in crate::empty_steps::PAIRS {
+        said.push(Said { file: "src/empty_steps.rs".into(), line: 0, kind: Kind::Empty, text: pair.says.into() });
+        if let Some(tip) = pair.step.and_then(|step| step.tip) {
+            said.push(Said { file: "src/empty_steps.rs".into(), line: 0, kind: Kind::Hint, text: tip.into() });
+        }
+    }
     // The lint reads something: a change of how the sources are written that makes it find nothing is a fault of the lint.
     let count = |kind: Kind| said.iter().filter(|said| said.kind == kind).count();
     assert!(count(Kind::Empty) >= 5 && count(Kind::Loading) >= 4 && count(Kind::Failed) >= 3 && count(Kind::Hint) >= 6, "{said:#?}");
@@ -238,7 +245,7 @@ fn each_rule_of_the_words_catches_what_it_is_for_and_lets_the_words_of_the_windo
         (Kind::Loading, "Waiting for {name}\\u{2026}"),
         (Kind::Failed, "The files did not load"),
         (Kind::Failed, "{name} stopped"),
-        (Kind::Hint, "Undo works without it. Run git init in this folder to start one"),
+        (Kind::Hint, "Undo works without it. Start one to review and commit what changes here"),
     ] {
         assert!(faults_in(&[said(kind, now)]).is_empty(), "{now:?}: {:?}", faults_in(&[said(kind, now)]));
     }

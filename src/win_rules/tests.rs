@@ -181,6 +181,7 @@ const MAC_COMPUTER_WORDS: Table = Table {
     rows: &[
         ("src/chat/closed_folder.rs", 1, "`KEPT_BY_MACOS` is the note of a folder that macOS keeps from the app: `acp::engine::folder` says it only where `macos` is true (the refusal EPERM), and no other system gives it"),
         ("src/chat_ui/notes/closed_folder.rs", 1, "`OPEN_SETTINGS` is the one button of that note, which only a Mac is ever shown"),
+        ("src/empty_steps.rs", 1, "`Empty::ThreadNoAgent` holds the first screen's key of the sentence that the field of a Thread with no agent says: `welcome::plan::none_found` says it once for each system (a PC's is `this PC`), and the copy here is what the tests of the table read"),
         ("src/import.rs", 2, "`Source::Terminal` is named `Terminal.app` as the Mac's own program is called, and the line that says no settings were found lists the programs that were looked for as each is named, Windows Terminal among them"),
         ("src/import/plist.rs", 1, "the refusal of a file with no profiles names the Mac's `Terminal.app`, whose property list is read there, as that program is named"),
         ("src/import_ui.rs", 1, "`READS` says whose files can be read (a file that is picked by hand can be any of them), which is the same on every system"),

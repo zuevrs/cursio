@@ -96,19 +96,17 @@ fn is_a_name_for_a_machine(text: &str) -> bool {
 /// Texts that stay bare on purpose in the files of the slice, and where each stands: a variable of the environment that the window reads, the name of a probe, a key
 /// of the keymap's contexts, the shell line that resumes or forks an agent, the marker of a hand-off to an agent, the code that a plugin's failure is known by, and the
 /// name that a script finds a part of the window by. A move of the code fails here and does not pass for nothing.
-// `SessionsPanel` of `files_view.rs` is not listed any more: the panel at the left went (his A1089a) and its name with it, so the guard of that name has nothing to stand on.
-const BARE: [(&str, &str); 17] = [
-    ("src/workspace/card.rs", "sessions-go-to-project"),
+// `SessionsPanel` of `files_view.rs` is not listed any more: the panel at the left went (his A1089a) and its name with it, so the guard of that name has nothing to stand on. Mended to the new fact: the names of the
+// chips of the empty places (`sessions-go-to-project`, `changes-go-to-project`, `files-go-to-project`) are rows of the table `empty_steps` now, and no file of the slice holds them.
+const BARE: [(&str, &str); 14] = [
     ("src/workspace/card/feed_rows.rs", "sessions feed pane {manager}"),
     ("src/workspace/card/preview.rs", "VISUAL"),
     ("src/workspace/card/preview.rs", "EDITOR"),
     ("src/workspace/card/preview.rs", "timeout: the plugin did not answer in time"),
     ("src/workspace/card/session_rows.rs", "CURSIO_SCRIPT"),
-    ("src/workspace/card/ship_view.rs", "changes-go-to-project"),
     ("src/workspace/carry_on.rs", "{} --resume {id}{}"),
     ("src/workspace/carry_on.rs", "{} --fork {id}{}"),
     ("src/workspace/files_view.rs", "FilesPanel"),
-    ("src/workspace/files_view.rs", "files-go-to-project"),
     ("src/workspace/files_view.rs", "files-update-there"),
     ("src/workspace/float/mod.rs", "default size"),
     ("src/workspace/forms.rs", "pane-term"),

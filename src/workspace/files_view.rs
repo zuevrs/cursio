@@ -3,6 +3,7 @@ use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block};
 use crate::design::{self, Lit, Surface as _, Tone};
 use crate::keymap::live::tip_keys;
 use crate::design::{Form, Shaped};
+use crate::empty_steps::Empty;
 
 /// How tall the head of the panel at the right is: it is ONE row, the switch between the files and the changes at the left and the tools and the way to put the panel away at the right.
 pub(super) const DOCK_HEAD: f32 = 36.0;
@@ -121,9 +122,9 @@ impl Place {
         if self.repository { tr!("This project") } else { tr!("This folder") }
     }
 
-    /// What the list of sessions says when this place has none.
-    pub(super) fn no_sessions(&self) -> &'static str {
-        if self.repository { tr!("No sessions in this project") } else { tr!("No sessions in this folder") }
+    /// The empty Sessions list of this place (`empty_steps`).
+    pub(super) fn empty(&self) -> crate::empty_steps::Empty {
+        if self.repository { crate::empty_steps::Empty::SessionsInProject } else { crate::empty_steps::Empty::SessionsInFolder }
     }
 }
 
@@ -324,42 +325,23 @@ impl Workspace {
     /// The line under the root row of a folder with nothing to list: that it is empty, or, when the folder is not there or will not be opened, that.
     fn empty_folder_words(&self) -> String {
         match self.files.tree.as_ref().and_then(|tree| tree.root_shut()) {
-            Some(std::io::ErrorKind::NotFound) => tr!(card::FOLDER_GONE).to_string(),
+            Some(std::io::ErrorKind::NotFound) => crate::empty_steps::pair(Empty::FilesGone).said(&[]),
             Some(kind) => files_list::shut_words(kind),
-            None => tr!("Nothing here yet").to_string(),
+            None => crate::empty_steps::pair(Empty::FilesNothing).said(&[]),
         }
     }
 
-    /// What stands under the root row of a folder with nothing in it: one faint line, level with the names a tree would have there, and the one quiet action (a folder on another computer is not
-    /// made in from here, so there it is the line only). The rest of the panel is blank: no picture, no box, no second sentence.
+    /// What stands under the root row of a folder with nothing in it: one line, level with the names a tree would have there, and the one action (a pair of `empty_steps`). An empty folder is where a
+    /// new file is most wanted; a folder that is gone or did not open offers the way to another project, and a folder on another computer is not made in from here, so there it is the line only.
     fn empty_folder(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        // A folder that cannot be read has no files to show, and "Nothing here yet" with the button of a new file in it would be untrue: the line says what is wrong with the folder
-        // and nothing is offered in it.
         let shut = self.files.tree.as_ref().and_then(|tree| tree.root_shut());
-        let local = self.machine.is_none() && shut.is_none();
-        probe::named(
-            div()
-                .id("files-empty")
-                .flex_none()
-                .mx(px(6.0))
-                .pl(px(design::SM + files_list::INDENT))
-                .flex()
-                .flex_col()
-                .items_start()
-                .child(div().h(px(files_list::row_height())).flex().items_center().text_size(px(12.0)).text_color(theme.text_faint).child(self.empty_folder_words()))
-                .when(local, |column| {
-                    column.child(probe::named(
-                        controls::chip("files-empty-new-file", tr!("New file"), theme)
-                            .icon(assets::FILE_PLUS)
-                            .on(Tone::Panel)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_open(super::files_choice::Make::File, window, cx))),
-                        || "files-empty-new-file".to_string(),
-                    ))
-                }),
-            || "state-files-empty".to_string(),
-        )
-        .into_any_element()
+        let step = match shut {
+            Some(std::io::ErrorKind::NotFound) => self.next_step(Empty::FilesGone, &[], None, cx),
+            Some(kind) => self.next_step(Empty::FilesShut, &[], None, cx).says(files_list::shut_words(kind)),
+            None if self.machine.is_some() => self.next_step(Empty::FilesNothingElsewhere, &[], None, cx),
+            None => self.next_step(Empty::FilesNothing, &[], Some(|this, window, cx| this.new_open(super::files_choice::Make::File, window, cx)), cx),
+        };
+        step.inset(files_list::INDENT + 2.0).into_any_element()
     }
 
     /// The files and the changes of the project, a panel at the right of the panes. Its head is the switch between the two (with how
@@ -485,8 +467,6 @@ impl Workspace {
                     }
                 });
             });
-        // What the panel says when it has nothing to list is one thing wherever it is said (`controls::state_block`).
-        let block = |phase: Phase, title: String| state_block(phase, Room::Panel, title, &theme);
         // Where a file is looked for by a few letters of its name: the field is the row under the head while it has the keyboard or holds words (`search_open`), and the icon of the
         // head (`find_tool`) is all of it otherwise. The line round the well is the ring of the keyboard, drawn while the keyboard is in it and not at rest (design65, his A949j).
         let search = field.filter(|_| search_open).map(|field| {
@@ -575,11 +555,7 @@ impl Workspace {
                 (Some(machine), None) if self.far.is_some() => files_reading(&theme, tr_f!("Reading {machine}\u{2026}", machine = machine)),
                 (Some(machine), None) => card::computer_gone(machine, "files", "files-open-computers", theme, cx).into_any_element(),
                 (Some(_), Some(_)) => div().flex_1().min_h_0().children(trouble).into_any_element(),
-                (None, _) => block(Phase::Empty, tr!("Open a folder to see its files").to_string())
-                    .icon(assets::FOLDER)
-                    .action("files-go-to-project", tr!(card::GO_TO_PROJECT), cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
-                    .named("state-files-nofolder")
-                    .into_any_element(),
+                (None, _) => self.next_step(Empty::FilesNoFolder, &[], None, cx).into_any_element(),
             },
             Some(tree) if searching => {
                 // The files of the project are read out of the way of the window, and what is found while they are is of what has
@@ -601,7 +577,7 @@ impl Workspace {
                                 None => files_reading(&theme, tr!("Reading the files\u{2026}").to_string()),
                             }
                         } else {
-                            block(Phase::Empty, tr_f!("No file matches \u{201c}{query}\u{201d}", query = query)).icon(assets::SEARCH).into_any_element()
+                            self.next_step(Empty::FilesNoMatch, &[("query", &query)], Some(Self::end_search), cx).into_any_element()
                         })
                         .into_any_element()
                 } else {
@@ -1083,7 +1059,7 @@ mod tests {
         ];
         for (found, files, want) in table {
             let place = Place::of(found, files.map(Path::new), projects::name_of);
-            let got = place.as_ref().map(|place| (place.name.as_str(), (place.this(), place.no_sessions())));
+            let got = place.as_ref().map(|place| (place.name.as_str(), (place.this(), crate::i18n::text(crate::empty_steps::pair(place.empty()).says))));
             assert_eq!(got, want, "found {found:?}, files at {files:?}");
         }
         // The files call a folder what the head of the sessions calls it.

@@ -11,6 +11,7 @@ use super::peek::{Peek, Review};
 use super::*;
 use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block, waiting_block};
 use crate::design::{self, Lit, Surface as _, Tone};
+use crate::empty_steps::Empty;
 use crate::{asked, diff, family, gitops, limits, sessions};
 use std::collections::BTreeMap;
 use std::time::SystemTime;
@@ -1183,11 +1184,6 @@ pub(super) fn said(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div
     div().flex_none().px(px(11.0)).py(px(5.0)).text_size(px(11.5)).text_color(theme.text_faint).child(text.into())
 }
 
-/// What a group says when there is nothing in it: a quiet picture and one line (`controls::state_block`).
-fn quiet(icon: &'static str, text: impl Into<SharedString>, theme: Theme) -> StateBlock {
-    state_block(Phase::Empty, Room::Panel, text, &theme).icon(icon)
-}
-
 /// What a panel says of a tab whose computer is not in the config any more: the sentence, and the line under it that says what to do
 /// about it. `what` is what the panel cannot read without the computer ("sessions", "files").
 fn computer_gone_words(machine: &str, what: &str) -> (String, String) {
@@ -1214,47 +1210,6 @@ fn in_repository_by(root: &Path, ask: impl FnOnce(&Path) -> bool + std::marker::
     let asked = root.to_path_buf();
     crate::stuck_disk::looked("repository", root, move || ask(&asked)).unwrap_or(true)
 }
-
-/// What the Changes list says when there is nothing in it, in one sentence with no full stop (as every title of a state is): that
-/// nothing has changed, or, in a folder that is in no git repository, that it is in none (the line under it says what that leaves).
-fn nothing_changed(in_repository: bool) -> &'static str {
-    if in_repository {
-        tr!("No changes")
-    } else {
-        tr!("Not in a git repository")
-    }
-}
-
-/// The line under that: what the Changes list is for, and, in a folder that is in no git repository, that Undo works there all the same
-/// and the words that start one. These words are said where there is no button to start one (a folder of another computer, the home folder); in a
-/// folder of this computer the button is there and says its own line (`git_init`).
-fn nothing_changed_hint(in_repository: bool) -> &'static str {
-    if in_repository {
-        tr!("What you change shows here, to review and commit")
-    } else {
-        tr!("Undo works without it. Run git init in this folder to start one")
-    }
-}
-
-/// What the line under `No changes` says (design65, his A949j): which branch it is, where the folder is in a repository and the branch is known; else the line of what the list is for
-/// (`nothing_changed_hint`).
-fn nothing_changed_line(in_repository: bool, branch: Option<&str>) -> String {
-    match branch.filter(|_| in_repository) {
-        Some(branch) => tr_f!("On branch {name}", name = branch),
-        None => nothing_changed_hint(in_repository).to_string(),
-    }
-}
-
-/// The button of a panel that has no folder to show: the list of projects, where the folder is chosen (the chip in the head of the
-/// panels opens the same one).
-pub(super) const GO_TO_PROJECT: &str = tr_const!("Go to a project");
-
-/// What the Files and the Changes panels say of a project whose folder was taken away while it was open: not an empty folder, and not a folder that git could start
-/// a repository in.
-pub(super) const FOLDER_GONE: &str = tr_const!("The folder is not there any more");
-
-/// What the Sessions list says of itself when it is empty: what it is for (the one button under it starts a thread).
-const SESSIONS_ARE_FOR: &str = tr_const!("Your agents' sessions show here");
 
 /// What the line of an agent that is asked when it is clicked offers on its right (`ask_row`), by where it stands: before it was asked, to
 /// load its sessions (the word says what the click does, which is to start the agent for a moment; `Show` was read as unfolding a list that
@@ -2441,11 +2396,7 @@ impl Workspace {
 
     /// What the sessions' list says where there is no folder to list the sessions of: one sentence and the way to a project. The card's body (`past_rows.rs`) says it.
     pub(super) fn sessions_nofolder(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        state_block(Phase::Empty, Room::Panel, tr!("Open a folder to see its sessions"), &self.theme)
-            .icon(assets::FOLDER)
-            .action("sessions-go-to-project", tr!(GO_TO_PROJECT), cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
-            .named("state-sessions-nofolder")
-            .into_any_element()
+        self.next_step(Empty::SessionsNoFolder, &[], None, cx).into_any_element()
     }
 
     /// What an agent at work is called in the list: the name of its tab or the one it was started with (a pane that stands beside its
@@ -3047,13 +2998,10 @@ impl Workspace {
                     // A repository that is damaged is told by the line of the ship (`ship_describe`), and not as one with no changes.
                     if tree.changed() == 0 && !matches!(self.files.card.ship.trouble, Some(crate::gitops::Error::Damaged { .. })) {
                         let in_repository = self.in_repository(tree);
-                        out.push_str(&format!("changes state: {}\n", nothing_changed(in_repository)));
-                        // A folder that is offered the button says the line that the panel says, and what the button is doing (`ready`, `asked`, `working`, `failed`).
+                        // The one sentence that the panel says, as it says it, and what the button is doing where the folder is offered one (`ready`, `asked`, `working`, `failed`).
+                        out.push_str(&format!("changes state: {}\n", self.changes_empty(tree).1));
                         if !in_repository && self.init_offered(tree) {
-                            out.push_str(&format!("changes state line: {}\n", self.init_line(tree.root())));
                             out.push_str(&format!("changes init: {}\n", self.files.card.git_init.word(tree.root())));
-                        } else {
-                            out.push_str(&format!("changes state line: {}\n", nothing_changed_line(in_repository, tree.branch())));
                         }
                     }
                 }
@@ -3244,36 +3192,6 @@ mod tests {
         assert_eq!(middle("src/workspace/", 1), "\u{2026}");
         // Letters that are more than a byte are cut as letters.
         assert_eq!(middle("\u{43f}\u{440}\u{43e}\u{435}\u{43a}\u{442}/\u{43a}\u{43e}\u{434}/\u{43c}\u{43e}\u{434}\u{443}\u{43b}\u{44c}/", 9).chars().count(), 9);
-    }
-
-    #[test]
-    fn a_folder_with_no_git_says_so_and_one_with_nothing_changed_says_that_in_one_line_each() {
-        // Mended to the new fact (design65, his A949j, rule 8): the title of a clean branch is two words and the line under it says the branch (`ship_view::empty_changes`).
-        assert_eq!(nothing_changed(true), "No changes");
-        let title = nothing_changed(false);
-        assert_eq!(title, "Not in a git repository");
-        assert!(!title.contains('!') && !title.contains('\n') && !title.ends_with('.'), "a title is one sentence with no full stop");
-    }
-
-    #[test]
-    fn an_empty_changes_list_says_what_it_is_for_and_a_folder_with_no_git_is_told_the_words_that_start_one() {
-        assert_eq!(nothing_changed_hint(true), "What you change shows here, to review and commit");
-        assert_eq!(nothing_changed_hint(false), "Undo works without it. Run git init in this folder to start one");
-        for in_repository in [true, false] {
-            let line = nothing_changed_hint(in_repository);
-            assert!(!line.ends_with('.') && !line.contains('\n'), "{line}");
-        }
-    }
-
-    #[test]
-    fn a_clean_branch_says_which_branch_it_is_and_every_other_empty_list_says_what_it_is_for() {
-        // design65, his A949j: the line under `No changes` is the branch.
-        assert_eq!(nothing_changed_line(true, Some("main")), "On branch main");
-        assert_eq!(nothing_changed_line(true, Some("feature/right panel")), "On branch feature/right panel");
-        // A branch that is not known, and a folder with no git (which has no branch to speak of), keep the line of what the list is for.
-        assert_eq!(nothing_changed_line(true, None), nothing_changed_hint(true));
-        assert_eq!(nothing_changed_line(false, Some("main")), nothing_changed_hint(false));
-        assert_eq!(nothing_changed_line(false, None), nothing_changed_hint(false));
     }
 
     #[test]

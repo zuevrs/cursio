@@ -168,11 +168,20 @@ fn files_that_the_filter_left_out_are_not_an_empty_list_and_the_words_can_be_tak
     assert!(names.contains_key("state-changes-filtered"), "the panel says that no file matches, not that nothing changed: {names:?}");
     assert!(!names.contains_key("state-changes-empty"), "{names:?}");
     assert_eq!(hidden_and_total(cx, &view), (10, 10));
-    assert!(spots(cx, handle, "changes-filter").contains_key("changes-filter-reset"), "the box and its way back stay over the empty list");
+    // Mended to the NEW fact: the way back over the empty list is the one step of its sentence (`changes-reset-filter`), and the note over the files, which had a button of its own for the same thing,
+    // is not drawn beside it.
+    let names = spots(cx, handle, "changes-");
+    assert!(names.contains_key("changes-filter") && names.contains_key("changes-reset-filter"), "the box and its way back stay over the empty list: {names:?}");
+    assert!(!names.contains_key("changes-filter-reset") && !names.contains_key("changes-filter-banner"), "and the way back is not offered twice: {names:?}");
     assert!(walked(cx, &view).is_empty(), "no row to walk");
 
     click(cx, handle, "changes-filter", "changes-filter-clear");
     assert_eq!(rows_listed(cx, handle).len(), FILES.len(), "the cross of the box takes the words out");
+
+    type_in_the_box(cx, handle, &view, "zzz");
+    assert!(rows_listed(cx, handle).is_empty());
+    click(cx, handle, "changes-", "changes-reset-filter");
+    assert_eq!(rows_listed(cx, handle).len(), FILES.len(), "the step of the empty list lists every file again");
 }
 
 #[gpui_kit::test]

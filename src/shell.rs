@@ -1511,6 +1511,7 @@ impl Shell {
             return;
         }
         let theme = self.local().read(cx).theme;
+        self.local().update(cx, |workspace, cx| workspace.make_way_for_a_card(window, cx));
         let welcome = cx.new(|cx| WelcomeView::new(theme, window, cx));
         self._welcome_events = Some(cx.subscribe_in(&welcome, window, Self::on_welcome));
         self.welcome = Some(welcome);

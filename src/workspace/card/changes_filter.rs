@@ -479,7 +479,7 @@ impl Workspace {
     }
 
     /// Everything is listed again: the words are taken out of the box and every kind of file is shown.
-    fn changes_filter_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn changes_filter_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.files.card.changes_filter.put_back();
         if let Some(field) = self.files.card.changes_filter.field.clone() {
             field.update(cx, |field, cx| field.clear(window, cx));

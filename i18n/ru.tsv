@@ -1980,7 +1980,6 @@ Copied branch name to clipboard	Имя ветки скопировано в бу
 merged	слит
 closed	закрыт
 # src/workspace/card.rs
-On branch {name}	В ветке {name}
 Name the group	Назовите группу
 # src/workspace/close_ask.rs
 is waiting for your answer	ждёт вашего ответа
@@ -4900,9 +4899,10 @@ Add it again to read its {what}	Добавьте его снова, чтобы �
 Open Computers	Открыть «Компьютеры»
 No changes	Нет изменений
 Not in a git repository	Не в репозитории git
-What you change shows here, to review and commit	Здесь видно, что вы изменили: можно проверить и закоммитить
-Undo works without it. Run git init in this folder to start one	Отмена работает и без репозитория. Выполните git init в этой папке, чтобы завести его
-Your agents' sessions show here	Здесь появятся сессии агентов
+Clear search	Очистить поиск
+Reset filter	Сбросить фильтр
+No changes on {name}	Нет изменений в {name}
+Not in a git repository: run git init in this folder	Не в репозитории git: выполните git init в этой папке
 Retry	Повторить попытку
 Load	Загрузить
 Couldn’t load {names} sessions	Не удалось загрузить сессии: {names}

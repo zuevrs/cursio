@@ -6564,6 +6564,42 @@ impl Palette {
 }
 
 impl Palette {
+    /// The list with nothing to list, as one sentence and one step (`empty_steps`). A list that has nothing at all offers its way (open a folder: what a project is, which it used to say under its sentence,
+    /// is what the button says when it is rested on); a narrowed list with nothing typed says what to type, for that is its step and it is a sentence; and words that match nothing offer to take
+    /// the search back, as the cross of the field does.
+    fn empty_step(
+        &self,
+        nothing: String,
+        prompt: Option<String>,
+        way: Option<EmptyWay>,
+        typed: bool,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> controls::NextStep {
+        let pair = crate::empty_steps::pair(crate::empty_steps::Empty::PaletteNoMatch);
+        let block = controls::next_step(controls::Room::Page, nothing, theme).on(Tone::Floating).named(pair.place);
+        if let Some(EmptyWay { name, label, hint, choice }) = way {
+            return block
+                .action(name, label, assets::FOLDER_OPEN, None, cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    cx.emit(PaletteEvent::Run { choice: choice.clone(), alternate: false, other: false })
+                }))
+                .tip(Some(hint.to_string()));
+        }
+        if let Some(prompt) = prompt {
+            return block.says(prompt);
+        }
+        match pair.step.filter(|_| typed) {
+            Some(step) => block.action(
+                step.name,
+                crate::i18n::text(step.label),
+                step.icon,
+                None,
+                cx.listener(|this, _: &ClickEvent, window, cx| this.clear(window, cx)),
+            ),
+            None => block,
+        }
+    }
+
     /// What is said when there is nothing to list, and what to try: no commands at all, nothing like the query, or, in the one
     /// search, where it looked.
     fn empty_words(&self, cx: &gpui_kit::App) -> (String, Option<String>) {
@@ -6904,22 +6940,7 @@ impl Render for Palette {
                     .when_some(lede, |card, lede| card.child(lede).child(design::divider(&theme, Tone::Floating)))
                     .when(empty, |card| match reading_folder {
                         Some(reading) => card.child(reading.named("state-palette-empty")),
-                        None => card.child(
-                            controls::state_block(controls::Phase::Empty, controls::Room::Page, nothing, &theme)
-                                .icon(assets::SEARCH)
-                                .when_some(try_this, |block, words| block.hint(words))
-                                .when_some(way, |block, way| {
-                                    let choice = way.choice;
-                                    block.action(
-                                        way.name,
-                                        way.label,
-                                        cx.listener(move |_, _: &ClickEvent, _, cx| {
-                                            cx.emit(PaletteEvent::Run { choice: choice.clone(), alternate: false, other: false })
-                                        }),
-                                    )
-                                })
-                                .named("state-palette-empty"),
-                        ),
+                        None => card.child(self.empty_step(nothing, try_this, way, typed, &theme, cx)),
                     })
                     .when(shown, |card| card.child(list))
                     .when_some(hint, |card, hint| card.child(hint))

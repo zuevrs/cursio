@@ -5,6 +5,7 @@
 //! it can use the words and the small controls that the panels there are made of.
 
 use super::*;
+use crate::empty_steps::Empty;
 use crate::gitops::{CheckState, Kind};
 use crate::workspace::card::session_rows::SessionMenu;
 use crate::workspace::card::turn_group::{self, Section};
@@ -82,16 +83,6 @@ pub(super) fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: 
         .when(!locked, |tick| tick.cursor_pointer())
         .when(locked, |tick| tick.opacity(controls::DISABLED).cursor_default())
         .child(drawn)
-}
-
-/// What the Changes view says when there is nothing to list: that nothing has changed, or that the folder is not in a git
-/// repository and what to do about it (a quiet picture and a line, `controls::state_block`).
-pub(super) fn empty_changes(in_repository: bool, branch: Option<&str>, theme: Theme) -> StateBlock {
-    // A clean branch says `No changes` and, under it, which branch it is (design65, his A949j: `nothing_changed_line`).
-    state_block(Phase::Empty, Room::Panel, nothing_changed(in_repository), &theme)
-        .icon(assets::GIT_BRANCH)
-        .hint(nothing_changed_line(in_repository, branch))
-        .named("state-changes-empty")
 }
 
 /// What the Changes view says when git is not there to ask: the sentence names the computer that lacks it (this Mac, or the name that
@@ -266,11 +257,7 @@ impl Workspace {
     pub(in crate::workspace) fn card_changes(&self, width: f32, height: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(tree) = self.files.tree.as_ref() else {
-            return state_block(Phase::Empty, Room::Panel, tr!("Open a folder to see what has changed"), &theme)
-                .icon(assets::FOLDER)
-                .action("changes-go-to-project", tr!(GO_TO_PROJECT), cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
-                .named("state-changes-nofolder")
-                .into_any_element();
+            return self.next_step(Empty::ChangesNoFolder, &[], None, cx).into_any_element();
         };
         let ship = &self.files.card.ship;
         let again = |cx: &mut Context<Self>| Way::retry("changes-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.ship_again(cx)));
@@ -445,7 +432,8 @@ impl Workspace {
                 head.child(words).children(total.and_then(|(added, removed)| counts_text(Some(&diff::Count { added, removed, binary: false }), theme)))
             })
             .child(div().flex_1())
-            .children(self.changes_filter_note(hidden, window, cx))
+            // With nothing listed the sentence under the head says that the filter left everything out and has the one button that takes it back, so the note is not drawn a second time.
+            .children(self.changes_filter_note(if rows.is_empty() { 0 } else { hidden }, window, cx))
             .children(head_made.aside.map(|count| self.viewed_count_element(count)))
             // What can be asked of the agent is asked from the line of facts: one menu, of the asks that fit (the review of what is
             // listed is the first of them, when something is listed).
@@ -538,7 +526,7 @@ impl Workspace {
             self.files.card.changes_rows_drawn.set(0);
             // Files that the filter left out are not "no changes": the box over the list is still there to take its words back.
             let nothing = if hidden > 0 {
-                quiet(assets::FILTER, tr!("No file matches the filter"), theme).named("state-changes-filtered").into_any_element()
+                self.next_step(Empty::ChangesNoMatch, &[], Some(Self::changes_filter_reset), cx).into_any_element()
             } else {
                 self.changes_nothing(tree, theme, cx)
             };

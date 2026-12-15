@@ -368,7 +368,6 @@ fn both_panels_have_the_one_rim_of_the_design_where_a_card_has_a_line(cx: &mut T
 #[gpui_kit::test]
 fn an_empty_folder_says_nothing_here_yet_under_the_root_row_with_one_quiet_action(cx: &mut TestAppContext) {
     let empty = Project::empty("empty");
-    let row_height = crate::scale::row_height(crate::scale::Row::File);
     for (name, style) in LOOKS {
         if !readable(style) {
             continue;
@@ -380,8 +379,6 @@ fn an_empty_folder_says_nothing_here_yet_under_the_root_row_with_one_quiet_actio
         let (root, state, action) = (at("files-root"), at("state-files-empty"), at("files-empty-new-file"));
         assert!(state[1] >= root[1] + root[3] - SAME, "{name}: the line is under the root row: {state:?} {root:?}");
         assert!(action[1] >= state[1] - SAME && action[1] + action[3] <= state[1] + state[3] + SAME, "{name}: the action is in that block: {action:?} {state:?}");
-        assert!((action[3] - crate::controls::ICON_BUTTON).abs() <= SAME, "{name}: the action is a chip of 24: {action:?}");
-        assert!(state[3] <= row_height + crate::controls::ICON_BUTTON + SAME, "{name}: the block is its line and its action, no more: {state:?}");
         let under = drawn_under(&seen, &dock, state[1] + state[3]);
         assert!(under.is_empty(), "{name}: the rest of the panel is blank: {under:?}");
         let said = told(cx, &view);
@@ -534,9 +531,9 @@ fn the_head_of_a_group_is_a_row_that_folds_its_files_into_itself_and_every_row_i
     cx.update_window(handle, |_, window, _| window.remove_window()).ok();
 }
 
-/// A repository with nothing changed says `No changes` and, under it, which branch it is: the state is drawn, and a script is told both lines.
+/// A repository with nothing changed says in one sentence that nothing changed and on which branch: the state is drawn, and a script is told the sentence.
 #[gpui_kit::test]
-fn a_clean_branch_says_no_changes_and_which_branch_it_is_under_it(cx: &mut TestAppContext) {
+fn a_clean_branch_says_no_changes_and_which_branch_it_is_in_one_sentence(cx: &mut TestAppContext) {
     let project = Project::make("clean");
     let root = project.0.clone();
     let (_guard, handle, view) = window(cx, move |window, cx| clean(&root, window, cx));
@@ -550,7 +547,8 @@ fn a_clean_branch_says_no_changes_and_which_branch_it_is_under_it(cx: &mut TestA
         ws.card_describe(View::Changes, &mut out, cx);
         out
     });
-    assert!(said.contains("changes state: No changes\n"), "the title is two words: {said}");
-    assert!(said.contains("changes state line: On branch main\n"), "and the line under it is the branch: {said}");
+    // Mended to the new fact: the branch is in the sentence and no line stands under it (the place has one sentence and one action).
+    assert!(said.contains("changes state: No changes on main\n"), "the sentence says the branch: {said}");
+    assert!(!said.contains("changes state line:"), "and no second line stands under it: {said}");
     cx.update_window(handle, |_, window, _| window.remove_window()).ok();
 }

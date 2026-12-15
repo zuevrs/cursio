@@ -197,15 +197,24 @@ impl ChatView {
     }
 }
 
-/// What stands under the field of a Thread that has no agent (`ChatLog::agentless`): where to get one, as quiet as the line of the start is and
-/// with no spinner, for nothing is starting. The field already says that none was found (`shut_field_words`), so this line does not say it again.
-pub(super) fn agentless_view(theme: Theme) -> AnyElement {
-    named(
-        // It stands alone as a line of its own, so it begins with a capital in every language (the words are written to follow a colon).
-        div().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(crate::thread_states::capitalised(&crate::controls::no_agent_way()))),
-        || "chat-agentless".to_string(),
-    )
-    .into_any_element()
+/// What stands under the field of a Thread that has no agent (`ChatLog::agentless`): the one step, as a chip (`empty_steps`, `ThreadNoAgent`), for nothing is starting and a line that only
+/// names where to go is a line that cannot be pressed. The field already says that none was found (`shut_field_words`), so nothing here says it again. The chip does what the last line of the
+/// list of a Thread's agents does (`agent_list::ADD_AGENT`: the Agents page of Settings, where the whole catalogue is).
+pub(super) fn agentless_view(theme: Theme, cx: &mut Context<ChatView>) -> AnyElement {
+    let pair = crate::empty_steps::pair(crate::empty_steps::Empty::ThreadNoAgent);
+    let step = pair.step.expect("a Thread that has no agent has a step");
+    crate::controls::next_step(crate::controls::Room::Panel, "", &theme)
+        .flush()
+        .on(Tone::Ground)
+        .named(pair.place)
+        .action(
+            step.name,
+            crate::i18n::text(step.label),
+            step.icon,
+            pair.keys(),
+            cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::PickAgent { id: super::agent_list::ADD_AGENT.to_string(), alt: false })),
+        )
+        .into_any_element()
 }
 
 /// The words of the line that says the agent is starting, wherever a Thread draws it: the empty room under a field that stands in the middle

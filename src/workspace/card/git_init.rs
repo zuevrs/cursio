@@ -5,18 +5,12 @@
 //! It is for a folder of THIS computer that is in no repository and is neither the home folder nor the top of a disk (a repository there would take in every file the person has, and
 //! the prompt of each shell would read them all). A folder of another computer is out of reach of a process of this window, and for these places the words say what to run.
 
-use super::ship_view::{empty_changes, no_git_words};
+use super::ship_view::no_git_words;
+use crate::empty_steps::Empty;
 use super::*;
 use crate::workspace::confirm::{self, Confirm};
 use gpui_kit::AnyElement;
 
-/// The button, and what it says once it has asked.
-const BUTTON: &str = tr_const!("Start a git repository");
-const BUTTON_ASKED: &str = tr_const!("Sure? Start it here");
-/// The line under the title while the button is there to be pressed: Undo works without a repository, and this is what the repository adds.
-const LINE: &str = tr_const!("Undo works without it. Start one to review and commit what changes here");
-/// The line under the title of the home folder and the top of a disk: they are no project, so no repository is offered there (`offered`) and nobody is told to start one.
-const NOT_A_PROJECT: &str = tr_const!("Undo works without it. Open a project folder to review and commit");
 /// What the panel says while `git init` runs, and when it did not work.
 const WORKING: &str = tr_const!("Starting a git repository\u{2026}");
 const FAILED: &str = tr_const!("The git repository did not start");
@@ -98,43 +92,55 @@ impl Workspace {
         offered(self.machine.as_deref(), tree.root(), crate::procinfo::home().as_deref())
     }
 
-    /// The line under the title of a folder that is offered the button: what a repository adds, or, once the button has asked, where it would be started.
+    /// The sentence of a folder that is offered the button: that it is in no repository, or, once the button has asked, where one would start.
     pub(super) fn init_line(&self, root: &Path) -> String {
         if self.files.card.git_init.asked(root) {
             let folder = root.file_name().map_or_else(|| root.display().to_string(), |name| name.to_string_lossy().into_owned());
-            tr_f!("A git repository will start in {folder}", folder = folder)
+            crate::empty_steps::pair(Empty::ChangesNoRepositoryAsked).said(&[("folder", &folder)])
         } else {
-            tr!(LINE).to_string()
+            crate::empty_steps::pair(Empty::ChangesNoRepository).said(&[])
         }
     }
 
-    /// What the Changes panel says when there is nothing to list: a repository with nothing changed says which branch it is on, and a folder with no repository is
-    /// `changes_without_repository`.
+    /// The place that the Changes panel is when nothing is listed, and the one sentence it says (one function for what is drawn and for what a script is told): a repository with nothing changed says which
+    /// branch it is on, a folder that is gone says so, and a folder with no repository says that, with the button where one can be started (`init_offered`) and the way to a project where it cannot.
+    pub(in crate::workspace) fn changes_empty(&self, tree: &files::Tree) -> (Empty, String) {
+        let said = |state: Empty, names: &[(&str, &dyn std::fmt::Display)]| (state, crate::empty_steps::pair(state).said(names));
+        if self.in_repository(tree) {
+            return match tree.branch() {
+                Some(branch) => said(Empty::ChangesOnBranch, &[("name", &branch)]),
+                None => said(Empty::ChangesNothing, &[]),
+            };
+        }
+        if tree.root_shut() == Some(std::io::ErrorKind::NotFound) {
+            return said(Empty::ChangesGone, &[]);
+        }
+        if !self.init_offered(tree) {
+            return said(if self.machine.is_none() { Empty::ChangesNoProject } else { Empty::ChangesElsewhere }, &[]);
+        }
+        let place = if self.files.card.git_init.asked(tree.root()) { Empty::ChangesNoRepositoryAsked } else { Empty::ChangesNoRepository };
+        (place, self.init_line(tree.root()))
+    }
+
+    /// What the Changes panel says when there is nothing to list: a repository with nothing changed, or a folder with no repository (`changes_without_repository`).
     pub(in crate::workspace) fn changes_nothing(&self, tree: &files::Tree, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         if self.in_repository(tree) {
-            empty_changes(true, tree.branch(), theme).into_any_element()
+            let (state, says) = self.changes_empty(tree);
+            self.next_step_says(state, says, None, cx).into_any_element()
         } else {
             self.changes_without_repository(tree, theme, cx)
         }
     }
 
-    /// What the Changes panel shows for a folder that is in no repository: the title and a line, and, where one can be started, the button.
+    /// What the Changes panel shows for a folder that is in no repository: the sentence, and, where one can be started, the button.
     pub(in crate::workspace) fn changes_without_repository(&self, tree: &files::Tree, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let root = tree.root().to_path_buf();
         let state = &self.files.card.git_init;
         // A folder that is not there any more is in no repository too, and a button that starts one would start it in nothing: the panel says that the folder is gone and
-        // offers the way to another project.
-        if tree.root_shut() == Some(std::io::ErrorKind::NotFound) {
-            return state_block(Phase::Empty, Room::Panel, tr!(FOLDER_GONE), &theme)
-                .icon(assets::FOLDER)
-                .action("changes-go-to-project", tr!(GO_TO_PROJECT), cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
-                .named("state-changes-gone")
-                .into_any_element();
-        }
-        if !self.init_offered(tree) {
-            let block = empty_changes(false, None, theme);
-            // Another computer's folder is told what to run there; this Mac's home folder and the top of a disk are told to open a project.
-            return if self.machine.is_none() { block.hint(tr!(NOT_A_PROJECT)) } else { block }.into_any_element();
+        // offers the way to another project. A folder that is no project (the home folder, the top of a disk) and one of another computer are told what to do instead of the button.
+        if tree.root_shut() == Some(std::io::ErrorKind::NotFound) || !self.init_offered(tree) {
+            let (place, says) = self.changes_empty(tree);
+            return self.next_step_says(place, says, None, cx).into_any_element();
         }
         if state.working(&root) {
             return state_block(Phase::Loading, Room::Panel, tr!(WORKING), &theme).named("state-changes-init-working").into_any_element();
@@ -157,10 +163,16 @@ impl Workspace {
             let again = Way::retry("changes-git-init-again", cx.listener(move |this, _: &ClickEvent, _, cx| this.git_init_start(root.clone(), cx)));
             return StateBlock::failed(Room::Panel, title, why, again, &theme).named("state-changes-init-failed").into_any_element();
         }
-        let label = if state.asked(&root) { tr!(BUTTON_ASKED) } else { tr!(BUTTON) };
-        let line = self.init_line(&root);
-        let press = cx.listener(move |this, event: &ClickEvent, _, cx| this.git_init_press(root.clone(), event.click_count() > 1, cx));
-        empty_changes(false, None, theme).hint(line).action("changes-git-init", label, press).into_any_element()
+        // The first press asks, and the sentence says where the repository would start; the same press again starts it (`git_init_press`). The chip's function is the button's: it is the press.
+        let place = if state.asked(&root) { Empty::ChangesNoRepositoryAsked } else { Empty::ChangesNoRepository };
+        let pair = crate::empty_steps::pair(place);
+        let step = pair.step.expect("a place that starts a repository has its button");
+        let says = self.init_line(&root);
+        let click = cx.listener(move |this, event: &ClickEvent, _, cx| this.git_init_press(root.clone(), event.click_count() > 1, cx));
+        controls::next_step(controls::Room::Panel, says, &theme)
+            .named(pair.place)
+            .action(step.name, crate::i18n::text(step.label), step.icon, pair.keys(), click)
+            .into_any_element()
     }
 
     /// A press of the button: the first asks, the same press again once the question could be read starts the repository.

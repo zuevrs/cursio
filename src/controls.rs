@@ -2656,6 +2656,10 @@ pub enum Room {
     Page,
 }
 
+// A place with nothing to show: one sentence and one action under it (`next_step`), the way that the places of the window say what is missing and what to do.
+mod next_step;
+pub use next_step::{NextStep, next_step};
+
 // A read that can stand still: after a while its block says so and has `Try again` (`StateBlock::slow`).
 mod slow_read;
 pub use slow_read::{SlowWatch, TAKING_LONGER, waiting_block};

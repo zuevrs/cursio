@@ -941,6 +941,12 @@ impl Workspace {
         }
     }
 
+    /// A card that comes over the whole window (the first screen) takes away the list that was open under it. A list left open there takes the first press that is meant for the card, as a press
+    /// outside of it, and the person has to press twice; the list of agents that a Thread with no agent opens by itself is the one that stood under the first screen's Continue.
+    pub fn make_way_for_a_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_pane_menu(window, cx);
+    }
+
     /// Does what a line of the menu of a pane says. The line that opens the list of tabs keeps the menu's place; every other closes it.
     pub(super) fn line_do(&mut self, what: LineDo, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         match what {
