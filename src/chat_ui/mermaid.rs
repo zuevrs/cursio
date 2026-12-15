@@ -276,7 +276,8 @@ fn escape(text: &str) -> String {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
-            c if c.is_control() && c != '\n' => {}
+            // A control, and the two letters that XML does not have (`U+FFFE`, `U+FFFF`): one of them anywhere makes the whole picture unreadable.
+            c if (c.is_control() && c != '\n') || matches!(c, '\u{fffe}' | '\u{ffff}') => {}
             c => out.push(c),
         }
     }

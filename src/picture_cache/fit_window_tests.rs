@@ -34,7 +34,7 @@ impl Render for Drawn {
 }
 
 /// Draws `files`, and draws again after each thing that the background does (the file is read, the picture is shrunk), as a window does by itself.
-fn draw(cx: &mut TestAppContext, files: Vec<PathBuf>, fitted: bool) {
+pub(super) fn draw(cx: &mut TestAppContext, files: Vec<PathBuf>, fitted: bool) {
     let (handle, view) = cx.update(|cx| {
         gpui_kit::init(cx);
         gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |_, cx| cx.new(|_| Drawn { files: Vec::new(), fitted })).expect("a window")

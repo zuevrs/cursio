@@ -157,9 +157,19 @@ fn a_snapshot_that_is_no_size_a_pane_can_have_is_taken_as_the_size_it_can() {
         assert!(done.is_ok(), "a snapshot of {cols} x {rows} made the window panic");
         assert!(held < 256 << 20, "a screen of {cols} x {rows} held {held} bytes");
         let term = sink.term.lock();
-        assert!(term.columns() >= 1 && term.screen_lines() >= 1, "{cols} x {rows} left a screen of {} x {}", term.columns(), term.screen_lines());
+        // Mended from one column to two, as the server keeps a pane: a pane of one column panics the library at a wide letter.
+        assert!(term.columns() >= 2 && term.screen_lines() >= 1, "{cols} x {rows} left a screen of {} x {}", term.columns(), term.screen_lines());
         assert!(term.columns() <= 2000 && term.screen_lines() <= 1000, "{cols} x {rows} left a screen of {} x {}", term.columns(), term.screen_lines());
     }
+}
+
+#[test]
+fn a_wide_letter_after_a_snapshot_of_one_column_is_taken_as_a_pane_has_two_at_the_least() {
+    let session = Session::from_panes_for_test(7, vec![info(7)]);
+    let (sink, _pane) = pane_of(&session, 7);
+    sink.restore(1, 4, b"");
+    let fed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sink.feed("\u{65e5}\u{672c} \u{1f600}\r\n".as_bytes())));
+    assert!(fed.is_ok(), "a wide letter made the feed panic after a snapshot of one column");
 }
 
 #[test]

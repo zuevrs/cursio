@@ -85,6 +85,46 @@ pub fn is_drawn_from(meta: &std::fs::Metadata) -> bool {
     meta.is_file() && meta.len() <= MOST_FILE_BYTES
 }
 
+/// The longest side that the header of a picture may say for it to be decoded: what a pane takes (`term_images::MAX_IMAGE_DIM`), as the pictures of the Thread are held to (`pictures::pixels_of`). GPUI decodes with
+/// `DynamicImage::from_decoder`, which makes room for the whole picture as its header says it is before it reads one pixel, and has no bound of its own: a header of a few dozen bytes that says a side of a
+/// billion asks the machine for terabytes, and an allocation that fails ends the whole program where it stands (nothing takes that); one that says 65,535 by 65,535 holds a thread for half a minute and the memory with it.
+/// Nothing is lost by it: the atlas of the graphics card (Metal's and DirectX's alike) takes no tile of more than 16,384 on a side, so a picture of more was never drawn.
+pub const MOST_HEADER_SIDE: u32 = crate::term_images::MAX_IMAGE_DIM;
+
+/// What the header of a picture says its size is, read by the reader of its own kind in the `image` library (which has every kind that GPUI decodes) with not one pixel decoded. None where it cannot be read:
+/// the decoder says so itself, and says it without asking for room first.
+fn header_size<R: std::io::BufRead + std::io::Seek>(source: R) -> Option<(u32, u32)> {
+    image::ImageReader::new(source).with_guessed_format().ok()?.into_dimensions().ok()
+}
+
+/// Whether the header that `read` reads says a size that is not decoded (`MOST_HEADER_SIDE`). A reader that panics on a header is one that the decoder panics on: that picture is not decoded either.
+fn says_too_big(read: impl FnOnce() -> Option<(u32, u32)>) -> bool {
+    match crate::window_log::catch_quietly(std::panic::AssertUnwindSafe(read)) {
+        Ok(size) => size.is_some_and(|(width, height)| width > MOST_HEADER_SIDE || height > MOST_HEADER_SIDE),
+        Err(_) => true,
+    }
+}
+
+/// Whether the header of the picture in `bytes` says a size that is not decoded: a picture that an answer carries is asked this before GPUI is given it.
+pub fn bytes_are_too_big(bytes: &[u8]) -> bool {
+    says_too_big(|| header_size(std::io::Cursor::new(bytes)))
+}
+
+/// Whether the header of the picture in the file at `path` says a size that is not decoded. A file that is no plain file (a pipe is not opened: it may never answer), or cannot be read, is not: GPUI says so itself.
+pub fn file_is_too_big(path: &Path) -> bool {
+    if !std::fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
+        return false;
+    }
+    let Ok(file) = std::fs::File::open(path) else { return false };
+    says_too_big(|| header_size(std::io::BufReader::new(file)))
+}
+
+/// `file_is_too_big` as the window asks it: on a thread of the disk's own and waited for a blink (`stuck_disk`), as it asks a folder. A file on a disk that does not answer is let be, for GPUI reads it on a thread of its own.
+fn is_refused(path: &Path) -> bool {
+    let asked = path.to_path_buf();
+    crate::stuck_disk::looked_in("picture", path, move || file_is_too_big(&asked)).unwrap_or(false)
+}
+
 /// How many times over the decoded pixels of a picture are held once it is drawn: the pixels themselves, and the texture that GPUI puts them in on the graphics card and gives back only
 /// with `drop_image` (four bytes a pixel in both, so the texture is as large as the pixels). On a Mac the card's memory is the same memory as the window's.
 const COPIES: usize = 2;
@@ -120,6 +160,8 @@ enum Fitting {
     Small(Arc<RenderImage>),
     /// Nothing to shrink (the picture is no larger than its box needs, has more than one frame, or could not be shrunk): it is drawn as it was decoded.
     Whole,
+    /// The header of the file says a picture that is not decoded (`MOST_HEADER_SIDE`): GPUI is never given it, and the picture is an error that the box says in its own words.
+    Refused,
 }
 
 impl Held {
@@ -154,7 +196,7 @@ impl Held {
                     views.push(view);
                 }
             }
-            Fitting::Small(_) | Fitting::Whole => {}
+            Fitting::Small(_) | Fitting::Whole | Fitting::Refused => {}
         }
     }
 
@@ -230,11 +272,24 @@ impl Pictures {
         let now = crate::widgets::now();
         let mut held = match self.held.iter().position(|held| held.path == path && held.fit == fit) {
             Some(at) => self.held.remove(at),
-            None => Held { path: path.to_path_buf(), fit, item: Some(ImageCacheItem::new(resource, cx)), fitting: Fitting::Untouched, drawn: now, mended: None },
+            None => {
+                // The header is read before GPUI is given the file: a picture that says it is more than any screen has is never decoded.
+                let refused = is_refused(path);
+                Held {
+                    path: path.to_path_buf(),
+                    fit,
+                    item: (!refused).then(|| ImageCacheItem::new(resource, cx)),
+                    fitting: if refused { Fitting::Refused } else { Fitting::Untouched },
+                    drawn: now,
+                    mended: None,
+                }
+            }
         };
         held.drawn = now;
         let picture = if let Fitting::Small(small) = &held.fitting {
             Some(Ok(small.clone()))
+        } else if matches!(held.fitting, Fitting::Refused) {
+            Some(Err(ImageCacheError::Asset("picture-too-large".into())))
         } else {
             match held.item.as_ref().and_then(|item| item.use_image(window)) {
                 Some(Ok(image)) if layer => {
@@ -564,6 +619,9 @@ mod tests;
 
 #[cfg(test)]
 mod file_tests;
+
+#[cfg(test)]
+mod header_tests;
 
 #[cfg(test)]
 mod fit_tests;

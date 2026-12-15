@@ -266,9 +266,9 @@ fn data_parts(url: &str) -> Option<(ImageFormat, &str)> {
 }
 
 /// The picture that a base64 body holds, decoded once and kept for a while: the Thread asks for a picture in every frame that shows it,
-/// and GPUI draws what it has already decoded for the same bytes.
+/// and GPUI draws what it has already decoded for the same bytes. None for one whose header says more than is decoded (`picture_cache::MOST_HEADER_SIDE`), which is kept as none, so that it is not read again in every frame.
 pub(super) fn data_image(format: ImageFormat, base64: &str) -> Option<Arc<Image>> {
-    static KEPT: std::sync::Mutex<Vec<(u64, Arc<Image>)>> = std::sync::Mutex::new(Vec::new());
+    static KEPT: std::sync::Mutex<Vec<(u64, Option<Arc<Image>>)>> = std::sync::Mutex::new(Vec::new());
     let key = {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         std::mem::discriminant(&format).hash(&mut hasher);
@@ -276,13 +276,14 @@ pub(super) fn data_image(format: ImageFormat, base64: &str) -> Option<Arc<Image>
         hasher.finish()
     };
     if let Some((_, image)) = KEPT.lock().ok()?.iter().find(|(kept, _)| *kept == key) {
-        return Some(image.clone());
+        return image.clone();
     }
-    let image = Arc::new(Image::from_bytes(format, crate::term_images::decode_base64(base64.as_bytes())?));
+    let bytes = crate::term_images::decode_base64(base64.as_bytes())?;
+    let image = (!crate::picture_cache::bytes_are_too_big(&bytes)).then(|| Arc::new(Image::from_bytes(format, bytes)));
     let mut kept = KEPT.lock().ok()?;
     kept.insert(0, (key, image.clone()));
     kept.truncate(KEPT_DECODED);
-    Some(image)
+    image
 }
 
 /// Which addresses the Thread draws: a `file:` address of a file that is here, a regular file of at most 10 MiB with the name of a
@@ -401,6 +402,8 @@ enum Held {
     Data(Arc<Image>),
     /// A picture that is on the web: not fetched, so its words and its place stand where it would (`remote_words`).
     Remote(String),
+    /// A `data:` address whose header says a picture that is not decoded (`picture_cache::MOST_HEADER_SIDE`): its words stand where it would.
+    Refused,
 }
 
 /// Whether an address begins with this scheme, in whatever case.
@@ -429,7 +432,11 @@ fn picture_in(node: &markdown_ast::Node) -> Option<(&str, &str)> {
 fn held_of(url: &str) -> Option<Held> {
     if data_parts(url).is_some() {
         let Prose::Data(format, base64) = prose_of(url) else { return None };
-        return Some(Held::Data(Arc::new(Image::from_bytes(format, crate::term_images::decode_base64(base64.as_bytes())?))));
+        let bytes = crate::term_images::decode_base64(base64.as_bytes())?;
+        if crate::picture_cache::bytes_are_too_big(&bytes) {
+            return Some(Held::Refused);
+        }
+        return Some(Held::Data(Arc::new(Image::from_bytes(format, bytes))));
     }
     if is_remote(url) {
         return Some(Held::Remote(url.trim().to_string()));
@@ -465,7 +472,7 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme, door: &WeakEntity<ChatVie
             _ => None,
         },
         Held::Data(image) => Some((ImageSource::Image(image.clone()), pixels_of(&image.bytes), ThreadPicture::bytes(image.clone(), node.as_text()))),
-        Held::Remote(_) => None,
+        Held::Remote(_) | Held::Refused => None,
     });
     // The name that a script knows it by comes from the words of the picture: where it stands in the Thread's text is where it stands in a
     // row of its own once a long message is cut into rows (`row_blocks`), the same for every picture of the message.
@@ -1003,6 +1010,18 @@ mod tests {
         // A picture on the web is held as the words that stand for it (5.2): its address is kept as it was written, and nothing is read or decoded.
         assert!(matches!(held_of("https://example.com/a.png"), Some(Held::Remote(url)) if url == "https://example.com/a.png"));
         assert!(matches!(held_of("HTTP://example.com/a.png"), Some(Held::Remote(_))));
+    }
+
+    #[test]
+    fn a_picture_in_the_address_whose_header_says_more_than_is_decoded_is_refused_and_is_not_read_again_at_every_frame() {
+        // A few dozen bytes that say a picture of a billion rows (`picture_cache::MOST_HEADER_SIDE`): GPUI makes room for what a header says before it reads a pixel, and room for that ends the program.
+        let huge = crate::mcp::base64(&crate::testkit::picture_heads::png(32_864, 1_073_768_488));
+        assert!(matches!(held_of(&format!("data:image/png;base64,{huge}")), Some(Held::Refused)), "it stands as the words that say it is not drawn");
+        for _ in 0..2 {
+            assert!(data_image(ImageFormat::Png, &huge).is_none(), "the second time from what was kept");
+        }
+        let fine = crate::mcp::base64(&crate::region::placeholder());
+        assert!(data_image(ImageFormat::Png, &fine).is_some() && matches!(held_of(&format!("data:image/png;base64,{fine}")), Some(Held::Data(_))), "a picture that is drawn is as it was");
     }
 
     #[test]

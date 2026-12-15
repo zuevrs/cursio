@@ -578,7 +578,8 @@ impl Sink {
     }
 
     /// Replaces what the terminal shows with the server's picture of it. The size that comes with it is what a pane can have: a screen is held
-    /// whole, and a size of 65,535 by 65,535 would ask a hundred gigabytes of the machine, or a size of none would end the window.
+    /// whole, and a size of 65,535 by 65,535 would ask a hundred gigabytes of the machine, or a size of none would end the window. Never fewer
+    /// than two columns, as the server keeps a pane (`sizes::clamped`): a wide letter in a pane of one is a panic of the library.
     fn restore(&self, cols: u16, rows: u16, bytes: &[u8]) {
         let mut parser = lock(&self.parser);
         *parser = Processor::new();
@@ -588,7 +589,7 @@ impl Sink {
         let mut pieces = bytes.chunks(FEED_PIECE);
         {
             let mut term = self.term.lock();
-            let (cols, rows) = (cols.clamp(1, MOST_COLS) as usize, rows.clamp(1, MOST_ROWS) as usize);
+            let (cols, rows) = (cols.clamp(2, MOST_COLS) as usize, rows.clamp(1, MOST_ROWS) as usize);
             if term.columns() != cols || term.screen_lines() != rows {
                 let kept = self.history.load(Ordering::Relaxed);
                 if kept > 0 {
