@@ -1,11 +1,11 @@
-//! The switch `Plan mode without asking` of the Tools page, the last row of More, under `Thread briefing`: one row with a line that says what it does, a switch that is off until the file says `true`, one
+//! The switch `Plan without asking` of the Tools page, the last row of More, under `Thread briefing`: one row with a line that says what it does, a switch that is off until the file says `true`, one
 //! pick for a press on the switch or on the row's words, and a search that finds it by what a person types for it. What the key does to a request of an agent is in `acp/mode_switch.rs` and
 //! `acp/tests/mode_switch.rs`.
 
 use super::tools_calm::{press_on, tools_window};
 use super::*;
 
-const TITLE: &str = "Plan mode without asking";
+const TITLE: &str = "Plan without asking";
 
 /// More is open: pressed open where it is shut, and left as it is where it is open already (a page that is shown again keeps its folds).
 fn open_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
@@ -42,7 +42,7 @@ fn it_is_under_more_and_the_page_at_rest_does_not_draw_it(cx: &mut TestAppContex
     let rest = drawn(cx, handle);
     assert!(!rest.has("mode-switch"), "More is shut, so the page at rest is as it was");
     let open = press_on(cx, handle, &view, "settings-advanced-tools");
-    assert!(open.has("mode-switch") && open.has("settings-row-plan-mode-without-asking"), "{:?}", open.0.keys().collect::<Vec<_>>());
+    assert!(open.has("mode-switch") && open.has("settings-row-plan-without-asking"), "{:?}", open.0.keys().collect::<Vec<_>>());
     let switch = open.at("mode-switch");
     assert!(switch.w >= 24.0 && switch.h >= 24.0, "{switch:?}");
 }
@@ -56,7 +56,7 @@ fn the_switch_is_off_until_the_file_says_true_and_a_press_picks_the_other_end_on
     press_on(cx, handle, &view, "mode-switch");
     assert_eq!(*picked.borrow(), [Pick::AgentsMaySwitchMode(true)]);
     // A press on the row's words is a press on the switch, once.
-    press_on(cx, handle, &view, "settings-row-plan-mode-without-asking");
+    press_on(cx, handle, &view, "settings-row-plan-without-asking");
     assert_eq!(*picked.borrow(), [Pick::AgentsMaySwitchMode(true), Pick::AgentsMaySwitchMode(true)], "the row's words are the switch's");
     // The file says it is on: a press turns it off.
     let on = Config { agents_may_switch_mode: true, ..Config::default() };

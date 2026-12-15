@@ -1480,5 +1480,5 @@ mod command_tail_kept;
 mod live_chip_sequences;
 // What the `/` menu, the plan and the title of a Thread show when an agent lists them empty after a whole one, twice, or in a call that is a helper's (`engine/list_holds.rs`).
 mod live_list_sequences;
-// A request of an agent to go into a mode is answered for the person only while the switch `Plan mode without asking` is on and only where the card of the agent names the call and the mode lets the agent do no more than it may now; a request to leave planning is the card whatever the switch says (`mode_switch.rs`, `engine/mode_asks.rs`).
+// A request of an agent to go into a mode is answered for the person only while the switch `Plan without asking` is on and only where the card of the agent names the call and the mode lets the agent do no more than it may now; a request to leave planning is the card whatever the switch says (`mode_switch.rs`, `engine/mode_asks.rs`).
 mod mode_switch;

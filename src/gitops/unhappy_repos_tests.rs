@@ -3025,7 +3025,7 @@ fn a_git_of_the_worktrees_that_is_ended_for_its_time_takes_the_hook_that_it_star
 }
 
 #[test]
-fn a_git_of_a_checkpoint_that_is_ended_for_its_time_takes_the_hook_that_it_started_with_it() {
+fn a_hook_that_never_ends_holds_no_checkpoint_because_a_checkpoint_does_not_start_it() {
     let Some(place) = Place::new("unhappy-hang-checkpoint") else { return };
     let lab = Lab::new(&place);
     let plain = base(&lab);
@@ -3037,9 +3037,11 @@ fn a_git_of_a_checkpoint_that_is_ended_for_its_time_takes_the_hook_that_it_start
     let limits = checkpoint::Limits { timeout: hang_time(), ..checkpoint::Limits::default() };
     let began = Instant::now();
     let found = checkpoint::snapshot_with(&repo, "audit", "1-start", &limits);
-    assert!(found.as_ref().is_err_and(|error| error.to_string().contains("did not answer")), "a checkpoint whose hook never ends is ended for its time, not {found:?}");
+    // MENDED to the new fact: a snapshot runs git with the hooks of a person left out (`checkpoint::Git::command`), so a `reference-transaction` that never ends is not started at all. It was ended
+    // for its time, and took its sleeper with it; now the checkpoint is made, and the hook has left no sleeper and no word that it ran.
+    assert!(found.is_ok(), "a hook that never ends does not hold a checkpoint: {found:?}");
     assert!(began.elapsed() < slack_for(Duration::from_secs(30)), "it took {:?}", began.elapsed());
-    assert!(sleeper_is_gone(&pidfile), "the hook's sleeper is still running after the call was ended");
+    assert!(!pidfile.exists(), "the hook of the repository was run for a checkpoint");
 }
 
 // ---- a shell that keeps another repository in its variables -----------------------------------------------------------------------------

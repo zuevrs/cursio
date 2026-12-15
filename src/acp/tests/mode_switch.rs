@@ -1,4 +1,4 @@
-//! What the engine does with a request of an agent to go into a mode, with the switch `Plan mode without asking` on and off (`mode_switch.rs` is the rule, `engine/mode_asks.rs` what the rule is asked from).
+//! What the engine does with a request of an agent to go into a mode, with the switch `Plan without asking` on and off (`mode_switch.rs` is the rule, `engine/mode_asks.rs` what the rule is asked from).
 //! Claude Code's `EnterPlanMode` is the request that the card names (the shape of the adapter's own call: kind `switch_mode`, no plan, a yes for this once and a no); its `ExitPlanMode` is the one that
 //! leaves planning. No real agent runs here: the frames are those of the adapter's source, said by hand.
 

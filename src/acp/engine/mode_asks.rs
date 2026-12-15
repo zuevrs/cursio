@@ -1,4 +1,4 @@
-//! A request of an agent to go into a mode, answered for the person where they said that it may be (the switch `Plan mode without asking`; the rule is `mode_switch.rs`, and this is what it is asked from).
+//! A request of an agent to go into a mode, answered for the person where they said that it may be (the switch `Plan without asking`; the rule is `mode_switch.rs`, and this is what it is asked from).
 //!
 //! The agent's call is told apart by its card, not by its words: the card says which title is a request to go INTO which mode (`VendorAcpQuirks::mode_entered_by`: Claude Code's `EnterPlanMode`, the one request of
 //! this kind that has been seen), and what the same card says that mode lets the agent do is its row of `mode_power`. A call whose title the card does not say, one that carries a plan, and one that offers more than a yes

@@ -14,8 +14,13 @@ fn a_picture_of_a_size_that_is_drawn_is_one_and_a_file_that_is_too_big_for_one_i
     let opened = open(cx, &folder.0);
     show(cx, &opened, &small);
     assert_eq!(said(cx, &opened), "image", "a picture of an ordinary size is drawn");
-    show(cx, &opened, &big);
-    assert_eq!(said(cx, &opened), "something else", "a file past the most is the card of a file, and nothing is read of it");
+    // The big file has a window of its own, the first being let go of (a window opened under a window waits for itself). In the window of the first the Files card is open now, and with it the frames follow
+    // the folder of the pane in front: the tree that was made for this folder is let go of, and a file that lies in no project that the card shows is not opened at all (`preview_root`), so what the
+    // card says stays what it was for the small picture.
+    drop(opened);
+    let other = open(cx, &folder.0);
+    show(cx, &other, &big);
+    assert_eq!(said(cx, &other), "something else", "a file past the most is the card of a file, and nothing is read of it");
 }
 
 #[cfg(unix)]

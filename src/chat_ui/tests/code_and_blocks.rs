@@ -487,7 +487,8 @@ use super::*;
         assert_eq!(code_shown(50_000, 3), CODE_FIRST + 3 * CODE_STEP);
         assert_eq!(code_more_words(1), "Show 1 more line");
         assert_eq!(code_more_words(30), "Show 30 more lines");
-        assert_eq!(code_more_words(49_800), format!("Show {CODE_STEP} more lines"));
+        // MENDED to the new fact: a counted noun says its count as every count of the window is said, with its thousands told apart (`Show 1,000 more lines`).
+        assert_eq!(code_more_words(49_800), format!("Show {} more lines", crate::diff::thousands(CODE_STEP)));
     }
 
     #[test]

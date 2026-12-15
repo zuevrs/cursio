@@ -1,4 +1,4 @@
-//! When a request of an agent to change the mode it works in is answered for the person (the switch `Plan mode without asking`, `agents_may_switch_mode`).
+//! When a request of an agent to change the mode it works in is answered for the person (the switch `Plan without asking`, `agents_may_switch_mode`).
 //!
 //! An agent that asks to go into Plan mode puts the same card to the person as one that asks to leave it, and the first is a question that only ever takes something away from the agent:
 //! a mode that plans, or that asks about everything, lets it do no more than it did. With the switch on the Thread answers that one itself, once, and says so in the Thread (`Switched to Plan mode`) in

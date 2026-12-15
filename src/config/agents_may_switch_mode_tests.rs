@@ -68,7 +68,7 @@ fn the_key_is_written_to_the_file_on_the_disk_and_read_back_from_it() {
 fn the_reference_tells_agents_may_switch_mode() {
     let start = "| `agents_may_switch_mode` |";
     let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for agents_may_switch_mode");
-    for word in ["`false`", "Plan mode", "`EnterPlanMode`", "Switched to Plan mode", "no more than", "Plan mode without asking"] {
+    for word in ["`false`", "Plan mode", "`EnterPlanMode`", "Switched to Plan mode", "no more than", "Plan without asking"] {
         assert!(row.contains(word), "the row of agents_may_switch_mode does not say {word}: {row}");
     }
 }

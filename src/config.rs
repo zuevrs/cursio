@@ -5184,7 +5184,7 @@ pub struct Config {
     pub thinking_summaries: bool,
     /// Whether an agent that asks to go into a mode that lets it do no more than it may now (Claude Code's `EnterPlanMode`) is answered yes for the person, with a quiet line in the Thread
     /// that says so (`acp::mode_switch`). Off unless the file says `true`: the Thread asks, as it always did. What leaves planning, and any mode that would let the agent do more than it may now
-    /// or that its card cannot name, is never answered for the person, whatever this says. Settings, Tools, More has the switch `Plan mode without asking`.
+    /// or that its card cannot name, is never answered for the person, whatever this says. Settings, Tools, More has the switch `Plan without asking`.
     pub agents_may_switch_mode: bool,
     /// Whether the empty Thread has a quiet line of tips under its field (b3395): one tip of Cursio at a time, in the faintest ink, changing by itself, with a cross that sends it
     /// away. On unless the file says `false`. A Thread that has said something, one that waits for its agent and one that has a state over it never have it, whatever this says.

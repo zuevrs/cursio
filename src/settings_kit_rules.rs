@@ -59,6 +59,9 @@ pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
     ("src/settings_ui/library_page.rs", 1, "while a change is looked at: Apply of the Library"),
     ("src/settings_ui/plugins_page.rs", 2, "while it is asked: Turn on and Remove, the two confirm steps of a plugin (Remove is the card that says what taking a plugin away means; the row's own button stays Quiet)"),
     ("src/settings_ui/schedule_form/view.rs", 1, "at rest: New automation, the one Primary button that stands at rest on any page (the list of Automations; build171 moved it here with the form's drawing)"),
+    // MENDED to the NEW fact (a way out of the Automation form that is pressed over words that no Save has kept asks `Discard what you typed?`): the answer that keeps the words is a Primary while the question
+    // stands, in the foot of the form where Save and Cancel are not drawn then. The file has two lines: a file may have as many as it draws in places (`budget_faults` adds them up).
+    ("src/settings_ui/schedule_form/view.rs", 1, "while a way out of the Automation form is pressed over words that no Save has kept: Keep editing, the answer that stays (Save and Cancel are not drawn then)"),
     // MENDED to the NEW fact (the Updates page was tidied, and `Update` of Cursio's row does the update from the window): the kind is chosen in lines of an `if` that the count does not read, so the table counts the one `filled` they choose from.
     ("src/settings_ui/updates_page.rs", 1, "while a newer version is out: Update of the row of Cursio on the Updates page, and where the page of the release is the way, the file's Show in Finder once the file is whole (never both)"),
 ];
@@ -144,6 +147,9 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // The new fact (the calm Permissions page): the group `Window capture` is its switch alone while the capture is off; its key and the switch of the words are drawn only while it is on, and a row that a switch
     // turns on is never dimmed (it is not drawn), so the card at the default settings is one row.
     ("Permissions", "Window capture", 1, "the switch of the capture of the window in front stands alone while it is off: the key and the words that belong to it are drawn only while it is on, and are two rows more"),
+    // MENDED to the NEW fact (the switch `Plan without asking`, key `agents_may_switch_mode`): it stands last in `More` of the Tools page, after `Thread briefing`, and with the two browsers that the Mac of the tests has
+    // the fold holds nine rows, the eight that it had and this one.
+    ("Tools", "fold tools", 9, "the fold More of the Tools page: the rows of the browser, the key for pointing at the screen and the button to try it, Claude Code's limits and the two seldom wanted switches that end it, Thread briefing and Plan without asking"),
 ];
 
 // ---- the cards of a page ------------------------------------------------------------------------------------------------------------
@@ -269,15 +275,18 @@ pub(crate) fn count_primary(text: &str) -> usize {
 /// the file has. `what` is what is counted, `way` what to do instead.
 pub(crate) fn budget_faults(what: &str, way: &str, found: &BTreeMap<String, usize>, table: &[(&str, usize, &str)]) -> Vec<String> {
     let mut faults = Vec::new();
+    // A file may have more than one line, one for each place it draws in with its own reason (the Automation form's Primary at rest, and the one that answers a question): what it may have is what its lines say together.
+    let allowed_for = |file: &str| table.iter().filter(|(path, ..)| *path == file).map(|(_, count, _)| *count).sum::<usize>();
     for (file, count) in found {
-        let allowed = table.iter().find(|(path, ..)| path == file).map_or(0, |(_, count, _)| *count);
+        let allowed = allowed_for(file);
         if *count > allowed {
             faults.push(format!("{file}: {count} {what}, and the table says {allowed}: {way}"));
         }
     }
-    for (file, allowed, why) in table {
-        let count = found.get(*file).copied().unwrap_or(0);
-        if count < *allowed {
+    for (at, (file, _, why)) in table.iter().enumerate() {
+        // A file that has less than its lines say is told once, at its first line.
+        let (allowed, count) = (allowed_for(file), found.get(*file).copied().unwrap_or(0));
+        if count < allowed && table.iter().position(|(path, ..)| path == file) == Some(at) {
             faults.push(format!("{file}: the table says {allowed} {what} and the file has {count}: lower the line (it was: {why})"));
         }
         if why.split_whitespace().count() < 4 {
@@ -412,6 +421,17 @@ mod tests {
     fn a_primary_button_that_waits_for_its_form_is_not_counted_and_one_that_does_not_is() {
         let text = "let a = widgets::button(\"x\", \"Add\", if ready { Kind::Primary } else { Kind::Secondary }, theme);\nlet b = widgets::button(\"y\", \"Go\", Kind::Primary, theme);\n";
         assert_eq!(count_primary(text), 1);
+    }
+
+    #[test]
+    fn a_file_with_two_lines_in_a_table_may_have_what_the_two_say_together_and_no_more() {
+        let table = [("a.rs", 1, "at rest: the one that stands all the time"), ("a.rs", 1, "while a question is asked: the one that answers it")];
+        let found = |count| BTreeMap::from([("a.rs".to_string(), count)]);
+        assert_eq!(budget_faults("buttons", "say why", &found(2), &table), Vec::<String>::new(), "two buttons and two lines of one each");
+        let more = budget_faults("buttons", "say why", &found(3), &table);
+        assert!(more.len() == 1 && more[0].contains("3 buttons") && more[0].contains("the table says 2"), "{more:?}");
+        let fewer = budget_faults("buttons", "say why", &found(1), &table);
+        assert!(fewer.len() == 1 && fewer[0].contains("the table says 2") && fewer[0].contains("the file has 1"), "told once and not for each line: {fewer:?}");
     }
 
     #[test]

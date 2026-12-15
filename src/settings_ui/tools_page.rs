@@ -1032,7 +1032,7 @@ const CLIENT_PROMPT_WORDS: &str = "tell the agent where it runs tell a thread's 
 
 /// The switch of `agents_may_switch_mode`: its title, what is under the title, and the words that find it. It says what it lets an agent do and that nothing that allows more is let through, in two short
 /// sentences; the Thread says each time that it answered (`acp::mode_switch`).
-const MODE_SWITCH: &str = tr_const!("Plan mode without asking");
+const MODE_SWITCH: &str = tr_const!("Plan without asking");
 const MODE_SWITCH_ABOUT: &str = tr_const!("Lets an agent go into Plan mode on its own. Anything that allows more still asks");
 const MODE_SWITCH_WORDS: &str = "plan mode planning switch mode enter plan agent without asking approve allow automatically card";
 

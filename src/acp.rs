@@ -36,7 +36,7 @@ pub(crate) mod git_roots;
 #[cfg(test)]
 mod fuzz;
 mod list;
-// When a request of an agent to change its mode is answered for the person (the switch `Plan mode without asking`): the one rule, which the engine of a window and of a session server both ask.
+// When a request of an agent to change its mode is answered for the person (the switch `Plan without asking`): the one rule, which the engine of a window and of a session server both ask.
 mod mode_switch;
 // A session copied for a fork of omp (`session/fork` by a session id).
 pub(crate) mod omp_copy;

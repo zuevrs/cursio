@@ -114,10 +114,11 @@ fn the_copy_says_copied_for_a_moment(cx: &mut TestAppContext, failure: &str, nam
         .unwrap();
     let moved = card_moved(&before, &said);
     assert!(moved.is_empty(), "no button of the card moves when the copy says Copied:\n{}", moved.join("\n"));
-    // Its time goes by on the executor's clock and on the window's own: the sign is taken down, and the card is as it was.
+    // Its time goes by on the window's own clock and on the executor's: the sign is taken down, and the card is as it was. The window's clock goes first: the task that takes the sign down wakes inside the executor's
+    // `advance_clock`, as its timer is up, and reads the window's clock then (`copy_failure`); a window's clock that moved after it would be read before its time.
     let time = crate::chat_ui::cards::COPIED;
-    cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
+    cx.executor().advance_clock(time);
     cx.run_until_parked();
     let after = cx
         .update_window(handle, |_, window, cx| {

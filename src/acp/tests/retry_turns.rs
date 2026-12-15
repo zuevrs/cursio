@@ -58,6 +58,15 @@ const OVERLOADED: &str = "529 overloaded_error: Overloaded";
 /// Enough time for the first wait to be over whatever the Thread's session moved it to: 8 s and a fifth of it, to whole seconds.
 const FIRST_OVER: Duration = Duration::from_secs(10);
 
+/// What the clock of a `Talk` goes forward by with every event it hears (`Talk::ev`), the tick that ends a `pass` among them.
+const EVENT: Duration = Duration::from_millis(50);
+
+/// A pass that ends one second short of a wait that was told as `wait` whole seconds, and no more: the tick that ends it adds `EVENT`, so that is taken off, or a wait that is a hair over the second before
+/// (30.006 s, told as 31) would be over by the tick alone.
+fn short_of(wait: u64) -> Duration {
+    Duration::from_secs(wait - 1) - EVENT
+}
+
 /// The whole seconds that a window may be told for the wait before try `attempt` (from 1): the table's wait (8, 16 or 32 s) moved by up to a fifth either way for the Thread's session
 /// (`retry::spread`), a part of a second counting for one.
 fn told_span(attempt: u32) -> std::ops::RangeInclusive<u64> {
@@ -97,7 +106,7 @@ fn a_turn_that_fails_before_the_agent_said_anything_waits_and_is_then_sent_again
     assert!(talk.engine.waits_to_retry() && !talk.engine.is_at_rest(), "it is still at work, and waits");
 
     // Before its time nothing goes; at its time the same message goes, as a new request.
-    pass(&mut talk, Duration::from_secs(wait - 1));
+    pass(&mut talk, short_of(wait));
     assert_eq!(prompts_sent(&talk), ["fix the build"]);
     pass(&mut talk, Duration::from_secs(1));
     assert_eq!(prompts_sent(&talk), ["fix the build", "fix the build"]);
@@ -135,7 +144,9 @@ fn the_waits_are_8_16_and_32_seconds_each_moved_by_a_fifth_at_the_most_and_then_
         fail(&mut talk, "Connection reset by peer (ECONNRESET)");
         let told = talk.heard();
         let wait = told_wait(&told, attempt);
-        pass(&mut talk, Duration::from_secs(wait - 1));
+        // MENDED to the new fact: this Thread's third wait is 30.006 s (the table's 32 s moved by its session) and is told as 31, and the 50 ms that the tick of a pass adds was enough to end it one second short of
+        // what was told; the pass takes the tick off (`short_of`).
+        pass(&mut talk, short_of(wait));
         assert_eq!(prompts_sent(&talk).len(), attempt as usize, "one second short of {wait} s nothing goes");
         pass(&mut talk, Duration::from_secs(1));
         assert_eq!(prompts_sent(&talk).len(), attempt as usize + 1, "after {wait} s it goes");
@@ -382,7 +393,7 @@ fn a_message_that_waited_is_not_taken_up_while_the_turn_waits_to_be_sent_again()
     talk.heard();
     fail(&mut talk, OVERLOADED);
     let wait = told_wait(&talk.heard(), 1);
-    pass(&mut talk, Duration::from_secs(wait - 1));
+    pass(&mut talk, short_of(wait));
     assert_eq!(prompts_sent(&talk), ["one"], "'one' is the turn that waits and 'two' waits for it");
     pass(&mut talk, Duration::from_secs(1));
     assert_eq!(prompts_sent(&talk), ["one", "one"]);

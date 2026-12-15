@@ -95,13 +95,23 @@ fn the_library_still_panics_on_some_of_these_texts() {
     assert!(HOSTILE.iter().any(|(_, text)| library_panics(text)), "the library reads every one of the hostile texts now: the guard is no longer needed");
 }
 
+/// Whether `after` is the same string as `before` for a view that reads a string again when it is another one. A `SharedString` holds a short string inside itself (23 bytes or fewer: it is a `SmolStr`), and
+/// such a string has no address of its own, since two that hold the same words are at two places; for it the same words are the same string. A longer one is held by a pointer, and the same string is the
+/// same pointer: a copy of its words is another string, and is read again.
+fn is_the_same(before: &SharedString, after: &SharedString) -> bool {
+    let held_inside = !std::ptr::eq(&**before, &*before.clone());
+    before == after && (held_inside || std::ptr::eq(&**before, &**after))
+}
+
 #[test]
 fn a_text_that_the_library_reads_is_given_to_it_as_it_is() {
     for text in ORDINARY {
         assert_eq!(instead(text), None, "{text:?} is read, and goes as it is");
         let words = SharedString::from(*text);
         let given = shared(words.clone());
-        assert!(std::ptr::eq(&*words, &*given), "{text:?}: the very string, and not a copy of it");
+        // MENDED to the new fact: a short string is held inside the `SharedString`, so the address of the one that is given back is never the address of the one that was handed in; only a string that is held by a
+        // pointer (`is_the_same`) can be told by its address from a copy.
+        assert!(is_the_same(&words, &given), "{text:?}: the very string, and not a copy of it");
     }
 }
 
@@ -110,8 +120,20 @@ fn what_is_set_in_place_of_a_text_is_the_same_string_at_each_frame() {
     for (what, text) in HOSTILE {
         let first = shared(SharedString::from(*text));
         let second = shared(SharedString::from(*text));
-        assert!(std::ptr::eq(&*first, &*second), "{what}: a string that is another one each frame is read again by the view each time");
+        // MENDED to the new fact: the same words for a short string, the same pointer for a longer one (`is_the_same`).
+        assert!(is_the_same(&first, &second), "{what}: a string that is another one each frame is read again by the view each time");
     }
+}
+
+#[test]
+fn a_copy_of_the_words_of_a_long_string_is_another_string_and_a_clone_is_the_same() {
+    let words = "a line that is longer than a short string can hold inside itself, as words are";
+    let (first, copy) = (SharedString::from(words.to_string()), SharedString::from(words.to_string()));
+    assert!(is_the_same(&first, &first.clone()), "a clone is the very string");
+    assert!(!is_the_same(&first, &copy), "a copy of the same words is another string");
+    let (short, other_short) = (SharedString::from("short".to_string()), SharedString::from("short".to_string()));
+    assert!(is_the_same(&short, &other_short), "the same short words are the same string");
+    assert!(!is_the_same(&short, &SharedString::from("shorter".to_string())), "other words are another one");
 }
 
 #[test]

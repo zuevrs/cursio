@@ -36,6 +36,8 @@ fn catalogs_that_never_come_leave_the_page_drawn_and_are_not_asked_for_again(cx:
 fn what_the_catalogs_hold_is_shown_when_it_has_been_read(cx: &mut TestAppContext) {
     let config = config_with_a_catalog("plugin-catalogs-read");
     let (_guard, handle, view) = settings_window(cx, Page::Plugins, &config);
+    // The window of the app says that the server of this Mac hosts plugins (`shell/settings_window.rs`); a page that has not been told is the page of an older server, which has no `More` to open.
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_plugins(Vec::new(), true, cx))).expect("the window is open");
     drawn(cx, handle);
     cx.run_until_parked();
     let told = said(cx, &view);
