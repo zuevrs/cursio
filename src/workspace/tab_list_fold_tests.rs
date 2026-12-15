@@ -120,6 +120,9 @@ fn the_heading_of_the_tabs_in_no_project_has_no_chevron_and_a_press_on_it_folds_
     // The heading of the tabs that are in no project is the third.
     let (x, y) = middle_of(cx, handle, "side-heading-2");
     point_at(cx, handle, x, y);
+    // MENDED to the new fact: a chevron that is brought comes in over the 120 ms of the list's own head (`quiet::reveal`) and is not drawn until some of that time has passed, so a read
+    // before it could not see one that was wrongly brought here.
+    settle(cx, handle);
     assert_eq!(marked(cx, handle, "chevron"), Vec::<String>::new(), "no folder, nothing to fold by, nothing to say");
     click(cx, handle, "side-heading-", "side-heading-2");
     assert!(cx.update(|cx| view.read(cx).state(cx).folded.is_empty()), "a press on it is not a fold");
