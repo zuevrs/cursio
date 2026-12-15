@@ -270,7 +270,8 @@ pub struct Learned {
 }
 
 /// The start: reads the record at `path`, writes what `decide` says to write and holds the result for the pages. A trial window, which keeps its data apart (`Places::keeps_apart` is the same
-/// fact), neither asks nor writes.
+/// fact), neither asks nor writes. The window says itself whether it is a trial (`Workspace::start_shortcut_change`), so only a test starts it this way.
+#[cfg(test)]
 pub fn learn(path: &Path, running: &str, keyboard: Keyboard, keys: &KeysConfig) -> Learned {
     learn_as(path, running, keyboard, keys, crate::remarks::is_trial())
 }

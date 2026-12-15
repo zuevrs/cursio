@@ -20,6 +20,11 @@ pub(in crate::settings_ui) struct AgentTexts {
     shown: Option<(VendorId, Option<String>, Option<&'static str>)>,
 }
 
+/// The line under the chips of the models: how many of the models that the agent listed the lists of models show.
+fn models_in_lists(shown: usize, count: usize) -> String {
+    tr_n!(count, "{shown} of {n} model is in the lists", "{shown} of {n} models are in the lists", shown = shown)
+}
+
 impl AgentTexts {
     pub(in crate::settings_ui) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> AgentTexts {
         // Until an agent is picked and read, the fields say what they want and give no example: an example is the picked agent's own (`agent_examples_prepare`).
@@ -181,7 +186,7 @@ impl SettingsView {
             .into_any_element()
         });
         let left_out = data.models.iter().filter(|(value, _)| hidden.contains(value)).count();
-        let says = tr_f!("{shown} of {count} models are in the lists", shown = data.models.len() - left_out, count = data.models.len());
+        let says = models_in_lists(data.models.len() - left_out, data.models.len());
         let control = div().flex().flex_wrap().items_center().gap(px(6.0)).children(chips).children(all);
         Some(self.more_stacked("agent-page-model-shown-line", tr!("Models in the list"), control, self.more_hint(says)))
     }
@@ -260,5 +265,25 @@ impl SettingsView {
         // The examples of the two fields as they were made (`agent_examples_prepare`): data and not words, for a test of whose they are.
         let (model, program) = self.catalogue.texts.shown.as_ref().filter(|(vendor, ..)| *vendor == data.vendor).map_or(("none", "none"), |(_, model, program)| (model.as_deref().unwrap_or("none"), program.unwrap_or("none")));
         format!("    start models shown: {} of {}\n    start model id: {saved}\n    examples: model {model} | program {program}\n", data.models.len() - left_out, data.models.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_line_under_the_chips_counts_the_models_in_the_form_of_their_number() {
+        // An agent that lists one model has one model and not "1 models"; with more the words are as they were.
+        let _english = crate::testkit::i18n::forced::speak(crate::i18n::Lang::En);
+        let one = models_in_lists(1, 1);
+        assert!(one.contains("1 model ") && !one.contains("1 models"), "{one}");
+        assert!(models_in_lists(2, 3).contains("3 models"), "{}", models_in_lists(2, 3));
+        // In Russian the noun after «из» has the form of the number: 1 модели, 2 моделей, 5 моделей, 21 модели.
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        for (count, noun) in [(1, "модели"), (2, "моделей"), (5, "моделей"), (11, "моделей"), (21, "модели"), (22, "моделей")] {
+            let said = models_in_lists(0, count);
+            assert!(said.contains(&format!("{count} {noun}")), "{said}");
+        }
     }
 }

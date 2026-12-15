@@ -16,12 +16,15 @@ fn elsewhere() -> Standing {
     Standing::Elsewhere { command: "/gone/cursio".to_string(), gone: true }
 }
 
+/// One way a change ends, as a line of the table below: what it is called, then the four things that the doc of the test names.
+type Cell<'a> = (&'a str, bool, &'a [Line], Option<Standing>, bool);
+
 /// Each way a change ends: whether it took the tools away, what the agent's own command said, how the list stands when it is read again, and whether the page calls it a failure.
 #[test]
 fn a_change_of_tools_is_a_failure_unless_the_list_read_again_shows_what_was_asked() {
     let well = vec![said("Claude Code: Cursio's tools are on its list")];
     let badly = vec![Line { text: FAILED.to_string(), bad: true }, said("a line after it")];
-    let cells: Vec<(&str, bool, &[Line], Option<Standing>, bool)> = vec![
+    let cells: Vec<Cell<'_>> = vec![
         ("give, the tools are on the list now", false, well.as_slice(), Some(Standing::Current(Vec::new())), false),
         ("give, none are on the list", false, well.as_slice(), Some(Standing::Absent), true),
         ("give, the list starts another Cursio", false, well.as_slice(), Some(elsewhere()), true),

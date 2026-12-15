@@ -1250,7 +1250,7 @@ A new Thread starts with {id}	Новый Тред начинается с {id}
 For a model that the list does not have: its id as the agent spells it.	Для модели, которой нет в списке: её идентификатор в написании агента.
 Model id	Идентификатор модели
 Show all	Показать все
-{shown} of {count} models are in the lists	В списках {shown} из {count} моделей
+{shown} of {n} model is in the lists	В списках {shown} из {n} модели	В списках {shown} из {n} моделей	В списках {shown} из {n} моделей
 Models in the list	Модели в списке
 Program and flags	Программа и флаги
 Cursio starts {line} for it, in place of its own program.	Cursio запускает для него {line} вместо своей программы.
@@ -1455,7 +1455,7 @@ Needs a look	Требует внимания
 Not hosted by this session server	Не размещены на этом сервере сессий
 No plugins are installed	Плагины не установлены
 {n} plugin, as it should be	{n} плагин в порядке	{n} плагина в порядке	{n} плагинов в порядке
-{bad} of {total} need a look	{bad} из {total} требуют внимания
+{n} of {total} need a look	{n} из {total} требует внимания	{n} из {total} требуют внимания	{n} из {total} требуют внимания
 Show folder	Показать папку
 Errors	Ошибки
 Warnings	Предупреждения
@@ -1481,7 +1481,7 @@ The system does not say how busy the GPU is	Система не сообщает
 The GPU is {busy}% busy	GPU загружен на {busy}%
 No session server is open in this window	В этом окне не открыт ни один сервер сессий
 {n} connection, up	{n} соединение, на связи	{n} соединения, все на связи	{n} соединений, все на связи
-{bad} of {total} connections need a look	{bad} из {total} соединений требуют внимания
+{bad} of {n} connection needs a look	Внимания требуют: {bad} из {n} соединения	Внимания требуют: {bad} из {n} соединений	Внимания требуют: {bad} из {n} соединений
 No request sent yet	Запросов пока не отправлено
 is waiting for an answer	ждёт ответа
 was answered	получил ответ
@@ -9044,7 +9044,7 @@ Remove Cursio	Удалить Cursio
 Taking Cursio out…	Убираем Cursio…
 Removing Cursio…	Удаляем Cursio…
 Cursio is out of {n} agent.	Cursio убран из {n} агента.	Cursio убран из всех {n} агентов.	Cursio убран из всех {n} агентов.
-Cursio is out of {out} of the {all} agents; the rest are below.	Cursio убран из {out} из {all} агентов; остальные ниже.
+Cursio is out of {out} of the {n} agent; the rest are below.	Cursio убран из {out} из {n} агента; остальные ниже.	Cursio убран из {out} из {n} агентов; остальные ниже.	Cursio убран из {out} из {n} агентов; остальные ниже.
 Take Cursio out of agents	Убрать Cursio из агентов
 Puts Cursio's status and skill into each agent here. It shows the files first.	Статус и навык Cursio для каждого агента; сначала покажет файлы.
 This window keeps its data in a folder of its own, so it leaves the folders of your agents as they are. Nothing is put in here.	Это окно хранит данные в собственной папке, поэтому не трогает папки ваших агентов. Здесь ничего не добавляется.
@@ -9059,7 +9059,7 @@ Untick an agent to leave it out. Nothing is written until you press Set up.	Сн
 Setting up your agents…	Настраиваем ваших агентов…
 Cursio is in {n} agent.	Cursio подключён к {n} агенту.	Cursio подключён ко всем {n} агентам.	Cursio подключён ко всем {n} агентам.
 for {agents}	для {agents}
-Cursio is in {with} of the {all} agents; the rest are below.	Cursio подключён к {with} из {all} агентов; остальные ниже.
+Cursio is in {with} of the {n} agent; the rest are below.	Cursio подключён к {with} из {n} агента; остальные ниже.	Cursio подключён к {with} из {n} агентов; остальные ниже.	Cursio подключён к {with} из {n} агентов; остальные ниже.
 it still lacks {what}	у него не хватает: {what}
 extension	расширение
 set up setup install add connect hooks skill status extension all every agents found signed in cursio bring in my	настроить установить добавить подключить хуки навык статус расширение все каждый агенты найденные вход cursio
@@ -9484,10 +9484,10 @@ Tell Codex to trust it	Сказать Codex, что этой программе 
 Codex then runs this program with your permissions each time {event} happens. Hash {hash}	Тогда Codex запускает эту программу с вашими правами при каждом событии {event}. Хеш {hash}
 Codex runs a program you trust with your permissions. Its own /hooks lists them too	Codex запускает программу, которой вы доверяете, с вашими правами. В его собственном /hooks они тоже перечислены
 Trust all {count}	Доверять всем: {count}
-Codex trusts it now. A Codex that is open runs it from its next session	Теперь Codex ей доверяет. Открытый Codex запустит её со следующего сеанса
-Codex trusts {count} programs now. A Codex that is open runs them from its next session	Теперь Codex доверяет программам: {count}. Открытый Codex запустит их со следующего сеанса
+Codex trusts it now. A Codex that is open runs it from its next session	Теперь Codex ей доверяет. Открытый Codex запустит её со следующей сессии
+Codex trusts {count} programs now. A Codex that is open runs them from its next session	Теперь Codex доверяет программам: {count}. Открытый Codex запустит их со следующей сессии
 That program is not what it was when this was drawn, so Codex was told nothing. Look at it again	Программа изменилась после того, как вы её увидели, поэтому Codex не уведомлён. Посмотрите на неё ещё раз
-Codex trusts {told} of them now; {gone} changed since this was drawn and were left alone	Теперь Codex доверяет {told} из них; {gone} изменились после показа, и их не тронули
+Codex trusts {told} of them now; {n} changed since this was drawn and was left alone	Теперь Codex доверяет {told} из них; {n} изменилась после показа, и её не тронули	Теперь Codex доверяет {told} из них; {n} изменились после показа, и их не тронули	Теперь Codex доверяет {told} из них; {n} изменились после показа, и их не тронули
 Codex was not told: {problem}	Codex не уведомлён: {problem}
 # src/chat_ui/omp_approval.rs
 Ask before commands, edits and reading new files.	Спрашивать перед командами, правками и чтением новых файлов.
@@ -10184,3 +10184,14 @@ could not put {} in the Recycle Bin: {}	не удалось поместить {
 There is no plan or goal to show in this Thread right now	Сейчас в этом Треде нет плана или цели, которые можно показать
 This Computer is not connected yet, so there are no files to search	Этот Компьютер ещё не подключён, поэтому искать файлы негде
 Not available while this window shows another Computer	Недоступно, пока окно показывает другой Компьютер
+{have} of {n} event set up	Настроено {have} из {n} события	Настроено {have} из {n} событий	Настроено {have} из {n} событий
+{n} event set up, not trusted by the agent yet	{n} событие настроено, но агент ему ещё не доверяет	{n} события настроены, но агент им ещё не доверяет	{n} событий настроено, но агент им ещё не доверяет
+An older Cursio's extension is there	Там расширение более старого Cursio
+Its settings cannot be read	Не удаётся прочитать его настройки
+Cursio status	Статус Cursio
+Tells the rail when an agent starts, asks or ends a turn	Сообщает боковой полосе, когда агент начинает ход, задаёт вопрос или заканчивает ход
+Needs none: it tells Cursio by itself	Ничего не нужно: он сам сообщает Cursio
+is not a plain file	не является обычным файлом
+is not text	не является текстом
+is bigger than {} MB	больше {} МБ
+is not valid JSON	не является корректным JSON

@@ -52,7 +52,7 @@ fn each_agent_is_ticked_off_when_its_own_step_ends_and_the_one_after_it_goes_on_
     let marks = |ended: &[Verdict], running: bool| (0..3).map(|at| mark_of(at, ended, running)).collect::<Vec<_>>();
     use leave::Mark::{Done, Failed, Now, Todo};
     assert_eq!(marks(&[], true), [Now, Todo, Todo], "the first step goes on as the press is made");
-    assert_eq!(marks(&[ok.clone()], true), [Done, Now, Todo]);
+    assert_eq!(marks(std::slice::from_ref(&ok), true), [Done, Now, Todo]);
     assert_eq!(marks(&[ok.clone(), failed.clone()], true), [Done, Failed, Now], "a step that failed is marked so, and the next one goes on all the same");
     assert_eq!(marks(&[ok.clone(), failed.clone(), ok.clone()], false), [Done, Failed, Done], "when the job is over every step has its own mark");
     assert_eq!(marks(&[], false), [Todo, Todo, Todo], "before the press no step goes on");
@@ -66,4 +66,20 @@ fn a_failed_step_names_its_file_from_the_home_folder_and_a_line_with_no_home_in_
     // Where the home is not known, or is the root of the disk, the line is not touched: every slash would be a `~` of the root else.
     assert_eq!(tilde_in_words(None, "cannot read /Users/someone/.gemini"), "cannot read /Users/someone/.gemini");
     assert_eq!(tilde_in_words(Some(std::path::Path::new("/")), "cannot read /etc/hosts"), "cannot read /etc/hosts");
+}
+
+#[test]
+fn the_head_of_the_done_sheet_counts_the_agents_in_the_form_of_their_number() {
+    // A person with one agent, whose one step failed, is told of 1 agent and not of "1 agents"; the sentence for every agent is not touched by it.
+    let _english = crate::testkit::i18n::forced::speak(crate::i18n::Lang::En);
+    let one = in_words(0, 1);
+    assert!(one.contains("1 agent") && !one.contains("1 agents"), "{one}");
+    assert!(in_words(1, 3).contains("3 agents"), "{}", in_words(1, 3));
+    assert!(in_words(2, 2).contains("all 2 agents"), "{}", in_words(2, 2));
+    // In Russian the noun after the number has the form of the number: 1 агента, 2 агентов, 5 агентов, 21 агента.
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    for (all, noun) in [(1, "агента"), (2, "агентов"), (5, "агентов"), (11, "агентов"), (21, "агента"), (22, "агентов")] {
+        let said = in_words(0, all);
+        assert!(said.contains(&format!("{all} {noun}")), "{said}");
+    }
 }

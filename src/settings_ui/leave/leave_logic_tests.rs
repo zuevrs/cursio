@@ -279,3 +279,19 @@ fn the_record_of_a_stand_in_keeps_what_it_was_asked_in_order() {
     assert_eq!(record.of("tools off"), ["claude", "codex"].map(String::from));
     assert_eq!(record.lines().len(), 3);
 }
+
+#[test]
+fn the_head_of_the_done_sheet_counts_the_agents_in_the_form_of_their_number() {
+    // A person with one agent, whose one step failed, is told of 1 agent and not of "1 agents"; the sentence for every agent is not touched by it.
+    let _english = crate::testkit::i18n::forced::speak(crate::i18n::Lang::En);
+    let one = out_words(0, 1);
+    assert!(one.contains("1 agent") && !one.contains("1 agents"), "{one}");
+    assert!(out_words(1, 3).contains("3 agents"), "{}", out_words(1, 3));
+    assert!(out_words(2, 2).contains("all 2 agents"), "{}", out_words(2, 2));
+    // In Russian the noun after the number has the form of the number: 1 агента, 2 агентов, 5 агентов, 21 агента.
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    for (all, noun) in [(1, "агента"), (2, "агентов"), (5, "агентов"), (11, "агентов"), (21, "агента"), (22, "агентов")] {
+        let said = out_words(0, all);
+        assert!(said.contains(&format!("{all} {noun}")), "{said}");
+    }
+}

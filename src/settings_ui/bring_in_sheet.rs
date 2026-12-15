@@ -71,6 +71,15 @@ fn go_words(ticked: usize) -> String {
     if ticked == 0 { tr!("Set up").to_string() } else { tr_n!(ticked, "Set up {n} agent", "Set up {n} agents") }
 }
 
+/// What the head of the sheet says when it is done: that Cursio is in every agent, or in how many of them while the rest are told below.
+fn in_words(with: usize, all: usize) -> String {
+    if with == all {
+        tr_n!(all, "Cursio is in {n} agent.", "Cursio is in all {n} agents.")
+    } else {
+        tr_n!(all, "Cursio is in {with} of the {n} agent; the rest are below.", "Cursio is in {with} of the {n} agents; the rest are below.", with = with)
+    }
+}
+
 /// What a step said, with this person's home folder written as `~`, as the sheet writes the place of everything it would write: the line of a failed step names a file, and the whole
 /// path of it is more than the person needs to find it.
 fn home_as_tilde(text: &str) -> String {
@@ -484,12 +493,7 @@ impl SettingsView {
             }
             Stage::Done => {
                 let (all, with) = (sheet.verdicts.len(), sheet.verdicts.iter().filter(|verdict| verdict.why.is_none()).count());
-                let (ink, words) = if with == all {
-                    (theme.ok, tr_n!(all, "Cursio is in {n} agent.", "Cursio is in all {n} agents."))
-                } else {
-                    (theme.danger, tr_f!("Cursio is in {with} of the {all} agents; the rest are below.", with = with, all = all))
-                };
-                subs.push(say(ink, &words));
+                subs.push(say(if with == all { theme.ok } else { theme.danger }, &in_words(with, all)));
                 middle.extend(self.bring_in_steps(sheet));
                 middle.push(self.bring_in_way_out_line(cx));
                 buttons.push(close(self, tr!("Done"), cx));

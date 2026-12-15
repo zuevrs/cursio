@@ -43,6 +43,17 @@ pub(super) fn reply_lines(reply: &str) -> (Vec<String>, usize) {
     (reply.lines().take(REPLY_LINES).map(str::to_string).collect(), left)
 }
 
+/// What the card of the connections says of how they stand: that none is open, that all are up, or how many of them need a look.
+fn links_said(bad: usize, total: usize) -> (String, Ink) {
+    if total == 0 {
+        (tr!("No session server is open in this window").to_string(), Ink::Quiet)
+    } else if bad == 0 {
+        (tr_n!(total, "{n} connection, up", "{n} connections, all up"), Ink::Good)
+    } else {
+        (tr_n!(total, "{bad} of {n} connection needs a look", "{bad} of {n} connections need a look", bad = bad), Ink::Care)
+    }
+}
+
 /// The width of the track that a share is drawn in.
 const TRACK: f32 = 120.0;
 
@@ -261,14 +272,7 @@ impl SettingsView {
             }
             LiveView::Links => {
                 let rows = crate::session::links_now();
-                let bad = rows.iter().filter(|row| links::needs_a_look(row)).count();
-                if rows.is_empty() {
-                    (tr!("No session server is open in this window").to_string(), Ink::Quiet)
-                } else if bad == 0 {
-                    (tr_n!(rows.len(), "{n} connection, up", "{n} connections, all up"), Ink::Good)
-                } else {
-                    (tr_f!("{bad} of {total} connections need a look", bad = bad, total = rows.len()), Ink::Care)
-                }
+                links_said(rows.iter().filter(|row| links::needs_a_look(row)).count(), rows.len())
             }
             LiveView::Console => {
                 let book = &live.console.book;
@@ -827,5 +831,26 @@ impl SettingsView {
     /// The plan's part for the live cards: a heading, a line about it, and the four cards.
     pub(super) fn live_heading() -> (&'static str, &'static str) {
         (tr!(LIVE_HEADING), tr!(LIVE_ABOUT))
+    }
+}
+
+#[cfg(test)]
+mod links_said_tests {
+    use super::*;
+
+    #[test]
+    fn the_card_of_the_connections_counts_them_in_the_form_of_their_number() {
+        // One connection that needs a look is "1 of 1 connection", and the words for more are as they were.
+        let _english = crate::testkit::i18n::forced::speak(crate::i18n::Lang::En);
+        let one = links_said(1, 1).0;
+        assert!(one.contains("1 connection ") && !one.contains("1 connections"), "{one}");
+        assert!(links_said(1, 3).0.contains("3 connections"), "{}", links_said(1, 3).0);
+        assert!(links_said(0, 3).0.contains("3 connections"), "{}", links_said(0, 3).0);
+        // In Russian the noun after «из» has the form of the number: 1 соединения, 2 соединений, 5 соединений, 21 соединения.
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        for (total, noun) in [(1, "соединения"), (2, "соединений"), (5, "соединений"), (11, "соединений"), (21, "соединения"), (22, "соединений")] {
+            let said = links_said(1, total).0;
+            assert!(said.contains(&format!("{total} {noun}")), "{said}");
+        }
     }
 }

@@ -59,7 +59,7 @@ pub(super) fn said_after(done: &Result<Trusted, String>) -> (String, bool) {
         Ok(Trusted { told: 1, gone: 0 }) => (tr!("Codex trusts it now. A Codex that is open runs it from its next session").to_string(), false),
         Ok(Trusted { told, gone: 0 }) => (tr_f!("Codex trusts {count} programs now. A Codex that is open runs them from its next session", count = told), false),
         Ok(Trusted { told: 0, .. }) => (tr!("That program is not what it was when this was drawn, so Codex was told nothing. Look at it again").to_string(), true),
-        Ok(Trusted { told, gone }) => (tr_f!("Codex trusts {told} of them now; {gone} changed since this was drawn and were left alone", told = told, gone = gone), true),
+        Ok(Trusted { told, gone }) => (tr_n!(*gone, "Codex trusts {told} of them now; {n} changed since this was drawn and was left alone", "Codex trusts {told} of them now; {n} changed since this was drawn and were left alone", told = told), true),
         Err(problem) => (tr_f!("Codex was not told: {problem}", problem = problem), true),
     }
 }

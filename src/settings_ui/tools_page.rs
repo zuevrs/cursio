@@ -583,7 +583,7 @@ impl SettingsView {
                                 .child({
                                     // The second line of a sentence never holds one word alone (as the hints of the other pages).
                                     let said = tr!(crate::os_words::system_words(level.what));
-                                    if narrow_rows { SharedString::from(crate::chat_states::keep_last_two(&said)) } else { SharedString::from(said.to_string()) }
+                                    if narrow_rows { SharedString::from(crate::chat_states::keep_last_two(said)) } else { SharedString::from(said.to_string()) }
                                 }),
                         ),
                 ),

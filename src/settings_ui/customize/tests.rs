@@ -297,3 +297,39 @@ fn escape_puts_away_what_is_nearest_first(cx: &mut TestAppContext) {
     assert!(escape(cx));
     assert!(!said(cx, &view).contains("customize open:"), "then the open row");
 }
+
+/// The name of a row is how a key, a reader and a script tell it from the next one: two things whose names have no letter in common with the probe's alphabet (the names of a Russian folder)
+/// are two rows, and each is a stop of its own, so that the arrows can walk past the first to the second.
+#[gpui_kit::test]
+fn things_whose_names_slug_alike_are_rows_with_names_of_their_own(cx: &mut TestAppContext) {
+    let stand = Stand::new("alike");
+    stand.skill(".claude", "ревью", "Reads a change");
+    stand.skill(".claude", "деплой", "Ships a change");
+    let (_guard, handle, view) = the_sheet(cx);
+    cx.background_executor.run_until_parked();
+    let boxes = drawn(cx, handle);
+    let seen = said(cx, &view);
+    assert!(seen.contains("customize skills: 2 ("), "two names are two rows: {seen}");
+    // A row's name, and the number that it may take after it (`customize-row-skills-thing`, `customize-row-skills-thing-2`); what is drawn inside a row has more after the name.
+    let rows: Vec<&String> = boxes
+        .0
+        .keys()
+        .filter(|name| name.strip_prefix("customize-row-skills-thing").is_some_and(|rest| rest.is_empty() || rest.strip_prefix('-').is_some_and(|number| number.parse::<u32>().is_ok())))
+        .collect();
+    assert_eq!(rows.len(), 2, "each of the two things is a row with a name of its own: {:?}", boxes.0.keys().filter(|name| name.starts_with("customize-row-")).collect::<Vec<_>>());
+    let stops: Vec<_> = rows.iter().map(|name| cx.update(|cx| view.update(cx, |view, cx| view.stop(name, cx)))).collect();
+    assert!(stops[0] != stops[1], "each row is a stop of its own");
+}
+
+/// Servers and plugins are listed by the names that their files give, so `my_tool` and `my-tool` are two rows that the stop's name keeps one name for; the first keeps the name and each next gets a number
+/// that no other row has, also where a thing is called by the number itself.
+#[test]
+fn the_names_of_stops_that_would_repeat_take_numbers_and_the_first_keeps_its_name() {
+    let names = ["my_tool", "my-tool", "My Tool", "my-tool-2", "other"];
+    let ids = customize_row_ids(names.iter().map(|name| (Sort::Servers, *name)));
+    assert_eq!(ids.len(), names.len());
+    let unique: std::collections::HashSet<&String> = ids.iter().collect();
+    assert_eq!(unique.len(), ids.len(), "no two stops are called the same: {ids:?}");
+    assert_eq!(ids[0], customize_row_id(Sort::Servers, "my_tool"), "the first keeps the name it always had");
+    assert_eq!(ids[4], customize_row_id(Sort::Servers, "other"), "a name that nothing repeats is as it was");
+}

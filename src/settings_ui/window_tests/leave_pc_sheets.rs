@@ -50,9 +50,9 @@ fn the_row_of_a_pc_is_found_and_drawn_in_the_words_of_a_pc(cx: &mut TestAppConte
     as_a_pc(|| {
         let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
         let about = cx.update(|cx| view.read(cx).searchable_of(Page::About));
-        // Mended to the new fact: the row says this Mac where the window is a Mac's and this PC where it is a PC's, as the sheet does.
+        // The name of a row is few words (`calm.rs`), so the row says `Remove from PC` where the window is a PC's, and the sheet that it opens says it in full (`Which::Mac.title()`).
         let row = about.iter().find(|row| row.0 == leave::mac_title()).expect("the page lists the row for a search, on a PC as on a Mac");
-        assert_eq!(row.0, "Remove Cursio from this PC", "the title of the row is a PC's");
+        assert_eq!(row.0, "Remove from PC", "the title of the row is a PC's");
         assert_eq!(row.3, Some(about_page::MORE_ID), "behind `More`, as on a Mac");
         assert!(row.1.contains("this PC") && mac_words_in(&row.1, &[]).is_empty(), "the line under the row is a PC's: {}", row.1);
         assert!(row.2.contains("recycle") && row.2.contains("uninstaller") && !row.2.contains("trash"), "a search finds it by what a PC calls things: {}", row.2);

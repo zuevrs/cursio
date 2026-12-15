@@ -45,13 +45,11 @@ pub use crate::design::{LG, MD, SM, XL, XS};
 pub const HAIR: f32 = 2.0;
 
 /// THE RECIPE OF A CHOICE OF A FEW WORDS, the one every row of choices of the window is drawn by (a page of Settings, the Agents list, Customize, a card): a track `SEGMENT_TRACK` high, and in it the
-/// choice that is chosen as a pill `SEGMENT_PILL` high, `SEGMENT_INSET` from the track on every side, with the corner of the track less that inset (`segment_corners`). Cursor's small segmented control is
+/// choice that is chosen as a pill, `SEGMENT_INSET` from the track on every side, with the corner of the track less that inset (`segment_corners`). Cursor's small segmented control is
 /// the same arithmetic: 24 with an 18 pill and a 3 point outline, the pill's radius the track's less 3. A choice is as high as its track, so that a hand finds it where the pill is not.
 pub const SEGMENT_TRACK: f32 = 24.0;
 /// How far the pill of a choice stands from its track, on every side.
 pub const SEGMENT_INSET: f32 = 3.0;
-/// How high the pill of the choice that is chosen is.
-pub const SEGMENT_PILL: f32 = SEGMENT_TRACK - 2.0 * SEGMENT_INSET;
 
 /// The corners of a choice of a few words: the track's (a `Control`) and its pill's, the track's less `SEGMENT_INSET` (`Form::within`), so that the line between the two is one width all the way
 /// round. The one place that says it: the track, the pill that is raised in it and the tile of a picture that is raised in its track all take theirs from here.
@@ -1165,7 +1163,7 @@ pub(crate) fn picked_page_fill(theme: &Theme, on: Tone) -> Hsla {
 }
 
 /// One choice in the row: the one that is chosen is raised in the track. What a click does is for the caller to add. It is as high as the track (`SEGMENT_TRACK`), so that a hand finds it, and what
-/// is raised or lit under the pointer is its pill (`SEGMENT_PILL`, `segment_corners`), `SEGMENT_INSET` in from the track above and below.
+/// is raised or lit under the pointer is its pill (`segment_corners`), `SEGMENT_INSET` in from the track above and below.
 ///
 /// The raised fill is the track's and not the choice's (`segment_glide`): the choice that is chosen only says where it stands, and its id says which it is, so a
 /// track that is made with no id of its own needs none. A choice that is chosen and stands in no track fills itself, as it always did.

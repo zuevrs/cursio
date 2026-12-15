@@ -287,6 +287,11 @@ fn mark_ink(mark: Mark) -> Ink {
     }
 }
 
+/// How many of the plugins need a look, said of the whole. English says `need` for every number; Russian has the verb in the form of the number (`1 из 3 требует`, `2 из 3 требуют`).
+fn plugins_need_a_look(bad: usize, total: usize) -> String {
+    tr_n!(bad, "{n} of {total} need a look", "{n} of {total} need a look", total = total)
+}
+
 impl SettingsView {
     /// The page was opened, or `Check again` was pressed: the plugins are told again from the window's list, and the computer is looked at in the background. What the
     /// page knew stays until the new look is in. A test is not given a look (it would ask the real session server): it says what the look found (`diagnostics_found`).
@@ -538,7 +543,7 @@ impl SettingsView {
         } else if bad == 0 {
             (tr_n!(lines.len(), "{n} plugin, as it should be", "All {n} plugins are as they should be"), Ink::Good)
         } else {
-            (tr_f!("{bad} of {total} need a look", bad = bad, total = lines.len()), Ink::Care)
+            (plugins_need_a_look(bad, lines.len()), Ink::Care)
         };
         more.push(row(tr!(PLUGINS_TITLE), Some((said, ink)), PLUGIN_WORDS, Control::Nothing));
         if !self.plugins.known {
@@ -784,5 +789,20 @@ impl SettingsView {
         out.push_str(&self.live_describe());
         out.push_str(&format!("  diagnostics report: {}\n", if self.diagnostics.copied { "copied" } else { "ready" }));
         out
+    }
+}
+
+#[cfg(test)]
+mod plugins_need_a_look_tests {
+    use super::*;
+
+    #[test]
+    fn the_line_of_the_plugins_that_need_a_look_has_its_russian_verb_in_the_form_of_their_number() {
+        // In Russian the verb has the form of the number: 1 требует, 2 требуют, 5 требуют, 11 требуют, 21 требует, 22 требуют.
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        for (bad, verb) in [(1, "требует"), (2, "требуют"), (5, "требуют"), (11, "требуют"), (21, "требует"), (22, "требуют")] {
+            let said = plugins_need_a_look(bad, 30);
+            assert!(said.contains(&format!("{bad} из 30 {verb} ")), "{said}");
+        }
     }
 }

@@ -89,7 +89,7 @@ impl Reading {
     pub fn may_pass(&self) -> bool {
         match self {
             Reading::Read => false,
-            Reading::Unreadable(why) => why != NOT_TEXT && why != NOT_PLAIN && *why != crate::io_words::why(&std::io::Error::from(std::io::ErrorKind::NotFound)),
+            Reading::Unreadable(why) => *why != tr!(NOT_TEXT) && *why != tr!(NOT_PLAIN) && *why != crate::io_words::why(&std::io::Error::from(std::io::ErrorKind::NotFound)),
         }
     }
 }
@@ -448,20 +448,21 @@ fn find(world: &World, cards_here: &[&VendorSpec]) -> Finding {
 // ---- reading a head -----------------------------------------------------------------------------------------------------------------
 
 /// What `head` says of a file that is not a plain file and of one that holds a zero byte: it is said of the file, and not of the moment (`Reading::may_pass`).
-const NOT_PLAIN: &str = "is not a plain file";
-const NOT_TEXT: &str = "is not text";
+/// The words are the window's, so that a reading is compared with them as they are said (`tr!` of the same constant).
+const NOT_PLAIN: &str = tr_const!("is not a plain file");
+const NOT_TEXT: &str = tr_const!("is not text");
 
 /// The head of a file: at most `MOST_HEAD` bytes, as text. Only a plain file is opened (a pipe would be waited for), and a file that holds a zero
 /// byte is no text.
 fn head(path: &Path) -> Result<String, String> {
     let meta = std::fs::metadata(path).map_err(|error| crate::io_words::why(&error))?;
     if !meta.is_file() {
-        return Err(NOT_PLAIN.to_string());
+        return Err(tr!(NOT_PLAIN).to_string());
     }
     let mut bytes = Vec::with_capacity(MOST_HEAD);
     File::open(path).and_then(|file| file.take(MOST_HEAD as u64).read_to_end(&mut bytes)).map_err(|error| crate::io_words::why(&error))?;
     if bytes.contains(&0) {
-        return Err(NOT_TEXT.to_string());
+        return Err(tr!(NOT_TEXT).to_string());
     }
     // A head that was cut inside a letter ends in the mark that says so; what is shown never does.
     Ok(String::from_utf8_lossy(&bytes).trim_end_matches('\u{fffd}').to_string())
@@ -682,10 +683,10 @@ fn read_small_text(path: &Path) -> Result<Option<String>, String> {
         Err(error) => return Err(crate::io_words::why(&error)),
     };
     if !meta.is_file() {
-        return Err("is not a plain file".to_string());
+        return Err(tr!(NOT_PLAIN).to_string());
     }
     if meta.len() > MOST_JSON {
-        return Err(format!("is bigger than {} MB", MOST_JSON / (1024 * 1024)));
+        return Err(tr_f!("is bigger than {} MB", MOST_JSON / (1024 * 1024)));
     }
     crate::os_fs::read_text(path).map(Some).map_err(|error| crate::io_words::why(&error))
 }
@@ -693,7 +694,7 @@ fn read_small_text(path: &Path) -> Result<Option<String>, String> {
 /// A JSON file's value, or none when the file is not there, or why it cannot be had.
 fn read_json(path: &Path) -> Result<Option<Value>, String> {
     let Some(text) = read_small_text(path)? else { return Ok(None) };
-    serde_json::from_str(&text).map(Some).map_err(|_| "is not valid JSON".to_string())
+    serde_json::from_str(&text).map(Some).map_err(|_| tr!("is not valid JSON").to_string())
 }
 
 /// The file's JSON, or a note that says why it is not read.
@@ -862,21 +863,22 @@ fn hook_events(world: &World, card: &VendorSpec, spot: &Spot, here: &[VendorId],
 fn hooked_line(hooked: &crate::install::Hooked) -> (bool, String) {
     use crate::install::Hooked;
     match hooked {
-        Hooked::NotHere => (false, "Not here".to_string()),
-        Hooked::No => (false, "Not set up".to_string()),
-        Hooked::Partly(have, total) => (true, format!("{have} of {total} events set up")),
-        Hooked::Untrusted(count) => (true, format!("{count} events set up, not trusted by the agent yet")),
+        Hooked::NotHere => (false, tr!("Not here").to_string()),
+        Hooked::No => (false, tr!("Not set up").to_string()),
+        Hooked::Partly(have, total) => (true, tr_n!(*total, "{have} of {n} event set up", "{have} of {n} events set up", have = have)),
+        Hooked::Untrusted(count) => (true, tr_n!(*count, "{n} event set up, not trusted by the agent yet", "{n} events set up, not trusted by the agent yet")),
+        // The table's one row for `Set up` is the act (the word of the button); the state needs a word of its own, and this line stays as it was written until the table has one.
         Hooked::Yes => (true, "Set up".to_string()),
-        Hooked::Old => (true, "An older Cursio's extension is there".to_string()),
-        Hooked::Unreadable(_) => (false, "Its settings cannot be read".to_string()),
+        Hooked::Old => (true, tr!("An older Cursio's extension is there").to_string()),
+        Hooked::Unreadable(_) => (false, tr!("Its settings cannot be read").to_string()),
     }
 }
 
 fn cursio_status(card: &VendorSpec, set: bool, note: String) -> Entry {
     Entry {
         kind: Kind::Hooks,
-        name: "Cursio status".to_string(),
-        about: "Tells the rail when an agent starts, asks or ends a turn".to_string(),
+        name: tr!("Cursio status").to_string(),
+        about: tr!("Tells the rail when an agent starts, asks or ends a turn").to_string(),
         scope: Scope::User,
         source: Source::Cursio,
         agent: Some(card.id),
@@ -897,7 +899,7 @@ fn hooks_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec<E
         out.push(cursio_status(card, set, line));
     } else if card.first_screen.tells_by_itself {
         // omp tells Cursio how it is by itself: it needs no hook.
-        out.push(cursio_status(card, true, "Needs none: it tells Cursio by itself".to_string()));
+        out.push(cursio_status(card, true, tr!("Needs none: it tells Cursio by itself").to_string()));
     }
     if let Some(place) = card.customize.hooks.place() {
         for spot in place.spots {
@@ -942,7 +944,7 @@ fn plugin_list(world: &World, card: &VendorSpec, spot: &Spot, here: &[VendorId],
             settings.extend(files.iter().flatten());
         }
         let on = plugin_is_on(&settings, key);
-        let from = if market.is_empty() { String::new() } else { format!("From {market}") };
+        let from = if market.is_empty() { String::new() } else { tr_f!("From {}", market) };
         let about = if on || version.is_empty() {
             from
         } else if from.is_empty() {
@@ -987,7 +989,7 @@ fn plugin_cache(world: &World, card: &VendorSpec, spot: &Spot, here: &[VendorId]
             out.push(Entry {
                 kind: Kind::Plugins,
                 name: clean(&name, MOST_NAME),
-                about: clean(&format!("From {market}"), MOST_ABOUT),
+                about: clean(&tr_f!("From {}", market), MOST_ABOUT),
                 scope: Scope::User,
                 source: Source::Plugin,
                 agent: Some(card.id),

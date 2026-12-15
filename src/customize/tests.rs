@@ -499,3 +499,67 @@ fn a_native_item_does_not_hold_the_text_of_its_file_and_reads_it_when_it_is_aske
     assert_eq!(item.body(), "");
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Whether `words` has a letter of the Russian alphabet in it: they are the window's words, and not English that the code wrote itself.
+fn speaks_russian(words: &str) -> bool {
+    words.chars().any(|letter| ('\u{430}'..='\u{44f}').contains(&letter))
+}
+
+#[test]
+fn what_cursios_own_row_of_hooks_says_is_said_in_the_language_of_the_window() {
+    use crate::install::Hooked;
+    let dir = folder("hooks-words");
+    let home = dir.join("home");
+    fs::create_dir_all(of(VendorId::Claude, &home)).unwrap();
+    fs::create_dir_all(of(VendorId::Omp, &home)).unwrap();
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let list = read(&world(&home, None));
+    let status: Vec<&Entry> = list.entries[Kind::Hooks.index()].iter().filter(|entry| entry.source == Source::Cursio).collect();
+    assert!(status.iter().any(|entry| entry.agent == Some(VendorId::Claude)) && status.iter().any(|entry| entry.agent == Some(VendorId::Omp)), "{status:?}");
+    for entry in &status {
+        for words in [&entry.name, &entry.about, &entry.note] {
+            assert!(speaks_russian(words), "{:?}: {words:?}", entry.agent);
+        }
+    }
+    // Each way that the line of the row can stand but one: how an agent that has them all stands (`Hooked::Yes`) is one word that the window has for a button as well.
+    for hooked in [Hooked::NotHere, Hooked::No, Hooked::Partly(1, 5), Hooked::Untrusted(2), Hooked::Old, Hooked::Unreadable("x".to_string())] {
+        let (_, line) = hooked_line(&hooked);
+        assert!(speaks_russian(&line), "{hooked:?}: {line:?}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn where_a_plugin_comes_from_is_said_in_the_language_of_the_window() {
+    let dir = folder("market-words");
+    let home = dir.join("home");
+    put(
+        &of(VendorId::Claude, &home).join("plugins/installed_plugins.json"),
+        r#"{ "version": 2, "plugins": { "context-mode@market": [ { "scope": "user", "version": "1.2.3" } ] } }"#,
+    );
+    fs::create_dir_all(of(VendorId::Cursor, &home).join("plugins/cache/market/helper")).unwrap();
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let list = read(&world(&home, None));
+    for name in ["context-mode", "helper"] {
+        let about = &named(&list, Kind::Plugins, name).about;
+        assert!(speaks_russian(about), "{name}: {about:?}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn what_is_wrong_with_a_file_that_is_read_is_told_in_the_language_of_the_window() {
+    let dir = folder("wrong-words");
+    let home = dir.join("home");
+    let file = of(VendorId::Omp, &home).join("mcp.json");
+    put(&file, "{ not json");
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let world = world(&home, None);
+    let list = read(&world);
+    let shown = world.tilde(&file);
+    let told: Vec<&Note> = list.notes.iter().filter(|note| note.kind == Kind::Servers && note.agent == Some(VendorId::Omp)).collect();
+    assert_eq!(told.len(), 1, "{:?}", list.notes);
+    let why = told[0].text.strip_prefix(shown.as_str()).unwrap_or(&told[0].text);
+    assert!(speaks_russian(why), "{why:?} is what is said of {shown}");
+    let _ = fs::remove_dir_all(&dir);
+}

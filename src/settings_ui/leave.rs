@@ -804,6 +804,15 @@ fn lead_says(which: Which, stage: Stage, pc: bool) -> Option<&'static str> {
     })
 }
 
+/// What the head of the agents' sheet says when it is done: that Cursio is out of every agent, or out of how many of them while the rest are told below.
+fn out_words(out: usize, all: usize) -> String {
+    if out == all {
+        tr_n!(all, "Cursio is out of {n} agent.", "Cursio is out of all {n} agents.")
+    } else {
+        tr_n!(all, "Cursio is out of {out} of the {n} agent; the rest are below.", "Cursio is out of {out} of the {n} agents; the rest are below.", out = out)
+    }
+}
+
 /// What stands over the one button at the foot of the sheet of the Mac or of a PC, and what the button says, from what the button does (`last`), whether the act before it failed (`failed`),
 /// whether it is being done now (`leaving`) and which system the sheet speaks for (`pc`). The line says, before the button is pressed, which of its ways this copy has: the app to the Trash,
 /// the uninstaller that Setup left, or the folder of an unpacked zip to the Recycle Bin; and what is left to the person where nothing here may move it.
@@ -1094,12 +1103,7 @@ impl SettingsView {
             Stage::Done if agents => {
                 let out = sheet.verdicts.iter().filter(|verdict| verdict.why.is_none()).count();
                 let all = sheet.verdicts.len();
-                let (ink, words) = if out == all {
-                    (theme.ok, tr_n!(all, "Cursio is out of {n} agent.", "Cursio is out of all {n} agents."))
-                } else {
-                    (theme.danger, tr_f!("Cursio is out of {out} of the {all} agents; the rest are below.", out = out, all = all))
-                };
-                subs.push(say(ink, &words));
+                subs.push(say(if out == all { theme.ok } else { theme.danger }, &out_words(out, all)));
                 middle.extend(self.leave_verdicts(sheet, false));
                 buttons.push(close(self, tr!("Done"), cx));
             }

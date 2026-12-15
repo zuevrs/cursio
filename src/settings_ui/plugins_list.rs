@@ -53,6 +53,11 @@ pub(super) fn offer(installed: bool, behind: bool, installing: bool, updating: b
     }
 }
 
+/// Whether the line under a plugin's name was cut where it is drawn there (`calm::cut_hint`, which gives a language with longer words more room): the open line says it whole only then.
+fn cut_under_the_name(line: &str) -> bool {
+    calm::cut_hint(line) != line
+}
+
 impl SettingsView {
     /// The installed plugins as one card of lines.
     pub(super) fn plugins_installed(&self, window: &Window, cx: &mut Context<Self>) -> Item {
@@ -206,7 +211,7 @@ impl SettingsView {
             }
         }
         // What went wrong stands under the name already, and here whole only when that line had to be cut; then what a plugin that changed has to say, and why this Cursio will not turn it on.
-        if let Some(line) = plugin_words::failure_line(&plugin.status).filter(|line| line.chars().count() > calm::HINT_CHARS_MOST) {
+        if let Some(line) = plugin_words::failure_line(&plugin.status).filter(|line| cut_under_the_name(line)) {
             detail = detail.child(div().text_color(theme.danger).child(SharedString::from(line)));
         }
         if matches!(plugin.status, PluginStatus::NeedsApproval) {
@@ -446,3 +451,23 @@ pub(super) const CHECK_WORDS: &str = "plugins check updates outdated newer repos
 pub(super) const AUTHORS_WORDS: &str = "plugins plugin authors author write writing docs documentation guide places place limits permission capabilities manifest luau api";
 /// The page of the docs that tells a plugin's author everything: the manifest, the code's entry points and the places of the window a plugin may fill.
 pub(super) const AUTHORS_FILE: &str = "docs/plugins.md";
+
+#[cfg(test)]
+mod cut_under_the_name_tests {
+    use super::*;
+    use crate::i18n::Lang;
+    use crate::testkit::i18n::forced::speak;
+
+    /// A failure is told under the plugin's name, cut by `cut_hint` for the language of the window, and again whole in the open line only where that cut took something away.
+    #[test]
+    fn the_open_line_of_a_plugin_tells_what_failed_again_only_where_the_line_under_its_name_was_cut() {
+        for lang in [Lang::En, Lang::Ru] {
+            let _speaking = speak(lang);
+            for letters in 1..=3 * calm::HINT_CHARS_MOST {
+                let line = "x".repeat(letters);
+                let cut = calm::cut_hint(&line).ends_with('\u{2026}');
+                assert_eq!(cut_under_the_name(&line), cut, "{lang:?}, a line of {letters} letters: the line under the name was cut: {cut}");
+            }
+        }
+    }
+}

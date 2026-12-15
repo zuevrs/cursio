@@ -108,6 +108,25 @@ fn customize_row_id(sort: Sort, name: &str) -> String {
     format!("customize-row-{}-{}", sort.slug(), crate::probe::slug(name, || "thing".to_string()))
 }
 
+/// The names of the stops of a list of rows, one for each row and no two alike. A name is kept to its letters and digits for the stop (`customize_row_id`), so two things can come out as one
+/// (`my_tool` and `my-tool`, or two names that have no letter of the alphabet in them), and a keyboard that walks the list by the names of its stops cannot pass the first of two stops that
+/// are called the same. The first keeps its name, and each next one that would repeat a name takes a number after it.
+fn customize_row_ids<'a>(rows: impl IntoIterator<Item = (Sort, &'a str)>) -> Vec<String> {
+    let mut taken = std::collections::HashSet::new();
+    rows.into_iter()
+        .map(|(sort, name)| {
+            let first = customize_row_id(sort, name);
+            let mut id = first.clone();
+            let mut number = 2;
+            while !taken.insert(id.clone()) {
+                id = format!("{first}-{number}");
+                number += 1;
+            }
+            id
+        })
+        .collect()
+}
+
 /// Names in a sentence: `A`, `A and B`, `A, B and C`.
 pub(super) fn join_names(names: &[&str]) -> String {
     match names {
@@ -150,6 +169,9 @@ impl Ticks {
     }
 }
 
+/// What narrowed a list when it was last drawn: its kind, its agent, its places and what was typed.
+type NarrowedBy = (Sort, Option<VendorId>, Ticks, String);
+
 /// What the view remembers between frames.
 pub(super) struct CustomizePage {
     /// What was read, and when to read again (`customize::policy`).
@@ -176,7 +198,7 @@ pub(super) struct CustomizePage {
     list_scroll: ScrollHandle,
     detail_scroll: ScrollHandle,
     /// What narrowed the list when it was last drawn: a list that is narrowed to something else starts at its top.
-    narrowed_by: std::cell::RefCell<Option<(Sort, Option<VendorId>, Ticks, String)>>,
+    narrowed_by: std::cell::RefCell<Option<NarrowedBy>>,
     search: Entity<Field>,
     _typing: Subscription,
     /// The row that is open: its kind and its name.

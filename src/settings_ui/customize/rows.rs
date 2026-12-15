@@ -114,11 +114,10 @@ impl SettingsView {
         }
     }
 
-    /// The agents that read a row, as marks: the first few of them, and how many more. A mark says whose it is where the pointer rests on it.
-    fn customize_marks(&self, row: &Thing<'_>) -> Div {
+    /// The agents that read a row, as marks: the first few of them, and how many more. A mark says whose it is where the pointer rests on it. `id` is the name of the row's stop.
+    fn customize_marks(&self, row: &Thing<'_>, id: &str) -> Div {
         let theme = self.theme;
         let more = row.agents.len().saturating_sub(MARKS_MOST);
-        let id = customize_row_id(row.kind, &row.name);
         div()
             .flex_none()
             .flex()
@@ -132,10 +131,12 @@ impl SettingsView {
     }
 
     /// One row: the words, and at the right the agents that have it (with one agent picked, how that agent has it, and the link to that agent's own screen where it manages the kind).
-    /// A press on it opens the thing beside the list, and a second press puts it away.
+    /// A press on it opens the thing beside the list, and a second press puts it away. `id` is the name of its stop, one that no other row of the list has (`customize_row_ids`).
+    #[allow(clippy::too_many_arguments)]
     fn customize_row(
         &self,
         row: &Thing<'_>,
+        id: &str,
         here: &[VendorId],
         list: Option<(Rc<Vec<String>>, bool)>,
         reading: bool,
@@ -144,7 +145,6 @@ impl SettingsView {
     ) -> AnyElement {
         let theme = self.theme;
         let sort = row.kind;
-        let id = customize_row_id(sort, &row.name);
         let open = self.customize.open.as_ref().is_some_and(|(open_sort, name)| *open_sort == sort && *name == row.name);
         let name = row.name.clone();
         let lines = self.customize_lines(row, here);
@@ -162,9 +162,9 @@ impl SettingsView {
         };
         // With ONE agent picked (or one on the computer) the room goes to the link that the agent's own screen is for: `Manage with /mcp` starts the agent where it manages this kind,
         // so that a person who wants to turn one of its servers off does not open the row first.
-        let manage = only.filter(|_| !open).and_then(|agent| manage_word(agent, sort, &row.source, row.agents.contains(&agent)).map(|word| self.customize_manage(agent.spec(), word, &id, cx)));
+        let manage = only.filter(|_| !open).and_then(|agent| manage_word(agent, sort, &row.source, row.agents.contains(&agent)).map(|word| self.customize_manage(agent.spec(), word, id, cx)));
         // A server that one agent alone has, and that the agent's file can switch, ends in its switch.
-        let flip = (!open).then(|| self.customize_row_switch(row, &id, cx)).flatten();
+        let flip = (!open).then(|| self.customize_row_switch(row, id, cx)).flatten();
         let muted = flip.is_some() && row.entries.iter().all(|entry| entry.switch.state() == Some(false));
         let marks = div()
             .flex_none()
@@ -172,12 +172,12 @@ impl SettingsView {
             .items_center()
             .gap(px(controls::SM))
             .children(manage)
-            .children(cross.then(|| self.customize_marks(row)))
+            .children(cross.then(|| self.customize_marks(row, id)))
             .children(quiet.filter(|_| !cross).map(|word| div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(word))))
             .children(flip)
             .children(narrow.then(|| glyph(assets::CHEVRON_RIGHT, controls::ICON_SMALL, theme.text_faint)));
         let press = div()
-            .id(SharedString::from(id.clone()))
+            .id(SharedString::from(id.to_string()))
             .w_full()
             .min_h(px(ROW_H))
             .px(px(controls::MD))
@@ -204,9 +204,9 @@ impl SettingsView {
                 cx.notify();
             }));
         // The press is a stop of the Tab key and of the arrows (`row_stop_in`), so that a hand that stays on the keyboard can open a row; to a reader it is a button that says what the row is.
-        let press = self.row_stop_in(press, &id, list, cx);
+        let press = self.row_stop_in(press, id, list, cx);
         let press = named(press, {
-            let id = id.clone();
+            let id = id.to_string();
             move || id
         });
         if reading { reader::pressed(press, self.customize_spoken(row, here, fault), open) } else { press.into_any_element() }
@@ -221,14 +221,14 @@ impl SettingsView {
         self.customize.quiet.settle(None, crate::widgets::now());
         let shown: Vec<&Thing<'_>> = rows.iter().take(MOST_ROWS).collect();
         // The rows are stops of the Tab key and the arrows, Home and End walk them; the one that the keyboard was last on is where the Tab key stops.
-        let ids: Rc<Vec<String>> = Rc::new(shown.iter().map(|row| customize_row_id(row.kind, &row.name)).collect());
+        let ids: Rc<Vec<String>> = Rc::new(customize_row_ids(shown.iter().map(|row| (row.kind, row.name.as_str()))));
         if let Some(on) = ids.iter().position(|id| self.stop(id, cx).is_focused(window)) {
             self.customize.cursor.set(on);
         }
         let current = self.customize.cursor.get().min(shown.len().saturating_sub(1));
         let mut drawn: Vec<AnyElement> = Vec::new();
         for (ix, row) in shown.iter().enumerate() {
-            let line = self.customize_row(row, here, Some((ids.clone(), ix == current)), reading, narrow, cx);
+            let line = self.customize_row(row, &ids[ix], here, Some((ids.clone(), ix == current)), reading, narrow, cx);
             drawn.push(if reading { reader::item(line, ("customize-item", ix), ix, shown.len()) } else { line });
         }
         let cut = (rows.len() > MOST_ROWS).then(|| tr_f!("Showing the first {MOST_ROWS} of {}. Search to narrow them.", rows.len(), MOST_ROWS = MOST_ROWS));

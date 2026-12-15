@@ -15,6 +15,7 @@ const CHIP_MARK: f32 = 16.0;
 
 impl SettingsView {
     /// The strip, with what it needs to say the numbers: the list that was read (none while it is read), what narrows it, the kinds that have a tab, and whether the window is narrow.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn customize_strip(&self, list: Option<&Customize>, look: &Look, sorts: &[Sort], narrow: bool, carries: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let here: &[VendorId] = list.map(|list| list.here.as_slice()).unwrap_or_default();

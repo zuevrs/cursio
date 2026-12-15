@@ -411,7 +411,7 @@ mod tests {
                 assert!((x - SCREEN.0 / 2.0).abs() < 1.0, "{value:?} stands in the middle column of the picture, and its box is at {x}");
             }
             // The word that names the place, which the probe of its press is made of, is the word the file has for the value.
-            let named = probe::slug(PLACES[at].1, || String::new());
+            let named = probe::slug(PLACES[at].1, String::new);
             assert_eq!(named, value.word().replace('_', "-"), "{value:?} is named {named:?} in the picture");
         }
     }

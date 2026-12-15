@@ -59,3 +59,34 @@ fn the_line_after_a_press_says_what_was_done_and_says_so_when_a_hook_was_not_wha
     assert_eq!(words, "Codex was not told: is not valid TOML");
     assert!(bad);
 }
+
+#[test]
+fn the_lines_that_say_the_next_session_say_the_one_word_of_the_window_for_a_session() {
+    // The same English words, `from its next session`, are said by the card of the hooks and by the tip of a server's switch: the table has one word for a session, and both rows use it.
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    for text in [
+        "Codex trusts it now. A Codex that is open runs it from its next session",
+        "Codex trusts {count} programs now. A Codex that is open runs them from its next session",
+        "{agent} reads its servers when it starts, so this counts from its next session",
+    ] {
+        let said = crate::i18n::text(text);
+        assert_ne!(said, text, "{text}: it has a row");
+        assert!(said.contains("сесси") && !said.contains("сеанс"), "{said}");
+    }
+}
+
+#[test]
+fn the_line_that_says_how_many_changed_has_its_verb_in_the_form_of_that_number() {
+    // One program that changed "was" left alone, and several "were".
+    let _english = crate::testkit::i18n::forced::speak(crate::i18n::Lang::En);
+    let (one, bad) = said_after(&Ok(Trusted { told: 2, gone: 1 }));
+    assert!(one.contains("1 changed") && one.contains("was left alone") && bad, "{one}");
+    let (two, _) = said_after(&Ok(Trusted { told: 2, gone: 2 }));
+    assert!(two.contains("2 changed") && two.contains("were left alone"), "{two}");
+    // In Russian the verb has the form of the number: 1 изменилась, 2 изменились, 5 изменились, 11 изменились, 21 изменилась, 22 изменились.
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    for (gone, verb) in [(1, "изменилась"), (2, "изменились"), (5, "изменились"), (11, "изменились"), (21, "изменилась"), (22, "изменились")] {
+        let (said, _) = said_after(&Ok(Trusted { told: 2, gone }));
+        assert!(said.contains(&format!("{gone} {verb} ")), "{said}");
+    }
+}
