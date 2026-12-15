@@ -1,7 +1,8 @@
 //! The message a Thread was read at comes back after a trip to the agent's own screen even when the Thread that comes back is told the conversation WITHOUT the rows that
 //! only the window has (`reading_place::keep_for`). The Thread that is left has the end of each turn among its rows (a `Footer` after every answer), the record of the session
 //! has not, so the number of an item in one list is a later message in the other: a reader at the third message came back at the fifth (found by the night audit of the
-//! switch, cell `j-T`, `switch_cells/`: twelve turns, six turns of the wheel up from the end, and the Thread came back one turn and more below where it was).
+//! switch, cell `j-T`, `switch_cells/`: twelve turns, six turns of the wheel up from the end, and the Thread came back one turn and more below where it was). It does so too when
+//! the record has more at its end than the list that was left, said at the agent's own screen, with the same words in it.
 
 use super::*;
 use crate::chat::{Event, How};
@@ -20,7 +21,22 @@ fn lived(count: usize) -> Vec<Event> {
 
 /// The same `count` turns as the agent's record tells them to a Thread that comes back: the messages and the answers, and no end of a turn.
 fn told_again(count: usize) -> Vec<Event> {
-    lived(count).into_iter().filter(|event| !matches!(event, Event::Done { .. })).collect()
+    without_ends(lived(count))
+}
+
+fn without_ends(events: Vec<Event>) -> Vec<Event> {
+    events.into_iter().filter(|event| !matches!(event, Event::Done { .. })).collect()
+}
+
+/// `count` turns that say the same words each time, as the window lives them: the same message of the person, the same short answer and the end of the turn.
+fn repeated(count: usize) -> Vec<Event> {
+    let mut said = Vec::new();
+    for _ in 0..count {
+        said.push(Event::User { text: "yes".to_string(), queued: false, files: Vec::new() });
+        said.push(Event::Said { text: "Done.".to_string(), fresh: true });
+        said.push(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
+    }
+    said
 }
 
 fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
@@ -95,4 +111,36 @@ fn the_message_that_was_read_is_found_again_in_a_conversation_told_without_the_e
     let wrong = cx.update(|cx| terminal.read(cx).chat().expect("a conversation").describe()[at].clone());
     assert_ne!(wrong, was, "the item with the number that was kept (item {at}) says `{wrong}` in this list, so only the words of the message can bring the reader back");
     assert_eq!(said, was, "the Thread came back at item {now} (`{said}`) and the reader was at item {at} (`{was}`)");
+}
+
+#[gpui_kit::test]
+fn the_message_that_was_read_is_found_again_when_the_person_went_on_at_the_agents_screen_and_said_the_same_words(cx: &mut TestAppContext) {
+    // Twelve turns that all say the same words, as the Thread lived them: the reader goes up from the end until the top of the list is in the middle of them (the steps of the
+    // wheel are small, as above, so that no row is skipped over).
+    let (guard, handle, terminal, view) = chat_window(cx, true, repeated(12));
+    size_to(cx, handle, 1280.0, 560.0);
+    let mut gone = 0;
+    let at = loop {
+        wheel_up(cx, handle, 60.0);
+        gone += 1;
+        let (place, _) = read_at(&view, &terminal, cx).expect("away from the end the Thread says where it is read");
+        if place <= 12 || gone == 60 {
+            break place;
+        }
+    };
+    assert!((6..=12).contains(&at), "the reader stands in the middle of the Thread, at item {at}");
+    cx.update(|cx| keep_for("s1", Some(at), terminal.read(cx).chat()));
+    drop(guard);
+
+    // The person went on at the agent's own screen and said the same words three times more, so the record that the Thread is told has three turns at its end that the Thread did
+    // not have, and no end of a turn. Every message says `yes`: only the turn tells which one was read.
+    let mut told = repeated(12);
+    told.extend(repeated(3));
+    let (_guard, handle, terminal, view) = chat_window(cx, true, without_ends(told));
+    size_to(cx, handle, 1280.0, 560.0);
+    cx.update(|cx| terminal.update(cx, |_, cx| cx.notify()));
+    settle(cx, handle);
+    let (now, _) = read_at(&view, &terminal, cx).expect("the Thread came back to the message that was read, not to its end");
+    // The list that was left has three rows for each turn (the message, the answer, the end of the turn) and the record has two.
+    assert_eq!(now / 2, at / 3, "the Thread came back at item {now}, turn {} of the record, and the reader was at item {at}, turn {}", now / 2, at / 3);
 }

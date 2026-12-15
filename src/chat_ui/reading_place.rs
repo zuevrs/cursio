@@ -11,17 +11,23 @@
 //! message there (a reader at the third message came back at the fifth, found by the night audit of the switch, `night_switch_thread_terminal`). So the
 //! place goes with what the message at (or before) the top said (`Anchor`), and the Thread that comes back looks for that message by its words once
 //! the conversation is told, and goes by the number only where no message says the same.
+//!
+//! The same words may be said again, and the person may have gone on at the agent's own screen, so the conversation that is told when the Thread comes back has more at its
+//! end, and a `yes` there is not the `yes` that was read. A message is the very one when it says the same and the same conversation stands before it (`Told::lead`): what
+//! came after the trip is at the end and is not counted against it. Where the telling does not begin as the list that was left did (its older turns are not told, an earlier
+//! answer is worded otherwise) nothing before the message can say that, and it is found by how many rows after it say the same, counted from the end, as it always was.
 
 use super::*;
 use std::hash::{Hash, Hasher};
 
 /// What a message said, to be found again in the conversation as the next telling has it: whether it is a message of the person or an answer, what it said
-/// (trimmed; as a hash, for an answer can be long and only has to be the same), and how many rows after it say the same (a `yes` that is said again), so
-/// that the one that was read is found and not one of the others.
+/// (trimmed; as a hash, for an answer can be long and only has to be the same), what was said before it (`lead`, one hash of all of it, so that no message is kept
+/// whole) and how many rows after it say the same (a `yes` that is said again), so that the one that was read is found and not one of the others.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Anchor {
     user: bool,
     words: u64,
+    lead: u64,
     later: usize,
 }
 
@@ -100,18 +106,49 @@ fn said_of(item: &Item) -> Option<(bool, u64)> {
     Some((user, hasher.finish()))
 }
 
+/// What a row says (`said_of`) and what was said before it: `lead` is one hash of every message before the row, in order, so that a message that is said again is another
+/// message, and the same message in another telling of the conversation has the same `lead` when that telling begins as the first one did.
+#[derive(Clone, Copy)]
+struct Told {
+    user: bool,
+    words: u64,
+    lead: u64,
+}
+
+impl Told {
+    fn says(&self, user: bool, words: u64) -> bool {
+        self.user == user && self.words == words
+    }
+}
+
+/// `said_of` for each row of `items`, with what was said before it. It is one look through the rows, the hash of what came before a row going on from the row before it:
+/// no row is compared with another, and no message is kept.
+fn told_of(items: &[Item]) -> Vec<Option<Told>> {
+    let mut lead = std::collections::hash_map::DefaultHasher::new();
+    items
+        .iter()
+        .map(|item| {
+            let (user, words) = said_of(item)?;
+            let told = Told { user, words, lead: lead.finish() };
+            (user, words).hash(&mut lead);
+            Some(told)
+        })
+        .collect()
+}
+
 /// The messages that the place `item` of `items` is looked for by in another telling of the conversation: the nearest message at or before it (the first after it
 /// when none is before), and the nearest message of the person at or before it when that is another one, for an answer that the record words differently.
 /// None where the list has no message.
 fn anchors_at(items: &[Item], item: usize) -> Vec<Anchor> {
-    let said: Vec<Option<(bool, u64)>> = items.iter().map(said_of).collect();
+    let said = told_of(items);
     let item = item.min(said.len().saturating_sub(1));
     let nearest = (0..=item).rev().find(|&at| said.get(at).is_some_and(Option::is_some)).or_else(|| (item + 1..said.len()).find(|&at| said[at].is_some()));
-    let person = (0..=item).rev().find(|&at| said.get(at).is_some_and(|row| row.is_some_and(|(user, _)| user)));
+    let person = (0..=item).rev().find(|&at| said.get(at).is_some_and(|row| row.is_some_and(|row| row.user)));
     let mut anchors = Vec::new();
     for at in [nearest, person].into_iter().flatten() {
-        let Some((user, words)) = said[at] else { continue };
-        let anchor = Anchor { user, words, later: said[at + 1..].iter().filter(|row| **row == Some((user, words))).count() };
+        let Some(row) = said[at] else { continue };
+        let later = said[at + 1..].iter().filter(|other| other.is_some_and(|other| other.says(row.user, row.words))).count();
+        let anchor = Anchor { user: row.user, words: row.words, lead: row.lead, later };
         if !anchors.contains(&anchor) {
             anchors.push(anchor);
         }
@@ -119,17 +156,23 @@ fn anchors_at(items: &[Item], item: usize) -> Vec<Anchor> {
     anchors
 }
 
-/// Where the item that the `anchors` say stands in `items`, as that conversation is told now: the first anchor that finds its message wins. A message is found by what it
-/// said and by how many rows after it say the same, counted from the end of the conversation, which is where two tellings of one session agree.
+/// Where the item that the `anchors` say stands in `items`, as that conversation is told now: the first anchor that finds its message wins. A message is found as the very one
+/// when it says the same and the same conversation stands before it (`Told::lead`), whatever was said after the list was left: the person may have gone on at the agent's own screen,
+/// and what is told at the end now is not counted against it. Where no message stands so (the older turns are not told, an earlier answer is worded otherwise), it is found by what
+/// it said and by how many rows after it say the same, counted from the end of the conversation, which is where two tellings of one session agree.
 fn find_in(anchors: &[Anchor], items: &[Item]) -> Option<usize> {
     if anchors.is_empty() {
         return None;
     }
-    let said: Vec<Option<(bool, u64)>> = items.iter().map(said_of).collect();
+    let said = told_of(items);
     anchors.iter().find_map(|anchor| {
+        let very_one = said.iter().position(|row| row.is_some_and(|row| row.says(anchor.user, anchor.words) && row.lead == anchor.lead));
+        if very_one.is_some() {
+            return very_one;
+        }
         let mut later = 0;
         for at in (0..said.len()).rev() {
-            if said[at] == Some((anchor.user, anchor.words)) {
+            if said[at].is_some_and(|row| row.says(anchor.user, anchor.words)) {
                 if later == anchor.later {
                     return Some(at);
                 }
@@ -286,5 +329,124 @@ mod tests {
         // A conversation that is shorter than it was has no such message: it stays at its end.
         assert_eq!(come_back(18, true, false, 18, 18), Come::Drop);
         assert_eq!(come_back(0, true, false, 0, 0), Come::Drop);
+    }
+
+    fn user(words: &str) -> Item {
+        Item::User { text: words.to_string(), queued: false, files: Vec::new() }
+    }
+
+    /// A message of the person that still waits to be sent.
+    fn waiting(words: &str) -> Item {
+        Item::User { text: words.to_string(), queued: true, files: Vec::new() }
+    }
+
+    fn said(words: &str) -> Item {
+        Item::Said(words.to_string())
+    }
+
+    fn footer() -> Item {
+        Item::Footer { how: crate::chat::How::Fine, words: String::new(), secs: 0 }
+    }
+
+    /// The list that was left, as the test of the words of the message at the top has it: the end of each turn between the messages, and the same `yes` said in two turns.
+    fn left_list() -> Vec<Item> {
+        vec![user("yes"), said("one"), footer(), user("yes"), said("two"), footer(), user("go on"), said("three"), footer()]
+    }
+
+    /// The conversation as the record of that session tells it to the Thread that comes back: the same messages, no end of a turn.
+    fn told_list() -> Vec<Item> {
+        vec![user("yes"), said("one"), user("yes"), said("two"), user("go on"), said("three")]
+    }
+
+    #[test]
+    fn a_message_of_the_person_said_again_after_the_trip_is_not_taken_for_the_one_that_was_read() {
+        let left = left_list();
+        // The person went on at the agent's own screen and said `yes` once more: the record that comes back has that turn at its end.
+        let mut told = told_list();
+        told.extend([user("yes"), said("new answer")]);
+        assert_eq!(find_in(&anchors_at(&left, 0), &told), Some(0), "the first `yes` is still the first, though two more are said after it");
+        assert_eq!(find_in(&anchors_at(&left, 3), &told), Some(2), "the second `yes` is the one that was read, and not the one said after the trip");
+        // Nothing said again, nothing to tell apart: the messages that are said once are found where they stood.
+        assert_eq!(find_in(&anchors_at(&left, 6), &told), Some(4));
+        assert_eq!(find_in(&anchors_at(&left, 7), &told), Some(5));
+    }
+
+    #[test]
+    fn an_answer_said_again_after_the_trip_is_not_taken_for_the_one_that_was_read() {
+        let left = left_list();
+        // The same answer, said again in a turn that came after the trip, which began with a `yes` too.
+        let mut told = told_list();
+        told.extend([user("yes"), said("new answer"), user("next"), said("two")]);
+        assert_eq!(find_in(&anchors_at(&left, 4), &told), Some(3), "the answer `two` that was read, and not the one said after the trip");
+        assert_eq!(find_in(&anchors_at(&left, 5), &told), Some(3), "the end of a turn is a place of the answer before it");
+        assert_eq!(find_in(&anchors_at(&left, 3), &told), Some(2));
+    }
+
+    #[test]
+    fn a_conversation_told_without_its_older_turns_is_found_by_counting_from_its_end_as_it_was() {
+        let left = left_list();
+        // The record has not the first turn, so nothing before the messages is what stood before them there: they are found by how many say the same after them.
+        let mut told = vec![user("yes"), said("two"), user("go on"), said("three")];
+        assert_eq!(find_in(&anchors_at(&left, 3), &told), Some(0), "the `yes` of the second turn is the only one left");
+        assert_eq!(find_in(&anchors_at(&left, 4), &told), Some(1));
+        assert_eq!(find_in(&anchors_at(&left, 7), &told), Some(3));
+        // Said once more after the trip, by words that no other message of the list says.
+        told.extend([user("more"), said("done")]);
+        assert_eq!(find_in(&anchors_at(&left, 4), &told), Some(1));
+    }
+
+    #[test]
+    fn a_conversation_whose_earlier_answer_is_worded_otherwise_is_found_by_counting_from_its_end_as_it_was() {
+        let left = left_list();
+        // The first answer is `1` here and was `one` there: what stood before the later messages is not what stood before them in the list that was left.
+        let told = vec![user("yes"), said("1"), user("yes"), said("two"), user("go on"), said("three")];
+        assert_eq!(find_in(&anchors_at(&left, 0), &told), Some(0));
+        assert_eq!(find_in(&anchors_at(&left, 3), &told), Some(2));
+        assert_eq!(find_in(&anchors_at(&left, 4), &told), Some(3));
+    }
+
+    #[test]
+    fn an_answer_that_the_record_words_otherwise_leaves_the_message_before_it_though_that_is_said_again_later() {
+        let left = left_list();
+        // The answer that was read is `2` here, and the person said `yes` once more after the trip: the message before the answer is the one of the turn that was read.
+        let mut told = vec![user("yes"), said("one"), user("yes"), said("2"), user("go on"), said("three")];
+        told.extend([user("yes"), said("later")]);
+        assert_eq!(find_in(&anchors_at(&left, 4), &told), Some(2));
+    }
+
+    #[test]
+    fn a_message_that_waited_to_be_sent_says_nothing_and_what_is_told_of_it_later_is_not_counted_against_the_place() {
+        // `yes` waited at the end of the list that was left; after the trip the record tells it as a message like the others, with an answer.
+        let left = vec![user("yes"), said("one"), footer(), waiting("yes")];
+        let told = vec![user("yes"), said("one"), user("yes"), said("more")];
+        assert_eq!(find_in(&anchors_at(&left, 0), &told), Some(0), "the `yes` that was read, and not the one that waited");
+        assert_eq!(find_in(&anchors_at(&left, 3), &told), Some(1), "a place at the message that waits is the message before it");
+        assert!(anchors_at(&[waiting("yes")], 0).is_empty(), "a message that waits is no message to look for");
+    }
+
+    #[test]
+    fn a_list_with_no_message_a_conversation_with_none_and_a_place_past_the_end_look_for_what_they_can() {
+        let told = told_list();
+        assert!(anchors_at(&[], 0).is_empty(), "no rows, no message to look for");
+        assert!(anchors_at(&[footer(), footer()], 1).is_empty(), "rows that say nothing, no message to look for");
+        assert_eq!(find_in(&anchors_at(&[footer()], 0), &told), None);
+        let left = left_list();
+        assert_eq!(find_in(&anchors_at(&left, 0), &[]), None, "a conversation that is not told has no message");
+        // A place past the end of the list is its last row; the answer that stood there is found, though the same words are said again at the end of what is told now.
+        let mut told = told_list();
+        told.extend([user("three"), said("three")]);
+        assert_eq!(find_in(&anchors_at(&left, 99), &told), Some(5));
+    }
+
+    #[test]
+    fn a_long_conversation_of_the_same_words_is_looked_through_once_for_each_place() {
+        // Ten thousand turns of one message and one answer, and one more told after the trip: each place is found by looking through the rows, not by comparing each with each.
+        const TURNS: usize = 10_000;
+        let left: Vec<Item> = (0..TURNS).flat_map(|_| [user("yes"), said("ok"), footer()]).collect();
+        let told: Vec<Item> = (0..=TURNS).flat_map(|_| [user("yes"), said("ok")]).collect();
+        for turn in [0, TURNS / 3, TURNS - 1] {
+            assert_eq!(find_in(&anchors_at(&left, turn * 3), &told), Some(turn * 2), "the message of turn {turn}");
+            assert_eq!(find_in(&anchors_at(&left, turn * 3 + 1), &told), Some(turn * 2 + 1), "the answer of turn {turn}");
+        }
     }
 }
