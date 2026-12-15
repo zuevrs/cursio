@@ -695,7 +695,11 @@ impl ChatView {
                 // The last row takes the height that a bar took from the foot of the list in this very frame from its room, so that no row moves (see `rest`).
                 // A row that cannot be made is caught here: the Thread says so in a card and the window goes on (`undrawable::guard_row`).
                 let (row, ends) = undrawable::guard_row(&guard, cx, |cx| row_at(at, window, cx));
-                rest::under(row, if ends { row_marks.room_under(room, moves) } else { 0.0 })
+                let under = if ends { row_marks.room_under(room, moves) } else { 0.0 };
+                if ends {
+                    row_marks.laid_under(under);
+                }
+                rest::under(row, under)
             })
             .jump_button(self.pill_in_this_frame(cx))
             // A reader whom a small turn of the wheel left a few points short of the end is taken back to it once his hand is still (`takes_the_end_back`).
@@ -709,6 +713,10 @@ impl ChatView {
             // The room of the page that a message that was sent stands on is the end of the list, and no Thread: the scrollbar leaves it out (`send_top`).
             .with_page(self.rest.top.shared.clone())
             .with_log_room(room + self.rest.top.shared.room())
+            .with_blank({
+                let (marks, page) = (marks.clone(), self.rest.top.shared.clone());
+                move || marks.blank_laid() + page.room_now()
+            })
             .with_reader_name(tr!("Thread messages"))
             .with_kind(move |row, cx| kinds.read_with(cx, |this, cx| this.row_kind(row, cx)).unwrap_or("other"))
             .with_slow_kind(move |row, cx| fine_kinds.read_with(cx, |this, cx| this.row_kind_fine(row, cx)).unwrap_or("other"))
@@ -1172,15 +1180,11 @@ impl ChatView {
         // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
         // under it, sticks to the top of the list.
         let todos = self.todos_drawer(cx);
-        let sticky = self.sticky_card(window, cx);
         // The windows that the agent looks at, as a small card over the top right of the list while it works with a computer: under what sticks to the top, where something does, so that
-        // it covers neither, and at the top of the list where nothing does.
-        let hangs = sticky.is_some() || todos.is_some();
-        let (card_under, card_alone) = match self.computer_card_row(window, cx) {
-            Some(row) if hangs => (Some(computer_card::under_the_stand(row)), None),
-            Some(row) => (None, Some(computer_card::at_the_top(row, margin))),
-            None => (None, None),
-        };
+        // it covers neither, and at the top of the list where nothing does. The stand puts it, in the frame that has drawn the rows (`stand::Stand`).
+        let computer = self.computer_card_row(window, cx);
+        // The rows were told to the spans as every frame tells them: what is made of the first row in sight in this pass (the strip at the side) is made for the row that they said.
+        self.spans.borrow_mut().first_shown();
         let history_rail = history_rail::draw(self, has_todos, cx);
         let selection = self.selection_menu(window, cx);
         let format = self.format_bar(window, cx);
@@ -1726,18 +1730,10 @@ impl ChatView {
                                     // the answer must not show in the air over the card (T2-8). Where the pane is see-through (the glass lets the
                                     // desktop through, and a card that is only a part of itself, as in every plain look, lets the window under it
                                     // through) a solid ground would show as a square round the card: there the stand has no fill and the rows are
-                                    // cut at its foot instead (`cursor::shown_rows`), which hides the same rows and leaves the pane as it is.
-                                    .when(sticky.is_some() || todos.is_some(), |this| {
-                                        // A card that is pinned has the rows pass under it, and they come out from under its foot at an edge, never through a fade: the stand keeps `S2` of air under the card, so that
-                                        // a line of the answer that is cut there is cut that far from it and not at the card's own edge. The drawer of to-dos alone has the first rows below it, and nothing passes under it.
-                                        let pinned = sticky.is_some();
-                                        let stand = div().flex().flex_col().gap(px(S1)).pt(px(S2)).when(pinned, |stand| stand.pb(px(S2))).children(sticky).children(todos).children(card_under);
-                                        let stand = if theme.pane_is_see_through() { stand.child(cursor::foot_mark(&foot)) } else { stand.bg(pane(theme)) };
-                                        this.child(
-                                            in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().pl(px(margin)).pr(px(margin)),
-                                        )
-                                    })
-                                    .children(card_alone),
+                                    // cut at its foot instead (`cursor::shown_rows`), which hides the same rows and leaves the pane as it is. A card that is
+                                    // pinned has the rows pass under it, and they come out from under its foot at an edge, never through a fade. Where the
+                                    // card stands is decided by the rows of THIS frame, after they are laid out (`stand::Stand`).
+                                    .child(stand::Stand { view: cx.entity(), seen: self.spans.clone(), foot: foot.clone(), theme, margin, sticks: self.sticky_prompt, todos, computer }),
                             )
                         })
                         .when(nothing && !covered, |this| this.child(greeting(&who, &cwd, hints, theme)))

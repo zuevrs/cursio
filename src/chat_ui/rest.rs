@@ -115,6 +115,8 @@ pub(super) struct Marks {
     shift: Cell<f32>,
     /// The room that the last frame laid the rows out with, before the shift took its part of it.
     laid: Cell<f32>,
+    /// How tall the space under the last row was made when that row was last laid out (`under`), in points of the design: the part of the end of the list that is blank, for the scrollbar.
+    blank: Cell<f32>,
 }
 
 impl Marks {
@@ -150,6 +152,16 @@ impl Marks {
     pub(super) fn room_under(&self, laid: f32, moves: bool) -> f32 {
         let room = laid + crate::scale::design(self.shift.get());
         if moves { room } else { room.max(0.0) }
+    }
+
+    /// The last row was laid out with `room` under it: the part of the end of the list that is blank (a negative room is no blank).
+    pub(super) fn laid_under(&self, room: f32) {
+        self.blank.set(room.max(0.0));
+    }
+
+    /// How tall the space under the last row was when it was last laid out.
+    pub(super) fn blank_laid(&self) -> f32 {
+        self.blank.get()
     }
 
     /// The room under the last row that the last frame laid the rows out with (the line's, the hold's, less what a bar made it give up): for the tables of the tests that read what a frame did.

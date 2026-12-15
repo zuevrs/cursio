@@ -95,6 +95,7 @@ impl ChatView {
         let how = how_it_ends(held, self.list_row_of(item), following, away, self.rest.top.shared.full());
         if let Some(how) = how {
             self.rest.top.item = None;
+            self.glide.handed = true;
             self.rest.top.shared.hold(None);
             self.list.update(cx, |list, cx| list.end_page(how, cx));
         }

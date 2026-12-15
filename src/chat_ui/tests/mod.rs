@@ -397,3 +397,5 @@ mod copy_sign;
 mod alert_quotes;
 // The mark of the words of an answer, which tells a cached build of them from one of other words, changes with a byte anywhere in them.
 mod said_hash;
+// The record of what stands over the Thread coming and going (`pin-flips.jsonl`): the watch, the number it blames, and the bound of the file.
+mod pin_record;

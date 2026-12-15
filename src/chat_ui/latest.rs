@@ -46,6 +46,8 @@ pub(super) struct Latest {
     armed: Option<usize>,
     /// What the record of the pill keeps of the frames between one flip of the word that the kit is told and the next (`pill_flips`).
     flips: Watch,
+    /// What the record of what stands over the Thread keeps of the frames of the card at the top, the chip over the field and the card at the end (`pin_flips`).
+    pub(super) pins: super::pin_flips::Watches,
     /// What the kit was told in each frame since `forget_told`. A window of the tests does not draw the pill in the frame that it is told in (the kit brings it in on the
     /// wall clock), so this is the only way to see what each frame asked.
     #[cfg(test)]

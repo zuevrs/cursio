@@ -32,11 +32,50 @@ fn where_every_row_is_known_the_list_is_the_one_to_ask() {
 }
 
 #[test]
-fn nothing_drawn_at_a_width_is_nothing_known_at_it() {
+fn nothing_drawn_at_a_width_is_told_by_the_width_that_was_drawn_last() {
+    // Mended to the new fact (the pane of a dock that glides has another width in every frame, and the list's own numbers at a width that it has just been given are of the rows that it
+    // has measured there, so the thumb was made small and large again in each frame): where nothing was drawn at a width yet the numbers are those of the width drawn last.
     let mut hints = Hints::new(10);
     hints.see(W, 10, 0, [50.0, 50.0]);
-    assert_eq!(hints.extent(W + 120.0, 0, 0.0), None);
+    let here = extent(&hints, 0, 0.0);
+    assert_eq!(hints.extent(W + 120.0, 0, 0.0), Some(here));
     assert!(hints.extent(W + 0.001, 0, 0.0).is_some(), "a width that near is the same width");
+    assert_eq!(Hints::new(10).extent(W, 0, 0.0), None, "and none is known where nothing was drawn at all");
+}
+
+#[test]
+fn a_pane_that_has_another_width_in_every_frame_keeps_the_content_it_had() {
+    let mut hints = Hints::new(40);
+    // A Thread of forty rows of which the first ten were drawn at the first width, 100 points each.
+    hints.see(800.0, 40, 0, [100.0; 10]);
+    let before = extent(&hints, 5, 0.0);
+    assert!(near(before.content, 4000.0), "{before:?}");
+    // The pane glides: each frame has its own width, and draws the six rows in sight at it, a line taller for each step.
+    let mut last = before.content;
+    for step in 1..=12 {
+        let width = 800.0 - 20.0 * step as f32;
+        let told = hints.extent(width, 5, 0.0).expect("the width before tells it");
+        assert!((told.content - last).abs() <= 80.0, "step {step}: {told:?} after {last}");
+        hints.see(width, 40, 3, [100.0 + step as f32 * 2.0; 6]);
+        last = hints.extent(width, 5, 0.0).expect("some rows are not drawn at it").content;
+        assert!((last - told.content).abs() <= 80.0, "step {step}: {last} after {told:?}");
+    }
+    assert!(last > 3900.0, "the rows that were not drawn again did not go: {last}");
+}
+
+#[test]
+fn the_hints_know_more_than_a_list_that_forgot_its_rows_holds_and_no_more_than_a_short_thread_has() {
+    // A Thread of forty rows of 100 points of which the list holds a box and a little over it (the pane changed its width, and it measures again): the hints know of all that was drawn.
+    let mut hints = Hints::new(40);
+    hints.see(W, 40, 0, [100.0; 40]);
+    assert!(hints.knows_more_than(W, 970.0));
+    assert!(hints.knows_more_than(W + 120.0, 970.0), "a width where nothing was drawn yet is told by the width before");
+    assert!(!hints.knows_more_than(W, 4000.0), "and none where the list holds all that was drawn");
+    // A short Thread that was drawn whole, with a box of the list that holds it: the list's own numbers are the Thread's.
+    let mut short = Hints::new(6);
+    short.see(W, 6, 0, [100.0; 6]);
+    assert!(!short.knows_more_than(W, 600.0 + 400.0));
+    assert!(!Hints::new(6).knows_more_than(W, 0.0), "nothing was drawn: nothing is known");
 }
 
 #[test]

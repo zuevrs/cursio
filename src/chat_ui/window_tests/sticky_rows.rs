@@ -1,4 +1,4 @@
-//! The card that sticks to the top of the Thread is no row of the list (`cursor::sticky_card`): the record of the rows that were drawn (`Spans::note_part`) has no
+//! The card that sticks to the top of the Thread is no row of the list (`cursor::pinned_card`): the record of the rows that were drawn (`Spans::note_part`) has no
 //! row for it, a selection that is dragged up under it is the answer's words that it passed, and the find counts the words of the message once.
 
 use super::follow_and_line::{drawn, pass};

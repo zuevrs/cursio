@@ -307,21 +307,10 @@ fn pointer_on_card(view: &WeakEntity<ChatView>) -> AnyElement {
     .into_any_element()
 }
 
-/// Where the row stands over the list when nothing sticks to the top of it: at the top of the column, over the rows.
-pub(super) fn at_the_top(row: Div, margin: f32) -> AnyElement {
-    in_column(row).absolute().top_0().left_0().right_0().pl(px(margin)).pr(px(margin)).into_any_element()
-}
-
-/// Where the row stands when the message that is being answered, or the drawer of to-dos, sticks to the top: hung from the foot of that stand (an inset of the whole of its height), so that the
-/// card covers neither the words of the message nor the arrow on it, whatever lines they take, and goes up and down with the stand as it comes and goes.
-pub(super) fn under_the_stand(row: Div) -> AnyElement {
-    row.absolute().left_0().right_0().top(relative(1.0)).into_any_element()
-}
-
 impl ChatView {
     /// The card of the windows that the agent looks at, as one row the width of the column with the card at its right: the frames that stand now, the newest in front and the older ones behind it,
     /// each a step higher and further left, and the close button at the corner of the oldest. None where there is nothing to show: no frame, a pane under the width where the Thread has its
-    /// room (`narrow::Class::Wide`), or a picture that cannot be read (the row of its call says so in its own words). Where the row stands over the list is `at_the_top` or `under_the_stand`.
+    /// room (`narrow::Class::Wide`), or a picture that cannot be read (the row of its call says so in its own words). Where the row stands over the list is the stand's to say (`stand::Stand`): hung from its foot, or at the top of the list where nothing else stands.
     pub(super) fn computer_card_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
         let theme = self.theme;
         let now = widgets::now();

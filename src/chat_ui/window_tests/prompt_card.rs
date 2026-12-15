@@ -1,5 +1,5 @@
-//! The card that sticks to the top of the Thread is a way to the message it shows (`cursor::sticky_card`, `ChatView::go_to_message`): a press on it takes the list
-//! to that message, with the glide and the landing of the keys between messages, and the card is gone then, because the message can be read where it stands.
+//! The card that sticks to the top of the Thread is a way to the message it shows (`cursor::pinned_card`, `ChatView::go_to_message`): a press on it takes the list
+//! to that message, with the glide and the landing of the keys between messages.
 
 use super::edit_and_revert::click_named;
 use super::follow_and_line::{drawn, pass};
@@ -20,9 +20,10 @@ fn a_press_on_the_card_that_sticks_takes_the_list_to_the_message_it_shows(cx: &m
         pass(70);
         drawn(cx, handle, &view);
     }
-    let after = drawn(cx, handle, &view);
+    drawn(cx, handle, &view);
+    // Mended to the new fact: a message whose row begins at the top of the list is the one that sticks (Cursor's rule), so its card may stand over it where the card covers all that is
+    // left of its row; the card is no longer gone because the message can be read where it stands. What is asked is that the press took the list to the message.
     assert_eq!(landed(cx, &view), vec![ours[7]], "the press took the list to the message that the card shows");
-    assert!(!after.contains_key("chat-sticky-prompt"), "and that message can be read where it stands: the card is gone");
     assert!(cx.update(|cx| view.read(cx).list.read(cx).is_scrolled_up()), "the list is no longer at its end: it stands at the message");
 }
 

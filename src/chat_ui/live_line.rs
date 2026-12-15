@@ -977,6 +977,9 @@ struct Reserve {
     began: Option<Instant>,
 }
 
+/// How the room under the last row goes when the turn ends: in the time of `Tempo::LEAVE`, slow at both ends.
+const FALL: widgets::Tempo = widgets::Tempo { time: widgets::Tempo::LEAVE.time, curve: widgets::Curve::EASE_IN_OUT };
+
 impl Reserve {
     /// The room is `to` from this frame, with no move: the first frame of a turn at work.
     fn set(&mut self, to: f32) {
@@ -986,7 +989,13 @@ impl Reserve {
     fn at(&self, now: Instant) -> f32 {
         let Some(began) = self.began else { return self.to };
         let done = now.saturating_duration_since(began).as_secs_f32() / widgets::Tempo::LEAVE.time.as_secs_f32();
-        if done >= 1.0 { self.to } else { self.from + (self.to - self.from) * widgets::Tempo::LEAVE.curve.at(done) }
+        if done >= 1.0 {
+            return self.to;
+        }
+        // The room falls when the turn ends, while the rows that it takes down are still going up with the last words of the answer: a fall that begins quick turned them in one frame, by
+        // a third of the room (a row went up by 3 points and down by 9 in the next), so it begins slow and is quick in the middle.
+        let curve = if self.to < self.from { FALL.curve } else { widgets::Tempo::LEAVE.curve };
+        self.from + (self.to - self.from) * curve.at(done)
     }
 
     fn aim(&mut self, to: f32, now: Instant, moves: bool) {

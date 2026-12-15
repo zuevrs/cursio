@@ -354,6 +354,12 @@ pub(super) struct State {
     /// How the box of the last row of the end stood in the last frame (`Glide::prepaint` writes it): the row that takes its place when an answer is first cut into a row for each block reads
     /// how far short of its height that box was.
     last_box: Rc<Cell<Option<LastBox>>>,
+    /// That the page that a sent message stood on was given up in this frame (`send_top_step`): the list begins to follow its end, and the rows that stood on the page are in boxes of the end for
+    /// the first time (`from_page`).
+    pub(super) handed: bool,
+    /// That this frame is the first of the end after the page: a row that the page showed in the frame before has not come, whatever its arrival says, and is as tall as it is from its first frame
+    /// in a box (`came_to_end`). One that came now, and was not shown, goes by the glide as a row of the end does.
+    from_page: bool,
 }
 
 impl State {
@@ -531,7 +537,10 @@ impl ChatView {
     /// Whether the row `entry`, which is the list row `at`, came a moment ago: an item that arrived and is whole in its row, or the next
     /// part of an answer that is in parts.
     fn came_to_end(&self, entry: RowEntry, at: usize) -> bool {
-        let whole = entry.part == 0 && entry.parts_len == 1 && self.arrival(entry.ix).is_some();
+        // The row that the page showed whole, with the room under it, is the row that is in the end now: it does not come from nothing a second time (the whole Thread went down by its height for a
+        // frame and came back as it rose).
+        let shown_in_the_page = self.glide.from_page && self.spans.borrow().was_drawn(entry.ix);
+        let whole = entry.part == 0 && entry.parts_len == 1 && self.arrival(entry.ix).is_some() && !shown_in_the_page;
         whole || self.glide.came(at, widgets::now())
     }
 
@@ -539,6 +548,7 @@ impl ChatView {
     pub(super) fn find_end(&mut self, cx: &App) {
         self.glide.was_end = self.glide.end;
         self.glide.end = self.follows_end(cx);
+        self.glide.from_page = std::mem::take(&mut self.glide.handed) && self.glide.end.is_some();
         // Each row above the last of the end is in a box that cuts it off at the bottom, so that it is not drawn over the row under it while it opens: the blocks of an answer that came in one frame, and
         // the blocks that came above the footer of a turn that is over. The footer and the rows that hang under it are not cut off.
         let working = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some());

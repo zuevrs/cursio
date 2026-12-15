@@ -71,6 +71,8 @@ pub(in crate::chat_ui) struct Shared {
     last: Cell<Option<usize>>,
     /// How much of the last row's box is room in this pass (what the scrollbar leaves out), none outside a page.
     room: Cell<f32>,
+    /// The same, as the last row itself says it when it is laid out (`Counted`): in the pass that lays the rows, and not after it, which is what a scrollbar that is measured in that pass asks.
+    room_now: Cell<f32>,
     /// The rows of the page fill the box (`is_full`), as the last pass found them.
     full: Cell<bool>,
 }
@@ -81,6 +83,7 @@ impl Shared {
         self.row.set(row);
         self.full.set(false);
         self.room.set(0.0);
+        self.room_now.set(0.0);
         self.last.set(None);
         self.nodes.borrow_mut().clear();
         self.known.borrow_mut().clear();
@@ -99,6 +102,11 @@ impl Shared {
     /// How much of the end of the list was room in the last pass.
     pub(in crate::chat_ui) fn room(&self) -> f32 {
         self.room.get()
+    }
+
+    /// How much of the end of the list was room in the pass that laid the rows out, as the last row said it (`Counted`).
+    pub(in crate::chat_ui) fn room_now(&self) -> f32 {
+        self.room_now.get()
     }
 
     /// The padding of the list over its first row and under its last, as this frame builds it.
@@ -249,7 +257,12 @@ impl Element for Counted {
         (outer, (child, inside))
     }
 
-    fn prepaint(&mut self, _id: Option<&GlobalElementId>, _inspector_id: Option<&InspectorElementId>, _bounds: Bounds<Pixels>, (child, _): &mut Self::RequestLayoutState, window: &mut Window, cx: &mut App) {
+    fn prepaint(&mut self, _id: Option<&GlobalElementId>, _inspector_id: Option<&InspectorElementId>, bounds: Bounds<Pixels>, (child, inside): &mut Self::RequestLayoutState, window: &mut Window, cx: &mut App) {
+        if self.last {
+            // The room of the page is what the box is taller than its row: said now, in the pass that lays the rows, for the scrollbar that is measured after them.
+            let row = f32::from(window.layout_bounds(*inside).size.height);
+            self.shared.room_now.set((f32::from(bounds.size.height) - row).max(0.0));
+        }
         child.prepaint(window, cx);
     }
 

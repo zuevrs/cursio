@@ -1,5 +1,5 @@
 //! The card that sticks to the top of the Thread comes and goes while a reader walks through it, and no row moves for it: in Cursor the message is a row that sticks in its own
-//! place, and here it is a card over the list (`cursor::sticky_card`) that is no row of it (`sticky_rows.rs`), so a frame in which it comes or goes must move the rows by what the hand
+//! place, and here it is a card over the list (`cursor::pinned_card`) that is no row of it (`sticky_rows.rs`), so a frame in which it comes or goes must move the rows by what the hand
 //! moved them by and by nothing else. The walk goes from the end of eight long turns to the top of the first and back, a pad's step of the same size in every frame, and in every
 //! frame whose readout can be believed (`Step::reliable`) the rows went by the step and no row of the list went another way.
 

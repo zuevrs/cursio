@@ -932,7 +932,7 @@ fn codex_2_2_2_has_its_model_in_the_bar_what_is_as_it_is_by_default_in_the_menu_
 }
 
 #[gpui_kit::test]
-fn chat_rows_overlap_never_draws_sticky_prompt_over_short_turns_or_inter_turn_notes(cx: &mut TestAppContext) {
+fn chat_rows_never_overlap_in_short_windows_over_short_turns_or_inter_turn_notes(cx: &mut TestAppContext) {
     let said = vec![
         Event::User { text: "@claude coordinate the team.".into(), queued: false, files: Vec::new() },
         Event::Said { text: "Understood.".into(), fresh: true },
@@ -965,13 +965,13 @@ fn chat_rows_overlap_never_draws_sticky_prompt_over_short_turns_or_inter_turn_no
         for _ in 0..3 {
             boxes = frames_of(window, cx);
         }
-        // Collect vertical spans of all visible message boxes, answers, and sticky prompt card.
+        // Collect vertical spans of all visible message boxes and answers. Mended to the new fact: the card that sticks is no row but a layer over the rows under it, and a message that is
+        // above the top sticks over a short turn too (Cursor's rule, `stand::pin_of`), so it is not one of the rows that must stand clear of one another.
         let mut rows: Vec<_> = boxes
             .iter()
             .filter(|(name, b)| {
                 b.3 > 0.0
-                    && (*name == "chat-sticky-prompt"
-                        || name.starts_with("msg-box-")
+                    && (name.starts_with("msg-box-")
                         || name.starts_with("chat-said-"))
             })
             .map(|(name, b)| (name.as_str(), *b))

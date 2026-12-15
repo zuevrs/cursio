@@ -1231,7 +1231,7 @@ pub(super) fn ago_next(secs: u64) -> u64 {
 
 /// What the user said, across the column from its left edge to its right one, as a card with the box's fill (`user_box::ground`, one solid colour) and NO edge (his A930b:
 /// build306 took the whole box off and he said that the card stays, with its fill and without the line round it; the box that edits and the files changed
-/// keep theirs, and the pinned prompt has none now either, `cursor::sticky_card`): his words stand `user_box::TEXT_IN` in from that edge, which is the text edge of every row, left-aligned, in the prose's ink, with what went along above
+/// keep theirs, and the pinned prompt has none now either, `cursor::pinned_card`): his words stand `user_box::TEXT_IN` in from that edge, which is the text edge of every row, left-aligned, in the prose's ink, with what went along above
 /// them. The row keeps the room that the box's padding gave (`msg-box-N` is that row), so that no height moved. The pointer on a message that can be edited fills the card
 /// with `user_box::card_pointed` (the wash over the fill, solid), and a press opens the box that edits it (`edit_row`, which is a card). A message of pictures alone has no
 /// card. A message that waits for its turn is the line over the field until the agent takes it (see `parked`). The buttons of the message are in the corner at the bottom

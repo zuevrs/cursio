@@ -223,8 +223,8 @@ pub struct MessageScrollerState {
     reflow: Rc<RefCell<Reflow>>,
     /// The padding over the first row and under the last that the last frame gave the list: the range of a move is the list's with it in.
     padding: f32,
-    /// The blank that the last frame left under the end of the last row (`with_log_room`), which the scrollbar does not count as Thread (`Thumb`).
-    blank: f32,
+    /// The blank under the end of the last row, which the scrollbar does not count as Thread (`Thumb`): asked when the thumb is measured, so that it is what the rows laid in that frame.
+    blank: Blank,
     /// What the page keys remember of each other (`jump::Pager`).
     pager: Pager,
     /// What the hand gave since the last frame, and where the rows in sight stood in it: the record of a page that jumped (`scroll_jumps`).
@@ -279,7 +279,7 @@ impl MessageScrollerState {
         });
 
         let hints = Rc::new(RefCell::new(Hints::new(item_count)));
-        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints, touch: Touch::default(), held: None, pinned: None, selected: None, pressed: Rc::default() }
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: Rc::new(|| 0.0), pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints, touch: Touch::default(), held: None, pinned: None, selected: None, pressed: Rc::default() }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -355,19 +355,12 @@ impl MessageScrollerState {
         self.touch.0.get()
     }
 
-    /// How tall the rows `rows` are together, at the width that the list has now, when every one of them was drawn at it at some time (`Hints::span`): what a turn that is partly
-    /// out of the box measures, which the list itself does not say of rows that are over its top.
-    pub(in crate::chat_ui) fn rows_height(&self, rows: std::ops::Range<usize>) -> Option<f32> {
-        let width = f32::from(self.list_state.viewport_bounds().size.width);
-        (width > 0.0).then(|| self.hints.borrow().span(width, rows)).flatten()
-    }
-
     /// How tall the box of the list was laid out, and how tall the content is that its scrollbar measures (`Thumb`: the rows without the blank under their end, and the
     /// heights that were drawn for the rows that the list has not measured, `hints`): the library draws a thumb where the second is the taller.
     #[cfg(any(test, feature = "offscreen"))]
     pub(in crate::chat_ui) fn thumb(&self) -> (f32, f32) {
         let (viewport, content, _) = hints::numbers(&self.list_state, &self.hints.borrow());
-        (viewport, thumb_content(viewport, content, self.blank))
+        (viewport, thumb_content(viewport, content, (self.blank)()))
     }
 
     /// How far the scrollbar says the list stands in the content that `thumb` gives, in points.
@@ -391,7 +384,7 @@ impl MessageScrollerState {
     /// The scrollbar's own handle for the list as of its last frame, which a test drags the way a hand does (the library's scrollbar calls these).
     #[cfg(test)]
     pub(in crate::chat_ui) fn thumb_handle(&self) -> impl ScrollbarHandle + use<> {
-        Thumb { list: self.list_state.clone(), blank: self.blank, hand: self.jumps.hand(), hints: self.hints.clone(), touch: self.touch.clone() }
+        Thumb { list: self.list_state.clone(), blank: self.blank.clone(), hand: self.jumps.hand(), hints: self.hints.clone(), touch: self.touch.clone() }
     }
 
     /// The list has `item_count` rows, and follows its end.
@@ -991,6 +984,9 @@ impl ScrollbarHandle for Padded {
     }
 }
 
+/// How much of the end of the list is blank, in points, asked when it is wanted: the Thread says it from what its rows laid in the frame (`MessageScroller::with_blank`).
+pub type Blank = Rc<dyn Fn() -> f32>;
+
 /// How tall the content is that the scrollbar of the Thread measures, in points: the rows of the list (`content`, which is the box itself where they fit in it) less the
 /// `blank` under their end, and never less than the box, so that where the rows fit in it there is nothing for a thumb to say.
 fn thumb_content(viewport: f32, content: f32, blank: f32) -> f32 {
@@ -1007,8 +1003,8 @@ fn thumb_content(viewport: f32, content: f32, blank: f32) -> f32 {
 #[derive(Clone)]
 struct Thumb {
     list: ListState,
-    /// The blank under the end of the last row in this frame, in points.
-    blank: f32,
+    /// The blank under the end of the last row in this frame, in points, as the rows laid it: asked when the scrollbar measures, which is after the list has laid its rows out.
+    blank: Blank,
     /// Where what the hand gives is counted (`scroll_jumps`).
     hand: Hand,
     /// The heights of the rows that were drawn.
@@ -1062,7 +1058,7 @@ impl ScrollbarHandle for Thumb {
 
     fn content_size(&self) -> Size<Pixels> {
         let (viewport, content, _) = self.numbers();
-        Size { width: self.list.viewport_bounds().size.width, height: px(thumb_content(viewport, content, self.blank)) }
+        Size { width: self.list.viewport_bounds().size.width, height: px(thumb_content(viewport, content, (self.blank)())) }
     }
 
     fn start_drag(&self) {
@@ -1188,6 +1184,8 @@ pub struct MessageScroller {
     padding: (Pixels, Pixels),
     /// The room that the Thread keeps under its end, told to the log of a hand and left out of what the scrollbar measures (`with_log_room`, `Thumb`).
     logged_room: f32,
+    /// What the rows laid under their end in this frame, where the Thread says it (`with_blank`); else the room that `with_log_room` said.
+    blank_now: Option<Blank>,
     row_style: StyleRefinement,
     jump_button_renderer: Option<Box<dyn FnOnce(Button) -> Button>>,
     jump_button_transition: Duration,
@@ -1222,6 +1220,7 @@ impl MessageScroller {
             renderer: Box::new(move |index, window, cx| renderer(index, window, cx).into_any_element()),
             padding: (px(0.), px(0.)),
             logged_room: 0.0,
+            blank_now: None,
             row_style: StyleRefinement::default(),
             jump_button_renderer: None,
             jump_button_transition: JUMP_BUTTON_TRANSITION,
@@ -1309,6 +1308,13 @@ impl MessageScroller {
         self
     }
 
+    /// How much of the end of the list was laid as blank in this frame (the space under the last row and the room of a page), asked when the scrollbar is measured: a thumb that took the
+    /// room that was planned before the rows were laid out would move for a frame when the two differ.
+    pub fn with_blank(mut self, blank: impl Fn() -> f32 + 'static) -> Self {
+        self.blank_now = Some(Rc::new(blank));
+        self
+    }
+
     /// The wrapper around every row, full width.
     pub fn with_row_style(mut self, style: StyleRefinement) -> Self {
         self.row_style = style;
@@ -1334,14 +1340,17 @@ impl RenderOnce for MessageScroller {
         // The glide of a mouse wheel gives the list what is due of it in this frame, before the list is read and laid out, and asks for the next frame while
         // it has more to give (a scripted run steps its clock by hand and asks for none).
         let padding = f32::from(self.padding.0 + self.padding.1);
-        let blank = self.logged_room.max(0.0);
+        let blank: Blank = self.blank_now.clone().unwrap_or_else(|| {
+            let planned = self.logged_room.max(0.0);
+            Rc::new(move || planned)
+        });
         let kind = self.kind;
         let slow_kind = self.slow_kind;
         let idle_relatch = self.relatch;
         let hold = self.hold;
         let (more, sight) = self.state.update(cx, |state, cx| {
             state.padding = padding;
-            state.blank = blank;
+            state.blank = blank.clone();
             let more = state.wheel_frame(crate::widgets::now());
             // A press on a row holds the list off its end while the row moves (`press`), before the list is read: the layout that ended the frame before may have taken the end again.
             let held = state.keep_held(crate::widgets::now());

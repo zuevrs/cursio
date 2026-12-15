@@ -205,10 +205,15 @@ fn round_the_stand(boxes: &std::collections::BTreeMap<String, (f32, f32, f32, f3
     let first = card.or(drawer).expect("a stand has a card or a drawer");
     let across = [0.02, 0.25, 0.5, 0.75, 0.98];
     let mut at = Vec::new();
+    // Mended to the new fact: the next message pushes the card up as it comes (`stand::pin_of`), and while it does the card is as high as the stand or higher, there is no air over it, and
+    // what is over the list there is the card itself; so the points of the air are asked only where there is some, and no point is asked that is not over the list.
+    let air_over_it = first.1 - stand.1 > 1.0;
     for fraction in across {
         let x = stand.0 + stand.2 * fraction;
         for (what, y) in [("the top of the air", stand.1 + 0.5), ("the middle of the air", (stand.1 + first.1) / 2.0), ("the foot of the air", first.1 - 0.5)] {
-            at.push((format!("{what} at {:.0}% across", fraction * 100.0), x, y));
+            if air_over_it {
+                at.push((format!("{what} at {:.0}% across", fraction * 100.0), x, y));
+            }
         }
     }
     if let (Some(card), Some(drawer)) = (card, drawer) {
@@ -223,6 +228,7 @@ fn round_the_stand(boxes: &std::collections::BTreeMap<String, (f32, f32, f32, f3
             at.push((format!("the {which} corner of {name}"), at_x, at_y));
         }
     }
+    at.retain(|(_, _, y)| *y >= stand.1);
     at
 }
 

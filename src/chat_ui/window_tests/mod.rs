@@ -1061,3 +1061,5 @@ mod long_answer_draw;
 mod restart_agent;
 // A photo dropped, picked or pasted as a file goes to the agent as a picture it can read: judged by what is in it, a TIFF or a BMP made a PNG once, a refusal said in one line (`photos_as_pictures.rs`).
 mod photos_as_pictures;
+// The card that sticks to the top of the Thread and the end of the answer stay as they are in every frame while the list is walked, opened and shut, and while an answer streams (scenes read by the detector of flashes).
+mod pin_scenes;

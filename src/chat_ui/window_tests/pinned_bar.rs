@@ -1,4 +1,4 @@
-//! The bar that pins the message being answered to the top of the conversation (`sticky_card`): what scrolls under it is covered up to the
+//! The bar that pins the message being answered to the top of the conversation (`cursor::pinned_card`): what scrolls under it is covered up to the
 //! top of the list, and not only under the card (T2-8: half a line of the answer showed in the eight points of air over the card). The
 //! test platform draws no picture, so what a person sees there is read from the boxes: the ground the card stands on, drawn over the list
 //! (it is a later child of it than the rows) from its top to the foot of the card; the pictures of the scenes say the rest.
@@ -34,7 +34,7 @@ fn the_ground_of_the_pinned_bar_covers_the_list_from_its_top_to_the_foot_of_the_
         window.resize(gpui_kit::size(px(860.0), px(520.0)));
         window.bounds_changed(cx);
         let rows = view.read(cx).list.read(cx).item_count();
-        let mut pinned = 0;
+        let (mut pinned, mut pushed) = (0, 0);
         for row in 0..rows {
             view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(row, cx)));
             let boxes = frames(window, cx);
@@ -46,10 +46,21 @@ fn the_ground_of_the_pinned_bar_covers_the_list_from_its_top_to_the_foot_of_the_
             assert!((stand.1 - list.1).abs() < 0.5, "row {row}: the ground starts where the list does: {stand:?} {list:?}");
             assert!(stand.1 + stand.3 >= card.1 + card.3 - 0.5, "row {row}: and reaches the foot of the card: {stand:?} {card:?}");
             assert!(stand.0 <= card.0 + 0.5 && stand.0 + stand.2 >= card.0 + card.2 - 0.5, "row {row}: and is as wide as the card: {stand:?} {card:?}");
-            // The card keeps eight points of air from the top of the list, and that air is on the ground too.
-            assert!(card.1 - list.1 >= 6.0 && card.1 - list.1 <= 10.0, "row {row}: the card has its air over it: {card:?} {list:?}");
+            // The card keeps eight points of air from the top of the list, and that air is on the ground too. Mended to the new fact: the next message pushes the card up as it comes
+            // (`stand::pin_of`), and a card that is up from its air has a message under its foot, the one that pushes it.
+            if card.1 - list.1 >= 6.0 {
+                assert!(card.1 - list.1 <= 10.0, "row {row}: the card has its air over it: {card:?} {list:?}");
+            } else {
+                pushed += 1;
+                let foot = card.1 + card.3;
+                assert!(
+                    boxes.iter().any(|(name, at)| name.starts_with("msg-box-") && at.1 >= foot - 0.5 && at.1 <= list.1 + list.3),
+                    "row {row}: a card that is up from its air is pushed by the message that comes up under its foot: {card:?} {list:?}"
+                );
+            }
         }
         assert!(pinned >= 8, "the bar was pinned at {pinned} of {rows} places: the test looked at too few");
+        assert!(pushed >= 1, "no card was pushed up by the message after it, at any of {rows} places: the test looked at too few");
     })
     .unwrap();
 }

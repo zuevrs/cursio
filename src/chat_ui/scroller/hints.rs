@@ -6,7 +6,8 @@
 //! two screens up it had shrunk by a third or more and stood far higher on its track than the climb said: it jumped under the hand that went up, and did not say how long the Thread was.
 //!
 //! Here the height that a row had when it was drawn is kept, by the width of the pane that drew it (a dock that opens and shuts, a split, goes back to a width that it had), and the
-//! scrollbar is told the content as those heights and, for each row that was never drawn at this width, the mean of them. The list itself is not told anything: it keeps its rows, its
+//! scrollbar is told the content as those heights and, for each row that was never drawn at this width, the mean of them. A width that begins takes the heights of the one before it, so a
+//! pane that has another width in every frame (a dock that glides) keeps the numbers of the Thread from one frame to the next. The list itself is not told anything: it keeps its rows, its
 //! place and its way of moving as it did, so no row of a Thread moves by any of this, and only the handle that the scrollbar reads (`Thumb`) says other numbers. Where every row is known
 //! the numbers are the list's own, as they were.
 //!
@@ -15,7 +16,7 @@
 
 use gpui_kit::{IntoElement, ListState, Styled as _, canvas};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -63,26 +64,40 @@ pub(super) fn wanted() -> bool {
     true
 }
 
-/// The heights that the rows had at one width of the pane, for the rows that were drawn at it.
+/// The heights that the rows had at one width of the pane: the rows that were drawn at it, and, for the rest, what they were at the width before (`guessed`).
 #[derive(Clone, Default)]
 struct Column {
     width: f32,
     heights: BTreeMap<usize, f32>,
     /// What the heights add up to, kept as they come and go (a sum of values that all have a few bits, so that it is exact).
     total: f64,
+    /// The rows whose height is the one that they had at the width that was drawn before this one, not drawn at this one yet.
+    guessed: BTreeSet<usize>,
 }
 
 impl Column {
+    /// A width that begins: every row has the height that it had at `near`, a guess that is better than none while the pane goes on changing its width.
+    fn after(near: &Column, width: f32) -> Column {
+        Column { width, heights: near.heights.clone(), total: near.total, guessed: near.heights.keys().copied().collect() }
+    }
+
     fn put(&mut self, row: usize, height: f32) {
+        self.guessed.remove(&row);
         if let Some(old) = self.heights.insert(row, height) {
             self.total -= f64::from(old);
         }
         self.total += f64::from(height);
     }
 
+    /// How many rows were drawn at this width.
+    fn drawn(&self) -> usize {
+        self.heights.len() - self.guessed.len()
+    }
+
     fn forget(&mut self, rows: Range<usize>) {
         let gone: Vec<usize> = self.heights.range(rows).map(|(row, _)| *row).collect();
         for row in gone {
+            self.guessed.remove(&row);
             if let Some(old) = self.heights.remove(&row) {
                 self.total -= f64::from(old);
             }
@@ -94,6 +109,8 @@ impl Column {
         self.forget(old.clone());
         let after = self.heights.split_off(&old.end);
         self.heights.extend(after.into_iter().map(|(row, height)| (row - old.len() + count, height)));
+        let guessed_after = self.guessed.split_off(&old.end);
+        self.guessed.extend(guessed_after.into_iter().map(|row| row - old.len() + count));
     }
 
     /// The mean height of the rows that were drawn, less the one at `last`: that is the row that holds the room under the end of the Thread (the line of the agent at work, the
@@ -188,7 +205,11 @@ impl Hints {
                 if self.columns.len() == MOST_WIDTHS {
                     self.columns.remove(0);
                 }
-                self.columns.push(Column { width, ..Column::default() });
+                let column = match self.columns.last() {
+                    Some(near) => Column::after(near, width),
+                    None => Column { width, ..Column::default() },
+                };
+                self.columns.push(column);
             }
         }
         let column = self.columns.last_mut().expect("a column was just made");
@@ -197,19 +218,24 @@ impl Hints {
         }
     }
 
-    /// The column that the numbers come from and how many rows the list has: the held one while a drag goes on, else the one of this width.
-    fn column(&self, width: f32) -> Option<(&Column, usize)> {
+    /// The column that the numbers come from, how many rows the list has, and whether the column is of this very width: the held one while a drag goes on, else the one of this width, else the
+    /// one that was drawn last. A pane that glides has another width in each frame, and the list's own numbers at a width that it has just been given are of the rows that it has measured
+    /// there, a fraction of the Thread: the thumb that went by them was made small and large again in each frame of the glide.
+    fn column(&self, width: f32) -> Option<(&Column, usize, bool)> {
         if let Some(held) = &self.held {
-            return Some((&held.column, held.count));
+            return Some((&held.column, held.count, true));
         }
-        self.columns.iter().find(|column| (column.width - width).abs() <= SAME_WIDTH).map(|column| (column, self.count))
+        match self.columns.iter().find(|column| (column.width - width).abs() <= SAME_WIDTH) {
+            Some(column) => Some((column, self.count, true)),
+            None => self.columns.last().map(|column| (column, self.count, false)),
+        }
     }
 
-    /// How tall the content is, and how far the list stands in it, for a list at row `top` and `inset` points into it, in a pane `width` wide. None where every row is known (the list's own
-    /// numbers are then the right ones, and are used) or none is (nothing was drawn at this width yet).
+    /// How tall the content is, and how far the list stands in it, for a list at row `top` and `inset` points into it, in a pane `width` wide. None where every row was drawn at this width
+    /// (the list's own numbers are then the right ones, and are used) or none is (nothing was drawn yet).
     pub fn extent(&self, width: f32, top: usize, inset: f32) -> Option<Extent> {
-        let (column, count) = self.column(width)?;
-        if column.heights.len() >= count {
+        let (column, count, here) = self.column(width)?;
+        if here && column.drawn() >= count {
             return None;
         }
         let mean = column.mean(count.saturating_sub(1))?;
@@ -218,22 +244,11 @@ impl Hints {
         Some(Extent { content: content as f32, offset: offset as f32 })
     }
 
-    /// How tall `rows` are together, in a pane `width` wide, when every one of them was drawn at that width at some time: none where one was not (its height is not known, and a mean would be
-    /// a guess that a decision is not to be made on).
-    pub fn span(&self, width: f32, rows: Range<usize>) -> Option<f32> {
-        let (column, _) = self.column(width)?;
-        let mut sum = 0.0_f64;
-        for row in rows {
-            sum += f64::from(*column.heights.get(&row)?);
-        }
-        Some(sum as f32)
-    }
-
     /// Where the list goes when the thumb is put at `offset` points of the content, in a pane `width` wide whose list is `viewport` tall: the row that is `offset` points from the start, and how
     /// far into it. None where `extent` is none.
     pub fn spot_at(&self, width: f32, viewport: f32, offset: f32) -> Option<Spot> {
-        let (column, count) = self.column(width)?;
-        if column.heights.len() >= count {
+        let (column, count, here) = self.column(width)?;
+        if here && column.drawn() >= count {
             return None;
         }
         let mean = column.mean(count.saturating_sub(1))?;
@@ -260,9 +275,15 @@ impl Hints {
         None
     }
 
+    /// Whether the heights that are kept add up to more than `held` points, which is all that the list holds: the list has then forgotten rows that were drawn, and its own numbers are of a
+    /// part of the Thread (a pane that changes its width in every frame makes the list measure its rows again, and it holds a box and a little over it).
+    pub fn knows_more_than(&self, width: f32, held: f32) -> bool {
+        self.column(width).is_some_and(|(column, ..)| column.total > f64::from(held))
+    }
+
     /// A drag of the thumb began: the numbers stay as they are until it ends, as the list's own height does, so that the thumb does not run from under the hand while rows are drawn.
     pub fn hold(&mut self, width: f32) {
-        self.held = self.column(width).map(|(column, count)| Held { column: column.clone(), count });
+        self.held = self.column(width).map(|(column, count, _)| Held { column: column.clone(), count });
     }
 
     pub fn release(&mut self) {
@@ -271,7 +292,7 @@ impl Hints {
 
     #[cfg(test)]
     pub fn known(&self, width: f32) -> usize {
-        self.columns.iter().find(|column| (column.width - width).abs() <= SAME_WIDTH).map_or(0, |column| column.heights.len())
+        self.columns.iter().find(|column| (column.width - width).abs() <= SAME_WIDTH).map_or(0, Column::drawn)
     }
 }
 
@@ -305,7 +326,7 @@ pub(super) fn watch(list: ListState, hints: Rc<RefCell<Hints>>) -> impl IntoElem
 pub(super) fn numbers(list: &ListState, hints: &Hints) -> (f32, f32, f32) {
     let viewport = list.viewport_bounds().size;
     let own = (f32::from(viewport.height), f32::from(viewport.height + list.max_offset_for_scrollbar().y), -f32::from(list.scroll_px_offset_for_scrollbar().y));
-    if !wanted() || has_every_row(list) {
+    if !wanted() || has_every_row(list, hints) {
         return own;
     }
     let top = list.logical_scroll_top();
@@ -316,15 +337,18 @@ pub(super) fn numbers(list: &ListState, hints: &Hints) -> (f32, f32, f32) {
 }
 
 /// Whether the list has measured every one of its rows. It has where what it holds is less than its box and the overdraw (`LIST_OVERDRAW`) together: it measures its box and that much more
-/// below the row at its top, and that much above it, so a list that holds less has run out of rows on both sides. Its own numbers are then the Thread's, to the point.
-fn has_every_row(list: &ListState) -> bool {
-    let viewport = list.viewport_bounds().size.height;
-    viewport + list.max_offset_for_scrollbar().y < viewport + super::LIST_OVERDRAW
+/// below the row at its top, and that much above it, so a list that holds less has run out of rows on both sides. Its own numbers are then the Thread's, to the point. Not where the hints
+/// know of more rows than it holds by the overdraw: it has forgotten them (the pane has another width in every frame of a glide, and what the list holds then falls and rises about the
+/// line that this counts by), and the thumb that went by it in one frame and by the hints in the next was made small and large again.
+fn has_every_row(list: &ListState, hints: &Hints) -> bool {
+    let size = list.viewport_bounds().size;
+    let held = size.height + list.max_offset_for_scrollbar().y;
+    held < size.height + super::LIST_OVERDRAW && !hints.knows_more_than(f32::from(size.width), f32::from(held + super::LIST_OVERDRAW))
 }
 
 /// Where the list goes when the thumb of the scrollbar is put at `offset` points of the content that `numbers` gives: by the hints where they say, and none where the list's own way is the right one.
 pub(super) fn spot(list: &ListState, hints: &Hints, offset: f32) -> Option<Spot> {
-    if !wanted() || has_every_row(list) {
+    if !wanted() || has_every_row(list, hints) {
         return None;
     }
     let viewport = list.viewport_bounds().size;

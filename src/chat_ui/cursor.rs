@@ -90,75 +90,6 @@ pub(super) fn finished_line(ix: usize, (action, details): (String, String), them
 
 // ---- the card that sticks to the top of the conversation ---------------------------------------------------------------------
 
-/// Which message of the user sticks to the top of the list while the row `first` is the first that reaches into sight: the last message
-/// of the user (one that is not queued) at or before that row, when it is above the row and in the turn that the row is of (`chat::run_of`:
-/// the footers say where a turn ends, and so does the end of a session that was told again, `history`, which has no footers). It is none where
-/// it is the row itself, where an inter-turn note or checkpoint follows the turn's footer or the replay, or where there is none: a prompt
-/// that can be read where it stands or whose turn is already over needs no second place.
-pub(super) fn sticky_for(items: &[Item], first: usize, history: usize) -> Option<usize> {
-    if items.is_empty() {
-        return None;
-    }
-    let at = first.min(items.len() - 1);
-    let run = chat::run_of(items, history, at)?;
-    let user = run.start + items[run.start..=at].iter().rposition(|item| matches!(item, Item::User { queued: false, .. }))?;
-    (user < at).then_some(user)
-}
-
-/// The last item of the turn that begins at `user`: its `Item::Footer` when the turn has ended, the last item before the next non-queued
-/// `Item::User` while the turn is still running, or the last item of a session that was told again (`history`) for a message in it.
-pub(super) fn turn_last_item(items: &[Item], user: usize, history: usize) -> usize {
-    let replayed = user < history;
-    for (offset, item) in items.iter().enumerate().skip(user + 1) {
-        if replayed && offset >= history {
-            return history - 1;
-        }
-        if matches!(item, Item::Footer { .. }) {
-            return offset;
-        }
-        if matches!(item, Item::User { queued: false, .. }) {
-            return offset - 1;
-        }
-    }
-    items.len().saturating_sub(1)
-}
-
-/// What the card that sticks to the top is asked of one turn, in the points of the window, by what the last frame drew of the list.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Reading {
-    /// Where the list is.
-    pub(super) top: f32,
-    pub(super) bottom: f32,
-    /// Whether the message that begins the turn can be read where it stands (`Spans::in_sight`).
-    pub(super) prompt_in_sight: bool,
-    /// Where the next message of the person begins, when its row was drawn.
-    pub(super) next: Option<f32>,
-    /// Where the turn ends (the top of the row after it, or the bottom of its last row where the list ends there); none where it goes on under the rows that were drawn.
-    pub(super) end: Option<f32>,
-    /// How tall the whole turn is, when every one of its rows was drawn at this width at some time.
-    pub(super) whole: Option<f32>,
-}
-
-/// Whether the message of a turn sticks over the top of the list. The card answers one thing: a person has scrolled into a long answer and no longer sees what he asked. So it is shown only
-/// while the message is out of sight and the answer goes on under the top of the list by more than half of the list's height, and never where the message and the answer would be in the list
-/// together (nothing is lost by a scroll up), nor where the next message is in sight (the answer that he reads ends above it).
-pub(super) fn sticks(reading: Reading) -> bool {
-    let height = reading.bottom - reading.top;
-    !reading.prompt_in_sight
-        && reading.next.is_none_or(|next| next >= reading.bottom)
-        && reading.end.is_none_or(|end| end - reading.top > height / 2.0)
-        && reading.whole.is_none_or(|whole| whole > height)
-}
-
-/// The turn that the card on show is asked about: its message and its last item, the next message of the person after it, and how tall the turn is where that is known.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct TurnAsk {
-    pub(super) user: usize,
-    pub(super) last: usize,
-    pub(super) next: Option<usize>,
-    pub(super) whole: Option<f32>,
-}
-
 /// What the card says of a message: its words, or how many files went with them where it has no words. A prompt that another agent sent has its mark in front of its words (`control::tagged`),
 /// which the row of the Thread leaves off (the head over it says who sent it), so the card leaves it off as well.
 pub(super) fn prompt_words(text: &str, files: usize) -> String {
@@ -170,10 +101,10 @@ pub(super) fn prompt_words(text: &str, files: usize) -> String {
     }
 }
 
-/// Where the rows of the list were drawn the last time: which of them is the first to reach below the top of the list, which is what
-/// decides what sticks there. The list says nothing of what it has scrolled to, so each row says where it is as it is drawn (`recorded`),
-/// and the card is made of what was said the frame before: when the first row has moved, one more frame is asked for, and none when it
-/// has not.
+/// Where the rows of the list were drawn: the list says nothing of what it has scrolled to, so each row says where it is as it is drawn
+/// (`recorded`). What stands at the top is put where they say in the very same frame (`stand::Stand`), and asks nothing of the frame before.
+/// What is made in the render pass of what was said the frame before (the strip at the side, the line over the field) asks for one more frame
+/// when the first row has moved (`note`) or a card that it stands in for is not where it was taken to be (`card_moved`), and none when not.
 #[derive(Default)]
 pub(super) struct Spans {
     top: f32,
@@ -184,11 +115,10 @@ pub(super) struct Spans {
     first: Option<usize>,
     shown: Option<usize>,
     asked: bool,
-    /// The turn that `sticky_card` asked about on the last render, and whether the card was made for it (`sticks_for`): when the frame that draws the list says otherwise, one more is asked for.
-    turn: Option<TurnAsk>,
-    shown_sticks: bool,
     /// Every row that was drawn, as the item it is and the height it reaches from and to.
     rows: Vec<(usize, f32, f32)>,
+    /// The items whose rows were drawn in the frame before the one that is being drawn (`begin` keeps them): the rows that are laid out now are told apart from a row that came by them (`was_drawn`).
+    before: Vec<usize>,
     /// The last list row of each item whose final block was drawn on this frame, so `end_of` knows whether the bottom of a split
     /// message is in sight and how tall its last block is.
     ends: Vec<(usize, f32, f32)>,
@@ -198,6 +128,8 @@ pub(super) struct Spans {
     /// The same for the line that ends a turn that was stopped (`watch_line`): the head of the pane says `Stopped` itself only while this
     /// line cannot be seen.
     line: Option<(usize, bool)>,
+    /// What `sighted` said of each item that was watched (the newest `LATCHED`): the answer that a card at the edge of the list keeps (`COMES_IN`, `STAYS_IN`).
+    latch: Vec<(usize, bool)>,
     /// The item that a search took the list to, which stands at the top edge until the frame that draws it takes it down (`aim_at`).
     aim: Option<usize>,
     /// The item that the reader was reading when rows were built over it (`widen_to`), and how far under the top of the list it stood: the frame that draws it takes the list
@@ -207,10 +139,19 @@ pub(super) struct Spans {
     frames: u64,
     /// How many items the Thread had when the list was last drawn (`end_of_list`): a card that is a later item was made after that frame, and no frame has drawn it, so where it stands is not known.
     drawn: Option<usize>,
+    /// The item of the message whose card stood at the top of the list in the frame that was drawn last (`stand::Stand`), for the tables of the tests that read what a frame did.
+    pinned: Option<usize>,
 }
 
-/// How much of a card must be over the list for the card to be in sight: this many points, or all of it where it is lower.
-const IN_SIGHT: f32 = 40.0;
+/// How much of a card that is out of sight must be over the list for it to come into sight: this many points, or all of it where it is lower.
+const COMES_IN: f32 = 40.0;
+
+/// How little of a card that is in sight may be over the list for it to stay in sight: a point. The two numbers are far apart on purpose, since a card that stands at the edge of the list must not be
+/// in sight in one frame and out of it in the next for a point of the scroll (what stands in for it over the field came and went with it).
+const STAYS_IN: f32 = 1.0;
+
+/// How many items `Spans` remembers the sight of: the card of the turn, the plan, the line that ends a stopped turn, and a few that were.
+const LATCHED: usize = 8;
 
 impl Spans {
     /// The list is about to be drawn: where its top and its bottom are, and nothing of its rows is known yet.
@@ -220,8 +161,15 @@ impl Spans {
         self.bottom = bottom;
         self.first = None;
         self.asked = false;
+        self.before.clear();
+        self.before.extend(self.rows.iter().map(|(item, ..)| *item));
         self.rows.clear();
         self.ends.clear();
+    }
+
+    /// Whether the row of the item `item` was drawn in the last frame that drew the list, or in the one that is being drawn: a row that was in the box of the list then is no row that came.
+    pub(super) fn was_drawn(&self, item: usize) -> bool {
+        self.rows.iter().any(|(at, ..)| *at == item) || self.before.contains(&item)
     }
 
     /// The row `ix` was drawn from `top` to `bottom`. Whether one more frame is wanted: the row is the first that reaches below the top of
@@ -253,47 +201,46 @@ impl Spans {
         fire
     }
 
-    /// What the last frame says of the turn `ask`, as `sticks` reads it.
-    fn reading(&self, ask: &TurnAsk) -> Reading {
-        let end = match self.rows.iter().find(|(ix, ..)| *ix > ask.last) {
-            Some((_, top, _)) => Some(*top),
-            None => self.rows.last().map(|(_, _, bottom)| *bottom).filter(|bottom| *bottom < self.bottom - 1.0),
-        };
-        Reading {
-            top: self.top,
-            bottom: self.bottom,
-            prompt_in_sight: self.in_sight(ask.user),
-            next: ask.next.and_then(|next| self.rows.iter().find(|(ix, ..)| *ix == next).map(|(_, top, _)| *top)),
-            end,
-            whole: ask.whole,
-        }
-    }
-
-    /// Whether the message of the turn `ask` sticks over the top of the list, as the last frame drew it. The turn is kept, so that the frame that draws the list next can say whether the card
-    /// that was made is the card that it wants (`card_moved`).
-    pub(super) fn sticks_for(&mut self, ask: TurnAsk) -> bool {
-        let now = sticks(self.reading(&ask));
-        self.turn = Some(ask);
-        self.shown_sticks = now;
-        now
-    }
-
-    /// Whether the card of the item `ix` is in sight, as the last frame drew the list: `IN_SIGHT` points of it, or all of it where it is
-    /// lower, are over the list. A row that was not drawn at all is further away than the rows that are built round the screen reach.
+    /// Whether the card of the item `ix` is in sight, as the last frame drew the list, when it was out of sight before: `COMES_IN` points of it, or all of it where it is lower, are over the
+    /// list. A row that was not drawn at all is further away than the rows that are built round the screen reach.
+    #[cfg(test)]
     fn in_sight(&self, ix: usize) -> bool {
+        self.sight_of(ix, false)
+    }
+
+    /// The same, for a card that was in sight before when `was`: it stays in sight while `STAYS_IN` points of it, or all of it where it is lower, are over the list.
+    fn sight_of(&self, ix: usize, was: bool) -> bool {
+        let least = if was { STAYS_IN } else { COMES_IN };
         self.rows.iter().any(|(at, top, bottom)| {
             let over = bottom.min(self.bottom) - top.max(self.top);
-            *at == ix && over > 0.0 && over >= IN_SIGHT.min(bottom - top)
+            *at == ix && over > 0.0 && over >= least.min(bottom - top)
         })
+    }
+
+    /// What the window last took the item `ix` to be: in sight, or not (`watch`, `watch_line`). An item that was never watched was out of sight.
+    fn was_sighted(&self, ix: usize) -> bool {
+        self.latch.iter().find(|(at, _)| *at == ix).is_some_and(|(_, seen)| *seen)
+    }
+
+    /// The window took the item `ix` to be in sight, or not, and keeps what it took (the newest `LATCHED`).
+    fn take(&mut self, ix: usize, seen: bool) {
+        if let Some(entry) = self.latch.iter_mut().find(|(at, _)| *at == ix) {
+            entry.1 = seen;
+            return;
+        }
+        if self.latch.len() >= LATCHED {
+            self.latch.remove(0);
+        }
+        self.latch.push((ix, seen));
     }
 
     /// Whether the item `ix` is in sight, and where nothing was drawn yet that it is: what is not known is taken as seen, so that
     /// something that is said instead of it is not said for a frame that has no rows yet. The card of an item that came after the last frame
     /// is not known either (`drawn`): the commit pill over the field was drawn for one frame at the end of every turn that changed files, in
     /// the frame that made the card and before any frame had drawn it, and went with the next. The frame that draws the card says where it is,
-    /// and `card_moved` asks for one more where it is not in sight.
+    /// and `card_moved` asks for one more where it is not in sight. A card that was in sight stays in it until none of it is over the list, and one that was out of it comes in at forty points.
     pub(super) fn sighted(&self, ix: usize) -> bool {
-        self.rows.is_empty() || self.in_sight(ix) || self.drawn.is_some_and(|items| ix >= items)
+        self.rows.is_empty() || self.sight_of(ix, self.was_sighted(ix)) || self.drawn.is_some_and(|items| ix >= items)
     }
 
     /// The window is deciding what a line over the field says, and it stands in for the card of the item `ix`: whether that card is in
@@ -301,12 +248,15 @@ impl Spans {
     pub(super) fn watch(&mut self, ix: usize) -> bool {
         let seen = self.sighted(ix);
         self.card = Some((ix, seen));
+        self.take(ix, seen);
         seen
     }
 
     /// The head of the pane leaves the word `Stopped` to the line that ends the turn at the item `ix` while it is in sight.
     pub(super) fn watch_line(&mut self, ix: usize) {
-        self.line = Some((ix, self.sighted(ix)));
+        let seen = self.sighted(ix);
+        self.line = Some((ix, seen));
+        self.take(ix, seen);
     }
 
     /// Nothing stands in for a card, and no line is watched, on this frame.
@@ -318,8 +268,7 @@ impl Spans {
     /// The rows of the list have all said where they are: whether what was watched is in sight otherwise than the window took it to be,
     /// so that one more frame is wanted (once for a frame).
     fn card_moved(&mut self) -> bool {
-        let moved = [self.card, self.line].into_iter().flatten().any(|(ix, was)| self.sighted(ix) != was)
-            || self.turn.as_ref().is_some_and(|ask| sticks(self.reading(ask)) != self.shown_sticks);
+        let moved = [self.card, self.line].into_iter().flatten().any(|(ix, was)| self.sighted(ix) != was);
         let fire = moved && !self.asked;
         self.asked |= fire;
         fire
@@ -341,6 +290,17 @@ impl Spans {
     /// Where the top of the list is, in the window, as the last frame drew it.
     pub(super) fn top(&self) -> f32 {
         self.top
+    }
+
+    /// The stand has put the card of the message `item` at the top of the list in this frame, or none.
+    pub(super) fn set_pinned(&mut self, item: Option<usize>) {
+        self.pinned = item;
+    }
+
+    /// The message whose card stood at the top of the list in the last frame, if one did.
+    #[cfg(test)]
+    pub(super) fn pinned(&self) -> Option<usize> {
+        self.pinned
     }
 
     /// How high the list was drawn the last time.
@@ -385,12 +345,9 @@ impl Spans {
         self.first
     }
 
-    /// The first row in sight, as the last frame drew the list; the card that is made of it is the one on show. No turn is watched until
-    /// `sticks_for` is asked about one: the turn of an older card, kept past the card, would ask for another frame at every frame.
+    /// The first row in sight, as the last frame drew the list; what is made of it in this frame's render pass is the one on show.
     pub(super) fn first_shown(&mut self) -> Option<usize> {
         self.shown = self.first;
-        self.turn = None;
-        self.shown_sticks = false;
         self.first
     }
 }
@@ -417,6 +374,7 @@ pub(super) fn top_of_list(seen: &Seen) -> AnyElement {
 /// frame is asked for when a card that a line over the field stands in for has come into sight or gone out of it (`Spans::watch`).
 pub(super) fn end_of_list(seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElement {
     let (seen, view) = (seen.clone(), view.clone());
+    let painted = view.clone();
     gpui_kit::canvas(
         move |_, _, cx| {
             // A row that was not drawn in the frame has no say any more: the list was not where the search took it.
@@ -432,7 +390,15 @@ pub(super) fn end_of_list(seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElemen
                 });
             }
         },
-        |_, _, _, _| {},
+        // The frame that is painted tells the record of what stands over the Thread whether the card at the end of the answer was drawn in it.
+        move |_, _, _, cx| {
+            painted
+                .read_with(cx, |this, cx| {
+                    let on = this.pills.card().is_some_and(|card| this.spans.borrow().shows(card));
+                    this.watch_pin(super::pin_flips::Element::End, on.then_some(0), 0.0, cx);
+                })
+                .ok();
+        },
     )
     .absolute()
     .size_full()
@@ -497,42 +463,19 @@ pub(super) fn recorded_part(row: AnyElement, ix: usize, is_end: bool, seen: &See
 }
 
 impl ChatView {
-    /// The card that sticks to the top of the conversation while the answer to a message of the user is read: what was asked, in the box and at the size of the message where it stands
-    /// (`rows::user_row`), at most two lines of it (`user_box::PINNED_LINES`) and a quiet `more` that opens the rest in the card, and a way back to before it (`chat-sticky-revert`, which is
-    /// what the arrow on the message does). One calm surface: the rows that pass under it are hidden by its foot (`Trimmed`, and the ground of a solid pane), never faded, and no gradient
-    /// is laid over its words. None while the message can be read where it stands.
-    pub(super) fn sticky_card(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        forget_named("chat-sticky-");
+    /// The card that sticks to the top of the conversation while the answer to the message of the user at `at` is read: what was asked (`words`), in the box and at the size of the message where it
+    /// stands (`rows::user_row`), at most two lines of it (`user_box::PINNED_LINES`) and a quiet `more` that opens the rest in the card, and a way back to before it (`chat-sticky-revert`, which is
+    /// what the arrow on the message does). One calm surface: the rows that pass under it are hidden by its foot (`Trimmed`, and the ground of a solid pane), never faded, and no gradient is laid
+    /// over its words. Whether it stands, and where, is not its business: the stand makes it in the frame that has drawn the rows and puts it by them (`stand::Stand`). `card_width` is how wide
+    /// the column is, in points of the design.
+    pub(super) fn pinned_card(&mut self, at: usize, words: &str, card_width: f32, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let first = self.spans.borrow_mut().first_shown()?;
-        // The settings may leave the card out (`sticky_prompt`): the rows were told to the spans above, as every frame tells them, and nothing sticks to the top for the message.
-        if !self.sticky_prompt {
-            return None;
-        }
-        let (at, last, next, words) = {
-            let log = self.terminal.read(cx).chat()?;
-            let at = sticky_for(&log.items, first, log.history)?;
-            let last = turn_last_item(&log.items, at, log.history);
-            let next = log.items.iter().enumerate().skip(last + 1).find(|(_, item)| matches!(item, Item::User { queued: false, .. })).map(|(ix, _)| ix);
-            let Item::User { text, files, .. } = &log.items[at] else { return None };
-            (at, last, next, prompt_words(text, files.len()))
-        };
-        if words.is_empty() {
-            return None;
-        }
-        // Whether the message sticks is a rule of the rows that the last frame drew and of how tall the turn is (`sticks`): not where the message can be read where it stands, not while the
-        // next message is in sight, and not where the message and its answer would be in the list together.
-        let whole = self.list_rows_range(at, last + 1 - at).and_then(|rows| self.list.read(cx).rows_height(rows));
-        if !self.spans.borrow_mut().sticks_for(TurnAsk { user: at, last, next, whole }) {
-            return None;
-        }
         // What is shown of the words is cut at the card's own lines before it is laid out (`user_box::pinned`): `line_clamp` counts only the lines that a wrap makes and never the lines that
         // a `\n` ends, so a message of forty short lines had no wrap to count and was a card of forty lines (b562). The words are as wide as the column of the Thread less the card's padding and the
         // room of the arrow at its right, which is what `more` is counted at.
-        let card_width = self.thread_width().map_or(column_guess(), |thread| (thread - 2.0 * self.column_margin()).min(column_cap()));
         let key = sticky_key(at);
         let text_width = card_width - 2.0 * user_box::TEXT_IN - STICKY_CORNER;
-        let said = user_box::pinned(&words, text_width, self.is_open(&key, false), &|line| wrapped_lines(window, line, text_width - STICKY_SLACK));
+        let said = user_box::pinned(words, text_width, self.is_open(&key, false), &|line| wrapped_lines(window, line, text_width - STICKY_SLACK));
         let open = said.more && self.is_open(&key, false);
         // The card of what was said is the box of a message in the flow (`rows::user_row`): the same corner, the same fill, no line round it, the same room at its sides and over and under its
         // words, and the words the same size. The pointer on it lights it as it lights a message that can be edited: a press on it goes to the message.
@@ -631,7 +574,7 @@ impl ChatView {
                 // With no foot the arrow stands at the end of the last line, as the corner of a message does.
                 None => card.child(div().absolute().right(px(CORNER_RIGHT)).bottom(px(CORNER_BOTTOM)).child(revert)),
             });
-        Some(named(card, || "chat-sticky-prompt".to_string()).into_any_element())
+        named(card, || "chat-sticky-prompt".to_string()).into_any_element()
     }
 
     /// `more` of the pinned card of the message at `at` was pressed: the card opens to the rest of the words, or is shut to its two lines again and its words go back to their first line.
@@ -648,18 +591,10 @@ impl ChatView {
 
 // ---- what the card stands on, where the pane is see-through -----------------------------------------------------------------------
 
-/// Where the foot of the stand (the air over the card that sticks, the card, and the drawer of to-dos under it) was laid out in this frame.
-/// It is made for each frame, so a frame that has no stand leaves it none.
+/// Where the foot of the stand (the air over the card that sticks, the card, and the drawer of to-dos under it) was laid out in this frame: the stand says it as it is put (`stand::Stand`),
+/// which every row has been before the first of them is painted, so the rows read where the foot is now and not where it was a frame ago. It is made for each frame, so a frame that has
+/// no stand leaves it none.
 pub(super) type Foot = std::rc::Rc<std::cell::Cell<Option<Pixels>>>;
-
-/// A mark inside the stand, with nothing to see, that says where its foot is. It says it while the window is prepared, which every row has
-/// been before the first of them is painted, so the rows read where the foot is now and not where it was a frame ago.
-pub(super) fn foot_mark(foot: &Foot) -> AnyElement {
-    let foot = foot.clone();
-    // At the corner of the stand. An absolute child with no inset stands where it would have stood in the flow, which is inside the padding
-    // that the stand has over the card, and its foot would be that padding too low.
-    gpui_kit::canvas(move |bounds, _, _| foot.set(Some(bounds.bottom())), |_, _, _, _| {}).absolute().top_0().left_0().size_full().into_any_element()
-}
 
 /// What of the list is painted. The stand stands on the pane's own ground where the pane is solid: the list scrolls under all of it and nothing of the answer shows in the air
 /// over the card. Where the pane is see-through (`Theme::pane_is_see_through`: the glass lets the desktop through, and a card that is a part of itself, as in every plain look,
@@ -1557,11 +1492,13 @@ impl ChatView {
         if working {
             forget_named("chat-above-");
             forget_named("chat-git-");
+            self.watch_pin(super::pin_flips::Element::Chip, None, 0.0, cx);
             return Acts::default();
         }
         let card_in_view = card.is_some_and(|card| self.spans.borrow_mut().watch(card));
         let git = self.git_view_now(cx);
         let wants = super::strip::strip_wants(card_in_view, false, due_changes.is_some() && !git.known);
+        self.watch_pin(super::pin_flips::Element::Chip, wants.commit.then_some(0), 0.0, cx);
         if !wants.commit {
             forget_named("chat-above-commit");
         }
@@ -1953,63 +1890,6 @@ mod tests {
     }
 
     #[test]
-    fn the_prompt_of_the_turn_sticks_once_its_row_is_above_the_first_in_sight() {
-        let items = vec![user(), tool("a.rs", 1, 0), footer(), user(), tool("b.rs", 1, 0), tool("c.rs", 1, 0), footer()];
-        assert_eq!(sticky_for(&items, 0, 0), None, "the first row of the list is the prompt itself");
-        assert_eq!(sticky_for(&items, 1, 0), Some(0), "a row of the first turn: its prompt");
-        assert_eq!(sticky_for(&items, 2, 0), Some(0));
-        assert_eq!(sticky_for(&items, 3, 0), None, "the second prompt is in sight where it stands");
-        assert_eq!(sticky_for(&items, 5, 0), Some(3), "a row of the second turn: its prompt, not the first");
-        assert_eq!(sticky_for(&items, 99, 0), Some(3), "a row past the end is the last that there is");
-        let queued = vec![user(), tool("a.rs", 1, 0), Item::User { text: "later".into(), queued: true, files: Vec::new() }, tool("b.rs", 1, 0)];
-        assert_eq!(sticky_for(&queued, 3, 0), Some(0), "a message that waits for its turn is not the prompt of what is on show");
-        let none = vec![tool("a.rs", 1, 0), footer()];
-        assert_eq!(sticky_for(&none, 1, 0), None, "a conversation that has no message of the user has nothing to stick");
-        assert_eq!(sticky_for(&[], 0, 0), None);
-        let inter_turn = vec![
-            user(),
-            Item::Said("Noted.".into()),
-            footer(),
-            Item::Checkpoint { scope: "s".into(), root: "/tmp".into(), turn: 1, files: 0 },
-            Item::Note { text: "Subagent pane 1048578 (fixer) failed (exit 1).".into(), bad: true },
-            user(),
-            Item::Said("Noted.".into()),
-            footer(),
-        ];
-        assert_eq!(sticky_for(&inter_turn, 3, 0), None, "a checkpoint after a turn's footer is outside the ended turn");
-        assert_eq!(sticky_for(&inter_turn, 4, 0), None, "an inter-turn note before the next prompt does not stick the ended turn's prompt");
-        assert_eq!(turn_last_item(&inter_turn, 0, 0), 2);
-        assert_eq!(turn_last_item(&inter_turn, 5, 0), 7);
-    }
-
-    #[test]
-    fn the_rows_that_come_after_a_replayed_session_are_not_under_its_last_prompt() {
-        // The first four rows were told again from a session (`ChatLog::history`): no footer ends either of its turns, though both are over.
-        // A note and a checkpoint that this window made come after them, and then a prompt that was sent here.
-        let items = vec![
-            user(),
-            Item::Said("first answer".into()),
-            user(),
-            Item::Said("second answer".into()),
-            Item::Note { text: "Resumed.".into(), bad: false },
-            Item::Checkpoint { scope: "s".into(), root: "/tmp".into(), turn: 1, files: 0 },
-            user(),
-            Item::Said("third answer".into()),
-            footer(),
-        ];
-        assert_eq!(sticky_for(&items, 1, 4), Some(0), "inside the replay, an answer is under its prompt as before");
-        assert_eq!(sticky_for(&items, 3, 4), Some(2));
-        assert_eq!(sticky_for(&items, 4, 4), None, "a note that came after the replay is no part of its last turn, which is over");
-        assert_eq!(sticky_for(&items, 5, 4), None, "nor is a checkpoint");
-        assert_eq!(sticky_for(&items, 7, 4), Some(6), "the prompt that was sent here has its answer under it");
-        assert_eq!(turn_last_item(&items, 2, 4), 3, "the last replayed turn ends where the replay does, not at the next prompt");
-        assert_eq!(turn_last_item(&items, 0, 4), 1, "and one before it at the next prompt, as ever");
-        assert_eq!(turn_last_item(&items, 6, 4), 8);
-        // A session that was not told again is read as it always was.
-        assert_eq!(sticky_for(&items, 4, 0), Some(2));
-    }
-
-    #[test]
     fn the_pin_the_plan_and_the_strip_over_the_field_never_name_two_different_turns() {
         use crate::acp::StepStatus::{Doing, Done, Pending};
         let plan = |steps: &[crate::acp::StepStatus]| Item::Plan(steps.iter().map(|&status| chat::Step { what: "step".into(), status }).collect());
@@ -2035,70 +1915,22 @@ mod tests {
         let strip = chat_tools::strip(&items, 0, true).expect("the plan of the turn that goes on is pinned over the field");
         assert_eq!(strip.item, 12, "the strip is of the plan at its last telling, which is the card of it (rows are told again in place)");
         assert_eq!(chat::plan_at_work_in(&items, 0), Some(strip.item), "and the card that is open is the same row");
+        // Mended to the new fact (Cursor's rule, `stand::pinned_item`): the message that sticks is the last one that begins at or above the top of the list, with the rows from `first` on drawn,
+        // the first of them begun above the top.
+        let pinned_over = |first: usize| {
+            let rows: Vec<(usize, f32, f32)> = (first..items.len()).map(|ix| (ix, (ix - first) as f32 * 100.0 - 50.0, (ix - first) as f32 * 100.0 + 50.0)).collect();
+            stand::pinned_item(&items, &rows, 0.0)
+        };
         for first in live..items.len() {
-            if let Some(pinned) = sticky_for(&items, first, 0) {
+            if let Some(pinned) = pinned_over(first) {
                 let (of_pin, of_strip) = (chat::run_of(&items, 0, pinned).unwrap(), chat::run_of(&items, 0, strip.item).unwrap());
                 assert_eq!(of_pin.start, of_strip.start, "the message that sticks over row {first} is of the turn of the strip");
             }
         }
         // Over an older turn another message sticks, as it always did; the strip over the field is the live turn's still, and says so by being
         // where the field is, not by being under that message.
-        assert_eq!(sticky_for(&items, 2, 0), Some(0));
-        assert_eq!(sticky_for(&items, 5, 0), Some(4));
-    }
-
-    #[test]
-    fn the_prompt_sticks_only_while_it_is_out_of_sight_and_the_answer_goes_on_for_more_than_half_a_list() {
-        // The list runs from 100 to 800, 700 tall. (what the frame says, whether the message sticks, why)
-        let base = Reading { top: 100.0, bottom: 800.0, prompt_in_sight: false, next: None, end: None, whole: None };
-        let table = [
-            (base, true, "the message is out of sight and the answer goes on under the list"),
-            (Reading { prompt_in_sight: true, ..base }, false, "the message can be read where it stands"),
-            (Reading { next: Some(600.0), ..base }, false, "the next message is in sight, so what is read ends above it"),
-            (Reading { next: Some(799.0), ..base }, false, "and a point of it is enough"),
-            (Reading { end: Some(449.0), ..base }, false, "the answer ends 349 under the top, which is less than half of 700"),
-            (Reading { end: Some(450.0), ..base }, false, "exactly half is not more than half"),
-            (Reading { end: Some(451.0), ..base }, true, "351 under the top is more"),
-            (Reading { whole: Some(650.0), ..base }, false, "the message and its answer fit in one list: a scroll up shows both"),
-            (Reading { whole: Some(700.0), ..base }, false, "as tall as the list is a fit"),
-            (Reading { whole: Some(701.0), ..base }, true, "a point taller is not"),
-            (Reading { end: Some(700.0), whole: Some(1500.0), next: Some(750.0), ..base }, false, "a long turn whose next message has come into sight"),
-            (Reading { end: Some(700.0), whole: Some(1500.0), ..base }, true, "the same turn before it has"),
-        ];
-        for (reading, want, why) in table {
-            assert_eq!(sticks(reading), want, "{why}: {reading:?}");
-        }
-    }
-
-    #[test]
-    fn the_turn_that_the_card_was_asked_for_is_read_from_the_rows_of_the_frame_and_one_more_frame_is_asked_for_when_they_change_the_answer() {
-        let frame = |spans: &mut Spans, rows: &[(usize, f32, f32)]| {
-            spans.begin(100.0, 800.0);
-            for (ix, top, bottom) in rows {
-                spans.note(*ix, *top, *bottom);
-            }
-        };
-        // Item 0 is the message, 1 to 3 are its answer and its footer, 4 is the next message.
-        let ask = TurnAsk { user: 0, last: 3, next: Some(4), whole: Some(2000.0) };
-        let mut spans = Spans::default();
-        frame(&mut spans, &[(1, -500.0, 150.0), (2, 150.0, 1400.0)]);
-        spans.first_shown();
-        assert!(spans.sticks_for(ask), "the message is not drawn and the turn goes on under the list");
-        frame(&mut spans, &[(1, -500.0, 150.0), (2, 150.0, 1400.0)]);
-        assert!(!spans.card_moved(), "the frame draws what the card was made of");
-        // The list is scrolled and the turn ends in sight, with the next message under it.
-        frame(&mut spans, &[(1, -500.0, 150.0), (2, 150.0, 400.0), (3, 400.0, 460.0), (4, 460.0, 540.0)]);
-        assert!(spans.card_moved(), "the next message came into sight: one more frame, which leaves the card out");
-        assert!(!spans.card_moved(), "once for a frame");
-        assert!(!spans.sticks_for(ask));
-        // The message itself is drawn at the top: it can be read, and the card is not asked for.
-        frame(&mut spans, &[(0, 60.0, 180.0), (1, 180.0, 700.0), (2, 700.0, 1400.0)]);
-        assert!(!spans.sticks_for(ask), "the message is in sight");
-        // A turn whose last row ends in the list and whose answer is short: nothing is under the top by more than half a list.
-        frame(&mut spans, &[(1, -500.0, 150.0), (2, 150.0, 380.0)]);
-        assert!(!spans.sticks_for(ask), "the answer ends 280 under the top of a list that is 700 tall");
-        frame(&mut spans, &[(1, -500.0, 150.0), (2, 150.0, 600.0)]);
-        assert!(spans.sticks_for(ask), "and 500 is more than half");
+        assert_eq!(pinned_over(2), Some(0));
+        assert_eq!(pinned_over(5), Some(4));
     }
 
     #[test]
@@ -2133,6 +1965,21 @@ mod tests {
     }
 
     #[test]
+    fn a_row_that_the_frame_before_drew_is_known_to_have_been_drawn_while_the_rows_of_this_frame_are_laid_out() {
+        let mut spans = Spans::default();
+        assert!(!spans.was_drawn(5), "nothing was drawn yet");
+        spans.begin(100.0, 600.0);
+        spans.note(5, 101.0, 160.0);
+        assert!(spans.was_drawn(5), "a row that is drawn in this frame was drawn");
+        // The next frame begins, and the rows of the one before are what it is told apart from a row that came by, though none is drawn in it yet.
+        spans.begin(100.0, 600.0);
+        assert!(spans.was_drawn(5), "the frame before drew it");
+        assert!(!spans.was_drawn(6), "and it did not draw this one");
+        spans.begin(100.0, 600.0);
+        assert!(!spans.was_drawn(5), "two frames ago is no frame before: a row that has not been drawn since is one that comes");
+    }
+
+    #[test]
     fn a_card_is_in_sight_when_forty_points_of_it_are_over_the_list_or_all_of_it_where_it_is_lower() {
         // The list runs from 100 to 500. (where the card was drawn, whether it is in sight, why)
         let table = [
@@ -2160,6 +2007,36 @@ mod tests {
         spans.note_part(5, 440.0, 480.0, false);
         spans.note_part(5, 480.0, 560.0, true);
         assert!(spans.in_sight(5), "60 points of the two blocks are over the list");
+    }
+
+    #[test]
+    fn a_card_that_is_in_sight_stays_in_it_until_none_of_it_is_over_the_list_and_one_that_is_out_comes_in_at_forty_points() {
+        // The list runs from 100 to 500 and the card is 200 points tall, drawn from `top`: the part over the top of the list is `top + 200 - 100`.
+        let frame = |spans: &mut Spans, top: f32| {
+            spans.begin(100.0, 500.0);
+            spans.note(4, top, top + 200.0);
+        };
+        let mut spans = Spans::default();
+        frame(&mut spans, -70.0);
+        assert!(!spans.watch(4), "30 points over the list are not enough for a card that was out of sight");
+        frame(&mut spans, -60.0);
+        assert!(spans.watch(4), "40 points are");
+        frame(&mut spans, -90.0);
+        assert!(spans.watch(4), "10 points are enough for a card that was in sight: the same card at the same place is not in sight and out of it by what it was before");
+        frame(&mut spans, -99.0);
+        assert!(spans.watch(4), "one point is the least that keeps it");
+        assert!(!spans.card_moved(), "the card is where the window took it to be");
+        frame(&mut spans, -100.0);
+        assert!(!spans.watch(4), "none of it is over the list");
+        frame(&mut spans, -90.0);
+        assert!(!spans.watch(4), "10 points do not bring it back: it was out of sight");
+        frame(&mut spans, -60.0);
+        assert!(spans.watch(4), "40 do");
+        // What is remembered is the newest few: a ninth card is the one that makes the oldest forgotten, and what was forgotten was out of sight.
+        for ix in 10..10 + LATCHED {
+            spans.take(ix, true);
+        }
+        assert!(!spans.was_sighted(4));
     }
 
     #[test]

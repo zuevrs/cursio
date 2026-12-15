@@ -85,6 +85,8 @@ mod cache_hint;
 mod composer_row;
 mod context;
 mod cursor;
+// What stands over the rows at the top of the list, put by the rows of the frame that draws it: the card of the message that is answered, the drawer of to-dos, the card of the windows.
+mod stand;
 mod edit_box;
 mod element_chip;
 // What the browser picked on a page with its Annotate button, as numbered chips of the field (`ChatView::add_annotation`) and as one block of data for the agent.
@@ -147,6 +149,8 @@ mod latest;
 mod send_top;
 // What a real window does with the way back to the latest, one line each time its raw word flips (`pill-flips.jsonl`): for the blink over the field while an agent works.
 mod pill_flips;
+// What a real window does with what stands over the Thread, one line each time the card at the top, the chip over the field or the end card of an answer comes back within four frames (`pin-flips.jsonl`).
+mod pin_flips;
 // The detector of a flash for scripts and tests (`flashes.jsonl`): every frame written down as a table of places, and one pure function that says what vanished, moved,
 // blinked or reflowed between frames (`pack_thread_no_flicker_measured_1203`). A build for people has none of it.
 #[cfg(feature = "offscreen")]

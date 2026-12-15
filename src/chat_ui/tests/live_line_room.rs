@@ -77,3 +77,24 @@ fn the_next_turn_has_its_room_from_its_own_first_frame_and_the_one_before_it_has
     live.lay(Some(&said), at(t0, 2400), true);
     assert_eq!(live.lay(Some(&said), at(t0, 3400), true).room, ROOM, "and when its line has come");
 }
+
+#[test]
+fn the_room_that_falls_when_the_turn_ends_begins_slowly_and_takes_no_more_than_a_fifth_of_itself_in_a_frame() {
+    // The rows that it takes down are still going up with the last words of the answer: a fall that began with a third of the room in its first frame turned them in one frame (a row went up
+    // by 3 points and down by 9 in the next). The fall has the room's own time; it is quick in the middle and begins and ends slowly.
+    let (mut live, t0) = (Live::default(), Instant::now());
+    let facts = Facts { doing: Some("Reading src/a.rs".to_string()), ..Facts::default() };
+    assert_eq!(live.lay(Some(&facts), t0, true).room, ROOM);
+    let rooms: Vec<f32> = (1..=20).map(|frame| live.lay(None, at(t0, 100 + 16 * frame), true).room).collect();
+    let mut was = ROOM;
+    let mut steps = Vec::new();
+    for room in std::iter::once(ROOM).chain(rooms.iter().copied()) {
+        steps.push(was - room);
+        was = room;
+    }
+    assert!(steps.iter().all(|step| *step >= 0.0), "it only falls: {steps:?}");
+    let first = steps.iter().copied().find(|step| *step > 0.0).expect("it falls");
+    assert!(first <= ROOM / 20.0, "its first frame takes a twentieth of it at the most: {steps:?}");
+    assert!(steps.iter().all(|step| *step <= ROOM / 5.0), "and no frame takes more than a fifth: {steps:?}");
+    assert_eq!(rooms.last().copied(), Some(0.0), "and it is gone");
+}

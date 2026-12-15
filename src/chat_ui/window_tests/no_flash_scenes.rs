@@ -50,17 +50,17 @@ impl Drop for Wanting {
 }
 
 /// A small counter that is the same in every run: the pace of a stream is a fact of a scene and not a roll of dice.
-struct Rng(u64);
+pub(super) struct Rng(pub(super) u64);
 
 impl Rng {
-    fn below(&mut self, n: u64) -> u64 {
+    pub(super) fn below(&mut self, n: u64) -> u64 {
         self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (self.0 >> 33) % n
     }
 }
 
 /// The pieces in which a model's stream comes: a word with the white space after it, one to three words to a piece. Put together they are the text.
-fn pieces_of(text: &str, rng: &mut Rng) -> VecDeque<String> {
+pub(super) fn pieces_of(text: &str, rng: &mut Rng) -> VecDeque<String> {
     let mut words: Vec<String> = Vec::new();
     let (mut word, mut spaced) = (String::new(), false);
     for ch in text.chars() {
@@ -85,7 +85,7 @@ fn pieces_of(text: &str, rng: &mut Rng) -> VecDeque<String> {
 }
 
 /// `text` cut at the first space at or after `at` bytes: the head ends where a word does, and the tail goes on from there.
-fn cut(text: &str, at: usize) -> (&str, &str) {
+pub(super) fn cut(text: &str, at: usize) -> (&str, &str) {
     let end = text[at..].find(' ').map_or(text.len(), |rel| at + rel);
     text.split_at(end)
 }
@@ -166,11 +166,23 @@ impl Stage {
     /// answer was saying in that frame.
     fn in_view(&self, cx: &mut TestAppContext) -> Option<String> {
         cx.update(|cx| {
-            let (ix, bytes) = self.view.read(cx).said_blocks.cut()?;
-            let Some(crate::chat::Item::Said(text)) = self.terminal.read(cx).chat()?.items.get(ix) else { return None };
-            let shown = text.get(..bytes).unwrap_or(text);
-            let tail: String = shown.chars().rev().take(56).collect::<Vec<_>>().into_iter().rev().collect();
-            Some(format!("{ix}:{bytes}:{}", tail.replace('\n', "\\n")))
+            let view = self.view.read(cx);
+            // What the page of the sent message and the room under the last row were in the frame: the row it is held on, whether its rows fill the box, how much of the last row is room,
+            // and the room that the rows were laid out with (the frames file reads a move of the end against them).
+            let page = &view.rest.top.shared;
+            let card = view.spans.borrow().pinned().map_or("-".to_string(), |item| item.to_string());
+            let state = format!("page={:?}/{}/{:.1} laid={:.1} card={card}", page.row(), page.full(), page.room(), view.rest.marks.room_laid());
+            let said = (|| {
+                let (ix, bytes) = view.said_blocks.cut()?;
+                let Some(crate::chat::Item::Said(text)) = self.terminal.read(cx).chat()?.items.get(ix) else { return None };
+                let shown = text.get(..bytes).unwrap_or(text);
+                let tail: String = shown.chars().rev().take(56).collect::<Vec<_>>().into_iter().rev().collect();
+                Some(format!("{ix}:{bytes}:{}", tail.replace('\n', "\\n")))
+            })();
+            Some(match said {
+                Some(said) => format!("{said} {state}"),
+                None => state,
+            })
         })
     }
 
@@ -181,7 +193,7 @@ impl Stage {
     }
 
     /// The pane is made `width` by `height`, and a frame is drawn.
-    fn sized(&mut self, cx: &mut TestAppContext, width: f32, height: f32) {
+    pub(super) fn sized(&mut self, cx: &mut TestAppContext, width: f32, height: f32) {
         cx.update_window(self.handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(width), px(height)));
             window.bounds_changed(cx);
@@ -614,7 +626,7 @@ fn no_flash_while_the_model_thinks_and_calls_and_answers(cx: &mut TestAppContext
 }
 
 /// How many things the Thread has now.
-fn items_of(stage: &Stage, cx: &mut TestAppContext) -> usize {
+pub(super) fn items_of(stage: &Stage, cx: &mut TestAppContext) -> usize {
     cx.update(|cx| stage.terminal.read(cx).chat().map_or(0, |log| log.items.len()))
 }
 
