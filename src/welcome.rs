@@ -12,6 +12,7 @@ use crate::vendors::VendorId;
 use crate::vendors::views::{Derived, ordered};
 use std::path::{Path, PathBuf};
 
+pub mod choice;
 // The page of folders reads the sessions of every folder, which only a build with a window has (`sessions::earlier_everywhere`).
 pub mod folders;
 pub mod plan;
@@ -301,6 +302,10 @@ fn mark_seen_in(folder: &Path) {
     let _ = std::fs::write(marker_in(folder), "1\n");
 }
 
+#[cfg(all(test, feature = "gui", unix))]
+mod choice_disk_tests;
+#[cfg(test)]
+mod choice_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

@@ -24,7 +24,8 @@ use crate::probe::{self, named};
 use crate::scale::px;
 use crate::settings_ui::agents_page::{self, Places};
 use crate::theme::Theme;
-use crate::welcome::plan::{self, Dot};
+use crate::welcome::choice::{self, Choice};
+use crate::welcome::plan::{self, Dot, Plan};
 use crate::welcome::pointer;
 use crate::welcome::stand::Stand;
 use crate::welcome::Agent;
@@ -368,6 +369,8 @@ pub struct WelcomeView {
     rows: Vec<Row>,
     /// The one switch: whether Continue sets up the agents that are here.
     on: bool,
+    /// Which agents Continue and Esc are for (`welcome::choice`): every agent that can be set up until the screen asks, then the one the person chose, by its id, or nobody.
+    choice: Choice,
     /// The agents that Continue has set up.
     done: Vec<Agent>,
     /// The agents that it could not set up, and the reason each gave (`cause_of`); the red lines say each reason once (`by_cause`).
@@ -447,6 +450,17 @@ fn stood_in() -> bool {
     false
 }
 
+/// Puts the adapters of the agents of this plan on this computer in the background (`adapters::install_in_background`: nothing is told or waited for, and a test and a scripted window
+/// never reach for the network). What Continue does, for the plan it has just written by, and what Esc does (b4749), for the plan the choice leaves to it (`Choice::escape_plan`). A
+/// fetch that goes on is joined and one that is done is not made again, so a second press asks for the same adapters and starts nothing twice.
+fn fetch_adapters(plan: &Plan) {
+    for name in plan.adapters() {
+        #[cfg(test)]
+        FETCHED.with(|fetched| fetched.borrow_mut().push(name));
+        crate::adapters::install_in_background(name);
+    }
+}
+
 impl WelcomeView {
     pub fn new(theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         #[cfg(all(test, feature = "offscreen"))]
@@ -475,6 +489,7 @@ impl WelcomeView {
             theme,
             rows: facts.rows,
             on: true,
+            choice: Choice::default(),
             done: Vec::new(),
             failed: Vec::new(),
             tried: false,
@@ -648,6 +663,9 @@ impl WelcomeView {
         if let Some(problem) = &self.trouble {
             out.push_str(&format!("  trouble: {problem}\n"));
         }
+        if let Some(choice) = self.choice.line() {
+            out.push_str(&format!("  choice: {choice}\n"));
+        }
         if !self.asking && readiness.serves() {
             out.push_str(&format!("  switch: {} ({})\n", if self.on { "on" } else { "off" }, tr!(plan::SWITCH_WORDS)));
             out.push_str(&format!("  note: {}\n", plan::switch_note()));
@@ -667,6 +685,29 @@ impl WelcomeView {
     }
 
     // ---- what a click does ---------------------------------------------------
+
+    /// The person chose this agent, by its id and not by the place of its row: Continue sets up and fetches for it and for no other, and when it cannot be (not here, signed out) for
+    /// nobody (`welcome::choice`). What was red was about the other choice and is let go. Built for the tests until the screen that asks calls it.
+    #[cfg(test)]
+    pub fn choose(&mut self, agent: Agent, cx: &mut Context<Self>) {
+        self.set_choice(Choice::Agent(agent), cx);
+    }
+
+    /// The person skipped or opted out: nothing is set up and nothing is fetched, by Continue or by Esc. Built for the tests until the screen that asks calls it.
+    #[cfg(test)]
+    pub fn opt_out(&mut self, cx: &mut Context<Self>) {
+        self.set_choice(Choice::Nobody, cx);
+    }
+
+    #[cfg(test)]
+    fn set_choice(&mut self, choice: Choice, cx: &mut Context<Self>) {
+        if self.choice != choice {
+            self.choice = choice;
+            self.failed.clear();
+            self.tried = false;
+            cx.notify();
+        }
+    }
 
     /// The switch was turned. Off, nothing is to be tried: what could not be written is let go, with the marks that said so.
     fn turn(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -702,25 +743,23 @@ impl WelcomeView {
     /// What Continue does once the programs have answered: the agents that are here are given what their cards say, as `press_continue` describes.
     fn continue_now(&mut self, cx: &mut Context<Self>) {
         let note_failed = self.trouble.take().is_some();
-        let plan = plan::plan(&self.rows, self.on);
+        // The one plan of this press: what is written and what is fetched are for the agents it names and for no other (`welcome::choice`).
+        let plan = self.choice.plan(&self.rows, self.on);
         let places = self.places.clone().unwrap_or_else(Places::current);
-        for agent in plan.agents() {
-            if self.done.contains(&agent) {
-                continue;
-            }
-            // What the Set up switch of Settings, Agents does for the agent: the skill linked and the hooks put in, each only as far as
-            // they are Cursio's.
-            let lines = agents_page::change(&places, agent, false);
+        // What the Set up switch of Settings, Agents does for the agent: the skill linked and the hooks put in, each only as far as
+        // they are Cursio's.
+        let written = choice::write(&plan, &self.done, |agent| agents_page::change(&places, agent, false));
+        for agent in written.done {
             self.failed.retain(|(failed, _)| *failed != agent);
-            if lines.is_empty() {
-                self.done.push(agent);
-            } else {
-                self.failed.push((agent, cause_of(agent, &lines)));
-            }
+            self.done.push(agent);
+        }
+        for (agent, lines) in written.failed {
+            self.failed.retain(|(failed, _)| *failed != agent);
+            self.failed.push((agent, cause_of(agent, &lines)));
         }
         // The adapter of each agent that is given a Thread is put on this computer now, while the person reads on, so that the first Thread of
         // it does not wait for the registry (`adapters`, fix105). It is quiet: a Thread that finds it not there installs it as it starts.
-        self.fetch_adapters(self.on);
+        fetch_adapters(&plan);
         if !self.failed.is_empty() && !self.tried {
             self.tried = true;
             self.settling.begin(Instant::now());
@@ -729,22 +768,6 @@ impl WelcomeView {
             return;
         }
         self.after_continue(note_failed, cx);
-    }
-
-    /// The cards' keys of the agents whose adapter is put on this computer in the background: the agents that the plan gives a Thread to
-    /// (`Plan::adapters`), with the switch as `on` says.
-    fn adapters_to_fetch(&self, on: bool) -> Vec<&'static str> {
-        plan::plan(&self.rows, on).adapters()
-    }
-
-    /// Puts those adapters on this computer in the background (`adapters::install_in_background`: nothing is told or waited for, and a test
-    /// and a scripted window never reach for the network). What Continue does, and what Esc does (b4749).
-    fn fetch_adapters(&self, on: bool) {
-        for name in self.adapters_to_fetch(on) {
-            #[cfg(test)]
-            FETCHED.with(|fetched| fetched.borrow_mut().push(name));
-            crate::adapters::install_in_background(name);
-        }
     }
 
     /// Esc: the welcome goes, and sets nothing more up. What Continue had already set up before a failure kept it open is
@@ -759,8 +782,8 @@ impl WelcomeView {
         }
         if self.done.is_empty() && self.failed.is_empty() {
             // Esc sets nothing up, but the first Thread of an agent that is here is as quick as after Continue (b4749): the same fetch, of the same
-            // adapters, into Cursio's own folder, with the switch taken as on, for the switch is about what is written into the agents' folders and this is not.
-            self.fetch_adapters(true);
+            // adapters, into Cursio's own folder, for the agents that the choice leaves to Esc (`Choice::escape_plan`: none once the person has chosen or skipped).
+            fetch_adapters(&self.choice.escape_plan(&self.rows));
             cx.emit(WelcomeEvent::Done);
         } else {
             self.finish(self.trouble.is_some(), cx);
