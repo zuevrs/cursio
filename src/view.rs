@@ -1663,7 +1663,8 @@ impl TerminalView {
 
         let first = choices.first();
         let picked = choices.picked();
-        let total = shown.len();
+        // A list that is only the first part of what there is (a folder of very many names) says so with a plus.
+        let total = format!("{}{}", shown.len(), if choices.is_cut() { "+" } else { "" });
         let mono = self.font_family.clone();
         let list = shown.iter().enumerate().skip(first).take(rows).map(|(index, candidate)| {
             let label = candidate.label();

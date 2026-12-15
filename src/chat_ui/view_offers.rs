@@ -1382,6 +1382,16 @@ impl ChatView {
                 }
             };
             if !meta.is_file() {
+                // A socket, a pipe or a device is none of a file and a folder: it goes with nothing, and says what it is.
+                if let Some(what) = crate::io_words::kind_words(&meta.file_type()) {
+                    if said < REFUSALS_SAID {
+                        said += 1;
+                        let words = not_attached_words(&name, what);
+                        self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                    } else {
+                        more += 1;
+                    }
+                }
                 continue;
             }
             if let Some(words) = refusal_words(&name, meta.len(), no_images && is_picture(path), &who) {

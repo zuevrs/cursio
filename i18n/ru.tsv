@@ -2023,10 +2023,14 @@ What was copied is not there any more.	Того, что было скопиро�
 The folder to paste into is not there any more.	Папки для вставки больше нет.
 A folder is not copied into itself.	Папку нельзя скопировать в саму себя.
 {name} was not pasted: {why}.	{name} не вставлен: {why}.
+{name} was not pasted: {inside}: {why}.	{name} не вставлен: {inside}: {why}.
 Copy remote URL	Копировать URL удалённого репозитория
 Move to Trash	Переместить в Корзину
 it has too many copies here already	здесь уже слишком много его копий
 it is not a file or a folder	это не файл и не папка
+it is a socket, not a file	это сокет, а не файл
+it is a pipe, not a file	это канал, а не файл
+it is a device, not a file	это устройство, а не файл
 {name} is not there any more.	{name} больше нет.
 {name} was not moved to the Trash: {why}.	{name} не перемещён в Корзину: {why}.
 Copied {name}. Paste it into a folder.	{name} скопирован. Вставьте его в папку.
@@ -5027,6 +5031,7 @@ Opens the file in the editor from the settings file (editor), or $VISUAL or $EDI
 {size} · {lines} line	{size} · {lines} строка	{size} · {lines} строки	{size} · {lines} строк
 Not text · {size}. It is shown here as a file of the project at that revision.	Не текст · {size}. Показан как файл проекта в этой ревизии.
 Not text · {size}. {hint}	Не текст · {size}. {hint}
+Not a picture · {size}. {hint}	Не картинка · {size}. {hint}
 Open it in an editor, or show it in Finder.	Откройте его в редакторе или покажите в Finder.
 A picture · {size}	Картинка · {size}
 Showing the first {lines} line. The rest is not shown here.	Показана первая {lines} строка. Остальное здесь не показано.	Показаны первые {lines} строки. Остальное здесь не показано.	Показаны первые {lines} строк. Остальное здесь не показано.
@@ -7843,6 +7848,7 @@ the network cannot be reached	сеть недоступна
 another program is using it	его использует другая программа
 the name is not allowed	такое имя не разрешено
 the name is too long	имя слишком длинное
+a link in its path leads back to itself	ссылка в пути ведёт на саму себя
 it is not a program that Windows can run	это не программа, которую может запустить Windows
 it was blocked as a virus or unwanted software	его заблокировали как вирус или нежелательное ПО
 it asks to be run as an administrator	он требует запуска от имени администратора

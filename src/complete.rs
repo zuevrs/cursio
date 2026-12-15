@@ -39,6 +39,20 @@ const CAPTURE_FISH: &str = include_str!("capture.fish");
 /// one to choose from by looking.
 const LIMIT: usize = 400;
 
+/// How much of one folder's names is read for a list of them, in all: how many entries, and for how long. A folder of a million names is not read to its end for a list of at most `LIMIT` words,
+/// and a folder on a share that is slow to answer is not waited for. A list that was made of less than the folder has ends in the mark of a list that is cut (`Candidate::cut_mark`), and
+/// says so. This is the one place that says how much; a test gives a smaller one.
+#[derive(Clone, Copy)]
+struct Reach {
+    entries: usize,
+    time: Duration,
+}
+
+const REACH: Reach = Reach { entries: 50_000, time: Duration::from_millis(600) };
+
+/// How many entries are read between two looks at the clock.
+const CLOCK_EVERY: usize = 256;
+
 /// How long zsh has to answer. Some completions ask a program (a branch of a
 /// repository, a container) which can be slow, and then Tab is the shell's.
 /// A test is on a machine that is busy with other builds, and a cold zsh (a `zcompdump` that is not made yet: `compinit`
@@ -72,6 +86,9 @@ fn patience_from(said: Option<&str>) -> Duration {
 /// How many rows of the list show at once.
 pub const ROWS: usize = 8;
 
+/// The group of the mark of a list that is cut (`Candidate::cut_mark`): no completion names a group by it, and no word of a list is empty.
+const CUT_GROUP: &str = "cut";
+
 /// One word that the line could be completed with.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Candidate {
@@ -102,6 +119,16 @@ impl Candidate {
             group: group.to_string(),
             ordered: false,
         }
+    }
+
+    /// What stands last in a list that is only the first part of what there is (names of a folder that was not read to its end, or more than `LIMIT` of them). It has no word, so it is none of
+    /// the words to choose from: `Choices` takes it out and remembers that the list is cut, and `arrange` leaves it at the end of the list that it is given.
+    fn cut_mark() -> Candidate {
+        Candidate { word: String::new(), note: String::new(), dir: false, group: CUT_GROUP.to_string(), ordered: false }
+    }
+
+    fn is_cut_mark(&self) -> bool {
+        self.word.is_empty() && self.group == CUT_GROUP
     }
 
     /// What is shown for it: for a path the last step of it, since the steps before it
@@ -147,8 +174,10 @@ pub fn parse(output: &str) -> Vec<Candidate> {
 
 /// The words to choose from, each as it reads from the left (`read_from_the_left`): one of each (the one with a note says more),
 /// the groups in the order they came and each in the order of the alphabet,
-/// unless the completion has an order of its own for it.
+/// unless the completion has an order of its own for it. The mark of a list that is cut (`Candidate::cut_mark`) that is among them is kept, at the end, and is no word of the list: more than
+/// `LIMIT` of them is cut by this and is not marked, as it never was; a list of names of a folder marks its own (`complete_paths`).
 pub fn arrange(found: Vec<Candidate>) -> Vec<Candidate> {
+    let cut = found.iter().any(Candidate::is_cut_mark);
     let mut kept: Vec<Candidate> = Vec::new();
     // Where each word stands in `kept`: a word is found again in one step, and not by looking through all that came before it.
     let mut place: HashMap<String, usize> = HashMap::new();
@@ -184,6 +213,9 @@ pub fn arrange(found: Vec<Candidate>) -> Vec<Candidate> {
         })
     });
     kept.truncate(LIMIT);
+    if cut {
+        kept.push(Candidate::cut_mark());
+    }
     kept
 }
 
@@ -251,11 +283,20 @@ pub struct Choices {
     from: usize,
     picked: usize,
     first: usize,
+    /// The list is the first part of what there is: it ended in the mark of a list that is cut.
+    cut: bool,
 }
 
 impl Choices {
-    pub fn new(all: Vec<Candidate>, word: &str) -> Choices {
-        Choices { all, word: word.to_string(), from: word.chars().count(), picked: 0, first: 0 }
+    pub fn new(mut all: Vec<Candidate>, word: &str) -> Choices {
+        let words = all.len();
+        all.retain(|candidate| !candidate.is_cut_mark());
+        Choices { cut: all.len() != words, all, word: word.to_string(), from: word.chars().count(), picked: 0, first: 0 }
+    }
+
+    /// Whether the list is only the first part of what there is (a folder of more names than are read, or than a list holds): what is typed narrows it, and does not make it whole.
+    pub fn is_cut(&self) -> bool {
+        self.cut
     }
 
     pub fn word(&self) -> &str {
@@ -948,6 +989,12 @@ fn escape_shell_word(raw: &str) -> String {
 }
 
 fn complete_paths(dir: &Path, home: &Path, raw_word: &str, only_dirs: bool) -> Vec<Candidate> {
+    complete_paths_within(dir, home, raw_word, only_dirs, REACH)
+}
+
+/// `complete_paths`, reading no more of the folder than `reach` says. A folder that has more names, or is slower, gives a list of the first of them that ends in the mark of a list that is cut: it is
+/// the first part of the names, in the order the disk lists them, and what is typed narrows that part and not the folder.
+fn complete_paths_within(dir: &Path, home: &Path, raw_word: &str, only_dirs: bool, reach: Reach) -> Vec<Candidate> {
     let plain = unescaped(raw_word);
     let (search_dir, typed_dir_prefix, name_prefix) = if let Some(rest) = plain.strip_prefix("~/") {
         match rest.rfind('/') {
@@ -981,7 +1028,14 @@ fn complete_paths(dir: &Path, home: &Path, raw_word: &str, only_dirs: bool) -> V
     };
     let show_hidden = name_prefix.starts_with('.');
     let mut found = Vec::new();
-    for entry in entries.flatten() {
+    let mut cut = false;
+    let out_of_time = Instant::now().checked_add(reach.time);
+    for (read, entry) in entries.flatten().enumerate() {
+        // The entry that is past the bound is not read: a folder that has just as many is read whole.
+        if read >= reach.entries || (read > 0 && read % CLOCK_EVERY == 0 && out_of_time.is_some_and(|end| Instant::now() >= end)) {
+            cut = true;
+            break;
+        }
         let Ok(file_name) = entry.file_name().into_string() else {
             continue;
         };
@@ -994,7 +1048,12 @@ fn complete_paths(dir: &Path, home: &Path, raw_word: &str, only_dirs: bool) -> V
         if !file_name.starts_with(name_prefix) {
             continue;
         }
-        let is_dir = entry.path().is_dir();
+        // The listing says what an entry is; only a link is asked where it leads.
+        let is_dir = match entry.file_type() {
+            Ok(kind) if kind.is_dir() => true,
+            Ok(kind) if kind.is_symlink() => entry.path().is_dir(),
+            _ => false,
+        };
         if only_dirs && !is_dir {
             continue;
         }
@@ -1003,6 +1062,9 @@ fn complete_paths(dir: &Path, home: &Path, raw_word: &str, only_dirs: bool) -> V
             word.push('/');
         }
         found.push(Candidate::new(&word, ""));
+    }
+    if cut || found.len() > LIMIT {
+        found.push(Candidate::cut_mark());
     }
     arrange(found)
 }
@@ -1908,6 +1970,8 @@ mod shell_words_tests;
 mod windows_programs_tests;
 #[cfg(test)]
 mod head_refs_tests;
+#[cfg(test)]
+mod read_bound_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

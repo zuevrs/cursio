@@ -44,6 +44,29 @@ impl Trouble {
     fn not_pasted(from: &Path, error: &io::Error) -> Trouble {
         Trouble::Failed(tr_f!("{name} was not pasted: {why}.", name = shown(from), why = crate::io_words::why_at(from, error)))
     }
+
+    /// A copy that stopped: where the thing that was pasted is a folder, the entry in it that stopped the copy is named, with the path from the folder, so that the sentence does not blame the whole.
+    fn stopped(from: &Path, stopped: Stopped) -> Trouble {
+        match stopped.at {
+            None => Trouble::not_pasted(from, &stopped.error),
+            Some(at) => {
+                let inside = at.strip_prefix(from).unwrap_or(&at).display().to_string();
+                Trouble::Failed(tr_f!("{name} was not pasted: {inside}: {why}.", name = shown(from), inside = inside, why = crate::io_words::why_at(&at, &stopped.error)))
+            }
+        }
+    }
+}
+
+/// Where a copy stopped and why: `at` is the entry below the pasted folder that could not be copied, none where it is the pasted thing itself.
+struct Stopped {
+    at: Option<PathBuf>,
+    error: io::Error,
+}
+
+impl From<io::Error> for Stopped {
+    fn from(error: io::Error) -> Stopped {
+        Stopped { at: None, error }
+    }
 }
 
 /// The name of a file or a folder as a sentence says it: its last name, with the middle left out of one that is very long.
@@ -138,7 +161,7 @@ pub(super) fn paste_noted(from: &Path, into: &Path) -> Result<(PathBuf, Vec<crat
     let name = from.file_name().ok_or(Trouble::Gone)?;
     let to = free_name(into, name, meta.is_dir()).map_err(|error| Trouble::not_pasted(from, &error))?;
     let mut stood_in = Vec::new();
-    copy_all(from, &to, &mut stood_in).map_err(|error| Trouble::not_pasted(from, &error))?;
+    copy_all(from, &to, &mut stood_in).map_err(|stopped| Trouble::stopped(from, stopped))?;
     Ok((to, stood_in))
 }
 
@@ -172,7 +195,7 @@ pub(super) fn paste_onto(from: &Path, target: &Path) -> Result<PathBuf, Trouble>
 
 /// `from` as `to`, which is not there yet. A link is made as a link, and where the account may not make one as what stands in for it (`os_fs::link_or_stand_in`), which `stood_in` is
 /// given: a link to a file is copied from where it leads, wherever that is, as the person asked for the link to be copied and can see it.
-fn copy_all(from: &Path, to: &Path, stood_in: &mut Vec<crate::os_fs::Linked>) -> io::Result<()> {
+fn copy_all(from: &Path, to: &Path, stood_in: &mut Vec<crate::os_fs::Linked>) -> Result<(), Stopped> {
     let kind = std::fs::symlink_metadata(from)?.file_type();
     if kind.is_symlink() {
         // A target that is a relative path leads from the folder of the link that is copied, and a junction is made to the place that it leads to.
@@ -185,7 +208,9 @@ fn copy_all(from: &Path, to: &Path, stood_in: &mut Vec<crate::os_fs::Linked>) ->
         std::fs::create_dir(to)?;
         for entry in std::fs::read_dir(from)? {
             let entry = entry?;
-            copy_all(&entry.path(), &to.join(entry.file_name()), stood_in)?;
+            let inside = entry.path();
+            // What stopped the copy is the deepest entry that could not be copied: the first one to say so keeps its place.
+            copy_all(&inside, &to.join(entry.file_name()), stood_in).map_err(|stopped| Stopped { at: stopped.at.or(Some(inside)), ..stopped })?;
         }
         // The folder is given what the original has once it is full, so that a folder that may not be written into is still copied whole. A system that
         // will not take the mode (an access list that says otherwise) leaves the folder with the mode that a new one has, which is no reason to say the paste failed.
@@ -194,9 +219,10 @@ fn copy_all(from: &Path, to: &Path, stood_in: &mut Vec<crate::os_fs::Linked>) ->
         }
         Ok(())
     } else if kind.is_file() {
-        copy_file(from, to)
+        Ok(copy_file(from, to)?)
     } else {
-        Err(io::Error::other(tr!("it is not a file or a folder")))
+        // A socket, a pipe or a device is told as what it is, and anything else as what it is not.
+        Err(io::Error::other(crate::io_words::kind_words(&kind).unwrap_or(tr!("it is not a file or a folder"))).into())
     }
 }
 

@@ -219,6 +219,34 @@ fn a_paste_that_the_system_refuses_says_why_in_a_sentence_and_leaves_what_was_co
     assert_eq!(fs::read_to_string(&file).unwrap(), "a");
 }
 
+/// A socket and a pipe are neither files nor folders, so a copy stops at one: what is told is the one that stopped it (the path from the folder that was pasted) and what it is, and not the folder as
+/// if all of it were refused.
+#[cfg(unix)]
+#[test]
+fn a_paste_that_meets_a_socket_or_a_pipe_names_it_and_says_what_it_is() {
+    let scratch = Scratch::for_socket_in(&std::env::temp_dir(), "ops-kinds", "app/run/s.sock");
+    let root = scratch.create();
+    let (app, into, pipe) = (root.join("app"), root.join("into"), root.join("p.fifo"));
+    fs::create_dir_all(app.join("run")).unwrap();
+    fs::create_dir_all(&into).unwrap();
+    fs::write(app.join("a.txt"), "a").unwrap();
+    let _bound = std::os::unix::net::UnixListener::bind(app.join("run").join("s.sock")).unwrap();
+    let at = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+    // SAFETY: `at` is a string that ends in NUL and lives through the call, and the mode is a plain number.
+    assert_eq!(unsafe { libc::mkfifo(at.as_ptr(), 0o600) }, 0, "a pipe is made at {}", pipe.display());
+
+    let words = |done: Result<PathBuf, Trouble>| match done {
+        Err(Trouble::Failed(words)) => words,
+        other => panic!("a socket or a pipe was copied as a file: {other:?}"),
+    };
+    assert_eq!(words(paste(&app, &into)), "app was not pasted: run/s.sock: it is a socket, not a file.");
+    assert_eq!(words(paste(&pipe, &into)), "p.fifo was not pasted: it is a pipe, not a file.");
+    // What stopped a copy is the thing that is refused, and a folder with only files in it is copied as it was.
+    fs::remove_dir_all(app.join("run")).unwrap();
+    let made = paste(&app, &into).unwrap();
+    assert_eq!(fs::read_to_string(made.join("a.txt")).unwrap(), "a");
+}
+
 #[test]
 fn the_menu_has_copy_for_a_file_and_a_folder_and_paste_once_something_was_copied_and_nothing_that_removes_for_good() {
     let keys = |dir: bool, far: bool, copied: bool| more_items(dir, far, copied).into_iter().map(|(_, key, _)| key).collect::<Vec<_>>();

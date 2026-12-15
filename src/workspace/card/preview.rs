@@ -141,6 +141,8 @@ pub(super) enum Shown {
     Binary,
     /// A plugin was asked to draw the file: what it drew, and the file as it is shown without a plugin (`Preview::file`).
     Plugin(Box<Opened>),
+    /// A file that is named as a picture and is none: its first bytes are no picture's (`Looks::NotPicture`).
+    NotPicture,
 }
 
 /// How long after the host's own two seconds (`plugin_host::OPEN_WAIT`) the window gives up on a plugin that was asked to draw a file.
@@ -204,18 +206,37 @@ fn stamp_of(path: &Path) -> Option<Stamp> {
     Some((meta.len(), meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH)))
 }
 
-/// How many bytes a picture has, for the line under it, and whether it is a file that a picture is drawn from (`picture_cache::is_drawn_from`): a file named as a picture that is a pipe or is far too big is
-/// a card, and is not handed to the loader of pictures, which reads a file whole. Asked of the disk on a thread of its own and waited for a moment (`stuck_disk`) because a click asks it: a picture that
-/// cannot be read, or that is in a folder that does not answer, has no size to say and is drawn as it was. `ask` is the question, given so that a test can hold it.
-fn picture_facts_by(path: &Path, ask: impl FnOnce(&Path) -> (u64, bool) + std::marker::Send + 'static) -> (u64, bool) {
-    let asked = path.to_path_buf();
-    let place = crate::stuck_disk::place_of("picture", path.parent().unwrap_or(path));
-    crate::stuck_disk::within(&place, crate::stuck_disk::PATIENCE_ASKED, move || ask(&asked)).unwrap_or((0, true))
+/// What a file that is named as a picture is, as the disk says (`picture_on_disk`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Looks {
+    /// A plain file of a size that is drawn whose first bytes are a picture's, or one that is not there or cannot be asked: it is drawn, and the picture says what is wrong with it.
+    Drawn,
+    /// A pipe, a socket, a folder, or a file that is too big for a picture: the card of a file that is not text.
+    Card,
+    /// A plain file whose first bytes are no picture's (the pointer that Git LFS leaves in place of one that was not fetched, a `._shot.png` of a Mac): the card of a file that is not a picture.
+    NotPicture,
 }
 
-/// What the disk says of the file of a picture (`picture_facts_by`): how many bytes it has and whether it is drawn. A file that is not there is drawn, as it was: the picture says that it is gone.
-fn picture_on_disk(path: &Path) -> (u64, bool) {
-    std::fs::metadata(path).map_or((0, true), |meta| (meta.len(), crate::picture_cache::is_drawn_from(&meta)))
+/// How many bytes a picture has, for the line under it, and what it is (`Looks`): a file named as a picture that is a pipe, is far too big or begins with what no picture does is a card, and is not handed to
+/// the loader of pictures, which reads a file whole and makes an empty box of what it cannot decode. Asked of the disk on a thread of its own and waited for a moment (`stuck_disk`) because a click asks it: a
+/// picture that cannot be read, or that is in a folder that does not answer, has no size to say and is drawn as it was. `ask` is the question, given so that a test can hold it.
+fn picture_facts_by(path: &Path, ask: impl FnOnce(&Path) -> (u64, Looks) + std::marker::Send + 'static) -> (u64, Looks) {
+    let asked = path.to_path_buf();
+    let place = crate::stuck_disk::place_of("picture", path.parent().unwrap_or(path));
+    crate::stuck_disk::within(&place, crate::stuck_disk::PATIENCE_ASKED, move || ask(&asked)).unwrap_or((0, Looks::Drawn))
+}
+
+/// What the disk says of the file of a picture (`picture_facts_by`): how many bytes it has and what it is. A file that is not there is drawn, as it was: the picture says that it is gone.
+fn picture_on_disk(path: &Path) -> (u64, Looks) {
+    let Ok(meta) = std::fs::metadata(path) else { return (0, Looks::Drawn) };
+    let looks = if !crate::picture_cache::is_drawn_from(&meta) {
+        Looks::Card
+    } else if crate::picture_cache::head_is_a_picture(path) {
+        Looks::Drawn
+    } else {
+        Looks::NotPicture
+    };
+    (meta.len(), looks)
 }
 
 /// What the viewer keeps to tell that the file has been written to since it was read (`preview_follow`).
@@ -614,9 +635,15 @@ impl Workspace {
         let picture = !remote && is_image(&path);
         let follow = (!remote && !picture).then(|| Follow::new(rel.clone()));
         let (shown, size, reading) = if picture {
-            // What is no plain file, or is too big for a picture, is a card that says so: the loader of pictures would read it to its end.
-            let (size, drawn) = picture_facts_by(&path, picture_on_disk);
-            (if drawn { Shown::Image } else { Shown::Binary }, size, None)
+            // What is no plain file, or is too big for a picture, is a card that says so: the loader of pictures would read it to its end. What begins with no picture's bytes is a card too: it
+            // would make an empty box of it.
+            let (size, looks) = picture_facts_by(&path, picture_on_disk);
+            let shown = match looks {
+                Looks::Drawn => Shown::Image,
+                Looks::Card => Shown::Binary,
+                Looks::NotPicture => Shown::NotPicture,
+            };
+            (shown, size, None)
         } else {
             (Shown::Reading, 0, Some(self.preview_read(&root, &rel, &path, Form::Natural, cx)))
         };
@@ -1053,6 +1080,7 @@ impl Workspace {
             Shown::Pdf(pdf) => format!("pdf, {} page{}", pdf.total(), if pdf.total() == 1 { "" } else { "s" }),
             Shown::Image => "image".to_string(),
             Shown::Binary => "binary".to_string(),
+            Shown::NotPicture => "not a picture".to_string(),
         };
         out.push_str(&format!(
             "preview: {} ({}) {shown}{}\n",
@@ -1489,7 +1517,7 @@ impl Workspace {
             }
             Shown::Table { table, .. } => Some(table::details(table, preview.size)),
             Shown::Pdf(pdf) => Some(pages::details(pdf, preview.size)),
-            Shown::Image | Shown::Binary => Some(crate::figures::size_words(preview.size)),
+            Shown::Image | Shown::Binary | Shown::NotPicture => Some(crate::figures::size_words(preview.size)),
             Shown::Reading | Shown::Said(_) | Shown::Plugin(_) => None,
         };
         // The head holds a name, a size, one button, the three dots and the cross: it goes to pictures only under 520 points.
@@ -1619,6 +1647,11 @@ impl Workspace {
                 name.clone(),
                 tr_f!("Not text \u{b7} {size}. {hint}", size = crate::figures::size_words(preview.size), hint = tr!(crate::os_words::file_words(tr_const!("Open it in an editor, or show it in Finder.")))),
             ),
+            Shown::NotPicture => card(
+                crate::files_list::icon_of(&name, false, false),
+                name.clone(),
+                tr_f!("Not a picture \u{b7} {size}. {hint}", size = crate::figures::size_words(preview.size), hint = tr!(crate::os_words::file_words(tr_const!("Open it in an editor, or show it in Finder.")))),
+            ),
             Shown::Image if local => div()
                 .flex_1()
                 .min_h_0()
@@ -1643,7 +1676,11 @@ impl Workspace {
                             let held = crate::chat_ui::ThreadPicture::file(preview.path.clone(), "");
                             cx.listener(move |this, _: &ClickEvent, window, cx| this.open_viewer(held.clone(), window, cx))
                         })
-                        .child(img(crate::picture_cache::source(preview.path.clone())).max_w_full().max_h_full().object_fit(ObjectFit::Contain)),
+                        .child(img(crate::picture_cache::source(preview.path.clone())).max_w_full().max_h_full().object_fit(ObjectFit::Contain).with_fallback({
+                            // A picture whose first bytes are right and the rest is not (a file that was cut short, a picture of a kind that is not decoded) is said so, and is no empty box.
+                            let dim = theme.text_faint;
+                            move || div().size_full().flex().items_center().justify_center().text_size(px(12.0)).text_color(dim).child(tr!("The picture could not be drawn")).into_any_element()
+                        })),
                     || "preview-image".to_string(),
                 ))
                 .child(div().flex_none().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(format!(

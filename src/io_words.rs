@@ -25,6 +25,9 @@ const A_FOLDER: &str = tr_const!("it is a folder, not a file");
 /// What a person is told of a path that goes through a file as if it were a folder.
 const NOT_A_FOLDER: &str = tr_const!("part of the path is not a folder");
 
+/// What a person is told of a path whose links lead round in a circle (a link that points at itself, or two that point at each other).
+const LINK_LOOP: &str = tr_const!("a link in its path leads back to itself");
+
 /// What a program that macOS will not run on this CPU is told as (`why`): it is there, and it is the wrong build.
 #[cfg(target_os = "macos")]
 const BUILT_FOR_ANOTHER_CPU: &str = tr_const!("it was built for another CPU");
@@ -71,6 +74,15 @@ pub fn why(error: &Error) -> String {
         // number is macOS's alone (on Linux 86 is another failure).
         #[cfg(target_os = "macos")]
         _ if error.raw_os_error() == Some(libc::EBADARCH) => tr!(BUILT_FOR_ANOTHER_CPU),
+        // A link that leads back to itself, or round through others (`ELOOP`: the system's own sentence is `Too many levels of symbolic links`), and a name that is too long for the disk
+        // (`ENAMETOOLONG`, `File name too long`): both are in the system's English and have no kind.
+        #[cfg(unix)]
+        _ if error.raw_os_error() == Some(libc::ELOOP) => tr!(LINK_LOOP),
+        #[cfg(unix)]
+        _ if error.raw_os_error() == Some(libc::ENAMETOOLONG) => tr!("the name is too long"),
+        // Windows says it as `ERROR_CANT_RESOLVE_FILENAME` (1921), in the language of the computer.
+        #[cfg(windows)]
+        _ if error.raw_os_error() == Some(1921) => tr!(LINK_LOOP),
         // A file that another program has open (one that reads it, a scan of the disk) is `ERROR_SHARING_VIOLATION` (32) or `ERROR_LOCK_VIOLATION` (33) on Windows, which gives neither a kind:
         // the system's own sentence is in the language of the system, which is not always the window's, and the numbers are Windows's alone (on a Unix 32 is a broken pipe).
         #[cfg(windows)]
@@ -106,15 +118,65 @@ pub fn why(error: &Error) -> String {
 /// the path above it is a file that is what is said. A name that Windows does not take is told as too long where a part of the path has more than 255 letters. Everywhere
 /// else, and for every other failure, the words are `why`'s.
 pub fn why_at(path: &std::path::Path, error: &Error) -> String {
-    if cfg!(windows) && error.get_ref().is_none() {
+    why_at_on(cfg!(windows), path, error)
+}
+
+/// `why_at` for a system that is said, so that what is Windows's alone is tested wherever the tests run.
+fn why_at_on(windows: bool, path: &std::path::Path, error: &Error) -> String {
+    if windows && error.get_ref().is_none() {
         match (error.kind(), error.raw_os_error()) {
             (ErrorKind::PermissionDenied, _) if path.is_dir() => return tr!(A_FOLDER).to_string(),
             (ErrorKind::NotFound | ErrorKind::AlreadyExists, _) if through_a_file(path) => return tr!(NOT_A_FOLDER).to_string(),
             (_, Some(123)) if has_a_name_of_too_many_letters(path) => return tr!("the name is too long").to_string(),
             _ => {}
         }
+        // A file that is called by the name of a device (a `> nul` in a Git Bash makes one) is listed, and Windows will not open it: `Incorrect function` (`ERROR_INVALID_FUNCTION`, 1), in the
+        // language of the computer, which says nothing of the name.
+        if error.raw_os_error() == Some(1)
+            && let Some(name) = path.file_name().and_then(|name| name.to_str()).filter(|name| crate::os_fs::names_a_device(name))
+        {
+            let device = name.split('.').next().unwrap_or(name).to_ascii_uppercase();
+            return tr_f!("{device} is a name that Windows keeps for a device", device = device);
+        }
+    }
+    if let Some(words) = what_is_no_file(path, error) {
+        return words.to_string();
     }
     why(error)
+}
+
+/// What a socket, a pipe or a device is, in the words that go where a file was asked for: `it is a socket, not a file`. None for a file, a folder or a link, and on a system that keeps none of them
+/// among its files (Windows).
+pub fn kind_words(kind: &std::fs::FileType) -> Option<&'static str> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt as _;
+        if kind.is_socket() {
+            return Some(tr!("it is a socket, not a file"));
+        }
+        if kind.is_fifo() {
+            return Some(tr!("it is a pipe, not a file"));
+        }
+        if kind.is_char_device() || kind.is_block_device() {
+            return Some(tr!("it is a device, not a file"));
+        }
+    }
+    let _ = kind;
+    None
+}
+
+/// What the thing at `path` is, when it is a socket, a pipe or a device that was opened as a file and the system said so in the words that it has for that: `Operation not supported on socket` on a
+/// Mac, `No such device or address` on Linux. A link is followed, as the open was. The disk is asked only for these failures.
+fn what_is_no_file(path: &std::path::Path, error: &Error) -> Option<&'static str> {
+    #[cfg(unix)]
+    {
+        let code = error.raw_os_error().filter(|_| error.get_ref().is_none())?;
+        if [libc::EOPNOTSUPP, libc::ENXIO, libc::ENODEV].contains(&code) {
+            return kind_words(&std::fs::metadata(path).ok()?.file_type());
+        }
+    }
+    let _ = (path, error);
+    None
 }
 
 /// Whether a part of the path is a name of more than 255 letters, as Windows counts them (UTF-16): no disk of Windows takes one.
@@ -238,6 +300,9 @@ pub fn json_place(error: &serde_json::Error) -> String {
     }
     tr_f!("line {line}, column {column}", line = error.line(), column = error.column().max(1))
 }
+
+#[cfg(test)]
+mod kinds_tests;
 
 #[cfg(test)]
 mod tests {

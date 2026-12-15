@@ -85,6 +85,22 @@ pub fn is_drawn_from(meta: &std::fs::Metadata) -> bool {
     meta.is_file() && meta.len() <= MOST_FILE_BYTES
 }
 
+/// How many bytes of the head of a file are read to tell what it is: the longest that the signature of a kind of picture is (`image::guess_format` asks for a dozen).
+const HEAD_BYTES: u64 = 32;
+
+/// Whether the first bytes of the file at `path` are a picture's, by the look that GPUI takes of a file before it decodes it (`image::guess_format`). A file that is named as a picture and begins with
+/// anything else (the pointer that Git LFS leaves where the picture was not fetched, the `._shot.png` that a Mac writes beside a file on a disk that has no place for its notes, a file of no bytes) is
+/// handed to GPUI to make an empty box of, so the window asks this first and shows the card of a file that is not a picture. A file that cannot be read is let be (`true`): GPUI says so itself.
+pub fn head_is_a_picture(path: &Path) -> bool {
+    use std::io::Read as _;
+    let Ok(file) = std::fs::File::open(path) else { return true };
+    let mut head = Vec::new();
+    if file.take(HEAD_BYTES).read_to_end(&mut head).is_err() {
+        return true;
+    }
+    image::guess_format(&head).is_ok()
+}
+
 /// The longest side that the header of a picture may say for it to be decoded: what a pane takes (`term_images::MAX_IMAGE_DIM`), as the pictures of the Thread are held to (`pictures::pixels_of`). GPUI decodes with
 /// `DynamicImage::from_decoder`, which makes room for the whole picture as its header says it is before it reads one pixel, and has no bound of its own: a header of a few dozen bytes that says a side of a
 /// billion asks the machine for terabytes, and an allocation that fails ends the whole program where it stands (nothing takes that); one that says 65,535 by 65,535 holds a thread for half a minute and the memory with it.
@@ -661,3 +677,6 @@ mod same_layer_tests;
 // The textures that a pane's pictures give back as the store lets go of them (they were asked in the tests of `term_images`).
 #[cfg(all(test, feature = "offscreen"))]
 mod retire_tests;
+
+#[cfg(test)]
+mod head_tests;
