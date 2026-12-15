@@ -166,13 +166,15 @@ impl Workspace {
         // The first press asks, and the sentence says where the repository would start; the same press again starts it (`git_init_press`). The chip's function is the button's: it is the press.
         let place = if state.asked(&root) { Empty::ChangesNoRepositoryAsked } else { Empty::ChangesNoRepository };
         let pair = crate::empty_steps::pair(place);
-        let step = pair.step.expect("a place that starts a repository has its button");
         let says = self.init_line(&root);
         let click = cx.listener(move |this, event: &ClickEvent, _, cx| this.git_init_press(root.clone(), event.click_count() > 1, cx));
-        controls::next_step(controls::Room::Panel, says, &theme)
-            .named(pair.place)
-            .action(step.name, crate::i18n::text(step.label), step.icon, pair.keys(), click)
-            .into_any_element()
+        let next = controls::next_step(controls::Room::Panel, says, &theme).named(pair.place);
+        // Where the table has no button for the place, the sentence stands alone.
+        let next = match pair.step {
+            Some(step) => next.action(step.name, crate::i18n::text(step.label), step.icon, pair.keys(), click),
+            None => next,
+        };
+        next.into_any_element()
     }
 
     /// A press of the button: the first asks, the same press again once the question could be read starts the repository.

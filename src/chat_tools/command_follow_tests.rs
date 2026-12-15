@@ -7,9 +7,7 @@ fn call(title: &str, state: ToolState) -> Tool {
     Tool { id: "1".into(), title: title.into(), kind: "execute".into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None }
 }
 
-const SCRIPT: &str = "for f in *.rs; do\n  echo \"$f\"\ndone";
-
-/// The same behind a line that only sets it up. Mended to the new fact: the row says a script from the first line that does something (`script_title`), so with `set -e` over it the row
+/// A loop behind a line that only sets it up. Mended to the new fact: the row says a script from the first line that does something (`script_title`), so with `set -e` over it the row
 /// says it in other words than its own, and the words are kept in every state, as for any command that the row says in other words.
 const SET_UP_SCRIPT: &str = "set -e\nfor f in *.rs; do\n  echo \"$f\"\ndone";
 
@@ -31,7 +29,7 @@ fn a_script_of_several_lines_at_work_keeps_its_words_and_one_that_is_over_does_n
 #[test]
 fn a_script_with_set_up_lines_keeps_its_words_in_every_state_for_the_row_leaves_them_out() {
     for state in [ToolState::Running, ToolState::Done, ToolState::Failed, ToolState::Stopped] {
-        assert_eq!(said(&call(SCRIPT, state), state).raw.as_deref(), Some(SCRIPT), "{state:?}");
+        assert_eq!(said(&call(SET_UP_SCRIPT, state), state).raw.as_deref(), Some(SET_UP_SCRIPT), "{state:?}");
     }
 }
 

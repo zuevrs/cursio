@@ -51,8 +51,8 @@ fn the_four_say_what_they_should(boxes: &Boxes, lead: &str, first: usize) {
     let want: Vec<Says> = vec![
         // The element: its kind is its name, and the badge says its 7 lines, so what is under it is the 77 bytes.
         (vec![said("Element")], vec![said("77 B")], true),
-        // The changes: the same, 32 lines and 2 KB.
-        (vec![said("Changes")], vec![said("2 KB")], true),
+        // The changes: the same, 32 lines and 2,048 bytes, said as the one size function says them.
+        (vec![said("Changes")], vec![said(&crate::figures::size_words(2048u64))], true),
         // The terminal whose file is gone before anything read it: its name, and nothing under it, no badge.
         (vec![said("Terminal")], vec![], false),
         // A file of the project is what it was: its name over its kind, no weight.

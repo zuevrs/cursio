@@ -12,20 +12,58 @@ pub fn size_words(bytes: impl TryInto<u64>) -> String {
     if bytes < 1024 {
         return tr_f!("{bytes} B", bytes = bytes);
     }
-    // The figure is the size over `step`, rounded to the nearest whole; one that comes to 1024 of its unit is a unit of the next, where the largest unit is the end of the ladder.
-    let (mut unit, mut step) = (0, 1024u128);
-    while unit < 2 && (bytes + step / 2) / step >= 1024 {
-        unit += 1;
-        step *= 1024;
-    }
-    let tenths = (bytes * 10 + step / 2) / step;
+    let (unit, step) = rung(bytes);
     // A tenth is a row of its own: Russian writes the decimal point as a comma.
-    let size = if tenths < 100 { tr_f!("{whole}.{tenth}", whole = tenths / 10, tenth = tenths % 10) } else { ((bytes + step / 2) / step).to_string() };
+    let size = match figure(bytes, step) {
+        Figure::Tenths(tenths) => tr_f!("{whole}.{tenth}", whole = tenths / 10, tenth = tenths % 10),
+        Figure::Whole(whole) => whole.to_string(),
+    };
     match unit {
         0 => tr_f!("{size} KB", size = size),
         1 => tr_f!("{size} MB", size = size),
         _ => tr_f!("{size} GB", size = size),
     }
+}
+
+/// `size_words` in English, whatever the window speaks: for words that are written down for every person alike (the history of what was cleaned away), where a size in the units and the comma
+/// of a Russian window would stand in an English line.
+pub fn size_words_in_english(bytes: impl TryInto<u64>) -> String {
+    let bytes = u128::from(bytes.try_into().unwrap_or(0));
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let (unit, step) = rung(bytes);
+    let size = match figure(bytes, step) {
+        Figure::Tenths(tenths) => format!("{}.{}", tenths / 10, tenths % 10),
+        Figure::Whole(whole) => whole.to_string(),
+    };
+    match unit {
+        0 => format!("{size} KB"),
+        1 => format!("{size} MB"),
+        _ => format!("{size} GB"),
+    }
+}
+
+/// The unit that a size of 1024 bytes or more is said in (0 is KB, 1 is MB, 2 is GB) and the bytes in one of it. A size that comes to 1024 of its unit is a unit of the next, where the largest
+/// unit is the end of the ladder.
+fn rung(bytes: u128) -> (usize, u128) {
+    let (mut unit, mut step) = (0, 1024u128);
+    while unit < 2 && (bytes + step / 2) / step >= 1024 {
+        unit += 1;
+        step *= 1024;
+    }
+    (unit, step)
+}
+
+/// The figure before the unit: the size over `step`, rounded to the nearest whole, and a tenth of the unit where it is under ten.
+enum Figure {
+    Tenths(u128),
+    Whole(u128),
+}
+
+fn figure(bytes: u128, step: u128) -> Figure {
+    let tenths = (bytes * 10 + step / 2) / step;
+    if tenths < 100 { Figure::Tenths(tenths) } else { Figure::Whole((bytes + step / 2) / step) }
 }
 
 /// How many whole percent `used` is of `size`, cut down and never rounded up: a window that has room in it never reads `100%` (99.6 of a hundred is `99%`), and one that is past full says how far

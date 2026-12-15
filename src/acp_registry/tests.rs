@@ -229,7 +229,8 @@ fn a_cache_that_has_grown_past_the_cap_is_not_read() {
     let mut text = format!("{{\"fetched\":{NOW},\"registry\":{}}}", String::from_utf8(text_of(&made_up())).unwrap()).into_bytes();
     text.resize(MOST_BYTES as usize + 4096, b' ');
     std::fs::write(&cache, &text).unwrap();
-    let nobody = curl_failing(&dir, 22);
+    // Nobody answers (6, as the tests beside this one say it): a host that answered with an error (22) is `Why::Refused` and not a missing network.
+    let nobody = curl_failing(&dir, 6);
     let look = look(&address(nobody), &cache, NOW, THIS);
     assert!(look.registry.rows.is_empty(), "a swollen file is no copy");
     assert_eq!(look.trouble, Some(Why::NoNetwork));

@@ -13,6 +13,8 @@ fn part(percent: u32) -> Part {
 
 #[gpui_kit::test]
 fn the_row_stands_before_the_used_block_and_a_press_picks_the_key(cx: &mut TestAppContext) {
+    // The page is what a computer with no agent on it draws: the programs of this one (a `cursor-agent` that tells a plan puts the three settings of the plans on its card) are not its words.
+    let _alone = crate::testkit::programs_first::alone();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     // Mended to the new fact (one card for each agent): the plans' rows and the Used block stand in the fold More of the page of the agents, which is opened first.
@@ -28,6 +30,8 @@ fn the_row_stands_before_the_used_block_and_a_press_picks_the_key(cx: &mut TestA
 
 #[gpui_kit::test]
 fn with_the_key_on_the_press_picks_off_and_the_row_is_found_by_its_words(cx: &mut TestAppContext) {
+    // The page is what a computer with no agent on it draws: the programs of this one (a `cursor-agent` that tells a plan puts the three settings of the plans on its card) are not its words.
+    let _alone = crate::testkit::programs_first::alone();
     let config = Config::parse("limits_left = true\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &config);
     let (picked, _listening) = listen(cx, &view);

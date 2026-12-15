@@ -194,9 +194,10 @@ pub(crate) const PAIRS: &[Pair] = &[
     with(Empty::SessionsNoFolder, "state-sessions-nofolder", tr_const!("Open a folder to see its sessions"), Step { name: "sessions-go-to-project", ..GO_TO_PROJECT }),
 ];
 
-/// The pair of a place.
+/// The pair of a place. Every place has one (the test of this file counts them), so the first pair is only what a place that was left out would be shown: a wrong sentence, and never the end of a
+/// session.
 pub(crate) fn pair(state: Empty) -> &'static Pair {
-    PAIRS.iter().find(|pair| pair.state == state).unwrap_or_else(|| unreachable!("{state:?} has no pair in PAIRS"))
+    PAIRS.iter().find(|pair| pair.state == state).unwrap_or(&PAIRS[0])
 }
 
 /// The most graphemes of a name (the words searched for, a branch, a folder) that a sentence holds. A longer one is cut in its middle (`graphemes::middle`), so that the name stands whole on a

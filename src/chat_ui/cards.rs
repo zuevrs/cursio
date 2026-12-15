@@ -212,11 +212,10 @@ impl ChatView {
 /// list of a Thread's agents does (`agent_list::ADD_AGENT`: the Agents page of Settings, where the whole catalogue is).
 pub(super) fn agentless_view(theme: Theme, cx: &mut Context<ChatView>) -> AnyElement {
     let pair = crate::empty_steps::pair(crate::empty_steps::Empty::ThreadNoAgent);
-    let step = pair.step.expect("a Thread that has no agent has a step");
-    crate::controls::next_step(crate::controls::Room::Panel, "", &theme)
-        .flush()
-        .on(Tone::Ground)
-        .named(pair.place)
+    let place = crate::controls::next_step(crate::controls::Room::Panel, "", &theme).flush().on(Tone::Ground).named(pair.place);
+    // Where the table has no step for the place, it stands with no chip: a missing way on is a smaller fault than a Thread that ends.
+    let Some(step) = pair.step else { return place.into_any_element() };
+    place
         .action(
             step.name,
             crate::i18n::text(step.label),

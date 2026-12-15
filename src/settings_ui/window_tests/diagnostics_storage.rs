@@ -64,12 +64,21 @@ fn once_counted_the_whole_and_each_kind_have_a_row_and_a_size_and_the_rest_is_wh
     assert!(detail_of(&rows, "Kept by Cursio").starts_with("3.5 GB in "), "{rows:?}");
     assert!(detail_of(&rows, "Kept by Cursio").contains(&crate::os_paths::shown(&crate::config::data_dir())), "the folder is named: {rows:?}");
     let seen = said(cx, &view);
-    assert!(
-        seen.contains(
-            "  diagnostics storage: total 3.5 GB; checkpoints 2.0 GB; pictures 600.0 MB; web 300.0 MB; adapters 400.0 MB (old 150.0 MB); updates 100.0 MB; everything else 136.0 MB; at least: false\n"
-        ),
-        "the rest is the whole less the kinds that are named: {seen}"
+    // MENDED to the new fact: the sizes are said by the one size function (a whole number from ten, as `600 MB`), and the rest is still the whole (3,584) less the kinds that are named (2,048, 600, 300,
+    // 400 and 100): 136.
+    let size = |megabytes: u64| crate::figures::size_words(megabytes * MB);
+    let line = format!(
+        "  diagnostics storage: total {}; checkpoints {}; pictures {}; web {}; adapters {} (old {}); updates {}; everything else {}; at least: false\n",
+        size(3584),
+        size(2048),
+        size(600),
+        size(300),
+        size(400),
+        size(150),
+        size(100),
+        size(136)
     );
+    assert!(seen.contains(&line), "the rest is the whole less the kinds that are named: {seen}");
     let boxes = super::diagnostics::open_more(cx, handle, &view);
     for name in [
         "diagnostics-storage-checkpoints",

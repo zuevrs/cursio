@@ -4,7 +4,7 @@
 //! `Ask an agent to review…`. No agent runs: the reviewer is a stand-in pane.
 
 use super::composer_and_bar::frames_of;
-use super::follow_and_line::{Boxes, hear};
+use super::follow_and_line::{Boxes, hear, pass};
 use super::follow_idle::frames;
 use super::review_run::{frames_of_has, resized, review_with, reviewer_hears, rows_of, thread};
 use super::side::{hello, message};
@@ -99,12 +99,21 @@ fn a_review_that_is_asked_when_the_person_is_a_few_points_from_the_end_takes_him
     let (_guard, handle, terminal, view, _standing) = thread(cx);
     let answer = a_long_thread(cx, handle, &terminal, &view);
     frames(cx, handle, &view, LOW);
+    // What the Thread does for a moment after rows are told (it measures them again, it takes the end back) is over before the wheel turns, however fast the machine draws four frames:
+    // time goes by on the motion clock by hand, and the rows are drawn once more as they stand.
+    pass(1_000);
+    frames(cx, handle, &view, LOW);
     // A turn of the wheel takes the list off its end by a few points: it does not follow, and the reader is as near the end as a press on a row reads him.
     cx.update(|cx| view.update(cx, |view, cx| view.list.update(cx, |list, _| list.scroll_by(-12.0))));
     frames(cx, handle, &view, LOW);
     let (follows_the_end, _) = follows(cx, &view);
     assert!(!follows_the_end, "the reader is a little way off the end and the list does not follow it");
-    assert!(cx.update(|cx| view.read(cx).near_the_end(cx)), "and the Thread reads him as near the end");
+    let (last, gap) = cx.update(|cx| {
+        let view = view.read(cx);
+        let last = crate::chat_ui::list_slots::last_drawn(&view.slots);
+        (last, last.and_then(|last| view.spans.borrow().end_gap(last)))
+    });
+    assert!(cx.update(|cx| view.read(cx).near_the_end(cx)), "and the Thread reads him as near the end: the last row {last:?} ends {gap:?} points under the list");
     let now = asked(cx, handle, &view, answer);
     assert!(now.contains_key("chat-review-card-1"), "the card is under the last answer: {:?}", now.keys().filter(|name| name.starts_with("chat-review")).collect::<Vec<_>>());
     if let Err(why) = head_in_sight(&now) {

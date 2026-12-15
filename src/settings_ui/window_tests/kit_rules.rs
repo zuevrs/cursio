@@ -63,6 +63,8 @@ const AT_REST: [Page; 8] =
 
 #[gpui_kit::test]
 fn every_card_of_every_page_has_a_head_and_two_to_eight_rows_outside_the_table(cx: &mut TestAppContext) {
+    // The page is what a computer with no agent on it draws: the programs of this one (a `cursor-agent` that tells a plan puts the three settings of the plans on its card) are not its words.
+    let _alone = crate::testkit::programs_first::alone();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let mut faults = Vec::new();
     // A line of the table for a page that is not there would never be looked at by the loop below.

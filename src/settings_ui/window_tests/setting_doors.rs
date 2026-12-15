@@ -108,6 +108,8 @@ fn page_title_words(line: &str) -> Option<(&str, &str, &str)> {
 
 #[gpui_kit::test]
 fn the_table_of_doors_is_what_the_pages_list(cx: &mut TestAppContext) {
+    // The page is what a computer with no agent on it draws: the programs of this one (a `cursor-agent` that tells a plan puts the three settings of the plans on its card) are not its words.
+    let _alone = crate::testkit::programs_first::alone();
     let wanted = wanted(cx);
     assert!(wanted.len() > 150, "the pages were read: {} rows", wanted.len());
     if std::env::var_os("CURSIO_BLESS").is_some_and(|word| word == "1") {

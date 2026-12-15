@@ -47,6 +47,8 @@ fn the_three_settings_stand_one_under_the_other_after_the_plan_of_a_card_that_te
 
 #[gpui_kit::test]
 fn where_no_agent_tells_a_plan_the_three_settings_stay_in_more_and_no_card_has_them(cx: &mut TestAppContext) {
+    // The page is what a computer with no agent on it draws: the programs of this one (a `cursor-agent` that tells a plan puts the three settings of the plans on its card) are not its words.
+    let _alone = crate::testkit::programs_first::alone();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     assert!(!cx.update(|cx| view.read(cx).plan_settings_on_cards()), "no agent told a plan");
     open_more(cx, handle, &view);

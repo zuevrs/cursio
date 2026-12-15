@@ -797,7 +797,9 @@ fn the_listing_says_how_much_the_compile_cache_holds() {
     assert!(rows.iter().all(|row| row.compile_cache_bytes == 1234), "one cache for all the adapters, so every row says the same");
     assert_eq!(serde_json::to_value(&rows).unwrap()[0]["compile_cache_bytes"], 1234);
     let text = table(&rows, SystemTime::now());
-    assert!(text.contains("Node's compile cache: 0 B (at most 200 MB)"), "{text}");
+    // MENDED to the new fact: the listing says both sizes in the words of the one size function, and the cache that holds 1,234 bytes is not `0 B`.
+    let (held, most) = (crate::figures::size_words(1234u64), crate::figures::size_words(COMPILE_CACHE_MOST));
+    assert!(text.contains(&format!("Node's compile cache: {held} (at most {most})")), "{text}");
 }
 
 // ---- put on the computer ahead (build81_thread_ready_start, b4) -------------------------------------------------------------------------

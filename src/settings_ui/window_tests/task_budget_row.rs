@@ -7,6 +7,8 @@ use super::*;
 
 #[gpui_kit::test]
 fn the_row_stands_under_the_limits_rows_off_and_the_plus_asks_for_the_least_step(cx: &mut TestAppContext) {
+    // The page is what a computer with no agent on it draws: the programs of this one (a `cursor-agent` that tells a plan puts the three settings of the plans on its card) are not its words.
+    let _alone = crate::testkit::programs_first::alone();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     // Mended to the new fact (one card for each agent): the plans' rows and the Used block stand in the fold More of the page of the agents, which is opened first.
@@ -25,6 +27,8 @@ fn the_row_stands_under_the_limits_rows_off_and_the_plus_asks_for_the_least_step
 
 #[gpui_kit::test]
 fn a_number_in_the_file_is_stepped_up_and_down_by_the_steps(cx: &mut TestAppContext) {
+    // The page is what a computer with no agent on it draws: the programs of this one (a `cursor-agent` that tells a plan puts the three settings of the plans on its card) are not its words.
+    let _alone = crate::testkit::programs_first::alone();
     let ten = Config::parse("task_budget = 10\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &ten);
     let (picked, _listening) = listen(cx, &view);
@@ -37,6 +41,8 @@ fn a_number_in_the_file_is_stepped_up_and_down_by_the_steps(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn the_minus_at_the_least_step_turns_the_budget_off_and_the_plus_stops_at_the_last(cx: &mut TestAppContext) {
+    // The page is what a computer with no agent on it draws: the programs of this one (a `cursor-agent` that tells a plan puts the three settings of the plans on its card) are not its words.
+    let _alone = crate::testkit::programs_first::alone();
     let least = Config::parse("task_budget = 2\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &least);
     let (picked, _listening) = listen(cx, &view);
@@ -56,6 +62,8 @@ fn the_minus_at_the_least_step_turns_the_budget_off_and_the_plus_stops_at_the_la
 
 #[gpui_kit::test]
 fn a_zero_in_the_file_is_off_and_the_search_finds_the_row_by_what_a_person_would_type(cx: &mut TestAppContext) {
+    // The page is what a computer with no agent on it draws: the programs of this one (a `cursor-agent` that tells a plan puts the three settings of the plans on its card) are not its words.
+    let _alone = crate::testkit::programs_first::alone();
     let zero = Config::parse("task_budget = 0\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &zero);
     let (picked, _listening) = listen(cx, &view);

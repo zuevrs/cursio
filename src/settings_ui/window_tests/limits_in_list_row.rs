@@ -18,6 +18,8 @@ fn told(five: u32, week: u32) -> Said {
 
 #[gpui_kit::test]
 fn the_row_stands_under_the_row_of_the_bars_before_the_used_block_and_a_press_picks_the_key(cx: &mut TestAppContext) {
+    // The page is what a computer with no agent on it draws: the programs of this one (a `cursor-agent` that tells a plan puts the three settings of the plans on its card) are not its words.
+    let _alone = crate::testkit::programs_first::alone();
     let _told = crate::testkit::limits::told_in_test("Codex", told(15, 33));
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
@@ -34,6 +36,8 @@ fn the_row_stands_under_the_row_of_the_bars_before_the_used_block_and_a_press_pi
 
 #[gpui_kit::test]
 fn with_the_key_off_the_press_picks_on_and_the_row_is_found_by_what_it_is_about(cx: &mut TestAppContext) {
+    // The page is what a computer with no agent on it draws: the programs of this one (a `cursor-agent` that tells a plan puts the three settings of the plans on its card) are not its words.
+    let _alone = crate::testkit::programs_first::alone();
     let config = Config::parse("limits_in_list = false\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &config);
     let (picked, _listening) = listen(cx, &view);

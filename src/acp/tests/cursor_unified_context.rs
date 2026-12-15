@@ -93,7 +93,8 @@ fn a_second_turn_with_other_numbers_moves_the_ring_and_a_turn_of_another_model_i
     // The model that ran the turn is the answer's, and its window is 200,000. MENDED to the new fact (`readout::hold`): a window other than the one held waits for a second report in a row that says
     // the same, while the count moves at once, so the turn after is the one that puts the ring over the window of that model.
     turn(&mut talk, &mut window, answer(150_000, "composer-2.5"));
-    assert_eq!(ring(&window), Some((150_000, 256_000, Some(59))), "the count moves and the other window waits");
+    // MENDED to the new fact (`figures::share`): a share is cut down and never rounded up, so 150,000 of 256,000 (58.6) is 58 and a window with room never reads as full.
+    assert_eq!(ring(&window), Some((150_000, 256_000, Some(58))), "the count moves and the other window waits");
     let told = turn(&mut talk, &mut window, answer(150_000, "composer-2.5"));
     assert_eq!(told_usage(&told), Some((150_000, 200_000)), "{told:?}");
     assert_eq!(ring(&window), Some((150_000, 200_000, Some(75))));

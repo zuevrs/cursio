@@ -448,7 +448,7 @@ fn a_paste_of_twenty_megabytes_is_a_chip_that_never_goes_through_the_field_and_c
         eprintln!("20 MB in one line: the paste to the chip took {paste_took:?}; two frames with the chip took {frames_took:?} (CPU time)");
         assert!(paste_took.as_millis() < 1_000, "the paste of 20 MB took {paste_took:?} of CPU time");
         assert!(frames_took.as_millis() < 1_000, "two frames with it took {frames_took:?} of CPU time");
-        assert_eq!(under(&drawn, "chat-file-about-0-"), [slug("1 line \u{b7} 20.0 MB")], "{:?}", drawn.keys().collect::<Vec<_>>());
+        assert_eq!(under(&drawn, "chat-file-about-0-"), [slug(&format!("1 line \u{b7} {}", crate::figures::size_words(huge.len() as u64)))], "{:?}", drawn.keys().collect::<Vec<_>>());
         // Sent, its file is the whole text.
         forget_told();
         view.update(cx, |view, cx| view.send(window, cx));

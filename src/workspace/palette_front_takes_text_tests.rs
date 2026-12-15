@@ -2,7 +2,6 @@
 //! the Browser (which has no field and no screen), the press has nowhere to go and says so (`Reason::NoPaneToTakeIt`) where it used to do nothing, or to type into a shell that nobody sees.
 //! The Browser's own pane is the same question (`pane.browser`), which only a window with a page can ask.
 
-use super::*;
 use crate::palette::Choice;
 use crate::reasons::{Reason, Spot};
 use gpui_kit::TestAppContext;

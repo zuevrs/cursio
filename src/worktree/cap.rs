@@ -256,7 +256,7 @@ fn why_said(one: &Taken, caps: Caps) -> String {
 fn why_said_in_english(one: &Taken, caps: Caps) -> String {
     match (one.cap, one.bytes) {
         (Cap::Count, _) => format!("{} keeps at most {} Worktrees of Tasks", project_name(&one.project), caps.count),
-        (Cap::Size, Some(bytes)) => format!("the Worktrees of Tasks may take {} GB together, and it took {}", caps.gb, crate::figures::size_words(bytes)),
+        (Cap::Size, Some(bytes)) => format!("the Worktrees of Tasks may take {} GB together, and it took {}", caps.gb, crate::figures::size_words_in_english(bytes)),
         (Cap::Size, None) => format!("the Worktrees of Tasks may take {} GB together", caps.gb),
     }
 }

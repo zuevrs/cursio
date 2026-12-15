@@ -129,7 +129,8 @@ fn a_file_of_five_thousand_lines_and_an_address_of_three_hundred_letters_stay_in
 fn bytes_that_came_with_the_answer_are_a_name_a_kind_and_a_size() {
     let blob = json!({"type": "resource", "resource": {"uri": "file:///work/report.pdf", "mimeType": "application/pdf", "blob": base64_of(3_072)}});
     let said = said_by(vec![words("m1", "Report:"), block("m1", blob)]);
-    assert_eq!(paragraphs(&said), vec!["Report:", "*report.pdf \u{b7} application/pdf \u{b7} 3 KB*"], "{said:?}");
+    let report = format!("*report.pdf \u{b7} application/pdf \u{b7} {}*", crate::figures::size_words(3_072u64));
+    assert_eq!(paragraphs(&said), vec!["Report:", report.as_str()], "{said:?}");
     let bare = said_by(vec![block("m1", json!({"type": "resource", "resource": {"blob": base64_of(9)}}))]);
     assert_eq!(bare, "*resource \u{b7} 9 B*");
     let empty = said_by(vec![block("m1", json!({"type": "resource", "resource": {}}))]);

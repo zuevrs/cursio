@@ -67,8 +67,12 @@ fn the_button_asks_first_and_the_same_press_after_the_pause_starts_a_repository_
     click(cx, handle, "changes-git-init", "changes-git-init");
     assert!(!root.join(".git").exists(), "the first press only asks");
     assert!(said(cx, &view).contains("changes init: asked\n"), "{}", said(cx, &view));
-    // The question is the one sentence of the panel (it was a line under the state): it names the folder, and the button under it is the answer.
-    assert!(said(cx, &view).contains(&format!("changes state: A git repository will start in {}\n", root.file_name().unwrap().to_string_lossy())), "the sentence names the folder: {}", said(cx, &view));
+    // The question is the one sentence of the panel (it was a line under the state): it names the folder, and the button under it is the answer. The name of a folder that a test makes is long (it holds
+    // the number of the process), and a long name is cut in its middle in a sentence, so the sentence is the table's, with the folder's name put in it.
+    let name = root.file_name().unwrap().to_string_lossy().into_owned();
+    let sentence = crate::empty_steps::pair(crate::empty_steps::Empty::ChangesNoRepositoryAsked).said(&[("folder", &name)]);
+    assert!(sentence.contains(crate::graphemes::head(&name, 8)), "the sentence has the folder's name in it: {sentence}");
+    assert!(said(cx, &view).contains(&format!("changes state: {sentence}\n")), "the sentence names the folder: {}", said(cx, &view));
     assert!(spots(cx, handle, "changes-git-init").contains_key("changes-git-init"), "the same button is there to answer with");
 
     // The same press, once the question could be read, makes the repository: `.git`, and nothing else in the folder.

@@ -3,26 +3,27 @@
 //! wait for it, and the review comments written in that window were counted by nothing. The windows that hold an agent (`agent_window_workspaces`) are counted with the first one, and the
 //! window of an agent asks before its own way out drops the comments that it holds.
 
-use super::agent_window::{self, Carried};
-use super::agent_window_tests::{a_first_window, a_pane_to_carry, draw, give_a_tab, open_for, pane_info};
+use super::agent_window;
+use super::agent_window_move_tests::{give_a_thread, move_it, seat_of};
+use super::agent_window_tests::{a_conversation, a_first_window, a_pane_to_carry, draw, give_a_tab, open_for};
 use super::*;
-use gpui_kit::TestAppContext;
+use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-/// A pane that holds the Thread of an agent at work, to be carried into a window of its own.
-fn a_working_pane_to_carry(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> Carried {
-    let events = [
+/// The words of a Thread of an agent at work.
+fn at_work() -> Vec<crate::chat::Event> {
+    vec![
         crate::chat::Event::Reset,
         crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/tmp".into(), ready: true, session: None },
         crate::chat::Event::Started,
-    ];
-    cx.update(|cx| {
-        let (session, palette) = (workspace.read(cx).session.clone(), workspace.read(cx).theme.term);
-        let info = pane_info(id);
-        let terminal = cx.new(|cx| Terminal::attach(&session, &info, palette, cx));
-        session.unregister(id);
-        terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
-        Carried::of(id, terminal)
-    })
+    ]
+}
+
+/// A Thread told `words` in a tab of the first window, taken out into a window of its own the way a person does it (`move_pane_to_window`, which is also what records it among the agents that
+/// are out and so what the first window counts), and the window that it came to.
+fn taken_out(cx: &mut TestAppContext, handle: AnyWindowHandle, first: &Entity<Workspace>, id: PaneId, words: Vec<crate::chat::Event>) -> (AnyWindowHandle, Entity<Workspace>) {
+    give_a_thread(cx, handle, first, id, words);
+    assert!(move_it(cx, handle, first, id), "the agent is taken out into a window of its own");
+    seat_of(cx, first, id)
 }
 
 #[gpui_kit::test]
@@ -30,8 +31,7 @@ fn the_questions_about_ending_count_an_agent_that_works_in_a_window_of_its_own(c
     let (_guard, handle, first) = a_first_window(cx);
     let before = cx.update(|cx| first.read(cx).at_stake_in_ending(cx));
     assert_eq!((before.sessions, before.working), (0, 0), "the first window holds nothing yet");
-    let carried = a_working_pane_to_carry(cx, &first, 7);
-    let _agent = open_for(cx, handle, &first, carried);
+    let _agent = taken_out(cx, handle, &first, 7, at_work());
     let after = cx.update(|cx| first.read(cx).at_stake_in_ending(cx));
     assert_eq!((after.sessions, after.working), (1, 1), "the Thread that works in its own window is a session and a turn that the end stops");
     // The command asks about it as it asks about one in a tab: the first press says no, and the press after the time to read the question says yes.
@@ -51,8 +51,7 @@ fn a_window_with_no_agent_out_asks_nothing_where_nothing_runs(cx: &mut TestAppCo
 fn the_comments_written_in_a_window_of_an_agent_are_counted_with_those_of_the_first(cx: &mut TestAppContext) {
     let (_guard, handle, first) = a_first_window(cx);
     first.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/some/project"), 1, 0));
-    let carried = a_pane_to_carry(cx, &first, 7, true);
-    let (_agent_handle, agent) = open_for(cx, handle, &first, carried);
+    let (_agent_handle, agent) = taken_out(cx, handle, &first, 7, a_conversation());
     agent.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/some/project"), 2, 3));
     assert_eq!(first.read_with(cx, |ws, _| ws.comments_waiting()), 1, "the first window's own count is its own");
     assert_eq!(cx.update(|cx| first.read(cx).comments_waiting_everywhere(cx)), 3, "the comments of the window of the agent that no prompt has taken are in the count, those that are on one are not");
@@ -62,8 +61,7 @@ fn the_comments_written_in_a_window_of_an_agent_are_counted_with_those_of_the_fi
 fn the_restart_for_an_update_waits_for_an_agent_that_works_in_a_window_of_its_own_and_for_comments_written_there(cx: &mut TestAppContext) {
     let (_guard, handle, first) = a_first_window(cx);
     assert!(!cx.update(|cx| first.read(cx).update_busy(cx).working), "no agent works to start with");
-    let carried = a_working_pane_to_carry(cx, &first, 7);
-    let (_agent_handle, agent) = open_for(cx, handle, &first, carried);
+    let (_agent_handle, agent) = taken_out(cx, handle, &first, 7, at_work());
     let held = cx.update(|cx| (first.read(cx).update_busy(cx), first.read(cx).update_agents_busy(cx)));
     assert!(held.0.working && held.1.working, "an agent at work holds the update back in both looks, wherever its window is: {:?} {:?}", held.0.working, held.1.working);
     // Review comments that only the window of the agent holds hold the restart back as well.

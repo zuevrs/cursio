@@ -2360,9 +2360,9 @@ pub fn project_tools() -> Vec<Tool> {
             "worktree_archive",
             "Take a task away",
             concat!(
-                "Take a task away: its folder, and its branch when that is merged. Nothing is forced: a task with changes that \
-             are not committed, with commits that no other branch has, or with files that git ignores and a person may miss (a .env, a \
-             local database), is kept, and the answer says why. The name is the one worktree_list shows. The task that you run in is refused.",
+                "Take a task away: its folder, and its branch if merged. Nothing is forced: a task with uncommitted changes, commits no other \
+             branch has, or git-ignored files a person may miss (a .env, a local database) is kept, and the answer says why. The name is as \
+             worktree_list shows it. The task you run in is refused.",
                 " ",
                 works_here!(),
             ),

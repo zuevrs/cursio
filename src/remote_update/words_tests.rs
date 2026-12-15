@@ -48,5 +48,5 @@ fn in_russian_every_sentence_of_an_update_has_its_words_and_only_the_names_are_l
     }
     // What is said of the Computer and the build is in the sentence that it belongs to.
     assert!(russian[3].contains("devbox") && russian[3].contains("aaa") && russian[3].contains("bbb"), "{}", russian[3]);
-    assert!(russian[1].contains("3.0") && russian[1].contains("12.0"), "{}", russian[1]);
+    assert!(russian[1].contains(&crate::figures::size_words(3u64 << 20)) && russian[1].contains(&crate::figures::size_words(12u64 << 20)), "{}", russian[1]);
 }

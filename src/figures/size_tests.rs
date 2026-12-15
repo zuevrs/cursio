@@ -92,6 +92,19 @@ fn a_count_of_any_whole_type_is_a_size_and_what_is_below_zero_is_none() {
 }
 
 #[test]
+fn the_english_twin_says_every_size_as_an_english_window_does_in_a_window_of_any_language() {
+    for (bytes, said) in TABLE {
+        assert_eq!(size_words_in_english(*bytes), *said, "{bytes} bytes");
+    }
+    assert_eq!(size_words_in_english(-1i64), "0 B");
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    for (bytes, said) in TABLE {
+        assert_eq!(size_words_in_english(*bytes), *said, "{bytes} bytes, in a Russian window");
+        assert_ne!(size_words(*bytes), *said, "{bytes} bytes: the window's own size is in its language");
+    }
+}
+
+#[test]
 fn a_russian_window_has_the_units_and_the_decimal_comma_of_russian() {
     let _speaking = i18n::forced::speak(Lang::Ru);
     let said: Vec<String> = [0, 812, KB, 1536, 15 * KB, 2_000_000, 5 * GB, u64::MAX].into_iter().map(size_words).collect();
