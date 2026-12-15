@@ -685,6 +685,40 @@ fn a_program_that_opens_its_own_screen_leaves_the_cursor_on_it_and_the_first_scr
     assert!(term.mode().contains(TermMode::VI), "the mode is on all the while");
 }
 
+/// A screen of four columns and three rows with the mode begun on it, after a program set a scrolling region that begins below the screen (the size that it took
+/// the screen to have before the pane was made smaller) and printed thirteen letters: no row is ever scrolled, the printing goes on over the last row, and the
+/// mark of a wrapped line stays on the last cell of it. The cursor is put on that cell.
+fn on_the_last_cell_of_a_row_marked_as_wrapped() -> (Term<Quiet>, State) {
+    let (mut term, state) = begun(4, 3, "\x1b[9;24rabcdefghijklm");
+    term.vi_goto_point(at(2, 3));
+    (term, state)
+}
+
+#[test]
+fn the_motion_to_the_end_of_a_line_that_the_library_follows_off_the_bottom_of_the_screen_is_no_move() {
+    let (mut term, _state) = on_the_last_cell_of_a_row_marked_as_wrapped();
+    // This is the fault that `step` guards against. When the library mends it, this part fails, and the guard can go.
+    let own = crate::window_log::catch_quietly(std::panic::AssertUnwindSafe(|| term.vi_motion(ViMotion::Last)));
+    assert!(own.is_err(), "the library panics on the motion");
+    step(&mut term, Motion::LineEnd);
+    assert_eq!(cursor(&term), at(2, 3));
+}
+
+#[test]
+fn a_step_to_the_right_that_the_library_takes_off_the_bottom_of_the_screen_is_no_move() {
+    let (mut own, _) = on_the_last_cell_of_a_row_marked_as_wrapped();
+    own.vi_motion(ViMotion::Right);
+    assert!(cursor(&own).line > own.bottommost_line(), "the library ends outside the grid: {:?}", cursor(&own));
+    let (mut term, mut state) = on_the_last_cell_of_a_row_marked_as_wrapped();
+    press(&mut state, &mut term, "v");
+    step(&mut term, Motion::Right);
+    assert_eq!(cursor(&term), at(2, 3));
+    assert_eq!(selected(&term).as_deref(), Some("l"), "the selection ends where the cursor is");
+    // A count of steps ends with the first that is no move.
+    go(&mut term, Motion::Right, 9);
+    assert_eq!(cursor(&term), at(2, 3));
+}
+
 #[test]
 fn a_cursor_that_is_inside_the_screen_is_not_moved_and_a_screen_that_is_not_in_the_mode_is_left_alone() {
     let (mut term, mut state) = begun(20, 5, &numbered(60));

@@ -208,7 +208,10 @@ fn emulator(scrollback: usize) -> Config {
 /// by filling them with blanks end without them, and a line that only wrapped is not broken in two (the emulator joins
 /// those: a soft wrap is not a newline).
 fn selected_text<T: alacritty_terminal::event::EventListener>(term: &Term<T>) -> Option<String> {
-    term.selection_to_string().map(|text| without_trailing_blanks(&text)).filter(|text| !text.is_empty())
+    // The library reads a column past the last of a row for a block that begins in the right half of the last column and ends below it in the left half of
+    // that column (a drag with Alt held along the edge makes one), and panics in the window's own thread: such a block holds nothing.
+    let text = crate::window_log::catch_quietly(std::panic::AssertUnwindSafe(|| term.selection_to_string())).ok()??;
+    Some(without_trailing_blanks(&text)).filter(|text| !text.is_empty())
 }
 
 /// How many rows a selection may take up for `selected_rows` to read its text.
@@ -3674,6 +3677,10 @@ mod lazy_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "term_hostile_title_tests.rs"]
 mod term_hostile_title_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "term_hostile_selection_tests.rs"]
+mod term_hostile_selection_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_progress_tests.rs"]

@@ -745,7 +745,14 @@ fn step<T: EventListener>(term: &mut Term<T>, motion: Motion) {
         Motion::HistoryTop => return term.vi_goto_point(Point::new(term.topmost_line(), Column(0))),
         Motion::HistoryBottom => return term.vi_goto_point(Point::new(term.bottommost_line(), Column(0))),
     };
-    term.vi_motion(vi);
+    // On a last row that a program left marked as wrapped (a scrolling region that begins below the screen does it) the library follows the wrap off the bottom
+    // of the screen: the motion to the end of a line panics there, and a step to the right ends outside the grid. Either is no move.
+    let before = term.vi_mode_cursor.point;
+    let moved = crate::window_log::catch_quietly(std::panic::AssertUnwindSafe(|| term.vi_motion(vi)));
+    let now = term.vi_mode_cursor.point;
+    if moved.is_err() || now.line < term.topmost_line() || now.line > term.bottommost_line() || now.column > term.last_column() {
+        term.vi_goto_point(before);
+    }
 }
 
 /// Scrolls the pane by `lines` (older rows for a positive number) and the cursor with it, so that it stays on the row of the pane it was on, as a page key does in

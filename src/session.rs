@@ -597,9 +597,12 @@ impl Sink {
                 term.resize(GridSize { cols, rows });
             }
             parser.advance(&mut *term, pieces.next().unwrap_or_default());
+            crate::scrollback_kept::keep(&mut term);
         }
         for piece in pieces {
-            parser.advance(&mut *self.term.lock(), piece);
+            let mut term = self.term.lock();
+            parser.advance(&mut *term, piece);
+            crate::scrollback_kept::keep(&mut term);
         }
         self.found.changed();
         // Said before the wake, so that the frame that the wake asks for finds the pane loaded.
@@ -618,6 +621,7 @@ impl Sink {
         if due {
             let mut term = self.term.lock();
             parser.stop_sync(&mut *term);
+            crate::scrollback_kept::keep(&mut term);
             self.found.changed();
             drop(term);
             self.proxy.wake();

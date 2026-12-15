@@ -196,6 +196,7 @@ pub(crate) fn advance<T: EventListener>(parser: &mut Processor<StdSyncHandler>, 
                 let painting = home.map_or(&[][..], |home| &rest[home.len()..]);
                 if painting_is_under_way(term) && rest.len() <= MOST_HELD && (begins_home || is_cut(painting)) {
                     held.extend_from_slice(rest);
+                    crate::scrollback_kept::keep(term);
                     return;
                 }
                 if home.is_some() {
@@ -206,6 +207,7 @@ pub(crate) fn advance<T: EventListener>(parser: &mut Processor<StdSyncHandler>, 
         scan = at + 1;
     }
     parser.advance(term, &bytes[from..]);
+    crate::scrollback_kept::keep(term);
 }
 
 /// Whether the console is painting its screen now: it hides its cursor to do it, and a program that is on a screen of its own has none that a console paints over.

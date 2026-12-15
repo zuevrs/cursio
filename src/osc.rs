@@ -988,6 +988,8 @@ pub fn advance<L: EventListener>(
         }
     }
     advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &mut taps.repainting, &bytes[from..]);
+    // A pane that is scrolled back is not left further back than its history by what the program scrolled under it.
+    crate::scrollback_kept::keep(term);
 }
 
 /// Feeds `bytes` to the terminal emulator, except a title or a write to the clipboard that the program cancels (`guard`).

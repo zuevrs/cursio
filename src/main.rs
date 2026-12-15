@@ -185,6 +185,7 @@ mod schedule_check;
 mod schedule_cmd;
 mod scheduler;
 mod screen;
+mod scrollback_kept;
 mod scrollsave;
 mod server;
 mod server_cmd;
