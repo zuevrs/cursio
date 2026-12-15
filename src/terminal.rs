@@ -36,6 +36,7 @@ mod across;
 mod early;
 mod reset;
 mod sends;
+pub(crate) use sends::Sent;
 pub use early::PREVIEW_HOLD;
 
 /// How a quiet carry-on note tells the person where to find another session: in the one search (`⌘⇧S` on a Mac, `Command::GotoSessions`, and the keys that the

@@ -1,6 +1,7 @@
 use super::*;
 use crate::reasons::{Reason, Spot};
 use crate::design::{Form, Shaped};
+use crate::session::Attempt;
 #[cfg(test)]
 use crate::testkit::alloc::{self as counted, Phase};
 
@@ -1388,6 +1389,8 @@ impl ChatView {
             self.take_up_the_pointer(cx);
             let saved_prelude = self.restart_prelude.clone();
             let outbound = crate::chat_restart::take_prelude(&mut self.restart_prelude, &text);
+            // The attempt of the message that the line follows to the server, once it was given to the line (`send_recovery`).
+            let mut followed = None;
             let sent = if !ready {
                 if chat::too_long_to_say(&chat::Input::Say { text: outbound.clone(), files: files.clone() }) {
                     self.terminal.update(cx, |terminal, cx| terminal.note(Reason::NotSentTooLong.at(Spot::Note), cx));
@@ -1403,7 +1406,9 @@ impl ChatView {
                 }
             } else {
                 let steered = steer_at.map(|at| (at, outbound.clone()));
-                let said = self.tell(&chat::Input::Say { text: outbound, files }, cx);
+                let attempt = Attempt::next();
+                let said = self.tell_followed(&chat::Input::Say { text: outbound, files }, attempt, cx);
+                followed = said.then_some(attempt);
                 if said && let Some((at, text)) = steered {
                     self.tell(&chat::Input::SendNow { at, text }, cx);
                 }
@@ -1419,6 +1424,12 @@ impl ChatView {
                 // The chips of the words are kept with them, for the arrow to bring them back as chips.
                 let field = self.composer.read(cx);
                 self.recall.keep(field.value().as_ref(), prompt_chips::kept(field.tokens(), 0));
+                // The line tells afterwards what became of the message, and the pane keeps what is needed to write it again until then: the words as the field holds them, the chips that
+                // stand in them and the paths of the files (`send_recovery`).
+                if let Some(attempt) = followed {
+                    let (words, chips) = (field.value().to_string(), prompt_chips::kept(field.tokens(), 0));
+                    self.follow_send(attempt, words, chips, said_files.clone(), cx);
+                }
             } else {
                 self.restart_prelude = saved_prelude;
             }
@@ -1471,6 +1482,10 @@ impl ChatView {
             let composer = self.composer.read(cx);
             (composer.value().to_string(), composer.cursor())
         };
+        // A message that the line lost after it was taken comes back before the history does, and only into a field that holds nothing (`send_recovery`).
+        if older && field.is_empty() && self.bring_back_unsent(window, cx) {
+            return true;
+        }
         let held = self.recall.shown(&field).is_some();
         let next = if older { self.recall.older(&field, cursor) } else { self.recall.newer(&field, cursor) };
         let Some(text) = next else { return false };
@@ -1579,6 +1594,15 @@ impl ChatView {
     /// Says something to the agent. Whether it was sent: when it was not (the link to the session server is down or being mended,
     /// or a sign-in goes on: see `Terminal::send_chat`) the chat says so in a note, and whoever meant to say it keeps what it had.
     pub(super) fn tell(&mut self, input: &chat::Input, cx: &mut Context<Self>) -> bool {
+        self.tell_as(input, None, cx)
+    }
+
+    /// `tell` for the message of a person that the line follows to the server (`attempt`, see `send_recovery`): what became of it is told afterwards, once.
+    pub(super) fn tell_followed(&mut self, input: &chat::Input, attempt: Attempt, cx: &mut Context<Self>) -> bool {
+        self.tell_as(input, Some(attempt), cx)
+    }
+
+    fn tell_as(&mut self, input: &chat::Input, attempt: Option<Attempt>, cx: &mut Context<Self>) -> bool {
         // The spent budget of the Task stands over the field: no line of the person reaches the agent until it is answered, by whichever road it was sent. `send` has asked already and
         // `flush_held` asks again before the held lines go, so `Say again`, an offer or a slash line wait here as Return does (b2956); the sender keeps what it had.
         if self.words_wait() && matches!(input, chat::Input::Say { .. } | chat::Input::SendNow { .. }) {
@@ -1596,7 +1620,11 @@ impl ChatView {
         }
         // A setting that the person sets is theirs (`model_change.rs`): the agent's telling it back is that pick and no fallback.
         self.mark_what_the_person_sets(input);
-        if self.terminal.read(cx).send_chat(input) {
+        let taken = match attempt {
+            Some(attempt) => self.terminal.read(cx).send_chat_marked(input, attempt),
+            None => self.terminal.read(cx).send_chat(input),
+        };
+        if taken {
             // Every road of a person's pick (a chip, the slider, `/plan`, omp's sheet) comes through here, and the window's own asks for what a Thread carries do not: what the
             // person set is theirs, and the Thread is not asked for the old value over it (`Workspace::carry_options_into`).
             if let chat::Input::Set { id, .. } = input {

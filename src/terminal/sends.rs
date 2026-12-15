@@ -29,7 +29,7 @@ pub(crate) enum Doubt {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Sent {
     pub(crate) attempt: Attempt,
-    /// The words, as the person wrote them (no indent or brief of the window's own is in them).
+    /// The words as the field held them (not the text that was cut for the agent), and `chips` stood in them.
     pub(crate) words: String,
     /// Where the chips stood in `words` (bytes of the text).
     pub(crate) chips: Vec<SavedChip>,
@@ -136,6 +136,12 @@ impl Terminal {
     /// The message that was told as lost first, taken out of the book to be put on the field again.
     pub(crate) fn take_lost_send(&mut self) -> Option<Sent> {
         self.sends.take_lost()
+    }
+
+    /// What the line would say of a message, handed to the pane by a test: the pane of a test window has no server that says anything.
+    #[cfg(test)]
+    pub(crate) fn hears_the_line_say(&mut self, attempt: Attempt, outcome: Outcome, cx: &mut Context<Self>) {
+        self.handle_events(vec![Incoming::Attempt(attempt, outcome)], cx);
     }
 
     /// The messages that the book holds, for the tests.
