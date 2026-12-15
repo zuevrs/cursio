@@ -1,6 +1,6 @@
 //! Bringing Cursio into every agent that is here, from Settings: one sheet for all of them.
 //!
-//! `Set up agents` (Settings, Agents, the first line of the list; and the palette) opens the sheet `Set up all agents`, which says first, agent by agent, what Cursio would write and where, lets a person untick an
+//! `Set up agents` (Settings, Agents, the first line of the list while an agent is here; and the palette) opens the sheet `Set up all agents`, which says first, agent by agent, what Cursio would write and where, lets a person untick an
 //! agent, and on the one press does for each ticked agent what the `Set up` of its row does and what Continue of the first screen does (`agents_page::bring_in::run`, which is `change` of
 //! the page). It adds nothing of its own to what is written, and says the one setting that the press turns on, the note at the start of a session, as the Set up of a row turns it on. An agent that has all of it already is not listed and is not touched, so a second press finds nothing to do and the sheet says that
 //! every agent has it. The agents are set up one after the other, each ticked off as its own step ends, and one that fails says why under its own name. The other half of the pair, the way
@@ -158,6 +158,11 @@ impl SettingsView {
     pub fn show_bring_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Agents, window, cx);
         self.bring_in_open(window, cx);
+    }
+
+    /// Whether an agent is here for the line to set up. With none, the sheet that the line opens could only say that it found none, so the list does not draw the line (the palette's own door still opens the sheet).
+    pub(super) fn bring_in_has_agents(&self) -> bool {
+        !self.bring_in_candidates().is_empty()
     }
 
     /// The agents that are here, in the order the list of the page has them, each once, and whether the agent said that it wants signing in.

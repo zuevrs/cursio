@@ -122,13 +122,18 @@ impl SettingsView {
             Pick::FocusBorderAnimation,
             cx,
         );
-        // One control to a line, so that the row has the same shape in every language (a Russian word is wider than an English one) and its title stays at the left of the stack.
-        let highlight = self.control_stack(vec![
-            vec![self.stacked(tr!("Color"), None, colour)],
-            if line_on { vec![self.stacked(tr!("Thickness"), Some(tr!(BORDER_STRENGTH)), strength)] } else { Vec::new() },
-            if line_on { vec![self.stacked(tr!("Opacity"), Some(tr!(BORDER_OPACITY_ABOUT)), opacity)] } else { Vec::new() },
-            if line_on { vec![self.stacked(tr!("Movement"), Some(border_animation_about()), animation)] } else { Vec::new() },
-        ]);
+        // One control to a line, so that the row has the same shape in every language (a Russian word is wider than an English one) and its title stays at the left of the stack. While the line is off the list is
+        // the row's only control and stands alone at the right edge, as the control of any row does: a word `Color` before a list that says `Off` would name a colour that is not there.
+        let highlight = if line_on {
+            self.control_stack(vec![
+                vec![self.stacked(tr!("Color"), None, colour)],
+                vec![self.stacked(tr!("Thickness"), Some(tr!(BORDER_STRENGTH)), strength)],
+                vec![self.stacked(tr!("Opacity"), Some(tr!(BORDER_OPACITY_ABOUT)), opacity)],
+                vec![self.stacked(tr!("Movement"), Some(border_animation_about()), animation)],
+            ])
+        } else {
+            self.control_lines(vec![vec![colour.into_any_element()]])
+        };
         let rest = self.switch("pane-buttons-at-rest", self.config.pane_buttons_at_rest, Pick::PaneButtonsAtRest, cx);
         let follows = self.switch("focus-follows-mouse", self.config.focus_follows_mouse, Pick::FocusFollowsMouse, cx);
         // The corner of the strip of the windows that are put away (`put_away_at`): four words, so a list under a chip, as every choice of more than three words is.

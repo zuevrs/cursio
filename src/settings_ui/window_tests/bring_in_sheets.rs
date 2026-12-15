@@ -91,6 +91,24 @@ fn the_first_line_of_the_list_opens_the_sheet_and_a_search_for_it_finds_the_list
 }
 
 #[gpui_kit::test]
+fn the_first_line_of_the_list_is_drawn_only_while_an_agent_is_here_for_it_to_set_up(cx: &mut TestAppContext) {
+    if !crate::testkit::links::allowed() {
+        return;
+    }
+    // A person with no agent yet: the sheet that the line opens could only say that none was found, so the line is not drawn, and an agent that failed its check is no agent that is here.
+    let room = the_room(cx, "bring-in-newcomer", &[("Claude Code", State::NotFound), ("Gemini CLI", State::Failed("it did not answer".into()))]);
+    let boxes = drawn(cx, room.handle);
+    assert!(boxes.has("agent-page-list"), "the list is there: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("bring-in-open"), "with no agent here the line that sets them up is not: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    // One of them is found, and the line is back; an agent that wants signing in is here too, and is listed for the sheet.
+    let listed = |claude: State, gemini: State| vec![(entries_named(&["Claude Code"]).remove(0), claude), (entries_named(&["Gemini CLI"]).remove(0), gemini)];
+    put_in(cx, room.handle, &room.view, listed(State::Found, State::NotFound), &room.home);
+    assert!(drawn(cx, room.handle).has("bring-in-open"), "an agent is here, and the line is");
+    put_in(cx, room.handle, &room.view, listed(State::NotFound, State::NeedsSignIn), &room.home);
+    assert!(drawn(cx, room.handle).has("bring-in-open"), "an agent that wants signing in is here too");
+}
+
+#[gpui_kit::test]
 fn the_sheet_says_what_each_agent_lacks_and_where_before_it_writes_and_writes_nothing_until_it_is_pressed(cx: &mut TestAppContext) {
     if !crate::testkit::links::allowed() {
         return;
