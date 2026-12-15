@@ -390,3 +390,5 @@ mod open_rows_kept;
 mod start_door_word;
 // The reason that a stalled turn is not offered the press to say its message again is told in a person's words and not in the engine's, in both languages of the window, and the screen reader says it as the line does.
 mod stall_reason_words;
+// The card of a failed turn says `Copied` on its copy buttons for the time that every button that copied does, and for the row that was copied alone.
+mod copy_sign;

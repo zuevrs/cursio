@@ -2096,22 +2096,54 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
     }
     // The press copies the id with what goes with it (`chat_msgs::failure_copy`), read when it is pressed: the time that it says is the time of the copy.
     // Where the service gave no id the card's foot has the same quiet word as `Copy details`, so that every failure has its words to send on; the line of a turn in a side list (no foot) keeps what it had.
+    // The word is `Copied` for a moment after the press, as it is on the buttons of a plan and of a message (`copy_failure`); the box is as wide as the widest of the two words.
     let (copy_name, copy_words) = if request_id.is_some() {
         ("chat-error-copy-request-id", chat_states::words::COPY_REQUEST_ID)
     } else {
         ("chat-error-copy-details", chat_states::words::COPY_DETAILS)
     };
+    let copied = says_copied(this.copied, ix, widgets::now());
     let copy_id = (request_id.is_some() || this.draws_foot.get()).then(|| {
-        let (raw, agent) = (words.to_string(), who.to_string());
+        let (raw, agent, view) = (words.to_string(), who.to_string(), view.clone());
         named(
-            thread_card::action(("chat-error-copy-id", ix), copy_name, tr!(copy_words), dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(crate::chat_msgs::failure_copy(&raw, &agent, crate::limits::now())));
-            }),
+            super::undo::quiet_of(("chat-error-copy-id", ix), &[tr!(copy_words), tr!("Copied")], usize::from(copied), dim(theme))
+                .key_context(crate::controls::stop_context(copy_name))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    let text = crate::chat_msgs::failure_copy(&raw, &agent, crate::limits::now());
+                    view.update(cx, |this, cx| this.copy_failure(ix, text, cx)).ok();
+                }),
             || copy_name.to_string(),
         )
         .into_any_element()
     });
     FailureWays { plain, buttons: action_els, copy_id }
+}
+
+impl ChatView {
+    /// `Copy request ID` and `Copy details` on the card of the failed turn at `ix`: `text` goes to the clipboard and the button says `Copied` for a moment (`COPIED`), as the buttons of a plan and
+    /// of a message do. `copied` holds the row and the time; the card reads it as it is drawn, and the word goes back when the time is up.
+    pub(super) fn copy_failure(&mut self, ix: usize, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text));
+        self.copied = Some((ix, widgets::now()));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(COPIED).await;
+            this.update(cx, |this, cx| {
+                if this.copied.is_some_and(|(_, since)| widgets::now().saturating_duration_since(since) >= COPIED) {
+                    this.copied = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+/// Whether the copy that the button of the row `ix` made still says so at `now`: `copied` is the row of the last copy and the time it was made (`ChatView::copied`), and the word stays
+/// for `COPIED`. A copy of another row says nothing here.
+pub(super) fn says_copied(copied: Option<(usize, Instant)>, ix: usize, now: Instant) -> bool {
+    copied.is_some_and(|(at, since)| at == ix && now.saturating_duration_since(since) < COPIED)
 }
 
 /// The cross of the card over the field that has the way out of a failed turn: the card goes away for that failure and is there again for the next one
@@ -2446,7 +2478,7 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         if this.thread_beside().is_some() {
             actions.retain(|action| *action != Action::Fork);
         }
-        let copied = this.copied.is_some_and(|(at, since)| at == ix && widgets::now().saturating_duration_since(since) < COPIED);
+        let copied = says_copied(this.copied, ix, widgets::now());
         let focus = this.strips.borrow_mut().entry(ix).or_insert_with(|| cx.focus_handle()).clone();
         let confirm = this.revert_confirm.as_ref().and_then(|(at, _, conflicts)| (*at == ix).then(|| conflicts.clone()));
         // What the user said is stamped with the time it was sent; what the agent said, with the time its turn ended.

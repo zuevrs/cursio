@@ -82,3 +82,59 @@ fn where_the_service_gave_none_the_menu_says_so_and_has_nothing_to_press_and_the
     })
     .unwrap();
 }
+
+/// The buttons of the card that are not where they were, one line each: a name of the card that stands in one frame and not in the other is one of them. The layout rounds to half a point and the probe to a whole one.
+fn card_moved(before: &Boxes, after: &Boxes) -> Vec<String> {
+    let names: std::collections::BTreeSet<&String> = before.keys().chain(after.keys()).filter(|name| name.starts_with("chat-error-")).collect();
+    names
+        .into_iter()
+        .filter_map(|name| match (before.get(name), after.get(name)) {
+            (Some(was), Some(now)) if [was.0 - now.0, was.1 - now.1, was.2 - now.2, was.3 - now.3].iter().all(|gap| gap.abs() <= 1.5) => None,
+            (was, now) => Some(format!("{name} was {was:?} and is {now:?}")),
+        })
+        .collect()
+}
+
+/// A button that copies is pressed on the card of a failed turn: it says so for a moment, in the box it had, and goes back when the time is up. What is read is the state of the sign (`ChatView::copied`, the row and
+/// the time) and where each button of the card was drawn, by its name; no word, size, colour or gap is pinned.
+fn the_copy_says_copied_for_a_moment(cx: &mut TestAppContext, failure: &str, name: &str) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, thread(failure));
+    let row = cx.update(|cx| terminal.read(cx).chat().and_then(|log| log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))).expect("the failed turn has its foot"));
+    let (before, said) = cx
+        .update_window(handle, |_, window, cx| {
+            let before = drawn(window, cx);
+            assert!(before.contains_key(name), "the card has its button: {:?}", before.keys().filter(|name| name.starts_with("chat-error")).collect::<Vec<_>>());
+            assert!(view.read(cx).copied.is_none(), "nothing was copied yet");
+            click_on(window, cx, name);
+            assert!(clipboard(cx).is_some_and(|text| text.contains("503 Service Unavailable")), "the press copied");
+            assert_eq!(view.read(cx).copied.map(|(at, _)| at), Some(row), "and says so for the row of the card");
+            (before, drawn(window, cx))
+        })
+        .unwrap();
+    let moved = card_moved(&before, &said);
+    assert!(moved.is_empty(), "no button of the card moves when the copy says Copied:\n{}", moved.join("\n"));
+    // Its time goes by on the executor's clock and on the window's own: the sign is taken down, and the card is as it was.
+    let time = crate::chat_ui::cards::COPIED;
+    cx.executor().advance_clock(time);
+    crate::widgets::advance_clock(time);
+    cx.run_until_parked();
+    let after = cx
+        .update_window(handle, |_, window, cx| {
+            assert!(view.read(cx).copied.is_none(), "when its time is up the sign is taken down");
+            drawn(window, cx)
+        })
+        .unwrap();
+    let moved = card_moved(&before, &after);
+    assert!(moved.is_empty(), "and the card is as it was:\n{}", moved.join("\n"));
+}
+
+#[gpui_kit::test]
+fn copy_request_id_on_the_card_says_copied_for_a_moment_and_nothing_of_the_card_moves(cx: &mut TestAppContext) {
+    the_copy_says_copied_for_a_moment(cx, WITH_ID, "chat-error-copy-request-id");
+}
+
+#[gpui_kit::test]
+fn copy_details_on_the_card_says_copied_for_a_moment_and_nothing_of_the_card_moves(cx: &mut TestAppContext) {
+    the_copy_says_copied_for_a_moment(cx, NO_ID, "chat-error-copy-details");
+}
