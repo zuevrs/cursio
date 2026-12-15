@@ -223,7 +223,13 @@ fn git_words(row: &GitRow) -> String {
         }
         GitRow::Ci(line) if line.hidden => String::new(),
         GitRow::Ci(line) if line.passed() => tr_f!("Checks passed on pull request {number}", number = line.number),
-        GitRow::Ci(line) => tr_f!("{failed} of {total} checks failed on pull request {number}", failed = line.failed, total = line.total, number = line.number),
+        GitRow::Ci(line) => tr_n!(
+            line.total,
+            "{failed} of {n} check failed on pull request {number}",
+            "{failed} of {n} checks failed on pull request {number}",
+            failed = line.failed,
+            number = line.number
+        ),
     }
 }
 

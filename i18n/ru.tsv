@@ -3854,7 +3854,7 @@ Made {n} commit	Сделан {n} коммит	Сделано {n} коммита	
 Changed {n} file	Изменён {n} файл	Изменено {n} файла	Изменено {n} файлов
 Pull request {number}: {title}	Пулл-реквест {number}: {title}
 Checks passed on pull request {number}	Проверки пулл-реквеста {number} пройдены
-{failed} of {total} checks failed on pull request {number}	Не прошли проверки пулл-реквеста {number}: {failed} из {total}
+{failed} of {n} check failed on pull request {number}	Не прошли проверки пулл-реквеста {number}: {failed} из {n}	Не прошли проверки пулл-реквеста {number}: {failed} из {n}	Не прошли проверки пулл-реквеста {number}: {failed} из {n}
 {action} now uses {new}. Keep {old} instead?	{action}: теперь {new}. Оставить {old}?
 Keep {old}	Оставить {old}
 Use {new}	Использовать {new}
@@ -4973,7 +4973,7 @@ many conflicts	много конфликтов
 +{count} earlier	+{count} ранее
 {running} of {total} running	{running} из {total} идут
 {failing} of {total} failing	{failing} из {total} не прошли
-{total} of {total} checks passed	Пройдено проверок: {total} из {total}
+{n} of {n} check passed	Пройдено проверок: {n} из {n}	Пройдено проверок: {n} из {n}	Пройдено проверок: {n} из {n}
 closed without merging	закрыт без слияния
 ready to merge	готов к слиянию
 waiting for checks	ждёт проверок
@@ -5166,7 +5166,7 @@ Enter your name	Введите ваше имя
 Writing…	Пишем…
 Git is not installed on {computer}	Git не установлен на {computer}
 Install Git, then try again	Установите Git и повторите
-{shown} of {all} files	{shown} из {all} файлов
+{shown} of {n} file	{shown} из {n} файла	{shown} из {n} файлов	{shown} из {n} файлов
 Add the failure to an agent’s prompt	Добавить сбой в промпт агента
 The end of its log, and the link	Конец его журнала и ссылка
 Open a folder to see what has changed	Откройте папку, чтобы увидеть изменения
@@ -5355,7 +5355,7 @@ Reading {machine}…	Читаем {machine}…
 Open a folder to see its files	Откройте папку, чтобы увидеть её файлы
 Reading the files…	Читаем файлы…
 No file matches “{query}”	Нет файла по запросу «{query}»
-The best {shown_said} of {all_said} files	Лучшие {shown_said} из {all_said} файлов
+The best {shown_said} of {n} file	Лучшие {shown_said} из {n} файла	Лучшие {shown_said} из {n} файлов	Лучшие {shown_said} из {n} файлов
 {files} so far · reading the rest…	{files} пока · читаем остальное…
 The best {shown_said} of {all_said} so far · reading the rest…	Лучшие {shown_said} из {all_said} пока · читаем остальное…
 # src/workspace/firstrun.rs
@@ -6032,8 +6032,8 @@ Into the default branch of the project	В ветку проекта по умо�
 what git said of the commits could not be read	не удалось прочитать, что git сообщил о коммитах
 what git said of the merge could not be read	не удалось прочитать, что git сообщил о слиянии
 # src/workspace/ship_steps.rs
-Staging {done} of {total} files…	Добавляю в индекс: {done} из {total} файлов…
-Stopped: {done} of {total} files are staged, the rest are not	Остановлено: в индексе {done} из {total} файлов, остальных там нет
+Staging {done} of {n} file…	Добавляю в индекс: {done} из {n} файла…	Добавляю в индекс: {done} из {n} файлов…	Добавляю в индекс: {done} из {n} файлов…
+Stopped: {done} of {n} file is staged, the rest is not	Остановлено: в индексе {done} из {n} файла, остальных там нет	Остановлено: в индексе {done} из {n} файлов, остальных там нет	Остановлено: в индексе {done} из {n} файлов, остальных там нет
 Stopping after this step…	Останавливаю после этого шага…
 # src/workspace/ship_text.rs
 the agent answered with nothing to use	агент ответил так, что использовать нечего
@@ -6901,7 +6901,7 @@ Push rejected: {why}	Отправка отклонена: {why}
 CI failing	CI не проходит
 CI green	CI зелёный
 {n} check	{n} проверка	{n} проверки	{n} проверок
-{failed} of {total} checks	{failed} из {total} проверок
+{failed} of {n} check	{failed} из {n} проверки	{failed} из {n} проверок	{failed} из {n} проверок
 on #{number} · {checks} · at {sha}	для #{number} · {checks} · на {sha}
 Fix	Исправить
 # src/chat_ui/give_up.rs

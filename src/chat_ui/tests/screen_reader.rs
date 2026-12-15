@@ -268,3 +268,18 @@ fn why_a_stalled_turn_has_no_press_to_say_its_message_again_is_in_the_descriptio
     changed.why = Some("this turn has changed files".into());
     assert_eq!(status_words(&changed), ("Agent is working".to_string(), "this turn has changed files".to_string()), "a line with no words of its own has the reason alone");
 }
+
+#[test]
+fn how_many_of_how_many_checks_failed_is_said_with_the_noun_that_goes_with_the_whole() {
+    let said = |total, failed| {
+        let line = CiLine { root: "/w".into(), number: 37, sha: "8d5f74b".into(), total, failed, at: 1_700_000_000_000, hidden: false };
+        says(&Item::Git(Box::new(GitRow::Ci(line))), "").map(|(_, name)| name)
+    };
+    assert_eq!(said(1, 1), Some("1 of 1 check failed on pull request 37".to_string()));
+    assert_eq!(said(2, 1), Some("1 of 2 checks failed on pull request 37".to_string()));
+    assert_eq!(said(21, 3), Some("3 of 21 checks failed on pull request 37".to_string()));
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    for (total, failed) in [(1, 1), (2, 1), (5, 2), (21, 3)] {
+        assert_eq!(said(total, failed), Some(format!("Не прошли проверки пулл-реквеста 37: {failed} из {total}")), "{failed} of {total}");
+    }
+}

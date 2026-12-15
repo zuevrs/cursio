@@ -38,12 +38,18 @@ impl Steps {
         if self.stop {
             return tr!("Stopping after this step\u{2026}").to_string();
         }
-        tr_f!("Staging {done} of {total} files\u{2026}", done = thousands(self.done), total = thousands(self.total))
+        tr_n!(self.total, "Staging {done} of {n} file\u{2026}", "Staging {done} of {n} files\u{2026}", done = thousands(self.done), n = thousands(self.total))
     }
 
     /// What is said when it was stopped before it was whole.
     pub(super) fn left_words(&self) -> String {
-        tr_f!("Stopped: {done} of {total} files are staged, the rest are not", done = thousands(self.done), total = thousands(self.total))
+        tr_n!(
+            self.total,
+            "Stopped: {done} of {n} file is staged, the rest is not",
+            "Stopped: {done} of {n} files are staged, the rest are not",
+            done = thousands(self.done),
+            n = thousands(self.total)
+        )
     }
 }
 
@@ -142,5 +148,26 @@ mod tests {
         stopped.stop = true;
         assert!(stopped.cut_short(), "a stop after the first step leaves the other nine");
         assert_ne!(stopped.words(), Steps::new(5_000).words(), "the foot says it is stopping");
+    }
+
+    #[test]
+    fn the_foot_says_how_many_of_how_many_files_with_the_noun_that_goes_with_the_whole() {
+        // (done, the whole, then what English and Russian say while it goes on, and what they say when it was stopped).
+        let table = [
+            (500, 501, "Staging 500 of 501 files\u{2026}", "Добавляю в индекс: 500 из 501 файла\u{2026}", "Stopped: 500 of 501 files are staged, the rest are not", "Остановлено: в индексе 500 из 501 файла, остальных там нет"),
+            (500, 502, "Staging 500 of 502 files\u{2026}", "Добавляю в индекс: 500 из 502 файлов\u{2026}", "Stopped: 500 of 502 files are staged, the rest are not", "Остановлено: в индексе 500 из 502 файлов, остальных там нет"),
+            (500, 511, "Staging 500 of 511 files\u{2026}", "Добавляю в индекс: 500 из 511 файлов\u{2026}", "Stopped: 500 of 511 files are staged, the rest are not", "Остановлено: в индексе 500 из 511 файлов, остальных там нет"),
+            (500, 521, "Staging 500 of 521 files\u{2026}", "Добавляю в индекс: 500 из 521 файла\u{2026}", "Stopped: 500 of 521 files are staged, the rest are not", "Остановлено: в индексе 500 из 521 файла, остальных там нет"),
+            (1_000, 5_001, "Staging 1,000 of 5,001 files\u{2026}", "Добавляю в индекс: 1\u{a0}000 из 5\u{a0}001 файла\u{2026}", "Stopped: 1,000 of 5,001 files are staged, the rest are not", "Остановлено: в индексе 1\u{a0}000 из 5\u{a0}001 файла, остальных там нет"),
+            (0, 1, "Staging 0 of 1 file\u{2026}", "Добавляю в индекс: 0 из 1 файла\u{2026}", "Stopped: 0 of 1 file is staged, the rest is not", "Остановлено: в индексе 0 из 1 файла, остальных там нет"),
+        ];
+        let steps = |done, total| Steps { done, total, stop: false };
+        for (done, total, going, _, stopped, _) in table {
+            assert_eq!((steps(done, total).words().as_str(), steps(done, total).left_words().as_str()), (going, stopped), "{done} of {total}");
+        }
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        for (done, total, _, going, _, stopped) in table {
+            assert_eq!((steps(done, total).words().as_str(), steps(done, total).left_words().as_str()), (going, stopped), "{done} из {total}");
+        }
     }
 }

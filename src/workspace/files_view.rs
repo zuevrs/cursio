@@ -1012,7 +1012,8 @@ fn found_said(shown: usize, all: usize, reading: bool) -> String {
     let (shown_said, all_said) = (crate::diff::thousands(shown), crate::diff::thousands(all));
     match (shown < all, reading) {
         (false, false) => files(all),
-        (true, false) => tr_f!("The best {shown_said} of {all_said} files", shown_said = shown_said, all_said = all_said),
+        // The noun goes with the whole, so it is the whole that picks the form (`of 1,021 files` is `из 1 021 файла` in Russian).
+        (true, false) => tr_n!(all, "The best {shown_said} of {n} file", "The best {shown_said} of {n} files", shown_said = shown_said, n = all_said),
         (false, true) => tr_f!("{files} so far \u{b7} reading the rest\u{2026}", files = files(all)),
         (true, true) => tr_f!("The best {shown_said} of {all_said} so far \u{b7} reading the rest\u{2026}", shown_said = shown_said, all_said = all_said),
     }
@@ -1142,3 +1143,6 @@ mod tests {
 
 #[cfg(test)]
 mod text_folding_tests;
+
+#[cfg(test)]
+mod found_tests;

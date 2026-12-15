@@ -189,7 +189,12 @@ pub(super) fn ci_title(line: &CiLine) -> &'static str {
 
 /// The rest of the line, quiet: `on #37`, the checks, `at` the commit's hash; where some failed the checks are `2 of 14 checks`.
 pub(super) fn ci_note(line: &CiLine) -> String {
-    let checks = if line.passed() || line.total <= 1 { tr_n!(line.total, "{n} check", "{n} checks") } else { tr_f!("{failed} of {total} checks", failed = line.failed, total = line.total) };
+    let checks = if line.passed() || line.total <= 1 {
+        tr_n!(line.total, "{n} check", "{n} checks")
+    } else {
+        // The noun goes with the whole, so it is the whole that picks the form (`of 21 checks` is `из 21 проверки` in Russian).
+        tr_n!(line.total, "{failed} of {n} check", "{failed} of {n} checks", failed = line.failed)
+    };
     tr_f!("on #{number} \u{b7} {checks} \u{b7} at {sha}", number = line.number, checks = checks, sha = line.sha)
 }
 

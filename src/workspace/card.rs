@@ -3356,3 +3356,8 @@ mod head_press_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/fill_escape_window_tests.rs"]
 mod fill_escape_window_tests;
+
+// A count said of a whole (`200 of 1,432 files`) takes its noun by the whole, in English and in Russian.
+#[cfg(test)]
+#[path = "card/of_the_whole_tests.rs"]
+mod of_the_whole_tests;

@@ -368,7 +368,7 @@ fn checks_line(pr: &Pr) -> Option<String> {
     Some(match pr.checks.summary {
         Summary::Pending(running) => tr_f!("{running} of {total} running", running = running, total = total),
         Summary::Failing(failing) => tr_f!("{failing} of {total} failing", failing = failing, total = total),
-        Summary::Passing => tr_f!("{total} of {total} checks passed", total = total),
+        Summary::Passing => tr_n!(total, "{n} of {n} check passed", "{n} of {n} checks passed"),
         Summary::None | Summary::Unknown => return None,
     })
 }
@@ -714,3 +714,7 @@ mod pr_tone_tests;
 #[cfg(test)]
 #[path = "branch_draft_tests.rs"]
 mod draft_tests;
+
+#[cfg(test)]
+#[path = "branch_checks_tests.rs"]
+mod checks_tests;

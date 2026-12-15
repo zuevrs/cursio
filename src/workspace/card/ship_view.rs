@@ -96,7 +96,9 @@ pub(super) fn no_git_words(machine: Option<&str>) -> (String, &'static str) {
 /// are; a whole list says its count and nothing else, with its thousands told apart as the cut one does (b205).
 pub(super) fn changes_count_words(shown: usize, cut: usize) -> String {
     if cut > 0 {
-        return tr_f!("{shown} of {all} files", shown = diff::thousands(shown), all = diff::thousands(shown + cut));
+        // The noun goes with the whole (`of 1,021 files` is `из 1 021 файла` in Russian), so it is the whole that picks the form.
+        let all = shown + cut;
+        return tr_n!(all, "{shown} of {n} file", "{shown} of {n} files", shown = diff::thousands(shown), n = diff::thousands(all));
     }
     tr_n!(shown, "{count} file", "{count} files", count = diff::thousands(shown))
 }
