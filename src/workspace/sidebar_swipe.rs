@@ -27,6 +27,7 @@ use super::*;
 use crate::config::SidebarSwipe;
 use crate::sidebar::swipe::{Ask, Hand, MOSTLY, Phase, Rules, TRAVEL, fingers_dx};
 use crate::sidebar::{self as model};
+use crate::unpoisoned::Locked as _;
 use alacritty_terminal::term::TermMode;
 use gpui_kit::{AnyElement, ScrollDelta, ScrollEvent, TouchPhase, canvas};
 use std::sync::{Mutex, MutexGuard};
@@ -370,7 +371,7 @@ static RECORD: Mutex<Record> = Mutex::new(Record { natural: true, under: None, l
 
 fn record() -> MutexGuard<'static, Record> {
     // The record is plain data, so a thread that panicked while it held the lock left nothing half done that the next reader cannot use.
-    RECORD.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    RECORD.locked()
 }
 
 /// Which way the system turns the fingers' scroll for this event: asked when the fingers come down, and kept for the gesture, so that a person who

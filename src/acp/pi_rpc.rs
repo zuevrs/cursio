@@ -1504,7 +1504,8 @@ impl PiRpcBridge {
         }
     }
 
-    /// What `get_state` says, kept: the session's id, the model and the level.
+    /// What `get_state` says, kept: the session's id, the model and the level. An answer that is no object (a word, a list, a number) says none of them and leaves what was kept as it was:
+    /// the kept state is an object or nothing, which is what the model that is set later is written into (`Asked::SetModel`).
     fn learn_state(&mut self, state: &Value) {
         if let Some(id) = word(state, "sessionId") {
             self.session = id.to_string();
@@ -1512,7 +1513,9 @@ impl PiRpcBridge {
         if let Some(level) = word(state, "thinkingLevel") {
             self.thinking = level.to_string();
         }
-        self.state = Some(state.clone());
+        if state.is_object() {
+            self.state = Some(state.clone());
+        }
     }
 
     /// The session is open when its state, its models, the levels of its model and, for a load, what was said in it are in: what was said is told first (a load tells it before it is answered),

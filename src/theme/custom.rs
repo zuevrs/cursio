@@ -16,6 +16,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, RwLock};
 
+use crate::unpoisoned::{Locked as _, Shared as _};
+
 mod by_hand;
 pub mod delete;
 pub mod edit;
@@ -118,7 +120,7 @@ pub fn all() -> &'static [Scheme] {
     if let Some(own) = own_list() {
         return own;
     }
-    let list = *LIST.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let list = *LIST.reading();
     list.unwrap_or_else(builtin::all)
 }
 
@@ -129,7 +131,7 @@ pub fn find(id: &str) -> Option<&'static Scheme> {
 
 /// The files of looks written by hand that have a mistake in them now, by the name of the file, with what is wrong.
 pub fn mistakes() -> Vec<Mistake> {
-    own_mistakes().unwrap_or_else(|| MISTAKES.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone())
+    own_mistakes().unwrap_or_else(|| MISTAKES.reading().clone())
 }
 
 /// The mistake of the file of this look (its id), or of the file of this name.
@@ -143,7 +145,7 @@ fn rgb(colour: [u8; 3]) -> Rgb {
 
 /// A name as a word that lives for the whole run: the same word as before when it is the same name.
 fn interned_name(name: &str) -> &'static str {
-    let mut known = NAMES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut known = NAMES.locked();
     if let Some(found) = known.iter().find(|known| **known == name) {
         return found;
     }
@@ -216,19 +218,19 @@ pub fn reload(dir: &Path) -> Vec<String> {
     if OWN.with(|own| own.borrow().is_some()) {
         return read_into_own(dir);
     }
-    let mut good = GOOD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut good = GOOD.locked();
     let reading = read_folder(dir, &good);
     *good = reading.hand.looks.iter().map(|look| (look.id.to_string(), *look)).collect();
     drop(good);
     let verdict = {
-        let mut current = LIST.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut current = LIST.writing();
         adopt(&mut current, reading.list, &LISTS_FOUND, MOST_LISTS)
     };
     // Told once the lock is let go: a line of the log is a write to a file.
     if verdict == Verdict::RefuseAndSay {
         crate::window_log::note(&format!("looks: the folder of looks changed more than {MOST_LISTS} times in this run; the looks stay as they are until Cursio is started again"));
     }
-    *MISTAKES.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = reading.hand.mistakes;
+    *MISTAKES.writing() = reading.hand.mistakes;
     reading.broken
 }
 

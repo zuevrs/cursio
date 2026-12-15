@@ -259,6 +259,7 @@ mod tailscale;
 mod wake;
 mod omp_config;
 mod atomic_file;
+mod unpoisoned;
 mod cursor_store;
 #[cfg(test)]
 mod cursor_store_tests;

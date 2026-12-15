@@ -2669,7 +2669,7 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
         let object = serde_json::json!({
             "ok": true,
             "task": plan.name,
-            "folder": made.path,
+            "folder": made.path.to_string_lossy(),
             "branch": made.branch,
             "start": match plan.start {
                 Start::New => "new",

@@ -107,6 +107,23 @@ fn an_answer_that_nobody_asked_for_is_nothing() {
 }
 
 #[test]
+fn a_state_that_pi_gives_as_no_object_is_no_state_and_the_next_model_is_still_taken() {
+    // `data` of `get_state` is a word, a list, a number or a flag (a pi of another build, or a program that is not pi): there is no state to keep, and a model that is set after it is taken
+    // all the same. Writing the model into a state that is a word was a panic of the bridge, which ends the Thread's agent.
+    for data in [json!("busy"), json!([1, 2]), json!(7), json!(true)] {
+        let mut wire = Wire::open();
+        wire.pi.ignores.insert("get_state".into());
+        wire.asks(3, "session/set_config_option", json!({"sessionId": "s", "configId": "thinking", "value": "high"}));
+        let ask = wire.commands_of("get_state").pop().expect("the state is asked again once the level is set");
+        wire.pi_says(json!({"type": "response", "command": "get_state", "success": true, "data": data, "id": ask["id"]}));
+        wire.pi.ignores.remove("get_state");
+        wire.asks(4, "session/set_config_option", json!({"sessionId": "s", "configId": "model", "value": "openai/gpt-5.2"}));
+        assert!(wire.answer(4).is_some_and(|result| result.is_ok()), "{data}: the model is set: {:?}", wire.kept);
+        assert_eq!(wire.commands_of("set_model").len(), 1, "{data}");
+    }
+}
+
+#[test]
 fn a_command_that_pi_does_not_know_is_a_fact_about_that_pi_and_not_a_fault_of_the_thread() {
     // An older pi: no `get_commands`, no `get_session_stats`. The session opens all the same, with the slash list that the bridge answers itself.
     let mut wire = Wire::new();

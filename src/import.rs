@@ -1236,9 +1236,9 @@ pub fn apply_in(config_file: &Path, undo_dir: &Path, imported: &Imported, unix_s
     config_edit::save_in(config_file, &plan.changes)?;
     let after = std::fs::read(config_file).map_err(|error| crate::io_words::cannot("read", config_file.display(), &error))?;
     let record = serde_json::json!({
-        "config": config_file,
-        "backup": backup,
-        "scheme_file": scheme_file,
+        "config": config_file.to_string_lossy(),
+        "backup": backup.as_deref().map(Path::to_string_lossy),
+        "scheme_file": scheme_file.as_deref().map(Path::to_string_lossy),
         "scheme_after": scheme_after,
         "after": crate::sha256::hex(&after),
     });
@@ -1404,7 +1404,7 @@ fn json_of(imported: &Imported, path: &Path) -> serde_json::Value {
     let plan = plan(imported);
     serde_json::json!({
         "source": imported.source.word(),
-        "path": path,
+        "path": path.to_string_lossy(),
         "font": {
             "family": imported.font_family,
             "size": imported.font_size,
@@ -1541,7 +1541,7 @@ pub fn command(args: &[String]) -> i32 {
     let Some(source) = from else {
         let list = found();
         if json {
-            let list: Vec<_> = list.iter().map(|found| serde_json::json!({ "source": found.source.word(), "path": found.path })).collect();
+            let list: Vec<_> = list.iter().map(|found| serde_json::json!({ "source": found.source.word(), "path": found.path.to_string_lossy() })).collect();
             println!("{}", serde_json::Value::Array(list));
         } else if list.is_empty() {
             println!("no settings of another terminal were found (looked for Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app and Windows Terminal)");
@@ -1589,7 +1589,7 @@ pub fn command(args: &[String]) -> i32 {
         let mut value = json_of(&imported, &path);
         value["dry_run"] = serde_json::Value::Bool(dry);
         if let Some(applied) = &applied {
-            value["applied"] = serde_json::json!({ "config": applied.config, "backup": applied.backup, "scheme": applied.scheme_file });
+            value["applied"] = serde_json::json!({ "config": applied.config.to_string_lossy(), "backup": applied.backup.as_deref().map(Path::to_string_lossy), "scheme": applied.scheme_file.as_deref().map(Path::to_string_lossy) });
         }
         println!("{value}");
         return 0;
@@ -1966,3 +1966,5 @@ mod theme_file_tests;
 mod json_shape_tests;
 #[cfg(test)]
 mod hostile_configs_tests;
+#[cfg(test)]
+mod odd_path_tests;

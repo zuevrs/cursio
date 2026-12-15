@@ -154,7 +154,8 @@ std::thread_local! {
 fn pretended() -> Option<((f64, f64), bool)> {
     #[cfg(not(test))]
     {
-        *PRETENDED.lock().unwrap()
+        use crate::unpoisoned::Locked as _;
+        *PRETENDED.locked()
     }
     #[cfg(test)]
     {
@@ -167,7 +168,8 @@ fn pretended() -> Option<((f64, f64), bool)> {
 pub fn pretend_pointer(at: Option<((f64, f64), bool)>) {
     #[cfg(not(test))]
     {
-        *PRETENDED.lock().unwrap() = at;
+        use crate::unpoisoned::Locked as _;
+        *PRETENDED.locked() = at;
     }
     #[cfg(test)]
     {

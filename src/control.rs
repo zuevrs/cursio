@@ -3225,7 +3225,7 @@ fn tab_new(rest: &[String]) -> Done {
             .iter()
             .zip(&placed)
             .filter_map(|(info, placed)| match placed {
-                Placed::Own(made) => Some(json!({"pane": info.id, "name": made.name, "branch": made.branch, "path": made.path, "folder": made.cwd})),
+                Placed::Own(made) => Some(json!({"pane": info.id, "name": made.name, "branch": made.branch, "path": made.path.to_string_lossy(), "folder": made.cwd.to_string_lossy()})),
                 Placed::Shares(_) => None,
             })
             .collect();

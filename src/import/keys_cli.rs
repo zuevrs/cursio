@@ -129,10 +129,10 @@ pub fn json_of(blocks: &[Block]) -> serde_json::Value {
         .iter()
         .zip(&remarks)
         .map(|(block, remarks)| match &block.read {
-            Err(problem) => serde_json::json!({ "source": block.source.word(), "path": block.path, "problem": problem }),
+            Err(problem) => serde_json::json!({ "source": block.source.word(), "path": block.path.to_string_lossy(), "problem": problem }),
             Ok(read) => serde_json::json!({
                 "source": block.source.word(),
-                "path": block.path,
+                "path": block.path.to_string_lossy(),
                 "prefix": read.prefix.as_ref().map(|prefix| serde_json::json!({ "key": prefix.found.key, "word": prefix.word, "why": prefix.why })),
                 "keys": read.plans.iter().enumerate().map(|(at, plan)| plan_json(plan, remarks.get(at).and_then(|remark| remark.as_ref()))).collect::<Vec<_>>(),
                 "notes": read.notes,

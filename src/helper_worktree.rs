@@ -491,11 +491,11 @@ impl Placed {
         match self {
             Placed::Own(made) => json!({
                 "pane": pane,
-                "folder": made.cwd,
+                "folder": made.cwd.to_string_lossy(),
                 "worktree": {
                     "name": made.name,
                     "branch": made.branch,
-                    "path": made.path,
+                    "path": made.path.to_string_lossy(),
                     "from": made.from,
                     "commit": made.commit,
                     "left_behind": made.left_behind,
@@ -618,3 +618,6 @@ mod windows_tests;
 #[cfg(test)]
 #[path = "helper_worktree_word_tests.rs"]
 mod word_tests;
+#[cfg(test)]
+#[path = "helper_worktree_odd_path_tests.rs"]
+mod odd_path_tests;

@@ -29,6 +29,8 @@ mod scan_tests;
 mod test_edges;
 #[path = "core_rules/test_edges_tests.rs"]
 mod test_edges_tests;
+#[path = "core_rules/unwrapped_locks_tests.rs"]
+mod unwrapped_locks_tests;
 
 /// The modules that are the engine. A module that a test is built with (`#[cfg(test)]`) is on neither side. `small_jobs`, `chat_kept`, `thread_scratch`,
 /// `ssh_ask` and `git_pace` are plain data and files that the engine itself reads and that name nothing of a window, so they are on this side. `watch` is
@@ -67,7 +69,7 @@ const CORE: &[&str] = &[
     "ssh_agent", "ssh_ask", "start_folder", "start_log", "start_prompt", "stdio", "stop_watch", "stuck_disk", "suggest",
     "switch_timeline", "tab_names", "term_images", "text_find", "thread_scratch", "thread_states", "thread_titles",
     "thread_usage", "transfer", "tsp",
-    "tsp_cards", "ttyio", "turn_check", "typeahead", "update_check", "update_version", "vendors", "wait_ladder", "waiting", "wake",
+    "tsp_cards", "ttyio", "turn_check", "typeahead", "unpoisoned", "update_check", "update_version", "vendors", "wait_ladder", "waiting", "wake",
     "watch", "welcome", "win_exit_words", "win_git", "win_help", "win_install", "window_log", "wire", "worker_word",
     "workflow_run", "worktree", "zone",
 ];

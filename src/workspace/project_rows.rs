@@ -4,8 +4,9 @@
 //! (`stuck_disk`). A project whose folder has not answered has what was told of it before, and the tab that a pane is in by its folder as it is spelled; the next opening of the list asks again.
 
 use super::*;
+use crate::unpoisoned::Locked as _;
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 /// Where a pane stands: the project it was found to be in (its root, what kind it is, the branch it is on), and the folder its program is in.
@@ -41,7 +42,7 @@ type Notes = HashMap<PathBuf, (projects::Kind, Option<String>)>;
 /// What the disk said of each project the last time it said anything: what kind it is and the branch it is on.
 fn noted() -> MutexGuard<'static, Notes> {
     static NOTES: OnceLock<Mutex<Notes>> = OnceLock::new();
-    NOTES.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner)
+    NOTES.get_or_init(Mutex::default).locked()
 }
 
 /// The tab that has a pane in `root`, from the first of `order` on: one whose pane in front is in it before one that has another pane there. A pane is in the project when its project is, or when its folder is
