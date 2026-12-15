@@ -440,6 +440,7 @@ mod govern_folder;
 mod govern_path;
 mod foot_undo;
 mod foot_row_chips;
+mod tools_chip_list;
 mod tray;
 mod secret_card;
 mod sign_in_card;

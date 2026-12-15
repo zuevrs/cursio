@@ -1388,8 +1388,8 @@ pub(super) fn computer_words(machine: Option<&str>) -> String {
 
 /// Where the session works and how it is doing: what the card's bar and the strip under the card say of the session (`strip::strip_items`).
 pub(super) struct Surroundings {
-    /// The servers of tools that the session has used, `cursio mcp` first when the chat was started with tools.
-    pub mcp_servers: Vec<String>,
+    /// The servers of tools that the session has used, as the agent's calls name them, with the calls of each, in the order of the first call.
+    pub mcp_servers: Vec<super::tools_list::Seen>,
     pub link: super::strip::LinkState,
 }
 
@@ -1413,45 +1413,6 @@ pub(super) fn tools_words(level: crate::config::ChatTools) -> Option<String> {
         .collect();
     let groups = groups.join(", ");
     Some(if options.read_only { tr_f!("{groups} (read only)", groups = groups) } else { groups })
-}
-
-/// The popover of the Tools chip: the MCP servers the chat has used so far, with `cursio mcp` first when the chat was started with tools.
-fn tools_menu(
-    servers: Vec<String>,
-    live: LiveTheme,
-) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-    move |mut menu, _, _| {
-        menu = menu.min_w(px(220.0)).max_w(px(320.0)).max_h(px(360.0)).scrollable(true);
-        menu = menu.item(PopupMenuItem::label(tr!("MCP servers")));
-        menu.item(crate::controls::menu_item(tools_row(servers.clone(), live.clone())))
-    }
-}
-
-/// The one row of the Tools popover, as the menu draws it on every frame that it is open: it takes its colours from the look as it is at that
-/// frame (`live`), not from the look the menu was opened in, for the menu's ground follows the window at once.
-pub(super) fn tools_row(servers: Vec<String>, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
-    move |_, _| named(tools_list(&servers, live.get()), || "chat-footer-tools-list".to_string())
-}
-
-/// The servers in a column, one line each, set in `theme`; the column's own ink is the plain one.
-fn tools_list(servers: &[String], theme: Theme) -> Div {
-    let mut list = div().w_full().flex().flex_col().text_color(theme.text);
-    for server in servers {
-        let slug = crate::probe::slug(server, || "server".to_string());
-        let row = named(
-            div()
-                .w_full()
-                .h(px(28.0))
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .child(glyph(assets::WRENCH, crate::controls::ICON_SMALL, dim(theme)))
-                .child(div().min_w_0().text_size(px(12.5)).text_color(theme.text).truncate().child(SharedString::from(server.clone()))),
-            move || format!("chat-footer-tools-{slug}"),
-        );
-        list = list.child(row);
-    }
-    list
 }
 
 /// Finds the latest localhost / 127.0.0.1 URL mentioned in tool outputs or assistant messages so the user can open it in the built-in Browser in 1 click.
@@ -1528,26 +1489,18 @@ impl ChatView {
                 }
             }
         }
-        let has_cursio = self
-            .tools
-            .as_deref()
-            .is_some_and(|level| !level.trim().is_empty() && !level.trim().eq_ignore_ascii_case("none"));
-        let seeded_cursio = self.cached_mcp_servers.1.first().is_some_and(|s| s == "cursio mcp");
-        if items_len < self.cached_mcp_servers.0 || has_cursio != seeded_cursio {
-            let seed = if has_cursio { vec!["cursio mcp".to_string()] } else { Vec::new() };
-            self.cached_mcp_servers = (0, seed);
+        // What the log has gained since the last frame is read once; a log that is shorter than it was read (rows taken back) is read again from its start.
+        if items_len < self.cached_mcp_servers.0 {
+            self.cached_mcp_servers = (0, Vec::new());
         }
         if items_len > self.cached_mcp_servers.0 {
             let scanned = self.cached_mcp_servers.0;
             if let Some(log) = self.terminal.read(cx).chat() {
-                for item in &log.items[scanned..items_len.min(log.items.len())] {
-                    if let Item::Tool(tool) = item
-                        && let Some((server, _)) = chat_tools::server_of(&tool.title)
-                        && !self.cached_mcp_servers.1.iter().any(|s| s == &server)
-                    {
-                        self.cached_mcp_servers.1.push(server);
-                    }
-                }
+                let calls = log.items[scanned..items_len.min(log.items.len())].iter().filter_map(|item| match item {
+                    Item::Tool(tool) => Some(tool.title.as_str()),
+                    _ => None,
+                });
+                super::tools_list::note_calls(&mut self.cached_mcp_servers.1, calls);
             }
             self.cached_mcp_servers.0 = items_len;
         }
@@ -1697,9 +1650,9 @@ impl ChatView {
 
     /// What the strip rule says of this Thread now (`strip::strip_items`), and the servers of tools that the session has used: the chips of the card's bar (`given_entries`) and the strip
     /// under the card (`footer_bar`) are made from it. None where the Thread has no conversation.
-    fn strip_now(&mut self, cx: &mut Context<Self>) -> Option<(Vec<super::strip::StripItem>, Vec<String>)> {
+    fn strip_now(&mut self, cx: &mut Context<Self>) -> Option<(Vec<super::strip::StripItem>, Vec<super::tools_list::Seen>)> {
         let Surroundings { mcp_servers, link } = self.surroundings(cx)?;
-        let other_servers = mcp_servers.iter().filter(|server| server.as_str() != "cursio mcp").count();
+        let servers_called = mcp_servers.len();
         let facts = super::strip::StripFacts {
             local: self.local,
             machine: self.machine.clone(),
@@ -1707,7 +1660,7 @@ impl ChatView {
             tools: self.tools.clone(),
             allowed: self.session_allowed_tools.len(),
             plain_tools: self.plain_tools.clone(),
-            other_servers,
+            servers_called,
             quiet: self.terminal.read(cx).chat().map(|log| log.quiet.iter().map(|(key, _)| *key).collect()).unwrap_or_default(),
         };
         let mut items = super::strip::strip_items(&facts);
@@ -1760,18 +1713,22 @@ impl ChatView {
 
     /// The Tools chip as a control of the card's row: the wrench and its word in the quiet ink, with the tip and the list of servers that it has always had, and the same list as a row of the
     /// overflow's list where the row has no room for it. It is a stop of the Tab key.
-    fn tools_entry(&self, place: usize, servers: Vec<String>, cx: &mut Context<Self>) -> slots::Entry {
+    fn tools_entry(&self, place: usize, seen: Vec<super::tools_list::Seen>, cx: &mut Context<Self>) -> slots::Entry {
         let theme = self.theme;
         let ink = dim(theme);
         let words = self.tools.clone().unwrap_or_else(|| tr!("off for this Thread").to_string());
         let parts = vec![glyph(assets::WRENCH, crate::controls::ICON_SMALL, ink).into_any_element(), chip_words(tr!("Tools")).text_color(ink).into_any_element()];
         let button = self.given_button("chat-footer-tools-pill", "chat-footer-tools".to_string(), parts, cx);
-        let menu = tools_menu(servers.clone(), self.card_theme.clone());
+        // What the engine said of Cursio's tools not reaching the agent, if it did (`chat::QuietKey::Tools`): the list says it on Cursio's row instead of the count of tools it would give.
+        let left_out = self.terminal.read(cx).chat().and_then(|log| log.quiet_of(chat::QuietKey::Tools)).map(|quiet| quiet.reason.clone());
+        let rows = super::tools_list::tool_rows(self.tools_level, &seen, left_out.as_deref());
+        let view = cx.entity().downgrade();
+        let menu = super::tools_list::tools_menu(rows.clone(), self.card_theme.clone(), view.clone());
         let chip = named(
             widgets::list_button("chat-footer-tools", button, Anchor::BottomLeft, menu, widgets::tip_with(tr!("Cursio tools").to_string(), words, theme)).gap(self.above_card_gap()),
             || "chat-footer-tools".to_string(),
         );
-        slots::Entry::new(slots::Slot::Given(place), chip.into_any_element()).listed(tools_menu(servers, self.card_theme.clone()))
+        slots::Entry::new(slots::Slot::Given(place), chip.into_any_element()).listed(super::tools_list::tools_menu(rows, self.card_theme.clone(), view))
     }
 
     /// The strip under the card, with no card and no rule, only while it has something to say. What the Thread was given is a chip of the card's row (`given_entries`), a computer whose link is up is

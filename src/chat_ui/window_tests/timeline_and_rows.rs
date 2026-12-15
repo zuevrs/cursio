@@ -803,6 +803,11 @@ fn todos_phase_drawer_and_subagents_roster_render_and_steer_cancel_in_window(cx:
     .unwrap();
 }
 
+/// A server that the agent's calls named, with its calls, as the Thread's cache holds it.
+fn seen(server: &str, calls: usize) -> super::super::tools_list::Seen {
+    super::super::tools_list::Seen { server: server.to_string(), calls }
+}
+
 #[gpui_kit::test]
 fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = super::with_test_chat_tools(
@@ -828,7 +833,7 @@ fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppConte
             window.render_frame(cx);
             assert_eq!(view.read(cx).cached_branch.as_ref().map(|(cwd, _)| cwd.as_str()), Some("/w"));
             assert_eq!(view.read(cx).cached_mcp_servers.0, 1);
-            assert_eq!(view.read(cx).cached_mcp_servers.1, vec!["github".to_string()]);
+            assert_eq!(view.read(cx).cached_mcp_servers.1, vec![seen("github", 1)]);
 
             // Appending another MCP tool scans only the newly appended slice.
             terminal.update(cx, |term, cx| {
@@ -846,26 +851,24 @@ fn header_bar_caches_branch_and_mcp_servers_across_renders(cx: &mut TestAppConte
             });
             window.render_frame(cx);
             assert_eq!(view.read(cx).cached_mcp_servers.0, 2);
-            assert_eq!(
-                view.read(cx).cached_mcp_servers.1,
-                vec!["github".to_string(), "exa".to_string()]
-            );
+            assert_eq!(view.read(cx).cached_mcp_servers.1, vec![seen("github", 1), seen("exa", 1)]);
 
-            // When the chat was started with tools, `cursio mcp` sits first and the Tools chip opens the popover of servers.
+            // Mended to the new fact: what the cache holds is what the calls named and nothing else (the seed `cursio mcp` that made Cursio's own server two rows is gone);
+            // Cursio's server is the first row of the list because of the level of the Thread, and a server is a row once. The old pin of the list's height (three rows of 28 points) was
+            // a pin of a look and is deleted.
             view.update(cx, |view, cx| {
                 view.tools = Some("panes and tabs (read only)".into());
                 cx.notify();
             });
             let boxes = drawn_boxes(window, cx);
             assert!(boxes.contains_key("chat-footer-tools"));
-            assert_eq!(
-                view.read(cx).cached_mcp_servers.1,
-                vec!["cursio mcp".to_string(), "github".to_string(), "exa".to_string()]
-            );
+            assert_eq!(view.read(cx).cached_mcp_servers.1, vec![seen("github", 1), seen("exa", 1)]);
             click_on(window, cx, "chat-footer-tools");
             let boxes = drawn_boxes(window, cx);
-            let list = boxes["chat-footer-tools-list"];
-            assert!(list.3 >= 3.0 * 28.0 - 1.0, "three servers at 28 pt each: {list:?}");
+            let (own, github, exa) = (boxes["chat-footer-tools-cursio"], boxes["chat-footer-tools-github"], boxes["chat-footer-tools-exa"]);
+            assert!(own.1 < github.1 && github.1 < exa.1, "Cursio first, then the servers in the order of their first call: {own:?} {github:?} {exa:?}");
+            assert!(!boxes.contains_key("chat-footer-tools-cursio-mcp"), "Cursio's server is one row, not two");
+            assert!(boxes.contains_key("chat-footer-tools-settings"), "the last row is the way to the page where the level is set");
         })
         .unwrap();
 }

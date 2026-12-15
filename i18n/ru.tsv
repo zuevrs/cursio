@@ -6850,6 +6850,8 @@ Open in built-in Browser	Открыть во встроенном Браузер
 {host_port} Open	{host_port}: открыть
 off for this Thread	выключено для этого Треда
 Cursio tools	Инструменты Cursio
+# src/chat_ui/tools_list.rs
+Change for new Threads	Изменить для новых Тредов
 # src/chat_ui/diagram_image.rs
 The diagram could not be drawn as a picture	Не удалось нарисовать диаграмму как картинку
 The diagram was not copied: it could not be drawn as a picture	Диаграмма не скопирована: её не удалось нарисовать как картинку

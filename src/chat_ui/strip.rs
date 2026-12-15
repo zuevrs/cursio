@@ -55,7 +55,8 @@ pub(super) struct StripFacts {
     pub(super) tools: Option<String>,
     pub(super) allowed: usize,
     pub(super) plain_tools: Option<String>,
-    pub(super) other_servers: usize,
+    /// How many servers the agent has called a tool of in this Thread, Cursio's own among them (`tools_list::note_calls`): the tools of a Thread that has used some are worth a chip.
+    pub(super) servers_called: usize,
     /// What the thread has off and says in a word (`chat::Event::Quiet`), in the order of the keys.
     pub(super) quiet: Vec<QuietKey>,
 }
@@ -128,14 +129,14 @@ fn norm_tools(tools: Option<&str>) -> Option<&str> {
 
 /// The pure rule for what the Thread has to say under the message field: nothing on this Mac when nothing optional is active.
 /// A `Tools` chip is shown only when the thread's tools are not the plain ones of the Tools page (for instance,
-/// tools are off while the default is on, or at a level other than the Tools page's, or the thread has MCP servers of its own).
+/// tools are off while the default is on, or at a level other than the Tools page's, or the agent has called the tools of a server).
 pub(super) fn strip_items(facts: &StripFacts) -> Vec<StripItem> {
     let mut items = Vec::new();
     if !facts.local {
         let name = computer_item_words(facts.machine.as_deref(), facts.link);
         items.push(StripItem::Computer { name, link: facts.link });
     }
-    if norm_tools(facts.tools.as_deref()) != norm_tools(facts.plain_tools.as_deref()) || facts.other_servers > 0 {
+    if norm_tools(facts.tools.as_deref()) != norm_tools(facts.plain_tools.as_deref()) || facts.servers_called > 0 {
         items.push(StripItem::Tools);
     }
     if facts.allowed > 0 {
@@ -387,7 +388,7 @@ mod tests {
             tools: None,
             allowed: 0,
             plain_tools: None,
-            other_servers: 0,
+            servers_called: 0,
             quiet: Vec::new(),
         }
     }
@@ -498,7 +499,7 @@ mod tests {
             local: false,
             machine: Some("build-box".into()),
             link: LinkState::Lost,
-            other_servers: 1,
+            servers_called: 1,
             allowed: 2,
             quiet: vec![QuietKey::Undo, QuietKey::Tools, QuietKey::ToolsHttp],
             ..local_facts()
@@ -543,7 +544,7 @@ mod tests {
                 vec![StripItem::Tools]
             );
         }
-        // A plain local thread at the default tools level has no Tools chip unless it has MCP servers of its own,
+        // A plain local thread at the default tools level has no Tools chip unless its agent has called the tools of a server,
         // or its tools were turned off or set to a level other than the Tools page's.
         let plain = Some("panes, browser, project, plugins".to_string());
         assert_eq!(
@@ -576,11 +577,11 @@ mod tests {
             strip_items(&StripFacts {
                 tools: plain.clone(),
                 plain_tools: plain,
-                other_servers: 1,
+                servers_called: 1,
                 ..local_facts()
             }),
             vec![StripItem::Tools],
-            "thread with MCP servers of its own shows Tools chip"
+            "a thread whose agent has called the tools of a server shows Tools chip"
         );
     }
 
@@ -611,7 +612,7 @@ mod tests {
             tools: Some("All".into()),
             allowed: 2,
             plain_tools: None,
-            other_servers: 0,
+            servers_called: 0,
             quiet: Vec::new(),
         };
         let items = strip_items(&all);

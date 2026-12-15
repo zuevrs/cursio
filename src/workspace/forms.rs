@@ -159,6 +159,11 @@ impl Workspace {
                     this.note_focus(id, cx);
                     cx.emit(WorkspaceEvent::AgentSettings(*vendor));
                 }
+                // `Change for new Threads` in the list of the Tools chip: Settings open on the page Tools over this Thread, where the level is set for the Threads that start next.
+                ChatEvent::ToolsSettings => {
+                    this.note_focus(id, cx);
+                    cx.emit(WorkspaceEvent::Tools);
+                }
                 // The agent's name in the row over the field of the empty Thread opens the door that the name in the head opens, under itself.
                 ChatEvent::HandOff(at) => this.open_head_door(id, *at, window, cx),
                 // A star in the list of models: written to the config, and told to the other Threads that are open.

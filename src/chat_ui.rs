@@ -179,6 +179,8 @@ mod slots;
 mod slow_frames;
 mod strip;
 mod stops;
+// The list that the Tools chip opens: a row for each server, said once, and the way to the page where the level is set.
+mod tools_list;
 pub(crate) use stops::WINDOW_ESCAPE;
 // A press anywhere on the Thread's own area makes its pane the one that has the keyboard, as a press on a Terminal pane does.
 mod press_focus;
@@ -1413,6 +1415,9 @@ pub enum ChatEvent {
     /// The quiet second action of a tile of the page was pressed (`start_page`): the agent `id` opens in `form` this once, whatever its person chose for it. The window makes it
     /// (`Workspace::page_pick_in`); nothing is written to the config.
     PagePickIn { id: String, form: crate::agents::Form },
+    /// `Change for new Threads`, the last row of the list that the Tools chip opens (`tools_list`): the window opens Settings on the page Tools over this Thread, where the level is set for the
+    /// Threads that are started next (`WorkspaceEvent::Tools`). This Thread keeps the tools it began with.
+    ToolsSettings,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1688,11 +1693,13 @@ pub struct ChatView {
     family: family_bar::Roster,
     /// Cached `(cwd, branch)` for `surroundings` so rendering does not hit the filesystem on every frame.
     cached_branch: Option<(String, Option<String>)>,
-    /// Cached `(items_len, mcp_servers)` for `surroundings` so rendering only scans new items.
-    cached_mcp_servers: (usize, Vec<String>),
+    /// Cached `(items_len, servers the agent's calls named)` for `surroundings` so rendering only scans new items.
+    cached_mcp_servers: (usize, Vec<tools_list::Seen>),
     /// What the thread is given of Cursio's own tools, in words for the tip of the pill under the field; none where it is given none. Read when
     /// the thread is made: a thread that runs keeps the tools it began with.
     tools: Option<String>,
+    /// The level that those words say, which the list of the Tools chip counts the tools of (`tools_list::tool_rows`).
+    tools_level: crate::config::ChatTools,
     /// What a plain thread at the Tools page's level has, in the same words: when `tools == plain_tools` and no other MCP server is active,
     /// the foot row under the composer has no Tools chip.
     plain_tools: Option<String>,
@@ -2195,10 +2202,10 @@ fn config_of_the_thread() -> crate::config::Config {
     }
 }
 
-/// What a Thread has in tools when it is made, in words, and what a plain Thread has: the level that holds in its `folder` (a project may
+/// What a Thread has in tools when it is made, as the level and in words, and what a plain Thread has in words: the level that holds in its `folder` (a project may
 /// say its own, never above the general one), where it is a folder of this Mac, and, where the person set one on the page of the agent `who`, that agent's own level
 /// (`View::tools_for`: the rule of the project still caps it, and the master switch turns every level off).
-fn initial_chat_tools(folder: Option<&Path>, who: &str) -> (Option<String>, Option<String>) {
+fn initial_chat_tools(folder: Option<&Path>, who: &str) -> (crate::config::ChatTools, Option<String>, Option<String>) {
     let agent = crate::vendors::by_name(who);
     let at = |cfg: &crate::config::Config| match folder {
         Some(folder) => cfg.for_folder(folder).tools_for(cfg, agent),
@@ -2214,7 +2221,7 @@ fn initial_chat_tools(folder: Option<&Path>, who: &str) -> (Option<String>, Opti
         let cfg = config_of_the_thread();
         (at(&cfg), crate::config::ChatTools::of(cfg.tools.set))
     };
-    (cursor::tools_words(level), cursor::tools_words(plain))
+    (level, cursor::tools_words(level), cursor::tools_words(plain))
 }
 
 impl ChatView {
@@ -2240,7 +2247,7 @@ impl ChatView {
         let hide_calls = config_of_the_thread().hide_calls();
         // Its tools are the level of the folder it is in (a Thread on another computer is in no folder of this Mac).
         let folder = if local { terminal.read(cx).cwd.clone() } else { None };
-        let (tools, plain_tools) = initial_chat_tools(folder.as_deref(), &who);
+        let (tools_level, tools, plain_tools) = initial_chat_tools(folder.as_deref(), &who);
         let history = terminal.read(cx).chat().map_or(0, |log| log.history);
         let slots = terminal.read(cx).chat().map(|log| slots_hiding(hide_calls, thought_rows, calls, history, &log.items, &heads, &tree, 0, &[], None)).unwrap_or_default();
         let sigs = terminal.read(cx).chat().map(|log| signatures_from_with_tree(log, &slots, from, &tree)).unwrap_or_default();
@@ -2496,6 +2503,7 @@ impl ChatView {
             cached_branch: None,
             cached_mcp_servers: (0, Vec::new()),
             tools,
+            tools_level,
             plain_tools,
             pills: cursor::Pills::default(),
             spans,

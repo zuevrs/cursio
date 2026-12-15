@@ -105,6 +105,13 @@ pub(super) fn level_name(set: config::ToolsSet) -> &'static str {
     LEVELS.iter().find(|level| level.set == set).map_or("", |level| tr!(level.title))
 }
 
+/// What a Thread that was given Cursio's tools at `level` can do, in the words of the card of the levels (the list that the Tools chip of a Thread opens says them too, so that the page and the
+/// list never say it two ways). None for a Thread that has no tools, which is no level of the card.
+pub(crate) fn what_a_level_gives(level: config::ChatTools) -> Option<&'static str> {
+    let set = level_of_chat(level)?;
+    LEVELS.iter().find(|card| card.set == set).map(|card| tr!(card.what))
+}
+
 /// Which level an agent's list has, from what it starts `cursio mcp` with; none for a set that is none of the three.
 pub(super) fn level_of(serve: &[String]) -> Option<config::ToolsSet> {
     LEVELS.iter().map(|level| level.set).find(|set| set.options().words() == serve)

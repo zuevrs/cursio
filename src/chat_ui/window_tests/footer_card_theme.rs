@@ -8,7 +8,7 @@ use super::super::mode_rows::mode_row_element;
 use super::super::calm::RingTone;
 use super::super::cursor::tray::{Doors, body as usage_tray, tray_of};
 use super::super::cursor::{Compact, Parts};
-use super::super::cursor::tools_row;
+use super::super::tools_list::{tool_rows, tools_row};
 use super::super::view_strips::quiet_row;
 use super::*;
 use crate::chat::{Choose, Event, How, Quiet, QuietKey, Setting};
@@ -82,7 +82,7 @@ fn a_row_of_a_card_that_was_opened_in_one_look_is_drawn_in_the_next_one_when_the
         view.update(cx, |view, cx| view.set_theme(dark, cx));
         let live = view.read(cx).card_theme.clone();
         // fix227: the card of `Undo off` is gone with its chip, so its words are only the sample of a quiet word here; `quiet_row` is the row of the cards of the words that still have one.
-        let (quiet, tools) = (quiet_row(undo_off(), "chat-footer-undo".into(), live.clone()), tools_row(vec!["cursio".into()], live));
+        let (quiet, tools) = (quiet_row(undo_off(), "chat-footer-undo".into(), live.clone()), tools_row(tool_rows(crate::config::ChatTools::Panes, &[], None), live));
         assert_eq!(quiet(window, cx).style().text.color, Some(dark.text), "the card of a quiet word, opened in Dark");
         assert_eq!(tools(window, cx).style().text.color, Some(dark.text), "the Tools popover, opened in Dark");
         view.update(cx, |view, cx| view.set_theme(light, cx));
