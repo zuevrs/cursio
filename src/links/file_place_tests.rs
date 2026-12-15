@@ -1,7 +1,9 @@
 //! A `file:` address with a place in it (`#L12`, `#L12-L20`, `#L12C5`: how GitHub and the agents that write Markdown links name a line) is the file, and the place is no part of its name.
 //! A press on such a link in a Thread used to do nothing, because the file `main.rs#L12` is not there.
 
+#[cfg(unix)]
 use super::local_file;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 #[cfg(unix)]

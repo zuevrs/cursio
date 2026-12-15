@@ -2,6 +2,7 @@
 //! same shape for every card, with the agent named and the one thing to do first. The stand-in is a table of shapes, never an agent; what a person sees of it is `window_tests::bad_day_cards`.
 
 use super::*;
+#[cfg(unix)]
 use crate::testkit::thread_states::ended::node_way_in;
 use crate::thread_states::ended::{DeadEnd, DeadEndButton, Ended, Why, ended_line, install_line_of, plain_here, says_no_node, state_buttons_of, stopped_line};
 

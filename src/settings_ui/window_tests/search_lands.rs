@@ -75,6 +75,11 @@ fn the_hit_of_every_row_of_the_table_of_rows_names_its_page_and_its_group_and_a_
     let plan_rows = [subscriptions_page::SHOW_LEFT, subscriptions_page::IN_LIST, subscriptions_page::TASK_BUDGET];
     let (mut wrong, mut tried) = (Vec::new(), 0);
     for door in &doors {
+        // Mended to the new fact: a row that is compiled for a Mac alone (`Text smoothing`) has no hit on another system, though the table of doors, which is the file that a Mac makes, lists it
+        // there all the same (`setting_doors::A_MACS`, which the other tests of the doors leave out the same way).
+        if cfg!(not(target_os = "macos")) && super::setting_doors::A_MACS.iter().any(|line| line.ends_with(door.title)) {
+            continue;
+        }
         let found = cx.update(|cx| view.read(cx).found_rows(door.title));
         let Some(hit) = found.iter().find(|hit| hit.title == door.title) else {
             wrong.push(format!("{} / {} is not found by its name", door.page.name(), door.title));

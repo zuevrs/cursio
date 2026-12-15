@@ -7,7 +7,11 @@ fn call(title: &str, state: ToolState) -> Tool {
     Tool { id: "1".into(), title: title.into(), kind: "execute".into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None, purpose: None }
 }
 
-const SCRIPT: &str = "set -e\nfor f in *.rs; do\n  echo \"$f\"\ndone";
+const SCRIPT: &str = "for f in *.rs; do\n  echo \"$f\"\ndone";
+
+/// The same behind a line that only sets it up. Mended to the new fact: the row says a script from the first line that does something (`script_title`), so with `set -e` over it the row
+/// says it in other words than its own, and the words are kept in every state, as for any command that the row says in other words.
+const SET_UP_SCRIPT: &str = "set -e\nfor f in *.rs; do\n  echo \"$f\"\ndone";
 
 /// The same loop with no set-up line before it: the row says all of it, with its first line and an ellipsis.
 const LOOP: &str = "for f in *.rs; do\n  echo \"$f\"\ndone";
@@ -42,5 +46,8 @@ fn a_command_that_the_row_says_in_other_words_keeps_its_words_as_it_did() {
     let wrapped = "/bin/zsh -lc 'cd /w && cargo test'";
     for state in [ToolState::Running, ToolState::Done] {
         assert_eq!(said(&call(wrapped, state), state).raw.as_deref(), Some(wrapped), "{state:?}");
+    }
+    for state in [ToolState::Running, ToolState::Done, ToolState::Failed, ToolState::Stopped] {
+        assert_eq!(said(&call(SET_UP_SCRIPT, state), state).raw.as_deref(), Some(SET_UP_SCRIPT), "a script that sets itself up first is said from what it does, and keeps its own words: {state:?}");
     }
 }

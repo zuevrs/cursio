@@ -1,7 +1,10 @@
 //! A folder is said to a person (`shown`) without the thread that draws the window waiting for the links of a path on a disk that does not answer.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::stuck_disk::{hold_out, until_back};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]

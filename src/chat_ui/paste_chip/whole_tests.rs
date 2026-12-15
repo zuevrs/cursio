@@ -1,7 +1,9 @@
 //! A pasted text is one file, whole, whatever it is made of: a line break of either kind, a NUL, an escape, a mark with nothing before it, a joiner at the end, a run that reads from the right, letters of
 //! four bytes. The file is the text byte for byte and what the chip says of it is its size, and what the tooltip shows of it is never more than the lines that it has.
 
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use crate::testkit::{hostile, scratch::Scratch};
 
 #[cfg(unix)]

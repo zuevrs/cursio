@@ -6,6 +6,7 @@ use super::fetch::*;
 use crate::testkit::stage;
 #[cfg(unix)]
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::atomic::AtomicBool;
 
 #[test]

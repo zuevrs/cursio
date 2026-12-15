@@ -17,7 +17,10 @@ use std::time::{Duration, Instant};
 
 use crate::update_check::follow;
 // How a copy came, and the line that updates a copy of that way, are told where the check is (`update_check/way.rs`): the check says which copies are offered an update at all.
-pub use crate::update_check::way::{came_of, line_for};
+pub use crate::update_check::way::line_for;
+// Asked by the window (`workspace/agent_update.rs`) and by a test of links that only Unix runs: a server alone on Windows has neither.
+#[cfg(any(feature = "gui", unix))]
+pub use crate::update_check::way::came_of;
 use crate::update_check::way::{came_by, Came};
 
 /// How long one update may run before it is ended. An update fetches and unpacks one program, so a line that is still going after ten minutes is

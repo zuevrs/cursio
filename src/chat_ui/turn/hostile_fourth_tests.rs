@@ -24,8 +24,9 @@ fn a_share_or_a_device_of_windows_is_no_file_to_open() {
     // The files of this computer's own disks are opened as they were, with the drive in either spelling.
     let whole = if cfg!(windows) { r"C:\Users\me\a.rs" } else { "/Users/me/a.rs" };
     assert_eq!(open_target(cwd, whole), Some((PathBuf::from(whole), None)));
+    // Mended to the new fact: the long form of a path on a drive is that path (`without_verbatim`), so the file is the one that a Thread in `C:\Users\me` is in, and the prefix does not stay.
     #[cfg(windows)]
-    assert_eq!(open_target(cwd, r"\\?\C:\Users\me\a.rs:3"), Some((PathBuf::from(r"\\?\C:\Users\me\a.rs"), Some(3))));
+    assert_eq!(open_target(cwd, r"\\?\C:\Users\me\a.rs:3"), Some((PathBuf::from(r"C:\Users\me\a.rs"), Some(3))));
 }
 
 /// A Thread that works in a folder of a share opens the files below it, in whichever spelling they are said, and a share that is another one, or none at all, as before.

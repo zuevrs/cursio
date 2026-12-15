@@ -43,6 +43,9 @@ fn a_script_names_the_windows_of_agents_oldest_first_and_gives_the_newest_back_o
 /// windows of agents is empty. This is what the soak of the window of an agent asks of the process, read where the windows are held.
 #[gpui_kit::test]
 fn two_hundred_rounds_of_a_window_of_an_agent_leave_nothing_behind(cx: &mut TestAppContext) {
+    // The rounds are not about the programs of this computer. A window asks where the programs of its agents are when it draws, and a test window keeps no table of them, so each ask looks in every
+    // folder of the PATH for the name with each ending of `PATHEXT`: on a PC the 400 draws of this test then ran 600 s of CPU, the bound of a test, against a fourth of it for asks of no folder.
+    let _alone = crate::testkit::programs_first::alone();
     let (_guard, handle, first) = three_tabs(cx);
     let (base, program) = cx.update(|cx| (cx.windows().len(), first.read(cx).panes[&2].terminal.entity_id()));
     let mut seen: Vec<WeakEntity<Workspace>> = Vec::new();

@@ -1,7 +1,10 @@
 //! Whether Windows would run a file that is opened is asked of the disk for a link (what it leads to), and that is not asked of a disk that does not answer on the thread that draws the window.
 
+#[cfg(unix)]
 use super::runs_when_opened_on_windows;
+#[cfg(unix)]
 use crate::testkit::stuck_disk::{hold_out, until_back};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 #[cfg(unix)]

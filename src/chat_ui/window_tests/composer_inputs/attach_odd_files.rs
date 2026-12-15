@@ -1,6 +1,7 @@
 //! Files of every odd name and kind that a disk has, dropped or picked for the field (`attach`): each goes along with the message or is refused in a line that names it, none goes without a word,
 //! and none goes twice. A folder is no file: dropped, it is its path in the words of the message, quoted as any path with a space or a quote in it is.
 
+#[cfg(unix)]
 use super::*;
 
 #[cfg(unix)]

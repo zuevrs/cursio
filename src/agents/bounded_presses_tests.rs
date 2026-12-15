@@ -5,6 +5,7 @@
 use super::kept_programs::stand_in::{DeadFolder, HELD_FOR};
 use super::kept_programs::{Seen, kept_find_or_first_within};
 use super::*;
+#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 use crate::testkit::{slack_below, slack_for};
 use std::sync::atomic::{AtomicUsize, Ordering};

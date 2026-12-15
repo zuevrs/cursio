@@ -1,6 +1,7 @@
 //! A path that begins with `~/` is below the home folder (`turn::open_target`): an answer that links `[~/.zshrc](~/.zshrc)` means that file of the person, and not a name `~` in the folder of the Thread
 //! (which is no file, so the press did nothing).
 
+#[cfg(unix)]
 use super::*;
 
 #[cfg(unix)]

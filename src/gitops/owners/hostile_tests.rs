@@ -3,6 +3,7 @@
 
 use super::*;
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::time::Duration;
 
 fn folder(name: &str) -> PathBuf {

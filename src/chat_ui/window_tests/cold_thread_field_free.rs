@@ -54,6 +54,10 @@ fn an_old_claude_thread_has_its_field_free_and_its_one_quiet_line_where_the_cach
     pass(cx, handle, &view, crate::wait_ladder::SAYS_AT.as_millis() as u64);
     let waiting = boxes(cx, handle);
     assert!(waiting.contains_key("chat-state-loading"), "the wait for the session is drawn: {:?}", waiting.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
+    // Mended to the new fact: the page is the spinner alone at first, and the words of the wait, with the dim clause under them, come at `SAYS_AT` (`wait_ladder`), as `cold_window_tests` has it.
+    crate::widgets::advance_clock(crate::wait_ladder::SAYS_AT);
+    pass(cx, handle, &view, 0);
+    let waiting = boxes(cx, handle);
     assert!(waiting.contains_key("chat-state-cold"), "and under its words the one dim clause that says what going back to it costs: {:?}", waiting.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
     assert!(old_card_in(&waiting).is_empty(), "and no card asks anything while it loads: {:?}", old_card_in(&waiting));
 

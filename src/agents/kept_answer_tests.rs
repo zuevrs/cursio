@@ -4,7 +4,9 @@
 
 use super::Seen;
 use super::kept_programs::stand_in::{DeadFolder, HELD_FOR};
-use super::kept_programs::{Wanted, asked_in, group_of, kept_find, kept_way, look_in};
+use super::kept_programs::{Wanted, asked_in, group_of, kept_find, kept_way};
+#[cfg(unix)]
+use super::kept_programs::look_in;
 use crate::catalogue::{self, State};
 use crate::testkit::{slack_below, slack_for};
 use std::collections::HashSet;

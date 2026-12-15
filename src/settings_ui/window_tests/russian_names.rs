@@ -52,6 +52,9 @@ fn every_page_drawn_in_russian_has_its_controls_under_the_names_they_have_in_eng
 
 #[gpui_kit::test]
 fn the_page_of_each_agent_in_each_state_drawn_in_russian_has_its_controls_under_the_names_they_have_in_english(cx: &mut TestAppContext) {
+    // The names of the controls are not about the programs of this computer. A window asks where the programs of its agents are when it draws, and a test window keeps no table of them, so each
+    // ask looks in every folder of the PATH for the name with each ending of `PATHEXT`: on a PC the 90 windows of this test then use up the 600 s that a test may draw for (`programs_first::alone`).
+    let _alone = crate::testkit::programs_first::alone();
     let mut lost = Vec::new();
     for agent in Agent::all() {
         for (tag, state) in [
