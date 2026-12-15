@@ -607,6 +607,15 @@ fn path_of(token: &Token, prefix: Option<&Chord>) -> Option<Vec<Chord>> {
     }
 }
 
+/// The chords that any key made of chords walks, as `waits` reads them: a chord is a path of one, and the rest are `path_of`'s. None for a double tap, and for a key after the
+/// prefix when there is no prefix to go with it.
+pub(super) fn whole_path(token: &Token, prefix: Option<&Chord>) -> Option<Vec<Chord>> {
+    match token {
+        Token::Chord(chord) => Some(vec![same_key(chord)]),
+        other => path_of(other, prefix),
+    }
+}
+
 /// Two commands that have the same path of chords, at least one of them a sequence: the pair and the path. (Two keys after the prefix are
 /// `chain_clashes`.) The commands that one chord is the start of, and a sequence goes on from, are no pair: the chord runs after the wait.
 pub fn sequence_clashes(keys: &KeysConfig) -> Vec<(&'static Row, &'static Row, Vec<Chord>)> {
@@ -667,11 +676,7 @@ pub fn waits(keys: &KeysConfig) -> Vec<Wait> {
     let mut found: Vec<Wait> = Vec::new();
     for short in table::all().iter().filter(|row| row.rebindable) {
         for token in tokens_of(short, keys) {
-            let whole = match &token {
-                Token::Chord(chord) => Some(vec![same_key(chord)]),
-                other => path_of(other, prefix.as_ref()),
-            };
-            let Some(whole) = whole else { continue };
+            let Some(whole) = whole_path(&token, prefix.as_ref()) else { continue };
             for (long, path) in &longs {
                 let goes_on = path.len() > whole.len() && path[..whole.len()] == whole[..];
                 let known = found.iter().any(|held| held.short.id == short.id && held.short_path == whole && held.long.id == long.id && held.long_path == *path);
@@ -859,14 +864,23 @@ pub fn problems(keys: &KeysConfig) -> Vec<String> {
         out.push(tr_f!("{} and {} both have a double tap of {}: only one of them runs", tr!(first.words), tr!(second.words), tap.glyph()));
     }
     if let Some(prefix) = &prefix {
-        let token = Token::Chord(prefix.clone());
-        for row in table::all().iter().filter(|row| row.rebindable && row.contexts().any(|context| overlap(context, "Terminal"))) {
-            if tokens_of(row, keys).iter().any(|held| same_token(held) == same_token(&token)) {
-                out.push(tr_f!("{} is the prefix and also a key of {}: in a terminal pane the prefix is heard first", prefix.glyphs(), tr!(row.words)));
-            }
+        for row in prefix_holders(keys, prefix) {
+            out.push(tr_f!("{} is the prefix and also a key of {}: in a terminal pane the prefix is heard first", prefix.glyphs(), tr!(row.words)));
         }
     }
     out
+}
+
+/// The commands that have `prefix` as a key of their own where a terminal pane has the keyboard, which hears the prefix first and never gives them the press, in the order of the
+/// table. A command in a place that a terminal is not in (a Thread) has the key to itself, and a command that cannot be changed has no word of the file to be told by. This is what a
+/// chord that is about to become the prefix meets, as `problems` says it of the prefix that the file has.
+pub fn prefix_holders(keys: &KeysConfig, prefix: &Chord) -> Vec<&'static Row> {
+    let wanted = Token::Chord(same_key(prefix));
+    table::all()
+        .iter()
+        .filter(|row| row.rebindable && row.contexts().any(|context| overlap(context, "Terminal")))
+        .filter(|row| tokens_of(row, keys).iter().any(|held| same_token(held) == wanted))
+        .collect()
 }
 
 #[cfg(test)]
