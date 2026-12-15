@@ -35,7 +35,7 @@ shasum -a 256 -c Cursio-<version>-arm64.dmg.sha256
 It must print `OK`. If it does not, do not open the dmg. Both files must come from the same release page, and the dmg must still have the name that the `.sha256` file lists.
 
 - `FAILED` with `did NOT match` means that the dmg is cut or changed. Delete it and download it again.
-- `No such file or directory` or `FAILED open or read` means that the dmg is not in this folder under that name. A browser may change the name of a file that is already in Downloads, for example by adding ` (1)`: rename the dmg to `Cursio-<version>-arm64.dmg`, as it is on the release page.
+- `No such file or directory` or `FAILED open or read` means that the dmg is not in this folder under that name. A browser may change the name of a file that is already in Downloads, for example by adding ` (1)`. A file called `Cursio-arm64.dmg` is the same disk image under the name that never changes. In both cases rename the dmg to `Cursio-<version>-arm64.dmg`, as it is on the release page.
 - `no properly formatted SHA checksum lines found` means that the `.sha256` file is not the release's own, for example a saved web page. Take it again from the files of the release page.
 
 If a fresh download still fails, or it says `OK` and the disk image still will not open, say so on the [Issues page](https://github.com/zuevrs/cursio/issues) with the version. Do not take the file from anywhere but the release page.
