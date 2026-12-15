@@ -607,6 +607,14 @@ fn saved_place(state: &State, persistent: bool, cx: &gpui_kit::App) -> Option<Sa
 /// whole on the screen it was on, or on the main one when that screen is gone, and maximized if it was (`WindowState::placed`). The screen it is put on is
 /// said to the system as well: it checks the place against the main screen only, unless told which one the place is on.
 fn saved_place_on_windows(state: &State, cx: &gpui_kit::App) -> Option<SavedPlace> {
+    let window = state.window?;
+    let (bounds, display) = place_on_windows(window, (560.0, 360.0), cx)?;
+    Some(SavedPlace { bounds, maximized: window.maximized, display })
+}
+
+/// `window` put on the screens that there are now, with the main one named, as the first window is (`saved_place_on_windows`), and the screen it is put on: the system is told that screen
+/// with the place, and takes the place for the main screen's where none is said. The Settings window is put by this as well, so that it comes back to the screen it was left on.
+pub(crate) fn place_on_windows(window: config::WindowState, least: (f32, f32), cx: &gpui_kit::App) -> Option<(Bounds<gpui_kit::Pixels>, Option<gpui_kit::DisplayId>)> {
     let mut displays = cx.displays();
     if displays.is_empty() {
         displays.extend(cx.primary_display());
@@ -622,12 +630,8 @@ fn saved_place_on_windows(state: &State, cx: &gpui_kit::App) -> Option<SavedPlac
             (f32::from(area.origin.x), f32::from(area.origin.y), f32::from(area.size.width), f32::from(area.size.height))
         })
         .collect();
-    let (placed, on) = state.window?.placed(&screens, main, (560.0, 360.0))?;
-    Some(SavedPlace {
-        bounds: Bounds::new(point(px(placed.x), px(placed.y)), size(px(placed.width), px(placed.height))),
-        maximized: placed.maximized,
-        display: displays.get(on).map(|display| display.id()),
-    })
+    let (placed, on) = window.placed(&screens, main, least)?;
+    Some((Bounds::new(point(px(placed.x), px(placed.y)), size(px(placed.width), px(placed.height))), displays.get(on).map(|display| display.id())))
 }
 
 /// The window's keys as Cursio gives them, with none of a person's changes: what a test that wants the keys binds.

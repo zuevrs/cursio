@@ -147,3 +147,154 @@ fn a_layout_file_keeps_that_the_window_was_maximized() {
     assert_eq!(State::load_from(&path).window, Some(window));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+// Monitors of different scales. Each is laid out in the points of its own scale (its pixels divided by it), so monitors side by side lie over each other when the one at the right has the larger scale.
+/// The main monitor, 100 percent, 1920 by 1080 pixels with a task bar of 40 along the foot.
+const MAIN_100: Screen = (0.0, 0.0, 1920.0, 1040.0);
+/// A 150 percent monitor at its right: 2880 pixels from the pixel 1920 on are 1920 points from the point 1280 on, so it lies over the main one from the point 1280 to the point 1920.
+const RIGHT_150: Screen = (1280.0, 0.0, 1920.0, 1040.0);
+/// A 200 percent monitor beyond that one: 3840 pixels from the pixel 4800 on, so from the point 2400 on, over the one before it in turn.
+const FAR_200: Screen = (2400.0, 0.0, 1920.0, 1040.0);
+/// A 125 percent monitor at the left of the main one, which ends where the main one begins and lies over nothing.
+const LEFT_125: Screen = (-2048.0, 0.0, 2048.0, 1100.0);
+
+/// Every order of the numbers in `of`.
+fn orders(of: &[usize]) -> Vec<Vec<usize>> {
+    if of.len() <= 1 {
+        return vec![of.to_vec()];
+    }
+    let mut all = Vec::new();
+    for (index, first) in of.iter().enumerate() {
+        let mut rest = of.to_vec();
+        rest.remove(index);
+        for tail in orders(&rest) {
+            let mut order = vec![*first];
+            order.extend(tail);
+            all.push(order);
+        }
+    }
+    all
+}
+
+#[test]
+fn a_window_that_screens_over_each_other_show_alike_goes_to_the_main_one_in_either_order() {
+    // 600 by 700 points, inside the 640 that the main monitor and the one at its right have in common: each of them shows all of it.
+    let between = at(1300.0, 100.0, 600.0, 700.0);
+    let (first, on) = between.placed(&[MAIN_100, RIGHT_150], 0, SMALLEST).unwrap();
+    assert_eq!((rect(first), on), (rect(between), 0), "the main one, which is the first of this list");
+    let (second, then) = between.placed(&[RIGHT_150, MAIN_100], 1, SMALLEST).unwrap();
+    assert_eq!((rect(second), then), (rect(between), 1), "and the main one, which is the last of this one: the order does not choose");
+}
+
+#[test]
+fn the_order_the_system_lists_the_screens_in_never_changes_where_a_window_comes_back() {
+    let desk = [MAIN_100, RIGHT_150, FAR_200, LEFT_125];
+    let all = orders(&[0, 1, 2, 3]);
+    assert_eq!(all.len(), 24);
+    for x in (-2200..=4400).step_by(100) {
+        for y in [0.0, 150.0, 400.0] {
+            for (width, height) in [(560.0, 360.0), (900.0, 600.0), (1500.0, 900.0), (3000.0, 1200.0)] {
+                let window = at(x as f32, y, width, height);
+                let want = window.placed(&desk, 0, SMALLEST).map(|(back, on)| (rect(back), desk[on]));
+                for order in &all {
+                    let listed: Vec<Screen> = order.iter().map(|&index| desk[index]).collect();
+                    let main = order.iter().position(|&index| index == 0).unwrap();
+                    let got = window.placed(&listed, main, SMALLEST).map(|(back, on)| (rect(back), listed[on]));
+                    assert_eq!(got, want, "{window:?} with the screens listed as {order:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_window_comes_back_whole_in_what_the_task_bar_leaves_at_whichever_edge_it_is() {
+    // A monitor of 1920 by 1080 pixels at 100 percent with the task bar at each edge in turn: what is left of it, as the system says it.
+    let work_areas: [(&str, Screen); 4] = [
+        ("foot", (0.0, 0.0, 1920.0, 1040.0)),
+        ("top", (0.0, 40.0, 1920.0, 1040.0)),
+        ("left", (48.0, 0.0, 1872.0, 1080.0)),
+        ("right", (0.0, 0.0, 1872.0, 1080.0)),
+    ];
+    for (edge, work) in work_areas {
+        let (sx, sy, sw, sh) = work;
+        let (width, height) = (900.0, 600.0);
+        // Flush to each corner of what is left, the window stays where it is.
+        for (x, y) in [(sx, sy), (sx + sw - width, sy), (sx, sy + sh - height), (sx + sw - width, sy + sh - height)] {
+            let flush = at(x, y, width, height);
+            assert_eq!(flush.placed(&[work], 0, SMALLEST), Some((flush, 0)), "{edge}: flush at {x}, {y}");
+        }
+        // Over the task bar, past the monitor's own edge, or wholly outside: whole in what is left.
+        for (x, y) in [(-50.0, -50.0), (sx - 1.0, sy - 1.0), (1900.0, 1070.0), (sx + sw, sy + sh)] {
+            let (back, on) = at(x, y, width, height).placed(&[work], 0, SMALLEST).unwrap();
+            assert_eq!(on, 0, "{edge}: {x}, {y}");
+            assert_whole(back, work);
+        }
+    }
+}
+
+#[test]
+fn a_screen_with_nothing_free_gives_the_least_window_at_its_corner_and_never_a_number_that_is_not_one() {
+    for empty in [(100.0, 50.0, 0.0, 0.0), (0.0, 0.0, -100.0, -50.0), (-300.0, 20.0, 0.0, 300.0)] {
+        let (back, on) = at(10.0, 10.0, 900.0, 600.0).placed(&[empty], 0, SMALLEST).unwrap();
+        assert_eq!((on, back.x, back.y, back.width, back.height), (0, empty.0, empty.1, SMALLEST.0, SMALLEST.1), "{empty:?}");
+    }
+}
+
+#[test]
+fn numbers_of_any_size_in_the_file_give_a_window_whole_on_a_screen_or_none_and_never_stop_the_program() {
+    let wild = [0.0, -0.0, 1.0, -1.0, f32::MIN_POSITIVE, 1e-30, 1e9, -1e9, 1e30, -1e30, f32::MAX, -f32::MAX];
+    let desks: [(&[Screen], usize); 3] = [(&[MAIN], 0), (&[MAIN, RIGHT], 1), (&[RIGHT, LEFT, MAIN], 2)];
+    for x in wild {
+        for y in wild {
+            for width in wild {
+                for height in wild {
+                    for (screens, main) in desks {
+                        let Some((back, on)) = at(x, y, width, height).placed(screens, main, SMALLEST) else { continue };
+                        assert!([back.x, back.y, back.width, back.height].iter().all(|number| number.is_finite()), "{x} {y} {width} {height}: {back:?}");
+                        assert!(back.width >= SMALLEST.0 && back.height >= SMALLEST.1, "{x} {y} {width} {height}: {back:?}");
+                        assert_whole(back, screens[on]);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What the numbers of a window go through between two runs at a scale: the system keeps a place in whole pixels (each of the four numbers to the nearest, as `to_device_pixels` does) and the next run reads the pixels as points.
+fn through_the_pixels(state: WindowState, scale: f32) -> WindowState {
+    let kept = |points: f32| (points * scale).round() / scale;
+    WindowState { x: kept(state.x), y: kept(state.y), width: kept(state.width), height: kept(state.height), ..state }
+}
+
+#[test]
+fn a_window_that_is_restored_again_and_again_stays_where_the_second_restart_put_it_at_any_scale() {
+    let one_monitor = [MAIN];
+    let two_monitors = [MAIN, RIGHT, LEFT];
+    let different_scales = [MAIN_100, RIGHT_150, FAR_200, LEFT_125];
+    let windows = [
+        at(100.3, 80.7, 1180.0, 760.0),
+        at(2100.4, 120.6, 1000.2, 700.9),
+        at(-2400.7, -300.1, 1200.4, 800.3),
+        at(1700.9, 900.2, 800.0, 600.0),
+        at(-300.0, -200.0, 5000.0, 3000.0),
+        at(1300.2, 100.4, 600.0, 700.0),
+        at(2500.5, 200.5, 901.3, 811.1),
+    ];
+    for scale in [1.0, 1.1, 1.25, 4.0 / 3.0, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0, 3.5] {
+        for first in windows {
+            for desk in [&one_monitor[..], &two_monitors[..], &different_scales[..]] {
+                let mut state = first;
+                let mut seen = Vec::new();
+                for _ in 0..40 {
+                    let Some((back, _)) = state.placed(desk, 0, SMALLEST) else { break };
+                    state = through_the_pixels(back, scale);
+                    seen.push(state);
+                }
+                if let Some(settled) = seen.get(2) {
+                    assert!(seen[2..].iter().all(|later| later == settled), "{first:?} on {desk:?} at {scale}: it went on moving: {seen:?}");
+                }
+            }
+        }
+    }
+}

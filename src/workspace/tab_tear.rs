@@ -69,14 +69,8 @@ impl Workspace {
         let Some(pane) = self.tabs.iter().find(|tab| tab.id == id).map(|tab| tab.focused) else {
             return false;
         };
-        let here = window.window_bounds().get_bounds();
-        let size = (f32::from(here.size.width), f32::from(here.size.height));
-        let corner = tear::corner((f32::from(here.origin.x), f32::from(here.origin.y)), pointer, size);
-        let screen = window.display(cx).map(|display| display.bounds());
-        let corner = screen.map_or(corner, |screen| {
-            tear::on_screen(corner, size, (f32::from(screen.left()), f32::from(screen.top()), f32::from(screen.right()), f32::from(screen.bottom())))
-        });
-        self.move_pane_to_window_at(pane, Some(gpui_kit::point(gpui_kit::px(corner.0), gpui_kit::px(corner.1))), window, cx)
+        // The window is centred on the pointer where it lets go: its corner is worked out there, from where this window stands now and the size that the new one is made at.
+        self.move_pane_to_window_at(pane, Some(at), window, cx)
     }
 
     /// A tab was let go over the window at a place that no row, bar or pane takes it at (the root hears it last): it is torn out where it would be.

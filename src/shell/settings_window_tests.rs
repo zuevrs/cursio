@@ -181,6 +181,24 @@ fn the_first_opening_is_in_the_middle_of_the_first_window_and_fits_the_screen(cx
     assert!(dx <= 1.0 && dy <= 1.0, "in the middle of the first window: {dx}, {dy}");
 }
 
+/// Windows checks the place of a new window against the main screen alone unless it is told which screen the place is on (`app::saved_place_on_windows`), and puts a window that does
+/// not fit there at a default place of the main one: the settings window is asked for on the screen that the first window is on, and where it was left on the screen that place is on.
+/// (The test platform has one screen, so this says what the window is asked for, as the test of a window of an agent does.)
+#[gpui_kit::test]
+fn the_settings_window_is_asked_for_on_the_screen_that_its_place_is_on_where_windows_has_to_be_told(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let on = cx.update_window(o.handle, |_, first, cx| first.display(cx).map(|display| display.id())).expect("the window is open").expect("the test platform has a display");
+    let wanted = if cfg!(windows) { Some(on) } else { None };
+    let asked = |cx: &mut TestAppContext| cx.update_window(o.handle, |_, first, cx| o.shell.read(cx).settings_bounds(first, cx)).expect("the window is open");
+    assert_eq!(asked(cx).1, wanted, "in the middle of the first window, which is on that screen");
+    let kept = WindowState { x: 300.0, y: 200.0, width: 900.0, height: 640.0, maximized: false };
+    o.shell.update(cx, |shell, _| shell.settings_frame = Some(kept));
+    let (bounds, screen) = asked(cx);
+    assert_eq!(screen, wanted, "where it was left, which is on that screen");
+    let placed = (f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height));
+    assert_eq!(placed, (kept.x, kept.y, kept.width, kept.height), "and it is where it was left");
+}
+
 #[test]
 fn the_size_it_opens_at_fits_the_screen_and_is_never_under_the_least_the_window_works_at() {
     for (wide, high) in [(3840.0, 2160.0), (1920.0, 1080.0), (1440.0, 900.0), (1280.0, 720.0), (1024.0, 600.0)] {

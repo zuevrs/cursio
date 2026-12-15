@@ -467,7 +467,8 @@ impl Workspace {
         self.move_pane_to_window_at(id, None, window, cx)
     }
 
-    /// The same, with the window's top left corner at `at` in the screen's points (a tab that is torn out, `tab_tear.rs`); where none is said it stands down and to the right of this one.
+    /// The same, with the window centred on the pointer, which is at `at` in this window's points (a tab that is torn out, `tab_tear.rs`), its bar under the pointer, and all of it in what the display
+    /// leaves for windows; where none is said it stands down and to the right of this one.
     pub(in crate::workspace) fn move_pane_to_window_at(&mut self, id: PaneId, at: Option<gpui_kit::Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.raise_agent_window(id, cx) {
             return true;
@@ -482,8 +483,18 @@ impl Workspace {
             return false;
         }
         let mut setup = self.agent_setup(window, cx);
-        if let Some(corner) = at {
-            setup.bounds.origin = corner;
+        if let Some(pointer) = at {
+            // Counted from where this window stands now (one that fills the screen is not at the place that it goes back to), with the size that the new window is made at, inside what the display leaves
+            // of itself for windows (not under its task bar): `tear::window_corner`.
+            let (now, size) = (window.bounds(), setup.bounds.size);
+            let room = window.display(cx).map(|display| display.visible_bounds()).map(|room| (f32::from(room.left()), f32::from(room.top()), f32::from(room.right()), f32::from(room.bottom())));
+            let (left, top) = crate::tabs::tear::window_corner(
+                (f32::from(now.origin.x), f32::from(now.origin.y)),
+                (f32::from(pointer.x), f32::from(pointer.y)),
+                (f32::from(size.width), f32::from(size.height)),
+                room,
+            );
+            setup.bounds.origin = gpui_kit::point(gpui_kit::px(left), gpui_kit::px(top));
         }
         // The places of the agents that are out are worked out from the tabs as they stand before this one leaves, which is when the place of the one that goes is told in the same count.
         self.sync_seats();

@@ -84,6 +84,14 @@ pub fn on_screen(corner: (f32, f32), size: (f32, f32), screen: (f32, f32, f32, f
     (within(corner.0, size.0, screen.0, screen.2), within(corner.1, size.1, screen.1, screen.3))
 }
 
+/// Where the window of a torn tab has its top left corner, in the screen's points, from what is true of the window it came out of and of the window that is made: `now` is where the first stands on the
+/// screen (for a window that fills the screen that is the screen's corner, and not the place it goes back to), `pointer` is in its own points, `size` is the new window's, and `room` is what the screen leaves
+/// for windows, which is all of it but what a task bar, a menu bar or a Dock has (`None` where the screen is not known: the window stays where the pointer puts it).
+pub fn window_corner(now: (f32, f32), pointer: (f32, f32), size: (f32, f32), room: Option<(f32, f32, f32, f32)>) -> (f32, f32) {
+    let corner = corner(now, pointer, size);
+    room.map_or(corner, |room| on_screen(corner, size, room))
+}
+
 /// What a ghost remembers of a tear: the clock of its morph, and when it was stepped last and whether the tab was torn then. The clock runs on while the tab is torn and back while it is not, as Rex's
 /// does, so a pointer that comes back before the picture is whole has it shrink from where it is, and one that goes out again has it grow from there.
 #[derive(Default)]
@@ -320,5 +328,55 @@ mod tests {
         // The window it came out of can be anywhere on the screen, and the pointer can be outside it.
         let (x, y) = corner((-1500.0, 2000.0), (-30.0, 900.0), size);
         assert_eq!((x, y), (-1500.0 - 30.0 - 500.0, 2000.0 + 900.0 - BAR_ABOVE));
+    }
+
+    /// The window lies whole inside `room`, `(left, top, right, bottom)`.
+    fn inside(corner: (f32, f32), size: (f32, f32), room: (f32, f32, f32, f32)) -> bool {
+        corner.0 >= room.0 && corner.1 >= room.1 && corner.0 + size.0 <= room.2 && corner.1 + size.1 <= room.3
+    }
+
+    #[test]
+    fn the_window_of_a_tab_torn_out_of_a_window_that_fills_the_screen_is_whole_in_what_the_screen_leaves() {
+        // A window that fills a screen of 1920 by 1080 pixels at 100 percent, with a task bar of 40 along the foot, stands at the screen's corner; the place that it goes back to is another, smaller, and is not
+        // where it is. The window that is made is as big as it is now less a step of 28 (`agent_window::opening_bounds`).
+        let room = (0.0, 0.0, 1920.0, 1040.0);
+        let size = (1920.0 - 28.0, 1040.0 - 28.0);
+        for pointer in [(700.0, 600.0), (100.0, 30.0), (1900.0, 1000.0), (-50.0, 500.0), (960.0, 1200.0)] {
+            let corner = window_corner((0.0, 0.0), pointer, size, Some(room));
+            assert!(inside(corner, size, room), "{pointer:?}: {corner:?} and {size:?} big are not in {room:?}");
+        }
+    }
+
+    #[test]
+    fn the_window_of_a_torn_tab_stays_clear_of_the_task_bar_at_whichever_edge_it_is() {
+        let size = (1180.0, 760.0);
+        let rooms = [("foot", (0.0, 0.0, 1920.0, 1040.0)), ("top", (0.0, 40.0, 1920.0, 1080.0)), ("left", (48.0, 0.0, 1920.0, 1080.0)), ("right", (0.0, 0.0, 1872.0, 1080.0))];
+        for (edge, room) in rooms {
+            // The pointer let go near each edge and corner of the screen, and past them (a tab that is let go outside its window).
+            for pointer in [(600.0, 640.0), (600.0, -90.0), (-100.0, 300.0), (1500.0, 300.0), (-100.0, -100.0), (1500.0, 900.0)] {
+                let corner = window_corner((200.0, 100.0), pointer, size, Some(room));
+                assert!(inside(corner, size, room), "{edge}, {pointer:?}: {corner:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_screen_at_the_left_of_the_first_keeps_the_window_of_a_torn_tab_on_it() {
+        // The second screen has a negative origin: its points are counted from the main screen's corner to the left.
+        let room = (-2048.0, 0.0, 0.0, 1100.0);
+        let size = (1180.0, 760.0);
+        for pointer in [(1500.0, 900.0), (-300.0, -50.0), (800.0, 400.0)] {
+            let corner = window_corner((-1900.0, 50.0), pointer, size, Some(room));
+            assert!(inside(corner, size, room), "{pointer:?}: {corner:?}");
+        }
+    }
+
+    #[test]
+    fn where_the_screen_is_not_known_the_window_of_a_torn_tab_is_where_the_pointer_puts_it() {
+        let (now, pointer, size) = ((50.0, 30.0), (400.0, 300.0), (1000.0, 700.0));
+        assert_eq!(window_corner(now, pointer, size, None), corner(now, pointer, size));
+        // And in a room that holds it, it is where the pointer puts it as well.
+        let pointer = (900.0, 300.0);
+        assert_eq!(window_corner(now, pointer, size, Some((0.0, 0.0, 1920.0, 1040.0))), corner(now, pointer, size));
     }
 }

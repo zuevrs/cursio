@@ -9072,8 +9072,9 @@ impl WindowState {
     }
 
     /// The window as it comes back on Windows, against the work area of each screen there is now (what the task bar leaves) and the index of
-    /// the main one (`main`): the screen is the one that shows most of the window, if it shows enough of it to take it by the bar (`GRAB`);
-    /// the window is then whole inside that screen. A screen that went with an unplugged monitor leaves no such place, and the window is put
+    /// the main one (`main`): the screen is the one that shows most of the window, if it shows enough of it to take it by the bar (`GRAB`), and where two
+    /// show it alike the main one, so that the order of the list never decides; the window is then whole inside that screen. A screen that went
+    /// with an unplugged monitor leaves no such place, and the window is put
     /// whole in the middle of the main screen instead, so that it is never where it cannot be seen. The size is kept within the screen and
     /// above the smallest the window works at. `maximized` is kept as it was, and the place is fitted all the same: it is where the window
     /// goes back to when it is made normal. The index of the screen it is put on is given back. None for what is no place, no screen at all,
@@ -9104,9 +9105,14 @@ impl WindowState {
                 let (wide, high) = shown(*screen);
                 wide >= GRAB.0 && high >= GRAB.1
             })
-            .max_by(|(_, one), (_, other)| {
-                let (one, other) = (shown(*one), shown(*other));
-                (one.0 * one.1).total_cmp(&(other.0 * other.1))
+            .max_by(|(one_at, one), (other_at, other)| {
+                let (shown_one, shown_other) = (shown(*one), shown(*other));
+                // Screens that show the window alike are not told apart by where the system lists them (monitors of different scales lie over each other in points): the main one has it, else the one nearer the top left.
+                (shown_one.0 * shown_one.1)
+                    .total_cmp(&(shown_other.0 * shown_other.1))
+                    .then_with(|| (*one_at == main).cmp(&(*other_at == main)))
+                    .then_with(|| other.1.total_cmp(&one.1))
+                    .then_with(|| other.0.total_cmp(&one.0))
             });
         let (index, (sx, sy, sw, sh), at_home) = match own {
             Some((index, screen)) => (index, screen, true),

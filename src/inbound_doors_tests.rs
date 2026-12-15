@@ -47,7 +47,9 @@ pub(crate) fn code() -> Vec<(String, Vec<String>)> {
             // merge of r121 met the two; the path is exact because `workspace/peek/kit.rs` is the program's.)
             // (`src/agent_files_tests/` is the folder of `night_agent_files_matrix`: its `states.rs` runs one test again as a child of this test binary, with a home and agent variables of
             // its own (`run_child_with`), and its `mod.rs` and `states.rs` have no `tests` in their names, so the merge of r124 met them as the program's and added the folder here.)
-            if rel == "src/atomic_file/kit.rs" || rel.contains("tests.rs") || rel.contains("/tests/") || rel.contains("/window_tests/") || rel.contains("/outbound_tests/") || rel.contains("/agent_files_tests/") || rel.contains("/testkit/") || rel.ends_with("_fixture.rs") {
+            // (`src/lock_rules.rs` is the lint of the locks that are held over a call that waits: `#[cfg(test)] mod lock_rules;` is built by the tests only and is never the program, and the calls it
+            // looks for are the strings of its own table, which read as calls that start programs.)
+            if rel == "src/atomic_file/kit.rs" || rel == "src/lock_rules.rs" || rel.contains("tests.rs") || rel.contains("/tests/") || rel.contains("/window_tests/") || rel.contains("/outbound_tests/") || rel.contains("/agent_files_tests/") || rel.contains("/testkit/") || rel.ends_with("_fixture.rs") {
                 return None;
             }
             let text = fs::read_to_string(&path).unwrap();

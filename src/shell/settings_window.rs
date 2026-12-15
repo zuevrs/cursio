@@ -298,9 +298,9 @@ impl Shell {
     /// and takes the keyboard. Where the system will not make a window nothing is opened and the log says so.
     fn open_settings_window(&mut self, main: &mut Window, cx: &mut Context<Self>) {
         let theme = self.local().read(cx).theme;
-        let bounds = self.settings_bounds(main, cx);
+        let (bounds, display) = self.settings_bounds(main, cx);
         let config = self.config.clone();
-        let mut options = crate::app::window_options(&config, WindowBounds::Windowed(bounds), None, true, true);
+        let mut options = crate::app::window_options(&config, WindowBounds::Windowed(bounds), display, true, true);
         if let Some(titlebar) = options.titlebar.as_mut() {
             titlebar.title = Some(tr!("Settings").into());
             // The window's own buttons stand in the list's card, in the row that the card keeps for them (`settings_ui::LIGHTS_LEFT`, `LIGHTS_MIDDLE`). Those are design points, and the
@@ -364,23 +364,31 @@ impl Shell {
     }
 
     /// Where the window opens: where it stood the last time (in this run, or the one before, when it still fits on a screen that is there), else the size the card had, capped to the
-    /// screen, in the middle of the first window.
-    fn settings_bounds(&self, main: &Window, cx: &App) -> Bounds<Pixels> {
-        let screens: Vec<(f32, f32, f32, f32)> = cx
-            .displays()
-            .iter()
-            .map(|display| {
-                let bounds = display.bounds();
-                (f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height))
-            })
-            .collect();
+    /// screen, in the middle of the first window. Windows takes a place for the main screen's unless the screen is named with it, so the screen comes with the place there, and the place
+    /// is kept whole in what the task bar leaves of its screen, as the first window's is (`app::place_on_windows`); the other systems are told no screen.
+    pub(super) fn settings_bounds(&self, main: &Window, cx: &App) -> (Bounds<Pixels>, Option<gpui_kit::DisplayId>) {
         let least = (settings_ui::MIN_WIDTH, settings_ui::MIN_HEIGHT);
         let kept = self.settings_frame.or_else(|| (!self.scripted && !cfg!(test)).then(read_frame).flatten());
-        if let Some(frame) = kept.and_then(|frame| if screens.is_empty() { Some(frame) } else { frame.fitted(&screens, least) }) {
-            return Bounds::new(point(px(frame.x), px(frame.y)), size(px(frame.width.max(least.0)), px(frame.height.max(least.1))));
+        if cfg!(windows) {
+            if let Some(placed) = kept.and_then(|frame| crate::app::place_on_windows(frame, least, cx)) {
+                return placed;
+            }
+        } else {
+            let screens: Vec<(f32, f32, f32, f32)> = cx
+                .displays()
+                .iter()
+                .map(|display| {
+                    let bounds = display.bounds();
+                    (f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height))
+                })
+                .collect();
+            if let Some(frame) = kept.and_then(|frame| if screens.is_empty() { Some(frame) } else { frame.fitted(&screens, least) }) {
+                return (Bounds::new(point(px(frame.x), px(frame.y)), size(px(frame.width.max(least.0)), px(frame.height.max(least.1)))), None);
+            }
         }
         let first = main.bounds();
-        let room = main.display(cx).or_else(|| cx.primary_display()).map(|display| display.visible_bounds());
+        let screen = main.display(cx).or_else(|| cx.primary_display());
+        let room = screen.as_ref().map(|display| display.visible_bounds());
         let (room_wide, room_high) = room.map_or((f32::from(first.size.width), f32::from(first.size.height)), |room| (f32::from(room.size.width), f32::from(room.size.height)));
         let (across, down) = settings_ui::opening_size(room_wide, room_high);
         let (mut x, mut y) = (f32::from(first.center().x) - across / 2.0, f32::from(first.center().y) - down / 2.0);
@@ -389,7 +397,7 @@ impl Shell {
             x = x.clamp(left, (left + f32::from(room.size.width) - across).max(left));
             y = y.clamp(top, (top + f32::from(room.size.height) - down).max(top));
         }
-        Bounds::new(point(px(x), px(y)), size(px(across), px(down)))
+        (Bounds::new(point(px(x), px(y)), size(px(across), px(down))), if cfg!(windows) { screen.map(|display| display.id()) } else { None })
     }
 
     /// Puts the settings window away with what a person kept in it (`SettingsMemory`) and where it stood, and gives the keyboard back to the pane that had it. False where no window
