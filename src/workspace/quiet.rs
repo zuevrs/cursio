@@ -6,9 +6,9 @@
 use super::*;
 use crate::sidebar::reveal::Glide;
 
-/// How a person who works with the keys does what a control that waits does. Only the test that walks the list reads it.
+/// How a person who works with the keys does what a control that waits does. Only the test that walks the list reads it, so it is built for tests alone.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub(super) enum Reach {
     /// A row of the keymap (`keymap::table::ROWS`) that has a chord.
     Key(&'static str),
@@ -20,7 +20,7 @@ pub(super) enum Reach {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Waits {
     pub(super) id: &'static str,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(super) reach: Reach,
 }
 
@@ -28,9 +28,9 @@ pub(super) struct Waits {
 /// with the pointer anywhere on the heading or the keyboard on a tab of the project; the head of the Files and Changes panel has the one that fills the window, which comes with the
 /// pointer anywhere on the head or the keyboard on a stop of the head, and stays while the panel fills the window (it is the way back then).
 pub(super) const WAITING: &[Waits] = &[
-    Waits { id: "side-fold-chevron", reach: Reach::Palette(Command::FoldProject) },
-    Waits { id: "side-project-new", reach: Reach::Key("new-tab") },
-    Waits { id: "files-fill", reach: Reach::Key("toggle-files-fill") },
+    Waits { id: "side-fold-chevron", #[cfg(test)] reach: Reach::Palette(Command::FoldProject) },
+    Waits { id: "side-project-new", #[cfg(test)] reach: Reach::Key("new-tab") },
+    Waits { id: "files-fill", #[cfg(test)] reach: Reach::Key("toggle-files-fill") },
 ];
 
 /// Whether the control `id` waits: the drawing asks, so a control that is left out of `WAITING` is drawn at rest, and one that is in it has the way to it that the test looks for.

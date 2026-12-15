@@ -78,7 +78,7 @@ fn the_head_of_two_helpers_one_at_work_and_one_that_asks_fits_on_one_line_in_the
         view.update(cx, |_, cx| cx.notify());
         let boxes = frames_of(window, cx);
         let (words, pill, card, stop_all) = (boxes["chat-family-words"], boxes["chat-family-pill"], boxes["chat-foot-card"], boxes["chat-family-stop-all"]);
-        let head = "2 agents started \u{b7} 1 working, 1 needs you";
+        let head = "2 workers started \u{b7} 1 working, 1 needs you";
         assert_eq!(view.read(cx).family_describe(cx).first().map(String::as_str), Some(format!("family bar: {head}").as_str()), "the words of the head");
         // The words keep the width that they need and are not cut for want of room: one line high, with room left between them and `Stop all` (the words give way to
         // what stands beside them before the room does, and the room that is left over is what is between the two).

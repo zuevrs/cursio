@@ -115,6 +115,15 @@ pub(super) fn head_room(width: f32, holds: HeadHolds) -> HeadRoom {
     }
 }
 
+/// The paddings of the head of a column at the right edge, as `(left, right)`: the usual `HEAD_RIGHT` at each side, and the room of the window's own buttons (`caption`, none where the window
+/// draws them at the left or not at all) besides at the right. `buttons` is what the head's own buttons take side by side. A column too narrow for them beside the window's buttons gives up
+/// the left padding first and then the right one, so that the last button of the head never stands under the window's own; one narrower still keeps no padding.
+fn head_paddings(width: f32, caption: f32, buttons: f32) -> (f32, f32) {
+    let spare = (width - caption - buttons).max(0.0);
+    let left = HEAD_RIGHT.min(spare);
+    (left, caption + HEAD_RIGHT.min(spare - left))
+}
+
 /// How often the ages are painted again while the window is in front.
 const AGES_EVERY: Duration = Duration::from_secs(60);
 /// How much of the list above and below the visible window is still built as rows: two rows each way, so a wheel step shows
@@ -2634,9 +2643,16 @@ impl Workspace {
         // The order of the buttons in the head and in the foot (`list_buttons`): `reversed` turns both rows round, on a list at either edge (the head of a list at the right is turned round already,
         // so for it the turn is the head as a list at the left has it).
         let turned_head = at_right != self.config.list_buttons.is_reversed();
-        let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
-        // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
-        let head_right = HEAD_RIGHT + if at_right { crate::caption::room(window) } else { 0.0 };
+        let head_hide = self.tabs_control_kind(in_drawer).is_some();
+        let head_search = doors.search == chrome_buttons::Home::Head;
+        // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them, and a column too narrow for its
+        // buttons beside them gives up its paddings before a button of its head stands under them (`head_paddings`).
+        let (head_left, head_right) = if at_right {
+            let buttons = design::rhythm::CONTROL * (usize::from(head_hide) + usize::from(head_search)) as f32;
+            head_paddings(width, crate::caption::room(window), buttons)
+        } else {
+            (left_room(window.is_fullscreen(), crate::scale::factor()), HEAD_RIGHT)
+        };
         // What the title row holds, and so how much room the chip of the projects has in it (`head_room`). A column that has no room for even the folder beside it (the capsule of Back and Forward
         // drawn in the usual column) gives the chip a row of its own under the title row, as every column did before his A1283i.
         let head = head_room(
@@ -2645,9 +2661,9 @@ impl Workspace {
                 head_left,
                 head_right,
                 turned: turned_head,
-                hide: self.tabs_control_kind(in_drawer).is_some(),
+                hide: head_hide,
                 nav: !in_drawer && !at_right && self.nav_buttons_shown(),
-                search: doors.search == chrome_buttons::Home::Head,
+                search: head_search,
             },
         );
         let apart = with_chip && head.room < strip_scope::BARE_ROOM;
@@ -4385,6 +4401,11 @@ mod says_tests;
 #[cfg(test)]
 #[path = "sidebar_perf_tests.rs"]
 mod perf_tests;
+
+// How the paddings of the head of a column at the right edge give way to the buttons of a Windows window (`head_paddings`).
+#[cfg(test)]
+#[path = "sidebar_head_paddings_tests.rs"]
+mod head_paddings_tests;
 
 // The line under the empty list of the activity mode, and the room that the list counts for it (`build134_rex_small_words`, row 14).
 #[cfg(test)]

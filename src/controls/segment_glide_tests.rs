@@ -54,6 +54,11 @@ fn another_choice_sends_the_pill_from_where_it_is_to_the_new_choice_in_width_and
 
 #[test]
 fn the_move_has_the_spring_of_the_table_and_no_curve_of_its_own() {
+    // The window lock first, as the test above does: a window test that holds it may have motion turned off or the clock stepped for a while, and a pill that is asked about
+    // in the middle of its move would then be at its end (the two tests below take it for the same reason).
+    #[cfg(feature = "offscreen")]
+    let _guard = crate::probe::lock_window();
+    assert!(widgets::moves(), "the test binary wants motion");
     let start = Instant::now();
     let mut pill = Pill::default();
     pill.follow(1, ONE, start);
@@ -79,6 +84,10 @@ fn where_motion_is_not_wanted_the_pill_is_on_the_new_choice_at_once() {
 
 #[test]
 fn a_choice_chosen_on_the_way_turns_the_pill_and_it_does_not_begin_again() {
+    // The window lock first, for the reason that the test of the spring gives.
+    #[cfg(feature = "offscreen")]
+    let _guard = crate::probe::lock_window();
+    assert!(widgets::moves(), "the test binary wants motion");
     let start = Instant::now();
     let mut pill = Pill::default();
     pill.follow(1, ONE, start);
@@ -127,6 +136,10 @@ fn a_track_with_no_choice_chosen_forgets_the_pill_and_the_next_choice_is_where_i
 
 #[test]
 fn a_pill_asks_for_frames_only_while_it_is_on_its_way() {
+    // The window lock first, for the reason that the test of the spring gives.
+    #[cfg(feature = "offscreen")]
+    let _guard = crate::probe::lock_window();
+    assert!(widgets::moves(), "the test binary wants motion");
     let start = Instant::now();
     let mut pill = Pill::default();
     pill.follow(1, ONE, start);

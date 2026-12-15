@@ -675,3 +675,6 @@ impl Batch {
 mod tests;
 #[cfg(test)]
 mod way_tests;
+// How an update stands is one kind for every stage and state, in every language of the window.
+#[cfg(test)]
+mod follow_status_tests;

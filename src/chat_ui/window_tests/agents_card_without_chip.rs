@@ -1,7 +1,7 @@
 //! The tray of a pill stands over the row while its pill stays in the row, lit (his A1146f, pack_composer_popups_like_cursor_1127: Cursor's agents pill does not leave its row when its tray opens,
 //! and the tray floats over it). It was the other way (A1116): the card of the agents and the card of the plan were the open state of their chip, the chip was not drawn while the card stood and a
 //! strip that held nothing else was not drawn either, so that the card ended on the field's top edge; those tests held that "tab", and they are mended to the new fact, which is the opposite: the
-//! pill is in the box it had before, while the tray is open and after it is shut, and the tray ends over the row. The head of the agents' tray (`1 agent started`) and the head of the plan's tray are
+//! pill is in the box it had before, while the tray is open and after it is shut, and the tray ends over the row. The head of the agents' tray (`1 worker started`) and the head of the plan's tray are
 //! still what a press shuts it by, and the queue's tray still says other words than its pill does. What is read is where the window put its named boxes, and no look is pinned. No agent runs: the
 //! window is told the panes by hand.
 
@@ -18,7 +18,7 @@ const AGENTS: &str = "chat-foot-chip-agents";
 const PLAN: &str = "chat-foot-chip-plan";
 const QUEUE: &str = "chat-foot-chip-queue";
 
-/// A worker that is over and well: the head of a tray that holds only it says `1 agent started`.
+/// A worker that is over and well: the head of a tray that holds only it says `1 worker started`.
 fn done(pane: u32, name: &str) -> Kin {
     Kin { pane, name: name.into(), look: Look::Done, said: Some("Settings page written".into()), offers: None, how: None, mark: None, held: None }
 }
@@ -69,7 +69,8 @@ fn while_the_tray_of_one_helper_is_open_its_pill_stays_in_its_box_and_the_head_o
         assert!(open.contains_key(AGENTS) && same(open[AGENTS], shut[AGENTS]), "the pill stays in the box it had while its tray is open: {:?} against {:?}", open.get(AGENTS), shut[AGENTS]);
         assert!(open.contains_key("chat-foot-card") && open.contains_key("chat-family-pill") && open.contains_key("chat-family-words"), "the tray stands, with its head: {:?}", names_with(&open, "chat-"));
         let words = head(&view, cx).unwrap_or_default();
-        assert!(words.starts_with("1 agent started"), "the head of the tray says how many were started: {words:?}");
+        // MENDED to the new fact: the head counts workers, the word for an agent that a Thread started (`worker_word`).
+        assert!(words.starts_with("1 worker started"), "the head of the tray says how many were started: {words:?}");
         // The press on the head shuts the tray, and the pill is as it was.
         click_named(window, cx, "chat-family-pill");
         let back = frames_of(window, cx);

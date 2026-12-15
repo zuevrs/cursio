@@ -685,6 +685,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`FilesPanel::moving` is some only from the click on the folder until the end of its 200 ms (`Unfold::ended`), and the call is not made with a stepped clock; `Unfold` is only begun where motion is wanted, so a scripted run, Reduce motion and a tree at rest ask nothing",
     },
+    // A NEW row (the controls that wait): the arrow and the plus of a project's heading and the fill button of the Files panel's head fade in and out as the pointer or the keyboard comes and goes.
+    Row {
+        file: "src/workspace/quiet.rs",
+        calls: 1,
+        what: "a control that waits (the arrow and the plus of a project's heading in the list, the button of the Files panel's head that fills the window) fades in or out in about a tenth of a second when the pointer or the keyboard comes or goes",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Fade::glide` is some only from a change of what is wanted until its time is over (`Glide::over`), and the call is not made where motion is not wanted (`widgets::moves` is false: Reduce motion, a scripted run); a control that stands in or away asks nothing",
+    },
 ];
 
 /// The calls in the text of a file. A comment may name a call (the doc of `widgets/shimmer.rs` does); only a line of code asks.

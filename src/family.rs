@@ -1053,15 +1053,17 @@ mod tests {
 
     #[test]
     fn the_bar_of_a_chat_says_how_many_agents_it_started() {
-        assert_eq!(chat_words(1), "1 agent started");
-        assert_eq!(chat_words(2), "2 agents started");
+        // MENDED to the new fact: the bar calls an agent that a Thread started a worker (`worker_word`), as the rail, the Board and the menus do.
+        assert_eq!(chat_words(1), "1 worker started");
+        assert_eq!(chat_words(2), "2 workers started");
     }
 
     #[test]
     fn the_words_of_the_row_menu_count_the_panes_that_end_with_it() {
         assert_eq!(end_words(0), "End this");
-        assert_eq!(end_words(1), "End this and the agent it started");
-        assert_eq!(end_words(3), "End this and the 3 agents it started");
+        // MENDED to the new fact: the menu says worker for what the pane started (`worker_word`).
+        assert_eq!(end_words(1), "End this and the worker it started");
+        assert_eq!(end_words(3), "End this and the 3 workers it started");
         assert_eq!(via_words("builder"), "via builder");
     }
 
@@ -1215,13 +1217,14 @@ mod tests {
     fn the_roster_of_a_chat_has_what_asks_first_and_says_how_many_were_started_and_what_wants_the_person() {
         let bar = Bar::new(vec![kin(7, Look::Working, None), kin(8, Look::Waiting, Some("Run it?")), kin(9, Look::Done, None)], None);
         assert_eq!(bar.kids.iter().map(|kin| kin.pane).collect::<Vec<_>>(), vec![8, 9, 7], "asking, then done (unread), then at work");
-        assert_eq!(bar.head(), "3 agents started \u{b7} 1 working, 1 needs you, 1 done");
+        // MENDED to the new fact: the head counts workers, the word for an agent that a Thread started (`worker_word`).
+        assert_eq!(bar.head(), "3 workers started \u{b7} 1 working, 1 needs you, 1 done");
         assert_eq!(bar.asking(), 1);
         let one = Bar::new(vec![kin(7, Look::Working, None)], None);
-        assert_eq!(one.head(), "1 agent started \u{b7} 1 working");
+        assert_eq!(one.head(), "1 worker started \u{b7} 1 working");
         assert_eq!(one.asking(), 0);
         // Panes that have said nothing are counted as started and as nothing else.
-        assert_eq!(Bar::new(vec![kin(7, Look::Idle, None), kin(8, Look::Idle, None)], None).head(), "2 agents started");
+        assert_eq!(Bar::new(vec![kin(7, Look::Idle, None), kin(8, Look::Idle, None)], None).head(), "2 workers started");
     }
 
     #[test]
@@ -1232,7 +1235,7 @@ mod tests {
         assert_eq!(refused.head(), "refused: 6 agents already; Settings, Agents");
         // With panes started, the head counts them: the refusal is a line of its own under it.
         let both = Bar::new(vec![kin(7, Look::Working, None)], refused.refused.clone());
-        assert_eq!(both.head(), "1 agent started \u{b7} 1 working");
+        assert_eq!(both.head(), "1 worker started \u{b7} 1 working");
     }
 
     #[test]

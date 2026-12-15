@@ -287,6 +287,9 @@ fn a_paste_says_what_the_links_in_it_were_made_as_only_when_they_were_not_made_a
     assert_eq!(pasted_words(&made, &[]), "Pasted b.txt.");
     assert_eq!(pasted_words(&made, &[Linked::Symbolic]), "Pasted b.txt.", "a link that was made as a link is not told");
     let said = pasted_words(&made, &[Linked::Junction, Linked::Copy, Linked::Copy]);
-    assert!(said.starts_with("Pasted b.txt. 1 link to a folder was made as a junction, 2 links to files were made as copies"), "{said}");
+    // MENDED to the new fact: each part of the line now carries its own reason (`io_words::stood_in_words`), so that either part is whole on its own, and a paste that made both says it twice.
+    let why = "as making links needs Developer Mode or an administrator";
+    let both = format!("Pasted b.txt. 1 link to a folder was made as a junction, {why}, 2 links to files were made as copies, {why}.");
+    assert_eq!(said, both);
     assert!(said.contains("Developer Mode or an administrator") && said.ends_with('.'), "the line says what lets an account make links: {said}");
 }

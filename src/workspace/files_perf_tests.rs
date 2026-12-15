@@ -4,6 +4,7 @@ use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::window;
 use gpui_kit::TestAppContext;
+use gpui_kit::test::TestWindowExt as _;
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -99,14 +100,12 @@ fn an_unchanged_tree_does_not_rebuild_its_list(cx: &mut TestAppContext) {
     let initial_rebuilds = view.read_with(cx, |ws, _| ws.files.list_rebuilds.get());
     assert_eq!(initial_rebuilds, 1, "initial frame builds the list once");
 
-    // Draw 5 consecutive frames with the Files panel open and nothing changed in the tree.
-    let rect = Rect::new(0.0, 0.0, 260.0, 600.0);
+    // Draw 5 consecutive frames with the Files panel open and nothing changed in the tree. MENDED to the new fact: the head of the panel fades a control in by a state that belongs to the view
+    // that is being drawn (`quiet::reveal`), so the panel is drawn by the window's own frames and not by a call of `render_files` from outside one.
     cx.update_window(handle, |_, window, cx| {
         for _ in 0..5 {
-            view.update(cx, |ws, cx| {
-                ws.sync_files_list(cx);
-                let _ = ws.render_files(rect, window, cx);
-            });
+            view.update(cx, |ws, cx| ws.sync_files_list(cx));
+            window.render_frame(cx);
         }
     })
     .expect("window is open");

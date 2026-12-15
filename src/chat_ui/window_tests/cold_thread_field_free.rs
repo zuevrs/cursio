@@ -50,6 +50,8 @@ fn an_old_claude_thread_has_its_field_free_and_its_one_quiet_line_where_the_cach
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![Event::Reset, hello(false)]);
     cx.update(|cx| view.update(cx, |view, cx| view.set_age_source(Rc::new(|_: &gpui_kit::App, _: &str| Some(Duration::from_secs(2 * 3600))), cx)));
     size_to(cx, handle, 860.0, 760.0);
+    // MENDED to the new fact: the page of the wait has its words at `SAYS_AT` and not in its first frame, and the clause comes with the words (the first frame decided it, as it did).
+    pass(cx, handle, &view, crate::wait_ladder::SAYS_AT.as_millis() as u64);
     let waiting = boxes(cx, handle);
     assert!(waiting.contains_key("chat-state-loading"), "the wait for the session is drawn: {:?}", waiting.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
     assert!(waiting.contains_key("chat-state-cold"), "and under its words the one dim clause that says what going back to it costs: {:?}", waiting.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());

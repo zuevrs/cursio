@@ -9,13 +9,25 @@ fn call(title: &str, state: ToolState) -> Tool {
 
 const SCRIPT: &str = "set -e\nfor f in *.rs; do\n  echo \"$f\"\ndone";
 
+/// The same loop with no set-up line before it: the row says all of it, with its first line and an ellipsis.
+const LOOP: &str = "for f in *.rs; do\n  echo \"$f\"\ndone";
+
 #[test]
 fn a_script_of_several_lines_at_work_keeps_its_words_and_one_that_is_over_does_not() {
-    let going = said(&call(SCRIPT, ToolState::Running), ToolState::Running);
-    assert_eq!(going.raw.as_deref(), Some(SCRIPT), "the card of the row that is at work has the lines to follow");
+    let going = said(&call(LOOP, ToolState::Running), ToolState::Running);
+    assert_eq!(going.raw.as_deref(), Some(LOOP), "the card of the row that is at work has the lines to follow");
     assert_eq!(going.verb, "Running");
     for state in [ToolState::Done, ToolState::Failed, ToolState::Stopped] {
-        assert_eq!(said(&call(SCRIPT, state), state).raw, None, "a command that is over is said as it was, with the first line and an ellipsis on its row: {state:?}");
+        assert_eq!(said(&call(LOOP, state), state).raw, None, "a command that is over is said as it was, with the first line and an ellipsis on its row: {state:?}");
+    }
+}
+
+// MENDED to the new fact: a script is titled by the line that does the work and not by its set-up lines (`activity::script_title`), so the row says it in other words and the card keeps
+// all of its words in every state, over or not.
+#[test]
+fn a_script_with_set_up_lines_keeps_its_words_in_every_state_for_the_row_leaves_them_out() {
+    for state in [ToolState::Running, ToolState::Done, ToolState::Failed, ToolState::Stopped] {
+        assert_eq!(said(&call(SCRIPT, state), state).raw.as_deref(), Some(SCRIPT), "{state:?}");
     }
 }
 

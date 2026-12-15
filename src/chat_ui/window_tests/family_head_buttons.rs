@@ -110,7 +110,7 @@ fn once_every_helper_has_ended_the_head_says_how_and_has_review_and_close_done_f
         // One that still works: the head counts how many were started, as it always did, and there is nothing to review yet.
         tell(&view, two_done_and_one_at_work(), cx);
         let boxes = frames_of(window, cx);
-        assert_eq!(words_of_the_head(&view, cx), "3 agents started \u{b7} 1 working, 2 done");
+        assert_eq!(words_of_the_head(&view, cx), "3 workers started \u{b7} 1 working, 2 done");
         assert!(!boxes.contains_key("chat-family-review"), "a helper is still at work: nothing to review yet");
     })
     .unwrap();
@@ -144,16 +144,16 @@ fn a_shut_list_names_who_asked_last_and_what_and_the_open_list_says_the_counts(c
         reviewer.held = Some(20);
         tell(&view, vec![reviewer, kin(5, "fixer", Look::Error, Some("Build failed")), kin(6, "builder", Look::Working, None)], cx);
         frames_with_card(window, cx, &view, "chat-foot-chip-agents");
-        assert_eq!(words_of_the_head(&view, cx), "3 agents started \u{b7} 1 working, 1 needs you, 1 failed");
+        assert_eq!(words_of_the_head(&view, cx), "3 workers started \u{b7} 1 working, 1 needs you, 1 failed");
         // The chevron at the end of the head is pressed: the list is shut and the head says whose question waits. Mended to the new fact (his A1116): a press on the head itself shuts
         // the whole card, as its chip is not drawn while the card is up, and the list is folded by the chevron.
         click_on(window, cx, "chat-family-fold");
         frames_of(window, cx);
-        assert_eq!(words_of_the_head(&view, cx), "3 agents started \u{b7} reviewer asks: Run the tests before I merge?");
+        assert_eq!(words_of_the_head(&view, cx), "3 workers started \u{b7} reviewer asks: Run the tests before I merge?");
         // The same press opens the list again, and the head is the counts.
         click_on(window, cx, "chat-family-fold");
         frames_of(window, cx);
-        assert_eq!(words_of_the_head(&view, cx), "3 agents started \u{b7} 1 working, 1 needs you, 1 failed");
+        assert_eq!(words_of_the_head(&view, cx), "3 workers started \u{b7} 1 working, 1 needs you, 1 failed");
     })
     .unwrap();
 }

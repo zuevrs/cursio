@@ -1083,7 +1083,8 @@ fn a_message_too_long_for_the_program_to_take_stays_in_the_field_and_the_chat_sa
             assert!(view.recall.said.is_empty());
         });
         let said = notes(&terminal, cx);
-        assert!(said.len() == 1 && said[0].starts_with("not sent"), "{said:?}");
+        // MENDED to the new fact: the note is one sentence from `reasons` (`NotSentTooLong`), and it begins with a capital.
+        assert!(said.len() == 1 && said[0].starts_with("Not sent"), "{said:?}");
         // A message of a size that is taken goes.
         view.update(cx, |view, cx| {
             view.composer.update(cx, |input, cx| input.set_value("word ".repeat(10_000), window, cx));

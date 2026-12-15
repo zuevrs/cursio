@@ -2,8 +2,8 @@
 //! speaks, with the words only drawn for it. The words of a row are never read to find out what the row is (a page that compared them with its own took an update that went on for one that was over when the
 //! language changed under it). Pure: a stage or a state, and what it says.
 
-use super::follow::{Ending, Said, Stage, Status};
-use crate::agent_update_run::{Needs, State};
+use super::{Needs, State};
+use crate::update_check::follow::{Ending, Said, Stage, Status};
 use crate::i18n::Lang;
 
 /// Every stage that a follow comes to, with how it stands: none while the line waits for Return, where the row says what it always did.
