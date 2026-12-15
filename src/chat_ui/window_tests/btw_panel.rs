@@ -296,6 +296,33 @@ fn copy_puts_the_answer_on_the_clipboard_and_add_to_the_thread_quotes_it_into_th
     assert!(is_open(cx, &view), "and the card stays");
 }
 
+/// The chips of `names` that are not where they were, one line each: a chip that is not drawn in both frames is one of them. The layout rounds to half a point and the probe to a whole one.
+fn moved(before: &Boxes, after: &Boxes, names: &[&str]) -> Vec<String> {
+    names
+        .iter()
+        .filter_map(|name| match (before.get(*name), after.get(*name)) {
+            (Some(was), Some(now)) if [was.0 - now.0, was.1 - now.1, was.2 - now.2, was.3 - now.3].iter().all(|gap| gap.abs() <= 1.5) => None,
+            (was, now) => Some(format!("{name} was {was:?} and is {now:?}")),
+        })
+        .collect()
+}
+
+#[gpui_kit::test]
+fn the_copy_chip_keeps_its_box_when_it_says_copied_and_so_do_the_chips_beside_it(cx: &mut TestAppContext) {
+    // The chips under an answer stand in one row, and a `Copy` that became `Copied` in a box of its own width pushed `Add to the Thread` along. What is read is where each chip was drawn, by its
+    // name; no size, colour, word or gap is pinned.
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = answered(cx);
+    let chips = ["btw-new", "btw-copy", "btw-add"];
+    let rest = drawn(cx, handle, &view, 860.0, 700.0);
+    assert!(chips.iter().all(|chip| rest.contains_key(*chip)), "the answer has its three chips under it: {:?}", names(&rest));
+    press_named(cx, handle, "btw-copy");
+    assert_eq!(cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text())).as_deref(), Some("It starts in main.rs."), "the press copied, so the chip is on its other word");
+    let copied = drawn(cx, handle, &view, 860.0, 700.0);
+    let gone = moved(&rest, &copied, &chips);
+    assert!(gone.is_empty(), "no chip under the answer moves when the Copy chip says Copied:\n{}", gone.join("\n"));
+}
+
 #[gpui_kit::test]
 fn side_in_a_thread_of_omp_is_the_panel_too_and_nothing_is_forked_or_copied_for_it(cx: &mut TestAppContext) {
     // MENDED to the new fact (b2428): `/side` kept the card of a fork in omp's Thread (a copy of the session's file, a second program), and a `/btw` over it put that card out of sight.

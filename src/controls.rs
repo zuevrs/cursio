@@ -932,6 +932,8 @@ pub struct Chip {
     bright: bool,
     tint: Option<Hsla>,
     after: Vec<AnyElement>,
+    /// The other words that it says at times (`room_for`): it is as wide as the widest of them and of its own.
+    room: Vec<String>,
     on: Tone,
     corner: Corner,
     /// How tall it is, which says how far in its face is drawn while it is pressed (`press_inset`).
@@ -968,6 +970,7 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: The
         bright: false,
         tint: None,
         after: Vec::new(),
+        room: Vec::new(),
         on: Tone::Raised,
         corner: Form::Chip.corner(),
         height: ICON_BUTTON,
@@ -1023,6 +1026,13 @@ impl Chip {
     /// The tone it stands on, which its fill is a step of: a pane unless it is said.
     pub fn on(mut self, tone: Tone) -> Self {
         self.on = tone;
+        self
+    }
+
+    /// The words that it says at times (`Copy` and then `Copied`), the one on it among them: the chip is as wide as the widest of them whichever it says, so that what stands beside it does not
+    /// slide when its word changes (`widgets::room_for_words`, which the buttons that change their word use).
+    pub fn room_for(mut self, words: &[&str]) -> Self {
+        self.room = words.iter().map(|word| word.to_string()).collect();
         self
     }
 
@@ -1097,15 +1107,15 @@ impl RenderOnce for Chip {
                     None => picture,
                 }
             }))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(12.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(words)
-                    .child(self.label),
-            )
+            .child({
+                let said = div().min_w_0().truncate().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(words);
+                if self.room.is_empty() {
+                    said.child(self.label)
+                } else {
+                    let all: Vec<&str> = std::iter::once(&*self.label).chain(self.room.iter().map(String::as_str)).collect();
+                    said.child(widgets::room_for_words(&all, 0).1)
+                }
+            })
             .children(self.after)
             .when(self.chevron, |el| el.child(glyph(crate::assets::CHEVRON_DOWN, ICON_SMALL, theme.text_faint)))
             .children(self.tipped.then(|| self.anchor.mark()))

@@ -322,6 +322,35 @@ fn a_wide_sheet_has_the_foot_it_had_and_the_keys_where_they_were(cx: &mut TestAp
     assert!(moved.is_empty(), "a wide sheet moved:\n{}", moved.join("\n"));
 }
 
+#[gpui_kit::test]
+fn a_copy_button_of_the_foot_keeps_its_box_when_it_says_copied_and_so_do_the_buttons_beside_it(cx: &mut TestAppContext) {
+    // The buttons of the foot stand at the right, and `Copy session ID` that became the shorter `Copied` in a box of its own width gave up room that the hints at its left took. What is read is where
+    // each button was drawn, by its name; no size, colour, word or gap is pinned.
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = the_thread(cx);
+    let home = home("copied");
+    typed(cx, handle, &view, &home, "/session");
+    report(cx, handle, &view);
+    at_rest(cx, handle, &view, 860.0);
+    let buttons = ["omp-session-copy-0", "omp-session-copy-1", "omp-session-ask", "omp-session-close-button"];
+    let rest: Vec<Option<Placed>> = buttons.iter().map(|button| placed(button)).collect();
+    assert!(rest.iter().all(Option::is_some), "the sheet has its four buttons at 860 points: {rest:?}");
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "omp-session-copy-0")).unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text())).as_deref(), Some("live-0001"), "the press copied, so the button is on its other word");
+    at_rest(cx, handle, &view, 860.0);
+    let copied: Vec<Option<Placed>> = buttons.iter().map(|button| placed(button)).collect();
+    let gone: Vec<String> = buttons
+        .iter()
+        .zip(rest.iter().zip(&copied))
+        .filter_map(|(button, (was, now))| match (was, now) {
+            (Some(was), Some(now)) if [was.0 - now.0, was.1 - now.1, was.2 - now.2, was.3 - now.3].iter().all(|gap| gap.abs() <= 1.5) => None,
+            _ => Some(format!("{button} was {was:?} and is {now:?}")),
+        })
+        .collect();
+    assert!(gone.is_empty(), "no button of the foot moves when `Copy session ID` says Copied:\n{}", gone.join("\n"));
+}
+
 /// What the foot of the window of the sessions is at a pane: whether `Close` is drawn, how wide the scope switch is, and whether the buttons stand in rows under it.
 fn state(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, width: f32) -> (bool, f32, bool) {
     at_rest(cx, handle, view, width);

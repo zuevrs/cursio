@@ -656,8 +656,9 @@ impl BtwCard {
         if answer {
             let copied = self.copied.is_some_and(|since| widgets::now().saturating_duration_since(since) < cards::COPIED);
             let label = if copied { tr!("Copied") } else { tr!("Copy") };
+            // The chip keeps the room of the longer word, so that the chips after it do not slide when it says `Copied`.
             chips.push(named(
-                controls::chip("chat-btw-copy", label, theme).on(Tone::Floating).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy(cx))),
+                controls::chip("chat-btw-copy", label, theme).room_for(&[tr!("Copy"), tr!("Copied")]).on(Tone::Floating).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy(cx))),
                 || "btw-copy".to_string(),
             )
             .into_any_element());

@@ -1079,12 +1079,13 @@ impl PickerSheet {
         let name = self.name_of(&part_of(what));
         let off = action.off.is_some() || matches!(what, Do::Pick | Do::PickOther) && (self.lit.is_none() || self.load != Load::Ready);
         let reason = action.off;
-        let label = match what {
-            Do::Copy(at) if self.copied == Some(at) => tr!("Copied").to_string(),
-            _ => action.label.clone(),
+        // A button that copies says `Copied` once it has: it keeps the box of the longer of its two words, so that what stands beside it does not slide (`widgets::button_of`).
+        let button = match what {
+            Do::Copy(at) => widgets::button_of(SharedString::from(name.clone()), &[action.label.as_str(), tr!("Copied")], usize::from(self.copied == Some(at)), kind, theme),
+            _ => widgets::button(SharedString::from(name.clone()), SharedString::from(action.label.clone()), kind, theme),
         };
         named(
-            widgets::button(SharedString::from(name.clone()), SharedString::from(label), kind, theme)
+            button
                 .disabled(off)
                 .when_some(reason, |button, why| button.tooltip(why))
                 .on_click(cx.listener(
