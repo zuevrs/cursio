@@ -204,7 +204,8 @@ fn digest_text(text: &str) -> String {
     sha256::hex(text.as_bytes())
 }
 
-/// An entry with what is secret in it taken out: the values of the environment and of the headers.
+/// An entry with what is secret in it taken out: the values of the environment and of the headers, and what stands in the arguments of the program (a flag's value, an address with a
+/// login) and in the address, whatever the key of each is in the file of the agent (`command` is a list for one and a word for another).
 pub fn masked_entry(entry: &Value) -> Value {
     match entry {
         Value::Object(map) => Value::Object(
@@ -213,6 +214,11 @@ pub fn masked_entry(entry: &Value) -> Value {
                     ("env" | "environment" | "headers" | "http_headers", Value::Object(secret)) => {
                         (key.clone(), Value::Object(secret.keys().map(|name| (name.clone(), json!(MASK))).collect()))
                     }
+                    (_, Value::Array(words)) if words.iter().all(Value::is_string) => {
+                        let words: Vec<String> = words.iter().filter_map(|word| word.as_str().map(str::to_string)).collect();
+                        (key.clone(), json!(crate::library::shown_args(&words)))
+                    }
+                    (_, Value::String(text)) => (key.clone(), json!(crate::report::redact(text))),
                     _ => (key.clone(), inner.clone()),
                 })
                 .collect(),

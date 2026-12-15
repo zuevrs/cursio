@@ -1086,7 +1086,7 @@ impl RequestLine {
 }
 
 /// What `Copy request ID` puts on the clipboard (b3381): the id first, so that a paste of the first line is the id; then which agent and when, what the card said of the failure, and what the
-/// service said, whole, for the person who sends the id on with what goes with it. All of it has the secrets taken out (`report::redact`). Where the service gave no id there is no line for
+/// service said, whole, for the person who sends the id on with what goes with it. All of it has the secrets taken out and the home folder written `~` (`report::shareable`). Where the service gave no id there is no line for
 /// one. `raw` is the words of the failed turn as the footer has them, and `at` is the time, in seconds since 1970.
 pub fn failure_copy(raw: &str, agent: &str, at: i64) -> String {
     use crate::chat_states::{clean_error_words, extract_request_id, plain_error_with};
@@ -1106,7 +1106,7 @@ pub fn failure_copy(raw: &str, agent: &str, at: i64) -> String {
             lines.push(part.to_string());
         }
     }
-    crate::report::redact(&lines.join("\n"))
+    crate::report::shareable(&lines.join("\n"))
 }
 
 /// The line of the id of the request in the menu of the message at `at` (b3381): for a message of a turn that failed, `Copy request ID` where the service gave an id and the line that says there
@@ -1135,6 +1135,8 @@ pub fn request_line<'a>(items: &[Item], at: usize, agent_of: impl Fn(usize) -> &
 mod plain_scan_tests;
 #[cfg(test)]
 mod request_line_tests;
+#[cfg(test)]
+mod copied_home_tests;
 #[cfg(test)]
 mod shapes_tests;
 #[cfg(test)]

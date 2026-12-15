@@ -2742,10 +2742,10 @@ impl Why {
     }
 
     /// What the `Copy` beside the reason puts on the clipboard (b3394): the sentence of the block, and under it all that the program said, not its first line only, with the secrets taken
-    /// out as every report has them (`report::redact`). The window's own words have no more to copy than the line says, and a program that said nothing has nothing: there is no `Copy` then.
+    /// out and the home folder written `~` as every report has them (`report::shareable`). The window's own words have no more to copy than the line says, and a program that said nothing has nothing: there is no `Copy` then.
     pub fn copy_text(&self, title: &str) -> Option<String> {
         let whole = self.whole.as_deref().map(str::trim).filter(|whole| !whole.is_empty())?;
-        Some(crate::report::redact(&format!("{title}\n{whole}")))
+        Some(crate::report::shareable(&format!("{title}\n{whole}")))
     }
 }
 

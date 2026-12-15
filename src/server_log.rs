@@ -25,12 +25,10 @@ pub(super) fn keep_within(path: &Path) -> bool {
     log_tidy::tidy(path, log_tidy::MOST, log_tidy::KEEP).unwrap_or(false)
 }
 
-/// The file that the daemon's standard output and error go to: its log, opened for appending. A log that cannot be opened (a folder in its place, a file of somebody else's that a program
+/// The file that the daemon's standard output and error go to: its log, opened for appending, and made for the person alone where it is not there (what the daemon and the programs
+/// that it holds print has paths of theirs and what a program said in it). A log that cannot be opened (a folder in its place, a file of somebody else's that a program
 /// left when it ran once as the administrator) is a place to read what went wrong and no more: the programs of the person do not end with the window for it, and the daemon writes nowhere.
 pub(super) fn open_for_the_daemon(path: &Path) -> std::io::Result<std::fs::File> {
-    std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
+    crate::atomic_file::append_private(path)
         .or_else(|_| std::fs::OpenOptions::new().write(true).open(if cfg!(windows) { "NUL" } else { "/dev/null" }))
 }

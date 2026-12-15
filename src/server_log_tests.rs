@@ -90,3 +90,15 @@ fn a_log_that_cannot_be_opened_is_no_reason_for_the_server_not_to_start() {
     open_for_the_daemon(&plain).unwrap().write_all(b"second\n").unwrap();
     assert_eq!(std::fs::read_to_string(&plain).unwrap(), "first\nsecond\n");
 }
+
+/// A log that is made is the person's alone to read: what the daemon prints may hold a path of theirs or a word that a program said, and a file made with the mask of the
+/// process (0644 under the usual one) can be read by everybody who can reach the folder.
+#[cfg(unix)]
+#[test]
+fn a_log_that_is_made_can_be_read_by_the_person_alone() {
+    use super::daemon_log::open_for_the_daemon;
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = fresh("daemon-log-mode").join("server.log");
+    open_for_the_daemon(&path).unwrap().write_all(b"first\n").unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+}

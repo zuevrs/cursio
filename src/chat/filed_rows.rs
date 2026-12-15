@@ -578,7 +578,8 @@ impl Rows {
             }));
         }
         if lost > 0 {
-            crate::window_log::note(&format!("{lost} rows of a Thread could not be read back from {}", filed.path.display()));
+            // The window's log names no file: the folder that a Thread is filed in has the name of whoever logs in in its path.
+            crate::window_log::note(&format!("{lost} rows of a Thread could not be read back"));
         }
         // The file stays, true as it was written, for the next time these rows are filed without a change (`file_away`); the kept rows are copied in among the others.
         self.changed.store(lost > 0, Ordering::Relaxed);

@@ -871,16 +871,36 @@ fn yes() -> bool {
     true
 }
 
-/// Never says what is in `env` or `headers`: only their names, so that a log line or a `{:?}` cannot leak a token.
+/// The arguments of a program as they may be shown, one for one: a secret that a flag takes as its value (`--api-key VALUE`), one that is glued to its flag (`--token=VALUE`) and one
+/// that stands inside an argument (an address with a login in it, `API_TOKEN=VALUE node s.js`) are taken out, and the rest stays as it was. A flag and the argument after it are read
+/// together, so that the name of the flag says what the value is.
+pub(crate) fn shown_args(args: &[String]) -> Vec<String> {
+    let mut shown = Vec::with_capacity(args.len());
+    let mut flag: Option<&str> = None;
+    for arg in args {
+        let line = match flag.take() {
+            Some(flag) => {
+                let together = crate::report::redact(&format!("{flag} {arg}"));
+                together.strip_prefix(&format!("{flag} ")).map_or_else(|| crate::report::redact(arg), str::to_string)
+            }
+            None => crate::report::redact(arg),
+        };
+        flag = (arg.starts_with("--") && !arg.contains(['=', ' '])).then_some(arg.as_str());
+        shown.push(line);
+    }
+    shown
+}
+
+/// Never says what is in `env` or `headers`: only their names, nor what stands in the address (a login) or in the command, so that a log line or a `{:?}` cannot leak a token.
 impl fmt::Debug for Server {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Server")
             .field("name", &self.name)
-            .field("command", &self.command)
+            .field("command", &crate::report::redact(&self.command))
             .field("args", &self.args.len())
             .field("env", &self.env.keys().collect::<Vec<_>>())
-            .field("url", &self.url)
+            .field("url", &crate::report::redact(&self.url))
             .field("headers", &self.headers.keys().collect::<Vec<_>>())
             .field("enabled", &self.enabled)
             .finish()
@@ -904,23 +924,32 @@ impl Server {
         Server { name: name.to_string(), url: url.to_string(), enabled: true, ..Server::default() }
     }
 
-    /// The same, with every value of `env` and `headers` taken out and the mask put in: what may be shown.
+    /// The same, with every value of `env` and `headers` taken out and the mask put in, and the secrets that stand in the command, its arguments and the address taken out of
+    /// them (`shown_args`): what may be shown.
     pub fn masked(&self) -> Server {
         let mask = |map: &BTreeMap<String, String>| map.keys().map(|key| (key.clone(), MASK.to_string())).collect();
-        Server { env: mask(&self.env), headers: mask(&self.headers), ..self.clone() }
+        Server {
+            env: mask(&self.env),
+            headers: mask(&self.headers),
+            command: crate::report::redact(&self.command),
+            args: shown_args(&self.args),
+            url: crate::report::redact(&self.url),
+            ..self.clone()
+        }
     }
 
     /// What it is, in a line, with nothing secret in it.
     pub fn summary(&self) -> String {
-        let mut out = if self.url.is_empty() {
-            let mut line = self.command.clone();
-            for arg in &self.args {
+        let shown = self.masked();
+        let mut out = if shown.url.is_empty() {
+            let mut line = shown.command;
+            for arg in &shown.args {
                 line.push(' ');
                 line.push_str(arg);
             }
             line
         } else {
-            self.url.clone()
+            shown.url
         };
         if !self.env.is_empty() {
             out.push_str(&format!("  [env: {}]", self.env.keys().cloned().collect::<Vec<_>>().join(", ")));
@@ -1973,6 +2002,8 @@ mod older_skill_tests;
 mod older_plugins_skill_tests;
 #[cfg(test)]
 mod sandbox_note_tests;
+#[cfg(test)]
+mod shown_tests;
 #[cfg(test)]
 mod staging_tests;
 #[cfg(test)]

@@ -123,6 +123,8 @@ fn name_kind(name: &str, sign: char) -> Name {
     match parts.as_slice() {
         [.., kind, "key"] if KINDS_OF_KEY.contains(kind) => Name::Secret,
         [.., "key"] => Name::Key,
+        // The signature of a signed address (`X-Amz-Signature=`) lets in whoever has the address; a word of a signature that is no more than a word is no secret, so only a long opaque value is taken.
+        [.., "signature"] => Name::Key,
         _ => Name::Plain,
     }
 }
@@ -185,6 +187,17 @@ fn bracket_end(chars: &[char], open: usize) -> usize {
     chars.len()
 }
 
+/// Whether the name is that of a header of a login (`Authorization`, `Proxy-Authorization`): a scheme, and then the secret.
+fn is_a_login_header(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with("authorization")
+}
+
+/// Whether the value of a name is the rest of its line: a header of a login, and the cookies that a request or a reply carries, which are a list of pairs that are each a secret and none
+/// of which has a name that says so (`Cookie: a=1; sid=x; theme=dark`).
+fn takes_the_line(name: &str, sign: char) -> bool {
+    is_a_login_header(name) || (sign == ':' && ["cookie", "set-cookie"].iter().any(|header| name.eq_ignore_ascii_case(header)))
+}
+
 /// The pairs of a name and a value (`name = "value"`, `"name": "value"`, `NAME=value`, `--name value`) whose name says that the
 /// value is a secret, or that are a key with a value that looks like one: the value is taken out, and its quotes stay.
 fn mask_pairs(text: &str) -> String {
@@ -241,9 +254,8 @@ fn mask_pairs(text: &str) -> String {
             (value_at, bracket_end(&chars, value_at), false)
         } else {
             let mut end = value_at;
-            let lower = name.to_ascii_lowercase();
-            // An `Authorization` header holds a scheme and then the secret: the line is the value (up to a quote).
-            let stops: &[char] = if lower == "authorization" { &['\n', '"', '\''] } else { &[' ', '\t', '\n', ',', '}', ']', ';', ')', '&', '"', '\''] };
+            // A header of a login holds a scheme and then the secret, and a header of cookies a list of them: the line is the value (up to a quote).
+            let stops: &[char] = if takes_the_line(&name, sign) { &['\n', '"', '\''] } else { &[' ', '\t', '\n', ',', '}', ']', ';', ')', '&', '"', '\''] };
             while end < chars.len() && !stops.contains(&chars[end]) {
                 end += 1;
             }
@@ -263,7 +275,7 @@ fn mask_pairs(text: &str) -> String {
             continue;
         }
         out.extend(&chars[at..inner_start]);
-        if name.eq_ignore_ascii_case("authorization") && !quoted {
+        if is_a_login_header(&name) && !quoted {
             // `Bearer abc`: the scheme says how it is to be read, and stays.
             match value_trimmed.split_once(' ') {
                 Some((scheme, _)) => out.push_str(&format!("{scheme} {GONE}")),
@@ -421,6 +433,13 @@ pub fn redact(text: &str) -> String {
     mask_shapes(&mask_pairs(&mask_urls(&mask_bearer(&mask_private_keys(text)))))
 }
 
+/// What a person may paste into a message to somebody else from `text`: the secrets taken out (`redact`) and the folder of their home written `~` (`hide_home`), as every file of a
+/// report is made. The home goes after the secrets: a key that stands in a path is a key first. Every button that copies what a failure said has this as its last step.
+pub fn shareable(text: &str) -> String {
+    let home = crate::procinfo::home().unwrap_or_else(crate::os_paths::home_dir);
+    hide_home(&redact(text), &home.to_string_lossy())
+}
+
 /// The text with the folder of the person's home taken out of every path that begins with it: `~` stands in its place. The name that a
 /// person logs in with is in the name of that folder, and a report is sent to somebody else. A folder whose name only begins with the same
 /// letters (`/Users/zedd` beside `/Users/zed`) is another's and stays. No home, or a home that is the root, changes nothing.
@@ -471,7 +490,9 @@ fn hide_spelled(text: &str, home: &str, verbatim: &str) -> String {
     while let Some((at, after)) = find_home(text, from, home) {
         // The `\\?\` of a path that the system made whole is no part of any name, and goes with the folder.
         let start = if cfg!(windows) && text[done..at].ends_with(verbatim) { at - verbatim.len() } else { at };
-        if begins(text[..start].chars().next_back()) && ends(&text[after..]) {
+        // A file address spells the folder after its slashes (`file:///Users/anna/x`, and `file:///C:/Users/anna/x` with one more in front of the drive).
+        let before = &text[..start];
+        if (begins(before.chars().next_back()) || before.ends_with("file://") || before.ends_with("file:///")) && ends(&text[after..]) {
             out.push_str(&text[done..start]);
             out.push('~');
             done = after;
@@ -984,6 +1005,10 @@ mod camel_tests;
 mod escape_tests;
 #[cfg(test)]
 mod plural_names_tests;
+#[cfg(test)]
+mod hostile_lines_tests;
+#[cfg(test)]
+mod file_address_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

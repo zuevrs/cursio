@@ -547,3 +547,6 @@ mod within_tests;
 
 #[cfg(test)]
 mod tail_tests;
+
+#[cfg(test)]
+mod names_tests;
