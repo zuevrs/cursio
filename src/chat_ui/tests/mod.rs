@@ -394,3 +394,5 @@ mod stall_reason_words;
 mod copy_sign;
 // The marker of a GitHub alert at the start of a quotation is made the bold word of its kind, and nowhere else.
 mod alert_quotes;
+// The mark of the words of an answer, which tells a cached build of them from one of other words, changes with a byte anywhere in them.
+mod said_hash;

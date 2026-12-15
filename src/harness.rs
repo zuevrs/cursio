@@ -289,6 +289,9 @@
 //!                     that it copies, and not by a `wait` that guesses how long the copy takes
 //! bench start ...     the long chat's frame-time and resident-memory measurement, a word after `bench` instead of a count
 //!                     (`start`, `draw`, `wait_ready`, `scroll`, `scroll_while_working`, `hover`, `resize`, `fold`, `report LABEL FILE`)
+//!                     `bench keys SECONDS GAP_MIN GAP_MAX FILE` types into the Thread in front at random gaps while frames are drawn at 60 Hz, and times each key from the
+//!                     moment it was due to the end of the frame that shows it; `bench open LIMIT_MS FILE [chatstart LINE]` times a Thread that is started until it is ready
+//!                     (`harness/bench_keys.rs`)
 //! serve DIR [IDLE_MS]   the last step of a script that is FED while it runs (the monkey): when the steps in hand are done, the run waits for the
 //!                     file DIR/chunk-0001.txt, runs its lines, writes DIR/chunk-0001.done, waits for chunk-0002.txt and so on, so that the one who
 //!                     feeds it reads what the window shows (`describe`, `controls ... fresh`) before it writes the next chunk. No chunk for
@@ -3834,6 +3837,8 @@ async fn run_bench(
                 }
             }
         }
+        "keys" => bench_keys::keys(args, window, cx).await,
+        "open" => bench_keys::open(args, window, shell, cx).await,
         other => eprintln!("cursio: unknown bench command {other:?}"),
     }
 }
@@ -4752,3 +4757,5 @@ mod save_prompt_tests;
 mod route_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod hold_step_tests;
+#[cfg(feature = "offscreen")]
+mod bench_keys;

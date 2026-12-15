@@ -343,6 +343,16 @@ impl PromptBar {
         let _ = crate::scrollsave::write_draft_in(&state_dir, &keys, &value);
     }
 
+    /// The same words at a pause in the typing, written by the thread of the drafts (`scrollsave::later`): a busy disk does not hold the next key up.
+    fn draft_save_later(&self, cx: &App) {
+        let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
+            return;
+        };
+        let keys = self.draft_keys(cx);
+        let value = self.editor.read(cx).value().to_string();
+        crate::scrollsave::write_draft_later(state_dir, keys, value);
+    }
+
     fn draft_touch(&mut self, cx: &mut Context<Self>) {
         if self.draft_task.is_some() {
             return;
@@ -353,7 +363,7 @@ impl PromptBar {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.draft_task = None;
-                this.draft_save_now(cx);
+                this.draft_save_later(cx);
             });
         }));
     }

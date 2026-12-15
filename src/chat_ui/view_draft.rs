@@ -658,7 +658,7 @@ impl ChatView {
             cx.background_executor().timer(Duration::from_millis(300)).await;
             let _ = this.update(cx, |this, cx| {
                 this.draft_task = None;
-                this.draft_save_now(cx);
+                this.draft_save_later(cx);
             });
         }));
     }
@@ -679,6 +679,16 @@ impl ChatView {
         let draft = self.draft_now(cx);
         if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
             let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
+        }
+    }
+
+    /// The same words saved at a pause in the typing: taken here, written by the thread of the drafts (`scrollsave::later`), so that a disk that is busy with something else does not
+    /// hold the next key up. Whatever reads or takes away a draft waits for it first, and `draft_save_now` (the field is let go of, the tab is closed, the window ends) has it on the disk when it returns.
+    fn draft_save_later(&self, cx: &App) {
+        let keys = self.draft_keys_all(cx);
+        let draft = self.draft_now(cx);
+        if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
+            crate::scrollsave::write_chat_draft_later(state_dir, keys, draft);
         }
     }
 

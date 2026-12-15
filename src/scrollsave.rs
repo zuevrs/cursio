@@ -377,6 +377,14 @@ const DRAFT_FILE_MAX_BYTES: usize = DRAFT_MAX_BYTES * 6 + 64 * 1024;
 /// How many draft files are kept at most before the oldest go.
 const DRAFT_MAX_FILES: usize = 256;
 
+mod later;
+// What the window's Threads and prompt bar ask of the drafts' writer, and what the bench asks to put the old way beside it; the server that a window on another computer talks to
+// (`--no-default-features`) has no field to save and no bench.
+#[allow(unused_imports)]
+pub use later::write_where_asked;
+#[allow(unused_imports)]
+pub use later::{write_chat_draft_later, write_draft_later};
+
 /// Where the composer drafts are kept, under the state folder.
 pub fn drafts_folder(state: &Path) -> PathBuf {
     state.join("drafts")
@@ -544,19 +552,27 @@ fn fitted_draft(draft: &ChatDraft) -> std::io::Result<ChatDraft> {
 }
 
 /// Writes a structured `ChatDraft` for each key in `keys`, or removes the files when `draft` is empty. What does not fit in a file of `DRAFT_FILE_MAX_BYTES` is left out, the oldest edits first (`fitted_draft`);
-/// a draft of which nothing fits leaves no file, so that an older one is not read in its place. Each file takes its place whole, but the write does not wait for the disk (`atomic_file::write_quick`): it is made
-/// on the window's own thread at every pause in the typing, and a flush held the next keys up for each key that the pane has a draft under. A power cut may leave a draft empty or as it was a moment before.
+/// a draft of which nothing fits leaves no file, so that an older one is not read in its place. Each file takes its place whole, but the write does not wait for the disk (`atomic_file::write_quick`): a flush held
+/// the next keys up for each key that the pane has a draft under. A power cut may leave a draft empty or as it was a moment before. The pause in the typing does not write on the window's own thread
+/// but asks `write_chat_draft_later`; this is for the moments that must have the words on the disk when they return (the field is let go of, a tab is closed, the window ends), and it first waits for
+/// what was asked, so that an older draft does not take the place of this one.
 pub fn write_chat_draft_in(state: &Path, keys: &[String], draft: &ChatDraft) -> std::io::Result<()> {
+    later::settle();
+    write_chat_draft_now(state, keys, draft)
+}
+
+/// `write_chat_draft_in` without the wait for what was asked later: the writer's own, which must not wait for itself.
+fn write_chat_draft_now(state: &Path, keys: &[String], draft: &ChatDraft) -> std::io::Result<()> {
     if draft.is_empty() {
-        clear_draft_in(state, keys);
+        clear_draft_now(state, keys);
         return Ok(());
     }
     if draft.files.is_empty() && draft.edits.is_empty() && draft.open_edit.is_none() && draft.chips.is_empty() {
-        return write_draft_in(state, keys, &draft.text);
+        return write_draft_now(state, keys, &draft.text);
     }
     let capped = fitted_draft(draft)?;
     if capped.is_empty() {
-        clear_draft_in(state, keys);
+        clear_draft_now(state, keys);
         return Ok(());
     }
     let json = serde_json::to_vec(&capped).map_err(std::io::Error::other)?;
@@ -578,6 +594,7 @@ pub fn write_chat_draft_in(state: &Path, keys: &[String], draft: &ChatDraft) -> 
 
 /// Reads the first available `ChatDraft` for `keys`.
 pub fn read_chat_draft_in(state: &Path, keys: &[String]) -> Option<ChatDraft> {
+    later::settle();
     for key in keys {
         if key.is_empty() {
             continue;
@@ -621,10 +638,16 @@ pub fn read_chat_draft_in(state: &Path, keys: &[String]) -> Option<ChatDraft> {
 }
 
 /// Writes a composer draft for each key in `keys`, or removes the files when `text` is empty or whitespace.
-/// Bounded to `DRAFT_MAX_BYTES` and mode `0600`. It does not wait for the disk, as `write_chat_draft_in` does not.
+/// Bounded to `DRAFT_MAX_BYTES` and mode `0600`. It does not wait for the disk, as `write_chat_draft_in` does not, and it first waits for what was asked later (`write_draft_later`).
 pub fn write_draft_in(state: &Path, keys: &[String], text: &str) -> std::io::Result<()> {
+    later::settle();
+    write_draft_now(state, keys, text)
+}
+
+/// `write_draft_in` without the wait for what was asked later.
+fn write_draft_now(state: &Path, keys: &[String], text: &str) -> std::io::Result<()> {
     if text.trim().is_empty() {
-        clear_draft_in(state, keys);
+        clear_draft_now(state, keys);
         return Ok(());
     }
     let capped = cap_draft_str(text, DRAFT_MAX_BYTES);
@@ -647,8 +670,14 @@ pub fn read_draft_in(state: &Path, keys: &[String]) -> Option<String> {
     (!draft.text.trim().is_empty()).then(|| cap_draft_str(&draft.text, DRAFT_MAX_BYTES).to_string())
 }
 
-/// Removes the composer draft files for `keys`.
+/// Removes the composer draft files for `keys`, once what was asked later is written (a draft that was still to be written would else come back).
 pub fn clear_draft_in(state: &Path, keys: &[String]) {
+    later::settle();
+    clear_draft_now(state, keys);
+}
+
+/// `clear_draft_in` without the wait for what was asked later.
+fn clear_draft_now(state: &Path, keys: &[String]) {
     for key in keys {
         if !key.is_empty() {
             let _ = fs::remove_file(draft_path(state, key));
@@ -1048,3 +1077,5 @@ mod draft_sync_tests;
 mod draft_whole_tests;
 #[cfg(test)]
 mod draft_prune_tests;
+#[cfg(test)]
+mod later_tests;

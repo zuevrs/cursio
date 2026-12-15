@@ -25,6 +25,8 @@ use std::fs::Permissions;
 use std::io::{Error, ErrorKind, Read as _, Result, Write as _};
 use crate::os_fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 #[cfg(test)]
 pub(crate) mod kit;
@@ -147,6 +149,7 @@ pub fn edit_keeping_line_ends<E>(text: &str, edit: impl FnOnce(&str) -> std::res
 /// `fill` puts what the file is to hold into the new file, which is not at `path` until it has all of it: a copy of a big file is
 /// streamed in, never read into memory first.
 fn put(path: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
+    let _timed = Timed::start(path);
     let target = resolved(path)?;
     if target.is_dir() {
         return Err(found(libc::EISDIR, ErrorKind::IsADirectory));
@@ -160,6 +163,34 @@ fn put(path: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> R
         let _ = std::fs::remove_file(&staging);
     }
     written
+}
+
+/// What hears each write that `put` makes, on the thread that made it: the path and how long the write took. The window's own thread is
+/// where a slow write costs a person a key, and the scripted bench sets a listener to count and time the writes made there (`bench keys`);
+/// nothing in the app sets one, and a write then reads one flag.
+static HEARD_BY: OnceLock<fn(&Path, Duration)> = OnceLock::new();
+
+/// Sets what hears the writes, once: a second ask is ignored.
+#[allow(dead_code)]
+pub(crate) fn hear_writes(listener: fn(&Path, Duration)) {
+    let _ = HEARD_BY.set(listener);
+}
+
+/// Times a write until it is dropped, and tells the listener when there is one.
+struct Timed<'a>(&'a Path, Option<Instant>);
+
+impl<'a> Timed<'a> {
+    fn start(path: &'a Path) -> Self {
+        Timed(path, HEARD_BY.get().map(|_| Instant::now()))
+    }
+}
+
+impl Drop for Timed<'_> {
+    fn drop(&mut self) {
+        if let (Some(began), Some(listen)) = (self.1, HEARD_BY.get()) {
+            listen(self.0, began.elapsed());
+        }
+    }
 }
 
 /// The folder of a file, made for the person alone with the folders above it where they are not there (see `folder_cause`).

@@ -533,6 +533,39 @@ pub(super) fn hash_of<T: Hash + ?Sized>(value: &T) -> u64 {
     hasher.finish()
 }
 
+/// The mark that says a cached build (`CachedSaid::hash`) was made of these words, read as they are read now (`hold`
+/// and `long` say how). The answer that is being said is asked about in each frame and with each piece of it that
+/// comes, and the standard hasher (SipHash, about a gigabyte and a half in a second) spent a tenth of the window's
+/// thread on one that had grown to a few hundred kilobytes. This one reads thirty-two bytes a step, in four runs
+/// that do not wait for one another, and a byte that changes anywhere in the words changes it.
+pub(super) fn words_hash(text: &str, hold: bool, long: bool) -> u64 {
+    const FIRST: u64 = 0x9E37_79B9_7F4A_7C15;
+    const SECOND: u64 = 0xC2B2_AE3D_27D4_EB4F;
+    let fold = |run: u64, word: u64| {
+        let run = (run ^ word).wrapping_mul(FIRST);
+        run ^ (run >> 29)
+    };
+    let word_at = |bytes: &[u8], at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().expect("eight bytes"));
+    let mut runs = [FIRST, SECOND, FIRST.rotate_left(17), SECOND.rotate_left(31)];
+    let mut steps = text.as_bytes().chunks_exact(32);
+    for step in &mut steps {
+        for (n, run) in runs.iter_mut().enumerate() {
+            *run = fold(*run, word_at(step, n * 8));
+        }
+    }
+    // What is left of the end, in words of eight bytes, the last of them padded with nothing.
+    let mut last = 0u64;
+    for rest in steps.remainder().chunks(8) {
+        let mut word = [0u8; 8];
+        word[..rest.len()].copy_from_slice(rest);
+        last = fold(last, u64::from_le_bytes(word));
+    }
+    let mut mark = runs[0] ^ runs[1].rotate_left(13) ^ runs[2].rotate_left(29) ^ runs[3].rotate_left(43);
+    mark = fold(mark, last);
+    mark = fold(mark, ((text.len() as u64) << 2) | (u64::from(hold) << 1) | u64::from(long));
+    mark
+}
+
 /// How many rows the paragraphs of `words` are at the least: one for each, and a paragraph of more than a piece (`MOST_PIECE`) is as many as
 /// the pieces that its length makes (`row_blocks_from` cuts it so). A paragraph is the lines between two blank ones.
 fn prose_paragraphs_count(words: &str) -> usize {
@@ -657,7 +690,7 @@ pub(super) fn ensure_split_said(cache: &impl SaidStore, ix: usize, text: &str) -
         return None;
     }
     let len = text.len();
-    let hash = hash_of(&(text, hold, long));
+    let hash = words_hash(text, hold, long);
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
         return found.split.then(|| found.clone());
     }
@@ -678,7 +711,7 @@ pub(super) fn ensure_said(cache: &impl SaidStore, ix: usize, text: &str) -> Cach
     let text = cache.shown(ix, text);
     let cache = cache.map();
     let len = text.len();
-    let hash = hash_of(&(text, hold, long));
+    let hash = words_hash(text, hold, long);
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
         return found.clone();
     }
