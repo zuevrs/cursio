@@ -439,6 +439,8 @@ pub fn fetch(ssh: &dyn Ssh, host: &str, plan: &Plan, cancel: &AtomicBool, tell: 
         return Err(Failure::Said(tr_f!("{path} is not a place a file can go to.", path = plan.to)));
     };
     let part = folder.join(format!(".{name}.cursio-part-{}", std::process::id()));
+    // The part of an earlier fetch of this file that was cut off with its process (a kill, a crash, a power cut) is nobody's now, and stays in the person's folder for good.
+    crate::atomic_file::clear_pieces_of_dead(folder, &format!(".{name}.cursio-part-"));
     // What comes from another computer is the person's, and is private until they say otherwise: the file that is made for it is
     // not readable by others while it comes, nor after.
     let mode = 0o600;
@@ -903,6 +905,35 @@ mod tests {
         assert!(said(&outcome), "{outcome:?}");
         assert!(std::fs::symlink_metadata(world.here("a.txt")).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read(world.root.join("scratch.txt")).unwrap(), b"scratch");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_part_of_a_fetch_that_was_cut_off_with_its_process_is_taken_away_by_the_next_fetch_of_the_file() {
+        let world = World::new("dead-part");
+        std::fs::write(world.there("inbox/key.bin"), b"fetched").unwrap();
+        let over = world.over();
+        let here = world.root.join("here");
+        std::fs::create_dir_all(&here).unwrap();
+        let mut ended = std::process::Command::new("true").spawn().unwrap();
+        let dead = ended.id();
+        ended.wait().unwrap();
+        let mut running = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let alive = running.id();
+        let part = |name: &str, process: &str| here.join(format!(".{name}.cursio-part-{process}"));
+        for file in [part("key.bin", &dead.to_string()), part("other.bin", &dead.to_string()), part("key.bin", &alive.to_string()), part("key.bin", "notes")] {
+            std::fs::write(file, b"half").unwrap();
+        }
+        let plan = prepare_fetch(&over, "me@devbox", "~/inbox/key.bin", &here).unwrap();
+        let outcome = fetch(&over, "me@devbox", &plan, &NOT, &mut |_| {});
+        let _ = running.kill();
+        let _ = running.wait();
+        outcome.unwrap();
+        assert_eq!(std::fs::read(world.here("key.bin")).unwrap(), b"fetched");
+        assert!(!part("key.bin", &dead.to_string()).exists(), "the part that a process left that is gone is taken away");
+        assert!(part("other.bin", &dead.to_string()).exists(), "the part of another file is not this fetch's to take");
+        assert!(part("key.bin", &alive.to_string()).exists(), "the part of a process that runs is its own");
+        assert!(part("key.bin", "notes").exists(), "and a file of the person's that only begins the same way is theirs");
     }
 
     #[cfg(unix)]

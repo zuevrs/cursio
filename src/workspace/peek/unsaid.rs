@@ -32,6 +32,19 @@ impl Unsaid {
         Some(self.0.remove(at).1.said)
     }
 
+    /// The words left unsaid for the lines of `root`, one comment for each line: what a file of them (`typed_keep`) holds.
+    pub(in crate::workspace) fn of(&self, root: &Path) -> Vec<diff::Comment> {
+        self.0.iter().filter(|(at, _)| at == root).map(|(_, note)| note.clone()).collect()
+    }
+
+    /// Words that the file of the project held when this window began (`typed_keep`): they are left unsaid for their lines as if they were let go of here, and come back when a line is opened.
+    pub(in crate::workspace) fn bring_back(&mut self, root: &Path, held: Vec<diff::Comment>) {
+        for note in held {
+            let words = note.said.clone();
+            self.keep(root, &note, &words, "");
+        }
+    }
+
     /// The lines of the file `path` of `root` moved: the words go with their lines, as the comments do (`diff::follow`).
     pub(super) fn follow(&mut self, root: &Path, path: &str, shown: &diff::Diff) {
         for (_, note) in self.0.iter_mut().filter(|(at, _)| at == root) {

@@ -22,6 +22,9 @@ impl Drop for Edit {
     fn drop(&mut self) {
         if let Some(file) = &self.file {
             let _ = std::fs::remove_file(file);
+            if let Some(state) = crate::scrollsave::draft_state_dir() {
+                draft_editor::left::forget(&state, file);
+            }
         }
     }
 }
@@ -79,6 +82,17 @@ impl Workspace {
             }
         };
         self.draft_edits[at].file = Some(file.clone());
+        // What a window that ends with the editor open leaves is taken back by the Thread in the next one (`draft_editor::left`).
+        let keys: Vec<String> = self
+            .panes
+            .get(&thread)
+            .and_then(|pane| pane.chat.as_ref())
+            .map(|chat| chat.read(cx).draft_keys_all(cx).into_iter().filter(|key| key.starts_with(draft_editor::left::SESSION_KEY)).collect())
+            .unwrap_or_default();
+        if let Some(state) = crate::scrollsave::draft_state_dir() {
+            let handoff = draft_editor::left::Handoff { file: file.clone(), was: self.draft_edits[at].was.clone(), keys, window: std::process::id() };
+            let _ = draft_editor::left::keep(&state, &handoff);
+        }
         let waiting = tr!("Waiting for your editor: when you close the file there, the words go back to the Thread");
         let program = draft_editor::program(crate::os_paths::login_shell_path().as_deref(), &editor, &file, waiting);
         self.open_tab_with_program(Some(folder), None, Some(program), window, cx);

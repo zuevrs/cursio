@@ -859,6 +859,24 @@ impl Workspace {
         self.files.card.comment_unsaid.keep(&root, &line, &typed, &saved);
     }
 
+    /// The words that were typed for lines of the project `root` and not put down, one comment for each line: those that were let go of (`Unsaid`) and, where they are not what the review has on
+    /// that line, those that stand in the place of the comment now. What `typed_keep` keeps in a file, so that a window that is killed in the middle of a comment does not take them with it.
+    pub(in crate::workspace) fn typed_unsaid(&self, root: &Path, cx: &gpui_kit::App) -> Vec<diff::Comment> {
+        let card = &self.files.card;
+        let mut held = card.comment_unsaid.of(root);
+        if let Some((at, line)) = card.field_for.as_ref().filter(|(at, _)| at == root)
+            && let Some(field) = card.field.as_ref()
+        {
+            let typed = field.read(cx).text().trim().to_string();
+            let saved = self.comment_saved(at, line).unwrap_or_default();
+            if !typed.is_empty() && typed != saved.trim() {
+                held.retain(|note| !note.is_on_the_line_of(line));
+                held.push(diff::Comment { said: typed, ..line.clone() });
+            }
+        }
+        held
+    }
+
     /// What is typed goes down on its line, and the keyboard is the change's again. Nothing typed takes back
     /// what was written there before.
     fn comment_down(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1833,6 +1851,9 @@ mod revert_key_tests;
 // The words typed for a comment and let go of come back with their line (`peek/unsaid.rs`).
 #[cfg(all(test, feature = "offscreen"))]
 mod unsaid_window_tests;
+// A click on `Add` or `Cancel` of the place of a comment, with a frame drawn while it is held.
+#[cfg(all(test, feature = "offscreen"))]
+mod add_click_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod sent_notes_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1840,6 +1861,9 @@ mod other_review_tests;
 // The comments and the message that a window that was killed had are back in the next one (`typed_keep.rs`).
 #[cfg(all(test, feature = "offscreen"))]
 mod typed_keep_tests;
+// The words that were being typed for a line and not put down are back under it in the window that follows a kill (`typed_keep`).
+#[cfg(all(test, feature = "offscreen"))]
+mod unsaid_kept_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod review_chip_tests;
 #[cfg(all(test, feature = "offscreen"))]

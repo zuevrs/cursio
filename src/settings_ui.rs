@@ -156,6 +156,7 @@ mod reset_sure;
 // The block `Commit and pull request asks` in the fold `More` of the Agents page: the words of the two asks of the Changes view (`[prompts]`: `git_commit`, `git_pull_request`).
 mod ask_words;
 // What the three text areas above owe the file when the window goes with the keyboard still in one.
+mod typed_kept;
 mod typed_picks;
 mod merged;
 mod pane_rows;
@@ -1469,6 +1470,8 @@ pub struct SettingsView {
     /// The text area of the block `Custom instructions` of the fold `More` on the Agents page (`instructions_row.rs`, the key `custom_instructions`), and what listens to it.
     instructions: Entity<gpui_kit::component::input::TextareaState>,
     _instructions_listening: Subscription,
+    /// The pause that what is typed in the three text areas is written to a draft after (`typed_kept.rs`).
+    typed_kept: typed_kept::Keeper,
     /// The Reset of a text area that was pressed once and has asked `Sure? Reset it` (`reset_sure.rs`): the press after it does the work.
     reset_asked: Option<&'static str>,
     /// The two text areas of the block `Commit and pull request asks` of the same fold (`ask_words.rs`, the keys `git_commit` and `git_pull_request` of `[prompts]`), and what listens to them.
@@ -1679,6 +1682,7 @@ impl SettingsView {
             send_words,
             instructions,
             _instructions_listening: instructions_listening,
+            typed_kept: Default::default(),
             reset_asked: None,
             asks,
             last_editor: None,
@@ -1749,6 +1753,8 @@ impl SettingsView {
         let agent_changed = (self.config.ssh_agent, &self.config.ssh_agent_path, &self.config.machines) != (config.ssh_agent, &config.ssh_agent_path, &config.machines);
         let before = self.groups_set(self.page);
         self.config = config.clone();
+        // Words that the file says now are not owed to a draft any more.
+        self.typed_kept_later(cx);
         self.absent = row_reset::absent_keys(config);
         // The strip that says `This project` names it as the file now does.
         if let Some(front) = &mut self.front {

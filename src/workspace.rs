@@ -2042,6 +2042,9 @@ mod given_folders_tests;
 mod draft_edit;
 #[cfg(all(test, feature = "offscreen", unix))]
 mod draft_edit_tests;
+// The hand-off to the editor is written down while the editor is open, for a window that ends with it open (`draft_editor::left`).
+#[cfg(all(test, feature = "offscreen", unix))]
+mod draft_edit_left_tests;
 // The speaker in the head of a Thread whose scene has a sound, and the lines of its volume and ambience in the pane's menu (`scene_sound_head.rs`).
 mod scene_sound_head;
 // An agent that a person started by hand comes back with the model, the level of thought and the word of power that it was typed with (`restore_line.rs`).

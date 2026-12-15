@@ -897,6 +897,8 @@ mod computer_card_row;
 mod ask_words_row;
 // What the three text areas owe the file when the window goes with the keyboard still in one (`typed_picks`).
 mod typed_before_close;
+// What the three text areas keep in a draft while the words are not the file's yet, and what the window after a kill starts them with (`typed_kept`).
+mod typed_kept_window;
 // The row `Project order` of Appearance, after `Model under Threads`: how the projects stand in the tab list, what a press picks and writes, the place of the row and the words that find it.
 mod project_order_row;
 // The row `Trail style` of the Cursor rows of the Terminal page and the sample under them: ten looks, the one key, the cursor that hops when a look is picked (b3458).

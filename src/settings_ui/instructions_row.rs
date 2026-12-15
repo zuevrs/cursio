@@ -27,7 +27,9 @@ const LINES: (usize, usize) = (5, 12);
 /// The state of the text area, made once with the view: it listens for what is typed, and for the keyboard leaving.
 pub(in crate::settings_ui) fn new_field(config: &Config, window: &mut Window, cx: &mut Context<SettingsView>) -> (Entity<TextareaState>, Subscription) {
     let state = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(LINES.0, LINES.1).submit_on_enter(false).placeholder(tr!(CUSTOM_INSTRUCTIONS_PLACEHOLDER)));
-    state.update(cx, |state, cx| state.set_value(config.custom_instructions.clone(), window, cx));
+    // It starts with what a window before left in the draft (`typed_kept.rs`), where that is not what the file says.
+    let words = typed_kept::start_with(typed_kept::Area::Instructions, &config.custom_instructions);
+    state.update(cx, |state, cx| state.set_value(words, window, cx));
     let listening = cx.subscribe_in(&state, window, |this: &mut SettingsView, _, event: &InputEvent, window, cx| match event {
         InputEvent::Change => this.instructions_changed(window, cx),
         // The keyboard went out of the text area: what was typed is kept, as `Use` keeps it.
@@ -77,6 +79,7 @@ impl SettingsView {
             let kept = crate::graphemes::head(&text, CUSTOM_INSTRUCTIONS_MOST).to_string();
             self.instructions.update(cx, |state, cx| state.set_value(kept, window, cx));
         }
+        self.typed_kept_later(cx);
         cx.notify();
     }
 

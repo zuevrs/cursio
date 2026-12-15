@@ -9,7 +9,7 @@ use super::*;
 use gpui_kit::TestAppContext;
 
 /// The Thread of pane 1 of the scene works in a folder of this test's own, and the folder is given back.
-fn in_a_folder(cx: &mut TestAppContext, scene: &Scene, name: &str) -> PathBuf {
+pub(super) fn in_a_folder(cx: &mut TestAppContext, scene: &Scene, name: &str) -> PathBuf {
     let folder = crate::testkit::scratch::fresh(name);
     let terminal = scene.2.read_with(cx, |ws, _| ws.panes[&1].terminal.clone());
     let given = folder.clone();
@@ -18,12 +18,12 @@ fn in_a_folder(cx: &mut TestAppContext, scene: &Scene, name: &str) -> PathBuf {
 }
 
 /// The words in the field of the Thread of pane 1.
-fn field(cx: &mut TestAppContext, scene: &Scene) -> String {
+pub(super) fn field(cx: &mut TestAppContext, scene: &Scene) -> String {
     scene.2.read_with(cx, |ws, cx| ws.panes[&1].chat.as_ref().expect("a Thread").read(cx).draft(cx))
 }
 
 /// The field is given words, as typing leaves them.
-fn write(cx: &mut TestAppContext, scene: &Scene, text: &str) {
+pub(super) fn write(cx: &mut TestAppContext, scene: &Scene, text: &str) {
     let ws = scene.2.clone();
     cx.update_window(scene.1, |_, window, cx| {
         let chat = ws.read(cx).panes[&1].chat.clone().expect("a Thread");
@@ -34,7 +34,7 @@ fn write(cx: &mut TestAppContext, scene: &Scene, text: &str) {
 }
 
 /// Control-G has been pressed in the Thread of pane 1 and the shell has said that `editor` is the person's: what `draft_edit_start` and `draft_edit_begin` do between them. Whether it began.
-fn hand_off(cx: &mut TestAppContext, scene: &Scene, editor: Option<&str>) -> bool {
+pub(super) fn hand_off(cx: &mut TestAppContext, scene: &Scene, editor: Option<&str>) -> bool {
     let words = field(cx, scene);
     let ws = scene.2.clone();
     let began = scene
@@ -54,14 +54,14 @@ fn hand_off(cx: &mut TestAppContext, scene: &Scene, editor: Option<&str>) -> boo
 }
 
 /// What is in the folder now.
-fn files_in(dir: &Path) -> Vec<PathBuf> {
+pub(super) fn files_in(dir: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(dir).map(|entries| entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect()).unwrap_or_default();
     found.sort();
     found
 }
 
 /// The program's end, told to the pane: what the pane's own subscription in the window hears.
-fn ends(cx: &mut TestAppContext, terminal: &Entity<Terminal>, code: i32) {
+pub(super) fn ends(cx: &mut TestAppContext, terminal: &Entity<Terminal>, code: i32) {
     terminal.update(cx, |_, cx| cx.emit(TerminalEvent::Exited(code)));
     cx.run_until_parked();
 }

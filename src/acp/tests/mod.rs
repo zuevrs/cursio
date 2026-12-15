@@ -1457,6 +1457,8 @@ mod droid_loaded_read;
 // The row a window makes of a call after the frames of a turn and the lines it says the call printed, for the tests of a session that is loaded again.
 mod command_result_words;
 mod unspoken_flag;
+// A session that the agent will not open is no end of a Thread that nobody ever spoke in: a new one is begun in its place.
+mod unspoken_refused;
 // A Thread that goes back to an agent that was in it: the window holds the rows, so the agent goes on from its own session and is told none of it again, and a session it will not open is no end of the Thread.
 mod return_trip;
 // A helper's first prompt has the note of the briefing before the mark of the agent that sent it: the session is titled by the words after both.

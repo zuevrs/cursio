@@ -2,6 +2,10 @@
 //! has them, what comes back from it, and the line that runs it in a tab. Nothing here runs words that a model wrote: the editor is what `$VISUAL` or `$EDITOR` says in the person's own shell, and the
 //! file holds the person's words and is given to the editor as ONE quoted word.
 
+pub mod left;
+#[cfg(all(test, unix))]
+mod left_tests;
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -84,6 +88,12 @@ pub fn put(folder: &Path, draft: &str) -> io::Result<PathBuf> {
     }
     crate::atomic_file::write(&file, text.as_bytes(), crate::atomic_file::PRIVATE)?;
     Ok(file)
+}
+
+/// The words that the editor left (`text`) as the field has them: they take the place of what the field held when the editor was asked for (`was`), and where `now`, what the field holds now,
+/// is more than that, they come after it in a paragraph of their own, so that no words are lost.
+pub fn merged(now: &str, was: &str, text: &str) -> String {
+    if now == was || now.trim().is_empty() { text.to_string() } else { format!("{}\n\n{}", now.trim_end(), text) }
 }
 
 /// What the editor left in the file, without the one newline that ends its last line. None where the file is gone or is not text.

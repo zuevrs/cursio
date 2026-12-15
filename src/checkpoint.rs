@@ -2180,6 +2180,21 @@ fn way_is_plain(top: &Path, rel: &Path, make: bool) -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// How the name of the piece that `put` makes beside a file begins; the number of the process and the piece's number in it follow.
+const UNDO_PIECE: &str = ".cursio-undo-";
+
+/// What an Undo that was cut off with its process (`kill -9`, a power cut) leaves in the person's own folder: the piece that `put` had made beside a file and not yet moved into its place. It
+/// shows in Changes as a file that nobody made, and a commit of everything takes it. Its name carries the number of the process that made it, so no write that comes makes the same name and
+/// nothing else would take it away: the first `put` into a folder in each process takes away the pieces of processes that are gone (`atomic_file::clear_pieces_of_dead`).
+fn clear_pieces_of_crashes(folder: &Path) {
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+    static LOOKED_AT: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    if LOOKED_AT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(crate::os_fs::plain(folder)) {
+        crate::atomic_file::clear_pieces_of_dead(folder, UNDO_PIECE);
+    }
+}
+
 /// Writes a path as an entry says: made beside it and moved into place, so that a reader never sees half of it, and
 /// a link that is in the way is replaced and not written through. A file that is replaced keeps the permissions it has (a
 /// `secrets.json` that is 600 is not made readable by an undo), except that its executable bits are what git recorded; a file
@@ -2193,7 +2208,10 @@ fn put(top: &Path, rel: &Path, mode: u32, content: &[u8]) -> std::io::Result<Opt
     if there.as_ref().is_some_and(|meta| meta.is_dir()) {
         return Err(std::io::Error::other("it is a folder now"));
     }
-    let temporary = full.with_file_name(format!(".cursio-undo-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
+    if let Some(folder) = full.parent() {
+        clear_pieces_of_crashes(folder);
+    }
+    let temporary = full.with_file_name(format!("{UNDO_PIECE}{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
     let in_the_way = there.is_some();
     let mut how = None;
     let made = if mode == 0o120000 {
@@ -3595,6 +3613,8 @@ mod line_ends_kept_tests;
 mod line_ends_decided_tests;
 #[cfg(test)]
 mod link_stand_in_tests;
+#[cfg(all(test, unix))]
+mod crash_pieces_tests;
 #[cfg(test)]
 mod call_count_tests;
 #[cfg(test)]

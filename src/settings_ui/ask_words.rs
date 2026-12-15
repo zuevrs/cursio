@@ -94,7 +94,7 @@ impl Ask {
     }
 
     /// What the file says of it: its words, or nothing.
-    fn said(self, config: &Config) -> &str {
+    pub(in crate::settings_ui) fn said(self, config: &Config) -> &str {
         config.prompts.get(self.key()).unwrap_or("")
     }
 }
@@ -125,7 +125,9 @@ impl Asks {
 /// The state of a text area: it starts with what the file says, and listens for what is typed, and for the keyboard leaving.
 fn field(ask: Ask, config: &Config, window: &mut Window, cx: &mut Context<SettingsView>) -> (Entity<TextareaState>, Subscription) {
     let state = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(LINES.0, LINES.1).submit_on_enter(false).placeholder(tr!(ask.placeholder())));
-    state.update(cx, |state, cx| state.set_value(ask.said(config).to_string(), window, cx));
+    // It starts with what a window before left in the draft (`typed_kept.rs`), where that is not what the file says.
+    let words = typed_kept::start_with(typed_kept::Area::Ask(ask), ask.said(config));
+    state.update(cx, |state, cx| state.set_value(words, window, cx));
     let listening = cx.subscribe_in(&state, window, move |this: &mut SettingsView, _, event: &InputEvent, window, cx| match event {
         InputEvent::Change => this.ask_changed(ask, window, cx),
         // The keyboard went out of the text area: what was typed is kept, as `Use` keeps it.
@@ -166,6 +168,7 @@ impl SettingsView {
             let kept = crate::graphemes::head(&text, ASK_WORDS_MOST).to_string();
             state.update(cx, |state, cx| state.set_value(kept, window, cx));
         }
+        self.typed_kept_later(cx);
         cx.notify();
     }
 

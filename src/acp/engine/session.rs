@@ -1341,9 +1341,12 @@ impl Engine {
         }
         // A return to a session of which the window holds every row (`rows_held`) that the agent would not open is no end of the Thread: a new session is begun in its place, and nothing is said here. The window
         // knows it from the session that it is told it has (`Event::Hello` names another than the one that it asked for), and says so in its own words, and tells the new session all that was said.
-        if self.rows_held && self.opts.resume.is_some() && self.opts.fork.is_none() && !self.waking && !failure.wants_signing_in() {
+        // A return to a session that nobody ever spoke in (`Options::unspoken`) is no more the end of the Thread: the agent has not filed what it was never told (most agents write a session at the
+        // first message, and a server that was restarted has lost the one that an agent of the person's own kept in its memory), and a new session loses nothing.
+        if (self.rows_held || self.opts.unspoken) && self.opts.resume.is_some() && self.opts.fork.is_none() && !self.waking && !failure.wants_signing_in() {
             self.rows_held = false;
             self.replaying = false;
+            self.opts.unspoken = false;
             self.opts.resume = None;
             return self.new_session(out);
         }

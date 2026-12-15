@@ -3,8 +3,9 @@
 //! Both lived in the window's memory only, so a crash, a kill or a power loss ended them with the window, and every door that ends a window by choice had to ask.
 //!
 //! One file for each project on each computer and for each of the two, named by the hash of the project's folder (`scrollsave::draft_path`). The comments are JSON (`Saved`: only the
-//! ones that are not on a prompt yet: a comment that went is not words to keep); the message is the text itself. A file that cannot be read is set aside as `NAME.bad`
-//! (`atomic_file::set_aside`) and the start goes on with an empty field, so the next write does not take it away.
+//! ones that are not on a prompt yet: a comment that went is not words to keep); the message is the text itself. A third file, of the same shape as the comments, holds the words that were
+//! typed for a line and not put down (`peek::Unsaid` and the place of the comment as it stands): they come back under their line when it is opened again, as they do after Escape. A file
+//! that cannot be read is set aside as `NAME.bad` (`atomic_file::set_aside`) and the start goes on with an empty field, so the next write does not take it away.
 //!
 //! `Typed` is what the window knows its files to hold, so that a frame that finds the same words asks nothing of the disk (`Workspace::typed_follow` looks with every frame and writes
 //! after a pause in the typing). It is plain data, with no window in it: what is written, when it is stale, and what is taken back at the start are decided here.
@@ -16,6 +17,8 @@ use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod unsaid_tests;
 
 /// How long the typing rests before the words are written: the pause of a Thread's draft (`ChatView::draft_touch`).
 const PAUSE: Duration = Duration::from_millis(300);
@@ -34,6 +37,12 @@ pub(super) fn review_key(machine: &str, root: &Path) -> String {
 
 pub(super) fn commit_key(machine: &str, root: &Path) -> String {
     format!("changes-commit:{machine}:{}", root.display())
+}
+
+/// The words that were typed for a comment on a line and not put down (`peek::Unsaid`, and the place of the comment as it stands): kept in the same shape as the comments of the review, in a
+/// file of their own, so that a review that has none is not given words that nobody put down.
+pub(super) fn unsaid_key(machine: &str, root: &Path) -> String {
+    format!("changes-unsaid:{machine}:{}", root.display())
 }
 
 /// A review comment as it is kept: the words, the line they are about and what was around it. A comment that was handed over is not kept, so it is new or written over (`edited`).
@@ -148,7 +157,12 @@ fn ready(comments: &[diff::Comment]) -> Vec<&diff::Comment> {
 /// Writes the comments of a review that no prompt has taken to the file of the project `root` on `machine` (`""` is this computer), whole or not at all. A review with none of them leaves
 /// no file, so that an older one does not bring back what was handed over since.
 pub(super) fn save_review(state: &Path, machine: &str, root: &Path, comments: &[diff::Comment]) -> std::io::Result<()> {
-    let file = scrollsave::draft_path(state, &review_key(machine, root));
+    save_comments(state, &review_key(machine, root), root, comments)
+}
+
+/// The same for the file that stands for `key`: the comments of a review, or the words that were typed for a line and not put down.
+fn save_comments(state: &Path, key: &str, root: &Path, comments: &[diff::Comment]) -> std::io::Result<()> {
+    let file = scrollsave::draft_path(state, key);
     let ready = ready(comments);
     if ready.is_empty() {
         return remove(&file);
@@ -166,7 +180,12 @@ pub(super) fn save_review(state: &Path, machine: &str, root: &Path, comments: &[
 /// What the file of the project holds: the comments, as `save_review` wrote them. Nothing where there is no file, or it is empty (a power cut leaves such a file), or it is the file of
 /// another project. A file that cannot be read as this build's is put aside as `NAME.bad`, so that the comments in it are not lost to the next write, and the start goes on without them.
 pub(super) fn read_review(state: &Path, machine: &str, root: &Path) -> Option<Vec<diff::Comment>> {
-    let file = scrollsave::draft_path(state, &review_key(machine, root));
+    read_comments(state, &review_key(machine, root), root)
+}
+
+/// The same for the file that stands for `key`.
+fn read_comments(state: &Path, key: &str, root: &Path) -> Option<Vec<diff::Comment>> {
+    let file = scrollsave::draft_path(state, key);
     let bytes = std::fs::read(&file).ok()?;
     if bytes.iter().all(u8::is_ascii_whitespace) {
         let _ = remove(&file);
@@ -193,6 +212,21 @@ pub(super) fn read_review(state: &Path, machine: &str, root: &Path) -> Option<Ve
 /// The file of the comments of the project is taken away.
 pub(super) fn forget_review(state: &Path, machine: &str, root: &Path) {
     let _ = remove(&scrollsave::draft_path(state, &review_key(machine, root)));
+}
+
+/// The file of the words that were typed for a line of the project and not put down is taken away.
+fn forget_unsaid(state: &Path, machine: &str, root: &Path) {
+    let _ = remove(&scrollsave::draft_path(state, &unsaid_key(machine, root)));
+}
+
+/// Writes the words that were typed for lines of the project `root` and not put down, one comment for each line, or takes the file away when there are none.
+pub(super) fn save_unsaid(state: &Path, machine: &str, root: &Path, held: &[diff::Comment]) -> std::io::Result<()> {
+    save_comments(state, &unsaid_key(machine, root), root, held)
+}
+
+/// The words that the file of the project holds for lines, as `save_unsaid` wrote them.
+pub(super) fn read_unsaid(state: &Path, machine: &str, root: &Path) -> Option<Vec<diff::Comment>> {
+    read_comments(state, &unsaid_key(machine, root), root)
 }
 
 /// Writes the message of the commit that is being written for the project `root`, or takes the file away when there is none.
@@ -242,6 +276,9 @@ pub(super) struct Typed {
     /// not read again, and a window that comes up later does not take what the first one writes.
     looked_review: HashSet<PathBuf>,
     looked_commit: HashSet<PathBuf>,
+    /// The project whose words that were typed for lines and not put down the file holds, and those words.
+    unsaid: Option<(PathBuf, Vec<diff::Comment>)>,
+    looked_unsaid: HashSet<PathBuf>,
 }
 
 /// The review of a window as `Typed` is told of it: the folder of the project, and every comment, sent or not.
@@ -330,6 +367,36 @@ impl Typed {
         self.commit.insert(root.to_path_buf(), text.clone());
         Some(text)
     }
+
+    /// Whether the file of the words that were typed for lines and not put down is not what the window holds for `root`: `held` is one comment for each line, as `Workspace::typed_unsaid` says.
+    pub(super) fn unsaid_stale(&self, root: &Path, held: &[diff::Comment]) -> bool {
+        match &self.unsaid {
+            None => !held.is_empty(),
+            Some((was, kept)) => was != root || kept.as_slice() != held,
+        }
+    }
+
+    /// Makes the file of `root` hold what the window holds for it: none where there are no words, and then no file. The file of another project stays: its words are still in the window.
+    pub(super) fn write_unsaid(&mut self, state: &Path, machine: &str, root: &Path, held: &[diff::Comment]) {
+        if held.is_empty() {
+            forget_unsaid(state, machine, root);
+            self.unsaid = None;
+        } else {
+            let _ = save_unsaid(state, machine, root, held);
+            self.unsaid = Some((root.to_path_buf(), held.to_vec()));
+        }
+    }
+
+    /// The words that the file of `root` holds, at the first look at the project in this window, and only where the window holds none of its own (what it holds is newer than any file). The window
+    /// then holds what the file holds.
+    pub(super) fn take_back_unsaid(&mut self, state: &Path, machine: &str, root: &Path, holds_words: bool) -> Option<Vec<diff::Comment>> {
+        if holds_words || !self.looked_unsaid.insert(root.to_path_buf()) {
+            return None;
+        }
+        let held = read_unsaid(state, machine, root)?;
+        self.unsaid = Some((root.to_path_buf(), held.clone()));
+        Some(held)
+    }
 }
 
 impl Workspace {
@@ -339,6 +406,10 @@ impl Workspace {
         let Some(state) = scrollsave::draft_state_dir() else { return };
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
         let machine = self.machine.clone().unwrap_or_default();
+        let holds_words = !self.typed_unsaid(&root, cx).is_empty();
+        if let Some(held) = self.files.card.typed.take_back_unsaid(&state, &machine, &root, holds_words) {
+            self.files.card.comment_unsaid.bring_back(&root, held);
+        }
         let card = &mut self.files.card;
         if let Some(comments) = card.typed.take_back_review(&state, &machine, &root, card.review.is_some()) {
             card.review = Some(peek::Review { root: root.clone(), comments });
@@ -378,7 +449,9 @@ impl Workspace {
     /// Whether a file is not what the window holds.
     fn typed_stale(&self, cx: &gpui_kit::App) -> bool {
         let typed = &self.files.card.typed;
-        typed.review_stale(self.typed_review()) || self.typed_box(cx).is_some_and(|(root, text)| typed.commit_stale(&root, &text))
+        typed.review_stale(self.typed_review())
+            || self.typed_box(cx).is_some_and(|(root, text)| typed.commit_stale(&root, &text))
+            || self.files.tree.as_ref().is_some_and(|tree| typed.unsaid_stale(tree.root(), &self.typed_unsaid(tree.root(), cx)))
     }
 
     /// Writes what is not written yet. Also at the end of the app: what was typed in the last pause is written before it ends.
@@ -386,6 +459,7 @@ impl Workspace {
         let Some(state) = scrollsave::draft_state_dir() else { return };
         let machine = self.machine.clone().unwrap_or_default();
         let boxed = self.typed_box(cx);
+        let unsaid = self.files.tree.as_ref().map(|tree| (tree.root().to_path_buf(), self.typed_unsaid(tree.root(), cx)));
         let card = &mut self.files.card;
         let review = card.review.as_ref().map(|review| (review.root.as_path(), review.comments.as_slice()));
         if card.typed.review_stale(review) {
@@ -393,6 +467,9 @@ impl Workspace {
         }
         if let Some((root, text)) = boxed.filter(|(root, text)| card.typed.commit_stale(root, text)) {
             card.typed.write_commit(&state, &machine, &root, &text);
+        }
+        if let Some((root, held)) = unsaid.filter(|(root, held)| card.typed.unsaid_stale(root, held)) {
+            card.typed.write_unsaid(&state, &machine, &root, &held);
         }
     }
 

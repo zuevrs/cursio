@@ -664,7 +664,7 @@ impl ChatView {
     }
 
     /// The keys that `draft_save_now` writes the draft by: the ones this Thread has now, and every one it has looked under before.
-    fn draft_keys_all(&self, cx: &App) -> Vec<String> {
+    pub(crate) fn draft_keys_all(&self, cx: &App) -> Vec<String> {
         let mut keys = self.current_draft_keys(cx);
         for old in &self.draft_keys {
             if !keys.contains(old) {
@@ -796,6 +796,8 @@ impl ChatView {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;
         };
+        // A draft that was with the person's editor when a window before this one ended is the saved draft first (`draft_editor::left`).
+        crate::draft_editor::left::adopt(&state_dir, &keys);
         // Only this pane's own keys are read. The words that a window before left under the number the pane had then were moved to the number it has now before any Thread
         // was up (`carry_drafts_of_a_restart`), so there is no old number to look under here, and none that another pane's words could be found under.
         let Some(saved) = crate::scrollsave::read_chat_draft_in(&state_dir, &keys) else {

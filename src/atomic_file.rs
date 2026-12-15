@@ -302,6 +302,23 @@ pub(crate) fn clean_after_crashes(target: &Path) {
     }
 }
 
+/// What a crash leaves of a writer that names its pieces itself, beside the files of a person's folder (the piece that an Undo makes before it moves it into place, the part of a file that is fetched from
+/// another computer): the pieces whose names are `start`, the number of a process and, for a piece that has one, a dash and the piece's own number, where that process is gone. The ones of this process,
+/// and of any that still runs (a second window works now), stay, and so does a file of the person's whose name only begins the same way (`start` and a word). At most `LOOK_AT` names are looked at,
+/// so that a folder of thousands of files costs the window's thread no more than a few milliseconds.
+pub(crate) fn clear_pieces_of_dead(folder: &Path, start: &str) {
+    const LOOK_AT: usize = 5_000;
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    for entry in entries.flatten().take(LOOK_AT) {
+        let Some(rest) = entry.file_name().to_str().and_then(|name| name.strip_prefix(start)).map(str::to_owned) else { continue };
+        let (process, piece) = rest.split_once('-').map_or((rest.as_str(), None), |(process, piece)| (process, Some(piece)));
+        if digits(process) && piece.is_none_or(digits) && process.parse::<u32>().is_ok_and(|process| process != std::process::id() && !is_running(process)) {
+            let _ = crate::os_fs::remove_link(&entry.path());
+        }
+    }
+}
+
 /// Whether a process of that number is there (it may be another account's: that is there too). A number that no process has is one.
 pub(crate) fn is_running(process: u32) -> bool {
     let Some(process) = i32::try_from(process).ok().filter(|process| *process > 0) else { return true };

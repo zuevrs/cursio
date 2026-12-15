@@ -214,15 +214,19 @@ pub(super) fn composer_row(
                         .border_color(theme.accent.opacity(0.55))
                         .child(field),
                 )
+                // A press on either button leaves the keyboard in the place of the comment, as a press on a button of the library does: the press that takes it away reads, in the frame that is
+                // drawn before the let-go, as the place being left (`card_keep_keyboard`), and the click that follows would find no comment being written and put nothing down.
                 .child(probe::named(
                     small_button("peek-comment-add", tr!("Add"), true, theme)
                         .tooltip(widgets::tip(tr!("Add the comment"), None, Some(tr!("Enter").to_string()), theme))
+                        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                         .on_click(add),
                     || "peek-comment-add".to_string(),
                 ))
                 .child(probe::named(
                     small_button("peek-comment-leave", tr!("Cancel"), false, theme)
                         .tooltip(widgets::tip(tr!("Cancel"), None, Some(tr!("Esc").to_string()), theme))
+                        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                         .on_click(leave),
                     || "peek-comment-leave".to_string(),
                 )),

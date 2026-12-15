@@ -31,7 +31,7 @@ impl ChatView {
                     return;
                 }
                 let now = self.composer.read(cx).value().to_string();
-                let words = if now == was || now.trim().is_empty() { text } else { format!("{}\n\n{}", now.trim_end(), text) };
+                let words = crate::draft_editor::merged(&now, &was, &text);
                 self.composer.update(cx, |input, cx| input.set_value(prompt_chips::restored(&words, &[]), window, cx));
                 self.caret_to_end_quietly(&words, window, cx);
                 self.empty = words.trim().is_empty();
