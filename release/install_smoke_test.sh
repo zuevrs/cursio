@@ -6,7 +6,7 @@
 #   sh release/install_smoke_test.sh [SMOKE]     prints one line for each case, and exits 1 when one went the wrong way
 #
 # SMOKE is another copy of install_smoke.sh that stands in this folder. The program of the stand-in is never started, and so the step that starts the program of an image (--run) is
-# left to a real image on a mini. It needs a Mac with Apple silicon and macOS 15 or newer (what the smoke needs), clang, lipo, hdiutil and codesign; without them the test says so
+# left to a real image, run at a release. It needs a Mac with Apple silicon and macOS 15 or newer (what the smoke needs), clang, lipo, hdiutil and codesign; without them the test says so
 # and stops with 0.
 set -eu
 
