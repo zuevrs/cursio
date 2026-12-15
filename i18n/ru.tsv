@@ -6159,6 +6159,7 @@ Nothing is lost: {branch} keeps its commits.	Ничего не потеряет�
 {branch} keeps its commits.	{branch} сохранит свои коммиты.
 {n} commit exists only here; {branch} keeps it.	{n} коммит есть только здесь; {branch} сохранит его.	{n} коммита есть только здесь; {branch} сохранит их.	{n} коммитов есть только здесь; {branch} сохранит их.
 An agent is working in it and will be stopped.	В нём работает агент, он будет остановлен.
+An agent is working in it in a window of its own. Stop it there first.	В нём работает агент в отдельном окне. Сначала остановите его там.
 {n} commit of {branch} is only here, and it keeps it.	{n} коммит ветки {branch} есть только здесь, и ветка его сохранит.	{n} коммита ветки {branch} есть только здесь, и ветка их сохранит.	{n} коммитов ветки {branch} есть только здесь, и ветка их сохранит.
 Merged into {} as #{number}. {kept}	Слито в {} как #{number}. {kept}
 Removing Worktree…	Удаляем Рабочее дерево…

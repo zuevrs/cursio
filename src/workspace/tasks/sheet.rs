@@ -190,6 +190,16 @@ impl Workspace {
 
     /// What the question says of the task: one sentence of what is lost, and whether something would be.
     pub(super) fn archive_task_lines(&self, ask: &ArchiveTask, cx: &gpui_kit::App) -> (Vec<(String, Line)>, bool) {
+        let (mut lines, risky) = self.archive_state_lines(ask, cx);
+        // An agent in a window of its own is no one that "will be stopped": the question says what is in the way, first.
+        if self.task_agent_in_own_window(&ask.here.root, cx) {
+            lines.insert(0, (tr!("An agent is working in it in a window of its own. Stop it there first.").to_string(), Line::Bad));
+        }
+        (lines, risky)
+    }
+
+    /// What the question says of how the task stands, by what git said.
+    fn archive_state_lines(&self, ask: &ArchiveTask, cx: &gpui_kit::App) -> (Vec<(String, Line)>, bool) {
         let working = self.task_agent_working(&ask.here.root, cx);
         match &ask.standing {
             None => (vec![(tr!("Looking at what is in it\u{2026}").to_string(), Line::Plain)], false),
@@ -210,7 +220,11 @@ impl Workspace {
     pub(super) fn archive_task_body(&self, ask: &ArchiveTask, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (lines, risky) = self.archive_task_lines(ask, cx);
-        let ready = matches!(ask.standing, Some(Ok(_))) && !ask.working && !self.build.busy() && !self.build.looking(&ask.here.root);
+        let ready = matches!(ask.standing, Some(Ok(_)))
+            && !ask.working
+            && !self.build.busy()
+            && !self.build.looking(&ask.here.root)
+            && !self.task_agent_in_own_window(&ask.here.root, cx);
         let build_rows = self.archive_build_rows(ask, cx);
         let cancel = probe::named(
             widgets::button("task-archive-cancel", tr!("Cancel"), widgets::Kind::Secondary, theme)

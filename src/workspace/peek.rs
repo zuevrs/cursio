@@ -1808,6 +1808,8 @@ mod more_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod add_key_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod revert_key_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod sent_notes_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod other_review_tests;

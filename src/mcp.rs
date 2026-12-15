@@ -26,6 +26,7 @@ pub mod cost;
 pub mod hold;
 mod tool_names;
 pub mod secret;
+mod ending;
 
 /// The usage text with `{agents}` where the cards name the agents (`usage` says it whole).
 pub const USAGE: &str = "\
@@ -3537,6 +3538,22 @@ impl Server {
         same.then(|| crate::server::own_pane_refusal(own))
     }
 
+    /// Words that refuse closing what the agent did not start while something goes on in it (`ending.rs`): the panes that `tool_name` is about are read from the server's list, and where a program runs in
+    /// one of them or an agent is at work in it, and no pane of the caller's started it, the call is not run. What is asked of another computer is not about this one's panes, and where the panes
+    /// cannot be listed the command says what it makes of the name.
+    fn ending_refusal(&self, tool_name: &str, params: &Params, cancel: &Cancel) -> Option<String> {
+        if params.some("machine").is_some() {
+            return None;
+        }
+        let listed = |argv: &[&str]| serde_json::from_str::<Value>(&self.runner.run(&Argv::of(argv).done(30), cancel).out).ok();
+        let panes = listed(&["ps", "--json"])?;
+        let wanted = match params.some("tab") {
+            Some(tab) if tool_name == "tab_close" => tab_panes_meant(&listed(&["tab", "ls", "--json"])?, tab)?,
+            _ => vec![pane_meant(&panes, params.some("pane")?)?],
+        };
+        ending::refusal(&panes, &wanted, params.yes("subtree"), self.pane.map(u64::from))
+    }
+
     /// Words that refuse taking away the task that the pane this server runs in is in: its folder would go from under the
     /// agent. None where it is another task, another computer, or no pane (or the list of the tasks cannot be had).
     fn archiving_own_task(&self, params: &Params, cancel: &Cancel) -> Option<String> {
@@ -3915,6 +3932,11 @@ impl Server {
         if tool.effect == Effect::Does
             && tool.name != "pane_split"
             && let Some(refusal) = self.aimed_at_own_pane(tool.name, &checked, cancel)
+        {
+            return Ok(Some(with_ignored(said(&format!("{name}: {refusal}"), true))));
+        }
+        if ending::guards(tool.name)
+            && let Some(refusal) = self.ending_refusal(tool.name, &checked, cancel)
         {
             return Ok(Some(with_ignored(said(&format!("{name}: {refusal}"), true))));
         }
@@ -4355,6 +4377,9 @@ mod secret_tests;
 /// The words that `Options::words` gives back for the options that were asked for.
 #[cfg(test)]
 mod scope_words_tests;
+/// What `pane_close` and `tab_close` refuse: a program or an agent at work in a pane that the caller did not start.
+#[cfg(test)]
+mod ending_tests;
 
 /// What the Model Context Protocol requires of the words of a server, as a table that the tests run over every answer (fix135 s5).
 #[cfg(test)]
@@ -4398,6 +4423,7 @@ mod tests {
     mod object_structured;
     mod automation_words;
     mod arrange_more_words;
+    mod ending_doors;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()

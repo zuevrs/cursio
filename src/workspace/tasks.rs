@@ -15,6 +15,8 @@ mod sheet;
 #[cfg(all(test, feature = "offscreen"))]
 mod archive_button_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod agent_window_archive_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod merge_sheet_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod cleanup_sheet_tests;
@@ -238,6 +240,12 @@ impl Workspace {
         if self.build.busy() {
             return;
         }
+        // An agent that works in a window of its own is not one of this window's panes: the removal would neither stop it nor close its pane (the button is dim, and so is the key).
+        if let Some(Dialog::Archive(ask)) = &self.task
+            && self.task_agent_in_own_window(&ask.here.root, cx)
+        {
+            return;
+        }
         let Some(Dialog::Archive(ask)) = &mut self.task else {
             return;
         };
@@ -423,6 +431,12 @@ impl Workspace {
                     || terminal.status.as_ref().is_some_and(|status| matches!(status.state, AgentState::Working | AgentState::Waiting))
                     || pane.seen.is_some())
         })
+    }
+
+    /// Whether an agent that was taken out into a window of its own is at work in the folder of a task. Its panes are no panes of this window, so taking the task away would
+    /// neither stop it nor close its pane, and it would go on working in a folder that is gone: the question says so and does not go on until it is stopped there.
+    pub(super) fn task_agent_in_own_window(&self, root: &Path, cx: &gpui_kit::App) -> bool {
+        self.agent_window_workspaces().iter().any(|window| window.read(cx).task_agent_working(root, cx))
     }
 
     /// The programs that the Threads in the folder of a task left running, by name, all panes together and oldest first: the list that the tray over a Thread's

@@ -2303,13 +2303,10 @@ impl Workspace {
         self.ship_run(what, window, cx);
     }
 
-    /// Reverts one unstaged piece of the change that is looked at in the working tree. This is the press of the key on the button, which the person walked to
-    /// and put the ring on; a press of the mouse asks first (`ship_ask_revert_hunk`), because it can land on the button beside.
+    /// The press of the key on the button "Discard hunk". What it throws away is in no commit and cannot be taken back, and the same Enter that stages a hunk is one Tab away on the button
+    /// beside it, so the key asks as a click does (`ship_ask_revert_hunk`): the first press turns the button into the question and the second, once it could be read, discards.
     pub(super) fn ship_revert_hunk(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((path, head, scope)) = self.files.card.peek_hunk(ix) else { return };
-        if scope == Some(gitops::Scope::Unstaged) {
-            self.ship_run(Do::RevertHunk { path, head }, window, cx);
-        }
+        self.ship_ask_revert_hunk(ix, false, window, cx);
     }
 
     /// A click on "Discard hunk": what it throws away is in no commit and cannot be taken back, so the first click turns the button into a question and the second, on that
