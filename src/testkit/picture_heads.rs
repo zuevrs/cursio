@@ -1,4 +1,4 @@
-//! The head of a picture file that says how big the picture is, as the tests of the image store make them: a JPEG and a WebP of the three kinds, and the PNG, GIF and BMP that say a size no decoder could make room for.
+//! The head of a picture file that says how big the picture is, as the tests of the image store make them: a JPEG and a WebP of the three kinds, and the PNG, GIF and BMP that say a size no decoder could make room for, and the GIF and WebP that move and say a screen for each of their frames.
 
 /// The head of a JPEG file, with a frame (`SOF0`, or `SOF2` where `progressive`) that says `width` by `height`, and a little of what follows a head.
 pub fn jpeg(width: u16, height: u16, progressive: bool) -> Vec<u8> {
@@ -83,5 +83,46 @@ pub fn bmp(width: i32, height: i32) -> Vec<u8> {
     file.extend(height.to_le_bytes());
     file.extend([1, 0, 24, 0]);
     file.extend([0; 24]);
+    file
+}
+
+/// A GIF whose screen says `width` by `height` and that has `frames` frames of one pixel: a hundred bytes or so for each, and a picture of the whole screen for each when it is decoded.
+pub fn gif_of_frames(width: u16, height: u16, frames: usize) -> Vec<u8> {
+    let mut file = b"GIF89a".to_vec();
+    file.extend(width.to_le_bytes());
+    file.extend(height.to_le_bytes());
+    file.extend([0x80, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff]);
+    for _ in 0..frames {
+        file.extend([0x21, 0xf9, 4, 0, 10, 0, 0, 0]);
+        file.extend([0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0]);
+        file.extend([2, 2, 0x44, 1, 0]);
+    }
+    file.push(0x3b);
+    file
+}
+
+/// An animated WebP whose canvas says `width` by `height` and that has `frames` frames of one pixel (a real one-pixel lossless picture in each).
+pub fn webp_of_frames(width: u32, height: u32, frames: usize) -> Vec<u8> {
+    let mut body = b"WEBPVP8X".to_vec();
+    body.extend(10_u32.to_le_bytes());
+    body.extend([0x02, 0, 0, 0]);
+    body.extend(&(width - 1).to_le_bytes()[..3]);
+    body.extend(&(height - 1).to_le_bytes()[..3]);
+    body.extend(b"ANIM");
+    body.extend(6_u32.to_le_bytes());
+    body.extend([0; 6]);
+    for _ in 0..frames {
+        body.extend(b"ANMF");
+        body.extend(40_u32.to_le_bytes());
+        // Where the frame is (two places), its size less one (two sizes), how long it stays (three bytes) and how it is put (one).
+        body.extend([0; 12]);
+        body.extend([10, 0, 0, 0]);
+        body.extend(b"VP8L");
+        body.extend(16_u32.to_le_bytes());
+        body.extend([0x2f, 0, 0, 0, 0x10, 0xcd, 0x55, 0x20, 0x22, 0x02, 0xa5, 0xa8, 0x7d, 0x15, 0x22, 0x01]);
+    }
+    let mut file = b"RIFF".to_vec();
+    file.extend((body.len() as u32).to_le_bytes());
+    file.extend(body);
     file
 }

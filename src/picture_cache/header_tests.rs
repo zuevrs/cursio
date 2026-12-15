@@ -1,5 +1,6 @@
 //! The header of a picture is read before GPUI is given the picture (`bytes_are_too_big`, `file_is_too_big`), so that a picture that says it is bigger than any screen is never decoded: the decoder makes room for what the header says before it reads
 //! one pixel, and room for a billion rows is an allocation that ends the whole program. The headers here are the few dozen bytes that a file or an agent's answer can hand over.
+//! A picture that moves is asked more: GPUI holds a picture of the whole screen for every frame, so its frames are counted from the blocks of the file (`frames`) with not one pixel decoded.
 
 use super::*;
 use crate::testkit::picture_heads as heads;
@@ -106,17 +107,107 @@ fn a_pipe_is_not_opened_to_read_its_header() {
 fn a_file_whose_header_says_too_much_is_never_given_to_the_decoder_and_a_file_beside_it_is_drawn(cx: &mut TestAppContext) {
     let _guard = crate::probe::lock_window();
     let dir = crate::testkit::scratch::fresh("picture-cache-header");
-    let (huge, fine) = (dir.join("huge.png"), dir.join("fine.png"));
+    let (huge, bomb, fine) = (dir.join("huge.png"), dir.join("bomb.gif"), dir.join("fine.png"));
     std::fs::write(&huge, heads::png(32_864, 1_073_768_488)).unwrap();
+    std::fs::write(&bomb, heads::gif_of_frames(8192, 8192, 4)).unwrap();
     RgbaImage::from_pixel(8, 8, image::Rgba([1, 2, 3, 255])).save(&fine).unwrap();
-    super::fit_window_tests::draw(cx, vec![huge.clone(), fine.clone()], false);
+    super::fit_window_tests::draw(cx, vec![huge.clone(), bomb.clone(), fine.clone()], false);
     cx.update(|cx| {
         let pictures = cx.global::<Pictures>();
         let held_of = |path: &Path| pictures.held.iter().find(|held| held.path == path).expect("the file was asked for");
-        let huge = held_of(&huge);
-        assert!(huge.item.is_none() && matches!(huge.fitting, Fitting::Refused), "GPUI was never given the file");
-        assert_eq!(huge.weight(), 0, "and nothing is held for it");
+        for refused in [held_of(&huge), held_of(&bomb)] {
+            assert!(refused.item.is_none() && matches!(refused.fitting, Fitting::Refused), "GPUI was never given the file");
+            assert_eq!(refused.weight(), 0, "and nothing is held for it");
+        }
         let fine = held_of(&fine);
         assert!(fine.item.is_some() && matches!(fine.decoded(), Some(Ok(_))), "the picture beside it is drawn as it was");
     });
+}
+
+/// A picture that moves of the kinds that GPUI decodes a picture of the whole screen for every frame of, with frames enough that all of them together are more than is held.
+fn moving_too_much() -> Vec<(&'static str, Vec<u8>)> {
+    vec![
+        ("a GIF of four frames of 8,192 by 8,192", heads::gif_of_frames(8192, 8192, 4)),
+        ("a GIF of two frames of the longest side both ways", heads::gif_of_frames(LONGEST, LONGEST, 2)),
+        ("a GIF of two hundred frames of 1,000 by 1,000", heads::gif_of_frames(1000, 1000, 200)),
+        ("a WebP of four frames of 8,192 by 8,192", heads::webp_of_frames(8192, 8192, 4)),
+        ("a WebP of two hundred frames of 1,000 by 1,000", heads::webp_of_frames(1000, 1000, 200)),
+        ("a WebP whose canvas is one too wide", heads::webp_of_frames(MOST_HEADER_SIDE + 1, 1, 1)),
+    ]
+}
+
+#[test]
+fn a_picture_that_moves_is_refused_when_its_frames_together_say_more_than_is_held() {
+    for (what, bytes) in moving_too_much() {
+        assert!(bytes_are_too_big(&bytes), "{what}");
+    }
+}
+
+#[test]
+fn a_picture_that_moves_within_what_is_held_is_not_refused() {
+    let mut real = Vec::new();
+    {
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut real);
+        for step in 0..5_u8 {
+            encoder.encode_frame(image::Frame::new(RgbaImage::from_pixel(32, 24, image::Rgba([step * 40, 20, 30, 255])))).unwrap();
+        }
+    }
+    for (what, bytes) in [
+        ("a GIF that an encoder made, of five frames", real),
+        ("a GIF of two hundred frames of 480 by 270", heads::gif_of_frames(480, 270, 200)),
+        ("a GIF of two frames of 8,192 by 8,192, which is just what is held", heads::gif_of_frames(8192, 8192, 2)),
+        ("a GIF of one frame of the longest side both ways, which does not move", heads::gif_of_frames(LONGEST, LONGEST, 1)),
+        ("a GIF of no frame at all", heads::gif_of_frames(64, 64, 0)),
+        ("a WebP of two hundred frames of 480 by 270", heads::webp_of_frames(480, 270, 200)),
+        ("a WebP of two frames of 8,192 by 8,192, which is just what is held", heads::webp_of_frames(8192, 8192, 2)),
+    ] {
+        assert!(!bytes_are_too_big(&bytes), "{what}");
+    }
+}
+
+#[test]
+fn the_frames_of_a_picture_that_moves_are_counted_from_its_blocks_and_stop_at_what_is_held() {
+    let counted = |bytes: &[u8], screen: u64, most: u64| frames::moving_pixels(&mut std::io::Cursor::new(bytes), screen, most);
+    for (what, bytes) in [("a GIF", heads::gif_of_frames(300, 200, 7)), ("a WebP", heads::webp_of_frames(300, 200, 7))] {
+        assert_eq!(counted(&bytes, 60_000, u64::MAX), 7 * 60_000, "{what}: every frame");
+        assert_eq!(counted(&bytes, 60_000, 100_000), 2 * 60_000, "{what}: counting stops once it is more than is held, and never short of a second frame");
+        assert_eq!(counted(&bytes, 60_000, 200_000), 4 * 60_000, "{what}: and one over that");
+    }
+    for (what, bytes) in [("a PNG", heads::png(300, 200)), ("a JPEG", heads::jpeg(300, 200, false)), ("a BMP", heads::bmp(300, 200)), ("nothing", Vec::new())] {
+        assert_eq!(counted(&bytes, 60_000, u64::MAX), 0, "{what} does not move");
+    }
+    assert_eq!(counted(&heads::gif_of_frames(300, 200, 1), 60_000, u64::MAX), 0, "a GIF of one frame does not move");
+}
+
+#[test]
+fn a_moving_picture_that_is_cut_short_or_broken_anywhere_is_counted_without_a_panic() {
+    for file in [heads::gif_of_frames(64, 48, 3), heads::webp_of_frames(64, 48, 3)] {
+        for cut in 0..=file.len() {
+            let counted = frames::moving_pixels(&mut std::io::Cursor::new(&file[..cut]), 64 * 48, MOST_MOVING_PIXELS);
+            assert!(counted <= 3 * 64 * 48, "a cut at {cut} counts no frame that is not there");
+        }
+        for at in 0..file.len() {
+            for byte in [0x00, 0x2c, 0x21, 0x80, 0xff] {
+                let mut broken = file.clone();
+                broken[at] = byte;
+                let _ = frames::moving_pixels(&mut std::io::Cursor::new(&broken), 64 * 48, MOST_MOVING_PIXELS);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_moving_picture_whose_blocks_claim_more_than_the_file_has_is_counted_by_what_the_file_has() {
+    // A GIF whose first block says it is longer than the file is, and a WebP whose RIFF and chunk sizes say it is four billion bytes long.
+    let mut gif = heads::gif_of_frames(10, 10, 1);
+    let first = gif.iter().position(|byte| *byte == 0x21).unwrap();
+    gif[first + 1..first + 8].copy_from_slice(&[0xff; 7]);
+    let mut webp = heads::webp_of_frames(10, 10, 2);
+    webp[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    let at = webp.windows(4).position(|window| window == b"ANMF").unwrap();
+    webp[at + 4..at + 8].copy_from_slice(&u32::MAX.to_le_bytes());
+    for (what, bytes) in [("a GIF", gif), ("a WebP", webp)] {
+        let counted = frames::moving_pixels(&mut std::io::Cursor::new(&bytes), 100, MOST_MOVING_PIXELS);
+        assert!(counted <= 2 * 100, "{what}: {counted}");
+    }
 }

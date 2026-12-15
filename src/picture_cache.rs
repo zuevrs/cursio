@@ -91,32 +91,47 @@ pub fn is_drawn_from(meta: &std::fs::Metadata) -> bool {
 /// Nothing is lost by it: the atlas of the graphics card (Metal's and DirectX's alike) takes no tile of more than 16,384 on a side, so a picture of more was never drawn.
 pub const MOST_HEADER_SIDE: u32 = crate::term_images::MAX_IMAGE_DIM;
 
-/// What the header of a picture says its size is, read by the reader of its own kind in the `image` library (which has every kind that GPUI decodes) with not one pixel decoded. None where it cannot be read:
-/// the decoder says so itself, and says it without asking for room first.
-fn header_size<R: std::io::BufRead + std::io::Seek>(source: R) -> Option<(u32, u32)> {
-    image::ImageReader::new(source).with_guessed_format().ok()?.into_dimensions().ok()
+/// The most pixels that all the frames of a picture that moves (a GIF, an animated WebP) may take together, a screen for each frame: 512 MiB as GPUI decodes them. GPUI makes a picture of the whole screen of every frame
+/// and holds them all, so a header is not enough: a GIF of a hundred bytes a frame whose screen is 8,192 by 8,192 holds 1.3 GB at four frames, and a hundred frames of the longest side are a hundred gigabytes.
+pub const MOST_MOVING_PIXELS: u64 = 128 << 20;
+
+/// What the header of a picture says of the room that decoding it takes.
+struct Claim {
+    /// The longest side of the picture, or of its screen where it moves.
+    side: u32,
+    /// The pixels of all the frames of a picture that moves, together (`frames::moving_pixels`); none for one that does not.
+    moving: u64,
 }
 
-/// Whether the header that `read` reads says a size that is not decoded (`MOST_HEADER_SIDE`). A reader that panics on a header is one that the decoder panics on: that picture is not decoded either.
-fn says_too_big(read: impl FnOnce() -> Option<(u32, u32)>) -> bool {
+/// What the header of a picture says, read by the reader of its own kind in the `image` library (which has every kind that GPUI decodes) with not one pixel decoded, and for a picture that moves what its blocks say of its frames.
+/// None where it cannot be read: the decoder says so itself, and says it without asking for room first.
+fn claim_of<R: std::io::BufRead + std::io::Seek>(mut source: R) -> Option<Claim> {
+    let (width, height) = image::ImageReader::new(&mut source).with_guessed_format().ok()?.into_dimensions().ok()?;
+    let side = width.max(height);
+    let moving = if side > MOST_HEADER_SIDE { 0 } else { frames::moving_pixels(&mut source, u64::from(width) * u64::from(height), MOST_MOVING_PIXELS) };
+    Some(Claim { side, moving })
+}
+
+/// Whether what `read` reads of a picture says more than is decoded (`MOST_HEADER_SIDE`, `MOST_MOVING_PIXELS`). A reader that panics on a header is one that the decoder panics on: that picture is not decoded either.
+fn says_too_big(read: impl FnOnce() -> Option<Claim>) -> bool {
     match crate::window_log::catch_quietly(std::panic::AssertUnwindSafe(read)) {
-        Ok(size) => size.is_some_and(|(width, height)| width > MOST_HEADER_SIDE || height > MOST_HEADER_SIDE),
+        Ok(claim) => claim.is_some_and(|claim| claim.side > MOST_HEADER_SIDE || claim.moving > MOST_MOVING_PIXELS),
         Err(_) => true,
     }
 }
 
-/// Whether the header of the picture in `bytes` says a size that is not decoded: a picture that an answer carries is asked this before GPUI is given it.
+/// Whether the header of the picture in `bytes` says more than is decoded: a picture that an answer carries is asked this before GPUI is given it.
 pub fn bytes_are_too_big(bytes: &[u8]) -> bool {
-    says_too_big(|| header_size(std::io::Cursor::new(bytes)))
+    says_too_big(|| claim_of(std::io::Cursor::new(bytes)))
 }
 
-/// Whether the header of the picture in the file at `path` says a size that is not decoded. A file that is no plain file (a pipe is not opened: it may never answer), or cannot be read, is not: GPUI says so itself.
+/// Whether the header of the picture in the file at `path` says more than is decoded. A file that is no plain file (a pipe is not opened: it may never answer), or cannot be read, is not: GPUI says so itself.
 pub fn file_is_too_big(path: &Path) -> bool {
     if !std::fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
         return false;
     }
     let Ok(file) = std::fs::File::open(path) else { return false };
-    says_too_big(|| header_size(std::io::BufReader::new(file)))
+    says_too_big(|| claim_of(std::io::BufReader::new(file)))
 }
 
 /// `file_is_too_big` as the window asks it: on a thread of the disk's own and waited for a blink (`stuck_disk`), as it asks a folder. A file on a disk that does not answer is let be, for GPUI reads it on a thread of its own.
@@ -613,6 +628,8 @@ pub(crate) fn bled_bytes(pixels: &[u8], width: usize, height: usize) -> Option<V
     }
     mended
 }
+
+mod frames;
 
 #[cfg(test)]
 mod tests;
