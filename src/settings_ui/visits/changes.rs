@@ -19,6 +19,11 @@
 //! those changes through the save that every change goes through, and tells `confirmed` as for any other, which takes the entry out because its values
 //! are the same again.
 //!
+//! TO USE IT. The view holds one `Changes` next to its `Visits`. Where a pick is saved, read the settings file before and after the save (the empty text where
+//! there is none) and, when the writer returned Ok, tell `confirmed(before, after, &pick.changes())`, or `changes_for(folder)` for a project's own table. A row
+//! names its settings by `SettingId::of` on those changes. The Undo of a row is `undo(&id, text_now)`; the changes it returns go through the same save, and
+//! `confirmed` is told of that save as of any other.
+//!
 //! Nothing in the window calls this yet, so it is built for tests only. The window that holds a `Changes` takes the `cfg(test)` off its declaration.
 
 use crate::config::Config;
