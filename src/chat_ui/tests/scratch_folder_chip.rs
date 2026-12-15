@@ -44,6 +44,16 @@ fn the_chain_says_two_words_for_the_folder_of_a_thread_and_its_tip_says_the_path
 }
 
 #[test]
+fn the_tip_names_a_mac_that_nobody_named_in_a_sentence_and_one_that_has_a_name_by_its_name() {
+    let tip = |this_mac: &str| chain(&ChainFacts { this_mac, ..here("~/projects/alpha") }).expect("a chain").more;
+    assert_eq!((tip("").as_str(), tip(crate::this_computer::in_a_list()).as_str()), ("On this Mac", "On this Mac"), "the word of a list is no name to put after On");
+    assert_eq!(tip("Studio"), "On Studio");
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    assert_eq!(tip(crate::this_computer::in_a_list()), "На этом Mac");
+    assert_eq!(tip("Studio"), "На Studio");
+}
+
+#[test]
 fn the_chain_of_any_other_folder_is_as_it_was_and_its_tip_says_no_date() {
     for path in ["~/projects/alpha", "/Users/me/work/app", "~"] {
         let plain = chain(&here(path)).expect("a chain");

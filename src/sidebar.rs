@@ -123,7 +123,7 @@ pub fn past_place(sections: &[Section], root: &std::path::Path) -> Option<(usize
 /// How long an agent has been as it is, as the eye's row says it at the end of its second line: a minute at a time and no finer, so that a row that nothing
 /// redraws is never wrong (`<1m`, then `elapsed::span`: `5m`, `2h`).
 pub fn age(held: u64) -> String {
-    if held < 60 { "<1m".to_string() } else { crate::elapsed::span(held) }
+    if held < 60 { tr!("<1m").to_string() } else { crate::elapsed::span(held) }
 }
 
 /// Whether the list has the row: all rows are listed, except that with `activity` only what is going on is.
@@ -803,6 +803,9 @@ mod hostile_tests;
 // What a tab with no agent in it has going on, for the list of what goes on (`activity_idle`, `build117` t1).
 #[cfg(test)]
 mod idle_tests;
+// How long an agent has been as it is, said in the language of the window.
+#[cfg(test)]
+mod age_tests;
 // The lines of what each busy pane of a tab is doing (`activity_each_process`, `build117` t2).
 #[cfg(test)]
 mod each_tests;

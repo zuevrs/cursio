@@ -72,11 +72,9 @@ impl Told {
                     return None;
                 }
                 let note = self.mounts.note()?;
-                let (words, details) = match note.split_once('\n') {
-                    Some((first, rest)) => (first.to_string(), Some(rest.to_string())),
-                    None => (note, None),
-                };
-                Some(Said { key: "mcp", words, details, problem: false })
+                // The first line is said in the window's words, and what each server brought is the tools' own names.
+                let details = note.split_once('\n').map(|(_, rest)| rest.to_string());
+                Some(Said { key: "mcp", words: self.mounts.head_words()?, details, problem: false })
             }
             Aside::LeftOut { server, why } => {
                 match self.left_out.iter_mut().find(|(known, _)| *known == server) {
@@ -92,8 +90,12 @@ impl Told {
 
     /// The sentence for the servers that were left out so far: their names, then that the Thread goes on without them.
     fn left_out_said(&self) -> Said {
-        let names: Vec<&str> = self.left_out.iter().map(|(server, _)| server.as_str()).collect();
-        let words = format!("{} did not start. Continuing without {}.", names.join(", "), if names.len() == 1 { "it" } else { "them" });
+        let names = self.left_out.iter().map(|(server, _)| server.as_str()).collect::<Vec<_>>().join(", ");
+        let words = if self.left_out.len() == 1 {
+            tr_f!("{names} did not start. Continuing without it.", names = names)
+        } else {
+            tr_f!("{names} did not start. Continuing without them.", names = names)
+        };
         let reasons: Vec<String> = self.left_out.iter().filter_map(|(server, why)| why.as_ref().map(|why| format!("{server}: {why}"))).collect();
         Said { key: "mcp-left", words, details: (!reasons.is_empty()).then(|| reasons.join("\n")), problem: true }
     }
@@ -149,6 +151,23 @@ mod tests {
         let both = told.take(of(&note(CONTEXT7)).unwrap()).expect("another server is news");
         assert_eq!(both.words, "Connected to MCP servers: hindsight, context7");
         assert!(both.details.as_deref().is_some_and(|details| details.contains("context7: query_docs, resolve_library_id")), "{both:?}");
+    }
+
+    #[test]
+    fn the_first_line_of_each_notice_is_said_in_the_words_of_the_window_and_what_a_server_brought_is_not() {
+        let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let mut told = Told::default();
+        let first = told.take(of(&note(HINDSIGHT)).unwrap()).expect("the first fact is news");
+        assert_eq!(first.words, "Подключён MCP-сервер: hindsight");
+        assert_eq!(first.details.as_deref(), Some("hindsight: capture_initiative, diagnose"), "the tools keep the names the server gave them");
+        let both = told.take(of(&note(CONTEXT7)).unwrap()).expect("another server is news");
+        assert_eq!(both.words, "Подключены MCP-серверы: hindsight, context7");
+
+        let mut told = Told::default();
+        let one = told.take(Aside::LeftOut { server: "docs".into(), why: None }).expect("news");
+        assert_eq!(one.words, "Сервер docs не запустился. Продолжаем без него.");
+        let two = told.take(Aside::LeftOut { server: "node_repl".into(), why: None }).expect("news");
+        assert_eq!(two.words, "Серверы docs, node_repl не запустились. Продолжаем без них.");
     }
 
     #[test]

@@ -129,6 +129,17 @@ impl Mounts {
         self.servers.iter().map(|(server, _)| server.as_str())
     }
 
+    /// The first line of the note in the language of the window (`Connected to MCP servers: a, b`): what the window's notice says, where `note` is what the Thread keeps in its
+    /// log. None while nothing was said.
+    pub(super) fn head_words(&self) -> Option<String> {
+        let names = self.servers().collect::<Vec<_>>().join(", ");
+        match self.servers.len() {
+            0 => None,
+            1 => Some(tr_f!("Connected to MCP server: {names}", names = names)),
+            _ => Some(tr_f!("Connected to MCP servers: {names}", names = names)),
+        }
+    }
+
     /// The words of the note: the servers on the first line, and each server's tools on a line of its own (what the Thread keeps behind `Details`).
     /// None while nothing was said.
     pub(super) fn note(&self) -> Option<String> {

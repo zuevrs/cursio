@@ -125,7 +125,7 @@ pub fn said(words: &str, count: usize) -> String {
     if count == 0 {
         return words.to_string();
     }
-    let files = format!("{count} file{}", if count == 1 { "" } else { "s" });
+    let files = tr_n!(count, "{n} file", "{n} files");
     if words.is_empty() { files } else { format!("{words} \u{b7} {files}") }
 }
 
@@ -239,5 +239,10 @@ mod tests {
         assert_eq!(said("", 3), "3 files", "an answer that is the files alone says only them");
         assert_eq!(said("Right", 0), "Right");
         assert_eq!(said("", 0), "");
+        // In a Russian window the count takes the form of its number, whoever wrote the answer.
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        for (count, words) in [(1, "1 файл"), (2, "2 файла"), (5, "5 файлов"), (11, "11 файлов"), (21, "21 файл"), (22, "22 файла")] {
+            assert_eq!(said("Да", count), format!("Да \u{b7} {words}"), "{count}");
+        }
     }
 }

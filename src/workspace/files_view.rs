@@ -1044,6 +1044,22 @@ mod tests {
         assert_eq!(found_said(200, 900, true), "The best 200 of 900 so far \u{b7} reading the rest\u{2026}");
     }
 
+    /// After `из` the whole count is in the genitive, so the noun takes the form of the total: one for a total that ends in 1 (and not in 11), the other for every other total.
+    #[test]
+    fn the_line_over_what_was_found_gives_the_file_the_form_of_the_whole_count_in_russian() {
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        for (shown, all, words) in [
+            (1, 2, "Лучшие 1 из 2 файлов"),
+            (3, 5, "Лучшие 3 из 5 файлов"),
+            (10, 11, "Лучшие 10 из 11 файлов"),
+            (20, 21, "Лучшие 20 из 21 файла"),
+            (21, 22, "Лучшие 21 из 22 файлов"),
+            (200, 1_001, "Лучшие 200 из 1\u{a0}001 файла"),
+        ] {
+            assert_eq!(found_said(shown, all, false), words, "{shown} of {all}");
+        }
+    }
+
     #[test]
     fn one_place_has_one_name_and_one_word_in_every_panel_whether_or_not_a_repository_is_there() {
         let repository = projects::Found::new("/work/alpha".into(), Some("main".to_string()));

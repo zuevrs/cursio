@@ -12,6 +12,16 @@ pub fn in_a_sentence() -> &'static str {
     tr!(crate::os_words::system_words(tr_const!("this Mac")))
 }
 
+/// The line that says a thing is on a computer (`On devbox`). The word that a list has for this one (`This Mac`, or nothing) is a name with a capital, and no sentence can put it after `On` in every
+/// language (`На Этот Mac`): this computer is said as a sentence says it (`On this Mac`, `На этом Mac`), and a computer the person named by its name.
+pub fn on(name: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() || name == in_a_list() {
+        return tr!(crate::os_words::system_words(tr_const!("On this Mac"))).to_string();
+    }
+    tr_f!("On {name}", name = name)
+}
+
 mod hardware;
 
 /// What kind of machine this computer is, which decides the picture that stands for it where the lists name it (`picture`): a laptop, or a computer for a desk.

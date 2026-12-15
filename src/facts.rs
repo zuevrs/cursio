@@ -442,10 +442,10 @@ pub fn state_line(state: Option<AgentState>, said: &str, step: Option<&str>, hel
     let state = state?;
     let word = crate::activity::state_word(Some(state));
     let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
-    // The row's words say more than the word when they begin with it (`Needs approval` is the word of a request to be allowed something).
+    // The row's words say more than the word when they begin with it (`Needs approval` is the word of a request to be allowed something, and a wait says either, in the words of the window).
     let said_more = |begin: &str| said.starts_with(begin).then(|| said.clone());
     let (text, tone, dated) = match state {
-        AgentState::Waiting => (said_more("Needs").unwrap_or_else(|| word.to_string()), Tone::Waiting, true),
+        AgentState::Waiting => (said_more(word).or_else(|| said_more(tr!("Needs approval"))).unwrap_or_else(|| word.to_string()), Tone::Waiting, true),
         AgentState::Working => {
             // What it does: the row's words when they say it (or what it was asked to do), else the last step it took.
             let doing = if said.is_empty() || said == word { step.map(str::to_string) } else { Some(said.clone()) };
@@ -526,6 +526,7 @@ fn label_words(label: &'static str) -> &'static str {
         "Branch" => tr!("Branch"),
         "Ports" => tr!("Ports"),
         "Pull request" => tr!("Pull request"),
+        "Remote" => tr!("Remote"),
         other => other,
     }
 }
@@ -579,7 +580,7 @@ pub fn card_with(facts: &Facts, now: u64, family: &[&str]) -> Vec<Row> {
     }
     if let Some(branch) = &facts.branch {
         if branch.detached || !branch.is_default {
-            let name = if branch.detached { format!("detached at {}", branch.name) } else { branch.name.clone() };
+            let name = if branch.detached { tr_f!("detached at {name}", name = branch.name) } else { branch.name.clone() };
             rows.push(row("Branch", name, Tone::Calm));
         }
         if branch.dirty > 0 {
@@ -590,8 +591,10 @@ pub fn card_with(facts: &Facts, now: u64, family: &[&str]) -> Vec<Row> {
         }
         let (ahead, behind) = (branch.ahead, branch.behind);
         if ahead > 0 || behind > 0 {
-            let words: Vec<String> =
-                [(ahead, "ahead"), (behind, "behind")].into_iter().filter(|(n, _)| *n > 0).map(|(n, word)| format!("{n} {word}")).collect();
+            let words: Vec<String> = [(ahead > 0).then(|| tr_f!("{n} ahead", n = ahead)), (behind > 0).then(|| tr_f!("{n} behind", n = behind))]
+                .into_iter()
+                .flatten()
+                .collect();
             rows.push(row("Remote", words.join(", "), Tone::Calm));
         }
     }
@@ -605,16 +608,16 @@ pub fn card_with(facts: &Facts, now: u64, family: &[&str]) -> Vec<Row> {
     }
     if let Some(pr) = &facts.pr {
         let state = match pr.state {
-            PrState::Open => "open",
-            PrState::Draft => "draft",
-            PrState::Merged => "merged",
-            PrState::Closed => "closed",
+            PrState::Open => tr!("open"),
+            PrState::Draft => tr!("draft"),
+            PrState::Merged => tr!("merged"),
+            PrState::Closed => tr!("closed"),
         };
         let checks = match pr.checks {
-            Checks::Passing => ", checks passing",
-            Checks::Failing => ", checks failing",
-            Checks::Pending => ", checks running",
-            Checks::Absent | Checks::Unknown => "",
+            Checks::Passing => format!(", {}", tr!("checks passing")),
+            Checks::Failing => format!(", {}", tr!("checks failing")),
+            Checks::Pending => format!(", {}", tr!("checks running")),
+            Checks::Absent | Checks::Unknown => String::new(),
         };
         let tone = if pr.checks == Checks::Failing { Tone::Failing } else { Tone::Calm };
         rows.push(row("Pull request", format!("#{} {state}{checks}", pr.number), tone));
@@ -1648,6 +1651,8 @@ mod pane_rows_tests;
 mod line_cost_tests;
 #[cfg(test)]
 mod status_tests;
+#[cfg(test)]
+mod language_tests;
 #[cfg(test)]
 mod home_tests;
 #[cfg(test)]

@@ -2076,6 +2076,9 @@ mod tests { fn t() { let _ = "A text in a test."; } }
     mod ru_ban_tests;
     // A Russian sentence that sends a person to a button says the label that the button has in Russian.
     mod ru_button_names_tests;
+    // The label of a tooltip that fits the one line of a card in English fits it in Russian too: the card cuts what is longer, in the middle of what it says.
+    #[cfg(feature = "gui")]
+    mod ru_tip_label_tests;
 }
 
 // The rule that an `io::Error` is not put bare into a line, and the scanner that holds it.

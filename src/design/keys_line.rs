@@ -40,15 +40,15 @@ pub const ESC: &str = "esc";
 
 /// The acts, each with the one word that names it. `choose` moves the pick up and down; `take` takes what is picked (Enter); `close` ends a list that was over something and leaves what is under it as it was; `back` leaves a mode that took the place of
 /// another view and goes to it.
-pub const CHOOSE: Key = Key { keys: UP_DOWN, word: "choose" };
-pub const TAKE: Key = Key { keys: ENTER, word: "take" };
-pub const CLOSE: Key = Key { keys: ESC, word: "close" };
-pub const BACK: Key = Key { keys: ESC, word: "back" };
+pub const CHOOSE: Key = Key { keys: UP_DOWN, word: tr_const!("choose") };
+pub const TAKE: Key = Key { keys: ENTER, word: tr_const!("take") };
+pub const CLOSE: Key = Key { keys: ESC, word: tr_const!("close") };
+pub const BACK: Key = Key { keys: ESC, word: tr_const!("back") };
 /// What Enter does while files are picked for the next message: it is not `take`, it puts the file's name in the field.
-pub const ADD_TO_PROMPT: Key = Key { keys: ENTER, word: "add to prompt" };
+pub const ADD_TO_PROMPT: Key = Key { keys: ENTER, word: tr_const!("add to prompt") };
 /// What Escape does on the rail's card: it takes back an answer that is held, and dismisses a send that failed (the card's other keys are caps on the things they press, `rail_ui/keycaps.rs`).
-pub const TAKE_BACK: Key = Key { keys: ESC, word: "take it back" };
-pub const DISMISS: Key = Key { keys: ESC, word: "dismiss" };
+pub const TAKE_BACK: Key = Key { keys: ESC, word: tr_const!("take it back") };
+pub const DISMISS: Key = Key { keys: ESC, word: tr_const!("dismiss") };
 
 /// The keys of the completions under a terminal's cursor.
 pub const COMPLETIONS: &[Key] = &[CHOOSE, TAKE, CLOSE];
@@ -57,9 +57,10 @@ pub const FILES: &[Key] = &[CHOOSE, ADD_TO_PROMPT, BACK];
 /// The keys of the list of agents that something is to be sent to one of (its rows also take the digit that stands at their right).
 pub const PICK: &[Key] = &[CHOOSE, TAKE, CLOSE];
 
-/// The words of a line: each act as its key and its word, parted by a point.
+/// The words of a line: each act as its key and its word in the language of the window, parted by a point. The word of an act is the English of the table, which is what a place
+/// compares it with; it is said in the window's own words only here and where a place draws it (`tr!`).
 pub fn words(acts: &[Key]) -> String {
-    acts.iter().map(|act| format!("{} {}", act.keys, act.word)).collect::<Vec<_>>().join(SEPARATOR)
+    acts.iter().map(|act| format!("{} {}", act.keys, tr!(act.word))).collect::<Vec<_>>().join(SEPARATOR)
 }
 
 /// `element` with the families that this machine draws the signs of keys from as the fallbacks of its text (`os_fonts::key_sign_families`).

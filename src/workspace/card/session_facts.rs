@@ -8,15 +8,12 @@
 use crate::graphemes;
 use crate::widgets::TIP_LINE_CHARS;
 
-/// How many letters of a folder's own words a line keeps, so that the line (`In ` and the folder) stays within the `TIP_LINE_CHARS` that a card keeps of a line.
-/// A longer folder loses its middle (`graphemes::middle`), not its end: what the person looks for is the folder it was in.
-const FOLDER_MOST: usize = TIP_LINE_CHARS - 3;
-
-/// The same for the line of a computer (`On ` and its name).
-const COMPUTER_MOST: usize = TIP_LINE_CHARS - 3;
-
-/// The same for the line of a worktree (`In the worktree ` and its name).
-const WORKTREE_MOST: usize = TIP_LINE_CHARS - 16;
+/// How many letters of a name a line keeps, when `own` is the line with no name in it (`In `, `In the worktree `), so that the whole line stays within the
+/// `TIP_LINE_CHARS` that a card keeps of a line. The words of the line are counted as the window says them: a Russian line has longer ones than an English one.
+/// A longer name loses its middle (`graphemes::middle`), not its end: what the person looks for is where a name begins and how it ends.
+fn most(own: String) -> usize {
+    TIP_LINE_CHARS.saturating_sub(own.chars().count())
+}
 
 /// Where Cursio had the session from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,10 +42,11 @@ pub(in crate::workspace) struct Facts<'a> {
 /// (only when there is a word to say) and where Cursio had it from. A line is never longer than a card keeps of a line.
 pub(in crate::workspace) fn rows(facts: &Facts<'_>) -> Vec<String> {
     let mut rows = Vec::with_capacity(5);
-    rows.push(tr_f!("In {folder}", folder = graphemes::middle(facts.folder, FOLDER_MOST)));
-    rows.push(tr_f!("On {name}", name = graphemes::middle(facts.computer, COMPUTER_MOST)));
+    rows.push(tr_f!("In {folder}", folder = graphemes::middle(facts.folder, most(tr_f!("In {folder}", folder = "")))));
+    rows.push(crate::this_computer::on(&graphemes::middle(facts.computer, most(tr_f!("On {name}", name = "")))));
     if let Some(name) = facts.worktree.filter(|name| !name.is_empty()) {
-        rows.push(tr_f!("In the worktree {name}", name = graphemes::middle(name, WORKTREE_MOST)));
+        let room = most(tr_f!("In the worktree {name}", name = ""));
+        rows.push(tr_f!("In the worktree {name}", name = graphemes::middle(name, room)));
     }
     if let Some(agent) = facts.agent.filter(|agent| !agent.is_empty()) {
         rows.push(graphemes::middle(agent, TIP_LINE_CHARS));
@@ -82,9 +80,18 @@ mod tests {
         let rows = rows(&facts());
         assert_eq!(rows.len(), 4, "a session that was in no worktree has no line for one: {rows:?}");
         assert!(rows[0].contains("~/work/api"), "the folder first: {rows:?}");
-        assert!(rows[1].contains("This Mac"), "then the computer: {rows:?}");
+        // Mended to the new fact: this Mac is said as a sentence says it (`On this Mac`), not as the name of a list put after `On`.
+        assert!(rows[1].contains("this Mac"), "then the computer: {rows:?}");
         assert_eq!(rows[2], "Claude Code, Sonnet 5.5", "the agent's own words, with the model, as `model_line` gives them");
         assert_eq!(rows[3], kept_line(Kept::Files), "and where it was read from, last");
+    }
+
+    #[test]
+    fn the_line_of_the_computer_says_this_mac_as_a_sentence_does_in_every_language_and_a_named_one_by_its_name() {
+        let line = |computer: &str| rows(&Facts { computer, ..facts() })[1].clone();
+        assert_eq!((line("This Mac").as_str(), line("devbox").as_str()), ("On this Mac", "On devbox"));
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        assert_eq!((line(crate::this_computer::in_a_list()).as_str(), line("devbox").as_str()), ("На этом Mac", "На devbox"));
     }
 
     #[test]
@@ -119,5 +126,18 @@ mod tests {
         }
         assert!(rows[0].contains("~/projects/") && rows[0].ends_with("/loader"), "the folder keeps both ends: {}", rows[0]);
         assert!(rows[0].contains('\u{2026}'), "and a mark where the middle went: {}", rows[0]);
+    }
+
+    #[test]
+    fn in_russian_too_no_line_is_longer_than_a_card_keeps_of_a_line_and_a_long_name_keeps_its_end() {
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let folder = "~/projects/a-very-long-name-of-a-company/clients/the-new-api-server/crates/loader";
+        let computer = "The workstation of the whole design team in the old building";
+        let worktree = "fix-the-loader-so-that-it-reads-every-session-file-again";
+        let rows = rows(&Facts { folder, computer, worktree: Some(worktree), ..facts() });
+        for row in &rows {
+            assert!(row.chars().count() <= TIP_LINE_CHARS, "{} letters in {row:?}", row.chars().count());
+        }
+        assert!(rows[2].ends_with("-again"), "the worktree keeps how its name ends: {}", rows[2]);
     }
 }

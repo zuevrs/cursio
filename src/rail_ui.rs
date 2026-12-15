@@ -2132,7 +2132,7 @@ fn esc_hint(words: &'static str, theme: Theme) -> gpui_kit::Div {
             .text_size(px(agent_row::PLACE_SIZE))
             .text_color(theme.text_faint)
             .child(keycaps::cap(keycaps::ESC, design::fill(&theme, Tone::Floating), &theme))
-            .child(words),
+            .child(tr!(words)),
         || "rail-card-esc".into(),
     )
 }

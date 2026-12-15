@@ -129,8 +129,20 @@ fn a_counted_noun_of_the_changes_line_is_what_the_code_wrote_in_english_and_take
     for (shown, words) in [(1, "1 файл"), (2, "2 файла"), (4, "4 файла"), (5, "5 файлов"), (11, "11 файлов"), (21, "21 файл"), (22, "22 файла"), (112, "112 файлов"), (1432, "1\u{a0}432 файла")] {
         assert_eq!(said(shown, 0), words, "{shown} files");
     }
-    // Mended to the new fact: `{shown} of {all} files` has its row now, and the thousands are told apart in the number that goes in, with the no-break space that Russian writes them with.
+    // The thousands are told apart in the number that goes in, with the no-break space that Russian writes them with, and the noun takes its form by the whole count.
     assert_eq!(said(200, 1232), "200 из 1\u{a0}432 файлов");
+    // After `из` the whole count is in the genitive: the numbers that end in 1 (and not in 11) take one form and every other number takes the other, whatever the first number is.
+    for (shown, cut, words) in [
+        (1, 1, "1 из 2 файлов"),
+        (3, 2, "3 из 5 файлов"),
+        (10, 1, "10 из 11 файлов"),
+        (20, 1, "20 из 21 файла"),
+        (21, 1, "21 из 22 файлов"),
+        (100, 1, "100 из 101 файла"),
+        (110, 1, "110 из 111 файлов"),
+    ] {
+        assert_eq!(said(shown, cut), words, "{shown} of {}", shown + cut);
+    }
 }
 
 /// The files of a list that was cut say how many of how many, and the noun after the total takes the form of the total (`20 of 21 files`), not of the files that are shown.

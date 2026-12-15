@@ -22,6 +22,19 @@ fn one_act_has_one_word_and_it_is_not_one_of_the_old_ones() {
 }
 
 #[test]
+fn every_act_of_the_table_has_its_word_in_a_russian_window() {
+    assert_eq!(words(COMPLETIONS), "\u{2191}\u{2193} choose \u{b7} \u{21b5} take \u{b7} esc close");
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    for act in ACTS {
+        let said = tr!(act.word);
+        assert_ne!(said, act.word, "`{}` has no row in the table of Russian", act.word);
+        assert!(!said.chars().any(|letter| letter.is_ascii_alphabetic()), "`{}` is said `{said}`: no English letter is left", act.word);
+    }
+    assert_eq!(words(COMPLETIONS), "\u{2191}\u{2193} выбрать \u{b7} \u{21b5} принять \u{b7} esc закрыть");
+    assert_eq!(words(FILES), "\u{2191}\u{2193} выбрать \u{b7} \u{21b5} добавить в промпт \u{b7} esc назад");
+}
+
+#[test]
 fn a_sign_that_the_words_family_lacks_is_looked_for_in_the_family_a_machine_names() {
     use crate::os_fonts::{Target, key_sign_families};
     // Windows falls to Segoe UI Symbol for Enter and Tab, whose signs are a speck four points wide in a cap: it names the family that draws them at the size of the words.
