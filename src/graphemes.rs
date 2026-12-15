@@ -198,10 +198,12 @@ fn extension(name: &str) -> &str {
 /// A name of the person's as the one line that a row of a list has: a line break (or a return) becomes the small sign of a return, a tab the small
 /// sign of a tab, and another control the replacement mark, one mark for each character, so that it stays on the line and does not push the rows
 /// under it down or write over them. The two signs read as a mark IN the name; the replacement mark reads as text that could not be decoded, and is
-/// kept for what is no more than that. What is drawn is changed and the name that is acted on is not.
+/// kept for what is no more than that. A character that turns a line round (`wire::is_turning`: `invoice<U+202E>fdp.exe` is read as `invoiceexe.pdf`)
+/// is left out, as it is of every other name that somebody else wrote: it is no control character, so it is not one of the marks above, and a file that
+/// came in with a download or from an agent may carry it. What is drawn is changed and the name that is acted on is not.
 pub fn on_one_line(name: &str) -> std::borrow::Cow<'_, str> {
-    if name.chars().any(char::is_control) {
-        std::borrow::Cow::Owned(name.chars().map(sign_on_a_line).collect())
+    if name.chars().any(|ch| ch.is_control() || crate::wire::is_turning(ch)) {
+        std::borrow::Cow::Owned(name.chars().filter(|&ch| !crate::wire::is_turning(ch)).map(sign_on_a_line).collect())
     } else {
         std::borrow::Cow::Borrowed(name)
     }
@@ -294,6 +296,8 @@ mod clamp_lines_tests;
 mod clusters_tests;
 #[cfg(test)]
 mod joiners_kept_tests;
+#[cfg(test)]
+mod on_one_line_turning_tests;
 
 #[cfg(test)]
 mod tests {

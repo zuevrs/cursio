@@ -81,8 +81,10 @@ struct Scratch {
 impl Reader {
     /// `None` where a regular expression does not parse.
     fn new(query: &str, options: Options) -> Option<Reader> {
+        // In the one form of the letters, as a line is read (`lines::read_line`): `й` typed as `и` and a breve is the `й` that the cells hold.
+        let query = crate::fold::form(query);
         if options.regex {
-            return pattern(query, options).map(|regex| Reader::Pattern { regex, whole: options.word });
+            return pattern(&query, options).map(|regex| Reader::Pattern { regex, whole: options.word });
         }
         let folded = !options.case;
         Some(Reader::Plain { needle: query.chars().map(|ch| if folded { fold(ch) } else { ch }).collect(), folded, whole: options.word })

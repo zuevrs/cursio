@@ -103,15 +103,16 @@ fn last_folder(windows: bool, keep: &str) -> String {
     if name.is_empty() { keep.to_string() } else { name.to_string() }
 }
 
-/// The names that begin with `leaf` (without regard to case: a Mac's disk does not tell `Work` from `work`), folders first and each kind by name, at most `MOST_ROWS`.
+/// The names that begin with `leaf` (without regard to case: a Mac's disk does not tell `Work` from `work`, and it keeps `й` as it was written, one character or `и` and a breve, which the
+/// keyboard does not tell either: both sides go through `fold::lower`), folders first and each kind by name, at most `MOST_ROWS`.
 fn narrowed(all: Vec<Child>, leaf: &str) -> Vec<Child> {
-    let wanted = leaf.to_lowercase();
+    let wanted = crate::fold::lower(leaf);
     let shows_hidden = leaf.starts_with('.');
     let mut kept: Vec<(String, Child)> = all
         .into_iter()
         .filter(|child| !child.name.chars().any(char::is_control) && (shows_hidden || !child.name.starts_with('.')))
         .filter_map(|child| {
-            let folded = child.name.to_lowercase();
+            let folded = crate::fold::lower(&child.name);
             folded.starts_with(&wanted).then_some((folded, child))
         })
         .collect();

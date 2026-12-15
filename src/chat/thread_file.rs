@@ -425,6 +425,8 @@ pub fn markdown_name(title: &str) -> String {
 }
 
 fn named(title: &str, ending: &str) -> String {
+    // A letter written as a letter and its mark is one letter, as the keyboard's own is: the mark is no letter, so left apart it would be a hyphen in the name.
+    let title = crate::fold::form(title);
     let mut slug = String::new();
     for ch in title.chars() {
         if ch.is_alphanumeric() {

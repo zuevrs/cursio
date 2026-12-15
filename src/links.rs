@@ -59,6 +59,8 @@ mod ruby_in_tests;
 mod glued_prose_tests;
 #[cfg(test)]
 mod open_told_tests;
+#[cfg(test)]
+mod marks_tests;
 pub mod screen;
 #[cfg(test)]
 mod screen_tests;

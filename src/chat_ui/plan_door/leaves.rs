@@ -65,6 +65,8 @@ fn title_of(plan: &str) -> Option<String> {
 /// A name for a file out of words: the letters and digits of any script in lower case, one `-` where anything else stood between them, none at the ends, and no more than
 /// `NAME_MOST` letters (cut by whole clusters, never in the middle of one).
 fn slug(words: &str) -> String {
+    // A letter written as a letter and its mark is one letter (`worktree::name::words_of` does the same): the mark is no letter, so left apart it would be a dash in the name.
+    let words = crate::fold::form(words);
     let mut out = String::new();
     for c in words.chars() {
         if c.is_alphanumeric() {
@@ -449,3 +451,6 @@ mod tests {
 
 #[cfg(test)]
 mod windows_names_tests;
+
+#[cfg(test)]
+mod form_tests;

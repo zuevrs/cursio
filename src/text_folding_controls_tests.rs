@@ -120,8 +120,8 @@ const HOSTILE_FILE_NAMES: &[&str] =
 
 #[test]
 fn the_name_of_a_file_with_a_control_or_an_override_in_it_reaches_the_tree_as_the_disk_gave_it() {
-    // Pinned as it is today: the Files tree is given `entry.name` and draws it (`files_list.rs`, `TreeItem::new`), so a name that turns the text round
-    // or has an escape in it is drawn as it is. What the entries above do (clean the name) is not done here; the report asks.
+    // The listing gives the name as the disk has it, so that what is acted on (opened, staged, renamed) is the file that is there. The Files tree draws it through
+    // `graphemes::on_one_line` (`files_list.rs`, `TreeItem::new`): a control is a sign, and a mark that turns the text round is left out of what is drawn.
     let scratch = crate::testkit::scratch::Scratch::new("text-folding-raw-names");
     let dir = scratch.create().to_path_buf();
     let made: Vec<&str> = HOSTILE_FILE_NAMES.iter().copied().filter(|name| std::fs::write(dir.join(name), b"x").is_ok()).collect();
@@ -152,13 +152,14 @@ fn the_same_persian_name_is_kept_by_the_pane_the_session_and_the_tab_and_is_a_bl
 }
 
 #[test]
-fn the_name_of_a_task_or_an_agent_made_from_decomposed_text_loses_the_letter() {
-    // Pinned as it is today (the report asks): a mark is not `is_alphanumeric()`, so a word ends at it. `й` as one character and as `и` and a breve
-    // are the same word to a reader and two names here.
+fn the_name_of_a_task_made_from_decomposed_text_keeps_the_letter_and_the_id_of_an_agent_is_left_as_it_was() {
+    // MENDED to the new fact: a task's name is made of the text in the one form (`fold::form`), so `й` as one character and as `и` and a breve are the same word to a reader and
+    // one name here. The id of an agent (`catalogue::slug`) is a key that is saved (the order of the agents and the ones that the `+` menu hides), so it is left as it was: a mark is
+    // not `is_alphanumeric()`, and a word ends at it.
     assert_eq!(crate::worktree::name_from_prompt("\u{419}\u{43e}\u{434} \u{43d}\u{43e}\u{432}\u{44b}\u{439}").as_deref(), Some("\u{439}\u{43e}\u{434}-\u{43d}\u{43e}\u{432}\u{44b}\u{439}"));
     assert_eq!(
         crate::worktree::name_from_prompt("\u{418}\u{306}\u{43e}\u{434} \u{43d}\u{43e}\u{432}\u{44b}\u{438}\u{306}").as_deref(),
-        Some("\u{438}-\u{43e}\u{434}-\u{43d}\u{43e}\u{432}\u{44b}\u{438}")
+        Some("\u{439}\u{43e}\u{434}-\u{43d}\u{43e}\u{432}\u{44b}\u{439}")
     );
     assert_eq!(crate::catalogue::slug("\u{419}\u{43e}\u{434}"), "\u{439}\u{43e}\u{434}");
     assert_eq!(crate::catalogue::slug("\u{418}\u{306}\u{43e}\u{434}"), "\u{438}-\u{43e}\u{434}");

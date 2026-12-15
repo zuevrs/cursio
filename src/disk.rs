@@ -848,7 +848,9 @@ pub fn is_cut(kept: usize) -> bool {
 }
 
 /// What has changed in a project, as the tree of its files asks of it: how a
-/// file stands, and how much of a folder has changed.
+/// file stands, and how much of a folder has changed. Every path that is kept for a question, and every one that asks, is in the one form of
+/// the letters (`fold::form`): git on a Mac says `й` as one character, and the tree has the name as its disk gave it, which for a file out of
+/// a zip or an older disk is `и` and a mark, so that without it that file would never be marked.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Changes {
     list: Vec<Change>,
@@ -863,9 +865,10 @@ impl Changes {
     pub fn new(list: Vec<Change>) -> Changes {
         let mut changes = Changes { list, ..Changes::default() };
         for change in &changes.list {
-            let plain = change.path.trim_end_matches('/');
-            if change.path.ends_with('/') {
-                changes.whole.push(change.path.clone());
+            let path = crate::fold::form(&change.path);
+            let plain = path.trim_end_matches('/');
+            if path.ends_with('/') {
+                changes.whole.push(path.to_string());
             } else {
                 changes.files.insert(plain.to_string(), change.mark);
             }
@@ -894,6 +897,8 @@ impl Changes {
     /// How a file stands, by its path from the root: for a file that is in a
     /// folder that is all new, new; for a folder, only when it is all new.
     pub fn mark_of(&self, path: &str) -> Option<Mark> {
+        let path = crate::fold::form(path);
+        let path: &str = &path;
         if let Some(mark) = self.files.get(path) {
             return Some(*mark);
         }
@@ -908,7 +913,7 @@ impl Changes {
 
     /// How many changes are in a folder, by its path from the root.
     pub fn under(&self, folder: &str) -> usize {
-        self.folders.get(folder).copied().unwrap_or(0)
+        self.folders.get(&*crate::fold::form(folder)).copied().unwrap_or(0)
     }
 }
 
@@ -2022,3 +2027,8 @@ mod disk_link_tests;
 #[cfg(test)]
 #[path = "disk_listing_bounds_tests.rs"]
 mod disk_listing_bounds_tests;
+
+// A file is marked whichever way its name is written, one character for `й` or `и` and a mark (`Changes`).
+#[cfg(test)]
+#[path = "disk_changes_form_tests.rs"]
+mod disk_changes_form_tests;

@@ -1,8 +1,10 @@
 //! What the find of a terminal does with the words of other alphabets. It reads the cells of the screen and the history, one character
 //! for each cell, folds each character by itself (`fold`, which is `fold::letter`: `İ` is `i`, and a capital sigma, `σ` and the `ς` that ends a word
 //! are one letter, b2728) and compares them with the query folded the same way. A cell holds ONE character that takes room and, behind it, the
-//! characters that take none (an accent apart from its letter, a joiner, a variation selector): the find reads the first and not the
-//! rest, so a query that has one of those in it is never found, and a letter that has an accent apart from it is found by the letter alone.
+//! characters that take none (an accent apart from its letter, a joiner, a variation selector). A letter and the marks that make ONE letter with it (`и` and a breve, a Vietnamese
+//! vowel with its two marks, the three jamo of a Korean syllable) are read as that letter, and the query is put in the same form (`fold::form`), so that the two spellings of a
+//! letter find each other. The marks that make no letter (a joiner, a selector, an accent that no letter takes) are not read: a query that has one of those in it is never found, and
+//! a letter that has one apart from it is found by the letter alone.
 //!
 //! The marks are the cells of the match, and are held against the TEXT of the row as the cells keep it (what the program printed, less what
 //! the terminal does not keep): the first cell of a match is where a character begins, the last is where one ends (the second of a wide
@@ -59,14 +61,10 @@ fn on_screen(pair: &Pair) -> (Outcome, String) {
 
 #[test]
 fn the_find_of_a_terminal_reads_one_character_for_each_cell_and_marks_whole_cells() {
-    let golden = "YYY--Y--YYYYY--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY--YYY-YYYYYY--";
+    // MENDED to the new fact: a letter and the marks that make one letter with it are that letter in the cells and in the query (`lines::read_line`, `Reader::new`), so the six pairs of
+    // a Russian `й`, a Vietnamese vowel and a Korean syllable in either of their two spellings are found now: a `Y` in the line each, and out of the list of the pairs that differ from the reader.
+    let golden = "YYY--YYYYYYYY--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY--YYY-YYYYYY--";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "family_whole",
         "flag_across_two_flags",
         "keycap_whole",
@@ -85,12 +83,20 @@ fn the_find_of_a_terminal_reads_one_character_for_each_cell_and_marks_whole_cell
     for (pair, outcome) in pairs::PAIRS.iter().zip(&outcomes) {
         for range in &outcome.marked {
             let shown = outcome.shown.as_deref().unwrap_or(pair.text);
-            let base: String = shown[range.clone()].chars().filter(|ch| unicode_width::UnicodeWidthChar::width(*ch) != Some(0)).map(fold).collect();
-            let typed: String = pair.query.chars().map(fold).collect();
+            // Both in the one form: a letter that the cells keep as two characters is marked whole, and is the letter that is typed in either spelling.
+            let base: String = crate::fold::form(&shown[range.clone()]).chars().filter(|ch| unicode_width::UnicodeWidthChar::width(*ch) != Some(0)).map(fold).collect();
+            let typed: String = crate::fold::form(pair.query).chars().map(fold).collect();
             assert_eq!(base, typed, "{}: the marked cells are not what was typed", pair.name);
         }
     }
     assert_eq!(changed, ["bidi_override_before_text", "byte_order_mark_before_text"], "the pairs whose text the cells do not keep as it was printed");
+}
+
+/// The two spellings of a letter (`pairs::SPELLINGS`, which the places that look through `fold` are held against): the find of a terminal takes a letter that the cells keep as two
+/// characters for the letter that is typed as one, and the other way round, marks the letter whole, and finds no letter in a mark that is typed alone.
+#[test]
+fn the_find_of_a_terminal_takes_the_two_spellings_of_a_letter_for_one() {
+    pairs::spellings("terminal find", |pair| on_screen(pair).0);
 }
 
 /// b2728: a sigma that ends a word is the sigma that stands in the middle of one, in the text and in the query, and the dotted capital of Turkish is the `i`.

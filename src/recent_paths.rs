@@ -298,6 +298,8 @@ mod cd_spelling_tests;
 #[cfg(test)]
 mod browse_tests;
 #[cfg(test)]
+mod browse_form_tests;
+#[cfg(test)]
 mod chosen_tests;
 #[cfg(test)]
 mod seen_tests;

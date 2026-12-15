@@ -156,10 +156,10 @@ impl ChangesFilter {
         if self.words.is_empty() {
             return true;
         }
-        let mut said = row.file.path.to_lowercase();
+        let mut said = crate::fold::lower(&row.file.path);
         if let Some(from) = &row.file.from {
             said.push(' ');
-            said.push_str(&from.to_lowercase());
+            said.push_str(&crate::fold::lower(from));
         }
         self.words.iter().all(|word| said.contains(word.as_str()))
     }
@@ -186,9 +186,10 @@ fn unstage_listed(rows: &[Row]) -> Vec<String> {
     rows.iter().filter(|row| row.group == Group::Staged).flat_map(|row| row.file.paths()).collect()
 }
 
-/// The words of a box as the filter keeps them: apart at the blanks, in lower case.
+/// The words of a box as the filter keeps them: apart at the blanks, in lower case and in the one form of the letters (`fold::lower`, as the paths are held up against them in `keeps`): a name
+/// that a person pasted with `й` as `и` and a breve is the file that git says with the one character.
 fn words_of(text: &str) -> Vec<String> {
-    text.split_whitespace().map(str::to_lowercase).collect()
+    text.split_whitespace().map(crate::fold::lower).collect()
 }
 
 /// Whether a path is a test file as a person names one: it stands in a folder of tests (`tests`, `test`, `__tests__`, `specs`, `spec`), or its name says so (`parser.test.ts`, `parser_test.go`,
@@ -691,6 +692,40 @@ mod tests {
     fn the_words_of_a_box_are_apart_at_any_blank_and_in_lower_case() {
         assert_eq!(words_of("  Src/Chat \t view\n"), vec!["src/chat".to_string(), "view".to_string()]);
         assert!(words_of("   ").is_empty());
+    }
+
+    /// A name that was pasted with its letters apart (`и` and a breve, which is what a file that came out of a zip has) is the file that git says with the one character, and the other way round.
+    #[test]
+    fn a_word_finds_the_file_whichever_way_the_letter_and_its_mark_are_written() {
+        // The path as git says it, the name in it written whole, and the same name written in parts.
+        const NAMES: [(&str, &str, &str); 3] = [
+            ("src/\u{439}\u{43e}\u{433}\u{430}.rs", "\u{439}\u{43e}\u{433}\u{430}", "\u{438}\u{306}\u{43e}\u{433}\u{430}"),
+            ("docs/\u{451}\u{436}.md", "\u{451}\u{436}", "\u{435}\u{308}\u{436}"),
+            ("caf\u{e9}/menu.txt", "caf\u{e9}", "cafe\u{301}"),
+        ];
+        for (path, whole, parts) in NAMES {
+            let apart = path.replace(whole, parts);
+            assert_ne!(apart, path, "the pair is two spellings");
+            for (said, typed) in [(path, whole), (path, parts), (apart.as_str(), whole), (apart.as_str(), parts)] {
+                assert!(asked(typed).keeps(&row(said, gitops::Kind::Modified), false, true), "{typed:?} is typed, and git says {said:?}");
+            }
+            let mut moved = row("elsewhere.rs", gitops::Kind::Renamed);
+            moved.file.from = Some(path.to_string());
+            assert!(asked(parts).keeps(&moved, false, true), "{path:?} is what the file was called");
+        }
+        let first = NAMES[0];
+        assert!(!asked("\u{438}\u{43e}\u{433}\u{430}").keeps(&row(first.0, gitops::Kind::Modified), false, true), "a letter without its mark is another letter");
+    }
+
+    /// The two spellings of a letter that every place that looks for a person's words is held against (`testkit::text_folding_pairs::SPELLINGS`): a word finds a file whose name has the letter in
+    /// either of them, and a mark typed alone is no letter that is found.
+    #[test]
+    fn the_filter_takes_the_two_spellings_of_a_letter_for_one() {
+        use crate::testkit::text_folding_pairs::{self as pairs, Outcome};
+        pairs::spellings("changes filter", |pair| {
+            let path = format!("docs/{}", pair.text);
+            if asked(pair.query).keeps(&row(&path, gitops::Kind::Modified), false, true) { Outcome::found(Vec::new()) } else { Outcome::not_found() }
+        });
     }
 
     fn row_in(group: Group, path: &str) -> Row {

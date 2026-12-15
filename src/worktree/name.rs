@@ -13,6 +13,9 @@ pub const EMPTY_NAME: &str = "task";
 /// The words of a text as a name has them: runs of letters and digits (of any script), lowercased. A quote inside a word is not
 /// the end of it (`don't` is `dont`), and every other mark between words is where one ends.
 fn words_of(text: &str) -> Vec<String> {
+    // A letter written as a letter and its mark (`й` as `и` and a breve: the name of a file that a Mac or a zip gave, pasted into the prompt) is one letter of the word, as the
+    // keyboard's own `й` is: the mark is no letter, so left apart it would end the word before it.
+    let text = crate::fold::form(text);
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
     for ch in text.chars() {
@@ -80,6 +83,8 @@ pub fn name_for(prompt: &str, taken: impl Fn(&str) -> bool) -> String {
 mod hostile_tests;
 #[cfg(test)]
 mod cluster_tests;
+#[cfg(test)]
+mod form_tests;
 
 #[cfg(test)]
 mod tests {

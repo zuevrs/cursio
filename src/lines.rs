@@ -8,7 +8,7 @@ use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::Dimensions as _;
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::Term;
-use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::term::cell::{Cell, Flags};
 
 /// One character of a logical line and the cells it covers: one, or two for a
 /// wide character.
@@ -71,7 +71,7 @@ pub fn read_line<T: EventListener>(term: &Term<T>, first: Line, out: &mut Logica
                 first
             };
             out.glyphs.push(Glyph {
-                ch: if cell.c.is_control() { ' ' } else { cell.c },
+                ch: shown_by(cell),
                 first,
                 last,
             });
@@ -81,6 +81,27 @@ pub fn read_line<T: EventListener>(term: &Term<T>, first: Line, out: &mut Logica
         if !wrapped || line > bottom {
             return line;
         }
+    }
+}
+
+/// The most marks that a letter is put together with: what makes one letter of a base has two at the most (a Vietnamese vowel, a Korean syllable), and a cell that a program has loaded
+/// with more is no letter, whatever it costs to say so.
+const MOST_MARKS: usize = 4;
+
+/// The one character that a cell stands for in a line: its own (a blank for the mark that a tab leaves), or the one letter that it makes with the marks laid on it. A name that a zip or an
+/// older disk keeps in parts is printed as `и` and a breve, and the terminal holds the mark in the cell of the letter; the path read out of the line is looked for on the disk by the letter
+/// that a person types (`й`), so the line says that. Marks that make no one letter (an emoji and its selector) are left in the cell, as they always were.
+fn shown_by(cell: &Cell) -> char {
+    let base = if cell.c.is_control() { ' ' } else { cell.c };
+    let Some(marks) = cell.zerowidth().filter(|marks| (1..=MOST_MARKS).contains(&marks.len())) else { return base };
+    let mut parts = String::with_capacity(base.len_utf8() + 4 * marks.len());
+    parts.push(base);
+    parts.extend(marks);
+    let composed = crate::fold::form(&parts);
+    let mut whole = composed.chars();
+    match (whole.next(), whole.next()) {
+        (Some(one), None) => one,
+        _ => base,
     }
 }
 
@@ -122,6 +143,9 @@ pub mod testing {
         Processor::<StdSyncHandler>::new().advance(term, text.as_bytes());
     }
 }
+
+#[cfg(test)]
+mod marks_tests;
 
 #[cfg(test)]
 mod tests {

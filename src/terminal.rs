@@ -20,7 +20,6 @@ use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::sync::FairMutex;
-use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use futures::StreamExt as _;
 use futures::channel::mpsc::unbounded;
@@ -2690,21 +2689,14 @@ impl Terminal {
         let history = term.history_size() as i32;
         let start = node.line() - history;
         let end = node.end_line().unwrap_or(node.line()).max(node.line()) - history;
-        let cols = term.columns();
         let top = -(term.history_size() as i32);
         let bottom = term.screen_lines() as i32 - 1;
         let mut lines = Vec::new();
         for row in start.max(top)..=end.min(bottom) {
-            let mut text = String::new();
-            for col in 0..cols {
-                let cell = &term.grid()[Point::new(Line(row), Column(col))];
-                if !cell.flags.intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER) {
-                    text.push(cell.c);
-                }
-            }
-            let trimmed = text.trim_end();
-            if !trimmed.is_empty() {
-                lines.push(trimmed.to_string());
+            // A row as the pane shows it, with the marks that go on the letters (`snapshot::row_text_of`).
+            let text = crate::snapshot::row_text_of(term.grid(), row);
+            if !text.is_empty() {
+                lines.push(text);
             }
         }
         (!lines.is_empty()).then(|| lines.join("\n"))
