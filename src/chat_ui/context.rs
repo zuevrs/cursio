@@ -1113,15 +1113,17 @@ fn read_folder(root: &Path, folder: &str, files: &[String]) -> Result<Snapshot, 
 const MOST_PAGE_BYTES: u64 = 2_000_000;
 
 /// A page of the web, by `curl` (there is no client of its own in Cursio): http and https only, also after a redirect, and the
-/// address is an argument, never a part of a command line that a shell reads.
+/// address is an argument, never a part of a command line that a shell reads. An error page (a 404, a 503) and half a page (a time that ran out, a link that
+/// dropped) are no page: the person is told that it could not be fetched, and the agent is not given an error page as if it were the one that was asked for.
 fn fetch(url: &str) -> Result<Vec<u8>, String> {
     fetch_with(crate::agents::on_path("curl").as_os_str(), url)
 }
 
 /// The words of the command line before the address: `-q` first, so that the person's own `.curlrc` is not read (it turns the config file off
-/// only as the FIRST word; a `user`, a `header` or a `cookie` in it would go to the host of whatever address an agent's text led to).
-const FETCH_WORDS: [&str; 14] =
-    ["-q", "--silent", "--show-error", "--location", "--max-redirs", "5", "--max-time", "15", "--proto", "=http,https", "--proto-redir", "=http,https", "--user-agent", "Cursio"];
+/// only as the FIRST word; a `user`, a `header` or a `cookie` in it would go to the host of whatever address an agent's text led to). `--fail` makes a status of 400 or more end
+/// curl with 22 and no body, so that the page that says `Not Found` is not read as the page.
+const FETCH_WORDS: [&str; 15] =
+    ["-q", "--silent", "--show-error", "--fail", "--location", "--max-redirs", "5", "--max-time", "15", "--proto", "=http,https", "--proto-redir", "=http,https", "--user-agent", "Cursio"];
 
 /// `fetch` with the program given, so that a test stands in for it.
 fn fetch_with(program: &std::ffi::OsStr, url: &str) -> Result<Vec<u8>, String> {
@@ -1143,12 +1145,15 @@ fn fetch_with(program: &std::ffi::OsStr, url: &str) -> Result<Vec<u8>, String> {
     if let Some(out) = child.stdout.take() {
         let _ = out.take(MOST_PAGE_BYTES + 1).read_to_end(&mut body);
     }
-    if body.len() as u64 > MOST_PAGE_BYTES {
+    // A page of more than the most is ended here and cut: that is a page, whatever curl says of an end that it did not choose.
+    let cut = body.len() as u64 > MOST_PAGE_BYTES;
+    if cut {
         let _ = child.kill();
         body.truncate(MOST_PAGE_BYTES as usize);
     }
     let status = child.wait().map_err(|why| format!("curl did not end: {}", crate::io_words::why(&why)))?;
-    if !status.success() && body.is_empty() {
+    // Any other end that is not a success has no page: what came before it is half of one (a time that ran out, a link that dropped).
+    if !status.success() && !cut {
         let mut why = String::new();
         if let Some(err) = child.stderr.take() {
             let _ = err.take(2048).read_to_string(&mut why);
