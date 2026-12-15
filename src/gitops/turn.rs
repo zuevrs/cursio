@@ -102,7 +102,8 @@ pub fn made_since(root: &Path, base: &str) -> Result<Option<Turn>, Error> {
     if listed.is_empty() {
         return Ok(None);
     }
-    let mut args = vec!["show", "--no-color", "--no-show-signature", "--no-renames", "--numstat", "--format=%x1e%H%x1f%h%x1f%s"];
+    // `--root`: the first commit of a project shows its files, whatever `log.showRoot` a person has set.
+    let mut args = vec!["show", "--no-color", "--no-show-signature", "--no-renames", "--numstat", "--root", "--format=%x1e%H%x1f%h%x1f%s"];
     args.extend(listed.iter().copied());
     args.push("--");
     let shown = git_ok(root, &args, QUICK, true, None)?;
@@ -118,7 +119,7 @@ pub fn made_since(root: &Path, base: &str) -> Result<Option<Turn>, Error> {
     } else {
         together(&commits)
     };
-    let branch = git(root, &["symbolic-ref", "--short", "-q", "HEAD"], QUICK, true, None).ok().filter(Ran::ok).map(|ran| ran.out().trim().to_string()).filter(|name| !name.is_empty());
+    let branch = git(root, &["symbolic-ref", "-q", "HEAD"], QUICK, true, None).ok().filter(Ran::ok).and_then(|ran| branch_said(&ran.out()));
     Ok(Some(Turn { branch, commits, more, files, added, removed }))
 }
 

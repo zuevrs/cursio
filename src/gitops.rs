@@ -225,6 +225,9 @@ mod turn_tests;
 /// What a person's own git configuration and environment put into what is read through the shared wrapper: a signature's check, another encoding, the lines of `GIT_TRACE`.
 #[cfg(test)]
 mod config_leak_tests;
+/// The rest of what a person's git configuration changes: the words of a commit, the names in the graph, the files of a folder of a bigger repository, the first commit of a file, a branch that a tag has the name of.
+#[cfg(test)]
+mod config_leak_more_tests;
 /// The listings that only read (`log`, `branches`) take a person's words, which may hold the characters that their formats end a field and a record with.
 #[cfg(test)]
 mod framing_tests;
@@ -1149,6 +1152,22 @@ pub(crate) fn trouble(trouble: Trouble, patience: Duration, missing: Error) -> E
     }
 }
 
+/// What stands before the words of every call that `git` makes. What a person's own git configuration says of how git writes is theirs and no part of what this reads or
+/// writes: the check of a signature that `log.showSignature` has git print into the words of a commit; another encoding for the log (`i18n.logOutputEncoding`) or for the
+/// words of a commit (`i18n.commitEncoding`), which makes words that are written here as UTF-8 unreadable when they are read back; the escape codes that `color.ui` and
+/// `color.diff` have git put into what it says where nobody looks at a terminal; and `diff.relative`, which makes a diff name its files from the folder it is run in and leave
+/// out the rest, where a project is a folder of a bigger repository.
+const STANDING: [&str; 16] = [
+    "-c", "core.fsmonitor=false",
+    "-c", "core.quotepath=off",
+    "-c", "log.showSignature=false",
+    "-c", "i18n.logOutputEncoding=UTF-8",
+    "-c", "i18n.commitEncoding=UTF-8",
+    "-c", "diff.relative=false",
+    "-c", "color.ui=false",
+    "-c", "color.diff=false",
+];
+
 /// Runs git in a project. A call that only looks takes no lock (a commit that an agent makes at the same time is not
 /// made to fail by it); neither starts a daemon.
 fn git(root: &Path, args: &[&str], patience: Duration, looking: bool, input: Option<&[u8]>) -> Result<Ran, Error> {
@@ -1159,18 +1178,7 @@ fn git(root: &Path, args: &[&str], patience: Duration, looking: bool, input: Opt
     // A test can ask for more than a call is given (`tests::Place::new`): a machine that is busy is not what ends it.
     #[cfg(test)]
     let patience = patience.max(tests::patience());
-    // What a person's own git configuration says of how a log is written is theirs and no part of what this reads: the check of a signature that `log.showSignature` has
-    // git print into the words of a commit, and an encoding of the log other than UTF-8 (`i18n.logOutputEncoding`) that makes the words of a commit unreadable here.
-    let mut all = vec![
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "core.quotepath=off",
-        "-c",
-        "log.showSignature=false",
-        "-c",
-        "i18n.logOutputEncoding=UTF-8",
-    ];
+    let mut all = STANDING.to_vec();
     if looking {
         all.insert(0, "--no-optional-locks");
     }
@@ -2176,6 +2184,12 @@ pub fn set_author(root: &Path, name: &str, email: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// The branch that `git symbolic-ref -q HEAD` said HEAD is on (`refs/heads/main`), by its name (`main`). `--short` is not asked for: where a tag has the name of the
+/// branch git tells them apart by writing `heads/main`, which is no name that a branch can be gone to by.
+pub(crate) fn branch_said(said: &str) -> Option<String> {
+    said.trim().strip_prefix("refs/heads/").filter(|name| !name.is_empty()).map(str::to_string)
+}
+
 /// The commit that HEAD is at.
 pub fn head_oid(root: &Path) -> Result<Oid, Error> {
     git_ok(root, &["rev-parse", "--verify", "HEAD"], QUICK, true, None).map(|ran| ran.out().trim().to_string())
@@ -2212,8 +2226,9 @@ pub fn commit(root: &Path, message: &str, amend: bool) -> Result<Oid, Error> {
         return Err(Error::EmptyMessage);
     }
     knows_who(root)?;
-    // The message goes in on standard input: any length, and no argument that could be taken for an option.
-    let mut args = vec!["-c", "user.useConfigOnly=true", "commit", "-F", "-"];
+    // The message goes in on standard input: any length, and no argument that could be taken for an option. A line of it that begins with `#` is the person's (a heading, or
+    // the number of an issue): `commit.cleanup` set to `strip` would cut it away from a message that is given whole, and the cleanup that is named here is the one that leaves it.
+    let mut args = vec!["-c", "user.useConfigOnly=true", "commit", "--cleanup=whitespace", "-F", "-"];
     if amend {
         args.push("--amend");
     }
@@ -2240,7 +2255,7 @@ pub fn commit_paths(root: &Path, message: &str, paths: &[String]) -> Result<Oid,
     knows_who(root)?;
     let [group]: [Vec<String>; 1] = specs(paths)?.try_into().map_err(|_| Error::BadPath { path: "(no paths, or too many)".to_string() })?;
     stage(root, paths)?;
-    let mut args = vec!["-c", "user.useConfigOnly=true", "commit", "-F", "-", "--only", "--"];
+    let mut args = vec!["-c", "user.useConfigOnly=true", "commit", "--cleanup=whitespace", "-F", "-", "--only", "--"];
     args.extend(group.iter().map(String::as_str));
     let ran = git(root, &args, HOOKS, false, Some(format!("{message}\n").as_bytes()))?;
     if !ran.ok() {
@@ -2489,8 +2504,10 @@ pub fn parse_branches(said: &str) -> Vec<BranchRef> {
             continue;
         }
         let (ahead, behind) = track(tracked);
+        // The name is cut from the whole name: where a tag has the name of a branch, the short one is written `heads/v1`, and going to that name leaves HEAD on no branch.
+        let name = full.strip_prefix("refs/heads/").or_else(|| full.strip_prefix("refs/remotes/")).unwrap_or(short);
         found.push(BranchRef {
-            name: short.to_string(),
+            name: name.to_string(),
             current: head == "*",
             remote: full.starts_with("refs/remotes/"),
             upstream: Some(upstream.to_string()).filter(|upstream| !upstream.is_empty()),

@@ -975,6 +975,8 @@ pub(crate) fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .env("GIT_LITERAL_PATHSPECS", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C");
+    // A shell that keeps the repository of its dotfiles in `GIT_DIR`, or a hook that started this program, would have the changes of another project shown for this one.
+    crate::gitops::forget_repository(&mut command);
     read_within(&mut command, PATIENCE)
 }
 

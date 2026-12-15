@@ -181,10 +181,10 @@ impl NoLink {
 
 /// The branch the folder is on: none when HEAD is on a commit.
 fn branch_of(root: &Path) -> Result<Option<String>, Error> {
-    let ran = git(root, &["symbolic-ref", "--short", "-q", "HEAD"], QUICK, true, None)?;
+    let ran = git(root, &["symbolic-ref", "-q", "HEAD"], QUICK, true, None)?;
     // `-q` ends with 1 for a HEAD that is no branch; any other code is git refusing the folder.
     if ran.ok() {
-        Ok(Some(ran.out().trim().to_string()).filter(|name| !name.is_empty()))
+        Ok(branch_said(&ran.out()))
     } else if ran.code == Some(1) {
         Ok(None)
     } else {
@@ -247,9 +247,10 @@ fn branch_on(root: &Path, remote: &str, branch: Option<&str>) -> Result<Option<S
         }
     }
     let at = format!("refs/remotes/{remote}/HEAD");
-    let ran = git(root, &["symbolic-ref", "--short", "-q", &at], QUICK, true, None)?;
+    let ran = git(root, &["symbolic-ref", "-q", &at], QUICK, true, None)?;
     let said = ran.out();
-    Ok(said.trim().strip_prefix(&format!("{remote}/")).filter(|name| ran.ok() && !name.is_empty() && !name.starts_with('-')).map(str::to_string))
+    // The whole name, cut by the remote's own: the short one (`origin/main`) is `remotes/origin/main` where a branch of the project has that name.
+    Ok(said.trim().strip_prefix(&format!("refs/remotes/{remote}/")).filter(|name| ran.ok() && !name.is_empty() && !name.starts_with('-')).map(str::to_string))
 }
 
 /// The link to the file at `path` (from the root of the project) on the page of the host that keeps the project's remote, and to its lines `first` to `last` when they are given. The

@@ -239,7 +239,9 @@ pub fn look_repo(folder: &Path) -> Looked {
     if project.unborn {
         return Looked { repo: Repo::NoCommit, project: Some(project) };
     }
-    let changed = worktree::ask_within(&project.top, &["status", "--porcelain=v1"], COUNT_PATIENCE)
+    // The new files are counted as the window counts them (`--untracked-files=normal`): a person who has `status.showUntrackedFiles` as `no` would have none of them counted, and as
+    // `all` each file of a new folder.
+    let changed = worktree::ask_within(&project.top, &["status", "--porcelain=v1", "--untracked-files=normal"], COUNT_PATIENCE)
         .ok()
         .map(|text| text.lines().filter(|line| !line.trim().is_empty()).count());
     let ready = Ready { branch: project.branch.clone(), changed };

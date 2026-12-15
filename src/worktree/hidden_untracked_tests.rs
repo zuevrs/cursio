@@ -67,3 +67,18 @@ fn a_new_file_is_not_hidden_from_cursio_by_a_repository_that_does_not_show_new_f
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The count that a helper is told, before its Worktree is made from the last commit, of the files that the Worktree will not have: a new file is one of them.
+#[test]
+fn the_count_of_changes_that_a_helper_is_told_has_the_new_file_of_a_repository_that_does_not_show_new_files() {
+    let Some((dir, top)) = repository("hidden-helper-count") else { return };
+    git_ok(&top, &["config", "status.showUntrackedFiles", "no"]);
+    fs::write(top.join("new.txt"), "the work that is not committed\n").unwrap();
+    assert_eq!(git_ok(&top, &["status", "--porcelain"]), "", "the premise: git, as the config tells it, does not say the new file");
+    let looked = crate::helper_worktree::look_repo(&top);
+    match looked.repo {
+        crate::helper_worktree::Repo::Ready(ready) => assert_eq!(ready.changed, Some(1), "the new file is counted: {ready:?}"),
+        other => panic!("a repository with a commit is ready: {other:?}"),
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

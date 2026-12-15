@@ -3,7 +3,7 @@
 //! not be staged, unstaged or thrown away from the window. A throwaway repository, as the tests of `gitops` use; nothing here reaches a network.
 
 use super::tests::Place;
-use super::{discard, specs, stage, unstage};
+use super::{STANDING, discard, specs, stage, unstage};
 
 /// What the system takes as the command line of a program, in letters: Windows has 32,767 with the end of the line among them, and a Unix about a megabyte.
 const TAKES: usize = if cfg!(windows) { 32_766 } else { 1_000_000 };
@@ -31,11 +31,10 @@ fn long_names(count: usize) -> Vec<String> {
 
 #[test]
 fn every_group_of_paths_makes_a_command_line_that_the_system_can_start_with_the_longest_call_that_takes_one() {
-    // The longest of the calls that take a group: the commit of chosen paths, with what stands before them (the two settings of the log that every call of git has stand there too, b3057).
-    let before = [
-        "-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "log.showSignature=false", "-c", "i18n.logOutputEncoding=UTF-8", "-c", "user.useConfigOnly=true", "commit", "-F",
-        "-", "--only", "--",
-    ];
+    // The longest of the calls that take a group: the commit of chosen paths, with what stands before them (what every call of git has stands there too, and is taken from where it is
+    // made, so that a setting that is added to it is counted here at once).
+    let before: Vec<&str> =
+        STANDING.iter().copied().chain(["-c", "user.useConfigOnly=true", "commit", "--cleanup=whitespace", "-F", "-", "--only", "--"]).collect();
     for count in [1, 200, 4_000, 20_000] {
         let paths = mixed_names(count);
         let groups = specs(&paths).unwrap();

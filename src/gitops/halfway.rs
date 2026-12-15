@@ -18,9 +18,8 @@ use std::collections::HashMap;
 
 /// The branch HEAD is on, by its short name; none where HEAD is on a commit or the project has none yet.
 pub(super) fn head_branch(root: &Path) -> Option<String> {
-    let ran = git(root, &["symbolic-ref", "-q", "--short", "HEAD"], QUICK, true, None).ok()?;
-    let name = ran.out().trim().to_string();
-    (ran.ok() && !name.is_empty()).then_some(name)
+    let ran = git(root, &["symbolic-ref", "-q", "HEAD"], QUICK, true, None).ok()?;
+    if ran.ok() { branch_said(&ran.out()) } else { None }
 }
 
 /// What `diff-tree` or `diff-index` said with `--raw -z`, as the entry each path has on the side that is new: its mode and its hash. A deleted path has

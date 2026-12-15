@@ -4,6 +4,8 @@ use super::*;
 
 #[cfg(windows)]
 mod on_windows;
+#[cfg(unix)]
+mod hooks;
 
 /// A repository in a folder of its own, taken away when the test is done. The test is skipped where there is no git.
 struct Project {

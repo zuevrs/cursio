@@ -218,7 +218,9 @@ pub fn graph(root: &Path, base: &str) -> Result<Graph, Error> {
     // The base is a branch, so git is given the branch's whole name: a tag of the same name would be read first for a short one (`base_ref`).
     let range = format!("{}...HEAD", base_ref::full(root, base));
     let most = format!("-n{READ}");
-    let args = ["log", &most, "--no-color", "--no-show-signature", "--encoding=UTF-8", "--date-order", "--boundary", "--left-right", FORMAT, &range, "--"];
+    // The names that point at a commit are asked for as git writes them by default (`main`, `origin/main`, `tag: v1`): a person whose `log.decorate` is `full` would have them as
+    // `refs/heads/main`, and the branch that is checked out and the base would not be found by their names.
+    let args = ["log", &most, "--no-color", "--no-show-signature", "--encoding=UTF-8", "--decorate=short", "--date-order", "--boundary", "--left-right", FORMAT, &range, "--"];
     let ran = git(root, &args, QUICK, true, None)?;
     if !ran.ok() {
         return Err(failure(&ran));

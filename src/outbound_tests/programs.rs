@@ -319,11 +319,8 @@ fn nothing_in_the_product_runs_applescript() {
     assert!(found.is_empty(), "AppleScript is run, and the text that goes into it must be quoted by the item's rule (an argument of the script, never a splice):\n{}", found.join("\n"));
 }
 
-/// Git is asked by five places and by the `gitops` runner. Each that finds git itself keeps a prompt from a person who is not there
-/// (`GIT_TERMINAL_PROMPT=0`; the `gitops` runner also leads a session of its own, so that neither git nor ssh has a terminal to ask on):
-/// a file that starts git and says nothing of it would hold a poll on a password.
-#[test]
-fn every_place_that_finds_git_keeps_it_from_asking_a_person() {
+/// The files that find git themselves, with their text: the places that start it. The four that only ask where it is are left out.
+fn files_that_find_git() -> Vec<(String, String)> {
     // Four places only ask WHERE git is, and start nothing: for words on the screen (`win_git.rs`: where to get it when it is missing;
     // `doctor/windows.rs`: a row of `cursio doctor`), and for the Git Bash that stands beside it (`os_shell/list.rs`, b2507: one of the shells a new
     // tab can open in; `limits.rs`: the bash that Claude Code's status line is run in on Windows). They are held to that here, so that a file that
@@ -344,6 +341,15 @@ fn every_place_that_finds_git_keeps_it_from_asking_a_person() {
             finders.push((rel, text));
         }
     }
+    finders
+}
+
+/// Git is asked by five places and by the `gitops` runner. Each that finds git itself keeps a prompt from a person who is not there
+/// (`GIT_TERMINAL_PROMPT=0`; the `gitops` runner also leads a session of its own, so that neither git nor ssh has a terminal to ask on):
+/// a file that starts git and says nothing of it would hold a poll on a password.
+#[test]
+fn every_place_that_finds_git_keeps_it_from_asking_a_person() {
+    let finders = files_that_find_git();
     let names: Vec<&str> = finders.iter().map(|(rel, _)| rel.as_str()).collect();
     // The ones known on the day of the audit: a new one is read before it is added here.
     for known in ["checkpoint.rs", "disk.rs", "gitops.rs", "gitops/clone.rs", "gitops/overlap.rs", "gitops/probe.rs", "plugin_install.rs", "worktree.rs"] {
@@ -357,4 +363,30 @@ fn every_place_that_finds_git_keeps_it_from_asking_a_person() {
     }
     // 8 since b873: `gitops/clone.rs` starts git itself, to read what it says while it clones, and says `GIT_TERMINAL_PROMPT` for itself too.
     assert_eq!(names.len(), 8, "a new file that starts git: say whether it can wait for a password, then add it above ({names:?})");
+}
+
+/// A window that was started from a hook, from a script of a repository or by `git rebase --exec` has `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` in its environment, and git follows
+/// them over the folder it is given (`git -C other status` reads the repository that the window came from, and a discard or a commit lands in it). Each file that starts git takes them
+/// out of what it hands on (`gitops::forget_repository`, or a list of its own, or an environment that begins empty), or goes through the runner that does.
+#[test]
+fn every_place_that_starts_git_takes_the_inherited_repository_out_of_what_it_hands_on() {
+    for (rel, text) in files_that_find_git() {
+        let through_the_runner = matches!(rel.as_str(), "gitops/overlap.rs" | "gitops/probe.rs") && text.contains("run(");
+        let forgets = text.contains("forget_repository(") || text.contains("prepared(") || text.contains("\"GIT_DIR\"") || text.contains("env_clear()");
+        assert!(forgets || through_the_runner, "{rel} starts git and leaves the GIT_DIR of the window to it: take it out with `gitops::forget_repository`");
+    }
+}
+
+/// Where a tag has the name of a branch, git writes the branch as `heads/NAME` when it is asked for the short name (`symbolic-ref --short`, `rev-parse --abbrev-ref`), and going to
+/// that name leaves HEAD on no branch. The name of a branch is cut from its whole name (`gitops::branch_said`, or the `refs/heads/` that `for-each-ref` writes).
+#[test]
+fn no_place_asks_git_for_the_short_name_of_a_branch() {
+    for (rel, text) in sources() {
+        let lines: Vec<&str> = text.lines().collect();
+        for (at, line) in lines.iter().enumerate() {
+            let near = lines[at..lines.len().min(at + 4)].join(" ");
+            let shortens = (line.contains("\"symbolic-ref\"") && near.contains("\"--short\"")) || line.contains("--abbrev-ref");
+            assert!(!shortens, "{rel}:{}: a branch is named from `symbolic-ref -q HEAD` by `gitops::branch_said`, never by `--short`", at + 1);
+        }
+    }
 }

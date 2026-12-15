@@ -38,8 +38,8 @@ pub fn remote_url_of(file: &Path) -> Result<String, NoUrl> {
     if !kept.ok() {
         return Err(NoUrl::NotKept);
     }
-    let head = git(dir, &["symbolic-ref", "--quiet", "--short", "HEAD"], QUICK, true, None).map_err(NoUrl::Git)?;
-    let branch = Some(head.out().trim().to_string()).filter(|branch| head.ok() && !branch.is_empty());
+    let head = git(dir, &["symbolic-ref", "--quiet", "HEAD"], QUICK, true, None).map_err(NoUrl::Git)?;
+    let branch = if head.ok() { branch_said(&head.out()) } else { None };
     let (remote, rev) = match branch {
         Some(branch) => {
             let remote = remote_of(dir, &branch).map_err(NoUrl::Git)?;

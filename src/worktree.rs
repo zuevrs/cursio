@@ -682,9 +682,10 @@ pub fn look(dir: &Path) -> Result<Project, String> {
     let top = crate::os_fs::git_path(&top);
     let entries = list(&top)?;
     let main = entries.first().map(|entry| entry.path.clone()).unwrap_or_else(|| top.clone());
-    let branch = ask(&top, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok().filter(|branch| !branch.is_empty());
-    let every: Vec<String> = ask(&top, &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"])
-        .map(|text| text.lines().map(str::to_string).filter(|name| !name.is_empty()).collect())
+    // The branches are named by their whole names, cut at `refs/heads/`: where a tag has the name of a branch, the short name of the branch is `heads/v1`.
+    let branch = ask(&top, &["symbolic-ref", "--quiet", "HEAD"]).ok().and_then(|said| crate::gitops::branch_said(&said));
+    let every: Vec<String> = ask(&top, &["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads"])
+        .map(|text| text.lines().filter_map(|name| name.strip_prefix("refs/heads/")).filter(|name| !name.is_empty()).map(str::to_string).collect())
         .unwrap_or_default();
     // What the remote has that no branch here is called: its `HEAD` is the remote's pointer to its default, and no branch.
     let remote = remote_name(&top);

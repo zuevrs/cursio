@@ -548,6 +548,10 @@ impl Git {
         let mut command = crate::os_exec::command(program);
         command
             .args(["-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false"])
+            // The hooks of a person (a `reference-transaction` that refuses a ref it does not know, a `post-index-change` that starts a scan) are for the commits they make: a hook that fails or
+            // takes its time here would make the snapshot of a turn fail or late. The words of a snapshot are written and read as UTF-8, whatever encoding the person's git is set to.
+            .args(["-c", &format!("core.hooksPath={}", crate::os_paths::null_device())])
+            .args(["-c", "i18n.commitEncoding=UTF-8", "-c", "i18n.logOutputEncoding=UTF-8"])
             .args(args)
             .current_dir(&self.dir)
             .env("GIT_TERMINAL_PROMPT", "0")

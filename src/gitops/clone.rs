@@ -604,7 +604,7 @@ fn run_clone(source: &Source, dest: &Path, from: &Path, limits: Limits, cancel: 
     }
     // Where it is: a folder that is a repository, on a branch if it is on one (an empty repository is on the branch that it will have).
     git(dest, &["rev-parse", "--git-dir"], super::QUICK, true, None)?;
-    let branch = git(dest, &["symbolic-ref", "--short", "-q", "HEAD"], super::QUICK, true, None).ok().filter(Ran::ok).map(|ran| ran.out().trim().to_string()).filter(|name| !name.is_empty());
+    let branch = git(dest, &["symbolic-ref", "-q", "HEAD"], super::QUICK, true, None).ok().filter(Ran::ok).and_then(|ran| super::branch_said(&ran.out()));
     Ok(Cloned { path: dest.to_path_buf(), branch })
 }
 

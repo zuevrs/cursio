@@ -7,7 +7,7 @@ use super::tests::Place;
 use super::*;
 
 /// Adds to the git config of the person, which is the file that every call of the test reads as its global one.
-fn person_adds(place: &Place, text: &str) {
+pub(super) fn person_adds(place: &Place, text: &str) {
     let file = place.dir.join("home/gitconfig");
     let mut config = std::fs::read_to_string(&file).unwrap();
     config.push_str(text);
