@@ -538,14 +538,7 @@ pub fn set_cost_usd(key: &Key, amount: Option<f64>) {
 
 /// Formats a session cost in USD as a compact badge string (`$0.04`, `<$0.01`).
 pub fn format_cost_usd(amount: f64) -> Option<String> {
-    if !amount.is_finite() || amount <= 0.0 {
-        return None;
-    }
-    if amount < 0.01 {
-        Some("<$0.01".to_string())
-    } else {
-        Some(format!("${amount:.2}"))
-    }
+    crate::chat::Cost::dollars(amount)
 }
 
 /// Latest reply or activity snippet recorded for `key`.

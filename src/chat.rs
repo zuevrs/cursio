@@ -1126,7 +1126,8 @@ impl Goal {
         match (self.tokens_used, self.token_budget.filter(|&b| b > 0)) {
             (Some(used), Some(budget)) => parts.push(format!("{} / {}", compact(used), compact(budget))),
             (Some(used), None) if used > 0 => parts.push(compact(used)),
-            (None, Some(budget)) => parts.push(format!("0 / {}", compact(budget))),
+            // What was spent is not known, which is not none: the dash is what the tray says for a count that the agent did not say.
+            (None, Some(budget)) => parts.push(format!("\u{2014} / {}", compact(budget))),
             _ => {}
         }
         if let Some(secs) = self.time_used_seconds.filter(|&s| s > 0) {
@@ -1241,19 +1242,28 @@ pub(crate) fn compact(count: u64) -> String {
 impl Cost {
     /// `$0.31`, or `1.50 CAD` where the sign of the currency is not known; nothing where there was no cost to speak of.
     pub fn words(&self) -> Option<String> {
-        if !self.amount.is_finite() || self.amount <= 0.0 {
-            return None;
-        }
         let sign = match self.currency.to_ascii_uppercase().as_str() {
             "USD" => Some("$"),
             "EUR" => Some("\u{20ac}"),
             "GBP" => Some("\u{a3}"),
             _ => None,
         };
-        let (less, amount) = if self.amount < 0.01 { ("<", 0.01) } else { ("", self.amount) };
+        Self::said(self.amount, sign, &self.currency)
+    }
+
+    /// An amount in dollars as the badge of a card in the rail says it (`$0.04`, `<$0.01`): the same spelling as `words`, for a sum that is held without its currency.
+    pub fn dollars(amount: f64) -> Option<String> {
+        Self::said(amount, Some("$"), "")
+    }
+
+    fn said(amount: f64, sign: Option<&str>, currency: &str) -> Option<String> {
+        if !amount.is_finite() || amount <= 0.0 {
+            return None;
+        }
+        let (less, amount) = if amount < 0.01 { ("<", 0.01) } else { ("", amount) };
         Some(match sign {
             Some(sign) => format!("{less}{sign}{amount:.2}"),
-            None => format!("{less}{amount:.2} {}", self.currency),
+            None => format!("{less}{amount:.2} {currency}"),
         })
     }
 }
@@ -4759,6 +4769,9 @@ mod first_screen_refusal_tests;
 // The words of the context's share at the edges of the number.
 #[cfg(test)]
 mod usage_words_tests;
+// What a goal and a Thread say of what they spent, at the edges of the number.
+#[cfg(test)]
+mod spend_words_tests;
 
 /// A Thread's rows, which lie in a file while the Thread is out of sight and unread, and come back whole at the first read.
 pub(crate) mod filed_rows;
