@@ -17,6 +17,7 @@ use crate::asked;
 use crate::complete;
 use crate::config::MachineConfig;
 use crate::disk;
+use crate::server::threads;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -824,7 +825,7 @@ impl Far {
         let said = line.said.clone();
         let host = self.host.clone();
         let reading = answers.clone();
-        let _ = std::thread::Builder::new().name("far reader".into()).spawn(move || {
+        let started = threads::named("far reader".to_string()).spawn(move || {
             let mut bytes = Vec::new();
             loop {
                 // A line that is too long, or not text, is not an answer: the ones after it still are.
@@ -852,6 +853,10 @@ impl Far {
                 fail_all(&reading, &why);
             }
         });
+        // A connection that no thread reads would stay up and never answer, to a computer that then looks as if it were there.
+        if started.is_err() {
+            self.broke(&answers, "a thread could not be made".to_string());
+        }
     }
 
     /// The connection could not be made: what waited is told, and the next
@@ -1200,6 +1205,28 @@ mod tests {
         });
         assert!(rx.recv_timeout(Duration::from_millis(1500)).is_err(), "told before its time");
         assert_eq!(kept(&far), 1);
+    }
+
+    #[test]
+    fn a_connection_that_no_thread_can_be_made_to_read_is_not_left_up_with_nothing_to_hear_it() {
+        let far = Far::over("devbox".into(), Duration::from_secs(60), silent());
+        let connected = connect_to(&silent(), "devbox").expect("the stand-in says it is ready");
+        let (tx, rx) = mpsc::channel();
+        let waiting = Waiting {
+            id: 1,
+            line: "{}\n".to_string(),
+            done: Box::new(move |told| {
+                let _ = tx.send(told);
+            }),
+            until: Instant::now() + Duration::from_secs(600),
+        };
+        *far.state() = State::Connecting(vec![waiting], 0);
+        let refused = crate::testkit::server::threads::refuse("far reader");
+        far.connected(Ok(connected), far.me.clone());
+        drop(refused);
+        assert!(matches!(&*far.state(), State::Down(..)), "a connection that nothing reads was left up");
+        let told = rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(10))).expect("what waited was never told");
+        assert!(told.is_err(), "{told:?}");
     }
 
     #[test]
