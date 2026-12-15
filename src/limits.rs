@@ -1042,12 +1042,16 @@ pub fn reset_clock(at: i64, now: i64, offset: i64) -> String {
 /// As `reset_clock`, where the offset of the user's clock is asked for at each of the two moments (`offset_at`): a reset that comes after the clock changes (summer time) is said on the clock
 /// of its own day, and not an hour off on the one of today (b4927).
 pub fn reset_clock_by(at: i64, now: i64, offset_at: impl Fn(i64) -> i64) -> String {
-    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     let (at_clock, now_clock) = (at + offset_at(at), now + offset_at(now));
     let (day, today) = (at_clock.div_euclid(86_400), now_clock.div_euclid(86_400));
     let of_day = at_clock.rem_euclid(86_400);
     let clock = format!("{:02}:{:02}", of_day / 3600, of_day % 3600 / 60);
-    if day == today { clock } else { format!("{} {clock}", DAYS[(day + 4).rem_euclid(7) as usize]) }
+    if day == today {
+        return clock;
+    }
+    // The rail draws this beside words that are in the language of the window, so the day is too (as `Zone::show` and the Subscriptions page say it).
+    let days = [tr!("Sun"), tr!("Mon"), tr!("Tue"), tr!("Wed"), tr!("Thu"), tr!("Fri"), tr!("Sat")];
+    format!("{} {clock}", days[(day + 4).rem_euclid(7) as usize])
 }
 
 /// One window, as it is said.
@@ -2270,6 +2274,10 @@ mod left_tests;
 /// A reset that lies past the clock's change to or from summer time is said on the clock of its own day (b4927).
 #[cfg(test)]
 mod dst_tests;
+
+/// The day of a reset is in the language of the window.
+#[cfg(test)]
+mod reset_words_tests;
 
 /// A read of the limits that panics leaves the feed free (b4927).
 #[cfg(test)]
