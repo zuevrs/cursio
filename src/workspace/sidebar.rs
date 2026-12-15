@@ -2670,8 +2670,9 @@ impl Workspace {
         self.sidebar.chip_apart.set(apart);
         // The chip says which project the list is narrowed to when it has its words, in the title row or in the row of its own: with none, the heading does (`sections_in_mode`).
         self.sidebar.chip_says_scope.set(apart || strip_scope::chip_form(head.room) == strip_scope::ChipForm::Words);
-        // The limits of the agents that have told stand over the foot, a line for each (b2837, `list_limits.rs`): the rows have what they leave, and nothing of the list moves where none has told.
+        // The limits of the agents that have told stand over the foot in one row, a piece for each, and go to a row of their own where the column has no room (b2837, `list_limits.rs`): the rows have what they leave, and nothing of the list moves where none has told.
         let limit_lines = self.list_limit_lines();
+        let limit_rows = self.list_limit_rows(&limit_lines, width, window);
         // The standing agents stand over the limits, a line `Talk to NAME` for each (`standing_strip.rs`), and take no room where the person has none.
         let standing_lines = self.standing_lines();
         // Where the window conceals the list's title row until the pointer reaches the top (`chrome` is `hover` or `hidden`, `top_room.rs`), the stack of the list begins at the window's top, with the row
@@ -2680,7 +2681,7 @@ impl Workspace {
         // The rule is the window's (`chrome.applies`) and not the list's own place, so that a list that is going (drawn in the frames of its fold, when the window is already one row) keeps the stack that it had.
         let head_shown = (!in_drawer && !at_right && self.sidebar.chrome.applies() && !crate::caption::windows_window()).then(|| self.sidebar.chrome.shown());
         let head_h = head_shown.map_or(bar_row(), |_| design::list_rest().min(bar_row()));
-        let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_lines.len()) - standing_strip::height(standing_lines.len()) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
+        let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         let mut says = tab_hook::Says::of(hook.as_ref());
@@ -3331,7 +3332,7 @@ impl Workspace {
         let update = if doors.update == Some(chrome_buttons::Home::Foot) { self.render_update_mark(update_shown, false, window, cx) } else { None };
         // The number of what waits for the person stands by the funnel while the bar has no Board button for it to come back as (his A858, R6): the Board's door at the foot.
         let count = if board_count { self.funnel_count(alerts, window, cx) } else { None };
-        let limits = self.list_limits_strip(&limit_lines, cx);
+        let limits = self.list_limits_strip(&limit_lines, &limit_rows, cx);
         let standing = self.standing_strip(&standing_lines, cx);
         // What the buttons at the right of the foot take, with the gaps between them: what is left of the row is the room of the open field, and where that is too little for the word it says none.
         let right_widths: Vec<f32> = [

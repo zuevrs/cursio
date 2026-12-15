@@ -844,6 +844,20 @@ impl Shown {
             _ => None,
         }
     }
+
+    /// Puts what the agent of this name said in its slot (what `of` finds it in). An agent that has no slot is not put anywhere.
+    fn put(&mut self, name: &str, told: Limits) {
+        let slot = match Product::named(name) {
+            Some(Product::Claude) => &mut self.claude,
+            Some(Product::Codex) => &mut self.codex,
+            Some(Product::Antigravity) => &mut self.antigravity,
+            Some(Product::Cursor) => &mut self.cursor,
+            Some(Product::Grok) => &mut self.grok,
+            Some(Product::Omp) => &mut self.omp,
+            _ => return,
+        };
+        *slot = Some(told);
+    }
 }
 
 /// Whether the agent of this name can tell how much of its plan is used at all: Claude Code and Codex are the two whose limits are read here (`Shown`),
@@ -889,6 +903,32 @@ fn newer(first: Option<Limits>, second: Option<Limits>) -> Option<Limits> {
     }
 }
 
+/// Of two readings of every agent, the one that was told later (the second, where they were told at the same time).
+fn newest(first: Shown, second: Shown) -> Shown {
+    Shown {
+        claude: newer(first.claude, second.claude),
+        codex: newer(first.codex, second.codex),
+        antigravity: newer(first.antigravity, second.antigravity),
+        cursor: newer(first.cursor, second.cursor),
+        grok: newer(first.grok, second.grok),
+        omp: newer(first.omp, second.omp),
+    }
+}
+
+/// Puts what the last run kept (`last`) and what Claude Code's file says in the feed, before the first look: the lines of the agents that told then stand at once, with the age of their numbers. What was
+/// read or answered before this ran is later than what was kept, and stays; the first read and the first answers take the place of the rest.
+fn seed(feed: &Mutex<Feed>, usage: &Path, now: i64) {
+    let mut first = last::kept(usage, now);
+    first.claude = read_claude(usage, now);
+    let mut feed = lock(feed);
+    let second = std::mem::take(&mut feed.shown);
+    feed.shown = newest(first, second);
+}
+
+/// The feed is seeded once, at the first look at it, and never in a test (a test has a feed of its own, and the person's folder is not its business).
+#[cfg(not(test))]
+static SEEDED: std::sync::Once = std::sync::Once::new();
+
 /// Whether the limits are to be read again: Cursio is in front, none is being read, and the last was `EVERY` ago.
 pub fn due(front: bool, reading: bool, last: Option<Instant>, now: Instant) -> bool {
     front && !reading && last.is_none_or(|last| now.saturating_duration_since(last) >= EVERY)
@@ -923,8 +963,11 @@ pub fn in_front() -> bool {
     FRONT.load(Ordering::Relaxed)
 }
 
-/// What was read last (and, in a build for a test, what a test asked Codex, Antigravity, Cursor Agent, Grok or omp for beside it: `codex_ask::beside`).
+/// What was read last (and, in a build for a test, what a test asked Codex, Antigravity, Cursor Agent, Grok or omp for beside it: `codex_ask::beside`). Before anything was read it is what the last run kept
+/// (`seed`), so that the first look has the lines of the agents that told then.
 pub fn shown() -> Shown {
+    #[cfg(not(test))]
+    SEEDED.call_once(|| seed(&FEED, &usage_dir(), clock().0));
     let shown = feed().shown.clone();
     #[cfg(test)]
     let shown = usage_ask::beside(cursor_ask::beside(antigravity_ask::beside(codex_ask::beside(shown))));
@@ -934,7 +977,11 @@ pub fn shown() -> Shown {
 /// Reads the limits now, if they are due (see `due`): what a thread that is not the window's does. `None` when they
 /// were not due; else what was found, which is also what `shown` says from now on.
 pub fn poll() -> Option<Shown> {
-    poll_in(&FEED, in_front(), || read(now()))
+    let found = poll_in(&FEED, in_front(), || read(now()))?;
+    // What the agents that are asked said is kept for the first look of the next run (`last`); a file that cannot be written is no harm.
+    #[cfg(not(test))]
+    let _ = last::keep(&usage_dir(), &found);
+    Some(found)
 }
 
 /// `poll` on a feed that is handed in, with the answer to whether the window is in front and the read itself: a test has a feed and a read of its own.
@@ -959,7 +1006,12 @@ fn poll_in(feed: &Mutex<Feed>, front: bool, read: impl FnOnce() -> Shown) -> Opt
         let _free = Free(feed);
         read()
     };
-    lock(feed).shown = found.clone();
+    // What the window asked of an agent lives in the feed and in nothing else (`last` keeps it for the next run): a read that finds nothing of an agent, or what is older, leaves what the feed had of it, which
+    // is old by its own age. A window that has reset since is not shown whatever the feed holds (`said_by`). Claude Code's file is what it says and is read whole each time.
+    let mut held = lock(feed);
+    let claude = found.claude.clone();
+    let found = Shown { claude, ..newest(std::mem::take(&mut held.shown), found) };
+    held.shown = found.clone();
     Some(found)
 }
 
@@ -976,35 +1028,39 @@ pub fn said_for(name: &str) -> Option<Said> {
 
 #[cfg(all(test, feature = "offscreen"))]
 thread_local! {
-    /// What a test says that an agent has told, in the place of what was read (`told_in_test`). It is the thread of the test's, so that
+    /// What a test says that agents have told, in the place of what was read (`told_in_test`), one entry for each agent. It is the thread of the test's, so that
     /// no test is shown what another made up, and the shared feed (which the card and the rail read from) is never written by a test.
-    static TOLD_IN_TEST: std::cell::RefCell<Option<(Product, Said)>> = const { std::cell::RefCell::new(None) };
+    static TOLD_IN_TEST: std::cell::RefCell<Vec<(Product, Said)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// What `told_in_test` hands back: while it is held, `said_for` says what the test said for that agent; when it is dropped, it is as before.
+/// What `told_in_test` hands back: while it is held, `said_for` says what the test said for that agent; when it is dropped, it is as before for that agent.
 #[cfg(all(test, feature = "offscreen"))]
-pub struct TestTold;
+pub struct TestTold(Product);
 
 #[cfg(all(test, feature = "offscreen"))]
 impl Drop for TestTold {
     fn drop(&mut self) {
-        TOLD_IN_TEST.with(|told| *told.borrow_mut() = None);
+        TOLD_IN_TEST.with(|told| told.borrow_mut().retain(|(known, _)| *known != self.0));
     }
 }
 
 /// For a window that draws what an agent has told, looked at with and without it: `said_for(name)` says `said` for the agent of this
-/// name (and nothing for another) until what this returns is dropped.
+/// name (and nothing for another, unless the test told for that one too) until what this returns is dropped.
 #[cfg(all(test, feature = "offscreen"))]
 pub fn told_in_test(name: &str, said: Said) -> TestTold {
     let product = Product::named(name).expect("a name that the card and the rail know an agent by");
-    TOLD_IN_TEST.with(|told| *told.borrow_mut() = Some((product, said)));
-    TestTold
+    TOLD_IN_TEST.with(|told| {
+        let mut told = told.borrow_mut();
+        told.retain(|(known, _)| *known != product);
+        told.push((product, said));
+    });
+    TestTold(product)
 }
 
 #[cfg(all(test, feature = "offscreen"))]
 fn told_in_test_for(name: &str) -> Option<Said> {
     let product = Product::named(name)?;
-    TOLD_IN_TEST.with(|told| told.borrow().as_ref().filter(|(known, _)| *known == product).map(|(_, said)| said.clone()))
+    TOLD_IN_TEST.with(|told| told.borrow().iter().find(|(known, _)| *known == product).map(|(_, said)| said.clone()))
 }
 
 /// What the card of an agent on the rail says of its own windows, in one line: `5h 42% · week 15%`, and that it is old
@@ -1133,11 +1189,19 @@ pub fn said_by(limits: &Limits, now: i64, offset_at: impl Fn(i64) -> i64) -> Opt
     };
     let (five, week, month) = (part(limits.five_hour, FIVE_HOURS), part(limits.week, WEEK), part(limits.month, MONTH));
     let resets = five.as_ref().or(week.as_ref()).or(month.as_ref()).map(|part| part.at.clone());
-    let old = (limits.seen_at > 0 && now - limits.seen_at > STALE).then(|| format!("as of {}", crate::elapsed::ago((now - limits.seen_at).max(0) as u64)));
+    let old = (limits.seen_at > 0 && now - limits.seen_at > STALE).then(|| format!("{AS_OF}{}", crate::elapsed::ago((now - limits.seen_at).max(0) as u64)));
     Some(Said { five, week, month, resets, old })
 }
 
+/// How the words of a plan's age begin (`as of 12m ago`, `Said::old`): a place that has the numbers beside them says the age alone (`Said::age`).
+const AS_OF: &str = "as of ";
+
 impl Said {
+    /// How long ago it was told, alone and where that is long ago: `12m ago`, the words of `old` without the `as of` that they begin with, for a place that stands them after a figure of their own.
+    pub fn age(&self) -> Option<&str> {
+        self.old.as_deref().map(|old| old.strip_prefix(AS_OF).unwrap_or(old))
+    }
+
     /// The windows, each as a few words, with a word where one is going faster than its time (where there are no
     /// colours to say it in): `5h 42%`, `week 15%`.
     fn windows(&self) -> Vec<String> {
@@ -2198,6 +2262,8 @@ mod tests {
 
 // The earlier line of a limit: which windows of a plan are near their end, and which were told (`workspace/limit_near.rs` puts the line in the Thread).
 pub mod near;
+// What the agents that are asked told in the last run, kept so that the first look of the next has their lines (`last.rs`).
+mod last;
 // Antigravity's quotas, which a person asks its CLI for (`antigravity_ask.rs`).
 mod antigravity_ask;
 mod codex_ask;
@@ -2302,6 +2368,10 @@ mod reset_words_tests;
 /// A read of the limits that panics leaves the feed free (b4927).
 #[cfg(test)]
 mod poll_tests;
+
+/// What the last run kept stands at the first look and gives way to what is read and answered.
+#[cfg(test)]
+mod last_tests;
 
 // Which bash the status line of the person goes to on Windows, how a line written for bash is told from one that is not, and what the doctor needs of both.
 #[cfg(test)]

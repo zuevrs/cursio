@@ -1,5 +1,5 @@
-//! The limits at the foot of the tab list (b2837, `list_limits.rs`): ONE line for each agent that is switched on and has told its plan, between the rows of the tabs and the foot's buttons: the numbers, and
-//! nothing else (`limits::at_hand::listed`), with the sign that asks again where the numbers are old. The rows give it their room (the list is as much shorter as the strip is tall, the foot stays
+//! The limits at the foot of the tab list (b2837, `list_limits.rs`): ONE piece for each agent that is switched on and has told its plan, in one row between the rows of the tabs and the foot's buttons: the
+//! figure of the window that presses most, and nothing else (`limits::at_hand::listed`), with the sign that asks again where the numbers are old. The rows give it their room (the list is as much shorter as the strip is tall, the foot stays
 //! where it was), nothing stands there for an agent that has told nothing, whatever state it is in, for one that is off, or where the person turned the line off, a press on a line opens the card of its plan
 //! and goes nowhere else, a press on its sign asks the agent, and in the narrowest column a line never reaches out of the column. A real window of GPUI's test platform with stand-in panes; which agents are on is
 //! what the test says (`on_in_test`), what an agent told is the stand-in of `limits::told_in_test` or what the agent's own stand-in answers when it is asked (the press that asks is the sign of a card, or of
@@ -87,12 +87,11 @@ fn a_line_stands_between_the_rows_and_the_foot_for_an_agent_that_told_and_the_ro
     assert!(strip[1] + strip[3] <= foot[1] + 0.5, "over the foot's buttons: {strip:?} {foot:?}");
     assert!(near(foot_before[1], foot[1]) && near(foot_before[0], foot[0]), "the foot stays where it was: {foot_before:?} {foot:?}");
 
-    // In the line: the mark, the meter, then the words, in that order and each inside the line; the window that presses most first.
-    let (line, meter, words) = (after["side-limits-claude-code"], after["side-limits-claude-code-meter"], after["side-limits-claude-code-words"]);
-    assert!(meter[0] >= line[0] - 0.5 && meter[0] + meter[2] <= words[0] + 0.5, "the meter before the words, no overlap: {line:?} {meter:?} {words:?}");
-    assert!(words[0] + words[2] <= line[0] + line[2] + 0.5, "the words end inside the line: {line:?} {words:?}");
-    let (first, second) = (after["side-limits-claude-code-window-0"], after["side-limits-claude-code-window-1"]);
-    assert!(first[0] < second[0] && near(first[1], second[1]), "the two windows that press, side by side, the most used first: {first:?} {second:?}");
+    // In the piece: the figure of the window that presses most, inside the piece and inside the strip.
+    let (piece, words, figure) = (after["side-limits-claude-code"], after["side-limits-claude-code-words"], after["side-limits-claude-code-window-0"]);
+    assert!(words[0] >= piece[0] - 0.5 && words[0] + words[2] <= piece[0] + piece[2] + 0.5, "the words end inside the piece: {piece:?} {words:?}");
+    assert!(figure[0] >= words[0] - 0.5 && figure[0] + figure[2] <= words[0] + words[2] + 0.5, "and the figure inside the words: {words:?} {figure:?}");
+    assert!(piece[0] >= strip[0] - 0.5 && piece[0] + piece[2] <= strip[0] + strip[2] + 0.5, "and the piece inside the strip: {strip:?} {piece:?}");
 }
 
 #[gpui_kit::test]
@@ -250,7 +249,7 @@ fn a_press_on_the_sign_of_a_line_of_old_numbers_asks_the_agent_and_the_fresh_one
     let _answering = crate::testkit::limits::answer_antigravity_in_test(Ok(said_when_asked()));
     click(cx, handle, "side-limits", "side-limits-antigravity-refresh");
     let after = boxes(cx, handle, &ws);
-    assert!(after.contains_key("side-limits-antigravity-window-0") && after.contains_key("side-limits-antigravity-window-1"), "the 5 hours and the week are on the line: {:?}", strip_names(&after));
+    assert!(after.contains_key("side-limits-antigravity-window-0"), "the figure of what it told is on the line: {:?}", strip_names(&after));
     assert!(!after.contains_key("side-limits-antigravity-refresh"), "the numbers are fresh: the sign is gone: {:?}", strip_names(&after));
 }
 
@@ -289,7 +288,7 @@ fn cursor_agent_has_a_line_only_when_a_press_has_read_its_plan_and_a_failed_pres
     let _answering = crate::testkit::limits::answer_cursor_in_test(Ok(said_when_asked()));
     assert!(limits::ask_now("Cursor Agent"), "pressed again");
     let after = boxes(cx, handle, &ws);
-    assert!(after.contains_key("side-limits-cursor-agent-window-0") && after.contains_key("side-limits-cursor-agent-window-1"), "the 5 hours and the week are on the line: {:?}", strip_names(&after));
+    assert!(after.contains_key("side-limits-cursor-agent-window-0"), "the figure of what it told is on the line: {:?}", strip_names(&after));
 }
 
 // MENDED to the new fact: Grok and omp had a line, with a sign, where their programs are here; they have a line where they told. A press that asks one (a test asks as the sign does) brings that one's
@@ -359,19 +358,29 @@ fn the_card_of_a_line_has_its_own_sign_in_where_the_agent_asks_for_one_and_no_nu
     assert!(after.contains_key("limits-menu-sign-in"), "the answer was a sign-in and nothing is told: the card has the door to it: {:?}", after.keys().filter(|name| name.starts_with("limits-menu")).collect::<Vec<_>>());
 }
 
+// MENDED to the new fact: a line was a mark, a meter and the words of two windows, and a window that did not fit was clipped; the agents are ONE row of pieces now, and a piece goes to a row of its own where
+// the column has no room for it. What stays is that nothing reaches out of the column and that the strip is as tall as the rows that were drawn.
 #[gpui_kit::test]
-fn in_the_narrowest_column_a_line_never_reaches_out_of_the_column_and_the_first_window_is_always_seen(cx: &mut TestAppContext) {
-    let _on = on_in_test(&[("Claude Code", false)]);
-    let _told = crate::testkit::limits::told_in_test("Claude Code", told(100, 100));
+fn in_the_narrowest_column_no_piece_reaches_out_of_it_and_the_strip_is_as_tall_as_the_rows_that_were_drawn(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Claude Code", false), ("Codex", false), ("Antigravity", false)]);
+    let _agy = crate::testkit::limits::antigravity_present_in_test();
+    let _claude = crate::testkit::limits::told_in_test("Claude Code", told(100, 100));
+    let _codex = crate::testkit::limits::told_in_test("Codex", told(62, 38));
+    let _antigravity = crate::testkit::limits::told_in_test("Antigravity", told(5, 5));
     let _left = SayingLeft::on();
     let (_guard, handle, ws, _clock) = scene(cx);
     for width in [crate::sidebar::LEAST, crate::sidebar::MOST] {
         cx.update(|cx| ws.update(cx, |ws, _| ws.sidebar.width = Some(width)));
         let seen = boxes(cx, handle, &ws);
-        let (side, line, words) = (seen["sidebar"], seen["side-limits-claude-code"], seen["side-limits-claude-code-words"]);
-        let first = seen["side-limits-claude-code-window-0"];
-        assert!(line[0] >= side[0] - 0.5 && line[0] + line[2] <= side[0] + side[2] + 0.5, "{width}: the line is inside the column: {side:?} {line:?}");
-        assert!(words[0] + words[2] <= line[0] + line[2] + 0.5, "{width}: the words end inside the line: {line:?} {words:?}");
-        assert!(first[0] >= words[0] - 0.5 && first[0] + first[2] <= words[0] + words[2] + 0.5, "{width}: the first window is whole inside the words: {words:?} {first:?}");
+        let (side, strip) = (seen["sidebar"], seen["side-limits"]);
+        let pieces: Vec<[f32; 4]> = ["claude-code", "codex", "antigravity"].iter().map(|who| seen[&format!("side-limits-{who}")]).collect();
+        for piece in &pieces {
+            assert!(piece[0] >= side[0] - 0.5 && piece[0] + piece[2] <= side[0] + side[2] + 0.5, "{width}: the piece is inside the column: {side:?} {piece:?}");
+        }
+        let mut tops: Vec<i32> = pieces.iter().map(|piece| (piece[1] * 2.0).round() as i32).collect();
+        tops.sort_unstable();
+        tops.dedup();
+        assert!(near(strip[3], list_limits::height(tops.len())), "{width}: the strip is as tall as the {} row(s) that were drawn: {strip:?}", tops.len());
+        assert!(tops.len() <= pieces.len(), "{width}: no more rows than pieces");
     }
 }

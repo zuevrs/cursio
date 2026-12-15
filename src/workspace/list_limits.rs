@@ -1,20 +1,21 @@
-//! The limits at the foot of the tab list (b2837, `research120`): ONE quiet line for each agent that is switched on and has told its plan (`limits::at_hand::TELLERS`), between the rows of the tabs
-//! and the foot's buttons. The line is the agent's flat mark, a thin meter of the window that presses most, and the words of the two windows that press most (`5h 62% · Week 38%`), the most used first;
-//! numbers that are old are drawn quietly with their age after them, and stay where a question did not come back with new ones.
+//! The limits at the foot of the tab list (b2837, `research120`): ONE quiet row of what each agent that is switched on and has told its plan has left, between the rows of the tabs and the foot's buttons
+//! (`limits::at_hand::TELLERS`). A piece of the row is the agent's flat mark and ONE figure, the window of its plan that presses most (`62%`), because the row is there for one decision: which agent has
+//! room before a task is started. What does not serve it (each window with what is left of it and when it refills, how long ago it was told) is in the tip of the piece and on the card that a press opens.
+//! Numbers that are old are drawn quietly with how long ago they were told after them and the sign that asks again, and stay where a question did not come back with new ones. The pieces stand side by side and
+//! one goes to a row of its own only where the column has no room for it (`rows`), so that three agents take the height that one does.
 //!
-//! THE LIST DRAWS NUMBERS AND NOTHING ELSE (`limits::at_hand::listed`). An agent that has told nothing has no line, whatever state it stands in: `Reading…`, `Not read yet`, `Press to read`, `Could not read`,
-//! `Nothing used yet` and `Sign in` are said where a person works with that agent: under the field of its Thread (`chat_ui/limits_strip.rs`), on its card in Settings, and on the card that a press on a line
-//! opens, which has its own `Sign in`. So no line comes to the list and goes again as a question is answered, a press on a line never takes a person to another tab, and the strip is never shorter by
-//! itself. One case takes a line away: every window it told is past its reset, and the numbers are void (`limits::said_for`). An agent that has no plan to tell, or whose program is not here, has no line.
+//! THE LIST DRAWS NUMBERS AND NOTHING ELSE (`limits::at_hand::listed`). An agent that has told nothing has no piece, whatever state it stands in: `Reading…`, `Not read yet`, `Press to read`, `Could not read`,
+//! `Nothing used yet` and `Sign in` are said where a person works with that agent: under the field of its Thread (`chat_ui/limits_strip.rs`), on its card in Settings, and on the card that a press on a piece
+//! opens, which has its own `Sign in`. So no piece comes to the list and goes again as a question is answered, a press on a piece never takes a person to another tab, and the strip is never shorter by
+//! itself. One case takes a piece away: every window it told is past its reset, and the numbers are void (`limits::said_for`). An agent that has no plan to tell, or whose program is not here, has no piece.
 //! It is the line under the field of a Thread for the whole list: exactly one of the two says the plan of the Thread's agent (`limits_here`), and both read what the card, the rail and the Thread
-//! read (`limits::said_for`, `limits::at_hand::kind_of`), so they hold no number that the card does not. A press on a line opens that card (`controls::limits_card::card_for`) over it.
+//! read (`limits::said_for`, `limits::at_hand::kind_of`), so they hold no number that the card does not. A press on a piece opens that card (`controls::limits_card::card_for`) over it.
 //!
-//! WHEN IT IS THERE is a rule as plain data (`plan`, `limits::at_hand::kind`, `limits::at_hand::listed`), so that every case is tested without a window: for each agent that the window's list has (switched on,
-//! here, with a card of ours) and that told numbers, never where the person turned it off (`limits_in_list`), and one line at most for each of the six agents whose plans can be read. The strip is as tall as
-//! its lines (`height`) and takes nothing where it is not there, so nothing of the list moves for an agent that has no line.
+//! WHEN IT IS THERE is a rule as plain data (`plan`, `rows`, `limits::at_hand::kind`, `limits::at_hand::listed`), so that every case is tested without a window: for each agent that the window's list has (switched on,
+//! here, with a card of ours) and that told numbers, never where the person turned it off (`limits_in_list`), and one piece at most for each of the six agents whose plans can be read. The strip is as tall as
+//! its rows (`height`) and takes nothing where it is not there, so nothing of the list moves for an agent that has no piece.
 //!
-//! The figure of a window that is going (from three in four used, or faster than its time) is in the ink of a warning, the words' pair (`warn`), never a dot's token; the meter is a fill and takes the
-//! token of the rail's level, as every meter does.
+//! The figure of a window that is going (from three in four used, or faster than its time) is in the ink of a warning, the words' pair (`warn`), never a dot's token.
 
 use super::sidebar::FOOT_SIDE;
 use super::*;
@@ -23,34 +24,18 @@ use crate::controls::limits_card;
 use crate::design::{self, Tone};
 use crate::design::{Form, Shaped};
 use crate::limits::at_hand::{self, Outcome, Tells};
-use crate::limits::{self, Ask, Part, Said};
+use crate::limits::{self, Ask, Said};
 use crate::rail::Level;
 
-/// How many windows a line names: the two that press most. The card that a press opens has all of them.
-const NAMED: usize = 2;
-
-/// How tall a line is, and the room kept over the first one so that the strip does not touch the last row of the list.
+/// How tall a row of the strip is, and the room kept over the first one so that the strip does not touch the last row of the list.
 pub(super) const LINE: f32 = 22.0;
 pub(super) const TOP: f32 = 4.0;
-/// How wide the meter is and how thick: a thin pill, the thickness of the rail's meters. The words have what is left of the row; a window of them that does not fit (the narrowest column, with the
-/// bars saying what is left) wraps under the first and is clipped by the row, so that a line never reaches out of its column and a window is never cut in the middle.
-const METER: f32 = 32.0;
-const METER_THICK: f32 = 4.0;
-/// The size of the words of a line: the size of the small words of the list's rows.
+/// How far apart two pieces of a row stand: the room between their hover fills.
+const GAP: f32 = design::XS;
+/// The size of the words of a piece: the size of the small words of the list's rows.
 pub(super) const WORDS: f32 = 11.5;
-/// What the parts of the card that a line opens are named from: `limits-menu-head`, `limits-menu-0`, `limits-menu-refresh`.
+/// What the parts of the card that a piece opens are named from: `limits-menu-head`, `limits-menu-0`, `limits-menu-refresh`.
 const CARD: &str = "limits-menu";
-
-/// One window a line names.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Piece {
-    /// The window's short name: `5h`, `Week` or `Month`.
-    pub label: &'static str,
-    /// How much of it is used, in whole per cent as the card says it.
-    pub percent: u32,
-    /// How it stands, by the rail's own levels: a figure at `Warn` or `Danger` is drawn in the ink of a warning.
-    pub level: Level,
-}
 
 /// What the window knows of one agent that can tell its plan, as values: what `plan` is given.
 #[derive(Clone, Debug)]
@@ -68,19 +53,19 @@ pub(super) struct Seen {
     pub here: bool,
 }
 
-/// One line of the strip: an agent that told numbers, the windows of it that press most and the window the meter draws.
+/// One piece of the strip: an agent that told numbers and the window of its plan that presses most.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Line {
     pub who: &'static str,
-    /// The windows it names, the most used first (the first is the meter's).
-    pub pieces: Vec<Piece>,
-    /// The window that presses most, for the meter.
-    pub meter: Part,
-    /// What resting the pointer on the line says: each window with what is left of it and when it resets (`limits::left_tip`).
-    pub tip: String,
-    /// What the agent told is old (`as of 12m ago`): its numbers are drawn quietly and the age stands after them.
+    /// How much of the window that presses most is used, in whole per cent as the card says it: the figure of the piece.
+    pub percent: u32,
+    /// How that window stands, by the rail's own levels: a figure at `Warn` or `Danger` is drawn in the ink of a warning.
+    pub level: Level,
+    /// What the agent told: what resting the pointer on the piece says of each window is drawn from it (`limits_card::tip_of`).
+    pub said: Said,
+    /// How long ago the agent told, where that is long ago (`12m ago`, `Said::age`): the figure is drawn quietly and the age stands after it.
     pub old: Option<String>,
-    /// The sign that asks again stands on the line: the agent can be asked and a read would bring numbers that are not old.
+    /// The sign that asks again stands on the piece: the agent can be asked and a read would bring numbers that are not old.
     pub sign: bool,
     /// A question is out: the sign waits.
     pub asking: bool,
@@ -100,8 +85,8 @@ pub(super) fn seen(on: &[(String, bool)]) -> Vec<Seen> {
         .collect()
 }
 
-/// The rule: the lines of the strip for what the window knows of its agents. A line is for an agent that told numbers (`at_hand::listed`) and for no other state: the agent that presses most first, and one
-/// that presses as much as another after it in the order it came in. An agent that has told nothing has no line however it stands (a question out, a sign-in asked for, a read that failed), and neither has
+/// The rule: the pieces of the strip for what the window knows of its agents. A piece is for an agent that told numbers (`at_hand::listed`) and for no other state: the agent that presses most first, and one
+/// that presses as much as another after it in the order it came in. An agent that has told nothing has no piece however it stands (a question out, a sign-in asked for, a read that failed), and neither has
 /// one that has no plan to tell, whose program is not here, or that told no window.
 pub(super) fn plan(seen: &[Seen]) -> Vec<Line> {
     let mut lines = Vec::new();
@@ -111,15 +96,13 @@ pub(super) fn plan(seen: &[Seen]) -> Vec<Line> {
             continue;
         }
         let Some(said) = one.said.as_ref() else { continue };
-        let windows = limits_card::pressing(said, NAMED);
-        let Some(meter) = windows.first().map(|&(_, part)| part.clone()) else { continue };
-        let Some(tip) = limits::left_tip(said) else { continue };
-        let pieces = windows.iter().map(|&(label, part)| Piece { label, percent: part.percent, level: Level::of(part) }).collect();
+        // The window that presses most is the one that stops the work first, so its figure says how much room the agent has; the ink says how the plan stands by the worst of its windows (`limits_card::headline`).
+        let Some((percent, level)) = limits_card::headline(said) else { continue };
         let sign = one.tells != Tells::OnItsOwn && said.old.is_some();
-        lines.push(Line { who: one.who, pieces, meter, tip, old: said.old.clone(), sign, asking: one.ask == Ask::Asking });
+        lines.push(Line { who: one.who, percent, level, said: said.clone(), old: said.age().map(str::to_string), sign, asking: one.ask == Ask::Asking });
     }
     // The sort is stable, so a tie keeps the order that the agents came in.
-    lines.sort_by_key(|line| std::cmp::Reverse(line.pieces[0].percent));
+    lines.sort_by_key(|line| std::cmp::Reverse(line.percent));
     lines
 }
 
@@ -131,22 +114,53 @@ pub(super) fn here_for(who: &str, lines: &[Line], mine: Option<&(String, bool)>)
     at_hand::Here { in_list, signed_out: mine.is_some_and(|(_, out)| *out), on: mine.is_some() }
 }
 
-/// How tall the strip is for `lines` lines of it: nothing where there are none.
-pub(super) fn height(lines: usize) -> f32 {
-    if lines == 0 { 0.0 } else { TOP + lines as f32 * LINE }
+/// How tall the strip is for `rows` rows of it: nothing where there are none.
+pub(super) fn height(rows: usize) -> f32 {
+    if rows == 0 { 0.0 } else { TOP + rows as f32 * LINE }
 }
 
-/// The figure of a window as the bars say it: what is used, or what is left where the person asked the bars to say that (`limits_left`). The rule above goes by what is used.
-pub(super) fn figure(piece: &Piece, left: bool) -> String {
-    if left { tr_f!("{percent}% left", percent = 100u32.saturating_sub(piece.percent)) } else { format!("{}%", piece.percent) }
+/// How the pieces of the strip are laid out: how many stand on each row, in order, where a row has `room` points and the pieces are `widths` wide with `GAP` between them. A piece stands on the row that has
+/// room for it and begins the next row where it has none; one that is wider than a whole row stands alone on its own. The rows are what the height of the strip and the drawing both follow, so that the strip
+/// is as tall as it was drawn.
+pub(super) fn rows(widths: &[f32], room: f32) -> Vec<usize> {
+    let mut rows: Vec<usize> = Vec::new();
+    let mut used = 0.0;
+    for &width in widths {
+        match rows.last_mut() {
+            Some(count) if used + GAP + width <= room => {
+                *count += 1;
+                used += GAP + width;
+            }
+            _ => {
+                rows.push(1);
+                used = width;
+            }
+        }
+    }
+    rows
 }
 
 /// The agent's mark, flat and quiet as the marks of the list are: its logo in the ink of the small words, or its letters where it has no logo.
 pub(super) fn mark_of(who: &str, theme: Theme) -> gpui_kit::AnyElement {
-    match crate::mark::auto_logo(who) {
-        Some(path) => glyph(path, crate::controls::ICON_SMALL, theme.text_dim).into_any_element(),
-        None => div().flex_none().text_size(px(WORDS)).text_color(theme.text_dim).child(SharedString::from(rail::monogram(who))).into_any_element(),
+    limits_card::mark(who, theme.text_dim, WORDS)
+}
+
+/// How wide `text` stands on one line in the small words of the strip, in points of the design: set in the window's own text, as the rows of the list are.
+fn words_width(window: &Window, text: &str) -> f32 {
+    if text.is_empty() {
+        return 0.0;
     }
+    let run = window.text_style().to_run(text.len());
+    let line = window.text_system().shape_line(SharedString::from(text.to_string()), crate::scale::px(WORDS), &[run], None);
+    crate::scale::design(f32::from(line.width))
+}
+
+/// How wide a piece stands as `limits_piece` draws it: its padding, the mark, the figure and, where it has them, the age and the sign.
+fn piece_width(line: &Line, left: bool, window: &Window) -> f32 {
+    let mark = if crate::mark::auto_logo(line.who).is_some() { crate::controls::ICON_SMALL } else { words_width(window, &rail::monogram(line.who)) };
+    let words = words_width(window, &limits_card::figure(line.percent, left)) + line.old.as_deref().map_or(0.0, |age| design::XS + words_width(window, age));
+    let sign = if line.sign { design::XS + crate::controls::ICON_BUTTON_SMALL } else { 0.0 };
+    2.0 * design::XS + mark + design::XS + words + sign
 }
 
 impl Workspace {
@@ -183,75 +197,77 @@ impl Workspace {
         here_for(who, &lines, mine)
     }
 
-    /// The strip over the foot: a line for each of `lines`, named `side-limits` and, for each agent, `side-limits-AGENT`, with `-meter`, `-window-N` and `-refresh` of it (and `-words`, the row of the windows). None where
-    /// there is no line, and then no name is left behind.
-    pub(super) fn list_limits_strip(&self, lines: &[Line], cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    /// How many pieces stand on each row of the strip for `lines`, in a column `column` points wide (`rows`). Each piece is measured as it is drawn, so that the height that the strip is given is the height that it has.
+    pub(super) fn list_limit_rows(&self, lines: &[Line], column: f32, window: &Window) -> Vec<usize> {
+        let left = limits::showing_left();
+        let widths: Vec<f32> = lines.iter().map(|line| piece_width(line, left, window)).collect();
+        rows(&widths, column - 2.0 * FOOT_SIDE)
+    }
+
+    /// The strip over the foot: a piece for each of `lines`, laid out in `rows` (`list_limit_rows`), named `side-limits` and, for each agent, `side-limits-AGENT`, with `-words` (the figure and the age), `-window-0` (the
+    /// figure) and `-refresh` of it. None where there is no piece, and then no name is left behind.
+    pub(super) fn list_limits_strip(&self, lines: &[Line], rows: &[usize], cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         if lines.is_empty() {
             return None;
         }
         let left = limits::showing_left();
-        let rows: Vec<gpui_kit::AnyElement> = lines.iter().map(|line| self.limits_line(line, left, cx)).collect();
+        let mut pieces = lines.iter().map(|line| self.limits_piece(line, left, cx)).collect::<Vec<_>>().into_iter();
+        let rows: Vec<gpui_kit::AnyElement> = rows
+            .iter()
+            .map(|&count| div().flex_none().w_full().h(px(LINE)).overflow_hidden().flex().items_center().gap(px(GAP)).children(pieces.by_ref().take(count)).into_any_element())
+            .collect();
         let strip = div().flex_none().w_full().px(px(FOOT_SIDE)).pt(px(TOP)).flex().flex_col().children(rows);
         Some(probe::named(strip, || "side-limits".to_string()).into_any_element())
     }
 
-    /// One line of the strip: the mark, the meter and the words of what the agent told, and the sign that asks again where the line has one. A press on it opens the card of the plan over it and goes nowhere else.
-    fn limits_line(&self, line: &Line, left: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// One piece of the strip: the mark and the figure of what the agent told, the age after it and the sign that asks again where the piece has them. A press on it opens the card of the plan over it and goes nowhere else.
+    fn limits_piece(&self, line: &Line, left: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let who = line.who;
         let stem = format!("side-limits-{}", probe::slug(who, || "agent".to_string()));
-        // Numbers that are old are drawn quietly, with the time that they are from, and the sign beside them says that they can be had afresh.
+        // Numbers that are old are drawn quietly, with how long ago they were told, and the sign beside them says that they can be had afresh.
         let quiet = line.old.is_some();
         let ink = if quiet { theme.text_faint } else { theme.text_dim };
-        let meter = {
-            let name = format!("{stem}-meter");
-            probe::named(limits_card::meter(&line.meter, Some(METER), METER_THICK, Tone::Ground, &theme).when(quiet, |meter| meter.opacity(0.5)), move || name)
+        // The figure is in the ink of a warning where the window is going, and in the red of a failure from nine in ten used, as the rail's levels are.
+        let figure_ink = match line.level {
+            _ if quiet => ink,
+            Level::Ok => ink,
+            Level::Warn => theme.warn,
+            Level::Danger => theme.danger,
         };
-        // One row of the height of a line, clipped: a window that does not fit wraps to a row of its own below and is not seen (its words are in the tooltip).
-        let mut words = div().flex_1().min_w_0().h(px(LINE)).overflow_hidden().flex().flex_wrap().items_center().text_size(px(WORDS));
-        for (at, piece) in line.pieces.iter().enumerate() {
-            // The figure is in the ink of a warning where the window is going; the name of the window stays quiet.
-            let figure_ink = if piece.level == Level::Ok || quiet { ink } else { theme.warn };
-            words = words.child(probe::named(
-                div()
-                    .flex_none()
-                    .h(px(LINE))
-                    .flex()
-                    .items_center()
-                    .gap(px(design::XS))
-                    .when(at > 0, |this| this.pl(px(design::SM)).child(div().text_color(ink).child("\u{b7}")))
-                    .child(div().text_color(ink).child(piece.label))
-                    .child(div().text_color(figure_ink).child(SharedString::from(figure(piece, left)))),
-                {
-                    let name = format!("{stem}-window-{at}");
-                    move || name
-                },
-            ));
-        }
-        if let Some(old) = &line.old {
-            words = words.child(div().flex_none().h(px(LINE)).flex().items_center().pl(px(design::SM)).text_color(ink).child(SharedString::from(old.clone())));
-        }
-        let sign = line.sign.then(|| limits_card::sign_small(&stem, who, line.asking, Tone::Ground, theme));
-        // The card that a press opens stands over the line: what the line says in a tip is the card's own words, and a tip over the card would hide them.
-        let card_open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == CARD);
-        let row = div()
-            .id(SharedString::from(stem.clone()))
-            .w_full()
+        let words = div()
+            .flex_none()
             .h(px(LINE))
             .flex()
             .items_center()
-            .gap(px(design::SM))
+            .gap(px(design::XS))
+            .text_size(px(WORDS))
+            .child(probe::named(div().text_color(figure_ink).child(SharedString::from(limits_card::figure(line.percent, left))), {
+                let name = format!("{stem}-window-0");
+                move || name
+            }))
+            .children(line.old.clone().map(|age| div().text_color(ink).child(SharedString::from(age))));
+        let sign = line.sign.then(|| limits_card::sign_small(&stem, who, line.asking, Tone::Ground, theme));
+        // The card that a press opens stands over the piece: what the piece says in a tip is the card's own words, and a tip over the card would hide them.
+        let card_open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == CARD);
+        let row = div()
+            .id(SharedString::from(stem.clone()))
+            .flex_none()
+            .h(px(LINE))
+            .px(px(design::XS))
+            .flex()
+            .items_center()
+            .gap(px(design::XS))
             .shaped(Form::Control)
             .cursor_pointer()
             .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Ground)))
             .child(mark_of(who, theme))
-            .child(meter)
             .child(probe::named(words, {
                 let name = format!("{stem}-words");
                 move || name
             }))
             .children(sign)
-            .when(!card_open, |row| row.tooltip(widgets::tip_with(who.to_string(), line.tip.clone(), theme)))
+            .when(!card_open, |row| row.tooltip(limits_card::tip_of(who.to_string(), &line.said, left, theme)))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.open_limits_card(who, event.position(), window, cx)));
         probe::named(row, move || stem).into_any_element()
     }
@@ -292,8 +308,8 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::limits::Pace;
     use crate::limits::at_hand::Kind;
+    use crate::limits::{Pace, Part};
 
     fn part(percent: u32, pace: Pace) -> Part {
         Part { percent, fill: percent as f32 / 100.0, pace, resets_in: "3h 30m".to_string(), at: "17:00".to_string() }
@@ -310,7 +326,7 @@ mod tests {
     }
 
     fn words(lines: &[Line]) -> Vec<String> {
-        lines.iter().map(|line| format!("{}: {}", line.who, line.pieces.iter().map(|piece| format!("{} {}", piece.label, piece.percent)).collect::<Vec<_>>().join(" / "))).collect()
+        lines.iter().map(|line| format!("{}: {}", line.who, line.percent)).collect()
     }
 
     /// How the facts of an agent stand by the rule (`at_hand::kind`).
@@ -335,7 +351,7 @@ mod tests {
     #[test]
     fn an_agent_that_can_only_tell_by_itself_and_told_nothing_has_no_line_and_the_strip_takes_no_room() {
         assert!(plan(&[]).is_empty());
-        assert_eq!(height(0), 0.0, "nothing of the list moves for an agent that has no line");
+        assert_eq!(height(0), 0.0, "nothing of the list moves for an agent that has no piece");
         assert!(plan(&[one("Claude Code", Tells::OnItsOwn, None)]).is_empty(), "Claude Code tells by what it writes: before the first turn nothing is said, and nothing is drawn");
         // A reading with no window in it (a plan that told its name and nothing else) is no line either.
         assert!(plan(&[one("Codex", Tells::ByItself, Some(said(None, None, None)))]).is_empty());
@@ -361,8 +377,8 @@ mod tests {
         let old = Said { old: Some("as of 12m ago".into()), ..said(Some(40), Some(10), None) };
         let failed = Seen { outcome: Some(Outcome::Could("Antigravity did not answer".into())), ..one("Antigravity", Tells::ByItself, Some(old)) };
         let lines = plan(&[failed]);
-        assert_eq!(words(&lines), ["Antigravity: 5h 40 / Week 10"]);
-        assert_eq!(lines[0].old.as_deref(), Some("as of 12m ago"), "with the age that they are");
+        assert_eq!(words(&lines), ["Antigravity: 40"]);
+        assert_eq!(lines[0].old.as_deref(), Some("12m ago"), "with the age that they are, said alone: the piece has the figure before it");
         assert!(lines[0].sign, "and the sign that gets them afresh");
         let fresh = plan(&[one("Antigravity", Tells::ByItself, Some(said(Some(40), None, None)))]);
         assert!(!fresh[0].sign && fresh[0].old.is_none(), "numbers that are fresh need no sign on the line");
@@ -380,26 +396,39 @@ mod tests {
             one("Cursor Agent", Tells::ByPress, None),
         ];
         let lines = plan(&seen);
-        assert_eq!(words(&lines), ["Codex: 5h 85 / Week 10", "Claude Code: Week 40 / 5h 20"]);
-        assert_eq!(lines[0].pieces[0].level, Level::Warn, "85 is going: its figure is in the ink of a warning");
-        assert_eq!(lines[1].pieces.iter().map(|piece| piece.level).collect::<Vec<_>>(), [Level::Ok, Level::Ok]);
-        assert_eq!(lines[0].meter.percent, 85, "the meter is the window that presses most");
-        assert!(!lines[0].tip.is_empty() && !lines[1].tip.is_empty(), "the tooltip says each window with what is left of it");
+        assert_eq!(words(&lines), ["Codex: 85", "Claude Code: 40"], "the figure of an agent is the window of it that presses most: the week's 40 for Claude Code, whose 5 hours are at 20");
+        assert_eq!(lines[0].level, Level::Warn, "85 is going: its figure is in the ink of a warning");
+        assert_eq!(lines[1].level, Level::Ok);
+        let windows = |line: &Line| limits_card::window_lines(&line.said, false).len();
+        assert_eq!((windows(&lines[0]), windows(&lines[1])), (3, 2), "the tooltip says a line for each window that the agent told: Codex told three, Claude Code two");
     }
 
     #[test]
     fn two_agents_that_press_alike_keep_the_order_they_came_in() {
         let told = [one("Claude Code", Tells::OnItsOwn, Some(said(Some(30), None, None))), one("Codex", Tells::ByItself, Some(said(Some(30), None, None)))];
-        assert_eq!(words(&plan(&told)), ["Claude Code: 5h 30", "Codex: 5h 30"]);
+        assert_eq!(words(&plan(&told)), ["Claude Code: 30", "Codex: 30"]);
         let swapped = [told[1].clone(), told[0].clone()];
-        assert_eq!(words(&plan(&swapped)), ["Codex: 5h 30", "Claude Code: 5h 30"]);
+        assert_eq!(words(&plan(&swapped)), ["Codex: 30", "Claude Code: 30"]);
     }
 
     #[test]
     fn a_window_that_goes_faster_than_its_time_is_a_warning_at_any_figure() {
         let over = Said { five: Some(part(20, Pace::Over)), ..said(None, Some(10), None) };
         let lines = plan(&[one("Claude Code", Tells::OnItsOwn, Some(over))]);
-        assert_eq!(lines[0].pieces[0].level, Level::Warn);
+        assert_eq!(lines[0].level, Level::Warn);
+        assert_eq!(lines[0].percent, 20);
+        // It warns where another window is more used: the figure is the tightest window's, and the warning is the plan's.
+        let beside = Said { five: Some(part(20, Pace::Over)), ..said(None, Some(50), None) };
+        let lines = plan(&[one("Claude Code", Tells::OnItsOwn, Some(beside))]);
+        assert_eq!((lines[0].percent, lines[0].level), (50, Level::Warn));
+    }
+
+    #[test]
+    fn from_nine_in_ten_used_the_plan_is_in_danger_as_the_rail_says_and_the_figure_is_the_one_that_presses_most() {
+        let full = plan(&[one("Codex", Tells::ByItself, Some(said(Some(95), Some(10), None)))]);
+        assert_eq!((full[0].percent, full[0].level), (95, Level::Danger));
+        let going = plan(&[one("Codex", Tells::ByItself, Some(said(Some(89), Some(10), None)))]);
+        assert_eq!((going[0].percent, going[0].level), (89, Level::Warn), "one under nine in ten is still only going");
     }
 
     #[test]
@@ -412,19 +441,53 @@ mod tests {
     }
 
     #[test]
-    fn the_strip_is_as_tall_as_its_lines_and_the_figure_says_used_or_left_as_the_bars_do() {
+    fn the_strip_is_as_tall_as_its_rows_and_the_figure_says_used_or_left_as_the_bars_do() {
         assert_eq!(height(2), height(1) + LINE);
-        let piece = Piece { label: "5h", percent: 62, level: Level::Ok };
-        assert_eq!(figure(&piece, false), "62%");
-        assert_eq!(figure(&piece, true), "38% left");
-        assert_eq!(figure(&Piece { percent: 100, ..piece.clone() }, true), "0% left");
-        assert_eq!(figure(&Piece { percent: 130, ..piece }, true), "0% left", "a figure over a hundred never goes below nothing left");
+        assert_eq!(limits_card::figure(62, false), "62%");
+        assert_eq!(limits_card::figure(62, true), "38% left");
+        assert_eq!(limits_card::figure(100, true), "0% left");
+        assert_eq!(limits_card::figure(130, true), "0% left", "a figure over a hundred never goes below nothing left");
     }
 
-    /// The list and the line under the field of a Thread say the plan of its agent between them: the numbers by the list, and every other state by the Thread. Never both (a plan said twice), never
-    /// neither (a state that nobody says), for each state that an agent that is on can stand as.
     #[test]
-    fn the_list_says_numbers_and_the_thread_says_every_other_state_never_both_and_never_neither() {
+    fn the_pieces_stand_in_one_row_and_one_goes_to_the_next_only_where_there_is_no_room_for_it() {
+        let none: [f32; 0] = [];
+        assert!(rows(&none, 100.0).is_empty(), "no piece, no row");
+        assert_eq!(rows(&[30.0], 100.0), [1]);
+        assert_eq!(rows(&[30.0, 30.0], 100.0), [2]);
+        // Three of 30 with a gap between them are 60 + 2 gaps wide: they stand together where the row has that, and the last begins a row where it has a point less.
+        let three = 90.0 + 2.0 * GAP;
+        assert_eq!(rows(&[30.0, 30.0, 30.0], three), [3]);
+        assert_eq!(rows(&[30.0, 30.0, 30.0], three - 0.5), [2, 1]);
+        // A piece that is wider than a whole row stands alone on one, and the pieces keep their order.
+        assert_eq!(rows(&[130.0, 30.0], 100.0), [1, 1]);
+        assert_eq!(rows(&[30.0, 130.0, 30.0], 100.0), [1, 1, 1]);
+    }
+
+    /// Whatever the pieces and the room: every piece is on a row, in order, and a row that has more than one piece has room for all of them.
+    #[test]
+    fn every_piece_is_on_a_row_and_no_row_of_more_than_one_is_wider_than_the_room() {
+        let sets: [&[f32]; 5] = [&[44.0, 44.0, 44.0, 44.0], &[44.0, 100.0, 44.0], &[60.0, 60.0, 60.0], &[44.0], &[44.0, 44.0, 120.0, 44.0, 44.0, 44.0]];
+        for widths in sets {
+            for room in [60.0, 100.0, 172.0, 210.0, 400.0] {
+                let rows = rows(widths, room);
+                assert_eq!(rows.iter().sum::<usize>(), widths.len(), "{widths:?} in {room}: every piece is on a row");
+                let mut at = 0;
+                for count in rows {
+                    let row = &widths[at..at + count];
+                    at += count;
+                    let wide = row.iter().sum::<f32>() + GAP * (count - 1) as f32;
+                    assert!(count == 1 || wide <= room, "{widths:?} in {room}: a row of {count} is {wide} wide");
+                }
+            }
+        }
+    }
+
+    // MENDED to the new fact: the Thread says a state that holds; `Reading…` and `Not read yet` are the moment before the first answer, which may be that there is no plan, and nobody says them.
+    /// The list and the line under the field of a Thread say the plan of its agent between them: the numbers by the list, and every other state that holds by the Thread. Never both (a plan said twice), never
+    /// neither (a state that nobody says), for each state that an agent that is on can stand as, except the two before the first answer, which nobody says.
+    #[test]
+    fn the_list_says_numbers_and_the_thread_says_every_other_state_that_holds_never_both_and_never_neither() {
         for kind in Kind::ALL {
             let seen = standing_as(kind);
             assert_eq!(stands(&seen), Some(kind), "the agent stands as {kind:?}");
@@ -433,10 +496,11 @@ mod tests {
             let on = (seen.who.to_string(), false);
             let here = here_for(seen.who, &lines, Some(&on));
             assert_eq!(here.in_list, !lines.is_empty(), "{kind:?}: the Thread leaves its line out exactly where the list has one");
-            assert_ne!(here.in_list, here.thread_says(kind), "{kind:?}: the list says it {}, the Thread says it {}", here.in_list, here.thread_says(kind));
-            // Where the list is not there (turned off, too narrow, another computer's window) every state is the Thread's.
+            assert_eq!(here.in_list || here.thread_says(kind), kind.holds(), "{kind:?}: the list says it {}, the Thread says it {}", here.in_list, here.thread_says(kind));
+            assert!(!(here.in_list && here.thread_says(kind)), "{kind:?}: a plan is never said twice");
+            // Where the list is not there (turned off, too narrow, another computer's window) every state that holds is the Thread's.
             let alone = here_for(seen.who, &[], Some(&on));
-            assert!(!alone.in_list && alone.thread_says(kind), "{kind:?}: with no list the Thread says it");
+            assert!(!alone.in_list && alone.thread_says(kind) == kind.holds(), "{kind:?}: with no list the Thread says it if it holds");
         }
     }
 

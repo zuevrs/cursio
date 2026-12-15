@@ -8,9 +8,10 @@
 //! WHAT A PLACE SAYS (`kind`): the numbers where the agent told them; `Reading` while a question is out; `NotRead`, `PressToRead`, `SignIn` and `CouldNot` where it has told nothing; and nothing at all for an agent
 //! that has no plan to tell (a Codex on an API key, an omp that says it has no limits) or whose program is not here. Never a zero: where an agent cannot tell, nothing is drawn.
 //!
-//! WHERE EACH STATE IS SAID (`listed`, `Here::thread_says`): the foot of the tab list draws a line only for numbers that an agent told (`LISTED`). How an agent stands where it has told nothing (`Reading`, `Not read yet`,
-//! `Sign in`, ...) is said where a person works with that agent: under the field of its Thread, on its card in Settings, and on the card that a press on a line of numbers opens. So no line comes to the list and goes
-//! again as a question is answered, and a press on the list never takes a person to another tab. For an agent that is on, exactly one of the list and its Thread says each state.
+//! WHERE EACH STATE IS SAID (`listed`, `Here::thread_says`): the foot of the tab list draws a line only for numbers that an agent told (`LISTED`). How an agent stands where it has told nothing is said where a person
+//! works with that agent: under the field of its Thread, on its card in Settings, and on the card that a press on a line of numbers opens. So no line comes to the list and goes again as a question is answered, and a
+//! press on the list never takes a person to another tab. The line under the field says only a state that holds (`Kind::holds`: `Sign in`, `Press to read`, `Could not read`, `Nothing used yet`): `Reading…` and `Not read yet`
+//! are the moment before the first answer, which may be that there is no plan, and the Thread says nothing for them. For an agent that is on, exactly one of the list and its Thread says each other state.
 //!
 //! WHEN THE WINDOW ASKS BY ITSELF (`due`, `Timers`): when the window opens, when the person comes back to it, and then about every nine minutes while it is in front; never one agent more than once in five
 //! minutes, never two questions at once, never for an agent that is switched off, signed out or not here, and NEVER in a test, a script or a picture (`may_ask_by_itself`): a scripted run asks a stand-in
@@ -122,6 +123,7 @@ pub fn outcome_of(name: &str) -> Option<Outcome> {
 }
 
 /// What a place needs to know to say how an agent stands.
+#[derive(Clone, Copy)]
 pub struct Facts<'a> {
     pub tells: Tells,
     /// What the agent told, with the windows that are over already left out (`limits::said_for`).
@@ -153,6 +155,15 @@ pub enum Kind {
     CouldNot,
     /// It answered and nothing is used or counted yet.
     NothingCounted,
+}
+
+impl Kind {
+    /// Whether the state holds until a person does something about it or the next answer replaces it: the numbers, a press that is waited for, a sign-in that is asked, a question that failed, nothing counted.
+    /// `Reading` and `NotRead` are the moment before the first answer, and that answer may be that the agent has no plan to tell: a line under the field that said them would come with the Thread and go
+    /// again, the coming and going that the list was mended of. The places that work with an agent say a state that holds and no other (`Here::says`, `standing`).
+    pub fn holds(self) -> bool {
+        !matches!(self, Kind::Reading | Kind::NotRead)
+    }
 }
 
 #[cfg(test)]
@@ -200,6 +211,13 @@ pub fn kind(facts: &Facts) -> Option<Kind> {
     }
 }
 
+/// How an agent stands for a place that says only what holds (`Kind::holds`), the line under the field of a Thread: the rule of `kind` as it is with no question out, so that a question that goes out
+/// (a press on the sign, the window's own asking) changes nothing that was said, and none of the states before the first answer. Where a question is out and nothing else is known the line says nothing.
+pub fn standing(facts: &Facts) -> Option<Kind> {
+    let idle = Ask::Idle;
+    kind(&Facts { ask: &idle, ..*facts }).filter(|kind| kind.holds())
+}
+
 /// What the window tells a Thread of the plan of its agent (`chat_ui::newroom::LimitsSource`): the places that say a plan agree on it by this and nothing else.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Here {
@@ -212,9 +230,10 @@ pub struct Here {
 }
 
 impl Here {
-    /// Whether a place that stands for the agent of a Thread may say `kind` of it: numbers always, and a state (`Not read yet`, `Sign in`) only for an agent that is on.
+    /// Whether a place that stands for the agent of a Thread may say `kind` of it: numbers always, and a state that holds (`Kind::holds`: `Sign in`, `Press to read`) only for an agent that is on. A state
+    /// before the first answer (`Reading…`, `Not read yet`) is said nowhere, for the answer may be that there is no plan, and nothing is said then.
     pub fn says(&self, kind: Kind) -> bool {
-        kind == Kind::Told || self.on
+        kind == Kind::Told || (self.on && kind.holds())
     }
 
     /// Whether the line under the field of the Thread says `kind` of its agent: where the list does not say it (`in_list`) and the agent may be said so (`says`). The list draws numbers and nothing else
@@ -244,6 +263,13 @@ pub fn kind_of(name: &str, signed_out: bool) -> Option<Kind> {
     // Claude Code is never asked, and the question that is out for another agent is not its question.
     let ask = if teller.tells == Tells::OnItsOwn { Ask::Idle } else { super::ask_state_for(name) };
     kind(&Facts { tells: teller.tells, said: said.as_ref(), ask: &ask, outcome: outcome.as_ref(), signed_out, here: here(name) })
+}
+
+/// `kind_of` for the places that say only what holds (`standing`): the state of the agent of this name as the line under the field of its Thread says it.
+pub fn standing_of(name: &str, signed_out: bool) -> Option<Kind> {
+    let teller = teller(name)?;
+    let (said, outcome) = (super::said_for(name), outcome_of(name));
+    standing(&Facts { tells: teller.tells, said: said.as_ref(), ask: &Ask::Idle, outcome: outcome.as_ref(), signed_out, here: here(name) })
 }
 
 // ---- when the window asks by itself ---------------------------------------------------------------
@@ -467,13 +493,17 @@ mod tests {
         assert_eq!(not_here(Some(&told), false), Some(Kind::Told), "numbers that it told stay: they were true when they were told");
     }
 
+    // MENDED to the new fact: a Thread says a state that holds and not the two before the first answer (`Reading…`, `Not read yet`), which may end as no plan and then nothing is said.
     #[test]
-    fn a_thread_says_numbers_of_any_agent_and_a_state_only_of_one_that_is_on() {
+    fn a_thread_says_numbers_of_any_agent_and_a_state_that_holds_only_of_one_that_is_on() {
         let off = Here { in_list: false, signed_out: false, on: false };
         let on = Here { on: true, ..off };
         assert!(off.says(Kind::Told) && on.says(Kind::Told), "what an agent told is said whether it is on or not");
-        for kind in [Kind::Reading, Kind::NotRead, Kind::PressToRead, Kind::SignIn, Kind::CouldNot, Kind::NothingCounted] {
+        for kind in [Kind::PressToRead, Kind::SignIn, Kind::CouldNot, Kind::NothingCounted] {
             assert!(!off.says(kind) && on.says(kind), "{kind:?}");
+        }
+        for kind in [Kind::Reading, Kind::NotRead] {
+            assert!(!off.says(kind) && !on.says(kind), "{kind:?}: before the first answer nothing is said, whether the agent is on or not");
         }
     }
 
@@ -484,14 +514,44 @@ mod tests {
         }
     }
 
+    // MENDED to the new fact: `Reading…` and `Not read yet` are said nowhere (they may end as no plan); every other state is said under the field where the list does not say it.
     #[test]
     fn a_thread_says_a_state_only_where_the_list_does_not_and_never_a_second_time() {
         let here = |in_list, on| Here { in_list, signed_out: false, on };
         for kind in Kind::ALL {
-            assert!(here(false, true).thread_says(kind), "{kind:?}: an agent that is on is said under the field where the list does not say it");
+            assert_eq!(here(false, true).thread_says(kind), kind.holds(), "{kind:?}: an agent that is on is said under the field where the list does not say it, if the state holds");
             assert!(!here(true, true).thread_says(kind), "{kind:?}: where the list says it, the Thread does not");
             assert!(!here(true, false).thread_says(kind), "{kind:?}: not even for an agent that is off");
             assert_eq!(here(false, false).thread_says(kind), kind == Kind::Told, "{kind:?}: an agent that is off has its numbers said and no state");
+        }
+    }
+
+    #[test]
+    fn only_the_two_states_before_the_first_answer_do_not_hold() {
+        let not_held: Vec<Kind> = Kind::ALL.into_iter().filter(|kind| !kind.holds()).collect();
+        assert_eq!(not_held, [Kind::Reading, Kind::NotRead]);
+    }
+
+    /// What the line under the field of a Thread says of an agent, by `standing`, for each way an agent can stand before and after its answers: it says what holds, and a question that goes out takes nothing away.
+    #[test]
+    fn the_line_under_the_field_says_a_state_that_holds_and_a_question_going_out_changes_nothing_it_said() {
+        let (idle, asking, told) = (Ask::Idle, Ask::Asking, said());
+        let (could, nothing) = (Outcome::Could("Codex did not answer".into()), Outcome::NothingCounted);
+        let stands = |tells, said: Option<&Said>, ask: &Ask, outcome: Option<&Outcome>, out| standing(&facts(tells, said, ask, outcome, out));
+        // Before the first answer: nothing, whether a question is out or not.
+        for ask in [&idle, &asking] {
+            assert_eq!(stands(Tells::ByItself, None, ask, None, false), None, "an agent asked by itself, before the first answer, may end as no plan: nothing is said");
+            assert_eq!(stands(Tells::OnItsOwn, None, ask, None, false), None);
+        }
+        // What holds is said, and the same while a question is out.
+        for ask in [&idle, &asking] {
+            assert_eq!(stands(Tells::ByPress, None, ask, None, false), Some(Kind::PressToRead), "a press is waited for");
+            assert_eq!(stands(Tells::ByItself, None, ask, None, true), Some(Kind::SignIn), "a sign-in that is asked");
+            assert_eq!(stands(Tells::ByItself, None, ask, Some(&Outcome::SignIn), false), Some(Kind::SignIn), "an answer that asks for one");
+            assert_eq!(stands(Tells::ByItself, None, ask, Some(&could), false), Some(Kind::CouldNot));
+            assert_eq!(stands(Tells::ByItself, None, ask, Some(&nothing), false), Some(Kind::NothingCounted));
+            assert_eq!(stands(Tells::ByItself, Some(&told), ask, None, false), Some(Kind::Told), "numbers are numbers");
+            assert_eq!(stands(Tells::ByItself, None, ask, Some(&Outcome::NoPlan), false), None, "no plan: nothing, as it was");
         }
     }
 
@@ -569,6 +629,121 @@ mod tests {
         assert_eq!(timers.pick(at(100, start), false, &names, false), None, "away");
         assert_eq!(timers.pick(at(200, start), true, &names, false), None, "back inside the floor");
         assert_eq!(timers.pick(at(310, start), true, &names, false), Some("Codex"), "the floor has passed and the person had come back");
+    }
+
+    /// What can happen to one agent that is on and that the window asks by itself: a question goes out, it answers (or does not), the person switches it off or on, its numbers are void, and the window hears that it asks for a
+    /// sign-in or that it does not. The list's own walk (`workspace/list_limits.rs`) goes over the same steps for the numbers.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Step {
+        Asked,
+        NoPlan,
+        SignIn,
+        CouldNot,
+        NothingCounted,
+        Told,
+        SwitchedOff,
+        SwitchedOn,
+        NumbersVoid,
+        HearsSignedOut,
+        HearsSignedIn,
+    }
+
+    const STEPS: [Step; 11] = [
+        Step::Asked,
+        Step::NoPlan,
+        Step::SignIn,
+        Step::CouldNot,
+        Step::NothingCounted,
+        Step::Told,
+        Step::SwitchedOff,
+        Step::SwitchedOn,
+        Step::NumbersVoid,
+        Step::HearsSignedOut,
+        Step::HearsSignedIn,
+    ];
+
+    /// What the window knows of one agent, changed by each step as the window's own memory is.
+    #[derive(Clone)]
+    struct Agent {
+        on: bool,
+        told: bool,
+        ask: Ask,
+        outcome: Option<Outcome>,
+        signed_out: bool,
+    }
+
+    impl Agent {
+        fn after(&self, step: Step) -> Agent {
+            let mut next = self.clone();
+            let answered = |next: &mut Agent, outcome: Outcome| {
+                next.ask = Ask::Idle;
+                next.outcome = Some(outcome);
+            };
+            match step {
+                Step::Asked => next.ask = Ask::Asking,
+                Step::NoPlan => answered(&mut next, Outcome::NoPlan),
+                Step::SignIn => answered(&mut next, Outcome::SignIn),
+                Step::CouldNot => answered(&mut next, Outcome::Could("Codex did not answer".into())),
+                Step::NothingCounted => answered(&mut next, Outcome::NothingCounted),
+                Step::Told => {
+                    answered(&mut next, Outcome::Told);
+                    next.told = true;
+                }
+                Step::SwitchedOff => next.on = false,
+                Step::SwitchedOn => next.on = true,
+                Step::NumbersVoid => {
+                    next.told = false;
+                    next.outcome = None;
+                    next.ask = Ask::Idle;
+                }
+                Step::HearsSignedOut => next.signed_out = true,
+                Step::HearsSignedIn => next.signed_out = false,
+            }
+            next
+        }
+
+        /// What the line under the field of its Thread says of it: the state by `standing`, where the list has no line of numbers for it (the list has one where it is on and told) and the Thread may say it.
+        fn said_under_the_field(&self) -> Option<Kind> {
+            let told = said();
+            let facts = Facts { tells: Tells::ByItself, said: self.told.then_some(&told), ask: &self.ask, outcome: self.outcome.as_ref(), signed_out: self.signed_out, here: true };
+            let here = Here { in_list: self.told && self.on, signed_out: self.signed_out, on: self.on };
+            standing(&facts).filter(|kind| here.thread_says(*kind))
+        }
+    }
+
+    /// Every order of up to `depth` steps from `before`: after each, what the line under the field says holds (never `Reading…` or `Not read yet`), a question that goes out takes nothing away and brings nothing, and
+    /// before any answer there is nothing to say. How many orders were looked at is counted into `looked`.
+    fn walk(before: &Agent, depth: usize, path: &mut Vec<Step>, looked: &mut usize) {
+        if depth == 0 {
+            return;
+        }
+        let was = before.said_under_the_field();
+        for step in STEPS {
+            let after = before.after(step);
+            path.push(step);
+            let now = after.said_under_the_field();
+            assert!(now.is_none_or(Kind::holds), "a state that does not hold is said: {path:?}");
+            if step == Step::Asked {
+                assert_eq!(now, was, "a question going out changed what the line says: {path:?}");
+            }
+            let answered = path.iter().any(|step| matches!(step, Step::NoPlan | Step::SignIn | Step::CouldNot | Step::NothingCounted | Step::Told | Step::HearsSignedOut));
+            assert!(answered || now.is_none(), "something is said before any answer: {path:?}");
+            *looked += 1;
+            walk(&after, depth - 1, path, looked);
+            path.pop();
+        }
+    }
+
+    /// Nothing comes under the field of a Thread and goes again as the answers come in: whatever the order, the line is never there for the moment before the first answer, and a press on the sign that asks again
+    /// never takes the line away while the question is out (`Sign in` stood, then `Reading…`, then `Sign in`).
+    #[test]
+    fn nothing_comes_under_the_field_and_goes_again_whatever_order_the_answers_come_in() {
+        let fresh = Agent { on: true, told: false, ask: Ask::Idle, outcome: None, signed_out: false };
+        assert_eq!(fresh.said_under_the_field(), None, "an agent that was never asked says nothing under the field");
+        assert_eq!(fresh.after(Step::Asked).said_under_the_field(), None, "and nothing while the first question is out");
+        let mut looked = 0;
+        walk(&fresh, 4, &mut Vec::new(), &mut looked);
+        assert_eq!(looked, (1..=4).map(|depth| STEPS.len().pow(depth)).sum::<usize>(), "every order of up to four steps was looked at");
     }
 
     #[test]

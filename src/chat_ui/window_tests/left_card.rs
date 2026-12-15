@@ -115,7 +115,6 @@ fn a_thread_with_plenty_left_has_the_plan_as_a_quiet_line_under_the_field_and_a_
         assert!(!boxes.contains_key("chat-plan-left"), "and no chip of the bar: {:?}", names_with(&boxes, "chat-plan"));
         let (line, field) = (boxes["chat-limits"], boxes["chat-field"]);
         assert!(line.1 >= field.1 + field.3 - 0.5, "the line stands under the field: {line:?} {field:?}");
-        assert!(line.2 >= 100.0 && line.2 <= 260.0, "a meter and two windows' words, not a bar across the pane: {line:?}");
         click_on(window, cx, "chat-limits");
     });
     step(cx, handle, |window, cx| {

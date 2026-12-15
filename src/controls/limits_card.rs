@@ -175,14 +175,65 @@ pub fn meter(part: &Part, width: Option<f32>, height: f32, on: Tone, theme: &The
         .child(div().h_full().w(gpui_kit::relative(part.shown_fill().clamp(0.0, 1.0))).shaped(Form::Round).bg(tone))
 }
 
-/// The windows that the agent told, the most used first and no more than `most` of them, each with its short name for the quiet line under the field (`5h`, `Week`, `Month`).
-/// Two windows that are as used as each other stand in the card's order. The line names the two that press, and the card that a press on it opens has all of them.
+/// The windows that the agent told, the most used first and no more than `most` of them, each with its short name (`5h`, `Week`, `Month`).
+/// Two windows that are as used as each other stand in the card's order. The quiet lines say the one that presses most (`headline`), and the card that a press on them opens has all of them.
 pub fn pressing(said: &Said, most: usize) -> Vec<(&'static str, &Part)> {
     let mut windows: Vec<(&'static str, &Part)> = told(said).into_iter().map(|(which, part)| (which.short(), part)).collect();
     // The sort is stable, so a tie keeps the card's order.
     windows.sort_by_key(|window| std::cmp::Reverse(window.1.percent));
     windows.truncate(most);
     windows
+}
+
+/// The figure of a window as the quiet lines of the plan say it (the foot of the tab list and the line under the field): what is used (`62%`), or what is left where the person asked the bars to say that
+/// (`38% left`, `limits_left`). The rule that draws a figure in the ink of a warning goes by what is used.
+pub fn figure(percent: u32, left: bool) -> String {
+    if left { tr_f!("{percent}% left", percent = 100u32.saturating_sub(percent)) } else { format!("{percent}%") }
+}
+
+/// The agent's mark for the quiet lines of the plan, flat as the marks of the list are: its logo at the small size of an icon in `ink`, or its letters at `size` where it has no logo.
+pub fn mark(who: &str, ink: Hsla, size: f32) -> AnyElement {
+    match crate::mark::auto_logo(who) {
+        Some(path) => crate::workspace::glyph(path, super::ICON_SMALL, ink).into_any_element(),
+        None => div().flex_none().text_size(px(size)).text_color(ink).child(SharedString::from(crate::rail::monogram(who))).into_any_element(),
+    }
+}
+
+/// What the quiet lines of the plan (the foot of the tab list, the line under the field) say of ONE agent: how much of the window that presses most is used, and how the plan stands by the worst of its
+/// windows, so that a window that is going faster than its time is not left unsaid where another is more used. None where no window was told.
+pub fn headline(said: &Said) -> Option<(u32, Level)> {
+    let &(_, tightest) = pressing(said, 1).first()?;
+    let level = told(said).into_iter().map(|(_, part)| Level::of(part)).fold(Level::Ok, |worst, level| match (worst, level) {
+        (Level::Danger, _) | (_, Level::Danger) => Level::Danger,
+        (Level::Warn, _) | (_, Level::Warn) => Level::Warn,
+        _ => Level::Ok,
+    });
+    Some((tightest.percent, level))
+}
+
+/// What resting the pointer on one of the quiet lines of the plan says of each window the agent told (the foot of the tab list, the line under the field): a line in the card's own words and the window's
+/// language (`5-hour limit: 85% used · Resets in 1h (13:58)`). The window is said used or left as the figure of the line says it (`block_words`), so that a tip never gives the number of the figure
+/// another meaning.
+pub fn window_lines(said: &Said, left: bool) -> Vec<String> {
+    told(said)
+        .into_iter()
+        .map(|(which, part)| {
+            let (head, _) = block_words(part, left);
+            let clock = if part.at.is_empty() { String::new() } else { format!(" ({})", part.at) };
+            format!("{}: {head} \u{b7} {}{clock}", which.title(), resets_words(part))
+        })
+        .collect()
+}
+
+/// How long ago the agent told the numbers, in the words the card's head has, where that is long ago.
+pub fn updated_line(said: &Said) -> Option<String> {
+    said.age().map(|ago| tr_f!("Updated {ago}", ago = ago))
+}
+
+/// The tooltip of one of the quiet lines of the plan: `title`, a small line under it for each window (`window_lines`), and last, under all of them, how long ago it was told (`updated_line`). A tip
+/// sets a newline as a space, so each window is a line of its own of the tip's small print, as the ring of the context has its figures.
+pub fn tip_of(title: String, said: &Said, left: bool, theme: Theme) -> impl Fn(&mut gpui_kit::Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static {
+    crate::widgets::tip_stack_of(vec![(SharedString::from(title), None)], window_lines(said, left), updated_line(said).map(SharedString::from), theme)
 }
 
 /// What a window's block says besides its name and when it resets: `42% used` over `58% remaining`, and where the person asked the bars to say what is left (`limits_left`), `58% left` over
@@ -518,7 +569,8 @@ mod tests {
     }
 
     #[test]
-    fn the_line_under_the_field_names_the_two_windows_that_press_most_and_the_card_order_breaks_a_tie() {
+    // MENDED to the new fact: the quiet lines say the window that presses most (`headline`); `pressing` still puts the windows most used first, and the card's order breaks a tie.
+    fn the_windows_that_press_most_come_most_used_first_and_the_card_order_breaks_a_tie() {
         let said = |five: Option<Part>, week: Option<Part>, month: Option<Part>| Said { five, week, month, resets: None, old: None };
         let names = |said: &Said| pressing(said, 2).iter().map(|(label, part)| format!("{label} {}", part.percent)).collect::<Vec<_>>();
         assert_eq!(names(&said(Some(part(46, Pace::On)), Some(part(71, Pace::On)), None)), ["Week 71", "5h 46"], "the week presses more, so it is first");
@@ -532,6 +584,36 @@ mod tests {
             "three windows are told and only the two that press are named"
         );
         assert_eq!(pressing(&said(Some(part(10, Pace::On)), Some(part(20, Pace::On)), None), 1).len(), 1);
+    }
+
+    #[test]
+    fn the_headline_is_the_window_that_presses_most_in_the_ink_of_the_worst_window_there_is() {
+        let said = |five: Option<Part>, week: Option<Part>, month: Option<Part>| Said { five, week, month, resets: None, old: None };
+        assert_eq!(headline(&said(Some(part(18, Pace::On)), Some(part(9, Pace::On)), None)), Some((18, Level::Ok)));
+        assert_eq!(headline(&said(Some(part(78, Pace::On)), Some(part(40, Pace::On)), None)), Some((78, Level::Warn)), "from three in four it warns");
+        assert_eq!(headline(&said(Some(part(60, Pace::On)), Some(part(95, Pace::On)), None)), Some((95, Level::Danger)));
+        // A window that is going faster than its time warns where another is more used: the figure is the tightest window's, the warning is the plan's.
+        assert_eq!(headline(&said(Some(part(20, Pace::Over)), Some(part(50, Pace::On)), None)), Some((50, Level::Warn)));
+        assert_eq!(headline(&said(Some(part(20, Pace::Over)), None, None)), Some((20, Level::Warn)));
+        assert_eq!(headline(&said(None, None, Some(part(8, Pace::On)))), Some((8, Level::Ok)));
+        assert_eq!(headline(&said(None, None, None)), None, "no window told, no figure");
+    }
+
+    #[test]
+    fn the_tip_says_each_window_in_the_cards_words_and_used_or_left_as_the_figure_does() {
+        let said = |old: Option<&str>| Said { five: Some(part(85, Pace::On)), week: Some(part(10, Pace::On)), month: None, resets: None, old: old.map(str::to_string) };
+        let used = window_lines(&said(None), false);
+        assert_eq!(used.len(), 2, "a line for each window that was told, and none for the one that was not: {used:?}");
+        assert!(used[0].starts_with("5-hour limit: 85% used") && used[0].contains("Resets in 3h 30m") && used[0].ends_with("(17:00)"), "{}", used[0]);
+        assert!(used[1].starts_with("Weekly limit: 10% used"), "{}", used[1]);
+        // Where the figure says what is left, so does the tip: the same number is never said as used by one and as left by the other.
+        let left = window_lines(&said(None), true);
+        assert!(left[0].starts_with("5-hour limit: 15% left") && left[1].starts_with("Weekly limit: 90% left"), "{left:?}");
+        assert!(!left.concat().contains("85%") && !used.concat().contains("15%"), "no window is said both ways");
+        // How long ago it was told stands in the words that the card's head has, and only where it is long ago.
+        assert_eq!(updated_line(&said(Some("as of 12m ago"))).as_deref(), Some("Updated 12m ago"));
+        assert_eq!(updated_line(&said(None)), None);
+        assert!(window_lines(&Said { five: None, week: None, month: None, resets: None, old: None }, false).is_empty(), "no window told, no line");
     }
 
     #[test]

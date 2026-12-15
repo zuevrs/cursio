@@ -287,8 +287,9 @@ impl Workspace {
         // row under it (`sidebar::CHIP_ROW`), and the ring is round the rows of the tabs that the keys walk, under both.
         let (top, chip) = (if self.list_head_concealed(width) { design::list_rest().min(bar_row()) } else { bar_row() }, self.list_chip_row(width));
         // The limits of the agents that have told stand over the foot (b2837, `list_limits.rs`): the ring ends over them as the rows do.
-        let column = (height - top - chip - sidebar::FOOT - list_limits::height(self.list_limit_lines().len()) - standing_strip::height(self.standing_lines().len())).max(0.0);
         let list = self.list_width(width);
+        let limit_rows = self.list_limit_rows(&self.list_limit_lines(), list, window);
+        let column = (height - top - chip - sidebar::FOOT - list_limits::height(limit_rows.len()) - standing_strip::height(self.standing_lines().len())).max(0.0);
         let rect = match ring.area {
             // The column of the tabs, or the drawer of a hidden list while it is up: at the edge the list stands at (`tabs_side`).
             Area::Rail if self.list_at_right() => Rect::new(width - list, top + chip, list, column),

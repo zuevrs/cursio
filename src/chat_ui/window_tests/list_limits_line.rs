@@ -43,10 +43,11 @@ fn the_line_under_the_field_stands_down_while_the_list_says_the_plan_and_is_ther
     assert!(boxes(cx, handle).contains_key("chat-limits"), "the list went away: the line is back");
 }
 
-/// The tab list draws numbers and nothing else, so how an agent stands where it has told nothing is said under the field of its own Thread: where it asks for a sign-in, and where it is simply not read
-/// yet. An agent that is off has no state said. (`Here::thread_says`)
+/// The tab list draws numbers and nothing else, so how an agent stands where it has told nothing is said under the field of its own Thread where the state holds: where it asks for a sign-in. Where it is
+/// simply not read yet nothing is said, for the first answer may be that it has no plan. An agent that is off has no state said. (`Here::thread_says`)
+// MENDED to the new fact: `Not read yet` was said under the field and went again when the answer was no plan; it is the moment before the first answer, and nothing is said for it.
 #[gpui_kit::test]
-fn an_agent_that_told_nothing_has_its_state_under_the_field_of_its_thread_and_one_that_is_off_has_none(cx: &mut TestAppContext) {
+fn an_agent_that_told_nothing_has_a_state_that_holds_under_the_field_of_its_thread_and_one_that_is_off_has_none(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let said = Event::User { text: "hello".into(), queued: false, files: Vec::new() };
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Codex"), Event::Settings { items: fixtures::learned(&fixtures::codex()) }, said]);
@@ -62,7 +63,11 @@ fn an_agent_that_told_nothing_has_its_state_under_the_field_of_its_thread_and_on
     here.set(crate::limits::at_hand::Here { signed_out: false, ..here.get() });
     pass(cx, handle, &view, 500);
     let found = boxes(cx, handle);
-    assert!(found.contains_key("chat-limits"), "not read yet and the list has no line for it: the Thread says so: {:?}", names_with(&found, "chat-limit"));
+    assert!(!found.contains_key("chat-limits"), "not read yet is the moment before the first answer, which may be no plan: nothing is said: {:?}", names_with(&found, "chat-limit"));
+
+    here.set(crate::limits::at_hand::Here { signed_out: true, ..here.get() });
+    pass(cx, handle, &view, 500);
+    assert!(boxes(cx, handle).contains_key("chat-limits"), "it asks for a sign-in again: said again");
 
     here.set(crate::limits::at_hand::Here { on: false, ..here.get() });
     pass(cx, handle, &view, 500);
