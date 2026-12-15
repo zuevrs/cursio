@@ -1223,6 +1223,12 @@ thread_local! {
     static BUILT_LABELS: std::cell::RefCell<Vec<(String, Vec<String>)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    /// The line that a word of a choice tells when it is rested on, as a page handed it to `choices_tipped`: the name of the row and the line, which the same window test holds up to the table.
+    static BUILT_TIPS: std::cell::RefCell<Vec<(String, &'static str)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// The choices of three words that fit a line (`controls::choice_shape`) and are a chip and a list all the same, as they were before the shape was decided from the words: the sentence under their title is
 /// long, and a track of their words took its room. The one thing here that a page still names by hand; it goes when a census of the drawn rows has measured which threes are wide.
 const LISTED_THREES: &[&str] = &["diff-colours", "update-automation"];
@@ -3408,6 +3414,10 @@ impl SettingsView {
         {
             BUILT_CHOICES.with(|built| built.borrow_mut().push((id.to_string(), options.len(), listed)));
             BUILT_LABELS.with(|built| built.borrow_mut().push((id.to_string(), options.iter().map(|(label, _)| label.to_string()).collect())));
+            // A list has no tips (its words are rows), so only a track's are told.
+            if !listed {
+                BUILT_TIPS.with(|built| built.borrow_mut().extend(tips.iter().map(|(_, words)| (id.to_string(), *words))));
+            }
         }
         if listed {
             let this = cx.entity();

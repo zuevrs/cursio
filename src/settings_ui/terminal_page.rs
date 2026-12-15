@@ -1278,7 +1278,7 @@ impl SettingsView {
                     let labels: Vec<&'static str> = config::SecureKeyboard::ALL.map(config::SecureKeyboard::label).to_vec();
                     let options = config::SecureKeyboard::ALL.map(|choice| (SharedString::from(tr!(choice.label())), choice)).to_vec();
                     let now = config::SecureKeyboard::of(config.secure_keyboard_entry, config.auto_secure_input);
-                    self.choices_tipped("secure-keyboard-entry", options, now, Pick::SecureKeyboardChoice, None, &[(1, SECURE_AT_PROMPTS)], &labels, cx)
+                    self.choices_tipped("secure-keyboard-entry", options, now, Pick::SecureKeyboardChoice, None, &[(1, tr!(SECURE_AT_PROMPTS))], &labels, cx)
                 },
             ),
             // The click is a Mac's Option and a PC's Alt like the key above it, and stands after the two rows that must follow Option as Meta (`secure_input_rows`).
