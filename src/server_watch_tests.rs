@@ -51,3 +51,48 @@ fn the_loop_that_looks_at_the_panes_ends_when_its_server_is_gone() {
     });
     assert!(waited_for(|| over.try_recv().is_ok()), "the loop returned when there was no server to look for");
 }
+/// How many lists of the programs that run the watch of `panes` panes takes in about `stay`, on the thread that runs it, and how long it ran for: every pane has this test's own program for
+/// its program (there is one in front of each, and no terminal to ask), and has printed `printed_ago` ago.
+#[cfg(windows)]
+fn lists_taken_by_a_watch(panes: u32, printed_ago: Duration, stay: Duration) -> (usize, Duration) {
+    let server = Server::new_test_server();
+    let inputs: Vec<_> = (0..panes).map(|at| server.add_test_pane_running(9300 + at, std::process::id())).collect();
+    for at in 0..panes {
+        lock(&server.pane(9300 + at).expect("the pane is there").inner).printed = Instant::now().checked_sub(printed_ago).expect("a clock that has run for a minute");
+    }
+    let (ended, counted) = mpsc::channel();
+    let watching = Arc::downgrade(&server);
+    let began = Instant::now();
+    std::thread::spawn(move || {
+        watch_panes(watching, None);
+        let _ = ended.send(procinfo::lists_taken_on_this_thread());
+    });
+    std::thread::sleep(stay);
+    let waited = began.elapsed();
+    drop(server);
+    let taken = counted.recv_timeout(crate::testkit::slack_for(Duration::from_secs(30))).expect("the watch ends with its server");
+    drop(inputs);
+    (taken, waited)
+}
+
+/// The ticks that a watch that ran for `waited` can have made: the first after 200 ms and the others 700 ms apart, and one more that was under way when its server was let go of.
+#[cfg(windows)]
+fn most_ticks_in(waited: Duration) -> usize {
+    usize::try_from(waited.as_millis() / u128::from(pace::TICK_MS)).unwrap_or(usize::MAX) + 2
+}
+
+#[cfg(windows)]
+#[test]
+fn the_watch_of_ten_panes_that_print_reads_the_list_of_programs_once_for_a_tick_and_not_for_each_pane() {
+    let (taken, waited) = lists_taken_by_a_watch(10, Duration::ZERO, Duration::from_millis(2500));
+    let most = most_ticks_in(waited);
+    assert!(taken >= 1, "the first tick looks at every pane");
+    assert!(taken <= most, "{taken} lists of the programs in {waited:?} (at most {most} ticks, one list each): ten panes were looked at twice a tick");
+}
+
+#[cfg(windows)]
+#[test]
+fn the_watch_of_ten_quiet_panes_reads_the_list_of_programs_once_and_then_takes_what_that_look_found() {
+    let (taken, waited) = lists_taken_by_a_watch(10, Duration::from_secs(60), Duration::from_millis(2500));
+    assert_eq!(taken, 1, "one list for the first tick, which looks at every pane, and none for the ticks of quiet that follow it (in {waited:?})");
+}

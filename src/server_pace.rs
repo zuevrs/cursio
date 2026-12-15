@@ -1,6 +1,6 @@
 //! How often `watch_panes` looks at the program in front of each pane. The look is the dear part of its visit: on a Unix it reads the foreground group of the
-//! pane, the name of the program and its folder from the system, and on Windows it lists every program that runs, once for each pane, at every tick, whatever
-//! the panes do.
+//! pane, the name of the program and its folder from the system, and on Windows it lists every program that runs (`procinfo::Listed`): once for a tick that looks, whatever
+//! the number of panes, and not at all on a tick that does not (it was once for each pane, twice, at every tick, whatever the panes did).
 //!
 //! While any pane is not quiet the watch looks at every pane at every tick, as it always did. While every pane is quiet it looks at one tick in `QUIET_TICKS`
 //! and takes what that look found for the ticks between (`Fronts`), so a program that starts in a quiet pane is seen up to `QUIET_TICKS` ticks later: twenty-one

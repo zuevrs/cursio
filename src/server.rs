@@ -7173,7 +7173,8 @@ fn watch_panes(watching: std::sync::Weak<Server>, rounds: Option<Housekeeping>) 
     let mut ports_looks: HashMap<u32, PortsLook> = HashMap::new();
     // The program in front of each pane and its folder, as the last look found them: every pane is looked at on each tick while any is not quiet, and while all are one tick in thirty
     // looks and the others take what was kept (`server_pace`).
-    let mut fronts: pace::Fronts<(String, Option<String>)> = pace::Fronts::new();
+    // And the group in front of each pane where the look finds it with the program (a Windows: `procinfo::Front::group`), kept with them so that a tick that does not look does not read the system for it either.
+    let mut fronts: pace::Fronts<(String, Option<String>, Option<i32>)> = pace::Fronts::new();
     loop {
         std::thread::sleep(Duration::from_millis(pause));
         pause = pace::TICK_MS;
@@ -7207,6 +7208,8 @@ fn watch_panes(watching: std::sync::Weak<Server>, rounds: Option<Housekeeping>) 
             })
             .collect();
         fronts.tick(every_pane_is_quiet, |id| panes.iter().any(|pane| pane.id == id));
+        // What a Windows reads to find the program in front of a pane is the list of every program on the computer: read once for this tick, by the first look that needs it, and not once for each pane.
+        let mut listed = procinfo::Listed::default();
         for (pane, (over, watched, says_its_own)) in panes.iter().zip(shown) {
             if over {
                 continue;
@@ -7223,8 +7226,9 @@ fn watch_panes(watching: std::sync::Weak<Server>, rounds: Option<Housekeeping>) 
             let fd = terminal_fd(pane);
             // The look at the program in front and at the folder is made on a tick that looks, and on one that does not (every pane is quiet) what the last look found is taken: the rest of
             // the visit is made as it always was (`pace::Fronts`).
-            let Some((process, cwd)) = fronts.of(pane.id, || {
-                let (process, cwd) = procinfo::foreground(fd, looked.entry(pane.id).or_default())?;
+            let Some((process, cwd, group)) = fronts.of(pane.id, || {
+                let front = listed.front(fd, looked.entry(pane.id).or_default())?;
+                let (process, cwd) = (front.name, front.cwd);
                 // While an agent is in front of the shell that a person began, the folder of the pane is the shell's: an agent can move its own process (omp
                 // from the home folder went to `/tmp`, b714) and say nothing of where its Thread is. A pane made with an agent's own command has no such shell
                 // and keeps the folder of the program in front (`pane_folder::to_tell`, b712).
@@ -7235,7 +7239,7 @@ fn watch_panes(watching: std::sync::Weak<Server>, rounds: Option<Housekeeping>) 
                 };
                 let cwd = pane_folder::to_tell(&process, cwd, shells_folder, pane.started_as_agent);
                 let cwd = if cfg!(windows) && cwd.is_none() { shells_folder() } else { cwd };
-                Some((process, cwd.map(|dir| dir.to_string_lossy().into_owned())))
+                Some((process, cwd.map(|dir| dir.to_string_lossy().into_owned()), front.group))
             }) else {
                 continue;
             };
@@ -7252,8 +7256,8 @@ fn watch_panes(watching: std::sync::Weak<Server>, rounds: Option<Housekeeping>) 
                 procinfo::listening_ports(pane.pid as i32)
             });
             // The shell is in front again: whatever agent said how it was,
-            // it is gone.
-            let at_the_prompt = procinfo::foreground_group(fd) == Some(pane.pid as i32);
+            // it is gone. A Windows has the group in what its look found (or kept), a Unix asks its terminal.
+            let at_the_prompt = group.or_else(|| procinfo::foreground_group(fd)) == Some(pane.pid as i32);
             // Whether the program waits for a password: its echo is off while the line is read. One read of the pty's settings, with no lock.
             let password = pty::waits_for_a_password(&pane.master);
             // In front is not enough: a shell that still reads its startup files is in front too, with the terminal as the system made it

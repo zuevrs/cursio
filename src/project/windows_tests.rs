@@ -60,6 +60,29 @@ fn a_program_that_a_pane_started_can_be_stopped_from_the_list_and_nothing_else_c
     assert!(stopped.is_ok() && ended, "the program was stopped: {stopped:?}");
 }
 
+#[cfg(windows)]
+#[test]
+fn whether_a_program_still_runs_is_asked_of_the_program_and_not_of_the_list_of_every_program() {
+    // The window asks this five times a second, on its own thread, for as long as a program that it told to stop is still there.
+    let mut child = a_program_that_waits();
+    let started = child.id();
+    let before = crate::procinfo::lists_taken_on_this_thread();
+    let runs = (0..5).all(|_| is_running(started));
+    let lists = crate::procinfo::lists_taken_on_this_thread() - before;
+    let _ = child.kill();
+    let _ = child.wait();
+    drop(child);
+    assert!(runs, "the program that waits runs");
+    assert_eq!(lists, 0, "five looks at a program that runs read the list of every program on the computer {lists} times");
+    // Once it has ended and nothing holds it, the system has no task for it.
+    let until = std::time::Instant::now() + crate::testkit::slack_for(std::time::Duration::from_secs(10));
+    while is_running(started) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!is_running(started), "and a program that has ended is not said to run");
+    assert!(!is_running(0), "the number 0 is no program");
+}
+
 #[test]
 fn the_programs_that_a_number_started_are_read_from_the_list_of_programs_and_none_is_its_own_child() {
     let rows = |list: &[(u32, u32, &str)]| list.iter().map(|(pid, parent, name)| (*pid, *parent, name.to_string())).collect::<Vec<_>>();

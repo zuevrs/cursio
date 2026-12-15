@@ -11,7 +11,7 @@ use crate::sessions::Product;
 pub(crate) mod adapter_words;
 pub(crate) mod ended;
 // The rest of what `ended` and `errors_form` offer is named by the window's `chat_states`, which draws it, so that a build with no window carries no name that it has no use for.
-pub use ended::{DeadEnd, DeadEndButton, Ended, ended_reason, install_line_of, LOST_WAY_BACK, NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN};
+pub use ended::{DeadEnd, DeadEndButton, Ended, ended_reason, install_line_of, NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN};
 // Only a test of the window asks for this one, through `chat_states`, so a build that has no tests does not use it.
 #[allow(unused_imports)]
 pub use ended::state_buttons_of;

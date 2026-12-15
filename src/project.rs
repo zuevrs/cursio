@@ -1087,8 +1087,18 @@ pub fn stop_processes(shell_pid: u32, pids: &[u32], force: bool) -> Result<(), S
 }
 
 /// Whether a process still runs: the system has a task for it (a process that ended and was not yet reaped has none).
+#[cfg(not(windows))]
 pub fn is_running(pid: u32) -> bool {
     proc_stat_of(pid, 0).is_some()
+}
+
+/// Whether a process still runs. The window asks this five times a second, on its own thread, for as long as a program that it told to stop is still there (`workspace::proc_card`), and a Windows
+/// that is asked by the list of every program on the computer takes milliseconds of the processor to read it: the program is asked after by its number (`os_process::seen`), which says that one that
+/// ended and that something still holds open has ended. The list is read only where the system gives no answer for the number.
+#[cfg(windows)]
+pub fn is_running(pid: u32) -> bool {
+    let Some(number) = i32::try_from(pid).ok().filter(|number| *number > 0) else { return false };
+    crate::os_process::seen(number).unwrap_or_else(|| proc_stat_of(pid, 0).is_some())
 }
 
 // ---- the command ------------------------------------------------------------------------------------------------------

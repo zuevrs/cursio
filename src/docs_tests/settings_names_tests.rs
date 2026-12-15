@@ -20,7 +20,7 @@ fn said() -> BTreeSet<String> {
 fn named(line: &str) -> Vec<&str> {
     let ticks: Vec<usize> = line.match_indices('`').map(|(at, _)| at).collect();
     let mut found = Vec::new();
-    for pair in ticks.chunks_exact(2) {
+    for pair in ticks.as_chunks::<2>().0 {
         let (before, title, after) = (&line[..pair[0]], &line[pair[0] + 1..pair[1]], &line[pair[1] + 1..]);
         let has = ["has the row ", "has the switch ", "has the stepper ", "has the choice "].iter().any(|words| before.ends_with(words));
         let after_page = before

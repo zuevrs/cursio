@@ -147,11 +147,17 @@ fn a_stop_ends_the_shell_that_the_turn_started_with_what_it_ran_and_leaves_what_
     let (agent, rx, _held) = stand_in("tree-windows-stop");
     wait_ready(&rx);
     let pid = agent.pid;
-    let helper_pid = crate::procinfo::descendants(pid as u32)
-        .into_iter()
-        .map(|(number, _)| number as i32)
-        .find(|number| crate::procinfo::comm_of(*number).as_deref() == Some("ping"))
-        .expect("the helper that the agent started is there");
+    // The helper began a moment before the stand-in said that it was ready, and a look leaves out a program that began at or after the moment it asked (`descendants`: it may be one that
+    // has the number of another), so the first look can miss it and the next finds it.
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+    let helper_pid = loop {
+        let found = crate::procinfo::descendants(pid as u32).into_iter().map(|(number, _)| number as i32).find(|number| crate::procinfo::comm_of(*number).as_deref() == Some("ping"));
+        match found {
+            Some(found) => break found,
+            None if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+            None => panic!("the helper that the agent started is there"),
+        }
+    };
     let helper = Seen::of(tree::Proc { pid: helper_pid, began: crate::procinfo::started_secs(helper_pid).expect("the helper is there") });
     let before = tree::snapshot(pid).expect("the agent is there");
 

@@ -77,7 +77,8 @@ fn entry_of(top: &Path, name: &str) -> Entry {
 fn a_task_that_holds_what_a_person_would_miss_is_not_taken_by_a_clean_up_that_nobody_watches() {
     let Some((dir, top)) = project("door", ".env\n*.sqlite3\nnotes.txt\ntarget/\nnode_modules/\n") else { return };
     // The name of the Task, what it holds that git ignores, and how many of those files a person would miss.
-    let table: [(&str, &[(&str, &str)], usize); 6] = [
+    type Case = (&'static str, &'static [(&'static str, &'static str)], usize);
+    let table: [Case; 6] = [
         ("setting", &[(".env", "TOKEN=1\n")], 1),
         ("database", &[("data/dev.sqlite3", "rows")], 1),
         ("note", &[("notes.txt", "mine\n")], 1),

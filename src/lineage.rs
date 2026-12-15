@@ -288,6 +288,7 @@ impl Lineage {
 
     /// The memory of a server that takes the place of another build of itself with every pane still running (`server_swap`): what the file says, as it says it, with the run and the helpers that are open left
     /// as they are, for the panes that they are of did not end and the numbers are the same. Nothing is turned into `Lost`, and the run is not counted up.
+    #[cfg(unix)]
     pub fn load_carrying(path: &Path) -> (Lineage, Read) {
         Lineage::read_file(path, HELD_FOR)
     }

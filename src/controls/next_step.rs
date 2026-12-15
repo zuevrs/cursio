@@ -14,6 +14,9 @@ const KEY_TEXT: f32 = 11.0;
 /// The room between the sentence and the action under it.
 const GAP: f32 = crate::design::XS;
 
+/// What a press on the action does.
+type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
 /// The one thing that can be done: the name a scripted run knows it by, its words, the picture before them, the key of the same thing where it has one, and what a press does.
 struct Action {
     name: SharedString,
@@ -21,7 +24,7 @@ struct Action {
     icon: &'static str,
     keys: Option<&'static str>,
     tip: Option<SharedString>,
-    on_click: Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
+    on_click: OnClick,
 }
 
 /// An empty place: its sentence, and the action under it when there is one.

@@ -158,6 +158,7 @@ impl Server {
     }
 
     /// `remember_in` for a server that takes the place of another build of itself with the panes still running: the helpers that were open stay open (`Lineage::load_carrying`).
+    #[cfg(unix)]
     pub(super) fn remember_carrying(&self, dir: &std::path::Path) -> lineage::Read {
         self.remember_from(dir, Lineage::load_carrying)
     }

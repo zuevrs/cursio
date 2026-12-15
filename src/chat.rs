@@ -1236,7 +1236,7 @@ pub(crate) fn compact(count: u64) -> String {
         0..=999 => count.to_string(),
         1000..=99_999 => trimmed(count as f64 / 1000.0, "k"),
         100_000..=999_499 => format!("{}k", (count + 500) / 1000),
-        1_000_000..=99_999_999 | 999_500..=999_999 => trimmed(count as f64 / 1_000_000.0, "M"),
+        999_500..=99_999_999 => trimmed(count as f64 / 1_000_000.0, "M"),
         _ => format!("{}M", (u128::from(count) + 500_000) / 1_000_000),
     }
 }

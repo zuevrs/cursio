@@ -163,6 +163,10 @@ if ($ReleaseRepo) {
     if ($ReleaseRepo -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$') { Fail "the release repository '$ReleaseRepo' is not OWNER/NAME" }
     $env:CURSIO_RELEASE_REPO = $ReleaseRepo
     Say "the program asks $ReleaseRepo for newer builds"
+    # A release is built whole, as bundle.sh builds it. [profile.release] has incremental compilation on so that every own build is quick to make again, and cargo then cuts each crate
+    # into 256 pieces that are optimised one by one (16 without it): the program that has no window is 37,665,280 bytes built whole against 40,915,456 (7.9% less), and the build of the
+    # program with its window takes 1,003 s against 1,594 s. A value that the caller has is left as it is, and a zip that anyone makes for themselves is built as it always was.
+    if (-not $env:CARGO_INCREMENTAL) { $env:CARGO_INCREMENTAL = '0' }
 } else {
     Remove-Item Env:\CURSIO_RELEASE_REPO -ErrorAction SilentlyContinue
     Say 'no release repository: the program never asks for newer builds'

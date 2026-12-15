@@ -109,6 +109,7 @@ impl Server {
     }
 
     /// `workflows_in` for a server that takes the place of another build of itself with the panes still running: a run that worked goes on (`Runs::load_carrying`).
+    #[cfg(unix)]
     pub(super) fn workflows_carrying(&self, dir: &std::path::Path) -> crate::lineage::Read {
         self.workflows_from(dir, Runs::load_carrying)
     }

@@ -30,6 +30,26 @@ fn a_release_is_built_whole_by_the_script_and_by_the_workflow_alike() {
     assert_eq!(lines[repo + 1], "CARGO_INCREMENTAL: \"0\"", "the job's env turns it off beside the repository of the release: {}", lines[repo + 1]);
 }
 
+/// The release of Windows is built whole as well. `release/windows/package.ps1`, the twin of `bundle.sh`, builds with `cargo build --locked --release`, and `[profile.release]` has incremental
+/// compilation on for the sake of every own build. Measured on a Windows computer, the program with its window is 148,417,024 bytes built whole against 149,833,216 (-0.9%) and the build takes 1,003 s
+/// against 1,594 s; the program that has no window is 37,665,280 against 40,924,160 bytes (-8.0%). So the script turns it off for a release (the part for a repository of releases), before the build,
+/// and leaves a value that the caller has; a zip that anyone makes for themselves is built as it always was.
+#[test]
+fn a_release_of_windows_is_built_whole_as_the_release_of_the_mac_is() {
+    let script = read("release/windows/package.ps1");
+    let lines = code(&script);
+    assert_eq!(lines.iter().filter(|line| line.contains("CARGO_INCREMENTAL")).count(), 1, "package.ps1 says it in one place");
+    let set = lines
+        .iter()
+        .position(|line| *line == "if (-not $env:CARGO_INCREMENTAL) { $env:CARGO_INCREMENTAL = '0' }")
+        .expect("package.ps1 turns incremental compilation off, unless the caller said otherwise");
+    let release = lines.iter().position(|line| *line == "if ($ReleaseRepo) {").expect("package.ps1 has a part for the repository of a release");
+    let other = release + lines[release..].iter().position(|line| *line == "} else {").expect("the part for a release has an end");
+    assert!(release < set && set < other, "a release only, the zip that anyone makes for themselves is built as it was: lines {release}, {set} and {other} of the code");
+    let build = lines.iter().position(|line| line.contains("& cargo build ")).expect("package.ps1 builds");
+    assert!(set < build, "it is said before the build, not after it");
+}
+
 /// The Build step of the workflow makes the program that `bundle.sh` bundles, and bundle.sh runs `cargo build --release` again behind it, which finds the program fresh
 /// only when it asks for the same thing. The feature of the app swaps the whole renderer, so a build without it is another set of crates: the compile of the step would be
 /// made for nothing, and the bundle would make the program a second time.

@@ -44,7 +44,7 @@ pub use crate::thread_states::ended::{
     NotBroughtBack, Why, action_here, plain_here, ended_from_log, ended_from_log_among, end_thread_among, install_note_of, install_words_of,
     command_for_reason, dead_end_buttons, is_ended_item, is_ended_note, keep_last_two, node_is_missing, not_brought_back_events, not_installed_reason, screen_program_missing,
     screen_program_missing_among, who_of_command,
-    ended_details_in, reads_in_words, asked_folder_gone, not_started_in, not_started_line, tell_not_started, end_thread_kept, ended_again,
+    ended_details_in, reads_in_words, asked_folder_gone, not_started_in, not_started_line, tell_not_started, end_thread_kept, ended_again, LOST_WAY_BACK,
 };
 pub use crate::thread_states::errors_form::request_id_of as extract_request_id;
 pub use crate::thread_states::start::{Start, StartFacts};

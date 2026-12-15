@@ -521,22 +521,27 @@ fn is_in_a_pane(seen: &Seen, by_pid: &BTreeMap<i32, &Seen>, panes: &[i32]) -> bo
 
 /// The processes under `root` (the program that the engine started): what it started, and what is in its group, which is where a job whose
 /// parent ended stays (the agent has a group of its own, `os_process::own_group`). `root` itself is not one of them.
+///
+/// A Windows says what runs under a program, who started each and what each is called only by the list of every program on the computer, which takes milliseconds of the processor
+/// to read. This is done for every Thread that a window shows, every second and a half, so the list is read ONCE for the look (`procinfo::Listed`) and not once for each program
+/// in the tree and twice for each program found.
 pub fn scan(root: i32) -> Vec<Seen> {
-    let mut pids: Vec<i32> = procinfo::child_tree(root).into_iter().filter_map(|pid| i32::try_from(pid).ok()).collect();
-    for member in procinfo::group_members(root) {
+    let mut listed = procinfo::Listed::default();
+    let mut pids: Vec<i32> = listed.child_tree(root).into_iter().filter_map(|pid| i32::try_from(pid).ok()).collect();
+    for member in listed.group_members(root) {
         if member != root && !pids.contains(&member) {
             pids.push(member);
         }
     }
     pids.truncate(MOST_SEEN);
-    pids.into_iter().filter_map(read).collect()
+    pids.into_iter().filter_map(|pid| read(pid, &mut listed)).collect()
 }
 
-/// One process, or none when it is gone, is not ours to read, or says nothing of what it is.
-fn read(pid: i32) -> Option<Seen> {
+/// One process, or none when it is gone, is not ours to read, or says nothing of what it is. `listed` is the list of the programs that this look reads from.
+fn read(pid: i32, listed: &mut procinfo::Listed) -> Option<Seen> {
     let started = procinfo::started_secs(pid)?;
     // Windows tells no arguments of another program (`process_args`), so a program there that would have no row at all is named by what the system calls it (`ping`, `node`).
-    let args = procinfo::process_args(pid).or_else(|| if cfg!(windows) { procinfo::comm_of(pid).map(|name| vec![name]) } else { None })?;
+    let args = procinfo::process_args(pid).or_else(|| if cfg!(windows) { listed.comm_of(pid).map(|name| vec![name]) } else { None })?;
     // The holder that Cursio keeps in an agent's group (`os_process::guard_group_gently`) is a member of it and no job of the agent's: a person is not told of it,
     // and it does not keep the computer awake.
     if crate::os_process::is_holder(&args) {
@@ -548,7 +553,7 @@ fn read(pid: i32) -> Option<Seen> {
     }
     let folder = procinfo::cwd_of(pid).map(|path| path.display().to_string());
     let tail = procinfo::output_file(pid).map(|path| last_lines(&path)).unwrap_or_default();
-    Some(Seen { pid, ppid: procinfo::parent_of(pid).unwrap_or(0), started, name, folder, tail })
+    Some(Seen { pid, ppid: listed.parent_of(pid).unwrap_or(0), started, name, folder, tail })
 }
 
 /// What a person calls a program that started with `args`: its name, and for a runner that says nothing by itself (`npm`, `cargo`) what it was

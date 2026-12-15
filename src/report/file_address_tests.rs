@@ -1,5 +1,6 @@
 //! The home folder of a person, as a file address spells it (`file:///Users/anna/x`): it is hidden there as it is in a plain path, and the folders that only look like it stay.
 
+#[cfg(unix)]
 use super::*;
 
 /// A line, the home that it is taken through, what must not be left in it and what must stay. (The homes are those of a Unix: a home that is not rooted, as these are not on

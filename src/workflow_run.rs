@@ -382,6 +382,7 @@ impl Runs {
 
     /// The runs of a server that takes the place of another build of itself with every pane still running (`server_swap`): what the file says, with a run that works still working and its agent still in
     /// the pane that it was in (the pane numbers are the same), where a start over the file interrupts it.
+    #[cfg(unix)]
     pub fn load_carrying(path: &Path) -> (Runs, lineage::Read) {
         let (mut runs, read) = Runs::read_file(path, HELD_FOR);
         for run in runs.runs.iter_mut().filter(|run| run.state == State::Running) {

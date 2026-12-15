@@ -50,6 +50,18 @@ impl Drop for HomePin {
     }
 }
 
+#[cfg(all(test, windows))]
+std::thread_local! {
+    /// How many lists of the programs that run this test thread has had of the system (`windows_list::processes`).
+    static LISTS_TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many lists of the programs that run the calling thread has had of the system so far: what a test of the watch of the panes counts, on the thread that runs it.
+#[cfg(all(test, windows))]
+pub(crate) fn lists_taken_on_this_thread() -> usize {
+    LISTS_TAKEN.with(std::cell::Cell::get)
+}
+
 /// Whether a `HomePin` is held on this test thread: a window test that took a home of its own before it opened its window keeps it (`probe::lock_window`).
 #[cfg(test)]
 pub(crate) fn home_is_pinned_in_test() -> bool {
@@ -540,12 +552,175 @@ pub fn foreground(master_fd: i32, last: &mut Looked) -> Option<(String, Option<P
 /// What runs in front of a Windows pane: the deepest program under the pane's own (`front_of`), by the name of its file with no `.exe`
 /// (`program_name`), which a tab and the rail say. The folder is not told here (a shell says its own, `marks`, and the one that says none is asked
 /// for its folder by the server, `cwd_of`). `shell` is the number of the pane's program, in the place of the descriptor of a Unix; `None` for a number that no program has.
-#[cfg(windows)]
+/// Only the tests ask it alone: the server asks through `Listed::front`.
+#[cfg(all(windows, test))]
 pub fn foreground(shell: i32, last: &mut Looked) -> Option<(String, Option<PathBuf>)> {
     let rows = windows_list::processes();
     let front = front_of(u32::try_from(shell).ok()?, &rows, windows_list::started)?;
     let name = last.name_of(Pid::try_from(front.pid).ok()?, &front.exe, Instant::now(), || program_name(&front.exe));
     Some((name, None))
+}
+
+/// What one look at the program in front of a pane finds (`Listed::front`).
+pub struct Front {
+    /// The name of the program, as `foreground` tells it.
+    pub name: String,
+    /// Its folder, where the look tells one (a Windows does not: a shell says its own).
+    pub cwd: Option<PathBuf>,
+    /// What `foreground_group` says of the pane, where the same look finds it: a Windows takes it out of the list that the look read, and asking again would read the list again.
+    /// A Unix says `None` here and asks its terminal when it wants the group, which is one system call.
+    pub group: Option<i32>,
+}
+
+/// The list of the programs that run, taken once for a tick of the watch of the panes (`server::watch_panes`) and used by the look at every pane in that tick. A Windows has no
+/// terminal to ask which program is in front: each look reads the list of every program on the computer, which is milliseconds of the processor on a computer that runs three
+/// hundred programs and more on one that runs more, and a look at each of ten panes, twice, at every tick, was twenty of those a tick for panes that did nothing. A Unix asks its
+/// terminal, and what this holds there is nothing.
+///
+/// The same goes for a look at a tree of programs (`running::scan`, what an agent left running): a Windows says what a program started, who started it and what it is only by that
+/// list, so a walk down a tree of seven programs, and then two questions for each program found, read the list of every program on the computer seven times and fourteen more. One
+/// look takes one `Listed` and asks it all. A Unix asks the system for each, and the questions are the same. A test counts the places that read the list at all
+/// (`list_once_tests::READS_THE_LIST`), so that a new one is asked whether it reads for a whole look or for each item of one.
+#[derive(Default)]
+pub struct Listed {
+    #[cfg(any(windows, test))]
+    rows: Option<Vec<Row>>,
+}
+
+impl Listed {
+    /// What `foreground` finds in front of the pane whose program is `shell`, and the group in front with it, from the list of this tick (read now if no look of the tick has read it).
+    #[cfg(windows)]
+    pub fn front(&mut self, shell: i32, last: &mut Looked) -> Option<Front> {
+        self.front_in(windows_list::processes, windows_list::started, shell, last)
+    }
+
+    /// What `foreground` finds in front of the pane whose terminal is `master_fd`.
+    #[cfg(unix)]
+    pub fn front(&mut self, master_fd: i32, last: &mut Looked) -> Option<Front> {
+        let (name, cwd) = foreground(master_fd, last)?;
+        Some(Front { name, cwd, group: None })
+    }
+
+    /// The look of a Windows, over the way the list is read (`take`, called at most once for this value) and the way a program's start is told, so that a test says both.
+    #[cfg(any(windows, test))]
+    fn front_in(&mut self, take: impl FnOnce() -> Vec<Row>, started: impl Fn(u32) -> Option<u64>, shell: i32, last: &mut Looked) -> Option<Front> {
+        let root = u32::try_from(shell).ok()?;
+        let rows = self.rows.get_or_insert_with(take);
+        let front = front_of(root, rows, started)?;
+        let name = last.name_of(Pid::try_from(front.pid).ok()?, &front.exe, Instant::now(), || program_name(&front.exe));
+        Some(Front { name, cwd: None, group: i32::try_from(front.pid).ok() })
+    }
+
+    /// The programs under `root` (`child_tree`), asked of this list: it is read now if nothing has read it, and is not read again for the next question.
+    pub fn child_tree(&mut self, root: Pid) -> Vec<u32> {
+        if root <= 0 {
+            return Vec::new();
+        }
+        self.tree(root).into_iter().skip(1).filter_map(|pid| u32::try_from(pid).ok()).collect()
+    }
+
+    /// The program that started `pid` (`parent_of`), asked of this list.
+    pub fn parent_of(&mut self, pid: Pid) -> Option<Pid> {
+        #[cfg(windows)]
+        {
+            self.parent_in(windows_list::processes, windows_list::started, pid)
+        }
+        #[cfg(unix)]
+        {
+            parent_of(pid)
+        }
+    }
+
+    /// What the program `pid` is called (`comm_of`), asked of this list.
+    pub fn comm_of(&mut self, pid: Pid) -> Option<String> {
+        #[cfg(windows)]
+        {
+            self.comm_in(windows_list::processes, pid)
+        }
+        #[cfg(unix)]
+        {
+            comm_of(pid)
+        }
+    }
+
+    /// The programs of the group `group` (`group_members`), asked of this list where a console host is to be told from a program. A group that nobody holds takes no list.
+    pub fn group_members(&mut self, group: Pid) -> Vec<Pid> {
+        #[cfg(windows)]
+        {
+            if group <= 0 {
+                return Vec::new();
+            }
+            let members = crate::os_process::held_group_members(group);
+            self.group_in(windows_list::processes, members)
+        }
+        #[cfg(unix)]
+        {
+            group_members(group)
+        }
+    }
+
+    /// `root` and what runs under it, nearest first (`tree_of`): a Windows walks it in this list, a Unix asks the system for the children of each program.
+    fn tree(&mut self, root: Pid) -> Vec<Pid> {
+        #[cfg(windows)]
+        {
+            self.tree_in(windows_list::processes, root)
+        }
+        #[cfg(unix)]
+        {
+            tree_of(root, children_of)
+        }
+    }
+
+    /// `tree` over the way the list is read (`take`, called at most once for this value), so that a test says it.
+    #[cfg(any(windows, test))]
+    fn tree_in(&mut self, take: impl FnOnce() -> Vec<Row>, root: Pid) -> Vec<Pid> {
+        let rows: &[Row] = self.rows.get_or_insert_with(take);
+        tree_of(root, |pid| children_in(rows, pid))
+    }
+
+    /// The program that started `pid`, as the list says it: none for a number that is in no list. A number is given to another program when one ends, so a parent that began AFTER
+    /// its child is not the program that started it (its number was taken since): none then. Where the time of either cannot be asked (a program of another user), the list is
+    /// believed. Over the way the list is read and the way a program's start is told (`started`).
+    #[cfg(any(windows, test))]
+    fn parent_in(&mut self, take: impl FnOnce() -> Vec<Row>, started: impl Fn(u32) -> Option<u64>, pid: Pid) -> Option<Pid> {
+        let pid = u32::try_from(pid).ok().filter(|pid| *pid > 0)?;
+        let parent = self.rows.get_or_insert_with(take).iter().find(|row| row.pid == pid)?.parent;
+        if parent == 0 || parent == pid {
+            return None;
+        }
+        if let (Some(child_began), Some(parent_began)) = (started(pid), started(parent))
+            && parent_began > child_began
+        {
+            return None;
+        }
+        Pid::try_from(parent).ok()
+    }
+
+    /// What the list calls the program `pid` runs, as a person says it (`program_name`): none for a number that is in no list.
+    #[cfg(any(windows, test))]
+    fn comm_in(&mut self, take: impl FnOnce() -> Vec<Row>, pid: Pid) -> Option<String> {
+        let pid = u32::try_from(pid).ok().filter(|pid| *pid > 0)?;
+        self.rows.get_or_insert_with(take).iter().find(|row| row.pid == pid).map(|row| program_name(&row.exe))
+    }
+
+    /// The programs among `members` (what the job that holds a group has) that are no console host, which the system started beside a program and nobody runs. No members
+    /// take no list.
+    #[cfg(any(windows, test))]
+    fn group_in(&mut self, take: impl FnOnce() -> Vec<Row>, members: Vec<Pid>) -> Vec<Pid> {
+        if members.is_empty() {
+            return members;
+        }
+        let rows: &[Row] = self.rows.get_or_insert_with(take);
+        let is_host = |pid: u32| rows.iter().any(|row| row.pid == pid && is_console_host(&row.exe));
+        members.into_iter().filter(|member| u32::try_from(*member).is_ok_and(|pid| !is_host(pid))).take(TREE_MOST).collect()
+    }
+}
+
+/// What a program started, as the list `rows` says it: the programs whose parent it is.
+#[cfg(any(windows, test))]
+fn children_in(rows: &[Row], pid: Pid) -> Vec<Pid> {
+    let Ok(parent) = u32::try_from(pid) else { return Vec::new() };
+    rows.iter().filter(|row| row.parent == parent && row.pid != parent).filter_map(|row| Pid::try_from(row.pid).ok()).collect()
 }
 
 /// One program of the list that Windows gives of the programs that run: its number, the number of the program that started it, and the name of
@@ -734,6 +909,8 @@ mod windows_list {
 
     /// Every program that runs, as the system lists them now: none where the list cannot be had.
     pub fn processes() -> Vec<Row> {
+        #[cfg(test)]
+        super::LISTS_TAKEN.with(|taken| taken.set(taken.get() + 1));
         // SAFETY: a flag and a zero, which asks for the list of every program.
         let snapshot = unsafe { CreateToolhelp32Snapshot(SNAPSHOT_OF_PROGRAMS, 0) };
         if snapshot.is_null() || snapshot as isize == -1 {
@@ -925,20 +1102,10 @@ pub fn tty_of(pid: Pid) -> Option<u64> {
 
 /// The program that started `pid`, as the system's list of programs says it (`windows_list::processes`): none for a number that is in no list. A number is given to another program
 /// when one ends, so a parent that began AFTER its child is not the program that started it (its number was taken since): none then. Where the time of either cannot be asked
-/// (a program of another user), the list is believed.
-#[cfg(windows)]
+/// (a program of another user), the list is believed. A look that asks this of several programs takes the list once (`Listed::parent_of`), and only the tests ask it alone.
+#[cfg(all(windows, test))]
 pub fn parent_of(pid: Pid) -> Option<Pid> {
-    let pid = u32::try_from(pid).ok().filter(|pid| *pid > 0)?;
-    let parent = windows_list::processes().iter().find(|row| row.pid == pid)?.parent;
-    if parent == 0 || parent == pid {
-        return None;
-    }
-    if let (Some(child_began), Some(parent_began)) = (windows_list::started(pid), windows_list::started(parent))
-        && parent_began > child_began
-    {
-        return None;
-    }
-    Pid::try_from(parent).ok()
+    Listed::default().parent_of(pid)
 }
 
 /// When the process `pid` began, in whole seconds since 1970, as the system counts it (`GetProcessTimes`, which `windows_list::started` asks): none for a
@@ -980,11 +1147,11 @@ pub fn is_zombie(pid: Pid) -> bool {
 }
 
 /// What the system calls the program that the process `pid` runs, as a person says it (`program_name`: `cmd`, `ping`, `node`): the name of its file and never its
-/// command line, which can hold what a person typed. None for a process that is not in the system's list, and for a number that is no process.
+/// command line, which can hold what a person typed. None for a process that is not in the system's list, and for a number that is no process. A look that asks this of several
+/// programs takes the list once (`Listed::comm_of`).
 #[cfg(windows)]
 pub fn comm_of(pid: Pid) -> Option<String> {
-    let pid = u32::try_from(pid).ok().filter(|pid| *pid > 0)?;
-    windows_list::processes().into_iter().find(|row| row.pid == pid).map(|row| program_name(&row.exe))
+    Listed::default().comm_of(pid)
 }
 
 /// A Windows console is no terminal that one program has and another has not: none for every program, so nothing there is told apart by its terminal
@@ -1037,17 +1204,10 @@ pub fn group_members(group: Pid) -> Vec<Pid> {
 /// The programs of the group `group` on Windows, which has no number of a group to ask after: the job that holds the group (`os_process::guard_group`) has them, the leader's own
 /// number among them while it runs, and a program whose parent has ended stays in it, as it stays in its group on a Unix, where no look at the parents reaches it. A group that nobody
 /// holds has none listed: what runs under its leader is found by the parents (`child_tree`). A console host that the system started beside a program is no program of the group.
-#[cfg(windows)]
+/// A look that asks more of the same list takes it once (`Listed::group_members`), and only the tests ask it alone.
+#[cfg(all(windows, test))]
 pub fn group_members(group: Pid) -> Vec<Pid> {
-    if group <= 0 {
-        return Vec::new();
-    }
-    let members = crate::os_process::held_group_members(group);
-    if members.is_empty() {
-        return members;
-    }
-    let hosts: Vec<u32> = windows_list::processes().into_iter().filter(|row| is_console_host(&row.exe)).map(|row| row.pid).collect();
-    members.into_iter().filter(|member| u32::try_from(*member).is_ok_and(|pid| !hosts.contains(&pid))).take(TREE_MOST).collect()
+    Listed::default().group_members(group)
 }
 
 /// The file that the process `pid` prints to (its standard output), when that is a file: `npm run dev > dev.log`. A pipe, a socket and a
@@ -1183,16 +1343,10 @@ pub fn descendants(root: u32) -> Vec<(u32, u64)> {
     descendants_in(root, &rows, &began).into_iter().filter_map(|pid| began(pid).filter(|ticks| *ticks > 0).map(|ticks| (pid, ticks))).collect()
 }
 
-/// The descendant process IDs running under `root` (excluding `root` itself), nearest first.
+/// The descendant process IDs running under `root` (excluding `root` itself), nearest first. A Windows reads the list of the programs once for the walk
+/// (`Listed::child_tree`, which a look that asks more takes for its own).
 pub fn child_tree(root: Pid) -> Vec<u32> {
-    if root <= 0 {
-        return Vec::new();
-    }
-    tree_of(root, children_of)
-        .into_iter()
-        .skip(1)
-        .filter_map(|pid| u32::try_from(pid).ok())
-        .collect()
+    Listed::default().child_tree(root)
 }
 
 /// How many of the processes that one process started the system lists at a time (`children_of`): a list as long as this may have been cut, and
@@ -1294,13 +1448,6 @@ pub fn listening_ports(root: Pid) -> Vec<u16> {
     crate::facts::tidy_ports(ports)
 }
 
-/// What a process started is found on Windows by a snapshot of the process list (`windows_list`).
-#[cfg(windows)]
-fn children_of(pid: Pid) -> Vec<Pid> {
-    let Ok(parent) = u32::try_from(pid) else { return Vec::new() };
-    windows_list::processes().iter().filter(|row| row.parent == parent && row.pid != parent).filter_map(|row| Pid::try_from(row.pid).ok()).collect()
-}
-
 /// The ports that a Windows pane's programs listen on: the TCP sockets that wait to be connected to (`GetExtendedTcpTable`, which says for each the program that holds it), of `root` and of
 /// everything under it, so that a dev server that a job of the shell started is found. Sorted, each once. A pane showed no port at all here before `build263b`.
 #[cfg(windows)]
@@ -1308,7 +1455,7 @@ pub fn listening_ports(root: Pid) -> Vec<u16> {
     if root <= 0 {
         return Vec::new();
     }
-    let tree = tree_of(root, children_of);
+    let tree = Listed::default().tree(root);
     let mut listeners = listeners_v4(&windows_ports::table(windows_ports::AF_INET));
     listeners.extend(listeners_v6(&windows_ports::table(windows_ports::AF_INET6)));
     crate::facts::tidy_ports(ports_held_by(&listeners, &tree))
@@ -1398,7 +1545,7 @@ pub fn process_rss_bytes(root: Pid) -> Option<u64> {
     if root <= 0 {
         return None;
     }
-    let pids = tree_of(root, children_of);
+    let pids = Listed::default().tree(root);
     let mut total = 0_u64;
     let mut any = false;
     for pid in pids {
@@ -1449,6 +1596,8 @@ fn single_process_rss_bytes(pid: Pid) -> Option<u64> {
 mod home_pin_tests;
 #[cfg(test)]
 mod windows_look_tests;
+#[cfg(test)]
+mod list_once_tests;
 #[cfg(test)]
 mod parent_tests;
 #[cfg(test)]

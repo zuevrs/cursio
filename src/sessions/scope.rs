@@ -261,6 +261,7 @@ pub fn publish(projects: Vec<PathBuf>) {
 }
 
 /// The folders that were last published.
+#[cfg(unix)]
 pub fn published() -> Vec<PathBuf> {
     PUBLISHED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }

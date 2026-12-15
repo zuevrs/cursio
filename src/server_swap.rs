@@ -46,18 +46,23 @@ mod real_tests;
 mod replaced_tests;
 
 /// How long the windows have, after they are told, to keep what is typed and to say what they typed before they heard: the server goes on reading it and writing it into the panes.
+#[cfg(unix)]
 pub(super) const GRACE: Duration = Duration::from_millis(250);
 
 /// How long the server waits for the requests that are in the gate to come out when it shuts it.
+#[cfg(unix)]
 const FREEZE_WITHIN: Duration = Duration::from_millis(1500);
 
 /// How long the panes wait for what was written into them to be taken (the writers' queues to be empty).
+#[cfg(unix)]
 const DRAIN_WITHIN: Duration = Duration::from_millis(600);
 
 /// How long the server tries for the lock of a pane that something else holds, all panes together.
+#[cfg(unix)]
 const LOCK_WITHIN: Duration = Duration::from_millis(1500);
 
 /// How long the new program has to say what it reads.
+#[cfg(unix)]
 const ASK_WITHIN: Duration = Duration::from_secs(5);
 
 /// What the server counts at its gate: how many threads are inside, and whether it is shut.
@@ -77,11 +82,14 @@ pub(super) struct Swap {
     gate: Mutex<Counts>,
     moved: Condvar,
     /// Whether a turn is going on: one at a time.
+    #[cfg(unix)]
     running: AtomicBool,
     /// The connections that said `Request::UpgradeNews`.
     news: Mutex<Vec<Arc<Client>>>,
     /// The socket that the server listens on and the turn that it holds (`-1`: none), which are what stays open over the `exec`.
+    #[cfg(unix)]
     listener: std::sync::atomic::AtomicI32,
+    #[cfg(unix)]
     turn: std::sync::atomic::AtomicI32,
 }
 
@@ -90,9 +98,12 @@ impl Default for Swap {
         Swap {
             gate: Mutex::new(Counts::default()),
             moved: Condvar::new(),
+            #[cfg(unix)]
             running: AtomicBool::new(false),
             news: Mutex::new(Vec::new()),
+            #[cfg(unix)]
             listener: std::sync::atomic::AtomicI32::new(-1),
+            #[cfg(unix)]
             turn: std::sync::atomic::AtomicI32::new(-1),
         }
     }
@@ -132,6 +143,7 @@ impl Swap {
 
     /// Shuts the gate and waits, for at most `within`, for every thread that is in to come out. When some do not, the gate is opened again and this says none. What it gives opens the gate when it
     /// is dropped, a panic included: there is no way to shut the gate and not open it again, and a gate that stayed shut would hold every request of every window for ever.
+    #[cfg(unix)]
     fn shut(&self, within: Duration) -> Option<Shut<'_>> {
         let until = Instant::now() + within;
         let mut counts = lock(&self.gate);
@@ -162,6 +174,7 @@ impl Swap {
     }
 
     /// Tells what is happening to the windows that said they can be told, and to the one that asked. A window whose line is full is not waited for: it would hold up the turn, and it is told by the end of its connection.
+    #[cfg(unix)]
     fn tell(&self, news: &SwapNews, asker: Option<&Arc<Client>>) {
         let frame: Frame = Arc::new(wire::control(&Reply::Swap(news.clone())));
         let mut told: Vec<Arc<Client>> = lock(&self.news).clone();
@@ -195,10 +208,12 @@ impl Drop for Busy<'_> {
 }
 
 /// The gate while it is shut: what waits at it goes on when this is dropped.
+#[cfg(unix)]
 struct Shut<'a> {
     swap: &'a Swap,
 }
 
+#[cfg(unix)]
 impl Drop for Shut<'_> {
     fn drop(&mut self) {
         lock(&self.swap.gate).shut = false;
