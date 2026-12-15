@@ -235,6 +235,9 @@ pub struct Checkpoint {
     pub tree: String,
     /// When, in seconds since 1970.
     pub at: i64,
+    /// The commit that HEAD stood at when it was made, which is the parent of its commit: none in a folder that has no commit yet and in one that is no repository. A turn whose two
+    /// ends stood at different commits is one in which git moved files (a pull, a rebase, a checkout), and `turn_base` tells what git brought in from what the agent did.
+    pub head: Option<String>,
     /// Paths that were not kept (too large, or not readable), by the note that is in the commit.
     pub left_out: Vec<String>,
     pub notes: Vec<String>,
@@ -345,6 +348,8 @@ pub enum Why {
     NotUtf8,
     /// Writing it failed.
     Failed(String),
+    /// Another agent worked in the folder during the turn and only the files that this agent edited itself were asked for: this one is not among them, and is left as it is.
+    Shared,
 }
 
 impl Why {
@@ -358,6 +363,7 @@ impl Why {
             Why::Unsafe => "is not a path to write in the project".to_string(),
             Why::NotUtf8 => "has a name that is not valid UTF-8".to_string(),
             Why::Failed(said) => format!("could not be written: {said}"),
+            Why::Shared => "was not edited by this agent, and another agent worked in the folder".to_string(),
         }
     }
 
@@ -371,6 +377,7 @@ impl Why {
             Why::Unsafe => "unsafe",
             Why::NotUtf8 => "not-utf8",
             Why::Failed(_) => "failed",
+            Why::Shared => "shared",
         }
     }
 }
@@ -397,6 +404,10 @@ pub struct Report {
     /// start and the end.
     pub before: Option<Checkpoint>,
     pub after: Option<Checkpoint>,
+    /// The files that git brought in while the turn went (a pull, a rebase, a checkout): they were not the agent's, and the undo leaves them where git put them.
+    pub brought_in: Vec<String>,
+    /// The tree that the agent's changes were counted from when it is not the tree the turn began with (`turn_base`): empty where the turn began with it.
+    pub base: String,
 }
 
 impl Report {
@@ -1642,6 +1653,7 @@ fn numbered(repo: &Repo, scope: &str, label: &str, tree: &Tree, head: Option<Str
                 commit,
                 tree: tree.id.clone(),
                 at: now(),
+                head: head.clone(),
                 left_out: tree.left_out.clone(),
                 notes: tree.notes.clone(),
             };
@@ -1765,7 +1777,8 @@ struct Ledger {
 fn ledger_in(repo: &Repo, scope: &str) -> Result<Ledger> {
     word(scope)?;
     // The name comes first in each record: `next_after` reads the numbers out of the same answer that the list is read from.
-    let format = "--format=%(refname)%1f%(objectname)%1f%(tree)%1f%(committerdate:unix)%1f%(contents)%1e";
+    // The parent comes after the message, which is the one field that is of many lines: a record that lacks it is read as one with no head.
+    let format = "--format=%(refname)%1f%(objectname)%1f%(tree)%1f%(committerdate:unix)%1f%(contents)%1f%(parent)%1e";
     let text = repo.git().text(&["for-each-ref", format, &format!("{NAMESPACE}{scope}")])?;
     Ok(Ledger { all: parse_list(&text), next: next_after(&text) })
 }
@@ -1784,6 +1797,7 @@ fn parse_list(text: &str) -> Vec<Checkpoint> {
         else {
             continue;
         };
+        let parent = field.next().unwrap_or("");
         let Some((scope, n)) = name.strip_prefix(NAMESPACE).and_then(|rest| rest.rsplit_once('/')) else { continue };
         let Ok(n) = n.parse::<u32>() else { continue };
         let mut lines = message.lines();
@@ -1813,6 +1827,7 @@ fn parse_list(text: &str) -> Vec<Checkpoint> {
             commit: commit.to_string(),
             tree: tree.to_string(),
             at: at.trim().parse().unwrap_or(0),
+            head: parent.split_whitespace().next().filter(|id| is_id(id)).map(str::to_string),
             left_out,
             notes,
         });
@@ -2041,6 +2056,80 @@ fn turn_raw_diff(repo: &Repo, a: &str, b: &str, renames: bool) -> Result<Vec<Fil
     trimmed.ask_with(&["update-index", "--force-remove", "-z", "--stdin"], Some(names))?;
     let trimmed_a = trimmed.text(&["write-tree"])?;
     raw_diff(&git, &trimmed_a, b, renames)
+}
+
+/// The tree that what the agent did in a turn is counted from. It is the tree the turn began with, except where git itself moved files while the turn went (a pull, a merge, a rebase, a
+/// checkout, a stash that came back): the two ends of the turn then stood on different commits (`Checkpoint::head`), and what the head's own change put in the folder is not the agent's
+/// work. Those files are taken from the commit that the turn ended on, so that the list of the turn, its count, the diff that a reviewer is given and its undo hold the agent's changes
+/// and not git's. What a commit made since the turn began changed is the agent's all the same, though a commit moved the head (it committed, or a rebase made its commits again), and a merge
+/// commit is not read for what it changed: it holds what the other side did. A turn whose ends stood on one commit, or one of whose ends has none (no commit yet, no repository), is counted
+/// from its own start, as it always was. Where git moved the head back (a reset, a checkout of an older commit) the files that it changed are taken for git's.
+fn base_in(repo: &Repo, start: &Checkpoint, end: &Checkpoint) -> Result<String> {
+    let (Some(from), Some(to)) = (start.head.as_deref(), end.head.as_deref()) else { return Ok(start.tree.clone()) };
+    if from == to {
+        return Ok(start.tree.clone());
+    }
+    let git = repo.git();
+    // Read without renames: a path is moved by git or it is not.
+    let moved = raw_diff(&git, from, to, false)?;
+    if moved.is_empty() {
+        return Ok(start.tree.clone());
+    }
+    let made = made_since(&git, from, to, start.at)?;
+    let (mut gone, mut put) = (Vec::new(), Vec::new());
+    for change in moved.iter().filter(|change| change.utf8 && !made.contains(change.path.as_bytes())) {
+        match &change.new {
+            Some(entry) => put.extend(format!("{:o} {}\t{}\0", entry.mode, entry.id, change.path).into_bytes()),
+            None => gone.extend(format!("0 {}\t{}\0", "0".repeat(change.old.as_ref().map_or(40, |old| old.id.len())), change.path).into_bytes()),
+        }
+    }
+    if gone.is_empty() && put.is_empty() {
+        return Ok(start.tree.clone());
+    }
+    let index = TempIndex::empty(repo)?;
+    let overlaid = git.with_index(&index.path);
+    overlaid.ask(&["read-tree", start.tree.as_str()])?;
+    // What is taken away goes first, so that a file that became a folder (or a folder that became a file) is replaced by what stands there now. `--index-info` reads standard input as soon as
+    // it is met and must be the last of the arguments, so `-z` (the names end in NUL) comes before it.
+    gone.extend(put);
+    overlaid.ask_with(&["update-index", "-z", "--replace", "--index-info"], Some(gone))?;
+    overlaid.text(&["write-tree"])
+}
+
+/// The paths that the commits between two heads changed, of those that were made no earlier than `since` (seconds since 1970), merges not counted: what the agent committed, or what a rebase wrote again.
+fn made_since(git: &Git, from: &str, to: &str, since: i64) -> Result<std::collections::HashSet<Vec<u8>>> {
+    for id in [from, to] {
+        if !is_id(id) {
+            return Err(Error::Missing(format!("`{id}` is not an object name")));
+        }
+    }
+    let range = format!("{from}..{to}");
+    let age = format!("--max-age={since}");
+    let out = git.ask(&["log", "-z", "--no-merges", "--no-renames", "--name-only", "--format=", age.as_str(), range.as_str(), "--"])?;
+    Ok(out.split(|byte| *byte == 0).filter(|path| !path.is_empty()).map(<[u8]>::to_vec).collect())
+}
+
+/// `base_in` for a reader that has the project's folder and no store open (the lists of a turn's files, the reviewer's diff): the tree to compare the end of the turn with. Where it cannot be
+/// made (git does not answer) it is the tree the turn began with, which is what was compared before.
+pub fn turn_base(root: &Path, start: &Checkpoint, end: &Checkpoint) -> String {
+    if start.head.is_none() || end.head.is_none() || start.head == end.head {
+        return start.tree.clone();
+    }
+    Repo::open_or_shadow(root, &Limits::default()).and_then(|repo| base_in(&repo, start, end)).unwrap_or_else(|_| start.tree.clone())
+}
+
+/// The files that git brought in during a turn, by their paths: what the two ends of the turn differ in, less what the agent changed (`agent`, read from the base).
+fn brought_in_by(repo: &Repo, start: &Checkpoint, end: &Checkpoint, agent: &[FileChange]) -> Result<Vec<String>> {
+    let plain = turn_raw_diff(repo, &start.tree, &end.tree, true)?;
+    let own: std::collections::HashSet<&str> = agent.iter().flat_map(|change| [Some(change.path.as_str()), change.from.as_deref()]).flatten().collect();
+    let mut brought: Vec<String> = plain
+        .iter()
+        .filter(|change| change.utf8 && !own.contains(change.path.as_str()) && !change.from.as_deref().is_some_and(|from| own.contains(from)))
+        .map(|change| change.path.clone())
+        .collect();
+    brought.sort();
+    brought.dedup();
+    Ok(brought)
 }
 
 /// Whether `rel` on disk right now has the same mode and blob content as `entry` in `repo`.
@@ -2525,13 +2614,27 @@ pub fn undo_plan(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
 }
 
 pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[String], apply: bool, limits: &Limits) -> Result<Report> {
+    undo_in(root, start, end, force, None, apply, limits)
+}
+
+/// `undo`, for the files in `only` alone (by their paths): a file of the turn that is not among them is left as it is, and says so (`Why::Shared`). It is what is asked for where another agent worked in
+/// the folder during the turn, and the files that the turn holds are not all this agent's: the person puts back the files that it edited itself and leaves the rest. A file renamed is its two
+/// paths, and either one of them in `only` is both.
+pub fn undo_only(root: &Path, start: &Checkpoint, end: &Checkpoint, only: &[String]) -> Result<Report> {
+    undo_in(root, start, end, &[], Some(only), true, &Limits::default())
+}
+
+fn undo_in(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[String], only: Option<&[String]>, apply: bool, limits: &Limits) -> Result<Report> {
     let repo = Repo::open_or_shadow(root, limits)?;
     let git = repo.git();
-    let agent = turn_raw_diff(&repo, &start.tree, &end.tree, true)?;
+    // What the agent changed is counted from the tree that the turn began with, but for the files that git brought in (`base_in`): those are not put back.
+    let base = base_in(&repo, start, end).unwrap_or_else(|_| start.tree.clone());
+    let agent = turn_raw_diff(&repo, &base, &end.tree, true)?;
+    let brought_in = if base == start.tree { Vec::new() } else { brought_in_by(&repo, start, end, &agent)? };
     let current = write_tree(&repo)?;
     let since_end = differing(&git, &end.tree, &current.id)?;
-    let since_start = differing(&git, &start.tree, &current.id)?;
-    let newly_ignored_at_start: Vec<Vec<u8>> = newly_ignored_between(&repo, &current.id, &start.tree)?;
+    let since_start = differing(&git, &base, &current.id)?;
+    let newly_ignored_at_start: Vec<Vec<u8>> = newly_ignored_between(&repo, &current.id, &base)?;
     let ignored_at_start = |path: &str| newly_ignored_at_start.binary_search_by(|cand| cand.as_slice().cmp(path.as_bytes())).is_ok();
     // A file that git could not read when one of the three was made (another program held it) is not in that tree as it was, so what differs
     // there is not what the turn did: a new file of the person's would be taken for the agent's, and the edit of a tracked one would be put back to
@@ -2543,20 +2646,22 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
     };
 
     // A rename is two things: the old path comes back and the new one goes.
-    let mut paths: Vec<(String, Option<Entry>, Option<Entry>, bool)> = Vec::new();
+    let mut paths: Vec<(String, Option<Entry>, Option<Entry>, bool, bool)> = Vec::new();
     for change in agent {
+        // The files that were asked for (`undo_only`), or all of them.
+        let wanted = only.is_none_or(|only| only.iter().any(|one| *one == change.path || change.from.as_ref() == Some(one)));
         match (&change.from, change.kind) {
             (Some(from), ChangeKind::Renamed) => {
-                paths.push((from.clone(), change.old.clone(), None, change.utf8));
-                paths.push((change.path.clone(), None, change.new.clone(), change.utf8));
+                paths.push((from.clone(), change.old.clone(), None, change.utf8, wanted));
+                paths.push((change.path.clone(), None, change.new.clone(), change.utf8, wanted));
             }
-            _ => paths.push((change.path.clone(), change.old.clone(), change.new.clone(), change.utf8)),
+            _ => paths.push((change.path.clone(), change.old.clone(), change.new.clone(), change.utf8, wanted)),
         }
     }
 
-    let mut report = Report::default();
+    let mut report = Report { brought_in, base: if base == start.tree { String::new() } else { base }, ..Report::default() };
     let mut planned: Vec<(String, PathBuf, Act)> = Vec::new();
-    for (path, old, new, utf8) in paths {
+    for (path, old, new, utf8, wanted) in paths {
         let mut skip = |why: Why| report.skipped.push(Skipped { path: path.clone(), why });
         let gitlink = |entry: &Option<Entry>| entry.as_ref().is_some_and(|entry| entry.mode == 0o160000);
         if !utf8 {
@@ -2565,6 +2670,8 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
             skip(Why::Submodule);
         } else if left_out(&path) {
             skip(Why::LeftOut);
+        } else if !wanted {
+            skip(Why::Shared);
         } else if ignored_at_start(&path) && !since_end.contains_key(&path) {
             continue;
         } else if !since_start.contains_key(&path) {
@@ -3136,7 +3243,9 @@ pub fn on_turn_end_counting(scope: &str, root: &Path, limits: &Limits, start: &C
         if let Some(end) = &end
             && end.turn == start.turn
         {
-            changed = Some(turn_raw_diff(repo, &start.tree, &end.tree, true).map(|changes| changes.len()));
+            // What git brought in while the turn went is not counted (`base_in`).
+            let base = base_in(repo, start, end).unwrap_or_else(|_| start.tree.clone());
+            changed = Some(turn_raw_diff(repo, &base, &end.tree, true).map(|changes| changes.len()));
         }
         Ok(end)
     })?;
@@ -3488,7 +3597,9 @@ fn run_command(sub: &str, cli: &Cli, root: &Path) -> Result<i32> {
                         None => tree_of(root, &scope, "now")?,
                     };
                     let open = if turn.end.is_none() { " (not ended: against the files now)" } else { "" };
-                    ((start.tree, start.commit), end, format!("turn {} of {scope}{open}", turn.n))
+                    // A turn that ended is shown without what git brought in meanwhile (a pull, a rebase, a checkout).
+                    let base = turn.end.as_ref().map_or_else(|| start.tree.clone(), |ended| turn_base(root, &start, ended));
+                    ((base, start.commit), end, format!("turn {} of {scope}{open}", turn.n))
                 }
                 _ => return Err(Error::Missing("diff wants a turn, or two labels".to_string())),
             };
@@ -3593,6 +3704,8 @@ mod silent_git_tests;
 mod warm_turn_calls_tests;
 #[cfg(test)]
 mod project_tests;
+#[cfg(test)]
+mod own_work_tests;
 #[cfg(test)]
 mod gone_folder_tests;
 #[cfg(test)]

@@ -57,6 +57,7 @@ fn a_label_that_was_made_again_is_named_once_where_its_latest_stands() {
         commit: String::new(),
         tree: String::new(),
         at: 0,
+        head: None,
         left_out: Vec::new(),
         notes: Vec::new(),
     };

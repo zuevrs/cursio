@@ -6,7 +6,7 @@ use crate::checkpoint::{ChangeKind, FileChange, Kind};
 use std::cell::RefCell;
 
 fn checkpoint(n: u32, kind: Kind, tree: &str) -> Checkpoint {
-    Checkpoint { scope: "chat-s1".into(), n, label: format!("{n}"), kind, turn: Some(n), commit: format!("c{n}"), tree: tree.into(), at: 0, left_out: vec![], notes: vec![] }
+    Checkpoint { scope: "chat-s1".into(), n, label: format!("{n}"), kind, turn: Some(n), commit: format!("c{n}"), tree: tree.into(), at: 0, head: None, left_out: vec![], notes: vec![] }
 }
 
 fn changed(path: &str) -> FileChange {
@@ -20,7 +20,7 @@ fn turn(n: u32) -> Turn {
 /// How turn `n` reads when all of `files` go back by it: its start is the tree `s<n>` and its end `e<n>`.
 fn reading(turn: &Turn, files: &[String]) -> Result<Reading, String> {
     let n = turn.n;
-    Ok(Reading { start: checkpoint(n * 2 - 1, Kind::Start, &format!("s{n}")), end: checkpoint(n * 2, Kind::End, &format!("e{n}")), put_back: files.to_vec(), delete: vec![], conflicts: vec![], left: 0 })
+    Ok(Reading { start: checkpoint(n * 2 - 1, Kind::Start, &format!("s{n}")), end: checkpoint(n * 2, Kind::End, &format!("e{n}")), put_back: files.to_vec(), delete: vec![], conflicts: vec![], left: 0, who: Authorship::default() })
 }
 
 /// Two turns that changed the same forty files, the first ending where the second began unless `between` says what differs there (None: git cannot say):

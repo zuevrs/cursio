@@ -633,6 +633,8 @@ mod native_subagent_card;
 mod helper_card_model;
 mod helper_intro;
 mod git_ci_row;
+// The undo of a turn that another agent worked in the folder of: it asks, names the files that are not this agent's, and puts back only its own on the answer.
+mod company_undo;
 // The row of a compaction (b2066): a hairline with its numbers when it was done, one warm line with `Try again` when it failed.
 mod compaction_row;
 // The line that says the agent changed the model or the effort by itself (b2076): warm for a model, quiet for an effort, none for what the person set.

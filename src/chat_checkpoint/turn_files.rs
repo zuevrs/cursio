@@ -14,7 +14,9 @@ pub fn changed_files(turn: &Turn) -> Result<Vec<String>, String> {
     let (Some(start), Some(end)) = (found.as_ref().and_then(|one| one.start.as_ref()), found.as_ref().and_then(|one| one.end.as_ref())) else {
         return Err(GONE.to_string());
     };
-    let changes = checkpoint::turn_diff(&turn.root, &start.tree, &end.tree).map_err(|error| error.to_string())?;
+    // What git brought in meanwhile (a pull, a rebase, a checkout) is not what the turn changed: the files are read from the start with that put in.
+    let base = checkpoint::turn_base(&turn.root, start, end);
+    let changes = checkpoint::turn_diff(&turn.root, &base, &end.tree).map_err(|error| error.to_string())?;
     let mut paths: Vec<String> = changes.into_iter().filter(|change| change.utf8).flat_map(|change| change.from.into_iter().chain([change.path])).collect();
     paths.sort();
     paths.dedup();

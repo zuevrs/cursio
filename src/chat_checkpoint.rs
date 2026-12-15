@@ -46,12 +46,33 @@ pub struct Reading {
     pub conflicts: Vec<String>,
     /// How many files are left as they are for a reason that is nobody's change (too large to have been kept, a submodule, a filter).
     pub left: usize,
+    /// Whose the files of the turn are: what git brought in, and, where another agent worked in the folder, what this one did not edit itself.
+    pub who: Authorship,
+}
+
+/// What a reading knows of who did the changes of a turn.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Authorship {
+    /// The tree that the turn's own changes are counted from, when it is not the tree that the turn began with (`checkpoint::turn_base`): empty where the turn began with it.
+    pub base: String,
+    /// The files that git brought in while the turn went (a pull, a rebase, a checkout): an undo leaves them where git put them.
+    pub brought_in: Vec<String>,
+    /// Where another agent worked in the folder during the turn: the files that an undo would write back and that this agent did not edit itself (`split_own`). The person is asked about them.
+    pub shared: Vec<String>,
+    /// And the files of the undo that it did edit itself, which an undo of its own files puts back.
+    pub own: Vec<String>,
 }
 
 impl Reading {
     fn of(start: Checkpoint, end: Checkpoint, plan: &Report) -> Reading {
         let left = plan.skipped.iter().filter(|one| !matches!(one.why, Why::Changed | Why::AlreadyBack)).count();
-        Reading { start, end, put_back: plan.restored.clone(), delete: plan.deleted.clone(), conflicts: plan.conflicts(), left }
+        let who = Authorship { base: plan.base.clone(), brought_in: plan.brought_in.clone(), ..Authorship::default() };
+        Reading { start, end, put_back: plan.restored.clone(), delete: plan.deleted.clone(), conflicts: plan.conflicts(), left, who }
+    }
+
+    /// The tree that the files of the turn are counted from: the one it began with, except where git moved files while it went.
+    pub fn base_tree(&self) -> &str {
+        if self.who.base.is_empty() { &self.start.tree } else { &self.who.base }
     }
 
     /// Whether the files are as they were before the turn already: there is nothing to put back, nor anything that was changed since.
@@ -136,7 +157,7 @@ fn read_many_with(
         // the paths that differ, and none where git cannot say.
         let mut between: std::collections::HashMap<String, Option<std::collections::HashSet<String>>> = std::collections::HashMap::new();
         if !after_newer.is_empty()
-            && let Ok(turn_changes) = diff(&turn.root, &reading.start.tree, &reading.end.tree)
+            && let Ok(turn_changes) = diff(&turn.root, reading.base_tree(), &reading.end.tree)
         {
             for change in turn_changes {
                 let mut entries: Vec<(String, bool)> = Vec::with_capacity(2);
@@ -280,17 +301,32 @@ pub fn undo(root: &std::path::Path, start: &Checkpoint, end: &Checkpoint, overwr
     checkpoint::undo(root, start, end, overwrite).map_err(|error| error.to_string())
 }
 
+/// Takes the turn back for the files in `only` alone (see `checkpoint::undo_only`): the others are left as they are. This asks git and writes the files, and is not for the thread of a window.
+pub fn undo_only(root: &std::path::Path, start: &Checkpoint, end: &Checkpoint, only: &[String]) -> Result<Report, String> {
+    checkpoint::undo_only(root, start, end, only).map_err(|error| error.to_string())
+}
+
 /// What an undo of a turn did, as the line of the conversation says it: "3 files restored". The files that the turn made and that were
-/// taken away are restored to what they were (to not being there). What was changed since is kept, and said so, and so is what could not be
-/// put back. An undo is not taken back from the conversation: this is the end of it.
+/// taken away are restored to what they were (to not being there). What was changed since is kept, and said so, and so is what git brought in while the turn went, what another agent
+/// may have changed (an undo of this agent's own files), and what could not be put back. An undo is not taken back from the conversation: this is the end of it.
 pub fn restored_words(report: &Report) -> String {
     let put = report.restored.len() + report.deleted.len();
     let kept = report.conflicts().len();
-    let left = report.skipped.iter().filter(|one| !matches!(one.why, Why::Changed | Why::AlreadyBack)).count();
+    let shared = report.skipped.iter().filter(|one| one.why == Why::Shared).count();
+    let left = report.skipped.iter().filter(|one| !matches!(one.why, Why::Changed | Why::AlreadyBack | Why::Shared)).count();
     let mut said = if put == 0 { tr!("Nothing restored").to_string() } else { tr_n!(put, "{shown} file restored", "{shown} files restored", shown = crate::diff::thousands(put)) };
     if kept > 0 {
         said.push_str(", ");
         said.push_str(&tr_n!(kept, "{shown} you changed was kept", "{shown} you changed were kept", shown = crate::diff::thousands(kept)));
+    }
+    let brought = report.brought_in.len();
+    if brought > 0 {
+        said.push_str(", ");
+        said.push_str(&tr_n!(brought, "{shown} that git brought in was left", "{shown} that git brought in were left", shown = crate::diff::thousands(brought)));
+    }
+    if shared > 0 {
+        said.push_str(", ");
+        said.push_str(&tr_n!(shared, "{shown} not edited by this agent was left", "{shown} not edited by this agent were left", shown = crate::diff::thousands(shared)));
     }
     if left > 0 {
         said.push_str(", ");
@@ -303,6 +339,50 @@ pub fn restored_words(report: &Report) -> String {
         said.push_str(&stood_in);
     }
     said
+}
+
+/// What an undo asks where another agent worked in the folder during the turn and it would put back files that this agent did not edit itself: it says which, by name (the first few) and by count.
+pub fn company_words(shared: &[String]) -> String {
+    const NAMED: usize = 3;
+    let named = shared.iter().take(NAMED).cloned().collect::<Vec<_>>().join(", ");
+    let names = match shared.len().saturating_sub(NAMED) {
+        0 => named,
+        more => tr_f!("{names} and {more} more", names = named, more = more),
+    };
+    tr_n!(
+        shared.len(),
+        "Another agent worked in this folder, so Undo would also put back {shown} file that this agent did not edit itself: {names}",
+        "Another agent worked in this folder, so Undo would also put back {shown} files that this agent did not edit itself: {names}",
+        shown = crate::diff::thousands(shared.len()),
+        names = names
+    )
+}
+
+/// What the line under a turn says of another agent that worked in the folder while the turn went on.
+pub fn company_line_words() -> &'static str {
+    tr!("Another agent worked in this folder during this turn")
+}
+
+/// Which of `files` (as an undo of a turn would write them: from the top of the project `root`) this agent edited itself, by what its edit calls told (`edited`, as the rows of its tools have them: whole,
+/// or from `cwd`, the folder of the Thread), and which it did not. The first are its own; the others may be the work of an agent that was in the folder, and an undo asks before it writes them.
+pub fn split_own(files: &[String], edited: &[String], root: &Path, cwd: &str) -> (Vec<String>, Vec<String>) {
+    let told: std::collections::HashSet<String> = edited.iter().filter_map(|path| in_project(root, cwd, path)).collect();
+    files.iter().cloned().partition(|file| told.contains(file))
+}
+
+/// A path that a tool told, as the checkpoints name it: from the top of the project, with `/` between the names. A relative path is read from `cwd`, and from the top of the project where that is not
+/// known; none for a path that lies outside the project.
+fn in_project(root: &Path, cwd: &str, path: &str) -> Option<String> {
+    let path = Path::new(path);
+    let whole = if path.is_absolute() {
+        path.to_path_buf()
+    } else if cwd.is_empty() {
+        root.join(path)
+    } else {
+        Path::new(cwd).join(path)
+    };
+    let inside = whole.strip_prefix(root).ok()?;
+    Some(crate::os_paths::with_slashes(inside.to_str()?).into_owned())
 }
 
 /// What the line under a turn says when files were changed since the turn ended: they are left as they are. `rest` is how many files an
@@ -334,6 +414,8 @@ pub fn beside_words(more: usize) -> String {
     tr_n!(more, "and {shown} more file changed outside the edits above", "and {shown} more files changed outside the edits above", shown = crate::diff::thousands(more))
 }
 
+#[cfg(test)]
+mod own_work_tests;
 #[cfg(test)]
 mod read_many_tests;
 
@@ -369,6 +451,7 @@ mod tests {
             commit: "c".into(),
             tree: "t".into(),
             at: 0,
+            head: None,
             left_out: vec![],
             notes: vec![],
         }

@@ -147,7 +147,7 @@ pub(in crate::workspace) struct TurnFile {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::workspace) struct Read {
     pub(in crate::workspace) turn: Turn,
-    /// The tree of the project at the start of the turn and at its end.
+    /// The tree that its diffs begin from (the project at the start of the turn, with what git brought in meanwhile put in) and the tree at its end.
     trees: (String, String),
     pub(in crate::workspace) files: Vec<TurnFile>,
 }
@@ -161,9 +161,11 @@ pub(in crate::workspace) fn read(turn: &Turn) -> Result<Read, String> {
     let (Some(start), Some(end)) = (found.as_ref().and_then(|one| one.start.as_ref()), found.as_ref().and_then(|one| one.end.as_ref())) else {
         return Err(tr!(GONE).to_string());
     };
-    let changes = checkpoint::turn_diff(&turn.root, &start.tree, &end.tree).map_err(|error| error.to_string())?;
+    // What git brought in meanwhile (a pull, a rebase, a checkout) is not what the turn changed: its files are read from the start with that put in.
+    let base = checkpoint::turn_base(&turn.root, start, end);
+    let changes = checkpoint::turn_diff(&turn.root, &base, &end.tree).map_err(|error| error.to_string())?;
     // The counts are a courtesy: a file is listed without them when git cannot say.
-    let counts = checkpoint::numstat(&turn.root, &start.tree, &end.tree).map(|said| diff::parse_numstat(&said)).unwrap_or_default();
+    let counts = checkpoint::numstat(&turn.root, &base, &end.tree).map(|said| diff::parse_numstat(&said)).unwrap_or_default();
     let mut files: Vec<TurnFile> = changes
         .into_iter()
         .filter(|change| change.utf8)
@@ -173,7 +175,7 @@ pub(in crate::workspace) fn read(turn: &Turn) -> Result<Read, String> {
         })
         .collect();
     files.sort_by(|a, b| a.change.path.cmp(&b.change.path));
-    Ok(Read { turn: turn.clone(), trees: (start.tree.clone(), end.tree.clone()), files })
+    Ok(Read { turn: turn.clone(), trees: (base, end.tree.clone()), files })
 }
 
 impl Read {

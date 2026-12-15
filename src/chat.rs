@@ -4867,9 +4867,11 @@ pub(crate) mod asides;
 /// What a turn did in git, as a row of the Thread that the window makes from git's own log, and what became of it (`b2072`, N17).
 mod git_card;
 #[allow(unused_imports)]
-pub use git_card::{CiLine, GitCard, GitRow, Pull, PullState};
+pub use git_card::{CiLine, Company, GitCard, GitRow, Pull, PullState};
 #[cfg(test)]
 mod git_card_tests;
+#[cfg(test)]
+mod company_tests;
 #[cfg(test)]
 mod git_ci_tests;
 

@@ -509,7 +509,12 @@ pub fn parse_pr(printed: &str) -> Result<Pr, Error> {
 
 /// The pull request of the branch the project is on, with its checks: none when the branch has none.
 pub fn pr_for_branch(root: &Path) -> Result<Option<Pr>, Error> {
-    let ran = gh(root, &["pr", "view", "--json", FIELDS], None, VIEW)?;
+    // While a rebase goes git has `HEAD` on a commit and `gh` has no branch to go by (`could not determine current branch`): it is asked for the branch that the rebase will put back, by name.
+    let rebasing = crate::disk::git_folder(root).and_then(|git| crate::disk::rebasing_branch(&git)).filter(|name| super::branch_name(name));
+    let mut args = vec!["pr", "view"];
+    args.extend(rebasing.as_deref());
+    args.extend(["--json", FIELDS]);
+    let ran = gh(root, &args, None, VIEW)?;
     if !ran.ok() {
         // `no pull requests found for branch "feature"`.
         return if ran.said().to_lowercase().contains("no pull requests found") { Ok(None) } else { Err(failure(&ran)) };
@@ -1304,6 +1309,38 @@ mod tests {
         assert_eq!(pr_for_branch(&repo), Err(Error::GhMissing));
         assert_eq!(checks(&repo), Err(Error::GhMissing));
         assert_eq!(pr_for_branch(&place.dir.join("not-here")), Err(Error::NotARepo));
+    }
+
+    #[test]
+    fn while_a_rebase_goes_gh_is_asked_for_the_branch_by_name_and_otherwise_as_ever() {
+        let Some((place, repo)) = project("ghrebase") else { return };
+        place.write(&repo, "a.txt", "a");
+        place.save(&repo, "one");
+        place.gh_says(&view("OPEN", false, "MERGEABLE", "APPROVED", &rollup(&[green("build")])), "", 0);
+        let asked = |place: &Place| {
+            place.gh_forget();
+            assert!(pr_for_branch(&repo).unwrap().is_some());
+            place.gh_args().concat()
+        };
+        let by_name = ["pr", "view", "feature/pill", "--json", FIELDS];
+        let as_ever = ["pr", "view", "--json", FIELDS];
+        let state = repo.join(".git/rebase-merge");
+        // On a branch: nothing is named, and a state folder that was left behind does not make it so.
+        assert_eq!(asked(&place), as_ever);
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(state.join("head-name"), "refs/heads/feature/pill\n").unwrap();
+        assert_eq!(asked(&place), as_ever, "HEAD is on a branch: gh finds it itself");
+        // On a commit because the rebase waits: the branch that it will put back is the one asked for.
+        place.git(&repo, &["checkout", "-q", "--detach"]);
+        assert_eq!(asked(&place), by_name);
+        // A rebase that began on a commit, and a name that git would take for an option, name no branch.
+        for head_name in ["detached HEAD\n", "refs/heads/-f\n"] {
+            std::fs::write(state.join("head-name"), head_name).unwrap();
+            assert_eq!(asked(&place), as_ever, "{head_name:?}");
+        }
+        // No rebase, on a commit: as ever.
+        std::fs::remove_dir_all(&state).unwrap();
+        assert_eq!(asked(&place), as_ever);
     }
 
     #[test]

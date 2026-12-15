@@ -296,14 +296,15 @@ pub fn root_of(dir: &Path) -> PathBuf {
     dir.to_path_buf()
 }
 
-/// Reads the branch name (or 7-character commit prefix when detached) from a git directory's `HEAD`.
+/// Reads the branch name (or 7-character commit prefix when detached) from a git directory's `HEAD`. A head that is on a commit because a rebase goes is the branch that the rebase will
+/// put back (`rebase_state_of`), as `head_of` says it.
 fn branch_from_gitdir(dir: &Path) -> Option<String> {
     let head = crate::os_fs::read_note(&dir.join("HEAD"))?;
     let head = head.trim();
     match head.strip_prefix("ref: refs/heads/") {
         Some(name) if !name.is_empty() => Some(name.to_string()),
         Some(_) => None,
-        None if head.len() >= 7 && head.chars().all(|c| c.is_ascii_hexdigit()) => Some(head[..7].to_string()),
+        None if head.len() >= 7 && head.chars().all(|c| c.is_ascii_hexdigit()) => Some(rebase_state_of(dir).unwrap_or_else(|| head[..7].to_string())),
         None => None,
     }
 }
@@ -1194,9 +1195,30 @@ pub fn git_folder(root: &Path) -> Option<PathBuf> {
     crate::facts::gitdir_of(&crate::os_fs::read_note(&dot)?, root)
 }
 
-/// What the `HEAD` of a git folder says.
-pub fn head_of(git: &Path) -> crate::facts::Head {
+/// What the `HEAD` file of a git folder says, as it says it.
+fn written_head_of(git: &Path) -> crate::facts::Head {
     crate::os_fs::read_note(&git.join("HEAD")).map_or(crate::facts::Head::Unknown, |text| crate::facts::parse_head(&text))
+}
+
+/// The branch that a rebase going on in a git folder will put back, from the folders that git keeps its state in while it goes (`facts::rebase_branch_of`): none where no rebase
+/// goes, and where the rebase was begun on a commit and not on a branch. A linked worktree keeps its own, in its own git folder.
+fn rebase_state_of(git: &Path) -> Option<String> {
+    ["rebase-merge", "rebase-apply"].iter().find_map(|state| crate::facts::rebase_branch_of(&crate::os_fs::read_note(&git.join(state).join("head-name"))?))
+}
+
+/// The branch that a rebase going on in a git folder will put back, while it goes: git has `HEAD` on a commit then, and that (and a state folder that names a branch) is how a
+/// rebase shows. None for a folder whose `HEAD` is on a branch, whatever a state folder left behind says.
+pub fn rebasing_branch(git: &Path) -> Option<String> {
+    matches!(written_head_of(git), crate::facts::Head::Detached(_)).then(|| rebase_state_of(git)).flatten()
+}
+
+/// What the `HEAD` of a git folder says. While a rebase goes git has `HEAD` on a commit, and the branch that the person is on is the one the rebase will put back: it is that
+/// branch that is said, so that what is kept by the name of a branch (its pull request, its row on the Board) is not lost for as long as a rebase waits on a conflict.
+pub fn head_of(git: &Path) -> crate::facts::Head {
+    match written_head_of(git) {
+        crate::facts::Head::Detached(short) => rebase_state_of(git).map_or(crate::facts::Head::Detached(short), crate::facts::Head::Branch),
+        head => head,
+    }
 }
 
 /// The branch that the remote called `remote` calls its own (`refs/remotes/REMOTE/HEAD`), when a clone has taken note of it. A
@@ -1453,6 +1475,85 @@ mod tests {
         fs::write(dir.join("odd/.git/HEAD"), "who knows").unwrap();
         assert_eq!(branch_of(&dir.join("odd")), None);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn while_a_rebase_goes_the_branch_is_the_one_it_will_put_back_and_not_the_commit_head_is_on() {
+        use crate::facts::Head;
+        let dir = folder("rebase-branch");
+        let commit = "fe2b300a1b2c3d4e5f60718293a4b5c6d7e8f901\n";
+        // A clone whose HEAD says `head`, with the state folder `state` and the name that git wrote in it (none: no such folder).
+        let clone = |name: &str, head: &str, state: &str, head_name: Option<&str>| {
+            let git = dir.join(name).join(".git");
+            fs::create_dir_all(&git).unwrap();
+            fs::write(git.join("HEAD"), head).unwrap();
+            if let Some(head_name) = head_name {
+                fs::create_dir_all(git.join(state)).unwrap();
+                fs::write(git.join(state).join("head-name"), head_name).unwrap();
+            }
+            dir.join(name)
+        };
+        let seen = |root: &Path| (head_of(&root.join(".git")), rebasing_branch(&root.join(".git")), branch_of(root));
+        // The merge rebase and the interactive one keep the name in `rebase-merge`, the one that applies patches in `rebase-apply`.
+        let merge = clone("merge", commit, "rebase-merge", Some("refs/heads/feature/pill\n"));
+        assert_eq!((head_of(&merge.join(".git")), branch_of(&merge).as_deref()), (Head::Branch("feature/pill".into()), Some("feature/pill")));
+        assert_eq!(rebasing_branch(&merge.join(".git")).as_deref(), Some("feature/pill"));
+        let apply = clone("apply", commit, "rebase-apply", Some("refs/heads/side\n"));
+        assert_eq!((head_of(&apply.join(".git")), rebasing_branch(&apply.join(".git"))), (Head::Branch("side".into()), Some("side".into())));
+        assert_eq!(branch_of(&apply).as_deref(), Some("side"));
+        // What the Board asks of the facts: a branch that is not on a commit, so that its pull request is looked for.
+        let facts = crate::facts::branch_of(&head_of(&merge.join(".git")), None, None).expect("a branch");
+        assert!(!facts.detached && !facts.is_default && facts.name == "feature/pill", "{facts:?}");
+        // No rebase: the commit it is, as ever; the folders of a rebase that was left behind do not move a head that is on a branch.
+        let none = clone("none", commit, "rebase-merge", None);
+        assert_eq!((head_of(&none.join(".git")), rebasing_branch(&none.join(".git"))), (Head::Detached("fe2b300".into()), None));
+        assert_eq!(branch_of(&none).as_deref(), Some("fe2b300"));
+        let left = clone("left", "ref: refs/heads/main\n", "rebase-merge", Some("refs/heads/old\n"));
+        assert_eq!(seen(&left), (Head::Branch("main".into()), None, Some("main".to_string())), "no rebase goes where HEAD is on a branch");
+        // A rebase begun on a commit says so, and an empty or half-written name is no name: the commit stays what it is.
+        for (name, head_name) in [("loose", "detached HEAD\n"), ("empty", "\n"), ("bare", "refs/heads/\n"), ("odd", "feature\n")] {
+            let root = clone(name, commit, "rebase-merge", Some(head_name));
+            assert_eq!(seen(&root), (Head::Detached("fe2b300".into()), None, Some("fe2b300".into())), "{head_name:?}");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_real_rebase_that_waits_on_a_conflict_leaves_the_branch_to_be_read() {
+        use crate::facts::Head;
+        use std::process::Command;
+        let root = folder("rebase-real");
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(&root)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            ok
+        };
+        let save = |text: &str, message: &str| {
+            fs::write(root.join("a.txt"), text).unwrap();
+            assert!(git(&["add", "a.txt"]) && git(&["commit", "-q", "-m", message]), "{message}");
+        };
+        assert!(git(&["init", "-q", "-b", "main"]));
+        save("one\n", "one");
+        assert!(git(&["checkout", "-q", "-b", "feature/pill"]));
+        save("feature\n", "feature");
+        assert!(git(&["checkout", "-q", "main"]));
+        save("main\n", "main");
+        assert!(git(&["checkout", "-q", "feature/pill"]));
+        // The two sides changed the same line: the rebase stops, with HEAD on a commit.
+        assert!(!git(&["rebase", "main"]), "a conflict stops it");
+        let dot_git = root.join(".git");
+        assert!(matches!(written_head_of(&dot_git), Head::Detached(_)), "git has no branch while it waits");
+        assert_eq!(head_of(&dot_git), Head::Branch("feature/pill".into()));
+        assert_eq!(branch_of(&root).as_deref(), Some("feature/pill"));
+        assert!(git(&["rebase", "--abort"]));
+        assert_eq!(head_of(&dot_git), Head::Branch("feature/pill".into()), "and the same when it is over");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

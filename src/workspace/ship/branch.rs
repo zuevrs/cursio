@@ -260,6 +260,8 @@ impl Workspace {
         self.branch_tick(cx);
         // What git says of the same folders, for the line over the field of each Thread (`git_bar`), and a press of it that waits for the panel.
         self.git_bar_follow(window, cx);
+        // Which panes are at work in one folder at once, for the line that says that another agent was there (`git_bar/company.rs`).
+        self.company_follow(cx);
     }
 
     /// The window was shown or hidden: what was not asked while it was hidden is asked when it is shown.

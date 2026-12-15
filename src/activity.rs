@@ -18,6 +18,8 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 // The shell and the folder that are put before a command, and the commands that only look (a cat, an ls, an rg): `command_words` and the rows.
+mod command_failed;
+pub use command_failed::says_it_failed;
 mod inspect;
 pub use inspect::{Looks, inspection};
 mod script_title;
@@ -1391,7 +1393,9 @@ pub fn turn_kinds(items: &[Item]) -> Vec<String> {
 }
 
 /// Whether a call of a chat did not go well, as its row says it: the agent said that it failed, or a command ended with a code that was
-/// not 0 (OpenCode says `completed` of such a command, and the code is what tells). A call that has not ended is not one that failed, and
+/// not 0 (OpenCode says `completed` of such a command, and the code is what tells). A command that an agent called done, and told no code of,
+/// whose last lines are the shell's words for a command that did not run is told as failed before it gets here (`says_it_failed`, asked where the call ends).
+/// A call that has not ended is not one that failed, and
 /// one that was stopped was the person's stop: the footer of the turn says that, and no row of it is counted as a failure.
 pub fn went_badly(tool: &Tool) -> bool {
     match tool.state {

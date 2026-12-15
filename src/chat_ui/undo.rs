@@ -75,12 +75,16 @@ enum Line {
     /// The words of the question, and whether there is a rest to put back.
     Asked { words: String, rest: bool },
     Failed(String),
+    /// Another agent worked in the folder during the turn, and the undo would put back files that this agent did not edit itself: the words that name them, and whether there are files that it did
+    /// edit (the way to put back only those).
+    Company { words: String, own: bool },
 }
 
 impl Undoing {
     fn line(&self) -> Line {
         match &self.stage {
             Stage::Reading | Stage::Working => Line::Doing,
+            Stage::Asked(reading) if !reading.who.shared.is_empty() => Line::Company { words: kept::company_words(&reading.who.shared), own: !reading.who.own.is_empty() },
             Stage::Asked(reading) => Line::Asked { words: kept::changed_since_words(&reading.conflicts, reading.would_write(false)), rest: reading.would_write(false) > 0 },
             Stage::Failed(error) => Line::Failed(error.clone()),
         }
@@ -161,6 +165,12 @@ fn line_row(n: usize, line: Line, theme: Theme, view: &WeakEntity<ChatView>) -> 
             (words, go.into_iter().chain([button("undo-cancel", tr!("Cancel"), dim(theme), Box::new(|this, cx| this.close_undo(cx)))]).collect())
         }
         Line::Failed(error) => (error, vec![button("undo-close", tr!("Close"), dim(theme), Box::new(|this, cx| this.close_undo(cx)))]),
+        Line::Company { words, own } => {
+            let own_way = own.then(|| button("undo-own", tr!("Undo its own files"), theme.text, Box::new(|this, cx| this.undo_go_with(true, cx))));
+            let all = button("undo-all", tr!("Undo all"), theme.text, Box::new(|this, cx| this.undo_go_with(false, cx)));
+            let cancel = button("undo-cancel", tr!("Cancel"), dim(theme), Box::new(|this, cx| this.close_undo(cx)));
+            (words, own_way.into_iter().chain([all, cancel]).collect())
+        }
     };
     named(
         div()
@@ -427,6 +437,8 @@ impl ChatView {
         let Some((turn, by_card)) = self.undo.as_ref().filter(|going| going.id == id).map(|going| (going.turn.clone(), going.by_card)) else {
             return;
         };
+        // Where another agent worked in the folder, the files that this agent did not edit itself are told apart: they are asked about.
+        let read = read.map(|reading| self.with_company(reading, &turn, cx));
         match read {
             // The card's own word is what says that the files are back already: it stands at `Undone`, and nothing is written or said.
             Ok(reading) if reading.is_back() && by_card => {
@@ -437,10 +449,10 @@ impl ChatView {
                 }
             }
             Ok(reading) if reading.is_back() => self.undo_failed(id, tr!("Already as before this turn").to_string()),
-            // Nobody changed anything since: there is nothing to ask.
-            Ok(reading) if reading.conflicts.is_empty() => {
+            // Nobody changed anything since, and no file is in doubt: there is nothing to ask.
+            Ok(reading) if reading.conflicts.is_empty() && reading.who.shared.is_empty() => {
                 if may_undo(self, by_card, cx) {
-                    self.undo_run(id, reading, cx);
+                    self.undo_run(id, reading, None, cx);
                 } else {
                     self.undo = None;
                 }
@@ -461,6 +473,27 @@ impl ChatView {
         }
         self.remeasure_undo(&turn, cx);
         cx.notify();
+    }
+
+    /// Where another agent worked in the folder during the turn (the line that the window put under its end says so), the files that an undo would write back are told apart: the ones that this agent
+    /// edited itself, by what its edit calls told (the card of the turn lists them), and the others, which may be the work of that other agent and are asked about. A turn that nobody else worked in is as it was read.
+    fn with_company(&self, mut reading: Reading, turn: &Turn, cx: &App) -> Reading {
+        let Some(log) = self.terminal.read(cx).chat() else { return reading };
+        let place = log.items.iter().position(|item| {
+            matches!(item, Item::Checkpoint { turn: n, scope, root, .. } if *n == turn.n && *scope == turn.scope && Path::new(root.as_str()) == turn.root)
+        });
+        let Some(at) = place else { return reading };
+        if log.company_of(at).is_none() {
+            return reading;
+        }
+        let Some(footer) = at.checked_sub(1).filter(|footer| matches!(log.items.get(*footer), Some(Item::Footer { .. }))) else { return reading };
+        let cwd = super::govern::folder_of(&log.cwd);
+        let edited: Vec<String> = super::cards::turn_edits(&log.items, footer, &cwd).into_iter().map(|file| file.path).collect();
+        let writing: Vec<String> = reading.put_back.iter().chain(&reading.delete).cloned().collect();
+        let (own, shared) = kept::split_own(&writing, &edited, &turn.root, &cwd);
+        reading.who.own = own;
+        reading.who.shared = shared;
+        reading
     }
 
     fn undo_failed(&mut self, id: u64, error: String) {
@@ -491,7 +524,7 @@ impl ChatView {
     pub(super) fn undo_said(&self) -> Option<String> {
         self.undo.as_ref().map(|going| match going.line() {
             Line::Doing => tr!("Undoing\u{2026}").to_string(),
-            Line::Asked { words, .. } => words,
+            Line::Asked { words, .. } | Line::Company { words, .. } => words,
             Line::Failed(error) => error,
         })
     }
@@ -509,6 +542,12 @@ impl ChatView {
 
     /// "Undo the rest": the files that were not changed since go back, and the ones that were stay as they are.
     fn undo_go(&mut self, cx: &mut Context<Self>) {
+        self.undo_go_with(false, cx);
+    }
+
+    /// The answer of an undo that asked: all the files that it holds go back (the ones that were changed since stay as they are), or, where another agent worked in the folder and `own_only` is said,
+    /// only the files that this agent edited itself.
+    fn undo_go_with(&mut self, own_only: bool, cx: &mut Context<Self>) {
         let Some(going) = self.undo.as_ref() else { return };
         if !may_undo(self, going.by_card, cx) {
             return;
@@ -530,18 +569,31 @@ impl ChatView {
         if reading.would_write(false) == 0 {
             return;
         }
+        let only = own_only.then(|| reading.who.own.clone());
+        if only.as_ref().is_some_and(Vec::is_empty) {
+            return;
+        }
         let (id, reading) = (going.id, (**reading).clone());
-        self.undo_run(id, reading, cx);
+        self.undo_run(id, reading, only, cx);
     }
 
-    /// Puts the files back, off the thread of the window. What was changed since the turn is never overwritten.
-    fn undo_run(&mut self, id: u64, reading: Reading, cx: &mut Context<Self>) {
+    /// Puts the files back, off the thread of the window: all of them, or the ones in `only`. What was changed since the turn is never overwritten.
+    fn undo_run(&mut self, id: u64, reading: Reading, only: Option<Vec<String>>, cx: &mut Context<Self>) {
         let Some(going) = self.undo.as_mut().filter(|going| going.id == id) else { return };
         let turn = going.turn.clone();
         going.stage = Stage::Working;
         self.remeasure_undo(&turn, cx);
         cx.spawn(async move |this, cx| {
-            let done = cx.background_executor().spawn(async move { kept::undo(&turn.root, &reading.start, &reading.end, &[]).map(|report| (turn, report)) }).await;
+            let done = cx
+                .background_executor()
+                .spawn(async move {
+                    let said = match &only {
+                        Some(only) => kept::undo_only(&turn.root, &reading.start, &reading.end, only),
+                        None => kept::undo(&turn.root, &reading.start, &reading.end, &[]),
+                    };
+                    said.map(|report| (turn, report))
+                })
+                .await;
             this.update(cx, |this, cx| this.undo_done(id, done, cx)).ok();
         })
         .detach();
@@ -631,6 +683,7 @@ mod tests {
                 commit: "c1".into(),
                 tree: "t1".into(),
                 at: 0,
+                head: None,
                 left_out: vec![],
                 notes: vec![],
             },
@@ -643,6 +696,7 @@ mod tests {
                 commit: "c2".into(),
                 tree: "t2".into(),
                 at: 0,
+                head: None,
                 left_out: vec![],
                 notes: vec![],
             },
@@ -650,6 +704,7 @@ mod tests {
             delete: vec![],
             conflicts: vec!["a.txt".into()],
             left: 0,
+            who: kept::Authorship::default(),
         };
         let active = Some(Undoing { id: 1, turn, stage: Stage::Asked(Box::new(reading)), by_card: false });
         let items = vec![footer, kept_cp.clone()];

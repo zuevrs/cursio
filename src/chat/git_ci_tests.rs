@@ -21,7 +21,7 @@ fn lines(log: &ChatLog) -> Vec<CiLine> {
         .filter_map(|item| match item {
             Item::Git(row) => match &**row {
                 GitRow::Ci(line) => Some(line.clone()),
-                GitRow::Turn(_) => None,
+                GitRow::Turn(_) | GitRow::Company(_) => None,
             },
             _ => None,
         })

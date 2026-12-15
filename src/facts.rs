@@ -1446,6 +1446,14 @@ pub fn parse_head(text: &str) -> Head {
     Head::Unknown
 }
 
+/// The branch that a rebase going on will put back, from the file that holds its name (`rebase-merge/head-name` for the merge and the interactive rebase, `rebase-apply/head-name`
+/// for the one that applies patches): `refs/heads/feature`. While a rebase goes git has `HEAD` on a commit, and this is the branch the person is on all the same. A rebase that was
+/// begun on a commit and not on a branch says `detached HEAD`, which is no branch.
+pub fn rebase_branch_of(text: &str) -> Option<String> {
+    let name = text.lines().next()?.trim().strip_prefix("refs/heads/")?.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 /// Where the git folder is, when `.git` is a file (a linked worktree, or a submodule): `gitdir: ../.git/worktrees/x`,
 /// said from the project's root.
 pub fn gitdir_of(dot_git_file: &str, root: &Path) -> Option<PathBuf> {

@@ -84,7 +84,7 @@ fn lines_of(cx: &mut TestAppContext, scene: &Scene) -> Vec<(usize, CiLine)> {
             .filter_map(|(at, item)| match item {
                 Item::Git(row) => match *row {
                     GitRow::Ci(line) => Some((at, line)),
-                    GitRow::Turn(_) => None,
+                    GitRow::Turn(_) | GitRow::Company(_) => None,
                 },
                 _ => None,
             })

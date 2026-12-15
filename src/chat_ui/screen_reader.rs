@@ -230,6 +230,7 @@ fn git_words(row: &GitRow) -> String {
             failed = line.failed,
             number = line.number
         ),
+        GitRow::Company(_) => crate::chat_checkpoint::company_line_words().to_string(),
     }
 }
 

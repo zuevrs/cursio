@@ -80,6 +80,8 @@ pub(in crate::workspace) struct Bars {
     acting: Option<Acting>,
     /// What the cards of what turns did in git keep between frames (`turn_card.rs`).
     cards: turn_card::Cards,
+    /// The turns that are under way, who else was at work in their folders, and the lines owed to the ones that ended with company (`company.rs`).
+    company: company::Tracker,
 }
 
 /// What the agent said of the files it changed, ready to be held against what git lists: the paths that begin at the root of the project (cut
@@ -522,6 +524,8 @@ mod slash;
 mod turn_card;
 // `Checkout {branch}` of the line over the field that says the folder is on another branch than the Thread: the folder goes back to the Thread's branch (b3288).
 mod checkout;
+// Another agent at work in the folder of a turn: the line under the end of the turn that says so.
+mod company;
 
 #[cfg(test)]
 mod tests {

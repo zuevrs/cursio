@@ -234,6 +234,11 @@ fn files_of_the_last_turn(root: &std::path::Path, scope: &str) -> Option<Vec<Str
         Some(end) if now - end.at <= JUST_ENDED => end.tree.clone(),
         Some(_) => return None,
     };
-    let changes = checkpoint::turn_diff(root, &start.tree, &end_tree).ok()?;
+    // A turn that ended is read without what git brought in meanwhile (a pull, a rebase, a checkout).
+    let from = match &last.end {
+        Some(end) => checkpoint::turn_base(root, start, end),
+        None => start.tree.clone(),
+    };
+    let changes = checkpoint::turn_diff(root, &from, &end_tree).ok()?;
     Some(changes.into_iter().map(|change| change.path).collect())
 }

@@ -2395,6 +2395,9 @@ impl Transcript {
             };
             // How a command ended, when not with 0: after what it printed, which is cut in its middle and not at its end.
             let exit: Vec<Detail> = shown.exit.filter(|code| *code != 0).map(Detail::Exit).into_iter().collect();
+            // A command that the agent called done and told no code of, whose last lines are the words of a shell that could not run it (`activity::says_it_failed`), did not go well: the call ends as failed, as one
+            // that the agent said failed does. A code that the agent told wins over any word (a 0 is known here, though it is not drawn), and a call that is no command is not read.
+            let ended_ok = parent_ok && !(tool.kind == "execute" && tool.agent.is_none() && shown.exit.is_none() && crate::activity::says_it_failed(&on_screen));
             let mut details = cap(in_window.clone().unwrap_or_else(|| on_screen.clone()));
             // The lines of a text that was too long to be told whole are said as left out, after the lines of it that are told (a change of that size is cut so).
             let cut = (left_out > 0).then_some(Detail::Cut { added: left_out, removed: 0, files: 0 });
@@ -2413,7 +2416,7 @@ impl Transcript {
             tool.ended_with = (details.is_empty() || from_stream).then(|| details.clone());
             // An end that is told again and has nothing more to say than the one before is not told.
             if !(retell && told_before.as_ref() == Some(&details)) {
-                draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: parent_ok, details, printed });
+                draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: ended_ok, details, printed });
                 if let Some(lines) = whole {
                     draws.push(Draw::Output { id: id.to_string(), lines });
                     if let Some((name, lines)) = filed {

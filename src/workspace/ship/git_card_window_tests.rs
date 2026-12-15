@@ -47,7 +47,7 @@ pub(super) fn cards_of(cx: &mut TestAppContext, scene: &Scene) -> Vec<(usize, Gi
             .filter_map(|(at, item)| match item {
                 Item::Git(row) => match *row {
                     crate::chat::GitRow::Turn(card) => Some((at, card)),
-                    crate::chat::GitRow::Ci(_) => None,
+                    crate::chat::GitRow::Ci(_) | crate::chat::GitRow::Company(_) => None,
                 },
                 _ => None,
             })

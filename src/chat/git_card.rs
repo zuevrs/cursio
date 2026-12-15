@@ -87,6 +87,15 @@ impl CiLine {
     }
 }
 
+/// Another agent was at work in the folder while the turn went on: the window sees which panes are at work and in which folder (`workspace/git_bar/company.rs`), and puts this under the end of the turn.
+/// The turn is whatever changed in the folder meanwhile, so the files of that other agent are among its files; an undo of the turn asks before it puts back a file that this agent did not edit
+/// itself (`chat_ui/undo.rs`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Company {
+    /// What the other agents are called, as their panes said it.
+    pub others: Vec<String>,
+}
+
 /// A line of git in the Thread.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum GitRow {
@@ -94,6 +103,8 @@ pub enum GitRow {
     Turn(GitCard),
     /// How the checks of a pull request ended.
     Ci(CiLine),
+    /// Another agent worked in the folder during the turn.
+    Company(Company),
 }
 
 impl GitRow {
@@ -128,6 +139,7 @@ impl GitRow {
                 line.total,
                 if line.hidden { " [hidden]" } else { "" }
             ),
+            GitRow::Company(company) => format!("git shared folder: {}", company.others.join(", ")),
         }
     }
 }
@@ -211,10 +223,29 @@ impl ChatLog {
         self.items.iter().filter_map(|item| match item {
             Item::Git(row) => match &**row {
                 GitRow::Turn(card) => Some(card),
-                GitRow::Ci(_) => None,
+                GitRow::Ci(_) | GitRow::Company(_) => None,
             },
             _ => None,
         })
+    }
+
+    /// Whether another agent worked in the folder during the turn whose checkpoint row is at `checkpoint`: the line that the window put under the end of that turn says so. The rows that stand
+    /// there are the turn's own (the checkpoint, an undo, the lines of git), so the walk ends at the first that is not.
+    pub fn company_of(&self, checkpoint: usize) -> Option<&Company> {
+        let mut at = checkpoint + 1;
+        while let Some(item) = self.items.get(at) {
+            match item {
+                Item::Git(row) => {
+                    if let GitRow::Company(company) = &**row {
+                        return Some(company);
+                    }
+                }
+                Item::Undone { .. } | Item::Checkpoint { .. } => {}
+                _ => break,
+            }
+            at += 1;
+        }
+        None
     }
 
     /// Puts the line of how the checks of a pull request ended where what is new goes. False where the Thread has a line that says the same already (the

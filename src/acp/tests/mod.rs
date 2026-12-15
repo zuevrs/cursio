@@ -998,6 +998,8 @@ mod omp_stats_facts;
 mod omp_live_intent;
 // What the row of a command of omp's says over `--mode rpc`: the lines it printed and its code, and none of omp's notices.
 mod omp_command_words;
+// A command that its agent called done whose last lines are a shell's words for a command that did not run ends as failed; a code that the agent told wins over the words.
+mod command_failed_by_words;
 // The code that omp ran: a cell of its `eval`, and a command that it words by what it is for.
 mod omp_eval_row;
 // A picture that a call of omp printed, told again from the session's messages.

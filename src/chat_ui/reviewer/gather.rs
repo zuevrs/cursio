@@ -52,12 +52,14 @@ pub(crate) fn read_kept(turn: &Kept) -> Result<(Vec<String>, String), String> {
     let (Some(start), Some(end)) = (found.as_ref().and_then(|one| one.start.as_ref()), found.as_ref().and_then(|one| one.end.as_ref())) else {
         return Err(GONE.to_string());
     };
-    let changes = checkpoint::turn_diff(&turn.root, &start.tree, &end.tree).map_err(|error| error.to_string())?;
+    // What git brought in meanwhile (a pull, a rebase, a checkout) is not what the agent changed: the reviewer reads the files from the start with that put in.
+    let base = checkpoint::turn_base(&turn.root, start, end);
+    let changes = checkpoint::turn_diff(&turn.root, &base, &end.tree).map_err(|error| error.to_string())?;
     let (mut files, mut diff) = (Vec::new(), String::new());
     for change in changes.iter().filter(|change| change.utf8) {
         files.push(change.path.clone());
         if diff.len() <= DIFF_BYTES {
-            diff.push_str(&checkpoint::patch(&turn.root, &start.tree, &end.tree, change).map_err(|error| error.to_string())?);
+            diff.push_str(&checkpoint::patch(&turn.root, &base, &end.tree, change).map_err(|error| error.to_string())?);
             if !diff.ends_with('\n') {
                 diff.push('\n');
             }

@@ -6408,6 +6408,10 @@ and {shown} more file changed outside the edits above	и ещё {shown} файл
 {who} since this turn: there is nothing else to restore	{who} с этого хода: больше восстанавливать нечего
 {who} since this turn, so it stays as it is	{who} с этого хода, поэтому остаётся как есть
 {who} since this turn, so they stay as they are	{who} с этого хода, поэтому остаются как есть
+{shown} that git brought in was left	Оставлен {shown} файл, который принёс git	Оставлены {shown} файла, которые принёс git	Оставлено {shown} файлов, которые принёс git
+{shown} not edited by this agent was left	Оставлен {shown} файл, который этот агент не правил	Оставлены {shown} файла, которые этот агент не правил	Оставлено {shown} файлов, которые этот агент не правил
+Another agent worked in this folder, so Undo would also put back {shown} file that this agent did not edit itself: {names}	В этой папке работал другой агент, поэтому отмена вернёт и {shown} файл, который этот агент сам не правил: {names}	В этой папке работал другой агент, поэтому отмена вернёт и {shown} файла, которые этот агент сам не правил: {names}	В этой папке работал другой агент, поэтому отмена вернёт и {shown} файлов, которые этот агент сам не правил: {names}
+Another agent worked in this folder during this turn	В этой папке во время хода работал другой агент
 {} files	файлов: {}
 # src/chat_msgs.rs
 Go back to here	Вернуться сюда
@@ -7570,6 +7574,7 @@ Tell the agent	Сказать агенту
 # src/chat_ui/undo.rs
 Undoing…	Отменяем…
 Undo the rest	Отменить остальное
+Undo its own files	Отменить только его файлы
 Already as before this turn	Уже как до этого хода
 # src/chat_ui/undrawable.rs
 The agent is not affected. Reload draws it again.	Агента это не затрагивает. Перезагрузка нарисует это снова.

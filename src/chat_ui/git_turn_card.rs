@@ -168,6 +168,7 @@ pub(super) fn find_words(row: &GitRow) -> String {
         }
         GitRow::Ci(line) if line.hidden => String::new(),
         GitRow::Ci(line) => format!("{} {}", ci_title(line), ci_note(line)),
+        GitRow::Company(_) => crate::chat_checkpoint::company_line_words().to_string(),
     }
 }
 
@@ -177,7 +178,24 @@ pub(super) fn draw(ix: usize, row: &GitRow, theme: Theme, mono: &SharedString, v
         GitRow::Turn(card) => turn_row(ix, card, theme, mono, view, cx),
         GitRow::Ci(line) if line.hidden => div().w_full().h(px(0.0)).into_any_element(),
         GitRow::Ci(line) => ci_row(ix, line, theme, view),
+        GitRow::Company(_) => company_row(ix, theme),
     }
+}
+
+/// The quiet line under the end of a turn that another agent worked in the folder of: one line of the words of the line of what the turn changed (`undo::checkpoint_row`).
+pub(super) fn company_row(ix: usize, theme: Theme) -> AnyElement {
+    named(
+        div()
+            .w_full()
+            .min_h(px(PILL))
+            .flex()
+            .items_center()
+            .text_size(px(THREAD_META))
+            .text_color(dim(theme))
+            .child(div().flex_1().min_w_0().child(SharedString::from(crate::chat_checkpoint::company_line_words()))),
+        move || format!("chat-turn-git-company-{ix}"),
+    )
+    .into_any_element()
 }
 
 // ---- how the checks ended ---------------------------------------------------------------------------------------------------------

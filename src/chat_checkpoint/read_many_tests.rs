@@ -11,13 +11,13 @@ use std::collections::HashMap;
 
 /// A checkpoint of the files as they stand in the tree `tree`: of a checkpoint, `read_many` looks at its tree.
 fn at(tree: &str) -> Checkpoint {
-    Checkpoint { scope: "chat-s".into(), n: 0, label: tree.into(), kind: Kind::Other, turn: None, commit: format!("c-{tree}"), tree: tree.into(), at: 0, left_out: vec![], notes: vec![] }
+    Checkpoint { scope: "chat-s".into(), n: 0, label: tree.into(), kind: Kind::Other, turn: None, commit: format!("c-{tree}"), tree: tree.into(), at: 0, head: None, left_out: vec![], notes: vec![] }
 }
 
 /// What `read` says of a turn that began in the tree `start` and ended in the tree `end`, with the files on disk as they are now.
 fn reading(start: &str, end: &str, put_back: &[&str], delete: &[&str], conflicts: &[&str]) -> Reading {
     let owned = |list: &[&str]| -> Vec<String> { list.iter().map(|name| name.to_string()).collect() };
-    Reading { start: at(start), end: at(end), put_back: owned(put_back), delete: owned(delete), conflicts: owned(conflicts), left: 0 }
+    Reading { start: at(start), end: at(end), put_back: owned(put_back), delete: owned(delete), conflicts: owned(conflicts), left: 0, who: Authorship::default() }
 }
 
 fn change(path: &str, from: Option<&str>, kind: ChangeKind) -> FileChange {
