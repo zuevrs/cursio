@@ -1279,8 +1279,9 @@ impl ChatView {
         if over && self.resumes_on_message(cx) {
             return self.resume_with_message(window, cx);
         }
-        // The options that the person picked are still to be asked of an agent that is up: what is said waits for them as it waits for an agent that is not up (`Terminal::picks_wait`).
-        let ready = ready && !self.terminal.read(cx).picks_wait;
+        // The options that the person picked are still to be asked of an agent that is up (`Terminal::picks_wait`), or the window has first words of its own for it that are not settled yet
+        // (`Terminal::pointer_waits`: the pointer of a switch, the brief of a return): what is said waits for them as it waits for an agent that is not up, and `flush_held` tells it after them.
+        let ready = ready && !self.terminal.read(cx).picks_wait && !self.terminal.read(cx).pointer_waits;
         // The agent is on its way: what is said waits for it in the window and goes when it is up (`held`). A person is never refused for the
         // time that an agent takes to start.
         let waits = !ready && !over && self.takes_words(cx);

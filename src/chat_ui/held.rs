@@ -26,7 +26,9 @@
 //! - A message that waits is saved with the draft of the pane (`draft_save_now`), so that a window that is closed between the press and the
 //!   agent's coming up finds the words in the field again, and a restart of the pane (`Try again`, a switch) carries them on (`carry_over`).
 //! - A switch of agent has a first message of its own, the pointer to the brief (`Workspace::replace_chat_in_pane`). It goes the moment the agent
-//!   is up (`Terminal::pointer_waits`), and what was said meanwhile goes after it, in order.
+//!   is up (`Terminal::pointer_waits`), and what was said meanwhile goes after it, in order. A return to an agent that was in the Thread before has none
+//!   of its own: the brief of what the agent has not seen goes in front of the first words (`Workspace::look_at_return`), and what is said meanwhile
+//!   waits until that choice is final, whether the agent is up already or not, and goes with the brief, once, with its files.
 
 use super::*;
 
@@ -189,7 +191,13 @@ impl ChatView {
             // The brief of a restart goes with the first message that is told after it, as it does for a message said in a Thread that is up.
             let saved = self.restart_prelude.clone();
             let text = crate::chat_restart::take_prelude(&mut self.restart_prelude, &held.words);
-            let say = chat::Input::Say { text, files: held.files.clone() };
+            let mut say = chat::Input::Say { text, files: held.files.clone() };
+            // The words were measured alone when they were held, and the brief may have come since (a return knows what it tells only once the agent is up): where they do not fit behind it
+            // they go as they are, for a message that is too long is not taken, and the brief waits for the next words.
+            if self.restart_prelude != saved && chat::too_long_to_say(&say) {
+                self.restart_prelude = saved.clone();
+                say = chat::Input::Say { text: held.words.clone(), files: held.files.clone() };
+            }
             #[cfg(all(test, feature = "offscreen"))]
             window_tests::told(&say);
             if !self.terminal.read(cx).send_chat(&say) {

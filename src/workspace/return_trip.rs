@@ -109,10 +109,10 @@ impl Workspace {
     /// The agent in `pane` was started in a session that it had: once it is up, the Thread says which session it is in, and tells the agent what it has not seen where it came back, or the whole
     /// brief where it began a new one. The session that was not opened is marked, so that it is not asked for again, and stays on the record.
     pub(super) fn say_back_when_up(&mut self, pane: PaneId, trip: Return, window: &mut Window, cx: &mut Context<Self>) {
-        // What the person says while the agent starts waits for what it is told first (`Terminal::pointer_waits`), unless that waits for their words as well.
-        if !trip.quiet
-            && let Some(terminal) = self.panes.get(&pane).map(|held| held.terminal.clone())
-        {
+        // What the person says while the agent starts waits until it is settled what the agent is told first (`Terminal::pointer_waits`): the pointer that is said at once, or, for a quiet
+        // return, the brief that goes in front of those words. Which it is, and whether there is one, is known only when the agent has said which session it is in, and the look at the
+        // pane decides it (`look_at_return`), so the hold begins with the pane: words said after the agent is up but before the look must not go without the brief any more than words said before.
+        if let Some(terminal) = self.panes.get(&pane).map(|held| held.terminal.clone()) {
             terminal.update(cx, |terminal, _| terminal.pointer_waits = true);
         }
         cx.spawn_in(window, async move |this, cx| {
@@ -152,7 +152,11 @@ impl Workspace {
             terminal.chat_put(chat::Item::Note { text, bad: false }, cx);
         });
         match if came_back { trip.delta.clone() } else { Some(trip.whole.clone()) } {
-            Some((prompt, _)) if trip.quiet => self.hold_pointer_for_first_words(pane, handoff::quiet_prelude(&prompt), cx),
+            // The brief is in front of the first words before they are let go: what waited goes with it, once, and a return that has no brief lets the words go as they are.
+            Some((prompt, _)) if trip.quiet => {
+                self.hold_pointer_for_first_words(pane, handoff::quiet_prelude(&prompt), cx);
+                self.let_the_pointer_go(pane, cx);
+            }
             Some((prompt, unsent)) => self.say_files_when_up(pane, prompt, Vec::new(), unsent, window, cx),
             None => self.let_the_pointer_go(pane, cx),
         }
@@ -170,7 +174,7 @@ impl Workspace {
         }
     }
 
-    /// What the person said while the agent started goes now: nothing is told to the agent first.
+    /// What the person said while the agent started goes now: nothing is told to the agent first, or what is told first is in front of those words already (a quiet return).
     fn let_the_pointer_go(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         if let Some(terminal) = self.panes.get(&pane).map(|held| held.terminal.clone()) {
             terminal.update(cx, |terminal, cx| {
@@ -226,3 +230,7 @@ mod tests {
         assert_eq!(agent_key(" My Own Agent "), "my own agent", "one that is no product's is named as it is, in lower case");
     }
 }
+
+// What the first message after a return carries, whichever comes first: the agent saying that it is up, or the window's look at the pane.
+#[cfg(all(test, feature = "offscreen"))]
+mod first_words_tests;

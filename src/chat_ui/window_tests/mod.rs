@@ -460,6 +460,8 @@ mod files_strip_docked;
 mod files_chip_ink;
 mod needs_the_person;
 mod pointer_again;
+// The first message after a quiet return goes with the brief of what the agent has not seen, whichever comes first: the agent up, or the window's decision of the brief.
+mod return_first_words;
 mod live_line_stop;
 mod ask_command_once;
 mod plan_card;
