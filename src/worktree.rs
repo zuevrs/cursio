@@ -60,6 +60,8 @@ mod size_tests;
 pub mod ignored;
 #[cfg(test)]
 mod ignored_tests;
+#[cfg(test)]
+mod ignored_clean_tests;
 /// Cleaning away the Worktree of a Task some days after its pull request was merged, only where Archive Task calls it safe (b872). The window
 /// alone does it, while it is open, so the headless server has no part of it.
 pub mod clean;

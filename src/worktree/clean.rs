@@ -4,8 +4,9 @@
 //! because the branch is kept with them (`workspace::tasks::sheet::archive_risky`, which goes by the same GitHub word that is used here).
 //!
 //! Nobody is looking when this runs, so it is stricter than Archive in two things and never looser: a Task with a commit that the merged pull request
-//! did not take (work done after the merge, or a name that was used again) stays, and so does one that a tab of the window is open in. Anything that
-//! stays says why, once (`History::told`), and what was cleaned is told in one line and written to the history file, with the reason.
+//! did not take (work done after the merge, or a name that was used again) stays, and so does one that a tab of the window is open in. What the question of Archive Task
+//! warns of before it takes a folder, a file that git ignores and that a person may miss, stays too: `remove` is the one door of this pass, the idle pass and the caps, and
+//! there is nobody to say yes. Anything that stays says why, once (`History::told`), and what was cleaned is told in one line and written to the history file, with the reason.
 //!
 //! The clock is an argument: `Ask::now` is handed in by the window (`sessions::wall_now`, which a scripted run holds still, and the window does not
 //! ask in a script at all), so a test says what time it is. The functions here read no clock of their own.
@@ -67,10 +68,13 @@ pub enum Why {
     Git(String),
     /// Git could not say what is not committed in it (it did not answer, refused the folder or found its index broken): nothing is taken away on a guess.
     Unread,
+    /// Files in it that git ignores and that a person may miss (a setting, a key, a database, anything that no build makes again): how many. They are in no commit, so they go with
+    /// the folder, and Archive Task asks about them before it takes one (`ignored::Ignored::matters`); nobody is here to be asked.
+    Ignored(usize),
 }
 
 impl Why {
-    /// A short word for the file: `locked`, `changed`, `after-the-merge`, `open`, `git`, `unread`. What a person was told once is told by it.
+    /// A short word for the file: `locked`, `changed`, `after-the-merge`, `open`, `git`, `unread`, `ignored`. What a person was told once is told by it.
     pub fn key(&self) -> &'static str {
         match self {
             Why::Locked => "locked",
@@ -79,6 +83,7 @@ impl Why {
             Why::Open => "open",
             Why::Git(_) => "git",
             Why::Unread => "unread",
+            Why::Ignored(_) => "ignored",
         }
     }
 
@@ -95,11 +100,13 @@ impl Why {
             Why::Git(words) => format!("git would not take it away: {words}"),
             // English as the words beside it are: this is the line of the history file, which is English whole.
             Why::Unread => super::UNREAD.to_string(),
+            Why::Ignored(1) => "1 file that git ignores is in it, and you may miss it".to_string(),
+            Why::Ignored(count) => format!("{count} files that git ignores are in it, and you may miss them"),
         }
     }
 
     /// `says` in the words of the window, for the line at the foot of the window (`says` stays English for the history file): a counted noun, so that a language with more than two forms says it right.
-    fn said(&self) -> String {
+    pub(super) fn said(&self) -> String {
         match self {
             Why::Locked => tr!("it is locked").to_string(),
             Why::Changed(count) => tr_n!(*count, "{n} file in it is not committed", "{n} files in it are not committed"),
@@ -108,6 +115,11 @@ impl Why {
             Why::Open => tr!("a tab is open in it").to_string(),
             Why::Git(words) => tr_f!("git would not take it away: {words}", words = words),
             Why::Unread => tr!(super::UNREAD).to_string(),
+            Why::Ignored(count) => tr_n!(
+                *count,
+                "{n} file that git ignores is in it, and you may miss it",
+                "{n} files that git ignores are in it, and you may miss them"
+            ),
         }
     }
 }
@@ -240,8 +252,16 @@ pub(super) fn gone(why: &str) -> bool {
 
 /// The removal itself, which is Archive Task's: with `Merged` (the commits are the merged pull request's) what is not committed is looked at
 /// AGAIN first, so that the words are the verdict's own; `archive_with` then keeps it on a look of its own and asks git without `--force`. `before` is what the person gave to run in the Worktree just before it goes (`worktree_removed_command`), which `archive_with` runs
-/// as Archive Task does, after the last of its checks. `None` is a Worktree that was taken away meanwhile.
+/// as Archive Task does, after the last of its checks. `None` is a Worktree that was taken away meanwhile. The merged-Task pass, the idle pass and the caps all take a Worktree through
+/// here, so the one look at what git ignores is here: a file that Archive Task would warn of stays, and so does a folder that could not be looked at, since nobody is here to say yes.
 pub(super) fn remove(project: &Path, entry: &Entry, mode: Mode, before: Option<&str>) -> Option<What> {
+    match super::ignored::look_for_loss(entry, super::size::Limits::default()) {
+        Some(found) if found.matters() => return Some(What::Stays(Why::Ignored(found.named.len() + found.other))),
+        // The look ended before it had been through what a person could miss: that is no answer either.
+        Some(found) if found.cut => return Some(What::Stays(Why::Unread)),
+        Some(_) => {}
+        None => return Some(What::Stays(Why::Unread)),
+    }
     if mode == Mode::Merged {
         match archive(project, &entry.path, Mode::Check) {
             // The same question as the first look, and a status that fails twice is not a clean folder twice.

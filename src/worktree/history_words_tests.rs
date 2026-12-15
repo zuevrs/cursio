@@ -32,6 +32,8 @@ fn every_idle_reason() -> Vec<idle::Why> {
         idle::Why::Unread,
         idle::Why::Git("git did not answer in 20 s: try again".to_string()),
         idle::Why::Refused("a program holds a file in it".to_string()),
+        idle::Why::Ignored(1),
+        idle::Why::Ignored(3),
     ]
 }
 
@@ -42,6 +44,7 @@ fn what_the_removal_of_a_merged_task_found_is_the_same_reason_here_and_only_a_re
         (clean::Why::Locked, idle::Why::Locked),
         (clean::Why::Open, idle::Why::Open),
         (clean::Why::Changed(3), idle::Why::Changed(3)),
+        (clean::Why::Ignored(2), idle::Why::Ignored(2)),
         (clean::Why::Git("a program holds a file in it".to_string()), idle::Why::Refused("a program holds a file in it".to_string())),
     ] {
         assert_eq!(idle::from_clean(found.clone()), said, "{found:?}");

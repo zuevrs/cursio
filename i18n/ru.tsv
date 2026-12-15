@@ -2694,6 +2694,7 @@ it is locked	оно заблокировано
 a tab is open in it	в нём открыта вкладка
 {n} file in it is not committed	{n} файл в нём не зафиксирован	{n} файла в нём не зафиксированы	{n} файлов в нём не зафиксированы
 {n} commit of it is on no remote	{n} коммит из него не отправлен в удалённый репозиторий	{n} коммита из него не отправлены в удалённый репозиторий	{n} коммитов из него не отправлены в удалённый репозиторий
+{n} file that git ignores is in it, and you may miss it	{n} файл, который git игнорирует, лежит в нём, и он может понадобиться	{n} файла, которые git игнорирует, лежат в нём, и они могут понадобиться	{n} файлов, которые git игнорирует, лежат в нём, и они могут понадобиться
 {n} day	{n} день	{n} дня	{n} дней
 Cleaned the Worktree of {name}: nobody had used it for {days}. {branches}	Очищено рабочее дерево {name}: им никто не пользовался {days}. {branches}
 Cleaned {count} idle Worktrees of Tasks: {names}. {branches}	Очищено неиспользуемых рабочих деревьев задач: {count} ({names}). {branches}

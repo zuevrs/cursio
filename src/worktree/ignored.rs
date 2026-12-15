@@ -175,6 +175,17 @@ impl Room {
 /// What git ignores in the Worktree of `entry`, looked at within `limits`. None when git could not be asked (it did not answer, or refused the folder):
 /// that is no answer, and a Worktree with nothing ignored is `Some` of an empty look.
 pub fn look(entry: &Entry, limits: Limits) -> Option<Ignored> {
+    look_into(entry, limits, true)
+}
+
+/// The same look for a pass that nobody watches and that has only to know whether a person would miss something: a folder that a build makes again is not walked, as nothing in
+/// it can be missed and a big one (`node_modules`) would use up the room, so `build` counts only the files that git names itself and `cut` says that what could be missed
+/// was not all looked at.
+pub fn look_for_loss(entry: &Entry, limits: Limits) -> Option<Ignored> {
+    look_into(entry, limits, false)
+}
+
+fn look_into(entry: &Entry, limits: Limits, walk_builds: bool) -> Option<Ignored> {
     if !entry.path.is_dir() {
         return Some(Ignored::default());
     }
@@ -185,9 +196,17 @@ pub fn look(entry: &Entry, limits: Limits) -> Option<Ignored> {
     // is walked is not looked at a second time.
     let folders: HashSet<&str> = names.iter().copied().filter(|name| name.ends_with('/')).collect();
     let under = |name: &str| name.match_indices('/').any(|(at, _)| name[..=at] != *name && folders.contains(&name[..=at]));
+    let mut wanted: Vec<&str> = names.into_iter().filter(|name| !under(name)).collect();
+    // A folder that a build makes again holds nothing that a person would miss, and a big one can use up the room before what comes after it in git's order is looked at (a
+    // `web/.env` after `node_modules/`): those folders are the last to be walked, so the bound hides the count of what a build made and not a setting.
+    let build_folder = |name: &str| name.ends_with('/') && kind_of(name) == Kind::Build;
+    wanted.sort_by_key(|name| build_folder(name));
     let mut found = Ignored::default();
     let mut room = Room::new(limits);
-    for name in names.into_iter().filter(|name| !under(name)) {
+    for name in wanted {
+        if build_folder(name) && !walk_builds {
+            continue;
+        }
         if !room.take() {
             break;
         }

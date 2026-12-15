@@ -46,6 +46,8 @@ pub enum Why {
     Git(String),
     /// The look was clean and the removal went on, but git would not take it away: git's words, after the sentence that says it was git.
     Refused(String),
+    /// Files in it that git ignores and that a person may miss (a setting, a key, a database): how many. Archive Task asks about them, and nobody is here to be asked.
+    Ignored(usize),
 }
 
 impl Why {
@@ -59,6 +61,7 @@ impl Why {
             Why::Unread => "unread",
             // One word for both: a person who was told that git did not take a folder away is not told again because the words were another's.
             Why::Git(_) | Why::Refused(_) => "git",
+            Why::Ignored(_) => "ignored",
         }
     }
 
@@ -72,6 +75,7 @@ impl Why {
             Why::Unread => tr!(super::UNREAD).to_string(),
             Why::Git(words) => words.clone(),
             Why::Refused(words) => tr_f!("git would not take it away: {words}", words = words),
+            Why::Ignored(count) => clean::Why::Ignored(*count).said(),
         }
     }
 
@@ -88,6 +92,7 @@ impl Why {
             Why::Unread => clean::Why::Unread.says(),
             Why::Git(words) => words.clone(),
             Why::Refused(words) => clean::Why::Git(words.clone()).says(),
+            Why::Ignored(count) => clean::Why::Ignored(*count).says(),
         }
     }
 }
@@ -222,6 +227,7 @@ pub(super) fn from_clean(why: clean::Why) -> Why {
         clean::Why::Locked => Why::Locked,
         clean::Why::Open => Why::Open,
         clean::Why::Changed(count) => Why::Changed(count),
+        clean::Why::Ignored(count) => Why::Ignored(count),
         clean::Why::Git(words) => Why::Refused(words),
         // The look of a merged Task's pull request: `remove` says it only for a Task whose pull request was merged (`Mode::Merged`), and this pass removes with `Mode::Remove`.
         after_the_merge @ clean::Why::AfterTheMerge(_) => Why::Git(after_the_merge.says()),
