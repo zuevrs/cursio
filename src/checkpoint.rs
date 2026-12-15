@@ -182,7 +182,7 @@ impl std::fmt::Display for Error {
             Error::NoGit => f.write_str(crate::disk::GIT_NOT_INSTALLED),
             Error::NotARepo(why) => write!(f, "{why}"),
             Error::TooBig { what, files, bytes } => {
-                write!(f, "no checkpoint: this folder has {what} ({files} files, {})", size_words(*bytes))
+                write!(f, "no checkpoint: this folder has {what} ({files} files, {})", crate::figures::size_words(*bytes))
             }
             Error::BadName(name) => write!(f, "`{name}` is not a plain word (letters, digits, - _ . and at most 64)"),
             Error::Missing(what) => write!(f, "{what}"),
@@ -193,19 +193,6 @@ impl std::fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
-
-/// A size as a person says it.
-fn size_words(bytes: u64) -> String {
-    const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
-    let mut amount = bytes as f64;
-    let mut unit = 0;
-    // The unit is the next from 1023.95: one decimal of a figure that size would round up to `1024.0` of the smaller one.
-    while amount >= 1023.95 && unit < UNITS.len() - 1 {
-        amount /= 1024.0;
-        unit += 1;
-    }
-    if unit == 0 { format!("{bytes} B") } else { format!("{amount:.1} {}", UNITS[unit]) }
-}
 
 // ---- the values -------------------------------------------------------------------------------------------------
 
@@ -1402,7 +1389,7 @@ fn too_many_files(limits: &Limits) -> String {
 }
 
 fn too_many_bytes(limits: &Limits) -> String {
-    format!("more than {} of files", size_words(limits.max_bytes))
+    format!("more than {} of files", crate::figures::size_words(limits.max_bytes))
 }
 
 /// The file that a note of a checkpoint says was not read, in the words that git has for it (`unable to index file 'a.txt'`, `open("a.txt"): Permission
@@ -3614,8 +3601,6 @@ mod restored_looks_tests;
 mod restored_index_tests;
 #[cfg(test)]
 mod odd_names_tests;
-#[cfg(test)]
-mod size_boundary_tests;
 #[cfg(all(test, windows))]
 mod junction_tests;
 #[cfg(all(test, windows))]

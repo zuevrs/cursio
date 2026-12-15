@@ -1438,7 +1438,7 @@ impl Workspace {
                     .text_size(px(11.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(if running.heavy { theme.warn } else { theme.text_dim })
-                    .when(!open, |word| word.tooltip(widgets::tip_with(tr!(crate::words_running::PROCESSES.in_this_pane).to_string(), crate::project::format_rss(running.memory), theme)))
+                    .when(!open, |word| word.tooltip(widgets::tip_with(tr!(crate::words_running::PROCESSES.in_this_pane).to_string(), crate::figures::size_words(running.memory), theme)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {

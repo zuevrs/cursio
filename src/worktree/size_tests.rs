@@ -218,7 +218,6 @@ fn the_words_say_the_two_sizes_and_at_least_where_the_walk_stopped() {
     assert_eq!(said(least(gb), least(900 * mb)).as_deref(), Some("Worktree at least 1.0 GB, build output at least 900 MB"));
     assert_eq!(said(least(0), exact(0)).as_deref(), Some("Worktree at least 0 B"), "a walk that stopped before it found anything still says so");
     assert_eq!(said(exact(0), exact(0)), None);
-    assert_eq!([0, 812, 1023, 1024, 15 * 1024, 150_000, 2_000_000, 10 * mb, gb].map(bytes_said), ["0 B", "812 B", "1023 B", "1.0 KB", "15 KB", "146 KB", "1.9 MB", "10 MB", "1.0 GB"]);
 }
 
 #[test]

@@ -246,7 +246,7 @@ fn project_name(project: &Path) -> String {
 fn why_said(one: &Taken, caps: Caps) -> String {
     match (one.cap, one.bytes) {
         (Cap::Count, _) => tr_f!("{project} keeps at most {count} Worktrees of Tasks", project = project_name(&one.project), count = caps.count),
-        (Cap::Size, Some(bytes)) => tr_f!("the Worktrees of Tasks may take {gb} GB together, and it took {size}", gb = caps.gb, size = size::bytes_said(bytes)),
+        (Cap::Size, Some(bytes)) => tr_f!("the Worktrees of Tasks may take {gb} GB together, and it took {size}", gb = caps.gb, size = crate::figures::size_words(bytes)),
         (Cap::Size, None) => tr_f!("the Worktrees of Tasks may take {gb} GB together", gb = caps.gb),
     }
 }
@@ -256,7 +256,7 @@ fn why_said(one: &Taken, caps: Caps) -> String {
 fn why_said_in_english(one: &Taken, caps: Caps) -> String {
     match (one.cap, one.bytes) {
         (Cap::Count, _) => format!("{} keeps at most {} Worktrees of Tasks", project_name(&one.project), caps.count),
-        (Cap::Size, Some(bytes)) => format!("the Worktrees of Tasks may take {} GB together, and it took {}", caps.gb, size::bytes_said(bytes)),
+        (Cap::Size, Some(bytes)) => format!("the Worktrees of Tasks may take {} GB together, and it took {}", caps.gb, crate::figures::size_words(bytes)),
         (Cap::Size, None) => format!("the Worktrees of Tasks may take {} GB together", caps.gb),
     }
 }

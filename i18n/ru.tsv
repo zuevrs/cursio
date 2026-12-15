@@ -2505,9 +2505,6 @@ an item in the menu of each pane's head	пункт в меню шапки каж
 # src/proc_list.rs
 Includes Cursio's helper	Включает помощника Cursio
 # src/project.rs
-{gb} GB	{gb} ГБ
-{} MB	{} МБ
-{} KB	{} КБ
 {bytes} B	{bytes} Б
 invalid process id	неверный идентификатор процесса
 refusing to stop the pane's own shell	отказ остановить собственную оболочку панели

@@ -28,8 +28,6 @@ mod text_folding_tests;
 #[cfg(test)]
 mod utf16_tests;
 #[cfg(test)]
-mod rss_rounding_tests;
-#[cfg(test)]
 mod own_services_tests;
 #[cfg(test)]
 mod merge_services_tests;
@@ -790,24 +788,7 @@ pub struct ProcStat {
 impl ProcStat {
     /// Formats `rss_bytes` as a compact human-readable string (`"1.2 GB"`, `"240 MB"`, `"512 KB"`).
     pub fn rss_human(&self) -> String {
-        format_rss(self.rss_bytes)
-    }
-}
-
-/// Formats a byte count into a compact human-readable memory string (`"1.2 GB"`, `"245 MB"`, `"512 KB"`).
-pub fn format_rss(bytes: u64) -> String {
-    const KB: u64 = 1024;
-    const MB: u64 = 1024 * 1024;
-    const GB: u64 = 1024 * 1024 * 1024;
-    // The unit is that of the number that is shown: a size that rounds up to 1024 of the unit below is said in the unit above (1,048,575 KB is `1.0 GB`, not `1024 MB`).
-    if bytes >= GB - MB / 2 {
-        tr_f!("{gb} GB", gb = format!("{:.1}", bytes as f64 / GB as f64))
-    } else if bytes >= MB - KB / 2 {
-        tr_f!("{} MB", (bytes + MB / 2) / MB)
-    } else if bytes >= KB {
-        tr_f!("{} KB", (bytes + KB / 2) / KB)
-    } else {
-        tr_f!("{bytes} B", bytes = bytes)
+        crate::figures::size_words(self.rss_bytes)
     }
 }
 
@@ -1582,10 +1563,10 @@ mod tests {
 
     #[test]
     fn project_pane_process_stats_and_rss_formatting_work_without_spawning_ps() {
-        assert_eq!(format_rss(512), "512 B");
-        assert_eq!(format_rss(2048), "2 KB");
-        assert_eq!(format_rss(42 * 1024 * 1024), "42 MB");
-        assert_eq!(format_rss((1.2 * 1024.0 * 1024.0 * 1024.0) as u64), "1.2 GB");
+        assert_eq!(ProcStat { rss_bytes: 512, ..ProcStat::default() }.rss_human(), "512 B");
+        assert_eq!(ProcStat { rss_bytes: 2048, ..ProcStat::default() }.rss_human(), "2.0 KB");
+        assert_eq!(ProcStat { rss_bytes: 42 * 1024 * 1024, ..ProcStat::default() }.rss_human(), "42 MB");
+        assert_eq!(ProcStat { rss_bytes: (1.2 * 1024.0 * 1024.0 * 1024.0) as u64, ..ProcStat::default() }.rss_human(), "1.2 GB");
 
         // Current process stats via in-process libproc / /proc.
         let me = std::process::id();

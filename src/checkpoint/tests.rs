@@ -1260,9 +1260,6 @@ fn how_long_ago_and_how_big_are_said_as_a_person_would() {
     assert_eq!(ago(now() - 7200), "2h ago");
     assert_eq!(ago(now() - 3 * 86_400), "3d ago");
     assert_eq!(ago(now() + 1000), "just now");
-    assert_eq!(size_words(0), "0 B");
-    assert_eq!(size_words(1536), "1.5 KiB");
-    assert_eq!(size_words(2 << 30), "2.0 GiB");
     assert!(Error::TooBig { what: "more than 5 files".into(), files: 8, bytes: 16 }.to_string().contains("8 files, 16 B"));
 }
 

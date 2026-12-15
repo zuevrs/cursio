@@ -274,7 +274,7 @@ fn one_line_says_which_worktrees_a_cap_took_and_why_and_what_became_of_their_bra
     let by_count = line(&[taken_of("fix", Cap::Count, None, true)]);
     assert!(by_count.contains("fix") && by_count.contains("app") && by_count.contains("25") && !by_count.contains("50"), "the Worktree, its project and the number of the cap that took it: {by_count}");
     let by_room = line(&[taken_of("fix", Cap::Size, Some(1_288_490_189), true)]);
-    assert!(by_room.contains("fix") && by_room.contains("50") && by_room.contains(&size::bytes_said(1_288_490_189)) && !by_room.contains("25"), "the cap on the room and what the Worktree took: {by_room}");
+    assert!(by_room.contains("fix") && by_room.contains("50") && by_room.contains(&crate::figures::size_words(1_288_490_189)) && !by_room.contains("25"), "the cap on the room and what the Worktree took: {by_room}");
     // A branch that is kept is not named; one that went with its Worktree, because git found it merged, is.
     let merged = line(&[taken_of("fix", Cap::Count, None, false)]);
     assert!(merged.contains("cursio/fix") && !by_count.contains("cursio/fix"), "{merged}");

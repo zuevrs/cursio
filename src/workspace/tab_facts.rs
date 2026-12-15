@@ -1340,7 +1340,7 @@ impl Workspace {
                 let memory = (row.word.is_none() && on_this_computer)
                     .then(|| self.settled_rows(row.pane, false, cx).iter().filter(|proc| proc.runs()).map(|proc| proc.memory).sum::<u64>())
                     .filter(|bytes| *bytes > 0)
-                    .map(crate::project::format_rss);
+                    .map(crate::figures::size_words);
                 let link = self.tab_of_pane(row.pane).is_some();
                 PaneEntry { row, status, memory, link }
             })

@@ -107,14 +107,14 @@ pub(super) fn state_word(row: &ProcRow, theme: Theme) -> gpui_kit::Div {
 pub(super) fn tab_end(row: &ProcRow, theme: Theme) -> gpui_kit::Div {
     match (row.state, row.since) {
         (RowState::Running, Some(since)) => controls::card_kit::tail_word(&theme, crate::chat_ui::how_long(crate::chat_ui::now_secs(), since)),
-        (RowState::Running, None) => controls::card_kit::tail_word(&theme, crate::project::format_rss(row.memory)),
+        (RowState::Running, None) => controls::card_kit::tail_word(&theme, crate::figures::size_words(row.memory)),
         _ => state_word(row, theme),
     }
 }
 
 /// What a row holds in memory, quietly (`342 MB`).
 pub(super) fn memory_text(row: &ProcRow, theme: Theme) -> gpui_kit::Div {
-    div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(crate::project::format_rss(row.memory)))
+    div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(crate::figures::size_words(row.memory)))
 }
 
 /// A process of the window's own sample as the one row of a list (`proc_list`) knows it. The sample has no time that the process began, so the

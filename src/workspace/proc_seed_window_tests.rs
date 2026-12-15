@@ -5,7 +5,6 @@
 use super::proc_card_window_tests::a_pane_with;
 use super::proc_rows::RowState;
 use super::*;
-use crate::project::format_rss;
 use gpui_kit::TestAppContext;
 
 const KB: u64 = 1024;
@@ -19,7 +18,7 @@ fn seed(cx: &mut TestAppContext, workspace: &Entity<Workspace>, words: &str) -> 
 /// The rows of the card of the pane, each as a person reads it: its name and its memory in the card's own word. `force` is the look that
 /// opening the card asks for.
 fn card(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, force: bool) -> Vec<(String, String)> {
-    cx.update(|cx| workspace.read(cx).settled_rows(pane, force, cx).into_iter().map(|row| (row.name, format_rss(row.memory))).collect())
+    cx.update(|cx| workspace.read(cx).settled_rows(pane, force, cx).into_iter().map(|row| (row.name, crate::figures::size_words(row.memory))).collect())
 }
 
 fn said(rows: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -63,7 +62,7 @@ fn a_second_step_replaces_the_sample_none_clears_it_and_a_slip_leaves_it_as_it_w
     // A program is its place in the words (its pid), so the one at the same place is the same process as far as the rows can tell: the sample is
     // replaced and not added to.
     assert_eq!(seed(cx, &workspace, "pytest | 2M"), Ok(1));
-    assert_eq!(card(cx, &workspace, pane, false), said(&[("pytest", "2 MB")]), "the sample is replaced, not added to");
+    assert_eq!(card(cx, &workspace, pane, false), said(&[("pytest", "2.0 MB")]), "the sample is replaced, not added to");
 
     // `none` is a pane that runs nothing, given as a sample too: the head has no word, and the program that was there has ended, which the card
     // says as it does for a real one, Done, for a while.

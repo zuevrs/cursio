@@ -5,7 +5,7 @@
 //! drew what the machine had at that moment, a memory word that moves between two draws of one scene (`4 MB`, then `13 MB`), and so it
 //! could not be a golden picture twice the same. A scene gives the sample as words instead, and the window reads it as it reads a real
 //! one: the same names for the same arguments (`friendly_name`, `command_words`), the same rows (`proc_rows`), the same memory words
-//! (`format_rss`), and it is never looked at again, so nothing in it moves.
+//! (`figures::size_words`), and it is never looked at again, so nothing in it moves.
 
 use crate::project::{ProcStat, command_words, is_agent_machinery, is_cursio_helper};
 use crate::running::{Left, StopState};
@@ -74,7 +74,7 @@ pub(super) fn left_of(procs: &[ProcStat], since: u64) -> Vec<Left> {
 }
 
 /// What a memory word says, in bytes: a number and then `K`, `M` or `G` (`528K`, `13M`, `1.5G`; a `B` may follow it, and a space may stand
-/// between), which is how the card writes it (`format_rss`, by 1,024). A number alone is bytes.
+/// between), which is how the card writes it (`figures::size_words`, by 1,024). A number alone is bytes.
 fn bytes(word: &str) -> Result<u64, String> {
     let said = || format!("`{word}` is not a memory (`528K`, `13M`, `1.5G`)");
     let at = word.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(word.len());
@@ -98,7 +98,6 @@ fn bytes(word: &str) -> Result<u64, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::format_rss;
 
     const KB: u64 = 1024;
     const MB: u64 = KB * 1024;
@@ -146,12 +145,12 @@ mod tests {
             ("13M", 13 * MB, "13 MB"),
             ("13mb", 13 * MB, "13 MB"),
             ("1.5G", 3 * 512 * MB, "1.5 GB"),
-            ("4096", 4096, "4 KB"),
+            ("4096", 4096, "4.0 KB"),
             ("7b", 7, "7 B"),
             ("0", 0, "0 B"),
         ] {
             assert_eq!(super::bytes(word), Ok(bytes), "{word}");
-            assert_eq!(format_rss(bytes), shown, "{word}");
+            assert_eq!(crate::figures::size_words(bytes), shown, "{word}");
         }
     }
 

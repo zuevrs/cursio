@@ -51,7 +51,7 @@ pub struct Size {
 impl Size {
     /// The size as a person says it: `1.2 GB`, `at least 1.2 GB`.
     pub fn said(self) -> String {
-        if self.at_least { format!("at least {}", bytes_said(self.bytes)) } else { bytes_said(self.bytes) }
+        if self.at_least { format!("at least {}", crate::figures::size_words(self.bytes)) } else { crate::figures::size_words(self.bytes) }
     }
 }
 
@@ -78,24 +78,6 @@ impl Sizes {
             Some(format!("{whole}, build output {}", self.build.said()))
         }
     }
-}
-
-/// A byte count as a person says it, 1,024 to the step as the rest of the window does: `812 B`, `14 KB`, `3.1 MB`, `900 MB`, `1.2 GB` (a tenth
-/// only where the number is under ten).
-pub fn bytes_said(bytes: u64) -> String {
-    const UNITS: [&str; 3] = ["KB", "MB", "GB"];
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    let mut value = bytes as f64 / 1024.0;
-    let mut unit = 0;
-    // The unit is the next from 1023.5: a figure that size is said with no decimal and would round up to `1024` of the smaller one.
-    while value >= 1023.5 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    let tenths = (value * 10.0).round() as u64;
-    if tenths >= 100 { format!("{} {}", value.round() as u64, UNITS[unit]) } else { format!("{}.{} {}", tenths / 10, tenths % 10, UNITS[unit]) }
 }
 
 // ---- the bounds ----------------------------------------------------------------------------------------------------
