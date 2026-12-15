@@ -9,10 +9,10 @@ use crate::session::Session;
 use crate::theme::Appearance;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-struct Opened {
+pub(super) struct Opened {
     _guard: crate::probe::WindowGuard,
-    handle: AnyWindowHandle,
-    shell: Entity<Shell>,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) shell: Entity<Shell>,
 }
 
 impl Drop for Opened {
@@ -23,7 +23,7 @@ impl Drop for Opened {
     }
 }
 
-fn opened(cx: &mut TestAppContext) -> Opened {
+pub(super) fn opened(cx: &mut TestAppContext) -> Opened {
     let guard = crate::probe::lock_window();
     let _ = std::fs::remove_file(Kept::place());
     crate::welcome_ui::stand_in_agents(Vec::new());
@@ -43,13 +43,13 @@ fn opened(cx: &mut TestAppContext) -> Opened {
 }
 
 /// The key of the whole system: the panel comes up with its shell.
-fn press(cx: &mut TestAppContext, o: &Opened) {
+pub(super) fn press(cx: &mut TestAppContext, o: &Opened) {
     o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.command(Command::ToggleQuickTerminal, window, cx))).expect("the window is open");
     cx.run_until_parked();
 }
 
 /// What the shell of the panel is told is in front of it: a program, or its own prompt.
-fn runs(cx: &mut TestAppContext, o: &Opened, program: &str) {
+pub(super) fn runs(cx: &mut TestAppContext, o: &Opened, program: &str) {
     let terminal = o.shell.read_with(cx, |shell, _| shell.quick_terminal_shell()).expect("the panel has a shell");
     terminal.update(cx, |terminal, cx| terminal.process_is(program, cx));
 }

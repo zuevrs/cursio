@@ -268,7 +268,8 @@ pub fn run() {
             cx.on_system_sleep(|_| crate::window_log::note("the Mac is going to sleep")).detach();
             cx.on_system_wake(|_| crate::window_log::note("the Mac woke")).detach();
         }
-        cx.on_action(|_: &Quit, cx| cx.quit());
+        // A Quit that the window in front has no line for (the settings, an agent taken out, the Quick Terminal's panel, no window) is the first window's, with its questions.
+        crate::shell::route_quit(cx);
         cx.on_action(|_: &Hide, cx| cx.hide());
         cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
         cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());

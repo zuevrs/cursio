@@ -213,6 +213,11 @@ mod no_server_close_tests;
 // Review comments that no prompt has taken are asked about before the window or the app ends.
 #[cfg(all(test, feature = "offscreen"))]
 mod review_quit_tests;
+// A Quit pressed in a window that has none of its own (the settings, an agent taken out, the Quick Terminal's panel) is the first window's Quit, with its questions.
+mod quit_elsewhere;
+pub(crate) use quit_elsewhere::route_quit;
+#[cfg(all(test, feature = "offscreen"))]
+mod quit_elsewhere_tests;
 // A yes that was given in a row of the settings is an answer: the window does not ask it again, and it opens the app again only where it has the way.
 #[cfg(all(test, feature = "offscreen"))]
 mod end_asked_tests;
@@ -595,6 +600,8 @@ impl Shell {
         let window_number = crate::macos::window_number(window);
         #[cfg(all(not(target_os = "macos"), not(windows)))]
         let window_number = None;
+        // The other windows of the app leave the questions of a quit to this one.
+        quit_elsewhere::first_window_is(window, cx);
 
         // A family that the file does not name is the one this Mac is best at: its text system is asked, once.
         let mut config = config;
@@ -2387,15 +2394,20 @@ impl Shell {
     }
 
     fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.comments_wait(cx) {
-            return;
-        }
-        // Where no server kept the panes they end with the app, and Quit is `Quit and End All Panes` for them: it asks as that command does, in ONE question that names the panel's program too.
-        let waits = if self.ends_the_panes(cx) { self.asks_before_ending(EndAsked::ByCommand, cx) } else { self.quit_waits_for_the_panel(cx) };
-        if waits {
+        if self.quit_asks(cx) {
             return;
         }
         self.quit_now(window, cx);
+    }
+
+    /// What Quit asks before it ends anything: the review comments that no prompt has taken, the panes that no server holds, the program of the Quick Terminal's shell. Each is a line in the window in
+    /// front. True when one was put and the end waits for the same press again.
+    fn quit_asks(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.comments_wait(cx) {
+            return true;
+        }
+        // Where no server kept the panes they end with the app, and Quit is `Quit and End All Panes` for them: it asks as that command does, in ONE question that names the panel's program too.
+        if self.ends_the_panes(cx) { self.asks_before_ending(EndAsked::ByCommand, cx) } else { self.quit_waits_for_the_panel(cx) }
     }
 
     /// Whether a quit, or the close of this window, ends the programs of its panes where a person is there to be asked (`ends_the_panes`).
