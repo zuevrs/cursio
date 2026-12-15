@@ -10,9 +10,13 @@
 //! has rows, a check at the other end and a frame of its own, and clears its query before it closes. The price is that the field scrolls
 //! with the rows (a menu has no head that stays) and that a menu cannot be told which row to light: `highlight` says how that is done
 //! without, and a list that opens with the model in use far down it is walked to that row the same way (`presses_to_in_use`).
+//!
+//! What a word is looked for in is the NAME of a row, its PROVIDER and its ROUTE (`matches`), each in the one form of letters, and a word that joins them (`openai/gpt-5`) is
+//! looked for as its pieces. The row that is lit when the list is made again (a word typed, the models read anew, a star pressed) is told by its identity, its value, which
+//! `presses_to` finds wherever the list has put it, and not by the place it had or by its name.
 
 use super::*;
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 /// How high the row of the field is: a row of the card that holds it, as high as a row of its list is without the room between rows.
@@ -82,15 +86,96 @@ pub(super) fn searching(query: &str) -> bool {
     !words_of(query).is_empty()
 }
 
-/// Whether a model is one that the words ask for: every word is somewhere in its name, in its value (what an agent calls it, which is
-/// often `provider/id`) or in the name of its group, so that `anthropic` finds the models of a group and `4.5 son` finds a Sonnet.
+/// The marks that join a provider, a model and a route in a word that is typed with no space in it: `openai/gpt-5`, `anthropic:sonnet`, `gpt-5@openai`, `provider,model`.
+const JOINS: [char; 5] = ['/', '\\', ':', '@', ','];
+
+/// The most pieces that a word with joins in it is read as. An id has two or three; a word of more is no id, and each piece is looked for in the texts of every row.
+const MOST_PIECES: usize = 8;
+
+/// What the value of a row says, as a person reads it, and nothing that a window may not say. A value that is JSON text of two words, `["provider","model"]` (the pair that dsh's router
+/// knows a model by), is the provider and the model; JSON text of other words is those words; any other JSON says nothing; every other value is the id as the agent has it, `provider/id`
+/// whole, for the provider is not guessed from the front of an id. A part that holds an address (`://`) or has the shape of a key (`report::is_key_shape`, the one list of them) is left
+/// out: a search that found a row by a word that no row says would tell what the row keeps, and so would a second line that said it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Route {
+    /// The provider that the value names, where it names one; none for an id that is only text.
+    pub(super) provider: String,
+    /// The model, or the id: what the agent knows the row by, beside the provider.
+    pub(super) id: String,
+}
+
+impl Route {
+    /// The route in one text, `provider / id`, as the second line of a row says it: what a person reads off the menu is what they can type into its field.
+    pub(super) fn text(&self) -> String {
+        [self.provider.as_str(), self.id.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" / ")
+    }
+}
+
+/// `text`, or nothing where it has an address in it or a word that is the shape of a key.
+fn safe(text: &str) -> String {
+    let word_ends = |ch: char| ch.is_whitespace() || ch == '=' || JOINS.contains(&ch);
+    if text.contains("://") || text.split(word_ends).any(crate::report::is_key_shape) { String::new() } else { text.to_string() }
+}
+
+/// The `Route` of a value, as the agent worded it.
+pub(super) fn route_of(value: &str) -> Route {
+    let text = value.trim();
+    // A value that begins like JSON text is never given back as it stands: it is read, and text that only looks like JSON (`[unclosed`) is a plain value.
+    if text.starts_with(['[', '{']) {
+        match serde_json::from_str::<serde_json::Value>(text) {
+            Ok(serde_json::Value::Array(items)) => {
+                let words: Option<Vec<&str>> = items.iter().map(|item| item.as_str().map(str::trim)).collect();
+                return match words.as_deref() {
+                    Some([provider, model]) => Route { provider: safe(provider), id: safe(model) },
+                    Some(words) => Route { provider: String::new(), id: words.iter().map(|word| safe(word)).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" / ") },
+                    None => Route::default(),
+                };
+            }
+            Ok(_) => return Route::default(),
+            Err(_) => {}
+        }
+    }
+    Route { provider: String::new(), id: safe(text) }
+}
+
+/// The provider of a row and its route, each in the one form of letters, for the words that its name has not got: the provider is the group the agent lists the row under and the
+/// provider that its value names, and the route is what its value says (`Route`).
+fn provider_and_route(row: &chat_options::ModelRow) -> (String, String) {
+    let route = route_of(&row.value);
+    (crate::fold::lower(&format!("{} {}", row.group, route.provider)), crate::fold::lower(&route.text()))
+}
+
+/// Whether a word with joins in it is the pieces it is made of, each somewhere in the row: `anthropic/sonnet` is `anthropic` and `sonnet`, so a person need not know which of the name,
+/// the provider and the route says each. A word that is only joins has no piece and is nothing.
+fn pieces_found(word: &str, has: &dyn Fn(&str) -> bool) -> bool {
+    let mut count = 0;
+    for piece in word.split(JOINS).filter(|piece| !piece.is_empty()) {
+        count += 1;
+        if count > MOST_PIECES || !has(piece) {
+            return false;
+        }
+    }
+    count > 0
+}
+
+/// Whether a model is one that the words ask for: every word is somewhere in its name, its provider or its route (`Route`), so that `anthropic` finds the models of a group,
+/// `4.5 son` finds a Sonnet and `sonnet bedrock` a Sonnet by the route. A word that has joins in it and is not found whole (`openai/gpt-5` where the route is `openai / gpt-5`) is found as its
+/// pieces. The name is looked in first, and the provider and the route are read only for a word that it has not got: a search by name costs what it always did. A row that says
+/// none of the three is found by no word.
 pub(super) fn matches(row: &chat_options::ModelRow, words: &[String]) -> bool {
     // A list that is drawn at every frame asks this of every row with nothing typed: it must not build and fold a text for each of six hundred.
     if words.is_empty() {
         return true;
     }
-    let hay = crate::fold::lower(&format!("{} {} {}", row.title, row.value, row.group));
-    words.iter().all(|word| hay.contains(word.as_str()))
+    let name = crate::fold::lower(&row.title);
+    let beyond = OnceCell::new();
+    let has = |piece: &str| {
+        name.contains(piece) || {
+            let (provider, route) = beyond.get_or_init(|| provider_and_route(row));
+            provider.contains(piece) || route.contains(piece)
+        }
+    };
+    words.iter().all(|word| has(word) || (word.contains(JOINS) && pieces_found(word, &has)))
 }
 
 /// What the list of models lists for `query`: Fast mode where the agent has one, set apart by a rule, and then the models that stay, in the
@@ -128,7 +213,8 @@ pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> 
 pub(super) const MOST_DRAWN: usize = 80;
 
 /// `lines` with no more than `MOST_DRAWN` models, and how many were left out: the first of them in the order they are drawn, and wherever they stand the rows that `keep` says must stay (the
-/// model in use, the starred ones: a person who looks for them must find them). A label of a group goes with the first of its rows that stays, and is not told for a group that has none.
+/// model in use, the starred ones, the row that is lit by its value: a person who looks for them must find them, and a light on a row that the cut left out would be a light on nothing).
+/// A label of a group goes with the first of its rows that stays, and is not told for a group that has none.
 pub(super) fn capped<'a>(lines: Vec<Line<'a>>, keep: &dyn Fn(&chat_options::ModelRow) -> bool) -> (Vec<Line<'a>>, usize) {
     if lines.iter().filter(|line| matches!(line, Line::Model(_))).count() <= MOST_DRAWN {
         return (lines, 0);
@@ -155,19 +241,32 @@ pub(super) fn more_words(left: usize) -> String {
     tr_n!(left, "{n} more model; type to narrow the list", "{n} more models; type to narrow the list", n = crate::diff::thousands(left))
 }
 
-/// How many presses of the arrow down light the model in use in a list that opens with no row lit and the model in use out of the first rows (`FIRST_SCREEN`): the first press goes to the
-/// field, which a menu begins at, and then one for each row that can be chosen up to the model (a model, Fast mode), and one more to light it. A label of a group or a rule is passed by, and
-/// the field is the one row that is not in `lines`. None where no model is in use, or it is among the first rows: the list opens at its top and there is nothing to walk to.
-pub(super) fn presses_to_in_use(lines: &[Line<'_>]) -> Option<usize> {
+/// The presses of the arrow down that a walk to a row has besides one for each row on the way: the first goes to the field, which a menu begins at, and one more lights the row.
+const PRESSES_BESIDES_ROWS: usize = 2;
+
+/// How many presses of the arrow down light the first model that `which` picks, in a list that opens with no row lit: the first press goes to the field, which a menu begins at, and then one for
+/// each row that can be chosen up to the model (a model, Fast mode), and one more to light it. A label of a group or a rule is passed by, and the field is the one row that is not in `lines`.
+///
+/// A row is picked by what it is known by while the list is made again under it (a word typed, the agent's models read anew, a star pressed): its value, `row.value == lit`, and not its name or
+/// the place it had. Two routes of one name are two rows, and a light that followed the name would move to the other route; a row that is no longer in the list (searched away, or not listed
+/// any more) is None, and no other row is lit in its place, so that the key that takes the light's row never takes another. A row that `capped` leaves out is not in `lines`: `keep` of it says
+/// that the row that is lit stays.
+pub(super) fn presses_to(lines: &[Line<'_>], which: &dyn Fn(&chat_options::ModelRow) -> bool) -> Option<usize> {
     let mut before = 0;
     for line in lines {
         match line {
-            Line::Model(row) if row.current => return (before >= FIRST_SCREEN).then_some(before + 2),
+            Line::Model(row) if which(row) => return Some(before + PRESSES_BESIDES_ROWS),
             Line::Model(_) | Line::Fast(_) => before += 1,
             _ => {}
         }
     }
     None
+}
+
+/// How many presses of the arrow down light the model in use in a list that opens with no row lit and the model in use out of the first rows (`FIRST_SCREEN`; `presses_to`). None where no
+/// model is in use, or it is among the first rows: the list opens at its top and there is nothing to walk to.
+pub(super) fn presses_to_in_use(lines: &[Line<'_>]) -> Option<usize> {
+    presses_to(lines, &|row| row.current).filter(|presses| presses - PRESSES_BESIDES_ROWS >= FIRST_SCREEN)
 }
 
 /// What the list of `Effort` lists: the levels the agent has for how much the model thinks, in its own order, and under them in small
@@ -275,6 +374,12 @@ pub(super) fn clear_button(field: &Entity<Field>, theme: &Theme, cx: &App) -> Op
 
 #[cfg(test)]
 mod cap_tests;
+#[cfg(test)]
+mod lit_tests;
+#[cfg(test)]
+mod real_lists_tests;
+#[cfg(test)]
+mod route_tests;
 #[cfg(test)]
 mod text_folding_tests;
 
