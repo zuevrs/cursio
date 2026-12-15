@@ -713,11 +713,12 @@ impl SettingsView {
                     if this.machine_named(&asked_name).is_none() {
                         return;
                     }
+                    let now = this.meters_now();
                     let ring = this.computers.meters.entry(asked_name.clone()).or_default();
                     match outcome {
                         Ok(told) => {
                             if let Some(reading) = told.load {
-                                ring.push(reading);
+                                ring.push_heard(reading, now);
                             } else if let Some(err) = told.error.as_deref()
                                 && crate::far::is_older(err)
                             {

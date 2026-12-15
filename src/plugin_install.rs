@@ -43,6 +43,13 @@ pub const MAX_CATALOG_ENTRIES: usize = 500;
 /// Freshness window for cached git catalogs before automatic refresh (1 hour).
 pub const CATALOG_TTL_SECS: u64 = 3600;
 
+/// Whether a catalog that its stamp says was fetched at `fetched` (seconds since 1970) is still young at `now`. A stamp after `now` (the clock
+/// was put back, or the folder came from a computer that runs ahead) is not young: counted as no age at all it would hold the catalog as it
+/// stands until the clock caught up with the stamp.
+fn catalog_is_young(fetched: u64, now: u64) -> bool {
+    fetched <= now && now - fetched < CATALOG_TTL_SECS
+}
+
 static STAGING_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Options governing plugin installation, update, and catalog resolution.
@@ -1782,7 +1789,7 @@ fn load_one_catalog(
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
             .unwrap_or(0);
-        if (refresh || now_secs.saturating_sub(last_fetched) >= CATALOG_TTL_SECS)
+        if (refresh || !catalog_is_young(last_fetched, now_secs))
             && run_git_command(&["fetch", "--depth", "1", "origin"], Some(&cache_dir), timeout).is_ok()
         {
             let _ = run_git_command(&["reset", "--hard", "FETCH_HEAD"], Some(&cache_dir), timeout);
@@ -1850,6 +1857,8 @@ mod luau_tests;
 mod second_clone_tests;
 #[cfg(test)]
 mod failure_line_tests;
+#[cfg(test)]
+mod catalog_clock_tests;
 #[cfg(all(test, windows))]
 mod links_tests;
 #[cfg(test)]

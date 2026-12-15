@@ -402,6 +402,13 @@ impl Ring {
         self.readings.push_back(reading);
     }
 
+    /// `push` for a reading that another computer told. The time in it is that computer's word, and `state_at` counts how old a reading is
+    /// against the clock of this one: a far clock that runs behind made every line stale at once, and one that runs ahead kept a silent
+    /// computer live until this clock caught up with it. So it is dated by `now`, the moment that it was heard.
+    pub fn push_heard(&mut self, reading: Reading, now: i64) {
+        self.push(Reading { at: now, ..reading });
+    }
+
     pub fn mark_offline(&mut self) {
         self.fault = Some(Fault::Offline);
     }
@@ -737,6 +744,8 @@ pub mod gpu;
 
 #[cfg(test)]
 mod far_clock_tests;
+#[cfg(test)]
+mod heard_clock_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
