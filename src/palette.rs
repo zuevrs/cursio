@@ -928,7 +928,7 @@ pub enum Command {
     /// How thick the line round the pane in front is (`focus_border_strength`, b5130): a list of the three words of the row `Strength of the line` of Settings, the one in use ticked
     /// (`workspace/setting_lists.rs`). It has no key of its own.
     ChangeActivePaneHighlightStrength,
-    /// How much of its colour the line round the pane in front keeps (`focus_border_opacity`, b5130: the row `Highlight opacity` of Settings): a list of the ten tenths, the one nearest to what the file
+    /// How much of its colour the line round the pane in front keeps (`focus_border_opacity`, b5130: the `Opacity` of the row `Highlight active pane` of Settings): a list of the ten tenths, the one nearest to what the file
     /// says ticked. It has no key of its own.
     ChangeActivePaneHighlightOpacity,
     /// What a selection of the terminal is filled with (`terminal.selection_bg`, b5132: the field `Fill` of the row `Selection colours` of Settings), typed as `#rrggbb`, and the look's own where nothing
@@ -944,10 +944,10 @@ pub enum Command {
     /// How far apart the characters of the terminal are drawn, typed as the percentage of the width the font gives that the row of Settings shows (`110%`, 100 for the font's own), or as a move from it
     /// (`+10%`) or in points (`1pt`) as before (`font.cell_width`, b5141: the stepper `Cell width` of Settings). It has no key of its own.
     ChangeCharacterSpacing,
-    /// The room at the two sides of the terminal's text in points, typed (`terminal.padding_x`, b5143: the stepper `Horizontal padding` of Settings, whose range it keeps); the panes follow at once, as they
+    /// The room at the two sides of the terminal's text in points, typed (`terminal.padding_x`, b5143: the stepper `Sides` of the row `Padding` of Settings, whose range it keeps); the panes follow at once, as they
     /// do for a press there. It has no key of its own.
     ChangeHorizontalPadding,
-    /// The room under the last row of the terminal's text in points, typed (`terminal.padding_y`, b5143: the stepper `Vertical padding` of Settings, whose range it keeps). It has no key of its own.
+    /// The room under the last row of the terminal's text in points, typed (`terminal.padding_y`, b5143: the stepper `Bottom` of the row `Padding` of Settings, whose range it keeps). It has no key of its own.
     ChangeVerticalPadding,
     /// What the band round the cells of a pane is painted with (`terminal.padding_colour`, b5144: Rex Beta's `Padding fill`, off, automatic and always): a list of the three words that the row `Padding color` of
     /// Settings has, the one in use ticked. It has no key of its own.

@@ -44,8 +44,8 @@ pub(super) const BORDER_STRENGTH: &str = tr_const!("How thick that line is: one,
 /// the window moves less (`focus_border.rs`, `widgets::moves`), and a person who chose Fade or Glide and sees nothing move is told why.
 pub(super) const BORDER_ANIMATION: &str = tr_const!("Fade crosses over, Glide slides, None jumps; so does Reduce motion in System Settings");
 
-/// What the row `Highlight movement` says under its title, as the system that the window runs on says it: the last words are the system's own switch for less motion, which a
-/// Mac keeps in System Settings under Reduce motion and Windows does not call that. The row and the search's copy of it read it from here.
+/// What the word `Movement` of the row `Highlight active pane` says when it is rested on, as the system that the window runs on says it: the last words are the system's own switch for less
+/// motion, which a Mac keeps in System Settings under Reduce motion and Windows does not call that. The row reads it from here.
 pub(super) fn border_animation_about() -> &'static str {
     border_animation_about_as(super::mac_only::windows_here())
 }
@@ -91,7 +91,7 @@ impl SettingsView {
             vec![self.captioned(tr!("In background"), Some(tr!(FADE_WINDOW)), window)],
         ]);
         // ONE row for the line round the pane in front. Its first control is a list of what the line is drawn in, with `Off` before the nine colours (`Pick::FocusLine`: off writes `focus_border`
-        // alone, so the colour that was chosen is there when the line is turned on again); the thickness, the opacity and the movement are not drawn while the line is off (`hung::line_is_drawn`).
+        // alone, so the colour that was chosen is there when the line is turned on again); the thickness, the opacity and the movement are not drawn while the line is off (`line_on`).
         let line_on = self.config.focus_border;
         let line_looks: Vec<(&'static str, Option<FocusBorderColor>)> =
             std::iter::once((tr_const!("Off"), None)).chain(FocusBorderColor::ALL.map(|colour| (colour.label(), Some(colour)))).collect();
