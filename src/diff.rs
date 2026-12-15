@@ -715,18 +715,7 @@ pub fn thousands(number: usize) -> String {
 /// `thousands` for a language that is named, which is what a table test and a line that is written for a reader of another language ask for. Russian writes the space as a no-break space, so a
 /// count is never broken in two at the end of a line.
 pub fn thousands_in(lang: crate::i18n::Lang, number: usize) -> String {
-    let digits = number.to_string();
-    let mut out = String::new();
-    for (ix, digit) in digits.chars().enumerate() {
-        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    match lang {
-        crate::i18n::Lang::En => out,
-        crate::i18n::Lang::Ru => out.replace(',', "\u{a0}"),
-    }
+    crate::i18n::grouped(lang, number)
 }
 
 /// `thousands` for a sentence that is English whatever the window speaks (a brief or a review that is sent to another agent, a note of the engine): the comma, in every window.

@@ -917,8 +917,6 @@ Take {label} out of the list? Nothing is deleted: {folder} stays.	Убрать {
 Take it out	Убрать из списка
 Keep it	Оставить
 Put back	Вернуть в список
-The name of its folder	Название её папки
-Put back	Вернуть
 The name of its folder	Название папки проекта
 Logo	Логотип
 Worktree folder	Папка рабочих деревьев
@@ -4973,12 +4971,9 @@ conflicts with {base}	конфликтует с {base}
 many conflicts	много конфликтов
 {conflicts} conflict	{conflicts} конфликт	{conflicts} конфликта	{conflicts} конфликтов
 +{count} earlier	+{count} ранее
-{running} of {total} running	{running} из {total} идут
-{failing} of {total} failing	{failing} из {total} не прошли
 {n} of {n} check passed	Пройдено проверок: {n} из {n}	Пройдено проверок: {n} из {n}	Пройдено проверок: {n} из {n}
 {running} of {total} running	Идут: {running} из {total}
 {failing} of {total} failing	Не прошли: {failing} из {total}
-{total} of {total} checks passed	Пройдено проверок: {total} из {total}
 closed without merging	закрыт без слияния
 ready to merge	готов к слиянию
 waiting for checks	ждёт проверок
@@ -5361,7 +5356,6 @@ Open a folder to see its files	Откройте папку, чтобы увид�
 Reading the files…	Читаем файлы…
 No file matches “{query}”	Нет файла по запросу «{query}»
 The best {shown_said} of {n} file	Лучшие {shown_said} из {n} файла	Лучшие {shown_said} из {n} файлов	Лучшие {shown_said} из {n} файлов
-The best {shown_said} of {all_said} file	Лучшие {shown_said} из {all_said} файла	Лучшие {shown_said} из {all_said} файлов	Лучшие {shown_said} из {all_said} файлов
 {files} so far · reading the rest…	{files} пока · читаем остальное…
 The best {shown_said} of {all_said} so far · reading the rest…	Лучшие {shown_said} из {all_said} пока · читаем остальное…
 # src/workspace/firstrun.rs
@@ -6040,7 +6034,6 @@ what git said of the merge could not be read	не удалось прочита�
 # src/workspace/ship_steps.rs
 Staging {done} of {n} file…	Добавляю в индекс: {done} из {n} файла…	Добавляю в индекс: {done} из {n} файлов…	Добавляю в индекс: {done} из {n} файлов…
 Stopped: {done} of {n} file is staged, the rest is not	Остановлено: в индексе {done} из {n} файла, остальных там нет	Остановлено: в индексе {done} из {n} файлов, остальных там нет	Остановлено: в индексе {done} из {n} файлов, остальных там нет
-Stopped: {done} of {n} file is staged, the rest are not	Остановлено: в индексе {done} из {n} файла, остальных там нет	Остановлено: в индексе {done} из {n} файлов, остальных там нет	Остановлено: в индексе {done} из {n} файлов, остальных там нет
 Stopping after this step…	Останавливаю после этого шага…
 # src/workspace/ship_text.rs
 the agent answered with nothing to use	агент ответил так, что использовать нечего

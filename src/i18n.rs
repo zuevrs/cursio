@@ -362,6 +362,23 @@ pub fn count_of(n: impl TryInto<u64>) -> u64 {
     n.try_into().unwrap_or(0)
 }
 
+/// A number with its thousands told apart the way a language writes them: `1,234` in English, and in Russian the groups are set apart by a no-break space, so that a count
+/// is never broken in two at the end of a line. `diff::thousands` is this for the language of the window, and is the one way the window writes a count.
+pub(crate) fn grouped(lang: Lang, number: usize) -> String {
+    let digits = number.to_string();
+    let mut out = String::new();
+    for (ix, digit) in digits.chars().enumerate() {
+        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
+            out.push(match lang {
+                Lang::En => ',',
+                Lang::Ru => '\u{a0}',
+            });
+        }
+        out.push(digit);
+    }
+    out
+}
+
 /// Which form of a counted noun a count takes in a language: 0 is the first (one), 1 the second (few), 2 the third (many). English has two of
 /// them (1 and the rest); Russian three (1, 21, 101 ...; 2 to 4, 22 to 24 ...; 0, 5 to 20, 25 ... and every 11 to 14).
 pub(crate) fn form(lang: Lang, n: u64) -> usize {
@@ -397,8 +414,8 @@ fn counted_in(table: Option<&Table>, lang: Lang, n: u64, written: [&'static str;
     let template = said.unwrap_or(written[form(Lang::En, n)]);
     // The names the caller gave come first and the plain count last, for `render` takes the first name that matches: a caller that says the number its own way
     // (`n = at_least(count, cut)`: `3,000+ files`) is heard, and the count only picks the form. A count that is not named is said as every count of the window is,
-    // with its thousands told apart (`diff::thousands`: `1,234 lines`, `1 234 строки`), so that a place that forgot to name it does not write `1234`.
-    let said = crate::diff::thousands_in(lang, usize::try_from(n).unwrap_or(usize::MAX));
+    // with its thousands told apart (`diff::thousands`: `1,234 lines`, `1 234` in Russian), so that a place that forgot to name it does not write `1234`.
+    let said = grouped(lang, usize::try_from(n).unwrap_or(usize::MAX));
     let count: &dyn Display = &said;
     let mut all: Vec<(&str, &dyn Display)> = names.to_vec();
     all.push(("n", count));
