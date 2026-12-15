@@ -25,6 +25,7 @@ mod leftover_claims_tests;
 mod shortcuts_page_tests;
 mod notices_licences_tests;
 mod reference_left_out_keys_tests;
+mod settings_names_tests;
 
 /// The verbs of the usage text: the word right after `cursio ` on the lines that begin a usage (flags such as `--list` are not
 /// verbs, and neither is the first line, where `cursio` is followed by a gap and what it does).

@@ -6990,12 +6990,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # Whether Cursio listens to the gestures of a trackpad at all: the pinch of two fingers that zooms the pane in front (fingers that spread zoom it, fingers
 # that close put it back) and the swipe that puts the list of the vertical tabs away (see `sidebar_swipe`). Off turns both off, whatever `sidebar_swipe` says.
-# The row `Use trackpad gestures` of Settings, General, is this key. A wheel with notches is no gesture.
+# The row `Trackpad gestures` of Settings, General, is this key. A wheel with notches is no gesture.
 # trackpad_gestures = true
 
 # Whether the window is put on the screen when Cursio starts. false starts Cursio in the background, with no window: its icon (see `menubar`) is there, and the window comes
 # with a click on the icon, with the shortcut, or with a folder or a link that is opened with Cursio. The first start opens the window whatever this says, to show the welcome.
-# A Mac's key: a PC always opens the window. The row `Show window on launch` of Settings, General, is this key.
+# A Mac's key: a PC always opens the window. The row `Window on launch` of Settings, General, is this key.
 # show_window_on_launch = true
 
 # What the libraries under the window say that the window's own log (window.log, in the folder of the logs) keeps: "off" keeps none of it, and "error", "warn" and "info" keep what is said
