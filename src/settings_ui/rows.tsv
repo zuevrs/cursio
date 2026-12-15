@@ -274,6 +274,7 @@ tools	tools	Browser profile
 tools	tools	Try pointing
 tools	tools	Claude Code limits	show claude code's limits
 tools	tools	Thread briefing	tell a thread’s agent where it runs, tell the agent where it runs
+tools	tools	Plan mode without asking	enter plan mode, switch mode, auto approve, planning
 computers	-	Your computers	ssh, remote, servers, hosts, machines, boxes
 computers	-	Add a computer	new host, connect, ssh host, remote machine, add server
 computers	computers	Name this Mac

@@ -1033,3 +1033,5 @@ mod updates_steady;
 mod label_swaps_steady;
 // The keys and buttons that put typed words away ask first, or can be taken back: the Automation form's Cancel, Escape and ways out, Escape in a field, the Reset of a text area.
 mod leave_words;
+// The switch `Plan mode without asking` of the Tools page, the last row of More: off until the file says `true`, a press picks the other end once, and a search finds it.
+mod mode_switch_row;

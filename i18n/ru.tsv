@@ -10007,6 +10007,9 @@ Tells an agent where it is and what it can do. Applies to new sessions.	Гово
 Tells each agent in a Thread that it is in Cursio and which tools it has	Говорит каждому агенту в Треде, что он в Cursio и какие у него инструменты
 The agent's to-dos stay at the top of the Thread while you read.	Список дел агента остаётся вверху Треда, пока вы читаете.
 Thread briefing	Вводная для Треда
+Plan mode without asking	Режим плана без вопросов
+Lets an agent go into Plan mode on its own. Anything that allows more still asks	Позволяет агенту самому перейти в режим плана. Всё, что даёт ему больше возможностей, по-прежнему спрашивает
+Switched to {mode} mode	Включён режим «{mode}»
 Thread detail	Детали Треда
 Threads at once	Тредов одновременно
 When a turn ends, the empty field shows in gray what you may write next. Tab takes it.	Когда ход кончается, пустое поле серым показывает, что можно написать дальше. Tab принимает.

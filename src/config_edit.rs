@@ -898,6 +898,8 @@ pub enum Pick {
     FocusLine(Option<config::FocusBorderColor>),
     /// How far Secure Keyboard Entry goes as ONE choice (`secure_keyboard_entry` and `auto_secure_input`): the keys stay two, and `Always` leaves the second as the file has it.
     SecureKeyboardChoice(config::SecureKeyboard),
+    /// Whether an agent that asks to go into Plan mode is answered yes for the person (`agents_may_switch_mode`: off unless the file says on), with a line in the Thread that says so.
+    AgentsMaySwitchMode(bool),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1521,6 +1523,7 @@ impl Pick {
                 changes.extend(at_prompts.map(|on| Pick::AutoSecureInput(on).changes()).unwrap_or_default());
                 changes
             }
+            Pick::AgentsMaySwitchMode(on) => one("", "agents_may_switch_mode", Setting::Bool(*on)),
         }
     }
 

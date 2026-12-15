@@ -437,12 +437,18 @@ impl SettingsView {
             LIMITS_WORDS,
             self.limits_switch(cx),
         )));
-        // The last row of `More`: it is a seldom wanted switch, and a row here leaves the page at rest, and the numbers of its cards, as they were.
+        // The last rows of `More` are seldom wanted switches, and a row here leaves the page at rest, and the numbers of its cards, as they were.
         items.push(self.calm_says(
             tr!(CLIENT_PROMPT),
             Some(SharedString::from(client_prompt_about())),
             CLIENT_PROMPT_WORDS,
             self.switch("client-prompt", self.config.client_prompt.is_on(), Pick::ClientPrompt, cx),
+        ));
+        items.push(self.calm_says(
+            tr!(MODE_SWITCH),
+            Some(SharedString::from(tr!(MODE_SWITCH_ABOUT))),
+            MODE_SWITCH_WORDS,
+            self.switch("mode-switch", self.config.agents_may_switch_mode, Pick::AgentsMaySwitchMode, cx),
         ));
         items
     }
@@ -486,6 +492,7 @@ impl SettingsView {
         rows.push((tr!("Try pointing"), String::new(), TRY_WORDS, inside));
         rows.push((tr!(CLAUDE_LIMITS), limits_detail, LIMITS_WORDS, inside));
         rows.push((tr!(CLIENT_PROMPT), client_prompt_about(), CLIENT_PROMPT_WORDS, inside));
+        rows.push((tr!(MODE_SWITCH), tr!(MODE_SWITCH_ABOUT).to_string(), MODE_SWITCH_WORDS, inside));
         rows
     }
 
@@ -1015,6 +1022,12 @@ const LIMITS_WORDS: &str = "claude code limits usage 5 hour weekly week status l
 const CLIENT_PROMPT: &str = tr_const!("Thread briefing");
 // The old titles (`Tell the agent where it runs`, `Tell a Thread\u{2019}s agent where it runs`) are among the words, so that a person who knew the row by one still finds it.
 const CLIENT_PROMPT_WORDS: &str = "tell the agent where it runs tell a thread's agent where it runs briefing system prompt paragraph client prompt";
+
+/// The switch of `agents_may_switch_mode`: its title, what is under the title, and the words that find it. It says what it lets an agent do and that nothing that allows more is let through, in two short
+/// sentences; the Thread says each time that it answered (`acp::mode_switch`).
+const MODE_SWITCH: &str = tr_const!("Plan mode without asking");
+const MODE_SWITCH_ABOUT: &str = tr_const!("Lets an agent go into Plan mode on its own. Anything that allows more still asks");
+const MODE_SWITCH_WORDS: &str = "plan mode planning switch mode enter plan agent without asking approve allow automatically card";
 
 /// What is under the switch of `client_prompt`: every agent of a Thread is told where it runs and which of Cursio's tools it has when the Thread begins, in its system prompt where its card
 /// takes one (`vendors::delivery`) and in a note with its first message where not; the one line says what is sent and leaves the way to the cards.

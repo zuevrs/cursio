@@ -1,4 +1,4 @@
-//! The switch `Thread briefing` of the Tools page, the last row of More (b1544): one row with the words that say what is sent, a switch
+//! The switch `Thread briefing` of the Tools page, a row of More (b1544; it was the last, and `Plan mode without asking` stands after it now): one row with the words that say what is sent, a switch
 //! that is on until the file says `off`, one pick for a press on the switch or on the row's words, and a search that finds it by what a person types for
 //! it. What the key does to a session is in `acp/tests/system_paragraph.rs`.
 
@@ -18,7 +18,7 @@ fn open_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Set
 }
 
 #[gpui_kit::test]
-fn the_last_row_of_more_is_the_switch_with_the_words_that_say_what_is_sent(cx: &mut TestAppContext) {
+fn the_row_before_the_last_of_more_is_the_switch_with_the_words_that_say_what_is_sent(cx: &mut TestAppContext) {
     let (_guard, handle, view) = tools_window(cx, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -26,7 +26,8 @@ fn the_last_row_of_more_is_the_switch_with_the_words_that_say_what_is_sent(cx: &
             let Some(Item::Advanced(more)) = items.iter().find(|item| matches!(item, Item::Advanced(group) if group.id == "tools")) else {
                 panic!("the page has More");
             };
-            let Some(Item::Row(row)) = more.items.last() else { panic!("the last of More is a row") };
+            // MENDED to the new fact: the switch `Plan mode without asking` is the last row of More now (`mode_switch_row.rs`), so this one is the row before it.
+            let Some(Item::Row(row)) = more.items.iter().rev().nth(1) else { panic!("the one before the last of More is a row") };
             assert_eq!(row.title, TITLE, "the words that the task asked for");
             let hint = row.detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             // The one line under it says what is sent and to whom, and it is the line that the cards give (`client_prompt_about`): what it names is held below.
@@ -36,7 +37,7 @@ fn the_last_row_of_more_is_the_switch_with_the_words_that_say_what_is_sent(cx: &
             // The row before it is the other agent's switch of the fold: this one is beside it and not above the browser.
             let titles: Vec<&str> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
             assert_eq!(titles.iter().filter(|title| **title == TITLE).count(), 1, "one row: {titles:?}");
-            assert_eq!(titles[titles.len() - 2], "Claude Code limits", "{titles:?}");
+            assert_eq!(titles[titles.len() - 3], "Claude Code limits", "{titles:?}");
         })
     })
     .unwrap();

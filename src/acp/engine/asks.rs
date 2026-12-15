@@ -135,6 +135,11 @@ impl Engine {
             out.push(Out::Agent(reply(&id, selected(&ask, at))));
             return;
         }
+        // A request to go into a mode that lets the agent do no more than it may now is answered for the person where they said so (`mode_switch.rs`): once, with a quiet line in the Thread
+        // where the card would have stood. It takes no place in the queue, as what `--approve` allows takes none.
+        if self.answer_mode_switch(&id, &ask, out) {
+            return;
+        }
         if self.too_many_waiting(&id, &ask.title, cancelled(), out) {
             return;
         }

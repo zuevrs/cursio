@@ -843,6 +843,12 @@ impl VendorAcpQuirks for ClaudeQuirks {
     fn helper_asks(&self) -> super::HelperAsks {
         super::HelperAsks::BOTH
     }
+
+    /// Its call `EnterPlanMode` asks to go into the mode `plan` (`tool-calls/reporters/interaction.js` of claude-agent-acp 0.113.0: the title is the name of the tool, the kind `switch_mode`, the offers a yes once and a
+    /// `No, start implementing now`). The request to leave it is titled `Approve Plan` and carries the plan, and is not named here.
+    fn mode_entered_by(&self, title: &str) -> Option<&'static str> {
+        (title == "EnterPlanMode").then_some("plan")
+    }
 }
 
 impl VendorHooks for ClaudeHooks {

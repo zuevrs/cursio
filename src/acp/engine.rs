@@ -90,6 +90,7 @@ mod waits;
 mod reconnect;
 // A list of commands or options that has nothing in it, said over a whole one, is believed when it is said twice in a row (`judge`).
 mod list_holds;
+mod mode_asks;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -1095,6 +1096,9 @@ pub struct Engine {
     /// Whether the requests that begin a session of Claude Code ask for summaries of its thoughts (the config's `thinking_summaries`, `thinking_summaries.rs`), asked at the same requests. `cursio acp`
     /// sets it (`asks_thinking_summaries_by`); an engine that nobody set it for asks for none.
     thinking_summaries: fn() -> bool,
+    /// Whether a request of the agent to go into a mode that lets it do no more than it may now is answered for the person (the config's `agents_may_switch_mode`, `mode_switch.rs`), asked at each request. `cursio acp`
+    /// sets it (`switches_modes_by`); an engine that nobody set it for answers none.
+    mode_switch: fn() -> bool,
     can_image: bool,
     /// The agent takes the text of a file in the message itself (`promptCapabilities.embeddedContext`), as an embedded resource.
     can_embed: bool,
@@ -1436,6 +1440,7 @@ impl Engine {
             rows_held: super::options::take_parsed_held(),
             tells_visuals: super::system_paragraph::never,
             thinking_summaries: super::system_paragraph::never,
+            mode_switch: super::system_paragraph::never,
             can_image: false,
             can_embed: false,
             replaying: false,

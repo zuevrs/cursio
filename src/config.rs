@@ -5182,6 +5182,10 @@ pub struct Config {
     /// the file says `true`: nothing is asked, and Claude Code thinks as its own settings and its default say. Settings, Agents, Claude Code has the switch `Thinking summaries`. A person's own `MAX_THINKING_TOKENS` or
     /// `CLAUDE_CODE_THINKING_DISPLAY` stands over it.
     pub thinking_summaries: bool,
+    /// Whether an agent that asks to go into a mode that lets it do no more than it may now (Claude Code's `EnterPlanMode`) is answered yes for the person, with a quiet line in the Thread
+    /// that says so (`acp::mode_switch`). Off unless the file says `true`: the Thread asks, as it always did. What leaves planning, and any mode that would let the agent do more than it may now
+    /// or that its card cannot name, is never answered for the person, whatever this says. Settings, Tools, More has the switch `Plan mode without asking`.
+    pub agents_may_switch_mode: bool,
     /// Whether the empty Thread has a quiet line of tips under its field (b3395): one tip of Cursio at a time, in the faintest ink, changing by itself, with a cross that sends it
     /// away. On unless the file says `false`. A Thread that has said something, one that waits for its agent and one that has a state over it never have it, whatever this says.
     /// Settings, Agents, More has the switch `Show tips`, and the cross of the line writes this key off.
@@ -5957,6 +5961,7 @@ impl Default for Config {
             client_prompt: ClientPrompt::default(),
             draw_visuals: false,
             thinking_summaries: false,
+            agents_may_switch_mode: false,
             show_tips: true,
             show_status_bar: true,
             new_tab: None,
@@ -7890,6 +7895,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # true: new threads ask for adaptive thinking with summaries. A MAX_THINKING_TOKENS or CLAUDE_CODE_THINKING_DISPLAY that you set in
 # your environment stands over it. (The settings, Agents, Claude Code, switch it.)
 # thinking_summaries = false
+# Whether an agent that asks to go into Plan mode is answered yes for you, with no card to answer: the Thread says
+# "Switched to Plan mode" instead. false (the default): you are asked. It is only ever for a request that lets the agent
+# do no more than it may now; leaving planning, and any mode that would let it do more, still asks.
+# (The settings, Tools, More, switch it.)
+# agents_may_switch_mode = false
 # Whether the empty Thread has a quiet line of tips under its field: one tip of Cursio at a time (a key, a command, what a / or an @ in the
 # field opens), in the faintest ink, changing by itself, with a cross that sends it away. true (the default) or false. It is only ever under
 # the field of a Thread that has said nothing, and where the pane has room for it. (The settings, Agents, More, switch it; the cross writes false.)
@@ -12608,6 +12618,10 @@ mod draw_visuals_tests;
 // `thinking_summaries`: a Thread of Claude Code asks for summaries of its thoughts only when the person turned the switch on.
 #[cfg(test)]
 mod thinking_summaries_tests;
+
+// `agents_may_switch_mode`: a request to go into Plan mode is answered for the person only when the switch was turned on.
+#[cfg(test)]
+mod agents_may_switch_mode_tests;
 
 // The key `thread_background` when it names a scene that a plugin gives: read as it stands, kept as written, and any other word a fault of that key alone (b2695).
 #[cfg(test)]

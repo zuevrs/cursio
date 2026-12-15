@@ -2034,6 +2034,15 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// The mode that a request to change mode asks to go INTO, for a call whose TITLE says so: `title` is the call's title as the agent said it, and the answer is the id of the mode, the same word as a row of the card's
+    /// `mode_power` and as the agent's own list of modes. The Thread may answer such a request for the person, where they said so, if what the card says of that mode lets the agent do no more than it may now
+    /// (`acp::mode_switch`); a request to leave a mode is never named here, and a title that is not named is a request that is asked. SEEN on Claude Code (the source of its adapter, 0.113.0): the call `EnterPlanMode`
+    /// asks with the kind `switch_mode`, no plan, and two offers, `Yes, enter plan mode` (allow once) and `No, start implementing now`. `None` for every agent whose card names no such call, which is every other agent that
+    /// is known: what they ask for a mode is to leave planning.
+    fn mode_entered_by(&self, _title: &str) -> Option<&'static str> {
+        None
+    }
+
     /// The word of the agent's own command that compacts its context (the person types `/WORD` in the Thread), for an agent that says NOTHING of the compaction while it runs: no status, no frame and, where it
     /// compacts, no word. The Thread then puts the live line `Compacting context…` itself for the turn's length and ends it with ONE calm note, `Context compacted` (and the amount, where `compaction_amount`
     /// reads one from the agent's words), as it does for an agent that says the compaction in frames. SEEN on Hermes Agent (`/compress`: 69 seconds with nothing on the Thread, then three sentences of its own) and

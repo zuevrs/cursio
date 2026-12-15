@@ -2029,6 +2029,8 @@ fn run(mut options: Options) -> i32 {
     engine.tells_visuals_by(super::system_paragraph::tells_visuals_by_config);
     // A Thread of Claude Code asks for summaries of its thoughts while the config's `thinking_summaries` is on (`thinking_summaries`), asked at the same requests.
     engine.asks_thinking_summaries_by(super::thinking_summaries::by_config);
+    // A request to go into a mode that lets the agent do no more than it may now is answered for the person while the config's `agents_may_switch_mode` is on (`mode_switch`), asked at each request.
+    engine.switches_modes_by(super::mode_switch::by_config);
     let mut outs = engine.on(Ev::Start, started.elapsed());
     // A Stop of a Thread of dsh on its SDK ends the process and begins another behind it: what is left to do once the engine has said `Stopped` (`dsh_sdk::Stopped`).
     let mut again: Option<Again> = None;
