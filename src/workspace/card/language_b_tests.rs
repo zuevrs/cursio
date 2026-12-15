@@ -133,6 +133,12 @@ fn a_counted_noun_of_the_changes_line_is_what_the_code_wrote_in_english_and_take
     assert_eq!(said(200, 1232), "200 из 1\u{a0}432 файлов");
 }
 
+/// The files of a list that was cut say how many of how many, and the noun after the total takes the form of the total (`20 of 21 files`), not of the files that are shown.
+#[test]
+fn the_files_of_a_cut_list_take_their_noun_from_the_total_in_each_language() {
+    crate::testkit::small::the_noun_follows_the_count(|total| ship_view::changes_count_words(1, total - 1), &[2, 5, 11, 21, 22, 31]);
+}
+
 /// The count at the foot of the list of Sessions is written as the language of the window writes a count, in every line that has one: the thousands set apart with a comma in English and with
 /// a no-break space in Russian (`diff::thousands`), and the sessions that a line brings or puts away are the OTHER sessions in both of its words.
 #[test]

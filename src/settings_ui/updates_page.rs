@@ -50,11 +50,6 @@ const READY_HINT: &str = tr_const!("Restart to use the new build");
 const ASKS_HINT: &str = tr_const!("Restart ends your panes, so it asks first");
 const STARTING_HINT: &str = tr_const!("Starting the new build");
 
-/// The room that the reason of a row that failed keeps for itself: with the word and two buttons beside it (`Retry` or `Update`, and `Copy details`) the reason is cut in the narrowest window, where
-/// the whole of it is what `Copy details` copies; where the line is too short for even this much the buttons stand under the reason. It was 360, for three buttons, and the buttons were on a
-/// third line at 560 points.
-const FAILED_REASON_ROOM: f32 = 220.0;
-
 /// What a row says under its name while its thing is at a stage that has no version to show.
 const WAITING_HINT: &str = tr_const!("Waits until no agent is at work");
 const NOT_CHECKED_HINT: &str = tr_const!("Press Check now");
@@ -547,8 +542,8 @@ impl SettingsView {
         let words = if thing.key == "cursio" { CURSIO_WORDS } else if thing.key == "server" { SERVER_WORDS } else { "" };
         // A line that only says the word again is no reason, and stays where it was.
         let drawn = thing.says.wants_its_line() && thing.hint != thing.says.word();
-        let row = calm::drawn_if(self.calm_told(thing.name, Some((thing.hint, theme.text_dim)), words, control), drawn);
-        if thing.says == Says::Failed { words_room(row, FAILED_REASON_ROOM) } else { row }
+        // A reason that failed is a hint like any other: its words keep the room their own letters need (`calm::hint_room`) and the word and buttons stay beside them while that is left.
+        calm::drawn_if(self.calm_told(thing.name, Some((thing.hint, theme.text_dim)), words, control), drawn)
     }
 
     /// The sentence that a press of `Check now` came to, for the line under `Last checked`: none where it only says what the row of Cursio says in its own word (`Up to date`, `Update available`,

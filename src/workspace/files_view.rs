@@ -1024,6 +1024,11 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_best_of_more_files_take_their_noun_from_the_total_in_each_language() {
+        crate::testkit::small::the_noun_follows_the_count(|all| found_said(1, all, false), &[2, 5, 11, 21, 22, 31]);
+    }
+
+    #[test]
     fn the_line_over_what_was_found_counts_them_and_says_when_they_are_the_best_of_more_or_not_all_there_is() {
         assert_eq!(found_said(1, 1, false), "1 file");
         assert_eq!(found_said(12, 12, false), "12 files");

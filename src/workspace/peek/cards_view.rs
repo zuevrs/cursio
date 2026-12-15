@@ -18,7 +18,23 @@ const CUT_ROOM: f32 = 170.0;
 
 /// What the head of a change that was read in part says in place of its counts: how many of the changed lines are shown, of how many there are in the file.
 fn cut_words(shown: usize, all: usize) -> String {
-    tr_f!("The first {} of {} changed lines are shown", diff::thousands(shown), diff::thousands(all))
+    tr_n!(
+        all,
+        "The first {shown} of {n} changed line is shown",
+        "The first {shown} of {n} changed lines are shown",
+        shown = diff::thousands(shown),
+        n = diff::thousands(all)
+    )
+}
+
+#[cfg(test)]
+mod cut_words_tests {
+    use super::*;
+
+    #[test]
+    fn the_changed_lines_of_a_cut_change_take_their_noun_from_the_total_in_each_language() {
+        crate::testkit::small::the_noun_follows_the_count(|all| cut_words(1, all), &[2, 5, 11, 21, 22, 31]);
+    }
 }
 
 impl Workspace {

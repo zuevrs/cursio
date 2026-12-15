@@ -918,6 +918,8 @@ Take it out	Убрать из списка
 Keep it	Оставить
 Put back	Вернуть в список
 The name of its folder	Название её папки
+Put back	Вернуть
+The name of its folder	Название папки проекта
 Logo	Логотип
 Worktree folder	Папка рабочих деревьев
 Next to each project, in <project>-worktrees	Рядом с каждым проектом, в <project>-worktrees
@@ -1190,7 +1192,7 @@ Copy	Копировать
 Get {name}	Получить {name}
 Get the agent	Получить агента
 Install an agent and open this page again, or add one of your own below	Установите агента и откройте эту страницу снова или добавьте своего ниже
-Open homepage	Открыть домашнюю страницу
+Open homepage	Открыть страницу
 Hide the command	Скрыть команду
 Show the command	Показать команду
 It needs {what} to be installed	Для него должен быть установлен {what}
@@ -4903,7 +4905,7 @@ Clear search	Очистить поиск
 Reset filter	Сбросить фильтр
 No changes on {name}	Нет изменений в {name}
 Not in a git repository: run git init in this folder	Не в репозитории git: выполните git init в этой папке
-Retry	Повторить попытку
+Retry	Повторить
 Load	Загрузить
 Couldn’t load {names} sessions	Не удалось загрузить сессии: {names}
 {name} did not list its sessions	{name} не вернул список своих сессий
@@ -4974,6 +4976,9 @@ many conflicts	много конфликтов
 {running} of {total} running	{running} из {total} идут
 {failing} of {total} failing	{failing} из {total} не прошли
 {n} of {n} check passed	Пройдено проверок: {n} из {n}	Пройдено проверок: {n} из {n}	Пройдено проверок: {n} из {n}
+{running} of {total} running	Идут: {running} из {total}
+{failing} of {total} failing	Не прошли: {failing} из {total}
+{total} of {total} checks passed	Пройдено проверок: {total} из {total}
 closed without merging	закрыт без слияния
 ready to merge	готов к слиянию
 waiting for checks	ждёт проверок
@@ -5356,6 +5361,7 @@ Open a folder to see its files	Откройте папку, чтобы увид�
 Reading the files…	Читаем файлы…
 No file matches “{query}”	Нет файла по запросу «{query}»
 The best {shown_said} of {n} file	Лучшие {shown_said} из {n} файла	Лучшие {shown_said} из {n} файлов	Лучшие {shown_said} из {n} файлов
+The best {shown_said} of {all_said} file	Лучшие {shown_said} из {all_said} файла	Лучшие {shown_said} из {all_said} файлов	Лучшие {shown_said} из {all_said} файлов
 {files} so far · reading the rest…	{files} пока · читаем остальное…
 The best {shown_said} of {all_said} so far · reading the rest…	Лучшие {shown_said} из {all_said} пока · читаем остальное…
 # src/workspace/firstrun.rs
@@ -6034,6 +6040,7 @@ what git said of the merge could not be read	не удалось прочита�
 # src/workspace/ship_steps.rs
 Staging {done} of {n} file…	Добавляю в индекс: {done} из {n} файла…	Добавляю в индекс: {done} из {n} файлов…	Добавляю в индекс: {done} из {n} файлов…
 Stopped: {done} of {n} file is staged, the rest is not	Остановлено: в индексе {done} из {n} файла, остальных там нет	Остановлено: в индексе {done} из {n} файлов, остальных там нет	Остановлено: в индексе {done} из {n} файлов, остальных там нет
+Stopped: {done} of {n} file is staged, the rest are not	Остановлено: в индексе {done} из {n} файла, остальных там нет	Остановлено: в индексе {done} из {n} файлов, остальных там нет	Остановлено: в индексе {done} из {n} файлов, остальных там нет
 Stopping after this step…	Останавливаю после этого шага…
 # src/workspace/ship_text.rs
 the agent answered with nothing to use	агент ответил так, что использовать нечего
@@ -6255,7 +6262,7 @@ Cursio restarts in a moment.	Cursio сейчас перезапустится.
 The quick terminal is running a program that the restart would end.	В быстром терминале работает программа, которую завершит перезапуск.
 Restart anyway	Всё равно перезапустить
 The update stopped: {why}	Обновление остановлено: {why}
-Press Retry to try again	Нажмите «Повторить попытку»
+Press Retry to try again	Нажмите «Повторить»
 Opening the download	Открываем загрузку
 Checking the new build	Проверяем новую сборку
 Downloaded and checked. Your panes cannot go on in this build, so the restart ends them.	Скачано и проверено. Панели не смогут продолжить в этой сборке, поэтому перезапуск их завершит.
@@ -7586,7 +7593,7 @@ Sends {agent} one message that asks for it · you can stop it like any message	�
 Create the file {file} in this folder: a short guide for the coding agents that work on this project. Say what the project is, how to build, run and test it, and the conventions to follow. Read the files here first. If there is little here yet, keep it short and ask me what you need to know.	Создай в этой папке файл {file}: короткое руководство для агентов, которые пишут код в этом проекте. Опиши, что это за проект, как его собрать, запустить и проверить и каким правилам следовать. Сначала прочитай файлы в папке. Если пока там почти ничего нет, сделай файл коротким и спроси меня, что тебе нужно знать.
 # src/chat_ui/view_strips.rs
 Stopped subagent {agent}#{id}	Остановлен субагент {agent}#{id}
-Waiting for room · {working} of {limit} working	Ждём места · работают {working} из {limit}
+Waiting for room · {working} of {limit} working	Ждём места · в работе {working} из {limit}
 Queued	В очереди
 Reconnecting…	Переподключение…
 # src/chat_ui/view_swap.rs
@@ -9524,7 +9531,7 @@ told to {who}	передано {who}
 Findings on lines that are not shown now	Замечания к строкам, которых сейчас не видно
 Fold this file	Свернуть этот файл
 Show this file	Показать этот файл
-The first {} of {} changed lines are shown	Показаны первые {} из {} изменённых строк
+The first {shown} of {n} changed line is shown	Показаны первые {shown} из {n} изменённой строки	Показаны первые {shown} из {n} изменённых строк	Показаны первые {shown} из {n} изменённых строк
 Fix this in {path} at line {line}: {text}	Исправь это в {path}, строка {line}: {text}
 {n} finding is marked on its line in Review	{n} замечание отмечено на своей строке в Ревью	{n} замечания отмечены на своих строках в Ревью	{n} замечаний отмечено на своих строках в Ревью
 This change cannot be read now.	Сейчас это изменение прочитать нельзя.
@@ -9948,10 +9955,10 @@ Check spelling	Проверять орфографию
 Claude Code limits	Лимиты Claude Code
 Computer windows	Окна компьютера
 Cursio presses Return after typing an agent's update line, in that tab only.	Cursio нажимает Return после строки обновления агента, только в этой вкладке.
-Draw visuals	Рисовать визуальное
+Draw visuals	Графики и макеты в ответах
 Enter sends, Shift-Enter adds a line; or Ctrl-Enter sends, Enter adds one.	Enter отправляет, Shift-Enter добавляет строку; или Ctrl-Enter отправляет, Enter добавляет строку.
 Every agent	Каждый агент
-Fence agents	Агенты в ограде
+Fence agents	Песочница для агентов
 How big the agent's words are in a Thread; your messages and code keep their size.	Размер слов агента в Треде; ваш текст и код не меняются.
 Idle tabs sleep	Простаивающие вкладки засыпают
 Keep checkpoints	Хранить контрольные точки

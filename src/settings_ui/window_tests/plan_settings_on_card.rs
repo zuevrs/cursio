@@ -3,7 +3,7 @@
 //! a script and which card a door opens. The stores are folders of the tests' own and no program is run.
 
 use super::accounts_page::{four_accounts, open_card, the_page};
-use super::agent_list::scrolled_to;
+use super::agent_list::{back_to_the_list, scrolled_to};
 use super::agents_calm::open_more;
 use super::*;
 use crate::limits::{Pace, Part, Said};
@@ -71,5 +71,41 @@ fn a_door_to_one_of_the_three_leaves_a_card_that_has_no_plan_for_one_that_has(cx
         assert!(said(cx, &view).contains("picked: claude"), "{title}: the door goes to the card that has the plan part: {}", said(cx, &view));
         assert!(boxes.has(&on_the_card(title)), "{title} is drawn there");
     }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// The title of the part in More, as a script knows it.
+const PLAN_PART_TITLE: &str = "settings-part-usage-and-limits";
+
+#[gpui_kit::test]
+fn the_title_of_usage_and_limits_stands_in_more_where_a_row_is_under_it_though_the_cards_hold_the_settings(cx: &mut TestAppContext) {
+    let base = kit::folder("plan-part-title-here");
+    four_accounts(&base, crate::limits::now());
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told(15, 33));
+    let (_guard, handle, view) = the_page(cx, &base);
+    assert!(cx.update(|cx| view.read(cx).plan_settings_on_cards()), "an agent told its plan, so the cards hold the settings");
+    back_to_the_list(cx, handle);
+    // A Computer that is not this one: the line that says the plans are read here only stands under the title, and it is the one row the part has in More.
+    let place = crate::spend_read::Source { place: Some("studio".to_string()), ..Default::default() };
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_subscriptions(place, false, cx))).expect("the window is open");
+    open_more(cx, handle, &view);
+    let boxes = scrolled_to(cx, handle, &view, PLAN_PART_TITLE);
+    assert!(boxes.has(PLAN_PART_TITLE), "a row stands under the title: {:?}", boxes.0.keys().filter(|key| key.starts_with("settings-part-")).collect::<Vec<_>>());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[gpui_kit::test]
+fn the_title_of_usage_and_limits_is_not_drawn_where_the_cards_hold_every_row_of_the_part(cx: &mut TestAppContext) {
+    let base = kit::folder("plan-part-title");
+    four_accounts(&base, crate::limits::now());
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told(15, 33));
+    let (_guard, handle, view) = the_page(cx, &base);
+    assert!(cx.update(|cx| view.read(cx).plan_settings_on_cards()), "an agent told its plan, so the cards hold the settings and More has no row of this part");
+    back_to_the_list(cx, handle);
+    open_more(cx, handle, &view);
+    // The part after it is drawn, so a title that is not in the boxes is not drawn and has not only gone out of the window.
+    let boxes = scrolled_to(cx, handle, &view, "settings-part-your-agents");
+    assert!(boxes.has("settings-part-your-agents"), "the part after it is in sight: {:?}", boxes.0.keys().filter(|key| key.starts_with("settings-part-")).collect::<Vec<_>>());
+    assert!(!boxes.has(PLAN_PART_TITLE), "a title with no row under it is not drawn: {:?}", boxes.0.keys().filter(|key| key.starts_with("settings-part-")).collect::<Vec<_>>());
     let _ = std::fs::remove_dir_all(&base);
 }

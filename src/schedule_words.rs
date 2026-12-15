@@ -4,7 +4,7 @@
 use crate::config::ScheduleConfig;
 use crate::gitops::PrEvent;
 use crate::runs::{self, Ending, Run, Status};
-use crate::schedule::{Spec, month_name};
+use crate::schedule::Spec;
 use crate::elapsed::{ago, span_fine, took_secs};
 use crate::zone::{DAY, Zone, civil_from_days};
 
@@ -54,13 +54,32 @@ fn day_names(days: &str) -> String {
     }
 }
 
+/// The name of a month, 1 to 12, as a date in a line says it (`Nov`), in the words of the window's language: the twelve rows are the ones that the date of a message in a Thread asks for. Out of range, empty.
+/// The spec's own month (`schedule::month_name`) is English, for it is read by the parser and said in its refusals; a date that a person reads goes through here.
+pub fn short_month(month: i64) -> &'static str {
+    const MONTHS: [&str; 12] = [
+        tr_const!("Jan"),
+        tr_const!("Feb"),
+        tr_const!("Mar"),
+        tr_const!("Apr"),
+        tr_const!("May"),
+        tr_const!("Jun"),
+        tr_const!("Jul"),
+        tr_const!("Aug"),
+        tr_const!("Sep"),
+        tr_const!("Oct"),
+        tr_const!("Nov"),
+        tr_const!("Dec"),
+    ];
+    usize::try_from(month - 1).ok().and_then(|at| MONTHS.get(at)).map_or("", |name| tr!(*name))
+}
+
 /// A moment as a list says it: `6 Nov 09:00`, and with its year (`6 Nov 2027 09:00`) when that is not `year_now`.
 pub fn moment_words(wall: i64, year_now: i64) -> String {
     let (year, month, day) = civil_from_days(wall.div_euclid(DAY));
     let of_day = wall.rem_euclid(DAY);
     let year = if year == year_now { String::new() } else { format!(" {year}") };
-    let name = month_name(month);
-    format!("{day} {}{year} {:02}:{:02}", name.get(..3).unwrap_or(&name), of_day / 3600, of_day % 3600 / 60)
+    format!("{day} {}{year} {:02}:{:02}", short_month(month), of_day / 3600, of_day % 3600 / 60)
 }
 
 /// The year it is on this computer's clock, which a moment is told without when it is that year's.
@@ -420,3 +439,6 @@ mod one_word_tests;
 
 #[cfg(test)]
 mod guard_tests;
+
+#[cfg(test)]
+mod dates_tests;

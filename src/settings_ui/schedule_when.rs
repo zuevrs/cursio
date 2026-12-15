@@ -6,7 +6,8 @@
 //! part, under it (`Refused`), as Muxin's dialog does it ("Every 1 to 59 minutes."), and not a line beside the buttons. Plain values and no window: the
 //! tests below are the proof, and `schedule_form.rs` draws what this says.
 
-use crate::schedule::{Spec, month_name};
+use crate::schedule::Spec;
+use crate::schedule_words::short_month;
 use crate::zone::{DAY, Zone, civil_from_days};
 
 /// What kind of time it is: the seven that a person asks for by name, and the one that is typed.
@@ -274,13 +275,12 @@ pub(super) fn zone_words(zone: &Zone, at: i64) -> String {
 pub(super) fn next_words(at: i64, zone: &Zone, now: i64) -> String {
     let (civil, here) = (zone.civil(at), zone.civil(now));
     let days = [tr!("Sun"), tr!("Mon"), tr!("Tue"), tr!("Wed"), tr!("Thu"), tr!("Fri"), tr!("Sat")];
-    let month = month_name(civil.month);
     let year = if civil.year == here.year { String::new() } else { format!(" {}", civil.year) };
     format!(
         "{} {} {}{year}, {:02}:{:02} ({})",
         days[civil.weekday.rem_euclid(7) as usize],
         civil.day,
-        month.get(..3).unwrap_or(&month),
+        short_month(civil.month),
         civil.hour,
         civil.minute,
         zone_words(zone, at)

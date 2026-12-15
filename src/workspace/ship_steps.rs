@@ -99,6 +99,17 @@ mod tests {
     }
 
     #[test]
+    fn the_files_of_a_stage_take_their_noun_from_the_total_and_not_from_the_files_done() {
+        crate::testkit::small::the_noun_follows_the_count(
+            |total| {
+                let steps = Steps { done: total - 1, total, stop: false };
+                format!("{} {}", steps.words(), steps.left_words())
+            },
+            &[1, 2, 5, 11, 21, 22],
+        );
+    }
+
+    #[test]
     fn a_stage_of_thousands_of_files_goes_in_steps_that_are_none_longer_than_a_step_and_lose_no_file() {
         let status = status_of(20_000, 0);
         let plan = plan_of(&Do::StageAll, Some(&status)).expect("twenty thousand files are cut into steps");

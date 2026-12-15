@@ -510,11 +510,11 @@ impl Zone {
         high
     }
 
-    /// An instant as a person reads it in this zone: `Tue 2026-10-13 09:00 +03:00`.
+    /// An instant as a person reads it in this zone: `Tue 2026-10-13 09:00 +03:00`, the day's name in the words of the language of the window (the same seven that the days of a schedule use).
     pub fn show(&self, at: Unix) -> String {
         let civil = self.civil(at);
         let offset = self.offset_at(at);
-        let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        let days = [tr!("Sun"), tr!("Mon"), tr!("Tue"), tr!("Wed"), tr!("Thu"), tr!("Fri"), tr!("Sat")];
         format!(
             "{} {:04}-{:02}-{:02} {:02}:{:02} {}{:02}:{:02}",
             days[civil.weekday as usize],

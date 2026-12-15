@@ -197,3 +197,57 @@ pub fn lines_of(text: &str, key: &str) -> usize {
 pub fn after(start: Instant, millis: u64) -> Instant {
     start + Duration::from_millis(millis)
 }
+
+/// What a sentence says with its numbers taken out: each run of digits, and the marks that set its thousands apart (`1,234`, a no-break space), is one `#`. A test that asks which
+/// count picks the form of a word compares these for the counts it names.
+pub fn without_numbers(said: &str) -> String {
+    let chars: Vec<char> = said.chars().collect();
+    let mut out = String::with_capacity(said.len());
+    let mut inside = false;
+    for (at, &ch) in chars.iter().enumerate() {
+        let joins = inside && matches!(ch, ',' | '\u{a0}' | '\u{202f}') && chars.get(at + 1).is_some_and(char::is_ascii_digit);
+        if ch.is_ascii_digit() || joins {
+            if !inside {
+                out.push('#');
+                inside = true;
+            }
+        } else {
+            inside = false;
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// A sentence that has a count and no word that agrees with it says the same words for every count, in English and in Russian: `said(n)` is the sentence for the count `n`.
+pub fn the_words_ignore_the_count(said: impl Fn(usize) -> String) {
+    use crate::i18n::Lang;
+    for lang in [Lang::En, Lang::Ru] {
+        let _speaking = crate::testkit::i18n::forced::speak(lang);
+        let shapes: Vec<String> = [1, 2, 5, 11, 21, 22].map(|count| without_numbers(&said(count))).to_vec();
+        assert!(shapes.iter().all(|shape| *shape == shapes[0]), "{lang:?}: {shapes:?}");
+    }
+}
+
+/// A sentence that has a counted noun, tried with `counts` (the ones that tell the forms apart are 1, 2, 5, 11, 21 and 22): `said(n)` is the sentence for the count `n` that picks the
+/// form. In each language two counts that take the same form (`i18n::form`: English has two, 1 and the rest; Russian three, of which the second and the third can be one word) say
+/// the same words once their numbers are taken out (`without_numbers`), and the form of the first is not the form of the last.
+pub fn the_noun_follows_the_count(said: impl Fn(usize) -> String, counts: &[usize]) {
+    use crate::i18n::{Lang, form};
+    for lang in [Lang::En, Lang::Ru] {
+        let _speaking = crate::testkit::i18n::forced::speak(lang);
+        let told: Vec<(usize, usize, String)> = counts.iter().map(|&count| (count, form(lang, count as u64), without_numbers(&said(count)))).collect();
+        for (a, form_a, shape_a) in &told {
+            for (b, form_b, shape_b) in &told {
+                if form_a == form_b {
+                    assert_eq!(shape_a, shape_b, "{lang:?}: {a} and {b} take the same form");
+                }
+            }
+        }
+        let first = told.iter().find(|(_, form, _)| *form == 0);
+        let last = told.iter().find(|(_, form, _)| *form == 2);
+        if let (Some((a, _, one)), Some((b, _, many))) = (first, last) {
+            assert_ne!(one, many, "{lang:?}: {a} and {b} do not take the same form");
+        }
+    }
+}

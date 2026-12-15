@@ -209,6 +209,19 @@ fn while_the_checks_run_there_is_no_button_and_the_checks_line_says_how_many_of_
 }
 
 #[test]
+fn the_checks_line_has_no_word_that_agrees_with_how_many_run_or_fail() {
+    // Of one check, `1 of 4 running` was said in the plural in Russian: the line is said so that no verb has to agree with the count.
+    let line_of = |state: CheckState| {
+        move |count: usize| {
+            let checks = (0..count + 3).map(|ix| check(&format!("job {ix}"), if ix < count { state } else { CheckState::Passed })).collect();
+            checks_line(&pr(1, checks)).expect("a pull request with checks that are not green has a line about them")
+        }
+    };
+    crate::testkit::small::the_words_ignore_the_count(line_of(CheckState::Pending));
+    crate::testkit::small::the_words_ignore_the_count(line_of(CheckState::Failed));
+}
+
+#[test]
 fn conflicts_have_one_button_that_fills_the_line_of_the_agent_and_the_count_and_the_tint_of_the_base_commits_that_clash() {
     let clashing = ok_pr(Pr { mergeable: Mergeable::Conflicting, ..pr(15, five(CheckState::Passed, 0)) });
     let graph = Ok(graph());

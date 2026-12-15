@@ -372,12 +372,17 @@ impl SettingsView {
         // What the plans leave to Settings, for every agent: what the agents used lately, and the three settings of the plans (how the bars say what is left, whether the tab list has a line for each plan,
         // what a Task may cost). The three stand at the end of the part `Usage and limits` of the card of an agent that tells a plan; only where none does they stand here, so that they can be reached.
         // Plans are read from this computer's agents only, which a window in front that is another computer says first.
-        inside.push(calm::part_title(tr!(PLAN_PART), &theme));
+        // The Used card stands under the plate of the fold with its own name on it, so the title of the part is drawn only over the rows that stand in the plate: a title over nothing is a word with nothing under it.
+        let mut plan_rows: Vec<Item> = Vec::new();
         if self.subs.source.place.is_some() {
-            inside.push(Item::About(tr!(crate::settings_ui::subscriptions_page::HERE_ONLY)));
+            plan_rows.push(Item::About(tr!(crate::settings_ui::subscriptions_page::HERE_ONLY)));
         }
         if !self.plan_settings_on_cards() {
-            inside.extend(self.plan_settings(cx));
+            plan_rows.extend(self.plan_settings(cx));
+        }
+        if !plan_rows.is_empty() {
+            inside.push(calm::part_title(tr!(PLAN_PART), &theme));
+            inside.extend(plan_rows);
         }
         inside.push(self.used_item(cx));
         // The agents of the person's own: the form of one, the programs that are followed, the ones the palette starts, the profiles and the finder (the two cards that stood under the group above the fold), the line that
