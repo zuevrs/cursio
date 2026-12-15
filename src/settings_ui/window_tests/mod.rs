@@ -496,6 +496,7 @@ mod client_prompt_row;
 mod plugin_turn_on;
 mod plugin_remove;
 mod plugin_catalogue_states;
+mod plugin_catalogs_off_the_window;
 mod plugin_declares;
 // The line of the Turn on card that says the places a plugin may fill (b2702).
 mod plugin_places_card;

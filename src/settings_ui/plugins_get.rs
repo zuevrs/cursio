@@ -61,8 +61,18 @@ impl SettingsView {
         if !self.plugins.catalogs_loaded {
             self.plugins.catalogs_loaded = true;
             let opts = InstallOptions::from_env_and_config(&self.config, false);
-            let (entries, _warnings) = load_all_catalogs(&opts, false);
-            self.plugins.catalog_entries = entries;
+            // A catalog is a git repository: one that was never read is cloned and an old one is fetched again, and a network that does not answer holds that for two minutes at the most for each. It is read
+            // off the window's thread (`read_later`), the page is drawn without the entries meanwhile, and they are shown when they come.
+            self.plugins.catalogs_task = Some(cx.spawn(async move |this, cx| {
+                let (entries, _warnings) = crate::read_later::off_the_window(cx.background_executor(), move || load_all_catalogs(&opts, false)).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.plugins.catalogs_task = None;
+                    if this.plugins.catalog_entries.is_empty() {
+                        this.plugins.catalog_entries = entries;
+                        cx.notify();
+                    }
+                });
+            }));
         }
     }
 

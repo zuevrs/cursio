@@ -83,6 +83,8 @@ pub(super) struct PluginsPage {
     pub(super) catalogs_loaded: bool,
     /// Entries loaded from configured `[plugins] catalogs`.
     pub(super) catalog_entries: Vec<crate::plugin_install::CatalogEntry>,
+    /// The read of the catalogs while it is on: it waits on a network (git clones a catalog that was never read and fetches one that is old), so it is not made on the window's thread.
+    pub(super) catalogs_task: Option<gpui_kit::Task<()>>,
 }
 
 /// Below this width of the window the page stacks: the lead has a full-width line of its own with its buttons under it, and what a
