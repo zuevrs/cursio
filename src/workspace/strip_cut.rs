@@ -183,6 +183,8 @@ mod tests {
         assert_eq!(told((0.0, 520.0), &chips, 28.0), ((0, None), (7, Some(5))));
         // Scrolled to the end, the first three are before the left end and the folded one stands in view.
         assert_eq!(told((312.0, 832.0), &chips, 28.0), ((3, Some(2)), (0, None)));
+        // A folded one before the left end counts all of its tabs there as well: five chips are gone, and the sixth (four tabs) has 20 points in the view, under the fade.
+        assert_eq!(told((600.0, 1120.0), &chips, 28.0), ((9, Some(5)), (0, None)));
     }
 
     #[test]
