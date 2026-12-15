@@ -3,11 +3,19 @@
 //! and no more: what holds them is not listed. (The tests of a thousand sessions of a window, and of the consoles of a pane, ask it.)
 
 /// How many files the program has open and how many threads it runs, from the system's own count.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub fn counts() -> (usize, usize) {
-    // SAFETY: plain system calls on the program's own id, with buffers of the size that is said; a count that cannot be had is 0.
+    // SAFETY: only reads the program's own number.
+    counts_of(unsafe { libc::getpid() } as u32)
+}
+
+/// The same for the program that has the number `number`, which a test that runs a program of its own (the session server) asks of it from outside: where the
+/// system will not say (the program is gone, or is not the person's) a count is 0.
+#[cfg(target_os = "macos")]
+pub fn counts_of(number: u32) -> (usize, usize) {
+    // SAFETY: plain system calls on a program's number, with buffers of the size that is said; a count that cannot be had is 0.
     unsafe {
-        let pid = libc::getpid();
+        let pid = number as libc::pid_t;
         let size = std::mem::size_of::<libc::proc_fdinfo>();
         let wanted = libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0);
         let room = (wanted.max(0) as usize) / size + 16;
@@ -21,10 +29,31 @@ pub fn counts() -> (usize, usize) {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-pub fn counts() -> (usize, usize) {
-    let files = std::fs::read_dir("/proc/self/fd").map(|dir| dir.count()).unwrap_or(0);
-    let threads = std::fs::read_dir("/proc/self/task").map(|dir| dir.count()).unwrap_or(0);
+pub fn counts_of(number: u32) -> (usize, usize) {
+    let files = std::fs::read_dir(format!("/proc/{number}/fd")).map(|dir| dir.count()).unwrap_or(0);
+    let threads = std::fs::read_dir(format!("/proc/{number}/task")).map(|dir| dir.count()).unwrap_or(0);
     (files, threads)
+}
+
+/// How many bytes of memory the program that has the number `number` holds in the machine's memory now, from the system's own count: what a test that makes a program of its own
+/// (the session server) read a great deal looks at, to see that it does not keep it. 0 where the system will not say.
+#[cfg(target_os = "macos")]
+pub fn resident_of(number: u32) -> u64 {
+    // SAFETY: a plain system call on a program's number, with a buffer of the size that is said.
+    unsafe {
+        let mut task: libc::proc_taskinfo = std::mem::zeroed();
+        let task_size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+        let had = libc::proc_pidinfo(number as libc::pid_t, libc::PROC_PIDTASKINFO, 0, (&raw mut task).cast(), task_size);
+        if had == task_size { task.pti_resident_size } else { 0 }
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn resident_of(number: u32) -> u64 {
+    // SAFETY: only asks for the size of a page.
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(0) as u64;
+    let pages = std::fs::read_to_string(format!("/proc/{number}/statm")).ok().and_then(|text| text.split_whitespace().nth(1).and_then(|word| word.parse::<u64>().ok()));
+    pages.unwrap_or(0) * page
 }
 
 /// The same on Windows: the handles the program holds (a socket is one, as a file is) from the system's count, and the threads of the program

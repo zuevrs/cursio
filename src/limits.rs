@@ -699,6 +699,9 @@ fn run_line_in(shell: &Path, line: &str, input: &[u8], limit: Duration) -> Optio
     let mut original = crate::os_exec::command(shell);
     original.args(crate::os_shell::command_args(shell));
     crate::os_shell::push_line(&mut original, shell, line);
+    // A group of its own, so that a line that is given up on is ended with what it started.
+    #[cfg(unix)]
+    crate::os_process::own_group(&mut original);
     let mut child = original.env(INSIDE, "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut stdin = child.stdin.take()?;
     let mut stdout = child.stdout.take()?;
@@ -717,20 +720,25 @@ fn run_line_in(shell: &Path, line: &str, input: &[u8], limit: Duration) -> Optio
     });
     let began = Instant::now();
     let Ok(bytes) = printed.recv_timeout(limit) else {
-        let _ = child.kill();
-        let _ = child.wait();
+        end_line(&mut child);
         return None;
     };
     // The end of its pipe is the end of the line, nearly always; one that closed it and goes on is given what is left of its time, and ended after it.
     while child.try_wait().ok().flatten().is_none() {
         if began.elapsed() >= limit {
-            let _ = child.kill();
-            let _ = child.wait();
+            end_line(&mut child);
             break;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
     Some(bytes)
+}
+
+/// Ends a line that has run out of its time, and what it started: its group, where the shell leads one, and then the shell, which is waited for.
+fn end_line(child: &mut std::process::Child) {
+    let _ = crate::os_process::kill_hard_group(child.id() as crate::os_process::Pid);
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// A short word of what was told: `5h 24% · 7d 41%`.

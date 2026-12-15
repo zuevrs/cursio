@@ -280,6 +280,9 @@ mod adapters;
 mod switch_timeline;
 #[cfg(test)]
 mod program_table_tests;
+// The descriptors that `libc` makes and `std` does not, and why none of them reaches a program that is started (the count only goes down).
+#[cfg(test)]
+mod descriptor_table_tests;
 mod command_link;
 mod open_door;
 mod answer_files;

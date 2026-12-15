@@ -231,6 +231,37 @@ fn folder_to_start_in(cwd: Option<&Path>) -> Option<CString> {
     cwd.filter(|dir| dir.is_dir()).and_then(|dir| CString::new(dir.as_os_str().as_bytes()).ok())
 }
 
+/// Opens the two ends of a pseudo-terminal, close-on-exec from the moment that they exist, with the size of the window that is asked. `openpty` makes them as they are and what
+/// marks them comes after the whole of its work, a window in which a program that another thread starts (git, ssh, a probe) holds both for as long as it lives: a copy of the
+/// master end keeps a pane from being hung up when it is closed. Called with the lock of the starts of panes held, as `ptsname` keeps its answer in a place of its own.
+#[cfg(unix)]
+fn open_pair(size: Size) -> io::Result<(OwnedFd, OwnedFd)> {
+    // SAFETY: plain calls on descriptors that this function has just opened and owns; the name that `ptsname` gives is copied at once.
+    unsafe {
+        let master = libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+        if master < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let master = OwnedFd::from_raw_fd(master);
+        if libc::grantpt(master.as_raw_fd()) != 0 || libc::unlockpt(master.as_raw_fd()) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let name = libc::ptsname(master.as_raw_fd());
+        if name.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let name = std::ffi::CStr::from_ptr(name).to_owned();
+        let slave = libc::open(name.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC);
+        if slave < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let slave = OwnedFd::from_raw_fd(slave);
+        let winsize = size.winsize();
+        libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ as _, &winsize);
+        Ok((master, slave))
+    }
+}
+
 /// The same for a shell that is named, started as `plan` says (see `shellint`): what a test needs, which must not change
 /// `$SHELL` of the whole program to get it.
 #[cfg(unix)]
@@ -246,30 +277,9 @@ pub fn spawn_shell(
     let cwd = folder_to_start_in(cwd);
 
     let guard = SPAWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (mut master, mut slave) = (0, 0);
-    let mut winsize = size.winsize();
-    // SAFETY: the out-pointers are valid; the winsize is read, not kept. It is
-    // given as a pointer because the two systems declare it differently (macOS
-    // takes a mutable one, Linux a constant one), and a reference is right for
-    // only one of them.
-    let status = unsafe {
-        libc::openpty(
-            &mut master,
-            &mut slave,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::addr_of_mut!(winsize),
-        )
-    };
-    if status != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: both descriptors were just opened and are owned by nobody else.
-    let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
-    // SAFETY: plain fcntl/tcsetattr calls on descriptors that are open.
+    let (master, slave) = open_pair(size)?;
+    // SAFETY: plain tcgetattr/tcsetattr calls on a descriptor that is open.
     unsafe {
-        libc::fcntl(master.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC);
-        libc::fcntl(slave.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC);
         // Input is UTF-8, so that erasing a character erases all of it.
         let mut modes: libc::termios = std::mem::zeroed();
         if libc::tcgetattr(master.as_raw_fd(), &mut modes) == 0 {
@@ -1148,3 +1158,5 @@ mod profile_tests;
 mod shell_wait_tests;
 #[cfg(all(test, unix))]
 mod start_folder_tests;
+#[cfg(all(test, unix))]
+mod fork_race_tests;

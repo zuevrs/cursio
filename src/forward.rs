@@ -280,6 +280,9 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
         let mut command = crate::os_exec::command(program);
         command.args(args(machine, run.local, run.remote)).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
         crate::ssh_agent::apply(&mut command);
+        // On a Unix ssh leads a group of its own, which the guard below ends with it.
+        #[cfg(unix)]
+        crate::os_process::own_group(&mut command);
         let mut child = match spawn_run(run, &mut command) {
             Ok(child) => child,
             Err(error) if crate::catalogue::spawn_is_transient(&error) => {
@@ -298,11 +301,10 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
                 continue;
             }
         };
-        // On Windows ssh is held in a job, as the programs of an agent are (`os_process::guard_group`): what it started (a `ProxyCommand` that jumps through another computer) is ended with it when
-        // this try is over, and all of it with this program, however this program went (the system closes the job of a program that crashed or was killed). Where a job cannot be made the forward
-        // goes on without one. A Unix has no job, and what it does with the ssh of a forward is as it was.
-        #[cfg(windows)]
-        let _job = crate::os_process::guard_group(child.id() as crate::os_process::Pid).ok();
+        // ssh is held (`os_process::guard_group`), as the programs of an agent are: in a job on Windows and by a holder in its group on a Unix. What it started (a `ProxyCommand` that jumps through another computer)
+        // is ended with it when this try is over, and all of it with this program, however this program went (the system closes the job of a program that crashed or was killed, and the pipe of a holder). Where
+        // it cannot be held the forward goes on without.
+        let job = crate::os_process::guard_group(child.id() as crate::os_process::Pid).ok();
         let said = Arc::new(Mutex::new(String::new()));
         let (done, drained) = mpsc::channel::<()>();
         if let Some(mut stderr) = child.stderr.take() {
@@ -326,6 +328,8 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
         loop {
             if run.stopped() {
                 reap(&mut child);
+                // What ssh started is ended before the forward says that it has ended: a quit goes on when it has.
+                drop(job);
                 run.set(State::Ended);
                 return;
             }
@@ -340,6 +344,8 @@ fn supervise(run: &Run, program: &str, machine: &MachineConfig, unit: Duration) 
             }
             std::thread::sleep(LOOK);
         }
+        // ssh has ended: what it started is ended now, and not after the pause that follows.
+        drop(job);
         // Wait for the stderr reader thread to finish reading the exited child's pipe: on a quiet
         // machine EOF arrives immediately, while under heavy load (>100) the freshly spawned reader
         // thread can take over 500 ms to be scheduled, which would leave `said` empty and cause
@@ -936,6 +942,8 @@ mod end_tests;
 mod start_tests;
 #[cfg(all(test, windows))]
 mod job_tests;
+#[cfg(all(test, unix))]
+mod unix_job_tests;
 
 #[cfg(test)]
 mod tests {

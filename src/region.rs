@@ -247,9 +247,12 @@ pub fn ask_to_record(stand_in: bool) {
         if !ScreenCaptureAccess.preflight() {
             ScreenCaptureAccess.request();
         }
-        let _ = std::process::Command::new("/usr/bin/open")
+        if let Ok(child) = std::process::Command::new("/usr/bin/open")
             .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
-            .spawn();
+            .spawn()
+        {
+            crate::os_process::leave_to_itself(child);
+        }
     }
 }
 

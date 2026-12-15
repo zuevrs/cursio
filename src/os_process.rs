@@ -801,6 +801,15 @@ pub fn terminate_child(child: &mut Child) -> io::Result<()> {
     terminate(child.id() as Pid)
 }
 
+/// Lets a program that was started to do one thing, and that nobody asks after, be waited for when it ends: a thread waits for it and goes with it. A `Child` that is only dropped is
+/// not waited for, and the program stays in the system's list as a dead entry (a zombie) from the moment it ends until the program that started it does. It ends nothing: a program
+/// that does not end holds its thread for as long as it lives.
+pub fn leave_to_itself(mut child: Child) {
+    let _ = std::thread::Builder::new().name("left to itself".into()).spawn(move || {
+        let _ = child.wait();
+    });
+}
+
 /// There is no asking on Windows that a child can be relied on to take (a child that shares this program's console is told with Ctrl-Break only if it began a group
 /// of its own, and one that did not would keep running for the grace that the caller gives): the child is ended at once, which is what `Child::kill` does
 /// and the one thing `std` can do there. A caller that holds only a number asks with `terminate`.
@@ -810,10 +819,19 @@ pub fn terminate_child(child: &mut Child) -> io::Result<()> {
 }
 
 /// Makes the program that `command` starts the leader of a group of its own, so that everything it starts can be ended with it by `terminate_group`
-/// and `kill_hard_group`, and a signal meant for this program's group does not reach it.
+/// and `kill_hard_group`, and a signal meant for this program's group does not reach it. It starts with the signals unblocked (`pty::unblock_signals`): a program
+/// inherits the mask of the thread that starts it, and the threads of the system's pool that the window's background work runs on block the signals that end a
+/// program, so that one started from them could be ended only by the kill.
 #[cfg(unix)]
 pub fn own_group(command: &mut Command) -> &mut Command {
     use std::os::unix::process::CommandExt as _;
+    // SAFETY: only the signal mask, which is async-signal-safe, is touched between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            crate::pty::unblock_signals();
+            Ok(())
+        });
+    }
     command.process_group(0)
 }
 
@@ -1278,6 +1296,16 @@ pub fn signal_of(status: &ExitStatus) -> Option<i32> {
 
 #[cfg(test)]
 mod wait_tests;
+
+// What a program that is started and left to itself leaves of itself when it ends (`leave_to_itself`).
+#[cfg(all(test, unix))]
+mod leave_to_itself_tests;
+// The signals that a program in a group of its own hears (`own_group`).
+#[cfg(all(test, unix))]
+mod mask_tests;
+// What a helper that gives up at its deadline leaves of the programs that its program started.
+#[cfg(all(test, unix))]
+mod ends_at_deadline_tests;
 
 #[cfg(all(test, unix))]
 mod tests {

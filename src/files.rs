@@ -934,7 +934,7 @@ fn start(windows: Option<WindowsProgram>, arguments: Vec<std::ffi::OsString>) ->
         command.args(arguments);
     }
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-    command.spawn().map(|_| ()).map_err(|error| crate::io_words::not_started(command.get_program().to_string_lossy(), &error))
+    command.spawn().map(crate::os_process::leave_to_itself).map_err(|error| crate::io_words::not_started(command.get_program().to_string_lossy(), &error))
 }
 
 /// Explorer of this Windows by its whole path: it stands in the Windows folder that `SystemRoot` names, and a bare name is looked for in more places than that.

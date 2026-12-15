@@ -8592,7 +8592,7 @@ fn open_with(opener: &std::path::Path, path: &std::path::Path) -> std::io::Resul
         // The editor that text files open in, not whatever claims `.toml`.
         command.arg("-t");
     }
-    command.arg(path).spawn().map(|_| ())
+    command.arg(path).spawn().map(crate::os_process::leave_to_itself)
 }
 
 // ---- state ---------------------------------------------------------------
@@ -12923,3 +12923,7 @@ mod quick_terminal_tests;
 // `font.stroke_weight` (his A1163d): the one word of how thick the strokes are, the older `weight`, `thicken` and `thin` read as they were while it is not said, and what a press writes and takes out.
 #[cfg(test)]
 mod stroke_weight_tests;
+
+// What the program that opens a file leaves of itself when it has ended (`open_with`): not a dead entry in the system's list.
+#[cfg(all(test, unix))]
+mod open_with_left_alone_tests;

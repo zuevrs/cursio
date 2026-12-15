@@ -176,7 +176,7 @@ const TAKEN_FOR_CODE: [(&str, usize); 1] = [("src/chat_ui/context.rs", 1)];
 /// attributes that follow and the item, to the first `}` that stands alone at the left edge (`code()` has taken out the modules of tests, which are
 /// `mod NAME {` under any `#[cfg(...test...)]`, and the lines that are only comments). A function that is for tests and stands among the program
 /// is what is left to take out here.
-fn without_test_items(lines: &[String]) -> Vec<&str> {
+pub(crate) fn without_test_items(lines: &[String]) -> Vec<&str> {
     let opens = |line: &str| line.matches('{').count() > line.matches('}').count();
     let (mut kept, mut at) = (Vec::new(), 0);
     while at < lines.len() {

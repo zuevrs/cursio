@@ -11,11 +11,7 @@ use crate::{server, wire};
 use std::fs::File;
 use std::io::{self, Read, Write};
 #[cfg(unix)]
-use std::os::fd::{AsRawFd as _, FromRawFd as _};
-#[cfg(unix)]
 use std::os::unix::net::UnixStream;
-#[cfg(windows)]
-use std::os::windows::io::AsHandle as _;
 use std::thread;
 // Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
 #[cfg(windows)]
@@ -50,18 +46,27 @@ pub fn is_glued_ready_line(line: &str) -> bool {
     (after.is_empty() || numbered) && before.chars().any(|letter| letter != ' ' && letter != '\t')
 }
 
+/// A copy of standard output as a file of its own, for a program whose standard output is only protocol from here on (`--stdio` and `--far`): it is written to as a file, without the buffering of
+/// `println!`. The copy is close-on-exec (`try_clone_to_owned`; a `dup` is not), so that a program that this one starts, and that may leave a daemon of its own behind (git does, for a repository that
+/// asks for it), does not hold the pipe that this one answers on: the other end of a pipe is not at its end until the last holder lets go of it, and the window waits for its end.
+pub(crate) fn protocol_out() -> io::Result<File> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsFd as _;
+        Ok(File::from(io::stdout().as_fd().try_clone_to_owned()?))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsHandle as _;
+        Ok(File::from(io::stdout().as_handle().try_clone_to_owned()?))
+    }
+}
+
 pub fn run() -> io::Result<()> {
     let stream = server::connect()?;
 
-    // Standard output is only ever protocol from here on: it is written to
-    // as a file, without the buffering of `println!`.
-    // SAFETY: descriptor 1 is open and ours; the original `Stdout` is not
-    // used again, so the two never write at once.
-    #[cfg(unix)]
-    let mut out = unsafe { File::from_raw_fd(libc::dup(io::stdout().as_raw_fd())) };
-    // Windows: a copy of the handle of standard output, as a file (the one `dup` makes of a descriptor).
-    #[cfg(windows)]
-    let mut out = File::from(io::stdout().as_handle().try_clone_to_owned()?);
+    // Standard output is only ever protocol from here on (`protocol_out`).
+    let mut out = protocol_out()?;
     out.write_all(format!("{}\n", ready_line()).as_bytes())?;
     out.flush()?;
 
@@ -119,6 +124,9 @@ pub fn bridge(socket: UnixStream, mut input: impl Read + Send + 'static, mut out
         let _ = reading.shutdown(std::net::Shutdown::Both);
     });
 }
+
+#[cfg(all(test, unix))]
+mod protocol_out_tests;
 
 #[cfg(test)]
 mod tests {

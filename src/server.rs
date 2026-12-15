@@ -8594,6 +8594,11 @@ mod say_whole_tests;
 #[path = "server_swap.rs"]
 mod swap;
 
+/// What a pane leaves of its programs, and of what they started, when it is closed, when the server is asked to end and when it is killed: a real server, with stand-ins in its panes.
+#[cfg(all(test, unix))]
+#[path = "server_left_behind_tests.rs"]
+mod left_behind_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
@@ -8639,7 +8644,7 @@ fn start_daemon() -> std::io::Result<()> {
     #[cfg(windows)]
     crate::os_token::start_detached(&mut command, &log_again)?;
     #[cfg(not(windows))]
-    command.spawn()?;
+    crate::os_process::leave_to_itself(command.spawn()?);
     Ok(())
 }
 
