@@ -140,7 +140,7 @@ fn among(product: Product, homes: &Homes, ids: &HashSet<String>, now: SystemTime
                 continue;
             }
             let Some(at) = file.metadata().ok().filter(|meta| meta.is_file()).and_then(|meta| meta.modified().ok()) else { continue };
-            if now.duration_since(at).is_ok_and(|ago| ago < LIVE) {
+            if written_lately(at, now) {
                 continue;
             }
             let Some(head) = crate::vendors::omp::omp_head_to(&file.path(), product, Reach::ALL.head()) else { continue };

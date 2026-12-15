@@ -251,6 +251,22 @@ const TITLE: usize = 90;
 /// that is going on: it is not an earlier one.
 pub(crate) const LIVE: Duration = Duration::from_secs(30);
 
+/// How far ahead of this computer's clock a time may stand and still be read as now: two clocks, or a file that was written a hair ahead.
+pub(crate) const SKEW: Duration = Duration::from_secs(5);
+
+/// Whether a file last written at `at` is of a session that is going on at `now`: written less than `LIVE` ago, the rule that every list of earlier sessions
+/// leaves one out by. The clock is read before the folders are walked, so a file that is written to meanwhile stands a hair ahead of it: that is a write that
+/// has been, and so is any time up to `SKEW` ahead. A time that is further ahead is no write that has been (a clock that was set back, a file that came
+/// from another computer).
+pub(crate) fn written_lately(at: SystemTime, now: SystemTime) -> bool {
+    match now.duration_since(at) {
+        Ok(ago) => ago < LIVE,
+        Err(ahead) => ahead.duration() <= SKEW,
+    }
+}
+#[cfg(test)]
+mod written_lately_tests;
+
 /// Whether `id` is a safe session identifier that can be passed on a command line, and that can be the stem of a file of Cursio's own (`<id>.json`, `<id>.log`).
 pub fn valid_session_id(id: &str) -> bool {
     valid_session_id_on(id, cfg!(windows))

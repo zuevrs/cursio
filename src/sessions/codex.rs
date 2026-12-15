@@ -99,7 +99,7 @@ pub(crate) fn sessions(home: &Path, ask: Ask, now: SystemTime) -> Vec<Past> {
     for (at, path, put_away) in files {
         let ago = now.duration_since(at).unwrap_or_default();
         // Being written to: that session is going on, and so is the thread whose file it is, in whatever file it began.
-        if !ask.going && ago < LIVE {
+        if !ask.going && written_lately(at, now) {
             going.extend(id_of(&path));
             continue;
         }

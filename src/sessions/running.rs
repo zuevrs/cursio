@@ -24,9 +24,6 @@ use std::collections::HashMap;
 /// and what an agent said a while ago is what it said then.
 pub const ASKED_FRESH: Duration = Duration::from_secs(60);
 
-/// How far ahead of this computer's clock a time may stand and still be read as now: two clocks, or a file that was written a hair ahead.
-const SKEW: Duration = Duration::from_secs(5);
-
 /// How long after a pid file was last written a program may have begun and still be the one that wrote it. A number is given to another program when one
 /// ends, and a pid file stays when its program was killed or the computer went down: a program that began later than that is another.
 const REUSED_AFTER: Duration = Duration::from_secs(120);
@@ -349,17 +346,11 @@ pub fn by_pid(markers: &[Marker], look: impl Fn(i64) -> Program, transcript: imp
 
 // ---- Codex, omp and pi: the file that is written as the session goes ------------------------------------------------------
 
-/// Whether a file last written at `at` is of a session that is going on at `now`: written less than `LIVE` ago, the rule that the lists of earlier sessions
-/// leave one out by. A time that is ahead of the clock is no write that has been.
-fn going(at: SystemTime, now: SystemTime) -> bool {
-    now.duration_since(at).is_ok_and(|ago| ago < LIVE)
-}
-
 /// The sessions among `pasts` that are going on: those written to less than `LIVE` ago that no one put away.
 pub fn by_write(pasts: &[Past], now: SystemTime) -> Vec<Running> {
     pasts
         .iter()
-        .filter(|past| going(past.at, now) && !past.archived && valid_session_id(&past.id))
+        .filter(|past| written_lately(past.at, now) && !past.archived && valid_session_id(&past.id))
         .map(|past| Running {
             product: past.product,
             id: past.id.clone(),
@@ -392,7 +383,7 @@ pub fn by_asked(caches: &[asked::Cache], now: SystemTime, written: impl Fn(Produ
             }
             let title = said.title.as_deref().map(|title| shorten(&words_of(title), TITLE)).unwrap_or_default();
             let (known, at) = match written(product, said) {
-                Some(at) if going(at, now) => (Known::File, at),
+                Some(at) if written_lately(at, now) => (Known::File, at),
                 Some(_) => continue,
                 None => match said.at {
                     Some(at) if answer_is_fresh && at <= cache.when + skew && cache.when.saturating_sub(at) < live => (Known::Acp, crate::asked::time_of(at)),

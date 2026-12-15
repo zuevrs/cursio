@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::{FailureCause, McpConfigShape, SessionFold, VendorAcpQuirks, VendorId, VendorSessionStore, VendorSpec};
 use crate::sessions::{
-    ByModel, HEAD, Homes, LIVE, Past, Product, Reach, Usage, add_part, asked, count, head_lines, last_words,
-    model_named, parts_of, title_of, within,
+    ByModel, HEAD, Homes, Past, Product, Reach, Usage, add_part, asked, count, head_lines, last_words,
+    model_named, parts_of, title_of, within, written_lately,
 };
 
 pub struct OmpSessions;
@@ -670,7 +670,7 @@ pub(crate) fn omp_every_session(product: Product, home: &Path, now: SystemTime, 
             break;
         }
         // Being written to: that session is going on. Its head is read all the same, for the file that it goes on with is the conversation's row.
-        let going_on = !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE);
+        let going_on = !going && written_lately(at, now);
         let Some(head) = omp_head_to(&path, product, reach.head()) else { continue };
         continued.extend(head.continues.clone().filter(|_| product == Product::Omp));
         if going_on {
@@ -750,7 +750,7 @@ pub(crate) fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now
     let mut continued = std::collections::HashSet::new();
     for (at, path) in files.into_iter().take_while(|(at, _)| reach.takes(*at)).take(reach.files) {
         // Being written to: that session is going on. Its head is read all the same, for the file that it goes on with is the conversation's row.
-        let going_on = !going && now.duration_since(at).is_ok_and(|ago| ago < LIVE);
+        let going_on = !going && written_lately(at, now);
         let Some(head) = omp_head_to(&path, product, reach.head()) else { continue };
         continued.extend(head.continues.clone().filter(|_| product == Product::Omp));
         if going_on {

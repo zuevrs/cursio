@@ -82,7 +82,7 @@ fn everywhere_found(homes: &Homes, most: usize, stop_at: usize, now: SystemTime)
 pub(super) fn read_head(candidate: &Candidate, live: &HashSet<String>, now: SystemTime) -> Option<Past> {
     let (path, at) = (&candidate.path, candidate.at);
     // Written to a moment ago: that session is going on.
-    let going = now.duration_since(at).is_ok_and(|ago| ago < LIVE);
+    let going = written_lately(at, now);
     let product = candidate.product;
     match product.spec().session.format {
         Some(crate::sessions::SessionFormat::Claude) => {
