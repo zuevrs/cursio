@@ -8004,7 +8004,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # whether this is on or off. (The settings, Agents, More, switch it on or off.)
 # spell_check = false
 # Whether a thread sends a turn again by itself when the service failed it before the agent said or did
-# anything (it was overloaded, or the connection dropped): after 8, 16 and 32 seconds, with a line at the
+# anything (it was overloaded, or the connection dropped): after about 8, 16 and 32 seconds, with a line at the
 # end of the thread that says so and a Stop, and the card that it has now once the third try fails. A login,
 # a limit, a refusal and a turn in which the agent did something are never sent again. false sends nothing
 # again; a thread that is open takes it up at its next failure. (A key of the file only: the settings have no switch for it.)

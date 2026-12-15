@@ -595,7 +595,8 @@ fn a_failure_whose_kind_says_the_service_failed_is_sent_again_though_its_words_a
         talk.heard();
         fail_with(&mut talk, -32603, REWORDED, Some(data.clone()));
         let told = talk.heard();
-        assert_eq!(tries_told(&told), [(1, 3, Some(8))], "{data}: {told:?}");
+        // MENDED to the new fact: the first wait is 8 s moved by up to a fifth either way for the Thread's session (`retry::spread`), told in whole seconds: 7 to 10.
+        assert!(matches!(tries_told(&told).as_slice(), [(1, 3, Some(7..=10))]), "{data}: {told:?}");
         assert!(!told.iter().any(|event| matches!(event, chat::Event::Done { .. })), "{data}: the turn waits, it is not over: {told:?}");
     }
 }
@@ -631,7 +632,8 @@ fn a_failure_with_no_kind_is_sent_again_by_its_words_as_it_was() {
         talk.heard();
         fail_with(&mut talk, -32603, "529 overloaded_error: Overloaded", data.clone());
         let told = talk.heard();
-        assert_eq!(tries_told(&told), [(1, 3, Some(8))], "{data:?}: {told:?}");
+        // MENDED to the new fact: the first wait is 8 s moved by up to a fifth either way for the Thread's session (`retry::spread`), told in whole seconds: 7 to 10.
+        assert!(matches!(tries_told(&told).as_slice(), [(1, 3, Some(7..=10))]), "{data:?}: {told:?}");
     }
 }
 

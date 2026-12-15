@@ -290,7 +290,8 @@ fn a_turn_that_is_sent_again_after_a_failure_carries_the_note_it_was_sent_with()
     say(&mut talk, "fix the build");
     let id = last_id(&talk);
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "529 overloaded_error: Overloaded"}}));
-    talk.later(Duration::from_secs(8));
+    // The first wait is over whatever the Thread's session moved it to: 8 s and a fifth of it, to whole seconds.
+    talk.later(Duration::from_secs(10));
     talk.ev(Ev::Tick);
     let sent = blocks_sent(&talk);
     assert_eq!(sent.len(), 2, "sent again: {:?}", talk.sent_methods());

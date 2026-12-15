@@ -202,7 +202,8 @@ fn a_failure_that_the_other_tries_gave_up_on_pauses_the_queue_too_and_a_wait_tha
     assert!(notes(&told).is_empty(), "the turn is not over: {told:?}");
     assert_eq!(talk.engine.queued_words(), ["second"]);
     // The agent is signed out: that failure is never sent again, the turn ends, and the message that waited waits for the person.
-    talk.later(Duration::from_secs(8));
+    // The first wait is over whatever the Thread's session moved it to: 8 s and a fifth of it, to whole seconds.
+    talk.later(Duration::from_secs(10));
     talk.ev(Ev::Tick);
     let id = last_id(&talk);
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "claude is not signed in: use /login"}}));

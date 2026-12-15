@@ -241,5 +241,6 @@ fn the_busy_tries_are_counted_apart_from_the_waits_of_8_16_and_32_seconds() {
             _ => None,
         })
         .collect();
-    assert_eq!(tries, [(1, 3, Some(8))], "the table starts from its first try: {told:?}");
+    // MENDED to the new fact: the first wait is 8 s moved by up to a fifth either way for the Thread's session (`retry::spread`), told in whole seconds: 7 to 10.
+    assert!(matches!(tries.as_slice(), [(1, 3, Some(7..=10))]), "the table starts from its first try: {told:?}");
 }

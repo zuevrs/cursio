@@ -14,11 +14,16 @@
 use super::*;
 use crate::vendors::{FailureCause, VendorId};
 
+/// Each Thread moves the waits a little from the other Threads' (`spread::spread`), so that Threads of one agent that failed together do not ask again together.
+mod spread;
+use spread::{seed_of, spread};
+
 /// How many times one message is sent again after its first send failed. Whatever the failure, the message goes out at most this
 /// many times more, and then today's error card stays.
 pub(super) const TRIES: u32 = 3;
 
-/// How long it waits before the first, the second and the third try: doubling from 8 s, a little under a minute in all.
+/// How long it waits before the first, the second and the third try: doubling from 8 s, a little under a minute in all. This is the table's wait: a Thread waits it moved by up to a fifth
+/// either way, by its session (`spread::spread`, applied where the wait begins in `Engine::try_again`).
 pub(super) const WAITS: [Duration; TRIES as usize] = [Duration::from_secs(8), Duration::from_secs(16), Duration::from_secs(32)];
 
 /// How many times a message that the agent refused for being busy is sent again (b849). They are counted apart from `TRIES`, which is the table's.
@@ -548,7 +553,7 @@ fn has(text: &str, phrase: &str) -> bool {
 /// How the waits go: as the table says, or as a test wants them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Pace {
-    /// 8, 16 and 32 seconds.
+    /// 8, 16 and 32 seconds, each moved by up to a fifth either way for the Thread's session (`spread::spread`).
     #[default]
     Real,
     /// Each wait lasts this long, and what a window is told is that long in whole seconds (a test of the real thing, quickly).
@@ -722,7 +727,12 @@ impl Engine {
         };
         let attempt = self.again.tried + 1;
         let (until, told) = match self.again.pace {
-            Pace::Real => (Some(self.now + after), after.as_secs()),
+            // The wait is the table's moved by the session: Threads of one agent that met one overload together are not all back at the service at the same moment. A part of a second is
+            // told as a second, as the count down does (`again_tick`), so that the first tick has nothing new to say.
+            Pace::Real => {
+                let after = spread(after, self.again.tried, seed_of(self.session.as_deref().unwrap_or_default()));
+                (Some(self.now + after), seconds_up(after))
+            }
             Pace::Each(each) => (Some(self.now + each), seconds_up(each).max(1)),
             // (`Off` never gets here: a turn is not waited for where the retry is off, as the guard above says.)
             Pace::Held | Pace::Off => (None, after.as_secs()),

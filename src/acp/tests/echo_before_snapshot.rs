@@ -346,7 +346,8 @@ fn a_turn_that_is_sent_again_after_a_failure_keeps_no_second_snapshot_and_the_me
     talk.settle();
     let first = last_id(&talk);
     talk.hears(json!({"jsonrpc": "2.0", "id": first, "error": {"code": -32603, "message": "529 overloaded_error: Overloaded"}}));
-    talk.later(Duration::from_secs(8));
+    // The first wait is over whatever the Thread's session moved it to: 8 s and a fifth of it, to whole seconds.
+    talk.later(Duration::from_secs(10));
     talk.ev(Ev::Tick);
     assert_eq!(prompts_sent(&talk), ["fix the build", "fix the build"], "the same message goes again");
     assert!(talk.engine.keep_probe().is_none(), "and no snapshot is made for it: the files were kept when the turn began");

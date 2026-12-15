@@ -55,6 +55,31 @@ fn tries(told: &[chat::Event]) -> Vec<(u32, u32, Option<u64>)> {
 
 const OVERLOADED: &str = "529 overloaded_error: Overloaded";
 
+/// Enough time for the first wait to be over whatever the Thread's session moved it to: 8 s and a fifth of it, to whole seconds.
+const FIRST_OVER: Duration = Duration::from_secs(10);
+
+/// The whole seconds that a window may be told for the wait before try `attempt` (from 1): the table's wait (8, 16 or 32 s) moved by up to a fifth either way for the Thread's session
+/// (`retry::spread`), a part of a second counting for one.
+fn told_span(attempt: u32) -> std::ops::RangeInclusive<u64> {
+    match attempt {
+        1 => 7..=10,
+        2 => 13..=20,
+        _ => 26..=39,
+    }
+}
+
+/// The seconds that the one wait in `told` says it is, for try `attempt`: they lie within what the table allows (`told_span`). A wait that is `n` seconds told is over after `n` seconds and not
+/// yet after `n - 1`, whatever the part of a second that it really is.
+fn told_wait(told: &[chat::Event], attempt: u32) -> u64 {
+    let tried = tries(told);
+    assert_eq!(tried.len(), 1, "one wait is told: {told:?}");
+    let (at, of, left) = tried[0];
+    assert_eq!((at, of), (attempt, 3), "{told:?}");
+    let left = left.unwrap_or_else(|| panic!("the wait has its seconds: {told:?}"));
+    assert!(told_span(attempt).contains(&left), "try {attempt}: {left} s is not the table's wait moved by a fifth: {told:?}");
+    left
+}
+
 #[test]
 fn a_turn_that_fails_before_the_agent_said_anything_waits_and_is_then_sent_again_as_it_was() {
     let mut talk = thread();
@@ -65,14 +90,14 @@ fn a_turn_that_fails_before_the_agent_said_anything_waits_and_is_then_sent_again
 
     fail(&mut talk, OVERLOADED);
     let told = talk.heard();
-    assert_eq!(tries(&told), [(1, 3, Some(8))], "{told:?}");
+    let wait = told_wait(&told, 1);
     assert!(dones(&told).is_empty(), "the turn is not over: no footer, no card: {told:?}");
     assert!(!told.iter().any(|event| matches!(event, chat::Event::Started | chat::Event::User { .. })), "no new row and no new start: {told:?}");
     assert_eq!(prompts_sent(&talk), ["fix the build"], "nothing is sent while it waits");
     assert!(talk.engine.waits_to_retry() && !talk.engine.is_at_rest(), "it is still at work, and waits");
 
     // Before its time nothing goes; at its time the same message goes, as a new request.
-    pass(&mut talk, Duration::from_secs(7));
+    pass(&mut talk, Duration::from_secs(wait - 1));
     assert_eq!(prompts_sent(&talk), ["fix the build"]);
     pass(&mut talk, Duration::from_secs(1));
     assert_eq!(prompts_sent(&talk), ["fix the build", "fix the build"]);
@@ -95,7 +120,9 @@ fn a_turn_that_fails_before_the_agent_said_anything_waits_and_is_then_sent_again
 }
 
 #[test]
-fn the_waits_are_8_16_and_32_seconds_and_then_the_card_of_today_stays() {
+fn the_waits_are_8_16_and_32_seconds_each_moved_by_a_fifth_at_the_most_and_then_the_card_of_today_stays() {
+    // MENDED to the new fact: a Thread waits the table's 8, 16 and 32 s moved by up to a fifth either way for its session (`retry::spread`), so the seconds told are read, within what the table allows, and the
+    // clock is let go by them: one second short of what was told nothing goes, and at it the message does.
     let mut talk = thread();
     // The window has been told that the agent is ready (`thread` did not keep it) and then what follows.
     let mut log = chat::ChatLog::default();
@@ -104,10 +131,10 @@ fn the_waits_are_8_16_and_32_seconds_and_then_the_card_of_today_stays() {
     for event in talk.heard() {
         log.apply(event);
     }
-    for (attempt, wait) in [(1, 8), (2, 16), (3, 32)] {
+    for attempt in 1..=3 {
         fail(&mut talk, "Connection reset by peer (ECONNRESET)");
         let told = talk.heard();
-        assert_eq!(tries(&told), [(attempt, 3, Some(wait))], "try {attempt}: {told:?}");
+        let wait = told_wait(&told, attempt);
         pass(&mut talk, Duration::from_secs(wait - 1));
         assert_eq!(prompts_sent(&talk).len(), attempt as usize, "one second short of {wait} s nothing goes");
         pass(&mut talk, Duration::from_secs(1));
@@ -137,16 +164,44 @@ fn the_wait_is_counted_down_one_whole_second_at_a_time_and_each_second_is_told_o
     talk.heard();
     fail(&mut talk, OVERLOADED);
     let mut left = tries(&talk.heard()).iter().filter_map(|(_, _, left)| *left).collect::<Vec<_>>();
+    // MENDED to the new fact: the wait is the table's 8 s moved by the Thread's session (`retry::spread`), so the count begins at the seconds that were told first, within what the table allows, and goes down
+    // by one to the last.
+    let first = *left.first().expect("the wait says its seconds as it begins");
+    assert!(told_span(1).contains(&first), "{left:?}");
     // Ticks every 250 ms for the whole wait (the engine is ticked about so often): the seconds that are left come once each, going down.
-    for _ in 0..40 {
+    for _ in 0..60 {
         pass(&mut talk, Duration::from_millis(200));
         left.extend(tries(&talk.heard()).iter().filter_map(|(_, _, left)| *left));
         if prompts_sent(&talk).len() > 1 {
             break;
         }
     }
-    assert_eq!(left, [8, 7, 6, 5, 4, 3, 2, 1], "{left:?}");
+    assert_eq!(left, (1..=first).rev().collect::<Vec<_>>(), "{left:?}");
     assert_eq!(prompts_sent(&talk).len(), 2);
+}
+
+/// The seconds that a window is told for the first wait of a Thread whose session is `session`, the Thread having just met the overload.
+fn first_wait_of(session: &str) -> u64 {
+    let mut talk = Talk::new(chatty());
+    talk.engine.tries_again_by(on, None);
+    talk.up_saying(json!({"sessionId": session}));
+    talk.heard();
+    say(&mut talk, "go");
+    talk.heard();
+    fail(&mut talk, OVERLOADED);
+    told_wait(&talk.heard(), 1)
+}
+
+#[test]
+fn threads_of_one_agent_that_fail_together_wait_different_times_and_one_thread_waits_the_same_each_time() {
+    // What is read is whole seconds, four of them at the most (7 to 10), so the Threads are many; their sessions differ, and so their waits do. The same session in another engine is told the same.
+    let sessions: Vec<String> = (0..24).map(|n| format!("session-{n}")).collect();
+    let waits: Vec<u64> = sessions.iter().map(|id| first_wait_of(id)).collect();
+    let distinct: std::collections::BTreeSet<u64> = waits.iter().copied().collect();
+    assert!(distinct.len() >= 3, "twenty-four Threads that failed together are told {} different waits in whole seconds: {waits:?}", distinct.len());
+    for (id, wait) in sessions.iter().zip(&waits).take(4) {
+        assert_eq!(first_wait_of(id), *wait, "{id} waits the same each time");
+    }
 }
 
 #[test]
@@ -197,7 +252,7 @@ fn what_an_agent_only_says_of_how_things_are_is_not_something_it_did() {
     }
     talk.heard();
     fail(&mut talk, OVERLOADED);
-    assert_eq!(tries(&talk.heard()), [(1, 3, Some(8))]);
+    told_wait(&talk.heard(), 1);
 }
 
 #[test]
@@ -326,8 +381,8 @@ fn a_message_that_waited_is_not_taken_up_while_the_turn_waits_to_be_sent_again()
     say(&mut talk, "two");
     talk.heard();
     fail(&mut talk, OVERLOADED);
-    talk.heard();
-    pass(&mut talk, Duration::from_secs(7));
+    let wait = told_wait(&talk.heard(), 1);
+    pass(&mut talk, Duration::from_secs(wait - 1));
     assert_eq!(prompts_sent(&talk), ["one"], "'one' is the turn that waits and 'two' waits for it");
     pass(&mut talk, Duration::from_secs(1));
     assert_eq!(prompts_sent(&talk), ["one", "one"]);
@@ -375,7 +430,7 @@ fn the_switch_is_asked_at_each_failure_so_that_a_change_reaches_a_thread_that_is
     say(&mut talk, "two");
     talk.heard();
     fail(&mut talk, OVERLOADED);
-    assert_eq!(tries(&talk.heard()), [(1, 3, Some(8))], "it was turned on and the next failure is waited for");
+    told_wait(&talk.heard(), 1); // it was turned on and the next failure is waited for
     ON.store(false, Ordering::SeqCst);
 }
 
@@ -398,18 +453,18 @@ fn a_window_that_comes_late_is_told_of_the_wait_and_of_the_try_and_not_of_one_th
     say(&mut talk, "go");
     talk.heard();
     fail(&mut talk, OVERLOADED);
-    talk.heard();
+    let wait = told_wait(&talk.heard(), 1);
     pass(&mut talk, Duration::from_secs(2));
     talk.heard();
     talk.says(chat::Input::Resend);
     let told = talk.heard();
-    assert_eq!(tries(&told).last(), Some(&(1, 3, Some(6))), "a window that has none of it is told how long is left: {told:?}");
+    assert_eq!(tries(&told).last(), Some(&(1, 3, Some(wait - 2))), "a window that has none of it is told how long is left: {told:?}");
     assert!(dones(&told).is_empty());
     let started = told.iter().position(|event| matches!(event, chat::Event::Started));
     let retrying = told.iter().position(|event| matches!(event, chat::Event::Retrying { .. }));
     assert!(started.is_some() && retrying > started, "after the start of the turn, which it takes for the turn: {told:?}");
 
-    pass(&mut talk, Duration::from_secs(6));
+    pass(&mut talk, Duration::from_secs(wait - 2));
     talk.heard();
     talk.says(chat::Input::Resend);
     assert_eq!(tries(&talk.heard()).last(), Some(&(1, 3, None)), "the try that was sent");
@@ -426,7 +481,7 @@ fn the_try_that_went_is_told_no_more_once_the_agent_does_something_and_is_a_plai
     say(&mut talk, "go");
     talk.heard();
     fail(&mut talk, OVERLOADED);
-    pass(&mut talk, Duration::from_secs(8));
+    pass(&mut talk, FIRST_OVER);
     let mut log = chat::ChatLog::default();
     for event in talk.heard() {
         log.apply(event);
@@ -467,7 +522,7 @@ fn the_agent_doing_something_in_the_wait_ends_it_when_its_time_comes_instead_of_
     // What it says after it failed is no reason to send the same message again over it.
     talk.update(said("late words"));
     talk.heard();
-    pass(&mut talk, Duration::from_secs(8));
+    pass(&mut talk, FIRST_OVER);
     let told = talk.heard();
     assert_eq!(dones(&told).len(), 1, "{told:?}");
     assert_eq!(prompts_sent(&talk), ["go"]);
@@ -485,7 +540,7 @@ fn the_files_of_a_message_go_again_with_it() {
     let first = talk.sent.last().unwrap()["params"]["prompt"].clone();
     assert!(first.as_array().is_some_and(|blocks| blocks.len() == 2), "the words and the file: {first}");
     fail(&mut talk, OVERLOADED);
-    pass(&mut talk, Duration::from_secs(8));
+    pass(&mut talk, FIRST_OVER);
     assert_eq!(talk.sent.last().unwrap()["params"]["prompt"], first, "the same words and the same file");
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -504,7 +559,7 @@ fn omp_s_own_words_are_the_services_for_omp_alone_and_its_own_retry_is_not_made_
     say(&mut talk, "go");
     talk.heard();
     fails(&mut talk);
-    assert_eq!(tries(&talk.heard()), [(1, 3, Some(8))]);
+    told_wait(&talk.heard(), 1);
     // The same words from an agent that is not omp are not known.
     let mut other = thread();
     say(&mut other, "go");
@@ -581,9 +636,12 @@ fn the_screen_of_the_terminal_says_why_it_waits_and_how_to_stop() {
     let mut talk = thread();
     say(&mut talk, "go");
     fail(&mut talk, "Connection reset by peer (ECONNRESET)");
-    assert!(talk.plain().contains("the connection failed; trying again in 8s (1 of 3), Ctrl-C stops"), "{}", talk.plain());
+    // MENDED to the new fact: the seconds are the Thread's own (`retry::spread`), so the line is read around them.
+    assert!(talk.plain().contains("the connection failed; trying again in "), "{}", talk.plain());
+    assert!(talk.plain().contains("s (1 of 3), Ctrl-C stops"), "{}", talk.plain());
     let mut talk = thread();
     say(&mut talk, "go");
     fail(&mut talk, OVERLOADED);
-    assert!(talk.plain().contains("the service failed; trying again in 8s (1 of 3)"), "{}", talk.plain());
+    assert!(talk.plain().contains("the service failed; trying again in "), "{}", talk.plain());
+    assert!(talk.plain().contains("s (1 of 3)"), "{}", talk.plain());
 }
