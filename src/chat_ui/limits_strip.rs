@@ -1,16 +1,16 @@
 //! The subscription under the field, quietly (`build280_subscriptions_place`, the owner's A812: the Usage block leaves the Sessions panel and the plan has a place of its own, as
 //! MonoCode's: its line at the foot of the window, `0% 3h 30m · 0% 3d 5h`, and a press on it opens the card). ONE dim line under the field of a Thread whose agent can tell its plan on this
 //! computer: a small meter of the window that presses most, and the words of the two windows that press most, `5h 62% · Week 38%`, the most used first. Where the agent has told no numbers yet
-//! the line says how it stands in the place where the numbers will stand (`Not read yet`, `Reading…`, `Press to read`, `Could not read`, `Nothing used yet`, `limits_card::state_words`), with
-//! the sign that asks again beside it. A press opens the card of the plan over it (`calm_rows::left_menu` and `plan_menu`, which are `controls::limits_card::card_for`: the same card as the
-//! foot of the tab list and the chip of the bar), so the line holds no number that the card does not.
+//! the line says how it stands in the place where the numbers will stand (`Not read yet`, `Reading…`, `Press to read`, `Could not read`, `Nothing used yet`, `Sign in`, `limits_card::state_words`), with
+//! the sign that asks again beside it. The tab list draws numbers and nothing else (`at_hand::listed`), so this is the one place that says each of these states for an agent that is on. A press opens the
+//! card of the plan over it (`calm_rows::left_menu` and `plan_menu`, which are `controls::limits_card::card_for`: the same card as the foot of the tab list and the chip of the bar), so the line holds no
+//! number that the card does not. The line is no door: the card of a Thread that asks for a sign-in has its own.
 //!
-//! WHEN IT IS THERE is a rule as plain data (`plan`), so that every case is tested without a window: for the agent of the Thread when it can tell its plan (`at_hand::kind_of`), never where
-//! the agent has no plan to read (an account with no limits, a program that is not here), never where the chip of the bar says it (from nine in ten used, and always for an agent with no model
-//! to choose: the line would say it twice), never for an agent that asks for a sign-in (the card in the Thread is the door), never where the tab list beside the panes says it at its foot
-//! (`limits_in_list`, `list_limits.rs`: the list says the plan of each agent once, in the same words; with the list away, a window too narrow for it or the foot's line turned off, this line is the
-//! one place), and otherwise always: it comes with the Thread, the empty one too, and goes with no window crossing a number, so the field never moves for it. `FROM_PERCENT` is the one number
-//! that makes it a line that only comes when the plan is going.
+//! WHEN IT IS THERE is a rule as plain data (`plan`, `at_hand::Here::thread_says`), so that every case is tested without a window: for the agent of the Thread when it can tell its plan (`at_hand::kind_of`),
+//! never where the agent has no plan to read (an account with no limits, a program that is not here), never where the chip of the bar says it (from nine in ten used, and always for an agent with no model
+//! to choose: the line would say it twice), never where the tab list beside the panes has a line of numbers for the agent (`limits_in_list`, `list_limits.rs`: the list says the plan of each agent once,
+//! in the same words; with the list away, a window too narrow for it or the foot's line turned off, this line is the one place), and otherwise always: it comes with the Thread, the empty one too, and
+//! goes with no window crossing a number, so the field never moves for it. `FROM_PERCENT` is the one number that makes it a line that only comes when the plan is going.
 //!
 //! Its words are in the ink of the bar's labels; the figure of a window that is going (from three in four used, or faster than its time) is in the ink of a warning, the words' pair
 //! (`warn`), never a dot's token; the meter is a fill and takes the token of the rail's level, as every meter does.
@@ -33,14 +33,13 @@ const METER_THICK: f32 = 4.0;
 
 /// What the rule is given about a Thread, as values.
 pub(super) struct Standing<'a> {
-    /// How the agent of the Thread stands (`at_hand::kind_of`): none where it has no plan to read on this computer, where the Thread is on another computer, or where it has told nothing and is not on.
+    /// How the agent of the Thread stands where this line is the one place that says it (`at_hand::kind_of` and `Here::thread_says`): none where it has no plan to read on this computer, where the Thread is
+    /// on another computer, where the tab list has a line of numbers for it in this frame (the window knows: `Workspace::limits_here`), or where it has told nothing and is not on.
     pub kind: Option<Kind>,
     /// What the agent told of its windows on this computer (`limits::said_for`).
     pub said: Option<&'a Said>,
     /// The chip of the bar says how much of the plan is left (`calm::plan`), and opens the same card.
     pub chip_in_bar: bool,
-    /// The tab list beside the panes says the plan of this agent at its own foot in this frame (the window knows: `Workspace::limits_here`), in the same words and the same card.
-    pub list_says: bool,
 }
 
 /// One window the line names.
@@ -75,11 +74,8 @@ impl Strip {
 
 /// The rule: what the line says for a Thread, or none where it is not there.
 pub(super) fn plan(standing: &Standing) -> Option<Strip> {
+    // Where the list says the plan it is said once: `standing.kind` is none then (`Here::thread_says`). Every state is said here, a sign-in too, where the list does not have the agent's numbers.
     let kind = standing.kind?;
-    // The list says the plan where it stands, once; and an agent that asks for a sign-in has the door in the card of its own Thread, not here.
-    if standing.list_says || kind == Kind::SignIn {
-        return None;
-    }
     if kind != Kind::Told {
         return Some(Strip { kind, pieces: Vec::new() });
     }
@@ -97,6 +93,12 @@ pub(super) fn plan(standing: &Standing) -> Option<Strip> {
         return None;
     }
     Some(Strip { kind, pieces })
+}
+
+/// How the agent of a Thread stands where this line is the one place that says it: its state by the rule (`at_hand::kind_of`), kept only where the Thread says it (`Here::thread_says`): not where the tab list has
+/// a line of numbers for the agent, and no state for an agent that is not on.
+fn kind_here(kind: Option<Kind>, here: &at_hand::Here) -> Option<Kind> {
+    kind.filter(|kind| here.thread_says(*kind))
 }
 
 /// The window the meter draws: the one that presses most, which is the first the line names.
@@ -117,10 +119,9 @@ impl ChatView {
         let who = setup.who.clone();
         let here = self.placing.list_limits.as_ref().map(|source| source(&who, cx)).unwrap_or_default();
         let standing = Standing {
-            kind: at_hand::kind_of(&who, here.signed_out).filter(|kind| here.says(*kind)),
+            kind: kind_here(at_hand::kind_of(&who, here.signed_out), &here),
             said: setup.left.as_ref().map(|left| &left.said),
             chip_in_bar: setup.left.is_some() && calm::plan(&setup.facts()).has(slots::Slot::Left),
-            list_says: here.in_list,
         };
         let strip = plan(&standing)?;
         if strip.kind != Kind::Told {
@@ -226,11 +227,11 @@ mod tests {
     }
 
     fn standing(said: Option<&Said>) -> Standing<'_> {
-        Standing { kind: said.map(|_| Kind::Told), said, chip_in_bar: false, list_says: false }
+        Standing { kind: said.map(|_| Kind::Told), said, chip_in_bar: false }
     }
 
-    fn stands(kind: Kind, list_says: bool) -> Option<Strip> {
-        plan(&Standing { kind: Some(kind), said: None, chip_in_bar: false, list_says })
+    fn stands(kind: Kind) -> Option<Strip> {
+        plan(&Standing { kind: Some(kind), said: None, chip_in_bar: false })
     }
 
     fn words(said: &Said) -> Option<String> {
@@ -258,7 +259,7 @@ mod tests {
     #[test]
     fn from_nine_in_ten_the_chip_of_the_bar_says_it_and_the_line_does_not_say_it_twice() {
         let gone = said(Some(100), Some(40), None);
-        assert_eq!(plan(&Standing { kind: Some(Kind::Told), said: Some(&gone), chip_in_bar: true, list_says: false }), None);
+        assert_eq!(plan(&Standing { kind: Some(Kind::Told), said: Some(&gone), chip_in_bar: true }), None);
         // The chip is what `calm::plan` decides, and it has the plan from the danger level of the rail: at 100 per cent, and at 90, and not at 89.
         for (percent, danger) in [(100, true), (90, true), (89, false)] {
             assert_eq!(Level::of(&part(percent, Pace::On)) == Level::Danger, danger, "{percent}");
@@ -277,16 +278,20 @@ mod tests {
         assert_eq!(plan(&standing(None)), None, "and no word of the agent is no line");
     }
 
-    /// The line under the field is the one place for the plan of the Thread's agent exactly where the list does not say it: the list has a line for the agent, or this has, never both.
+    // MENDED to the new fact: the list draws numbers and nothing else (`at_hand::listed`), so this line is the one place of every other state, a sign-in too; it left some of them to the list, and the list
+    // has no line for them now. The old table (five states, each with `list_says` true and false) is this one over every state.
+    /// The line under the field is the one place for the plan of the Thread's agent exactly where the list does not say it: the list has a line for the agent, or this has, never both and never neither.
     #[test]
-    fn where_the_tab_list_says_the_plan_at_its_foot_the_line_under_the_field_is_not_a_second_one() {
+    fn where_the_tab_list_has_a_line_of_numbers_the_line_under_the_field_is_not_a_second_one_and_it_says_every_other_state() {
         let told = said(Some(15), Some(38), None);
-        assert_eq!(plan(&Standing { kind: Some(Kind::Told), said: Some(&told), chip_in_bar: false, list_says: true }), None, "the list says it once");
-        assert!(plan(&Standing { kind: Some(Kind::Told), said: Some(&told), chip_in_bar: false, list_says: false }).is_some(), "and with no list that says it, this line is the one place");
-        for kind in [Kind::Reading, Kind::NotRead, Kind::PressToRead, Kind::CouldNot, Kind::NothingCounted] {
-            assert_eq!(stands(kind, true), None, "{kind:?}: the list says the state as well");
-            assert_eq!(stands(kind, false).map(|strip| strip.kind), Some(kind), "{kind:?}: and where it does not, this line does");
+        for kind in Kind::ALL {
+            let here = at_hand::Here { in_list: at_hand::listed(kind), signed_out: false, on: true };
+            let strip = plan(&Standing { kind: kind_here(Some(kind), &here), said: (kind == Kind::Told).then_some(&told), chip_in_bar: false });
+            assert_eq!(strip.is_some(), !here.in_list, "{kind:?}: the list says it, or this line does");
+            assert_eq!(strip.map(|strip| strip.kind), (!here.in_list).then_some(kind), "{kind:?}: and what this line says is the state");
         }
+        let no_list = at_hand::Here { on: true, ..Default::default() };
+        assert!(plan(&Standing { kind: kind_here(Some(Kind::Told), &no_list), said: Some(&told), chip_in_bar: false }).is_some(), "with no list that says it, this line is the one place of the numbers");
     }
 
     /// The empty Thread is no exception any more (mended to the new fact: the plan of the agent is always on one of the two places, so that a collapsed list and a new Thread do not leave a person with none).
@@ -294,13 +299,15 @@ mod tests {
     fn the_empty_thread_has_the_line_too_where_the_list_does_not_say_it() {
         let told = said(Some(15), Some(38), None);
         assert!(plan(&standing(Some(&told))).is_some());
-        assert_eq!(stands(Kind::NotRead, false).map(|strip| strip.words()).as_deref(), Some(limits_card::state_words(Kind::NotRead)));
+        assert_eq!(stands(Kind::NotRead).map(|strip| strip.words()).as_deref(), Some(limits_card::state_words(Kind::NotRead)));
     }
 
+    // MENDED to the new fact: an agent that asks for a sign-in has its words here (`Sign in`) where the list has no numbers of it. The line was left out for it, because the list's line was the door; the list
+    // has no door now, and the person who works with the agent is told here. No button is drawn on this line: the Thread's own card and the agent's card in Settings have it.
     #[test]
-    fn an_agent_that_asks_for_a_sign_in_has_no_line_here_because_its_thread_has_the_card_that_is_the_door() {
-        assert_eq!(stands(Kind::SignIn, false), None);
-        assert_eq!(plan(&Standing { kind: None, said: None, chip_in_bar: false, list_says: false }), None, "an agent with no plan to read has none");
+    fn an_agent_that_asks_for_a_sign_in_has_the_words_for_it_here_and_an_agent_with_no_plan_to_read_has_none() {
+        assert_eq!(stands(Kind::SignIn).map(|strip| strip.words()).as_deref(), Some(limits_card::state_words(Kind::SignIn)));
+        assert_eq!(plan(&Standing { kind: None, said: None, chip_in_bar: false }), None, "an agent with no plan to read has none");
     }
 
     #[test]

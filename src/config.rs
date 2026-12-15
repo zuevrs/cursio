@@ -5452,9 +5452,9 @@ pub struct Config {
     /// Whether Archive on a row of the Sessions panel asks first, the same press again putting the session away (the row `Ask before archiving a session` of Settings, General). Off
     /// unless the file says on: archiving says so afterwards, with an Undo.
     pub ask_before_archive: bool,
-    /// Whether the foot of the tab list holds one quiet line of limits for each agent that is switched on and can tell its plan (b2837; the row `Limits under tabs` of Settings, Agents
-    /// and the limits): the agent's mark, a thin meter and the two windows that press most, or the words of what stands in the way (not read yet, a sign-in), with the sign that asks again. Nothing
-    /// stands there for an agent with no plan to read. Off, the line under the field of a Thread says the plan of its own agent instead. On unless the file says off.
+    /// Whether the foot of the tab list holds one quiet line of limits for each agent that is switched on and has told its plan (b2837; the row `Limits under tabs` of Settings, Agents
+    /// and the limits): the agent's mark, a thin meter and the two windows that press most. Numbers only: where an agent has told nothing (not read yet, a sign-in) its Thread says so under the
+    /// field, and its card in Settings. Nothing stands there for an agent that told nothing. Off, the line under the field of a Thread says the plan of its own agent instead. On unless the file says off.
     pub limits_in_list: bool,
     /// Whether a Thread that has been quiet for a while and holds a large part of what its agent can read offers to compact it, once for each time it goes quiet (b2837; the row `Offer to compact a
     /// quiet Thread` of Settings, Agents, under More): one card over the field with `Compact` and `Not now`. Nothing is sent until `Compact` is pressed. On unless the file says off.
@@ -7235,8 +7235,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether Archive on a row of the Sessions panel asks first: the same press again puts the session away. Off: it is put away at once,
 # and a line says so, with an Undo (Settings, General, "Ask before archiving").
 # ask_before_archive = false
-# Whether the foot of the tab list says, in one quiet line for each agent that can tell its plan, how it stands: a small meter and
-# the two windows that press most, or in words what stands in the way (not read yet, a sign-in). An agent with no plan has no line.
+# Whether the foot of the tab list says, in one quiet line for each agent that has told its plan, how much it has used: a small meter
+# and the two windows that press most. An agent that has told nothing has no line there; its Thread says how it stands under the field.
 # Off: the foot is the funnel and the buttons alone, and a Thread says the plan of its own agent under the field (Settings, Agents,
 # "Limits under tabs").
 # limits_in_list = true

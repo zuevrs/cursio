@@ -8,6 +8,10 @@
 //! WHAT A PLACE SAYS (`kind`): the numbers where the agent told them; `Reading` while a question is out; `NotRead`, `PressToRead`, `SignIn` and `CouldNot` where it has told nothing; and nothing at all for an agent
 //! that has no plan to tell (a Codex on an API key, an omp that says it has no limits) or whose program is not here. Never a zero: where an agent cannot tell, nothing is drawn.
 //!
+//! WHERE EACH STATE IS SAID (`listed`, `Here::thread_says`): the foot of the tab list draws a line only for numbers that an agent told (`LISTED`). How an agent stands where it has told nothing (`Reading`, `Not read yet`,
+//! `Sign in`, ...) is said where a person works with that agent: under the field of its Thread, on its card in Settings, and on the card that a press on a line of numbers opens. So no line comes to the list and goes
+//! again as a question is answered, and a press on the list never takes a person to another tab. For an agent that is on, exactly one of the list and its Thread says each state.
+//!
 //! WHEN THE WINDOW ASKS BY ITSELF (`due`, `Timers`): when the window opens, when the person comes back to it, and then about every nine minutes while it is in front; never one agent more than once in five
 //! minutes, never two questions at once, never for an agent that is switched off, signed out or not here, and NEVER in a test, a script or a picture (`may_ask_by_itself`): a scripted run asks a stand-in
 //! program only where the script presses a sign.
@@ -143,12 +147,27 @@ pub enum Kind {
     NotRead,
     /// It is asked by a press only, and has told nothing yet.
     PressToRead,
-    /// It asks for a sign-in: the place is a door to it.
+    /// It asks for a sign-in: the places that work with the agent say so, and its card has the door to it.
     SignIn,
     /// It was asked and did not answer, and there are no earlier numbers to keep.
     CouldNot,
     /// It answered and nothing is used or counted yet.
     NothingCounted,
+}
+
+#[cfg(test)]
+impl Kind {
+    /// Every state, for the tests that go over all of them. A state added to `Kind` is added here too.
+    pub const ALL: [Kind; 7] = [Kind::Told, Kind::Reading, Kind::NotRead, Kind::PressToRead, Kind::SignIn, Kind::CouldNot, Kind::NothingCounted];
+}
+
+/// The states that the foot of the tab list draws a line for: numbers that an agent told, and nothing else. Every other state has no line there: it would come when a question goes out and go when the
+/// answer is no plan, and a press on it would take a person to another tab. It is said by the place of the agent instead (`Here::thread_says`). The one place that decides it.
+pub const LISTED: [Kind; 1] = [Kind::Told];
+
+/// Whether the foot of the tab list draws a line for an agent that stands as `kind` (`LISTED`).
+pub fn listed(kind: Kind) -> bool {
+    LISTED.contains(&kind)
 }
 
 /// The rule: how an agent stands, or none where it has no plan to say (the place draws nothing then, and never a zero). Numbers come first, because an agent that told once is told, whatever the last
@@ -184,7 +203,7 @@ pub fn kind(facts: &Facts) -> Option<Kind> {
 /// What the window tells a Thread of the plan of its agent (`chat_ui::newroom::LimitsSource`): the places that say a plan agree on it by this and nothing else.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Here {
-    /// The tab list says the agent's plan at its foot in this frame, so the line under the field stands down: the plan is said in one place.
+    /// The tab list draws a line for the agent in this frame (it told numbers: `listed`), so the line under the field stands down: the plan is said in one place. True only where a line is drawn.
     pub in_list: bool,
     /// The window knows that the agent asks for a sign-in.
     pub signed_out: bool,
@@ -193,9 +212,15 @@ pub struct Here {
 }
 
 impl Here {
-    /// Whether a place that stands for the agent of a Thread may say `kind` of it: numbers always, and a state (`Not read yet`, a door) only for an agent that is on.
+    /// Whether a place that stands for the agent of a Thread may say `kind` of it: numbers always, and a state (`Not read yet`, `Sign in`) only for an agent that is on.
     pub fn says(&self, kind: Kind) -> bool {
         kind == Kind::Told || self.on
+    }
+
+    /// Whether the line under the field of the Thread says `kind` of its agent: where the list does not say it (`in_list`) and the agent may be said so (`says`). The list draws numbers and nothing else
+    /// (`listed`), so for an agent that is on this line is the one place of every state that the list leaves out, and never a second one of what the list says.
+    pub fn thread_says(&self, kind: Kind) -> bool {
+        !self.in_list && self.says(kind)
     }
 }
 
@@ -392,6 +417,24 @@ mod tests {
         assert!(off.says(Kind::Told) && on.says(Kind::Told), "what an agent told is said whether it is on or not");
         for kind in [Kind::Reading, Kind::NotRead, Kind::PressToRead, Kind::SignIn, Kind::CouldNot, Kind::NothingCounted] {
             assert!(!off.says(kind) && on.says(kind), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn the_tab_list_draws_numbers_and_no_other_state() {
+        for kind in Kind::ALL {
+            assert_eq!(listed(kind), kind == Kind::Told, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_thread_says_a_state_only_where_the_list_does_not_and_never_a_second_time() {
+        let here = |in_list, on| Here { in_list, signed_out: false, on };
+        for kind in Kind::ALL {
+            assert!(here(false, true).thread_says(kind), "{kind:?}: an agent that is on is said under the field where the list does not say it");
+            assert!(!here(true, true).thread_says(kind), "{kind:?}: where the list says it, the Thread does not");
+            assert!(!here(true, false).thread_says(kind), "{kind:?}: not even for an agent that is off");
+            assert_eq!(here(false, false).thread_says(kind), kind == Kind::Told, "{kind:?}: an agent that is off has its numbers said and no state");
         }
     }
 
