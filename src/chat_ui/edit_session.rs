@@ -6,6 +6,9 @@
 //! Both tell the agent more than once, and the link may take the first and not the next. A command that was not taken leaves the session as it was, with the words and the files in the
 //! field and the old draft in the session, and the next press tells what is left: a message that was told is never told twice, and a goal that was dropped is never dropped twice.
 //!
+//! What stood in the field when a message was taken back into it is held apart (`edit_apart.rs`): the field is the message's own, with its own words and files, and the draft comes back whole, with its
+//! files and its caret, with Cancel and with Send.
+//!
 //! The rules (`Session`, `moves_back`) are plain data, tested with no window (`tests/edit_session.rs`); the window's part and the banner are under `impl ChatView`.
 
 use super::foot_card::{FootCard, Sign, Way};
@@ -31,6 +34,9 @@ pub(super) struct Session {
     pub(super) draft: String,
     /// The files that were on the field before; the ones that the session brought leave with it.
     pub(super) draft_files: Vec<String>,
+    /// For a message: the whole draft that stood in the field when it was taken back, held apart so that the field has the message's own words and files and nothing else (`edit_apart.rs`);
+    /// it comes back with Cancel and with Send. None for the goal, whose session leaves the files of the field where they are.
+    pub(super) apart: Option<edit_apart::Apart>,
 }
 
 impl Session {
@@ -106,7 +112,7 @@ impl ChatView {
     /// (one that Send dropped and could not make again is made as it was). Where the link does not take what Cancel has to tell, nothing is lost: the session stays, the field still has
     /// the message or the new words, and the old draft is kept in the session for the press that follows. Whether there was a session to cancel.
     pub(super) fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(session) = self.edit_session.take() else { return false };
+        let Some(mut session) = self.edit_session.take() else { return false };
         let back = match session.subject.clone() {
             Subject::Message { place, held, words, files } => self.queue_back(place, held, words, files, cx),
             Subject::Goal { objective, dropped } => !dropped || self.goal_back(objective, cx),
@@ -117,7 +123,11 @@ impl ChatView {
             cx.notify();
             return true;
         }
-        self.restore_draft(&session, window, cx);
+        // A message's session holds its draft apart, whole: it comes back as it was. The goal's session has the words and the files of the field before it.
+        match session.apart.take() {
+            Some(apart) => self.bring_apart_back(apart, window, cx),
+            None => self.restore_draft(&session, window, cx),
+        }
         self.focus.focus(window, cx);
         cx.notify();
         true
@@ -179,7 +189,7 @@ impl ChatView {
             input.set_cursor_position(end_of(&objective), window, cx);
         });
         self.empty = objective.trim().is_empty();
-        self.edit_session = Some(Session { subject: Subject::Goal { objective, dropped: false }, draft, draft_files });
+        self.edit_session = Some(Session { subject: Subject::Goal { objective, dropped: false }, draft, draft_files, apart: None });
         // The Edit stands on the card of the plan, which floats over the strip and over the banner that stands on the field: the card gives way, or the Cancel would lie under it and
         // a press on the card's own buttons would reach it too.
         self.foot_close(cx);

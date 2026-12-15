@@ -613,13 +613,22 @@ impl ChatView {
         if !self.unqueue(place, text.clone(), cx) {
             return;
         }
-        self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
+        // What stood in the field is held apart for as long as the session lasts (`edit_apart`): the field has the words and the files of the message and nothing of the draft, so that what it holds
+        // is what is told when the message is sent, and the draft is in the field again afterwards.
+        let apart = self.take_apart(cx);
+        self.edit_session = Some(edit_session::Session {
+            subject: edit_session::Subject::Message { place, held: held_at, words: text.clone(), files: files.clone() },
+            draft,
+            draft_files,
+            apart: Some(apart),
+        });
+        // The words are put in as a new start, not as an edit of the draft's words: Undo in this field has nothing of the draft to bring back into the message.
         self.composer.update(cx, |input, cx| {
-            input.replace_all(text.clone(), window, cx);
+            input.set_value(text.clone(), window, cx);
             input.set_cursor_position(end_of(&text), window, cx);
         });
         self.empty = text.trim().is_empty();
-        self.edit_session = Some(edit_session::Session { subject: edit_session::Subject::Message { place, held: held_at, words: text, files }, draft, draft_files });
+        self.attach(&files.iter().map(PathBuf::from).collect::<Vec<_>>(), cx);
         self.focus.focus(window, cx);
         cx.notify();
     }

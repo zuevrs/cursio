@@ -499,6 +499,8 @@ mod link_ask;
 // The field that changes what was said already, as Cursor's composer does: a queued message taken back, or the goal written again, with the words in the empty field, the banner over
 // the card and the Cancel that puts it all back where it stood (`b3285`).
 mod edit_session;
+// What a queued message that is taken back into the field leaves there: the draft that stood in it, held apart with its files and its caret, and given back when the session is over.
+mod edit_apart;
 
 // The listening strip over the field while dictation is on, as Cursor's voice input has it: a live chart of the microphone, the words so far, and `Cancel recording`,
 // `Stop recording` and `Send voice input` (`b3286`).
@@ -714,6 +716,7 @@ impl Offering {
 }
 
 /// A file that goes along with the message that is being written.
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Attached {
     path: String,
     size: u64,

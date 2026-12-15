@@ -258,7 +258,8 @@ fn a_cancel_that_the_link_did_not_take_keeps_the_message_with_its_file_and_the_d
         write(window, cx, &view, "half a thought");
         view.update(cx, |view, cx| view.queue_edit(1, "two".into(), vec![two_path.clone()], window, cx));
         assert!(view.read(cx).editing_what_was_said(), "the link took the message out of the queue");
-        assert_eq!(view.read(cx).attached(), [draft_path.clone(), two_path.clone()]);
+        // Mended to the new fact: the file of the draft is held apart while the message is changed (`edit_apart`), so the field has the file of the message alone.
+        assert_eq!(view.read(cx).attached(), [two_path.clone()]);
         // The link breaks while the Thread is still ready, and Escape is pressed: the message cannot be told.
         link.set(false);
         let _ = drawn_at(window, cx, 900.0);
@@ -267,7 +268,8 @@ fn a_cancel_that_the_link_did_not_take_keeps_the_message_with_its_file_and_the_d
         assert_eq!(said_so(), vec![say_two.clone()], "the message was told, and nothing was moved after it: it did not go");
         assert!(view.read(cx).editing_what_was_said(), "so the session stands, and nothing was put back");
         assert_eq!(view.read(cx).draft(cx), "two", "the words are in the field");
-        assert_eq!(view.read(cx).attached(), [draft_path.clone(), two_path.clone()], "and the file of the message with them, beside the file of the draft");
+        // Mended to the new fact: the file of the draft is not in the field while the message is changed, so the file of the message stands there alone.
+        assert_eq!(view.read(cx).attached(), [two_path.clone()], "and the file of the message with them, and the file of the draft is held apart");
         assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING], "and the Thread says that it did not go");
         let open = drawn_at(window, cx, 900.0);
         assert!(open.contains_key("chat-edit-banner") && open.contains_key("chat-edit-cancel"), "the banner stands: {:?}", names_with(&open, "chat-edit"));

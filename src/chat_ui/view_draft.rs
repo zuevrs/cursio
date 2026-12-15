@@ -694,10 +694,12 @@ impl ChatView {
     }
 
     /// What the field of this Thread holds now, as `draft_save_now` writes it: the words, the files, what waits for the agent, the draft that is put aside, the chips and the edits.
-    fn draft_now(&self, cx: &App) -> crate::scrollsave::ChatDraft {
+    pub(super) fn draft_now(&self, cx: &App) -> crate::scrollsave::ChatDraft {
         let text = self.composer.read(cx).value().to_string();
         let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
         let words = text.len();
+        // A message that is being changed has the field to itself (`edit_apart`): the draft that stood there before it is saved with it, in front, and comes back into the field.
+        let (text, files) = self.with_apart(text, files);
         // What waits for the agent is not lost with the window: it is saved as part of the draft, and comes back into the field (`with_held`).
         let (text, files) = self.with_held(text, files);
         // A draft that is put aside (`draft_stash`) is not lost with the window either: its words stand in front of these, and come back into the field.
@@ -1441,6 +1443,8 @@ impl ChatView {
         if let Some((place, end)) = put_back {
             self.queue_put_back(place, end, cx);
         }
+        // A message that was taken back to be changed leaves with this send: the draft that stood in the field before it came is held by its session (`edit_apart`) and is brought back below.
+        let apart = self.edit_session.take().and_then(|session| session.apart);
         self.clear_field(window, cx);
         // What was said straight into the conversation is at the end of it; what waits in the strip above the field leaves a
         // scrolled-up reader where they are. Either way, whatever was above has been seen enough to reply to.
@@ -1455,8 +1459,14 @@ impl ChatView {
         self.rest.top.sent(waits, items_before);
         self.sync(cx);
         self.empty = true;
-        // A draft that was put aside (`draft_stash`) comes back into the field now that the message is gone.
-        self.stash_bring(window, cx);
+        // The draft that stood in the field before a message was taken back into it comes back now that the message is gone, and a draft that was put aside (`draft_stash`) stays aside. Where the field
+        // had nothing in it, what was put aside comes back into the field, as after any send.
+        match apart.filter(|apart| !apart.is_empty()) {
+            Some(apart) => self.bring_apart_back(apart, window, cx),
+            None => {
+                self.stash_bring(window, cx);
+            }
+        }
         cx.notify();
     }
 

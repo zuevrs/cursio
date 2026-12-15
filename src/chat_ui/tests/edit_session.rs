@@ -7,11 +7,11 @@ use crate::chat_ui::edit_session::{Session, Subject, moves_back};
 use strip::GoalWords;
 
 fn message(place: usize, held: Option<usize>) -> Session {
-    Session { subject: Subject::Message { place, held, words: "fix the build".into(), files: Vec::new() }, draft: String::new(), draft_files: Vec::new() }
+    Session { subject: Subject::Message { place, held, words: "fix the build".into(), files: Vec::new() }, draft: String::new(), draft_files: Vec::new(), apart: None }
 }
 
 fn goal_session() -> Session {
-    Session { subject: Subject::Goal { objective: "ship the release".into(), dropped: false }, draft: String::new(), draft_files: Vec::new() }
+    Session { subject: Subject::Goal { objective: "ship the release".into(), dropped: false }, draft: String::new(), draft_files: Vec::new(), apart: None }
 }
 
 #[test]
