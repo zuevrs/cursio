@@ -1,4 +1,4 @@
-//! `Install update when idle` (b3538; Rex's `client.update.accept_when_idle`): the person says that the update that waits may go on as soon as nothing of the window is at work, asks or runs and the
+//! `Update when idle` (b3538; Rex's `client.update.accept_when_idle`): the person says that the update that waits may go on as soon as nothing of the window is at work, asks or runs and the
 //! person has been away a few minutes, and the window does it by itself, with the switch for updates that go by themselves off (each test says `install_updates = false`, since the switch is on
 //! unless the file says so), and whether the window can be seen or not. A build of another language is never taken this way (the
 //! card asks first), a build that cannot install itself and a window with nothing newer say so and wait for nothing, and what stopped is the person's to press again. The windows are

@@ -67,7 +67,9 @@ fn the_programs_of_a_pc_are_the_system_powershell_and_the_small_program_beside_t
     let root = fresh("win-reopen-programs").join("Programs").join("Cursio");
     let programs = Programs::of(&Install::at(&root));
     assert_eq!(programs.open, root.join(STUB));
-    assert!(programs.powershell.is_absolute(), "PowerShell is named by a whole path, never by a name that the PATH answers: {:?}", programs.powershell);
+    // This test runs on every system, and the system folder of a PC is no absolute path on a Mac or a Linux (`C:\Windows` there is a name like any other): what is held to there is that a folder stands before the name.
+    let whole = if cfg!(windows) { programs.powershell.is_absolute() } else { programs.powershell.components().count() > 1 };
+    assert!(whole, "PowerShell is named by a whole path, never by a name that the PATH answers: {:?}", programs.powershell);
     assert_eq!(programs.powershell.file_name(), Some(std::ffi::OsStr::new("powershell.exe")));
 }
 

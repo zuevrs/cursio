@@ -1692,13 +1692,13 @@ mod glance_heads_tests;
 // The glass under each pane: the plan of the layers, and what a window in the Glass asks of the system.
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_glass_tests;
-// `Install update when idle` (b3538): the update that waits goes on once no agent of the window is at work.
+// `Update when idle` (b3538): the update that waits goes on once no agent of the window is at work.
 #[cfg(all(test, feature = "offscreen"))]
 mod update_idle_window_tests;
 // What holds the update that goes by itself back: a turn, a question, a command, a queued message and the person at the keys.
 #[cfg(all(test, feature = "offscreen"))]
 mod update_busy_tests;
-// `Restart when idle` on the card of an update that is ready: it waits for the agents alone, says what for, and can be cancelled.
+// `Update when idle` on the card of an update that is ready: it waits for the agents alone, says what for, and can be cancelled.
 #[cfg(all(test, feature = "offscreen"))]
 mod update_restart_idle_window_tests;
 // What a pane's menu says for the link or the path under the right button: Show in Finder, Preview (b3453).

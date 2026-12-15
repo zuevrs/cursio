@@ -1,5 +1,5 @@
-//! `Restart when idle` on the card of an update that is ready (Rex's `client.update.accept_when_idle`, put on the card): the new build is started once no agent of the window is at work or waits for the
-//! person's answer, and not before; the card says what it waits for and has `Cancel` while it waits; the person's own keys and clicks, which the palette's `Install update when idle` also waits out, do not
+//! `Update when idle` on the card of an update that is ready (Rex's `client.update.accept_when_idle`, put on the card): the new build is started once no agent of the window is at work or waits for the
+//! person's answer, and not before; the card says what it waits for and has `Cancel` while it waits; the person's own keys and clicks, which the palette's `Update when idle` also waits out, do not
 //! hold it back, since the person pressed it at the window and a restart that keeps the panes and the agents (`Language::Same`) cuts no turn. The windows are GPUI's test platform on folders of the test's
 //! own with no zip and no build in them: a step that is begun stops at once and says why, so nothing here opens a file of the person who runs the tests or starts a program, and the panes are never ended.
 
@@ -75,7 +75,7 @@ fn the_agents_hold_back_a_turn_and_a_question_and_nothing_else() {
 }
 
 // Mended to the new fact: the card gives way to a pane that asks (`update_card_now`: it comes back when the question is answered), so an agent that waits for an answer has no card to offer
-// a button from, and the card offers `Restart when idle` while an agent is at work.
+// a button from, and the card offers `Update when idle` while an agent is at work.
 #[gpui_kit::test]
 fn the_card_offers_restart_when_idle_only_while_an_agent_is_at_work_and_gives_way_to_a_pane_that_asks(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, "card-offer", "install_updates = false\n", Some(READY), true);
