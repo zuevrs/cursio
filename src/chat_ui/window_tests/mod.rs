@@ -107,6 +107,7 @@ pub(super) fn told_by(session: Option<String>, input: &chat::Input) {
 /// Called by `ChatView::tell` itself, before it sends.
 pub(super) fn told(input: &chat::Input) {
     TOLD.with(|told| told.borrow_mut().push(input.clone()));
+    link_rule::before(input);
 }
 
 /// What was said to the agents since `forget_told`, and by which conversation.
@@ -855,6 +856,8 @@ mod first_click;
 mod fold_all;
 // What Send now on a line that waits tells the program, by the choice `queue_send_now`: a stop and a send unless the settings say steer.
 mod queue_send_now;
+// A link that takes the commands of one press one by one and refuses the one that its rule names, for the tests that need the failure between two commands.
+mod link_rule;
 // A queued message or the goal taken into the field to be changed: the banner and its Cancel, Escape, Send keeping the place, the words of the empty field (b3285).
 mod edit_session;
 // The listening strip over the field while dictation is on: its chart, its words and the three buttons that end the talk (b3286).

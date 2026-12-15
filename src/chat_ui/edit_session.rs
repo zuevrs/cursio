@@ -3,6 +3,9 @@
 //! Cancel. Cancel, and Escape, put it all back where it stood: the message in the queue at the place it had, the goal as it was, and the words and files that were in the field
 //! before. Send does what Send does: the message goes to the end of the queue and is moved to its old place, the goal is made again with the new words.
 //!
+//! Cancel tells the agent more than once, and the link may take the first and not the next. A command that was not taken leaves the session as it was, with the words and the files in the
+//! field and the old draft in the session, and the next press tells what is left: a message that was told is never told twice.
+//!
 //! The rules (`Session`, `moves_back`) are plain data, tested with no window (`tests/edit_session.rs`); the window's part and the banner are under `impl ChatView`.
 
 use super::foot_card::{FootCard, Sign, Way};
@@ -86,11 +89,19 @@ impl ChatView {
 
     /// Cancel: the session is over and everything is as it was before it. A message goes back to the queue at the place that it had (told to the engine as one that is said, and moved
     /// from the end of the queue; one that waited for the agent goes back among those that wait for it), the field has its old words and files again, and the goal was never touched.
-    /// Whether there was a session to cancel.
+    /// Where the link does not take the message, nothing is lost: the session stays, the field still has the message and its files, and the old draft is kept in the session for the
+    /// press that follows. Whether there was a session to cancel.
     pub(super) fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(session) = self.edit_session.take() else { return false };
-        if let Subject::Message { place, held, words, files } = session.subject.clone() {
-            self.queue_back(place, held, words, files, cx);
+        let back = match session.subject.clone() {
+            Subject::Message { place, held, words, files } => self.queue_back(place, held, words, files, cx),
+            Subject::Goal { .. } => true,
+        };
+        if !back {
+            // The command that did not go has said so (`tell`), and the key that asked was this session's all the same: it does not stop the agent.
+            self.edit_session = Some(session);
+            cx.notify();
+            return true;
         }
         self.restore_draft(&session, window, cx);
         self.focus.focus(window, cx);
@@ -98,25 +109,28 @@ impl ChatView {
         true
     }
 
-    /// A message that was taken back to be changed stands in the queue again where it stood.
-    fn queue_back(&mut self, place: usize, held: Option<usize>, words: String, files: Vec<String>, cx: &mut Context<Self>) {
+    /// A message that was taken back to be changed stands in the queue again where it stood. Whether it is back: where the link did not take the message nothing was told, and the
+    /// session stays for another press (the message is still in the field, with its files). Once it was told it is in the queue, once, and the session is over: a move after it that
+    /// the link does not take leaves it where it stands, and it is never told a second time.
+    fn queue_back(&mut self, place: usize, held: Option<usize>, words: String, files: Vec<String>, cx: &mut Context<Self>) -> bool {
         let ready = self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) && !self.terminal.read(cx).picks_wait;
         // Still waiting for the agent to come up: it stands among those that wait for it, where it stood.
         if let Some(at) = held.filter(|_| !ready) {
             self.hold_again(at, words, files, cx);
-            return;
+            return true;
         }
         // A program that has ended has no queue to take it, and what is told to it is told to nobody: the message waits for the Thread to come back, where the words that are typed in
         // such a Thread wait (`send_with`), and the engine's queue it came out of is gone with the program.
         if self.terminal.read(cx).chat().is_some_and(|log| log.over) {
             self.hold_again(self.held.len(), words, files, cx);
-            return;
+            return true;
         }
         let end = self.terminal.read(cx).chat().map_or(0, rows::waiting_at_end);
         if !self.tell(&chat::Input::Say { text: words, files }, cx) {
-            return;
+            return false;
         }
         self.queue_put_back(place, end, cx);
+        true
     }
 
     /// A message that was told as the last of those that wait (`end` is the place it takes) is moved to `place`. The moves are told and nothing is moved in the window's own list
