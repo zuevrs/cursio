@@ -5718,6 +5718,7 @@ Not here	Не здесь
 A folder that git does not know yet: what is in it is not compared with anything.	Папка, о которой git ещё не знает: то, что в ней, ни с чем не сравнивается.
 Comment on this line	Прокомментировать эту строку
 The comments written in another project were put away: a review is of one project at a time.	Комментарии, написанные в другом проекте, убраны: проверка относится к одному проекту за раз.
+{n} comment in another project is not added to the prompt. Do it again to discard it	{n} комментарий в другом проекте не добавлен в промпт. Повторите, чтобы отбросить его	{n} комментария в другом проекте не добавлены в промпт. Повторите, чтобы отбросить их	{n} комментариев в другом проекте не добавлены в промпт. Повторите, чтобы отбросить их
 {shown} more line is not drawn.	Не нарисована ещё {shown} строка.	Не нарисованы ещё {shown} строки.	Не нарисовано ещё {shown} строк.
 Show the rest	Показать остальное
 A long change takes longer to draw and to scroll	Длинное изменение дольше рисуется и прокручивается

@@ -47,6 +47,19 @@ fn review_is_full(most: usize) -> String {
     tr_f!("A message takes {most} comments at most: add these to the prompt first", most = most)
 }
 
+/// What marks the question "discard the comments of the other project?" among the questions that `closing_pinned` asks: the key of no pane, tab or other question has both of the top two bits.
+const OTHER_REVIEW_ASKED: u64 = (1_u64 << 63) | (1_u64 << 62);
+
+/// What a comment on a line of one project asks when `count` comments written in another are not on the prompt yet: a review is of one project at a time, and those are words that
+/// were written and are kept nowhere else.
+fn other_review_asks(count: usize) -> String {
+    tr_n!(
+        count,
+        "{n} comment in another project is not added to the prompt. Do it again to discard it",
+        "{n} comments in another project are not added to the prompt. Do it again to discard them"
+    )
+}
+
 /// What the bar of a review and the banner over the changes say of its notes (b2081, N26): how many (and in how many files, in the banner), and
 /// where they stand with the agent: `1 comment · added`, `1 comment · edited`, `3 comments · 1 added · 1 edited`. Notes that are all new say only how
 /// many there are.
@@ -776,14 +789,39 @@ impl Workspace {
     fn comment_down(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let said =
             self.files.card.field.as_ref().map(|field| field.read(cx).text().trim().to_string()).unwrap_or_default();
-        let Some(peek) = self.files.card.peek.as_mut() else { return };
-        let Some(anchor) = peek.writing.take() else { return };
-        let root = peek.root.clone();
-        // A review is of one project at a time.
-        if self.files.card.review.as_ref().is_some_and(|review| review.root != root && !review.comments.is_empty()) {
-            cx.emit(WorkspaceEvent::Tell(
-                tr!("The comments written in another project were put away: a review is of one project at a time.").to_string(),
-            ));
+        let Some(root) = self.files.card.peek.as_ref().filter(|peek| peek.writing.is_some()).map(|peek| peek.root.clone()) else { return };
+        // A review is of one project at a time. The comments of the other one that are not on the prompt yet are words that were written and are kept nowhere else, so a comment that
+        // would put them away asks first: the words just typed stay where they are, and the press that comes after the question could be read goes on. A comment with no words
+        // writes nothing and takes nothing away.
+        let other = self
+            .files
+            .card
+            .review
+            .as_ref()
+            .filter(|review| review.root != root && !review.comments.is_empty())
+            .map(|review| diff::tally(&review.comments).ready());
+        if !said.is_empty() {
+            match other {
+                Some(waiting) if waiting > 0 => {
+                    if !self.closing_pinned.press(OTHER_REVIEW_ASKED, Instant::now(), false) {
+                        self.put_question(other_review_asks(waiting), cx);
+                        return;
+                    }
+                    self.question_over(cx);
+                }
+                // Each of them is on the prompt already: nothing is lost with them.
+                Some(_) => cx.emit(WorkspaceEvent::Tell(
+                    tr!("The comments written in another project were put away: a review is of one project at a time.").to_string(),
+                )),
+                None => {}
+            }
+        }
+        let Some(anchor) = self.files.card.peek.as_mut().and_then(|peek| peek.writing.take()) else { return };
+        if said.is_empty() && other.is_some() {
+            let focus = self.peek_focus.clone();
+            window.focus(&focus, cx);
+            cx.notify();
+            return;
         }
         let review = self.files.card.review.get_or_insert_with(|| Review { root: root.clone(), comments: Vec::new() });
         if review.root != root {
@@ -1717,6 +1755,8 @@ mod more_tests;
 mod add_key_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod sent_notes_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod other_review_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod review_chip_tests;
 #[cfg(all(test, feature = "offscreen"))]
