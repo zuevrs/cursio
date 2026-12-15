@@ -100,6 +100,9 @@ table! {
     /// A command of the palette that works on the computer that runs Cursio only (a dialog, a folder, the command line, a session of its server), in a window that shows another Computer: its row
     /// stays, quiet, and says so. No name of a system is in it: a window of a PC shows another Computer as a window of a Mac does.
     ThisMacOnly: [Row, Notice] tr_const!("Not available while this window shows another Computer");
+    /// A file picked in the search (its name goes on the line of the pane in front) or a line of the shell's history, where that pane is the Browser, which has no field and no screen to put it on, or
+    /// where the window has no tab at all: the press had nowhere to go and said nothing.
+    NoPaneToTakeIt: [Notice] tr_const!("There is no Thread or Terminal here to put that in");
 }
 
 impl Reason {

@@ -9802,6 +9802,7 @@ The limit line of this Thread offers no Resume at now	Строка лимита 
 The agent is at work or not ready: compact once it is done	Агент работает или не готов: сожмите контекст, когда он закончит
 There is no agent here with a command to compact its context	Здесь нет агента с командой сжатия контекста
 No card of the Board offers this now	Сейчас ни одна карточка доски этого не предлагает
+There is no Thread or Terminal here to put that in	Здесь нет Треда или Терминала, куда это вставить
 Focus Pane	Фокус на панель
 Resize Pane	Изменить размер панели
 Move Pane	Переместить панель

@@ -100,6 +100,17 @@ impl Workspace {
         self.runs_asking() > 0
     }
 
+    /// Whether the pane with the keyboard can be given text by the search (the name of a file that is picked, a line of the history): a Thread takes it in its field and a Terminal on its line. The
+    /// Browser has neither, since the shell under it is nobody's (`paste_into_focused`), and a window with no tab has no pane at all.
+    pub(in crate::workspace) fn front_takes_text(&self) -> bool {
+        self.focused_pane().is_some_and(|pane| pane.browser.is_none())
+    }
+
+    /// Says why a press of a row that puts text in the pane in front had nowhere to go (`front_takes_text`).
+    pub(in crate::workspace) fn say_nothing_takes_it(&mut self, cx: &mut Context<Self>) {
+        self.say_plain_here(Reason::NoPaneToTakeIt.at(Spot::Notice).to_string(), cx);
+    }
+
     /// Whether the pane `id` is a Terminal: not a Thread, not a Browser and not the page of a new tab. The blocks of a shell (its prompts and what its commands printed) are a Terminal's.
     pub(in crate::workspace) fn pane_is_a_terminal(&self, id: PaneId) -> bool {
         self.can_reset_terminal(id)

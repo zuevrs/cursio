@@ -1567,6 +1567,8 @@ impl Workspace {
                 cx.emit(WorkspaceEvent::Setting(pick));
                 self.notice(said, false, cx);
             }
+            // A line of the history goes on the line of the pane in front, and runs there with the alternate key: where that pane is the Browser, whose shell is nobody's, or where there is none, it says so.
+            Choice::History(_) if !self.front_takes_text() => self.say_nothing_takes_it(cx),
             Choice::History(command) => self.put_on_line(&command, alternate, cx),
             Choice::Project(root) => self.open_project(root, alternate, window, cx),
             Choice::Setup(setup) => {
@@ -1585,6 +1587,7 @@ impl Workspace {
             // The Thread that a message is in, as the row of a session goes back to it: with ⌥ the agent's own screen, with ⌘ beside this pane.
             Choice::Words(hit) => self.open_found_words(&hit, other, alternate, window, cx),
             // What the quick find of the Files card does.
+            Choice::File(_) if !self.front_takes_text() => self.say_nothing_takes_it(cx),
             Choice::File(path) => self.mention_path(&path, window, cx),
             // A line of a file that says the words (`%`, b1620): the file is opened in the viewer at that line.
             Choice::Text { path, line, .. } => self.preview_open_found_line(&path, line, window, cx),
@@ -1827,6 +1830,11 @@ mod palette_goes_somewhere_tests;
 #[cfg(test)]
 #[path = "palette_editors_tests.rs"]
 mod palette_editors_tests;
+
+// A file or a line of the history that is picked where no pane can take it.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "palette_front_takes_text_tests.rs"]
+mod palette_front_takes_text_tests;
 
 #[cfg(test)]
 mod tests {
