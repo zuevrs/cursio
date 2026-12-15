@@ -70,3 +70,28 @@ fn an_episode_that_has_its_answer_keeps_the_one_that_its_waiters_were_told() {
     assert_eq!(*told.lock().unwrap(), [Some("first".to_string())]);
     clear_episode(name);
 }
+
+#[test]
+fn an_episode_whose_query_cannot_be_started_is_taken_back_so_that_the_next_ask_starts_it_again() {
+    let name = "episode-no-thread";
+    {
+        // The system has no thread to give.
+        let _refused = crate::testkit::server::threads::refuse("tailscale");
+        ask_once(name, "me@devbox", |_| {});
+    }
+    assert!(!episodes().lock().unwrap().contains_key(name), "an episode that no thread is at would run for ever, and every later ask would only join it");
+}
+
+#[test]
+fn a_running_episode_is_taken_back_without_telling_those_that_waited_and_one_with_its_answer_is_kept() {
+    let (lost, answered) = ("episode-taken-back", "episode-kept");
+    let told = running(lost);
+    forget_running(lost);
+    assert!(!episodes().lock().unwrap().contains_key(lost));
+    assert!(told.lock().unwrap().is_empty(), "those that waited are let go of and not told");
+    running(answered);
+    comes_back(answered, "box is asleep or off");
+    forget_running(answered);
+    assert_eq!(note_for(answered).as_deref(), Some("box is asleep or off"), "an episode that has its answer is not a lost one");
+    clear_episode(answered);
+}

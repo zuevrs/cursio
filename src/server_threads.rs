@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// A thread that is called `name` and is not started yet.
-pub(super) struct Named(String);
+pub(crate) struct Named(String);
 
 /// The answer to a call, which is given once and by whichever of two gets to it: the thread that does the work gives it when the work is done, and the caller that could not make that thread
 /// gives it with what went wrong. A closure that is handed to a thread that cannot be made goes with the failed start, so a call that answered from inside it was never answered.
@@ -30,15 +30,15 @@ impl Answer {
 }
 
 /// A thread called `name`, to be started with `spawn`: the builder of the standard library with its name, and the one place where a test can refuse a start.
-pub(super) fn named(name: String) -> Named {
+pub(crate) fn named(name: String) -> Named {
     Named(name)
 }
 
 /// What a thread holds for the whole of its work when a flag was set before it began to say that a thread is at the work: `undo` is run if the thread ends by a panic, which skips the
 /// clearing that the end of the work does, and a flag that stayed set would keep every later look from starting a thread of its own. A thread that ends in the usual way has cleared the flag.
-pub(super) struct OnPanic<F: FnMut()>(F);
+pub(crate) struct OnPanic<F: FnMut()>(F);
 
-pub(super) fn on_panic<F: FnMut()>(undo: F) -> OnPanic<F> {
+pub(crate) fn on_panic<F: FnMut()>(undo: F) -> OnPanic<F> {
     OnPanic(undo)
 }
 
@@ -52,7 +52,7 @@ impl<F: FnMut()> Drop for OnPanic<F> {
 
 impl Named {
     /// Starts the thread that runs `work`. The error is the system's own, and `io_words::why` says it in words.
-    pub(super) fn spawn(self, work: impl FnOnce() + Send + 'static) -> std::io::Result<std::thread::JoinHandle<()>> {
+    pub(crate) fn spawn(self, work: impl FnOnce() + Send + 'static) -> std::io::Result<std::thread::JoinHandle<()>> {
         #[cfg(test)]
         if is_refused(&self.0) {
             return Err(std::io::Error::new(std::io::ErrorKind::OutOfMemory, "the system has no thread to give"));
@@ -74,14 +74,14 @@ fn is_refused(name: &str) -> bool {
 
 /// Refuses the start of every thread whose name has `part` in it, that this thread of the test makes, until the returned guard is dropped.
 #[cfg(test)]
-pub(super) fn refuse(part: &str) -> Refusal {
+pub(crate) fn refuse(part: &str) -> Refusal {
     REFUSED.with(|parts| parts.borrow_mut().push(part.to_string()));
     Refusal(part.to_string())
 }
 
 /// What a `refuse` holds until it is dropped.
 #[cfg(test)]
-pub(super) struct Refusal(String);
+pub(crate) struct Refusal(String);
 
 #[cfg(test)]
 impl Drop for Refusal {

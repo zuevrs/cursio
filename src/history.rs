@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::server::threads;
+
 /// The shells whose history files are read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -698,7 +700,7 @@ impl Cache {
                 let before = slot.stamp;
                 slot.loading = true;
                 let this = Arc::clone(self);
-                self.read_on_a_thread(move || {
+                self.read_on_a_thread(key, slot, move || {
                     let (found, path) = match believed {
                         Some(path) => (false, path),
                         None => (true, (this.find)(kind, &named)),
@@ -716,7 +718,7 @@ impl Cache {
             Place::There(machine) if first => {
                 slot.loading = true;
                 let this = Arc::clone(self);
-                self.read_on_a_thread(move || {
+                self.read_on_a_thread(key, slot, move || {
                     let (commands, counts) =
                         of_machine_counted(&machine).map(|(_, commands, counts)| (commands, counts)).unwrap_or_default();
                     this.finish(None, commands, counts, None);
@@ -727,8 +729,23 @@ impl Cache {
         slot.past()
     }
 
-    fn read_on_a_thread(&self, work: impl FnOnce() + Send + 'static) {
-        let _ = std::thread::Builder::new().name("history".to_string()).spawn(work);
+    /// Reads on a thread of its own for the slot of `key`, whose `loading` the caller has set: the reading clears it when it ends. A thread that cannot be made, and one that dies of
+    /// a panic before the reading came to its end, clear it here, or the list would say `loading` for ever and nothing would read for it again.
+    fn read_on_a_thread(self: &Arc<Self>, key: Option<Kind>, slot: &mut Slot, work: impl FnOnce() + Send + 'static) {
+        let this = Arc::clone(self);
+        let started = threads::named("history".to_string()).spawn(move || {
+            let _dies = threads::on_panic(move || this.not_loading(key));
+            work();
+        });
+        if started.is_err() {
+            slot.loading = false;
+        }
+    }
+
+    fn not_loading(&self, key: Option<Kind>) {
+        if let Some(slot) = self.slots.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(&key) {
+            slot.loading = false;
+        }
     }
 
     fn finish(&self, key: Option<Kind>, commands: Vec<String>, counts: Counts, stamp: Option<(SystemTime, u64)>) {
@@ -1155,6 +1172,41 @@ mod tests {
         let found_on = found_on.lock().unwrap().clone();
         assert!(!found_on.is_empty(), "the place of the file was looked for");
         assert!(found_on.iter().all(|thread| *thread != std::thread::current().id()), "the thread that asked is the one that opened the startup files");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_reading_that_dies_does_not_leave_the_list_loading_for_ever() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = folder("cache-dies");
+        let path = dir.join("history");
+        std::fs::write(&path, "one\n").unwrap();
+        // The first look for the file kills the thread that makes it; the second finds it.
+        let looked = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&looked);
+        let find: Find = Box::new(move |_, named| {
+            assert!(counted.fetch_add(1, Ordering::SeqCst) > 0, "the first look is the one that dies");
+            Some(PathBuf::from(named))
+        });
+        let cache = Cache::finding_with(Place::Here(path.to_str().unwrap().to_string()), Duration::ZERO, find);
+        // Asked as the window asks, again and again: a list that stayed `loading` would never be read again.
+        assert!(until(|| *cache.commands(Kind::Bash) == strings(&["one"])), "the list was read again after the thread that read it died");
+        assert_eq!(looked.load(Ordering::SeqCst), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_reading_that_cannot_be_started_does_not_leave_the_list_loading_for_ever() {
+        let dir = folder("cache-refused");
+        let path = dir.join("history");
+        std::fs::write(&path, "one\n").unwrap();
+        let cache = Cache::checking_every(Place::Here(path.to_str().unwrap().to_string()), Duration::ZERO);
+        {
+            // The system has no thread to give: nothing is read, and the look is over.
+            let _refused = threads::refuse("history");
+            assert!(cache.commands(Kind::Bash).is_empty());
+        }
+        assert!(until(|| *cache.commands(Kind::Bash) == strings(&["one"])), "the list was read once a thread could be made again");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

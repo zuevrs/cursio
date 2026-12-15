@@ -190,6 +190,11 @@ pub(crate) mod screen {
 pub(crate) mod scrollsave {
     pub(crate) use crate::scrollsave::use_test_draft_dir;
 }
+pub(crate) mod server {
+    pub(crate) mod threads {
+        pub(crate) use crate::server::threads::refuse;
+    }
+}
 pub(crate) mod sessions {
     pub(crate) use crate::sessions::{WallPin, claude_folder, homes_for_test, omp_folder, opencode_fixture, pin_wall_in_test, test_noon};
     #[cfg(feature = "gui")]

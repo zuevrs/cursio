@@ -12,6 +12,8 @@ use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::server::threads;
+
 const STATUS_TIMEOUT: Duration = Duration::from_secs(2);
 const MACOS_TAILSCALE_APP: &str = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
 
@@ -97,15 +99,33 @@ pub fn ask_once(machine: &str, host: &str, on_done: impl FnOnce(Option<String>) 
             }
         }
     }
-    let _ = std::thread::Builder::new()
-        .name("tailscale status".into())
-        .spawn(move || {
-            let note = query_status(&name, &host);
-            let waiters = end_episode(&name, note.clone());
-            for waiter in waiters {
-                waiter(note.clone());
-            }
+    let (for_thread, for_failure) = (name.clone(), name);
+    let started = threads::named("tailscale status".into()).spawn(move || {
+        let name = for_thread;
+        // A thread that dies leaves an episode that runs for ever.
+        let _dies = threads::on_panic({
+            let name = name.clone();
+            move || forget_running(&name)
         });
+        let note = query_status(&name, &host);
+        let waiters = end_episode(&name, note.clone());
+        for waiter in waiters {
+            waiter(note.clone());
+        }
+    });
+    if started.is_err() {
+        forget_running(&for_failure);
+    }
+}
+
+/// Takes back the episode of `name` when it still runs and the thread that was to end it could not be made or died: the next ask starts it again, where it would else add its waiter to a
+/// list that nothing tells. What waited in it is let go of, and not told, once the lock is let go of.
+fn forget_running(name: &str) {
+    let forgotten = {
+        let mut state = episodes().lock().unwrap_or_else(|e| e.into_inner());
+        if matches!(state.get(name), Some(Episode::Running(_))) { state.remove(name) } else { None }
+    };
+    drop(forgotten);
 }
 
 /// Writes the answer of a query down as the end of the episode of `name` and gives back the ones that waited for it, to be told. Only an episode that is still running takes

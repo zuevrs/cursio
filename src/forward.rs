@@ -12,6 +12,7 @@
 
 use crate::config::{ForwardConfig, MachineConfig};
 use crate::remote;
+use crate::server::threads;
 use std::io::Read as _;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
@@ -488,11 +489,17 @@ fn sync_with(program: &str, unit: Duration, machine: &MachineConfig, forwards: &
             bell: Condvar::new(),
         });
         runs.push(run.clone());
-        let (program, machine) = (program.to_string(), machine.clone());
-        std::thread::Builder::new()
-            .name(format!("forward {}", run.local))
-            .spawn(move || supervise(&run, &program, &machine, unit))
-            .ok();
+        supervise_on_a_thread(&mut runs, &run, program, machine, unit);
+    }
+}
+
+/// Starts the thread that sees to `run`, which is in `runs` already. A run that no thread sees to would say `Starting` for ever and keep a new one from being made for its port, so a thread
+/// that cannot be made takes it back out.
+fn supervise_on_a_thread(runs: &mut Vec<Arc<Run>>, run: &Arc<Run>, program: &str, machine: &MachineConfig, unit: Duration) {
+    let (program, machine, supervised) = (program.to_string(), machine.clone(), run.clone());
+    let started = threads::named(format!("forward {}", run.local)).spawn(move || supervise(&supervised, &program, &machine, unit));
+    if started.is_err() {
+        runs.retain(|other| !Arc::ptr_eq(other, run));
     }
 }
 
@@ -609,11 +616,7 @@ pub fn ensure_remote_port_with(
         bell: Condvar::new(),
     });
     runs.push(run.clone());
-    let (program, machine) = (program.to_string(), machine.clone());
-    std::thread::Builder::new()
-        .name(format!("forward {}", run.local))
-        .spawn(move || supervise(&run, &program, &machine, unit))
-        .ok();
+    supervise_on_a_thread(&mut runs, &run, program, machine, unit);
     Ok(local)
 }
 
@@ -929,6 +932,8 @@ mod stop_all_tests;
 mod close_one_tests;
 #[cfg(test)]
 mod end_tests;
+#[cfg(test)]
+mod start_tests;
 #[cfg(all(test, windows))]
 mod job_tests;
 

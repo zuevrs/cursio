@@ -8479,9 +8479,10 @@ mod typed_line_tests;
 #[cfg(test)]
 #[path = "server_power_start_controls_tests.rs"]
 mod power_start_controls_tests;
-/// The threads that a pane and a key are given, by name, with the failure to make one handed to the caller.
+/// The threads that a pane and a key are given, by name, with the failure to make one handed to the caller. A part of the program that sets a flag before it makes a thread uses the same
+/// (`on_panic`, and the error that `spawn` gives), so that a thread that is not made, or dies, does not leave the flag set.
 #[path = "server_threads.rs"]
-mod threads;
+pub(crate) mod threads;
 
 /// The edges of the server that were found by reading it whole: the greeting that is waited for, a pane that cannot be given its threads, the keys that cannot be pressed, the locks that are held
 /// while a window is told, and what is kept for a window that is gone.
