@@ -37,13 +37,14 @@ fn a_list_that_the_file_says_was_seen_at_a_time_that_no_clock_holds_is_a_very_ol
 }
 
 #[test]
-fn a_time_in_the_future_that_a_clock_could_hold_is_no_age_and_is_still_no_panic() {
+fn a_time_in_the_future_that_a_clock_could_hold_is_an_old_list_and_is_still_no_panic() {
     let dir = crate::testkit::scratch::dir("small-jobs-future-time");
     let _disk = keep_in(&dir);
     let now = SystemTime::now();
     let ahead = now.duration_since(UNIX_EPOCH).unwrap().as_secs() + 3 * 86_400;
     keep_for_test("small-jobs-future-time", &listing(&["a"]), ahead);
     *held(&DISK) = None;
-    assert_eq!(age_of("small-jobs-future-time", now), Some(Duration::ZERO), "a list that was seen in the future was seen just now, as it was before");
+    // This pinned `Duration::ZERO` ("seen just now"), under which the list stood as new for ever and was never asked again; a time that is ahead of the clock is a list of a week now (`age_since`).
+    assert_eq!(age_of("small-jobs-future-time", now), Some(crate::models_probe::STALE_AFTER), "a list that was seen three days from now has no age to go by: it is asked again");
     assert!(kept_ago("small-jobs-future-time", now).is_some());
 }

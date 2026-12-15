@@ -325,13 +325,24 @@ pub(crate) fn kept_ago(agent: &str, now: SystemTime) -> Option<String> {
 }
 
 /// How old the list that `listed` gives for this agent is at `now`: none where there is none, no time at all where a Thread of this run said it or a read of this run gave it, and
-/// the time since it was seen where it is one of an earlier run. A list that is a week old is shown by the tab at once and asked again (`models_probe::STALE_AFTER`).
+/// the time since it was seen where it is one of an earlier run (`age_since`). A list that is a week old is shown by the tab at once and asked again (`models_probe::STALE_AFTER`).
 pub(crate) fn age_of(agent: &str, now: SystemTime) -> Option<Duration> {
     if held(&LISTED).contains_key(agent) || held(&READ).contains_key(agent) {
         return Some(Duration::ZERO);
     }
     let kept = on_disk(&kept_file()?).remove(agent).filter(|kept| !kept.models.is_empty())?;
-    Some(now.duration_since(crate::asked::time_of(kept.at)).unwrap_or_default())
+    Some(age_since(now, crate::asked::time_of(kept.at)))
+}
+
+/// How old a list that was seen at `seen` is at `now`. A time that is ahead of `now` by more than two clocks differ (`sessions::SKEW`: a clock that was put back, a file that came from a
+/// computer that runs ahead) says nothing of how old the list is, and a list that stood as new for that reason would not be asked again until the clock passed it: it is as old as a week,
+/// so that it is asked once more, and that read gives it the time of now.
+fn age_since(now: SystemTime, seen: SystemTime) -> Duration {
+    match now.duration_since(seen) {
+        Ok(age) => age,
+        Err(ahead) if ahead.duration() <= crate::sessions::SKEW => Duration::ZERO,
+        Err(_) => crate::models_probe::STALE_AFTER,
+    }
 }
 
 /// The agents whose read that makes a session was made, as the note at `path` holds them (the key of each card, and when); none where there is no note or it says nothing that can be read.
@@ -544,8 +555,8 @@ mod tests {
         let on = UNIX_EPOCH + Duration::from_secs(then + 3 * 86_400 + 30);
         assert_eq!(age_of("small-jobs-age-kept", on), Some(Duration::from_secs(3 * 86_400 + 30)));
         assert_eq!(age_of("small-jobs-age-none", on), None);
-        // A clock that is before the time it was seen is no negative age.
-        assert_eq!(age_of("small-jobs-age-kept", UNIX_EPOCH), Some(Duration::ZERO));
+        // A clock that is before the time it was seen has no age to go by. This said `Duration::ZERO` (a list that stood as new for ever) and now says a week, so that it is asked again.
+        assert_eq!(age_of("small-jobs-age-kept", UNIX_EPOCH), Some(crate::models_probe::STALE_AFTER));
     }
 
     /// The time that a file kept is a number that nobody checked (a file that was edited by hand or damaged): `UNIX_EPOCH` plus that many seconds panics on Windows from about 9e11 (the
@@ -615,5 +626,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod age_since_tests;
 #[cfg(test)]
 mod far_time_tests;
