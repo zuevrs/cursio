@@ -156,8 +156,12 @@ pub fn cannot(verb: &str, what: impl Display, error: &Error) -> String {
     tr_f!("cannot {verb} {what}: {why}", verb = verb, what = what, why = why(error))
 }
 
-/// What is said of links that were made as what an account that may not make a link can make (`os_fs::Linked`): `1 link to a folder was made as a junction, as making links needs
-/// Developer Mode or an administrator`, and the same of the links to files, which are made as copies. A link that was made as a link is not said, and the line is empty where every one was.
+/// Why a link is made as a junction or a copy: one reason for all of them, so it ends the line once (`stood_in_words`).
+const LINKS_NEED: &str = tr_const!("as making links needs Developer Mode or an administrator");
+
+/// What is said of links that were made as what an account that may not make a link can make (`os_fs::Linked`): `1 link to a folder was made as a junction, 2 links to files were made as
+/// copies, as making links needs Developer Mode or an administrator`. A kind that was not made is not said, and the reason is said once, at the end, whichever kinds were. A link that was made
+/// as a link is not said, and the line is empty where every one was.
 pub fn stood_in_words(made: &[crate::os_fs::Linked]) -> String {
     use crate::os_fs::Linked;
     let count = |how: Linked| made.iter().filter(|one| **one == how).count();
@@ -166,19 +170,18 @@ pub fn stood_in_words(made: &[crate::os_fs::Linked]) -> String {
     if junctions > 0 {
         said.push(tr_n!(
             junctions,
-            "{shown} link to a folder was made as a junction, as making links needs Developer Mode or an administrator",
-            "{shown} links to folders were made as junctions, as making links needs Developer Mode or an administrator",
+            "{shown} link to a folder was made as a junction",
+            "{shown} links to folders were made as junctions",
             shown = crate::diff::thousands(junctions)
         ));
     }
     if copies > 0 {
-        said.push(tr_n!(
-            copies,
-            "{shown} link to a file was made as a copy, as making links needs Developer Mode or an administrator",
-            "{shown} links to files were made as copies, as making links needs Developer Mode or an administrator",
-            shown = crate::diff::thousands(copies)
-        ));
+        said.push(tr_n!(copies, "{shown} link to a file was made as a copy", "{shown} links to files were made as copies", shown = crate::diff::thousands(copies)));
     }
+    if said.is_empty() {
+        return String::new();
+    }
+    said.push(tr!(LINKS_NEED).to_string());
     said.join(", ")
 }
 
@@ -246,6 +249,29 @@ mod tests {
         assert_eq!(with_next("It is not there", ""), "It is not there", "no way on, no empty sentence");
         assert_eq!(with_next("Not found", "Is it on?"), "Not found. Is it on?", "a question stays one");
         assert_eq!(with_next("Not found", "Paste it: brew install x"), "Not found. Paste it: brew install x", "a line to copy is the last thing said, as it is");
+    }
+
+    /// The reason that a link was made as something else is one for every kind, so a line of two kinds says it once, at its end, and not after each (the line that an undo says, and a paste).
+    #[test]
+    fn links_made_as_something_else_say_why_once_at_the_end_whichever_kinds_were_made() {
+        use crate::os_fs::Linked;
+        let reason = tr!(LINKS_NEED);
+        for (made, counts) in [
+            (vec![Linked::Junction], "1"),
+            (vec![Linked::Copy, Linked::Copy], "2"),
+            (vec![Linked::Junction, Linked::Copy, Linked::Copy, Linked::Copy], "13"),
+            (vec![Linked::Copy, Linked::Symbolic, Linked::Junction, Linked::Junction], "12"),
+        ] {
+            let said = stood_in_words(&made);
+            assert_eq!(said.matches(reason).count(), 1, "the reason is said once: {said}");
+            assert!(said.ends_with(reason) && said.len() > reason.len(), "it is the end of the line, after what was made: {said}");
+            // The line says how many of each kind was made and no other number (the reason has none), whichever kind it says first.
+            let mut digits: Vec<char> = said.chars().filter(char::is_ascii_digit).collect();
+            digits.sort_unstable();
+            assert_eq!(digits.into_iter().collect::<String>(), counts, "a count for each kind that was made, and none for the link that was made as a link: {said}");
+        }
+        assert_eq!(stood_in_words(&[]), "", "nothing was made as anything else: nothing is said");
+        assert_eq!(stood_in_words(&[Linked::Symbolic, Linked::Symbolic]), "", "a link that was made as a link is not said");
     }
 
     use super::*;

@@ -7821,8 +7821,9 @@ cannot {verb} {what}: {why}	{what}: операция «{verb}» не удала�
 {program} did not start: {why}	{program} не запустился: {why}
 it is not read as JSON	это не читается как JSON
 line {line}, column {column}	строка {line}, столбец {column}
-{shown} link to a folder was made as a junction, as making links needs Developer Mode or an administrator	{shown} ссылка на папку создана как точка соединения: для ссылок нужен режим разработчика или администратор	{shown} ссылки на папки созданы как точки соединения: для ссылок нужен режим разработчика или администратор	{shown} ссылок на папки созданы как точки соединения: для ссылок нужен режим разработчика или администратор
-{shown} link to a file was made as a copy, as making links needs Developer Mode or an administrator	{shown} ссылка на файл создана как копия: для ссылок нужен режим разработчика или администратор	{shown} ссылки на файлы созданы как копии: для ссылок нужен режим разработчика или администратор	{shown} ссылок на файлы созданы как копии: для ссылок нужен режим разработчика или администратор
+{shown} link to a folder was made as a junction	{shown} ссылка на папку создана как точка соединения	{shown} ссылки на папки созданы как точки соединения	{shown} ссылок на папки созданы как точки соединения
+{shown} link to a file was made as a copy	{shown} ссылка на файл создана как копия	{shown} ссылки на файлы созданы как копии	{shown} ссылок на файлы созданы как копии
+as making links needs Developer Mode or an administrator	потому что для ссылок нужен режим разработчика или администратор
 # src/update_check/now.rs
 This build does not look for updates	Эта сборка не проверяет обновления
 An agent is at work: try again when it is done	Агент работает: повторите, когда он закончит
