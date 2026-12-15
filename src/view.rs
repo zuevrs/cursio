@@ -174,6 +174,22 @@ pub(crate) fn loading_words(machine: &str) -> String {
     tr_f!("Loading from {machine}", machine = machine)
 }
 
+/// Whether a key is AltGr's, which Windows says as Control and Alt held together, with the character that the key makes on a layout that has the key (`@`, `€`, `ł`): the character is what
+/// was pressed, and it reaches the pane as text. Taken for the chord, it would send an Escape and a control code, which no shell takes for the sign. The same holds for the release, which
+/// says the same of the key: a program that asked to hear of releases is told of no key that its press did not tell of.
+fn types_with_altgr(keystroke: &gpui_kit::Keystroke) -> bool {
+    let modifiers = &keystroke.modifiers;
+    cfg!(windows) && modifiers.control && modifiers.alt && !modifiers.platform && keystroke.key_char.is_some()
+}
+
+/// Whether a press is a dead key's: an accent that waits for the letter that goes under it (`^` or `´` on many layouts). The system says so with the press (`prefer_character_input`, which a press
+/// with no modifier but Shift has only for a dead key), and the accent goes to the text, where the letter is made of it and the key after it. Told to a program as a code, the accent would stand
+/// alone, and the letter after it would never meet it.
+fn is_a_dead_key(event: &KeyDownEvent) -> bool {
+    let modifiers = &event.keystroke.modifiers;
+    cfg!(windows) && event.prefer_character_input && !modifiers.control && !modifiers.alt && !modifiers.platform && event.keystroke.key_char.is_some()
+}
+
 /// How far, in rows, the top of what the pane shows is from the top of the
 /// history.
 fn rows_from_top(history: usize, display_offset: usize) -> usize {
@@ -1203,9 +1219,8 @@ impl TerminalView {
             }
         }
 
-        // AltGr, which Windows says as Control and Alt held together, with the character that the key makes on a layout that has the key (`@`, `€`, `ł`): the
-        // character is what was pressed, and it reaches the pane as text. Taken for the chord, it would send an Escape and a control code, which no shell takes for the sign.
-        if cfg!(windows) && modifiers.control && modifiers.alt && !modifiers.platform && keystroke.key_char.is_some() {
+        // What the system means for the text goes to the pane as text: the character that AltGr makes (`types_with_altgr`) and an accent that waits for its letter (`is_a_dead_key`).
+        if types_with_altgr(keystroke) || is_a_dead_key(event) {
             return;
         }
         let kind = if event.is_held { keys::Event::Repeat } else { keys::Event::Press };
@@ -1236,7 +1251,8 @@ impl TerminalView {
             return;
         }
         let mode = self.mode(cx);
-        if !mode.contains(TermMode::REPORT_EVENT_TYPES) {
+        // What AltGr types was text, and told the program of no key: its release is no key's either.
+        if !mode.contains(TermMode::REPORT_EVENT_TYPES) || types_with_altgr(&event.keystroke) {
             return;
         }
         let keystroke = if swap_keys::on() { swap_keys::keystroke(&event.keystroke) } else { event.keystroke.clone() };

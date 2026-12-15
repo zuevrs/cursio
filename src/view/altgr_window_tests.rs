@@ -2,9 +2,11 @@
 //! AltGr as Windows sends it: Control and Alt held together, with the key and the character that the layout makes of it (`@` and `€` of a German
 //! keyboard, `ł` of a Polish one), and the system's word that the character is what is wanted (`prefer_character_input`). The press is the
 //! character. The pane leaves it to the text (`replace_text_in_range`, which the window does for a press that nobody took) and sends no bytes
-//! for it: a shell takes the Escape and the control code of a Control-Alt chord for a key, and never for the sign.
+//! for it: a shell takes the Escape and the control code of a Control-Alt chord for a key, and never for the sign. The same goes for the other presses that the system means for the text
+//! (the letters of a layout that the key does not say, and the accents that wait for a letter), for a program that asked to be told of every key.
 use super::ground_window_tests::Pane;
 use super::*;
+use crate::keymap::windows::as_a_pc;
 use gpui_kit::{Keystroke, Modifiers, PlatformInput, TestAppContext};
 
 fn both() -> Modifiers {
@@ -23,6 +25,16 @@ impl Pane {
             let focus = self.view.read(cx).focus.clone();
             window.focus(&focus, cx);
             !window.dispatch_event(PlatformInput::KeyDown(event), cx).propagate
+        })
+        .expect("the window is open")
+    }
+
+    /// A key is let go, as the window gets it from the system. Whether the pane took it.
+    fn release_is_taken(&self, cx: &mut TestAppContext, keystroke: Keystroke) -> bool {
+        cx.update_window(self.handle, |_, window, cx| {
+            let focus = self.view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            !window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx).propagate
         })
         .expect("the window is open")
     }
@@ -46,12 +58,36 @@ fn altgr_with_a_key_is_left_to_the_text_and_sends_no_bytes_of_a_chord(cx: &mut T
 }
 
 #[gpui_kit::test]
+fn the_release_of_an_altgr_key_is_left_alone_as_its_press_was(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 126, false);
+    // A program that asked for the codes of keys that are told apart (1) and for the release of each (2) hears of keys, and the character of AltGr is no key of its: the press was text and
+    // sent no code, so a release of Control, Alt and the letter would be told of a key that was never pressed.
+    pane.print(cx, "\x1b[=3;1u");
+    for (key, typed) in [("q", "@"), ("e", "\u{20ac}"), ("l", "\u{142}"), ("7", "{")] {
+        assert!(!pane.press_is_taken(cx, altgr(key, typed)), "AltGr and {key}: the press goes on to the text");
+        assert!(!pane.release_is_taken(cx, altgr(key, typed).keystroke), "AltGr and {key}: the release is not taken either");
+    }
+    let sent = pane.asked_to_send(cx);
+    assert!(sent.is_empty(), "no bytes are sent for the press or the release of what AltGr types, and these were: {sent:?}");
+}
+
+#[gpui_kit::test]
 fn control_and_alt_with_a_key_that_types_nothing_is_still_the_chord_a_program_hears(cx: &mut TestAppContext) {
     let pane = Pane::open(cx, 124, false);
     // A keyboard with no AltGr key: the press has no text, and is the Escape and the control code that a pane has always sent for it.
     let chord = KeyDownEvent { keystroke: Keystroke { modifiers: both(), key: "q".to_string(), key_char: None }, is_held: false, prefer_character_input: false };
     assert!(pane.press_is_taken(cx, chord), "the pane takes the chord");
     assert_eq!(pane.asked_to_send(cx), vec![b"\x1b\x11".to_vec()]);
+}
+
+#[gpui_kit::test]
+fn a_chord_of_control_and_alt_that_types_nothing_is_told_with_its_release_to_a_program_that_asked(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 127, false);
+    pane.print(cx, "\x1b[=3;1u");
+    let chord = Keystroke { modifiers: both(), key: "q".to_string(), key_char: None };
+    assert!(pane.press_is_taken(cx, KeyDownEvent { keystroke: chord.clone(), is_held: false, prefer_character_input: false }), "the pane takes the chord");
+    assert!(pane.release_is_taken(cx, chord), "and its release");
+    assert_eq!(pane.asked_to_send(cx), vec![b"\x1b[113;7u".to_vec(), b"\x1b[113;7:3u".to_vec()]);
 }
 
 #[gpui_kit::test]
@@ -65,4 +101,51 @@ fn the_character_of_altgr_is_what_the_pane_sends_when_the_window_hands_the_press
     })
     .expect("the window is open");
     assert_eq!(pane.asked_to_send(cx), vec![b"@".to_vec()]);
+}
+
+/// A press as Windows gives it: `key` is the key by its virtual key (a Latin letter whatever the layout types), `typed` what the layout types with it.
+fn typing(key: &str, typed: &str, shift: bool) -> Keystroke {
+    Keystroke { modifiers: Modifiers { shift, ..Modifiers::none() }, key: key.to_string(), key_char: Some(typed.to_string()) }
+}
+
+fn pressed(keystroke: Keystroke, prefer_character_input: bool) -> KeyDownEvent {
+    KeyDownEvent { keystroke, is_held: false, prefer_character_input }
+}
+
+#[gpui_kit::test]
+fn the_letters_of_a_layout_that_its_key_does_not_say_are_left_to_the_text_and_so_are_their_releases(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 128, false);
+    // A program that asked for codes that are told apart (1), for the release of each key (2) and for every key as a code (8).
+    pane.print(cx, "\x1b[=11;1u");
+    // The keys of `ф`, `Ф` and `й` of a Russian keyboard: Windows names each by its virtual key, which is `a` or `q`, and the layout types the letter.
+    for (key, typed, shift) in [("a", "\u{444}", false), ("a", "\u{424}", true), ("q", "\u{439}", false)] {
+        let keystroke = typing(key, typed, shift);
+        assert!(!as_a_pc(|| pane.press_is_taken(cx, pressed(keystroke.clone(), false))), "{typed} on the key of {key}: the press goes on to the text");
+        assert!(!as_a_pc(|| pane.release_is_taken(cx, keystroke)), "{typed} on the key of {key}: the release is no key's that the program was told of");
+    }
+    let sent = pane.asked_to_send(cx);
+    assert!(sent.is_empty(), "no code is sent for the letters of the layout, and these were: {sent:?}");
+    // The same program, with a key of English: told as a code, and its release.
+    let english = typing("a", "a", false);
+    assert!(as_a_pc(|| pane.press_is_taken(cx, pressed(english.clone(), false))), "the pane takes the press of a letter that its key says");
+    assert!(as_a_pc(|| pane.release_is_taken(cx, english)), "and its release");
+    assert_eq!(pane.asked_to_send(cx), vec![b"\x1b[97u".to_vec(), b"\x1b[97;1:3u".to_vec()]);
+}
+
+#[gpui_kit::test]
+fn an_accent_that_waits_for_its_letter_goes_to_the_text_also_when_a_program_asked_for_every_key(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 129, false);
+    // A program that asked for codes that are told apart (1) and for every key as a code (8).
+    pane.print(cx, "\x1b[=9;1u");
+    // The `^` of a German keyboard and the `´` of a Spanish one, as Windows says a dead key: the key and the accent that it types, and the word that the press is for the text.
+    for (key, accent) in [("^", "^"), ("\u{b4}", "\u{b4}")] {
+        assert!(!as_a_pc(|| pane.press_is_taken(cx, pressed(typing(key, accent, false), true))), "the dead key {key}: the press goes on to the text, which keeps the accent for the letter");
+        // The letter that comes of it: the key says `a`, and the press types the letter with the accent.
+        assert!(!as_a_pc(|| pane.press_is_taken(cx, pressed(typing("a", "\u{e2}", false), false))), "the letter that the accent makes goes to the text as well");
+    }
+    let sent = pane.asked_to_send(cx);
+    assert!(sent.is_empty(), "no code is sent for an accent or for the letter that it makes, and these were: {sent:?}");
+    // The same program, with a key that is no accent: told as a code.
+    assert!(as_a_pc(|| pane.press_is_taken(cx, pressed(typing("e", "e", false), false))), "the pane takes the press of an `e`");
+    assert_eq!(pane.asked_to_send(cx), vec![b"\x1b[101u".to_vec()]);
 }

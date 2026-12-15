@@ -218,6 +218,10 @@ fn kitty(ks: &Keystroke, mode: TermMode, option_as_meta: bool, event: Event) -> 
     let (Some(typed), None) = (chars.next(), chars.next()) else {
         return None;
     };
+    // What a press types is text for the input method also when the key does not say it (`types_other_than_its_key`), as it is for a program that did not ask for every key.
+    if !m.control && !m.alt && !m.platform && crate::os_words::windows_keys() && types_other_than_its_key(ks) {
+        return None;
+    }
     if m.alt && is_dead(ks) {
         return None;
     }
@@ -292,6 +296,15 @@ fn types_beside_its_key(ks: &Keystroke) -> bool {
     let Some(typed) = ks.key_char.as_deref().and_then(single) else { return false };
     let named = if ks.key == "space" { Some(' ') } else { single(&ks.key) };
     named.is_some_and(|named| !named.to_lowercase().eq(typed.to_lowercase()))
+}
+
+/// Whether a press types a character that its key does not say, as a PC gives it: Windows names a key by its virtual key, and that is the Latin letter on every layout. The key of `ф` says
+/// `a`, the key that an accent was put on says its letter (`a` for `â`), and the space that ends an accent says a space and types the accent. Such a press is text, and it has to reach the input
+/// method: the system makes the letter of an accent and the key after it only of presses that went there, and a program that is told `a` for `ф` types an `a`.
+fn types_other_than_its_key(ks: &Keystroke) -> bool {
+    let Some(typed) = ks.key_char.as_deref() else { return false };
+    let says = if ks.key == "space" { " " } else { ks.key.as_str() };
+    single(says).is_some() && !typed.chars().flat_map(char::to_lowercase).eq(says.chars().flat_map(char::to_lowercase))
 }
 
 /// The accents a dead key types by itself: acute, circumflex, tilde, diaeresis, grave, breve, dot, ring, double acute,
@@ -880,6 +893,9 @@ mod agents_tests;
 
 #[cfg(test)]
 mod layout_tests;
+
+#[cfg(test)]
+mod windows_text_tests;
 
 // What a Control-C is told as after a program that died with its keyboard flags on: the emulator of `osc` and the encoding of a key here, read together.
 #[cfg(all(test, feature = "gui"))]
