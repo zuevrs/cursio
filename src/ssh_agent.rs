@@ -91,6 +91,7 @@ const LAUNCH_SERVICE_WITHIN: std::time::Duration = std::time::Duration::from_sec
 
 /// The socket that `program` (`launchctl`) says `SSH_AUTH_SOCK` is for the person who is logged in: none when it says nothing, fails, or does not answer within `within` (it is ended then, and
 /// whatever it started).
+#[cfg(any(not(test), unix))] // a test of it runs only where there is a Unix program to stand in
 fn launch_service_says(program: &std::path::Path, within: std::time::Duration) -> Option<String> {
     let (ok, said, _) = crate::catalogue::output_of_binary_within_up_to(program, &["getenv", "SSH_AUTH_SOCK"], within, 4096)?;
     Some(said.trim().to_string()).filter(|path| ok && !path.is_empty())
