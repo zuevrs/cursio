@@ -1975,6 +1975,22 @@ fn png_weight(width: usize, height: usize, channels: usize) -> usize {
     raw.saturating_add(63).saturating_add(5 * raw.div_ceil(65_535).max(1))
 }
 
+/// What the head of a file says it is, among the kinds of picture that go inside a message (`wire::mime_of`: PNG, JPEG, GIF and WebP), as the mime type that names it; none for anything else, whatever
+/// the file is called. The first four bytes of a PNG are enough: no text begins with them.
+pub(super) fn picture_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG") {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("image/gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice()) {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
 /// A smaller copy of a picture, to go in the request in the place of the picture itself (`file_block`): the same picture with its sides taken down by one factor, as a PNG that weighs no more than
 /// `bound` bytes. Each pixel of the copy is the average of the pixels that it stands for, so that the letters of a screenshot are still letters, and what was clear stays clear. The copy is written with no
 /// compression, which is why its weight is known before it is made (three bytes a pixel, four where something of the picture is not opaque); the picture itself is not touched. None where this

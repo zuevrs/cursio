@@ -1120,7 +1120,15 @@ impl Render for PicturePreview {
             )
             .into_any_element()
         } else {
-            img(crate::picture_cache::source(self.path.clone())).w(px(280.0)).h(px(200.0)).shaped(Form::Chip).object_fit(ObjectFit::Contain).into_any_element()
+            // A file that has the name of a picture and is none (a pointer of Git LFS, a page that a download saved under that name) says so, and is not an empty box.
+            let theme = self.theme;
+            img(crate::picture_cache::source(self.path.clone()))
+                .w(px(280.0))
+                .h(px(200.0))
+                .shaped(Form::Chip)
+                .object_fit(ObjectFit::Contain)
+                .with_fallback(move || div().w(px(280.0)).py(px(S1)).text_size(px(META)).text_color(dim(theme)).child(tr!("The picture could not be drawn")).into_any_element())
+                .into_any_element()
         };
         // The gap from the pointer is part of what a tooltip is given (see `widgets::Tip`).
         div().p(px(12.0)).child(

@@ -5,7 +5,7 @@
 
 use super::*;
 
-/// The first bytes of a PNG: the engine looks at the name and the size of a file, not at what is in it.
+/// The first bytes of a PNG: the engine looks at the name and the size of a file, and at its first bytes (`dialect::picture_mime`), not at the rest of it.
 const PNG: [u8; 4] = [0x89, b'P', b'N', b'G'];
 
 /// A picture in a folder of this run's own, and its path as the window says it.

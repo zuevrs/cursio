@@ -1488,3 +1488,5 @@ mod mode_switch;
 mod undone_note;
 // `Restart agent` (`chat::Input::RestartAgent`): the order of the steps, and the agent that cannot go back to its conversation says so before anything is lost (`restart_agent.rs`).
 mod restart_agent;
+// A file that is called a picture and is none goes as a link, and a picture goes as the kind that its bytes say (`file_block`, `dialect::picture_mime`).
+mod picture_not_a_picture;

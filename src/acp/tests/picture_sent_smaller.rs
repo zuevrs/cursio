@@ -22,14 +22,14 @@ fn side_for(part: f64) -> u32 {
 }
 
 /// The picture as a file in a folder of this run's own, and its path as the window says it.
-fn file_of(folder: &str, bytes: &[u8]) -> String {
+pub(super) fn file_of(folder: &str, bytes: &[u8]) -> String {
     let path = crate::testkit::scratch::fresh(folder).join("shot.png");
     std::fs::write(&path, bytes).unwrap();
     path.to_string_lossy().into_owned()
 }
 
 /// An agent that is up and idle and takes pictures.
-fn up_taking_pictures() -> Talk {
+pub(super) fn up_taking_pictures() -> Talk {
     let mut talk = Talk::new(chatty());
     up_with(&mut talk, json!({"promptCapabilities": {"image": true}}));
     talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
@@ -38,7 +38,7 @@ fn up_taking_pictures() -> Talk {
 }
 
 /// The `image` blocks of the one prompt that went to the agent, as the picture each carries: its mime type and its bytes.
-fn pictures_sent(talk: &Talk) -> Vec<(String, Vec<u8>)> {
+pub(super) fn pictures_sent(talk: &Talk) -> Vec<(String, Vec<u8>)> {
     let prompts: Vec<&Value> = talk.sent.iter().filter(|frame| frame["method"] == "session/prompt").map(|frame| &frame["params"]["prompt"]).collect();
     assert_eq!(prompts.len(), 1, "one prompt went, of {} frames", talk.sent.len());
     prompts[0]

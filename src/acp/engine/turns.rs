@@ -1393,7 +1393,7 @@ impl Engine {
         let name = file.file_name()?.to_string_lossy().into_owned();
         let size = std::fs::metadata(file).ok().filter(|meta| meta.is_file())?.len();
         let mime = mime_of(&name);
-        let link = |takes: dialect::Takes| {
+        let link = |takes: dialect::Takes, mime: Option<&str>| {
             if !takes.link_keeps_address {
                 return json!({"type": "text", "text": format!("Attached file: {path}")});
             }
@@ -1405,25 +1405,29 @@ impl Engine {
         };
         match dialect::shape_of(mime, size, file.starts_with(chat::context_dir()), takes) {
             dialect::Shape::Left => None,
-            dialect::Shape::Image if !pictures.take(size) => Some(link(takes)),
+            dialect::Shape::Image if !pictures.take(size) => Some(link(takes, mime)),
             dialect::Shape::Image => match std::fs::read(file) {
                 Ok(bytes) => {
+                    // What the bytes are decides, and not the name: a file that is called a picture and is none (a pointer of Git LFS, a page of an error that a download saved under the name
+                    // of a picture, an empty file) goes as the file that it is, for a service behind an agent can refuse the whole request for one picture that it cannot read, and a message
+                    // that is kept in the history is sent again with every turn after it. A picture that is of another kind than its name says goes as the kind that it is.
+                    let Some(kind) = dialect::picture_mime(&bytes) else { return Some(link(takes, None)) };
                     // One large picture must not fail the whole turn: a picture over what is sent as it is (`dialect::MOST_PICTURE_SENT`) goes as a smaller copy of itself, in this request only.
                     // The file, and what the window shows of it, are the picture that the person sent. A picture that cannot be made smaller goes as it is.
                     let smaller = if bytes.len() as u64 > dialect::MOST_PICTURE_SENT { dialect::smaller_picture(&bytes, dialect::MOST_PICTURE_SENT) } else { None };
                     let (bytes, mime) = match smaller {
                         Some(smaller) => (smaller, "image/png"),
-                        None => (bytes, mime.unwrap_or("image/png")),
+                        None => (bytes, kind),
                     };
                     Some(json!({"type": "image", "data": crate::mcp::base64(&bytes), "mimeType": mime}))
                 }
-                Err(_) => Some(link(takes)),
+                Err(_) => Some(link(takes, mime)),
             },
             dialect::Shape::Embedded => match std::fs::read_to_string(file) {
                 Ok(text) => Some(json!({"type": "resource", "resource": {"uri": file_uri(file), "mimeType": mime.unwrap_or("text/plain"), "text": text}})),
-                Err(_) => Some(link(takes)),
+                Err(_) => Some(link(takes, mime)),
             },
-            dialect::Shape::Link | dialect::Shape::Path => Some(link(takes)),
+            dialect::Shape::Link | dialect::Shape::Path => Some(link(takes, mime)),
         }
     }
 
