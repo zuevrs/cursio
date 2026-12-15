@@ -229,6 +229,15 @@ fn git_transport(line: &str) -> Option<Unreachable> {
     (rest.starts_with("could not resolve hostname") || down).then_some(Unreachable::Network)
 }
 
+/// Whether what a failed git printed has a line in the shape that git or ssh gives to a connection that did not come about (`git_transport`): a push, a
+/// pull or a fetch over ssh that timed out or was refused, or over https that could not connect. The shape is read, not a bare word, so a branch called
+/// `connection refused` is a branch; a certificate that was not accepted is not the network and says so another way.
+pub(super) fn git_could_not_connect(said: &str) -> bool {
+    said.lines().map(str::trim).any(|line| git_transport(line) == Some(Unreachable::Network))
+}
+
+#[cfg(test)]
+mod git_connect_tests;
 #[cfg(test)]
 mod huge_waits_tests;
 #[cfg(test)]

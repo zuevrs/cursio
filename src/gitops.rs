@@ -641,7 +641,7 @@ fn known(said: &str, code: Option<i32>) -> Option<Error> {
         "terminal prompts disabled",
     ]) {
         Error::Auth { output: output() }
-    } else if has(&["could not resolve host", "network is unreachable", "connection timed out", "could not connect to server"]) {
+    } else if has(&["could not resolve host", "network is unreachable", "connection timed out", "could not connect to server"]) || network::git_could_not_connect(said) {
         Error::Offline { output: output() }
     } else {
         let _ = code;
