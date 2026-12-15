@@ -54,7 +54,15 @@ pub(super) fn is_label(choice: &Choice, detail: Option<&SharedString>) -> bool {
 /// Whether the second line of a row of this kind is the folders that hold a file or a folder. A long one is cut in the middle and not at its end: the folder nearest the name is what tells two of
 /// one name apart, and the end is where it is.
 pub(super) fn is_path(choice: &Choice) -> bool {
-    matches!(choice, Choice::File(_) | Choice::Text { head: true, .. } | Choice::RecentDirectory(_) | Choice::GoToFolder(_))
+    matches!(
+        choice,
+        Choice::File(_)
+            | Choice::Text { head: true, .. }
+            | Choice::RecentDirectory(_)
+            | Choice::GoToFolder(_)
+            | Choice::OpenFolder(_)
+            | Choice::RecentPath(_)
+    )
 }
 
 impl Line {

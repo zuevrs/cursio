@@ -15,7 +15,10 @@ fn the_folders_of_a_file_are_a_place_and_no_other_second_line_is() {
     assert!(!rows::is_path(&line), "a line of a file's text is code and not a place");
     let folder = std::path::Path::new("/project/src");
     assert!(rows::is_path(&Entry::recent_directory(folder, "/project").choice));
-    assert!(rows::is_path(&Choice::GoToFolder(folder.to_path_buf())));
+    // The lists of a folder to go to, to open in a tab and to insert as a path are made by one builder and say their folders alike.
+    for entry in [Entry::folder_to_go_to(folder, "/project"), Entry::folder_to_open(folder, "/project"), Entry::recent_path(path, "/project/src/lib", false)] {
+        assert!(rows::is_path(&entry.choice), "{:?} has the folders that hold it on its second line", entry.choice);
+    }
     for choice in [Choice::History("ls".into()), Choice::Tab(0), Choice::Pane(1), Choice::Prefix(Narrow::Files)] {
         assert!(!rows::is_path(&choice), "{choice:?} says something else on its second line");
     }
