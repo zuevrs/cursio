@@ -206,6 +206,11 @@ impl Workspace {
         self.update_ends_a_program(cx) && self.alive_in(&self.panes_to_end(), cx) > 0
     }
 
+    /// What holds the panes of this window (`Session::holder`): where it is the window itself, they end with it.
+    pub fn session_holder(&self) -> crate::session::Holder {
+        self.session.holder()
+    }
+
     /// Every pane that `Quit and End All Panes` ends in this window: the panes of the tabs (the floating ones too) and the ones in the pile.
     fn panes_to_end(&self) -> Vec<PaneId> {
         self.tabs.iter().flat_map(|tab| self.float.panes(tab)).chain(self.parked_panes.iter().copied()).collect()

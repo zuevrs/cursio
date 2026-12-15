@@ -207,6 +207,9 @@ mod quick_terminal_secure_tests;
 // Quit asks once while a program runs in the Quick Terminal's shell, which the end of the app hangs up on.
 #[cfg(all(test, feature = "offscreen"))]
 mod quick_terminal_quit_tests;
+// Where no server holds the panes, closing the window and quitting ask before they end them.
+#[cfg(all(test, feature = "offscreen"))]
+mod no_server_close_tests;
 // A yes that was given in a row of the settings is an answer: the window does not ask it again, and it opens the app again only where it has the way.
 #[cfg(all(test, feature = "offscreen"))]
 mod end_asked_tests;
@@ -308,6 +311,12 @@ impl EndAsked {
     fn opens_again(self) -> bool {
         self == EndAsked::AnsweredToOpenAgain
     }
+}
+
+/// Whether a quit, or the close of a window, ends the programs of its panes where a person is there to be asked: the window holds the panes alone (no server kept them: `Holder::ThisWindow`,
+/// `connect_or_inside`) and nobody scripted the run. Where a server holds them they outlive the window and the app, and nothing is asked.
+fn ends_the_panes(holder: &crate::session::Holder, scripted: bool) -> bool {
+    !scripted && *holder == crate::session::Holder::ThisWindow
 }
 
 /// How long the row that was answered has to draw what it says before the panes end: the end waits for the server, up to ten seconds, and draws nothing while it does.
@@ -2352,10 +2361,17 @@ impl Shell {
     }
 
     fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.quit_waits_for_the_panel(cx) {
+        // Where no server kept the panes they end with the app, and Quit is `Quit and End All Panes` for them: it asks as that command does, in ONE question that names the panel's program too.
+        let waits = if self.ends_the_panes(cx) { self.asks_before_ending(EndAsked::ByCommand, cx) } else { self.quit_waits_for_the_panel(cx) };
+        if waits {
             return;
         }
         self.quit_now(window, cx);
+    }
+
+    /// Whether a quit, or the close of this window, ends the programs of its panes where a person is there to be asked (`ends_the_panes`).
+    fn ends_the_panes(&self, cx: &gpui_kit::App) -> bool {
+        ends_the_panes(&self.local().read(cx).session_holder(), self.scripted)
     }
 
     /// The end of the app, with no question put: what `quit` does once nothing holds it back, and what the quit of an update does, whose card asked about the panel's program before it moved anything.
@@ -2433,6 +2449,11 @@ impl Shell {
     /// The window is being closed: what is kept is written down first. A
     /// window that is always at hand is only sent away.
     pub fn closing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // Where no server holds the panes of this window they end with it, and a person who closes it is asked as `Quit and End All Panes` asks: the first press says what ends and the window
+        // stays, the same press again closes it. A window that is always at hand is only hidden, and nothing ends.
+        if !self.resident && self.ends_the_panes(cx) && self.asks_before_ending(EndAsked::ByCommand, cx) {
+            return false;
+        }
         // The settings window goes with the window it changes (it is put away with what a person kept in it, as when it is closed): a window that stays at hand is sent away
         // and the settings with it.
         self.put_the_settings_away(window, cx);
