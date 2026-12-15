@@ -699,6 +699,14 @@ impl WelcomeView {
         self.set_choice(Choice::Nobody, cx);
     }
 
+    /// What Continue would change for the choice and the switch as they stand, with nothing written: the plan that the press writes by, read through the dry runs of the writers
+    /// (`welcome::choice::changes`). Built for the tests until the screen that asks calls it.
+    #[cfg(test)]
+    pub fn planned_changes(&self) -> Vec<crate::testkit::welcome::choice::Changes> {
+        let places = self.places.clone().unwrap_or_else(Places::current);
+        crate::testkit::welcome::choice::changes(&self.choice.plan(&self.rows, self.on), &places)
+    }
+
     #[cfg(test)]
     fn set_choice(&mut self, choice: Choice, cx: &mut Context<Self>) {
         if self.choice != choice {

@@ -262,12 +262,21 @@ pub fn take_out(agent: Agent) -> (Vec<String>, Option<String>) {
     change(agent, "uninstall")
 }
 
+/// What `set_up` would change, said and not done: the same file in the same place, and nothing written. An agent that tells Cursio how it is by itself has nothing to set up and nothing to say.
+pub fn would_set_up(agent: Agent) -> (Vec<String>, Option<String>) {
+    would(agent, "install")
+}
+
 /// What `take_out` would change, said and not done.
 pub fn would_take_out(agent: Agent) -> (Vec<String>, Option<String>) {
+    would(agent, "uninstall")
+}
+
+fn would(agent: Agent, verb: &str) -> (Vec<String>, Option<String>) {
     if agent.tells_by_itself() {
         return (Vec::new(), None);
     }
-    install::would_change_for("uninstall", agent.word())
+    install::would_change_for(verb, agent.word())
 }
 
 fn change(agent: Agent, verb: &str) -> (Vec<String>, Option<String>) {

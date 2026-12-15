@@ -1,11 +1,13 @@
 //! What a press of Continue writes, for a chosen agent, in a home of the test's own: the whole home is read before and after (every file, link and folder, with what it holds), and what
-//! changed is compared with what the choice names. The writer is the real one (`agents_page::change`, what the Set up switch of Settings, Agents runs), the rows are stand-ins, no
-//! program is run and nothing outside the test's home is read or written: a `Places::under` home has its own library and its own folder for each agent.
+//! changed is compared with what the choice names, and with what the preview (`choice::changes`) said before the press. The writer is the real one (`agents_page::change`, what the Set up
+//! switch of Settings, Agents runs), the rows are stand-ins, no program is run and nothing outside the test's home is read or written: a `Places::under` home has its own library and its own
+//! folder for each agent.
 
-use super::choice::{self, Choice};
+use super::choice::{self, Choice, changes};
 use super::{Agent, Standing};
 use crate::firstrun::{Probe, Row};
-use crate::settings_ui::agents_page::{self, Places};
+use crate::library_skills;
+use crate::settings_ui::agents_page::{self, Places, Put, PutKind};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -214,5 +216,144 @@ fn a_chosen_agent_that_cannot_be_written_for_fails_alone_and_leaves_every_other_
     assert_eq!(fixture.strays(Agent::Claude, &touched), Vec::<String>::new(), "{touched:?}");
     // The adapters that go with the plan are the chosen agent's, failed or not.
     assert_eq!(Choice::Agent(Agent::Claude).plan(&fixture.rows, true).adapters(), [Agent::Claude.spec().key]);
+    finish(&fixture.home);
+}
+
+/// A path of `home` as `snapshot` and `changed` say it.
+fn rel(home: &Path, place: &Path) -> String {
+    place.strip_prefix(home).unwrap().to_string_lossy().into_owned()
+}
+
+#[test]
+fn the_preview_writes_nothing_and_the_press_writes_what_it_named_and_no_more() {
+    for chosen in [Agent::Claude, Agent::Codex, Agent::Gemini] {
+        let fixture = fixture(&format!("preview-{}", chosen.word()));
+        let plan = Choice::Agent(chosen).plan(&fixture.rows, true);
+        let before = snapshot(&fixture.home);
+        let shown = changes(&plan, &fixture.places);
+        assert_eq!(snapshot(&fixture.home), before, "{}: a preview writes nothing", chosen.title());
+        assert_eq!(shown.len(), 1, "{}: one entry, for the agent that was chosen: {shown:?}", chosen.title());
+        let put = &shown[0].put;
+        assert_eq!(shown[0].agent, chosen);
+        assert!(put.trouble.is_empty() && !put.left_alone, "{}: {put:?}", chosen.title());
+        assert!(put.puts.iter().all(|each| each.agent == chosen), "{}: nothing is written in the folder of another agent: {put:?}", chosen.title());
+        assert!(put.puts.iter().any(|each| each.kind == PutKind::Hooks), "{}: its hooks go in: {put:?}", chosen.title());
+
+        let (written, touched) = fixture.press(Choice::Agent(chosen), &[]);
+        assert_eq!(written.done, [chosen], "{written:?}");
+        // What the preview named is what the press made: every place that it gave.
+        let named: Vec<String> = put.puts.iter().filter_map(|each| each.place.as_deref()).map(|place| rel(&fixture.home, place)).collect();
+        for place in &named {
+            assert!(touched.contains(place), "{}: the preview named {place} and the press did not make it: {touched:?}", chosen.title());
+        }
+        // And what the press touched is in the preview: a place it named, a folder that holds one, or a file that a line of the writer's own dry run says (Codex is told to trust its hooks in
+        // a second file of its own). The library is Cursio's own.
+        let words: String = put.puts.iter().flat_map(|each| each.says.iter()).cloned().collect::<Vec<_>>().join("\n");
+        for path in touched.iter().filter(|path| !Path::new(path).starts_with("library")) {
+            let name = Path::new(path).file_name().unwrap().to_string_lossy();
+            let said = named.contains(path) || named.iter().any(|place| Path::new(place).starts_with(path)) || words.contains(&*name);
+            assert!(said, "{}: the press touched {path} and the preview did not say so: {put:?}", chosen.title());
+        }
+        finish(&fixture.home);
+    }
+}
+
+#[test]
+fn the_changes_of_a_plan_are_for_its_agents_alone_and_agree_with_what_it_fetches_and_says() {
+    let fixture = fixture("agree");
+    for choice in [Choice::Everyone, Choice::Agent(Agent::Codex), Choice::Agent(Agent::Pi), Choice::Agent(Agent::Cursor), Choice::Nobody] {
+        let plan = choice.plan(&fixture.rows, true);
+        let shown = changes(&plan, &fixture.places);
+        assert_eq!(shown.iter().map(|each| each.agent).collect::<Vec<_>>(), plan.agents(), "{choice:?}");
+        assert_eq!(shown.iter().filter_map(|each| each.adapter).collect::<Vec<_>>(), plan.adapters(), "{choice:?}");
+        assert_eq!(shown.iter().any(|each| each.note), plan.note(), "{choice:?}");
+    }
+    // The switch turned off plans nothing for any choice, so there is nothing to show.
+    assert!(changes(&Choice::Agent(Agent::Codex).plan(&fixture.rows, false), &fixture.places).is_empty());
+    finish(&fixture.home);
+}
+
+#[test]
+fn an_agent_that_has_not_made_its_folder_yet_is_previewed_with_its_folders_made_first() {
+    let (home, places) = home_of("no-folder");
+    let rows = vec![ready(Agent::Claude)];
+    let folder = folder_in(&home, Agent::Claude);
+    assert!(!folder.exists(), "the person has not started Claude Code yet");
+    let plan = Choice::Agent(Agent::Claude).plan(&rows, true);
+    let shown = changes(&plan, &places);
+    let skills = places.folders.skills_dir(crate::library::Agent::Claude).unwrap();
+    let steps: Vec<(PutKind, Option<PathBuf>)> = shown[0].put.puts.iter().map(|each| (each.kind, each.place.clone())).collect();
+    assert_eq!(steps[..3], [(PutKind::Folder, Some(folder.clone())), (PutKind::Folder, Some(skills.clone())), (PutKind::Link, Some(skills.join("cursio")))], "{steps:?}");
+    assert!(matches!(&steps[3..], [(PutKind::Hooks, Some(file))] if file.starts_with(&folder)), "{steps:?}");
+    assert!(!folder.exists(), "the preview made nothing");
+
+    let before = snapshot(&home);
+    let written = choice::write(&plan, &[], |agent| agents_page::change(&places, agent, false));
+    assert_eq!(written.done, [Agent::Claude], "{written:?}");
+    let touched = changed(&before, &snapshot(&home));
+    for place in steps.iter().filter_map(|(_, place)| place.as_deref()) {
+        assert!(std::fs::symlink_metadata(place).is_ok(), "{} was named and is there now: {touched:?}", place.display());
+    }
+    finish(&home);
+}
+
+#[test]
+fn a_skill_of_the_agents_own_in_the_place_is_left_alone_in_the_preview_and_the_press_and_the_hooks_go_in() {
+    let fixture = fixture("own-skill");
+    let skills = fixture.places.folders.skills_dir(crate::library::Agent::Claude).unwrap();
+    std::fs::create_dir_all(skills.join("cursio")).unwrap();
+    std::fs::write(skills.join("cursio/SKILL.md"), "mine").unwrap();
+    let plan = Choice::Agent(Agent::Claude).plan(&fixture.rows, true);
+    let shown = changes(&plan, &fixture.places);
+    let put = &shown[0].put;
+    assert!(put.left_alone && put.trouble.is_empty(), "{put:?}");
+    assert!(matches!(&put.puts[..], [Put { kind: PutKind::Hooks, .. }]), "only the hooks go in: {put:?}");
+    let (written, touched) = fixture.press(Choice::Agent(Agent::Claude), &[]);
+    assert_eq!(written.done, [Agent::Claude], "{written:?}");
+    assert_eq!(std::fs::read_to_string(skills.join("cursio/SKILL.md")).unwrap(), "mine");
+    assert_eq!(fixture.strays(Agent::Claude, &touched), Vec::<String>::new(), "{touched:?}");
+    let skills = rel(&fixture.home, &skills);
+    assert!(!touched.iter().any(|path| Path::new(path).starts_with(&skills)), "nothing in the folder of skills: {touched:?}");
+    finish(&fixture.home);
+}
+
+#[test]
+fn choosing_claude_code_says_that_opencodes_own_link_goes_and_that_is_the_only_write_outside_its_folder() {
+    let fixture = fixture("give-way");
+    let opencode = crate::library::Agent::OpenCode;
+    std::fs::create_dir_all(fixture.places.folders.folder(opencode)).unwrap();
+    // OpenCode was set up before, alone: it has a link of its own.
+    let names = ["cursio".to_string()];
+    let earlier = library_skills::skills_plan(&fixture.places.library, opencode, &fixture.places.folders, &names, false);
+    assert!(library_skills::apply(&earlier).iter().all(|line| !line.bad), "{:?}", earlier.steps);
+    let link = fixture.places.folders.skills_dir(opencode).unwrap().join("cursio");
+    assert!(std::fs::symlink_metadata(&link).is_ok(), "OpenCode has its own link");
+
+    let plan = Choice::Agent(Agent::Claude).plan(&fixture.rows, true);
+    let shown = changes(&plan, &fixture.places);
+    let elsewhere: Vec<&Put> = shown[0].put.puts.iter().filter(|each| each.agent != Agent::Claude).collect();
+    assert_eq!(elsewhere.len(), 1, "{:?}", shown[0].put);
+    assert_eq!((elsewhere[0].agent, elsewhere[0].kind, elsewhere[0].place.as_deref()), (Agent::OpenCode, PutKind::Unlink, Some(link.as_path())));
+
+    let (written, touched) = fixture.press(Choice::Agent(Agent::Claude), &[]);
+    assert_eq!(written.done, [Agent::Claude], "{written:?}");
+    assert!(std::fs::symlink_metadata(&link).is_err(), "OpenCode's own link is gone: it reads Claude Code's");
+    assert_eq!(fixture.strays(Agent::Claude, &touched), [rel(&fixture.home, &link)], "the link that the preview said, and nothing else outside Claude Code's folder and the library");
+    finish(&fixture.home);
+}
+
+#[test]
+fn a_window_that_keeps_its_data_apart_previews_nothing_and_says_what_the_press_says() {
+    let fixture = fixture("trial");
+    let places = Places::trial_under(&fixture.home.join("data"), &fixture.home);
+    let plan = Choice::Agent(Agent::Claude).plan(&fixture.rows, true);
+    let shown = changes(&plan, &places);
+    assert!(shown[0].put.puts.is_empty(), "{:?}", shown[0].put);
+    assert!(!shown[0].put.trouble.is_empty());
+    assert_eq!(shown[0].put.trouble, agents_page::change(&places, Agent::Claude, false), "the preview says what the press says");
+    let before = snapshot(&fixture.home);
+    let written = choice::write(&plan, &[], |agent| agents_page::change(&places, agent, false));
+    assert_eq!(written.failed.len(), 1, "{written:?}");
+    assert_eq!(snapshot(&fixture.home), before, "such a window writes nothing in the folders of the agents");
     finish(&fixture.home);
 }

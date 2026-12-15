@@ -244,3 +244,54 @@ fn a_failed_write_keeps_the_choice_and_the_second_press_tries_that_agent_alone_a
     assert!(!fetched().is_empty() && fetched().iter().all(|key| *key == Agent::Claude.spec().key), "the adapter of the chosen agent, as often as it was asked for: {:?}", fetched());
     finish(&home);
 }
+
+/// What the card says that Continue would change for the choice and the switch as they stand, which writes nothing.
+#[cfg(unix)]
+fn planned(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> Vec<crate::testkit::welcome::choice::Changes> {
+    cx.update(|cx| view.read(cx).planned_changes())
+}
+
+/// The agents that Continue would change something for.
+#[cfg(unix)]
+fn planned_agents(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> Vec<Agent> {
+    planned(cx, view).iter().map(|each| each.agent).collect()
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_changes_that_are_shown_before_continue_are_the_ones_it_then_makes(cx: &mut TestAppContext) {
+    let (home, places, rows) = five_agents("preview");
+    let (_guard, handle, view) = welcome_window(cx, rows, Some(places), WIDE);
+    pick(cx, &view, Agent::Codex);
+    let shown = planned(cx, &view);
+    assert_eq!(shown.iter().map(|each| each.agent).collect::<Vec<_>>(), [Agent::Codex]);
+    assert!(written_for(&home).is_empty() && fetched().is_empty(), "showing what would change writes and fetches nothing");
+    assert_eq!(shown.iter().filter_map(|each| each.adapter).collect::<Vec<_>>(), [Agent::Codex.spec().key]);
+    click(cx, handle, &view, "welcome-next");
+    assert_eq!(written_for(&home), [Agent::Codex]);
+    assert_eq!(fetched(), [Agent::Codex.spec().key], "the adapter that was shown is the one that is fetched");
+    for place in shown[0].put.puts.iter().filter_map(|put| put.place.as_deref()) {
+        assert!(std::fs::symlink_metadata(place).is_ok(), "{} was shown and is there now", place.display());
+    }
+    finish(&home);
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn nothing_is_shown_as_changing_where_continue_would_write_nothing(cx: &mut TestAppContext) {
+    let (home, places, rows) = five_agents("preview-none");
+    let (_guard, handle, view) = welcome_window(cx, rows, Some(places), WIDE);
+    assert_eq!(planned_agents(cx, &view), [Agent::Claude, Agent::Codex, Agent::Gemini], "nothing is chosen yet: what Continue has always done");
+    pick(cx, &view, Agent::Pi);
+    assert!(planned_agents(cx, &view).is_empty(), "signed out: no other agent stands in");
+    pick(cx, &view, Agent::Cursor);
+    assert!(planned_agents(cx, &view).is_empty(), "not here: no other agent stands in");
+    pick(cx, &view, Agent::Gemini);
+    assert_eq!(planned_agents(cx, &view), [Agent::Gemini]);
+    click(cx, handle, &view, "welcome-switch");
+    assert!(planned_agents(cx, &view).is_empty(), "the switch turned off wins over the choice");
+    cx.update(|cx| view.update(cx, |view, cx| view.opt_out(cx)));
+    assert!(planned_agents(cx, &view).is_empty());
+    assert!(written_for(&home).is_empty() && fetched().is_empty());
+    finish(&home);
+}

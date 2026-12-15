@@ -407,16 +407,17 @@ impl Places {
 }
 
 impl Places {
-    /// What `change_hooks(agent, true)` would do, said and not done: the same file in the same place, and nothing written.
-    fn would_take_out_hooks(&self, agent: welcome::Agent) -> (Vec<String>, Option<String>) {
+    /// What `change_hooks(agent, remove)` would do, said and not done: the same file in the same place, and nothing written.
+    fn would_change_hooks(&self, agent: welcome::Agent, remove: bool) -> (Vec<String>, Option<String>) {
         if !self.throwaway {
-            return welcome::would_take_out(agent);
+            return if remove { welcome::would_take_out(agent) } else { welcome::would_set_up(agent) };
         }
+        let verb = if remove { "uninstall" } else { "install" };
         match (self.kept_other(agent), Who::try_from(crate::vendors::VendorId::from(agent))) {
-            (Some(folder), _) => crate::install::would_change_in_folder("uninstall", agent.spec().key, folder),
+            (Some(folder), _) => crate::install::would_change_in_folder(verb, agent.spec().key, folder),
             (None, Ok(who)) => match plugins::Which::from_word(agent.spec().key) {
-                Some(which) => plugins::command_in("uninstall", which, self.folders.folder(who), true),
-                None => crate::install::would_change_in_folder("uninstall", agent.spec().key, self.folders.folder(who)),
+                Some(which) => plugins::command_in(verb, which, self.folders.folder(who), true),
+                None => crate::install::would_change_in_folder(verb, agent.spec().key, self.folders.folder(who)),
             },
             _ => (Vec::new(), None),
         }
@@ -627,7 +628,7 @@ pub(super) fn take_out_look(places: &Places, agent: welcome::Agent) -> Vec<Strin
         }
     }
     if can_of(agent).hooks {
-        let (said, problem) = places.would_take_out_hooks(agent);
+        let (said, problem) = places.would_change_hooks(agent, true);
         // A dry run ends its line by saying that nothing was done: here that is what the page says in its own words.
         lines.extend(said.into_iter().map(|line| {
             let line = line.strip_suffix(" (nothing was written)").or_else(|| line.strip_suffix(" (nothing was removed)")).unwrap_or(&line).to_string();
@@ -639,6 +640,113 @@ pub(super) fn take_out_look(places: &Places, agent: welcome::Agent) -> Vec<Strin
         lines.push(tr!("Nothing would change.").to_string());
     }
     lines
+}
+
+/// What kind of thing a `Put` is.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PutKind {
+    /// A folder that is made.
+    Folder,
+    /// A link of Cursio's skill that is made, or made again where an older link led to a library that is gone.
+    Link,
+    /// A link of Cursio's skill that is taken away.
+    Unlink,
+    /// Cursio's hooks go into the agent's settings; for pi and OpenCode their extension.
+    Hooks,
+}
+
+/// One thing that Set up writes, found without writing it.
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Put {
+    /// Whose folder it is in: the agent that is set up, or OpenCode, the one other agent whose folder Set up of an agent writes in (`PutIn`).
+    pub agent: welcome::Agent,
+    pub kind: PutKind,
+    /// The folder, the link or the file. None for hooks that are not one file of the agent's folder (the extension of pi and OpenCode has a place of its own).
+    pub place: Option<PathBuf>,
+    /// What the writer's own dry run says of it, as it says it: the hooks only, for the folders and the links are the place.
+    pub says: Vec<String>,
+}
+
+/// What Set up would write for one agent: everything `change(places, agent, false)` does, in the order it does it. Every `Put` is in the agent's own folder but one: where OpenCode has its
+/// own link of the skill and Claude Code is set up, that link is taken away (OpenCode reads Claude Code's, `library_skills::Step::GiveWay`), and that `Put` is OpenCode's. A skill of the
+/// agent's own where the link would go is left alone and the hooks go in all the same (`left_alone`), and what would fail is in `trouble`, a line each, as `change` would say it. What is
+/// kept in Cursio's own library (the note that OpenCode was given the skill by Claude Code's link) is Cursio's and is no `Put`.
+#[cfg(test)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PutIn {
+    pub puts: Vec<Put>,
+    pub left_alone: bool,
+    pub trouble: Vec<String>,
+}
+
+/// The folders of `path` that are not there, the outermost first: the ones that `create_dir_all` would make.
+#[cfg(test)]
+fn missing_dirs(path: &std::path::Path) -> Vec<PathBuf> {
+    let mut missing: Vec<PathBuf> = path.ancestors().take_while(|each| !each.as_os_str().is_empty() && !each.exists()).map(PathBuf::from).collect();
+    missing.reverse();
+    missing
+}
+
+/// What `change(places, agent, false)` would do, said and not done: the folder that is made first, the plan of the skill (`library_skills`) and the dry run of the hooks, which are the
+/// code that the write runs, so that what is shown before the press and what the press writes cannot differ. Built for the tests until the screen that asks calls it
+/// (`welcome::choice::changes`).
+#[cfg(test)]
+pub(crate) fn would_put_in(places: &Places, agent: welcome::Agent) -> PutIn {
+    use library_skills::Step;
+    fn add(put: &mut PutIn, agent: welcome::Agent, kind: PutKind, place: &std::path::Path) {
+        put.puts.push(Put { agent, kind, place: Some(place.to_path_buf()), says: Vec::new() });
+    }
+    let mut put = PutIn::default();
+    // A window whose data folder is not the person's own writes nothing in the folders of the agents (`change`).
+    if places.trial {
+        put.trouble = left_alone(agent);
+        return put;
+    }
+    if let Some(who) = skill_agent(agent) {
+        // `change` makes the agent's folder first and plans the skill after, so the plan is asked as of an agent that has made it.
+        let folder = places.folders.folder(who);
+        for place in missing_dirs(folder) {
+            add(&mut put, agent, PutKind::Folder, &place);
+        }
+        let names = [SKILL.to_string()];
+        let plan = if !folder.is_dir() && who.spec().folder_is_its_own(folder) {
+            crate::testkit::library_skills::skills_plan_made(&places.library, who, &places.folders, &names)
+        } else {
+            library_skills::skills_plan(&places.library, who, &places.folders, &names, false)
+        };
+        put.left_alone = plan.left_alone();
+        // A skill of the agent's own where the link would go is no fault, and nothing of the plan is done then: only a fault of the plan is trouble.
+        if !put.left_alone {
+            put.trouble.extend(plan.text().into_iter().filter(|line| line.bad).map(|line| line.text));
+            for step in &plan.steps {
+                let (whose, kind, link) = match step {
+                    Step::Link { link, .. } | Step::Relink { link, .. } => (agent, PutKind::Link, link),
+                    Step::Unlink { link, .. } => (agent, PutKind::Unlink, link),
+                    Step::GiveWay { link, .. } => (welcome::Agent::OpenCode, PutKind::Unlink, link),
+                    Step::PutBack { link, .. } => (welcome::Agent::OpenCode, PutKind::Link, link),
+                    Step::Keep { .. } | Step::Refuse { .. } | Step::Cover { .. } | Step::Uncover { .. } => continue,
+                };
+                // A link is made in a folder that may not be there either: the folders of the link that are not, outermost first, and the ones of an earlier put are not said twice.
+                if kind == PutKind::Link {
+                    for place in link.parent().map(missing_dirs).unwrap_or_default() {
+                        if !put.puts.iter().any(|each| each.place.as_deref() == Some(place.as_path())) {
+                            add(&mut put, whose, PutKind::Folder, &place);
+                        }
+                    }
+                }
+                add(&mut put, whose, kind, link);
+            }
+        }
+    }
+    // The hooks go in after the skill, and only when the skill did not fail (`change`).
+    if can_of(agent).hooks && put.trouble.is_empty() {
+        let (says, problem) = places.would_change_hooks(agent, false);
+        put.puts.push(Put { agent, kind: PutKind::Hooks, place: places.hooks_file(agent), says });
+        put.trouble.extend(problem.map(|problem| format!("{}: {problem}", agent.title())));
+    }
+    put
 }
 
 /// What the line under a row asks for when it offers `Install hooks` or `Install extension`: the hooks, or the extension of pi and OpenCode, of this

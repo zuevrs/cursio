@@ -507,13 +507,25 @@ pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[
 /// The same for skills that a command is taking into the library itself (`pending`): a dry run says the links they would be given though the library does not
 /// have them yet.
 pub fn skills_plan_with(library: &Library, agent: Agent, folders: &Folders, names: &[String], remove: bool, pending: &[String]) -> Plan {
+    plan_for(library, agent, folders, names, remove, pending, false)
+}
+
+/// The plan of an agent whose own folder is made before the skill is linked (the first run makes it: `agents_page::change`). `folders.here` is not asked, for it is not true until the
+/// folder is there, so the dry run of that Set up says the links that it will make. Built for the tests until the screen that asks calls it (`welcome::choice::changes`).
+#[cfg(test)]
+pub fn skills_plan_made(library: &Library, agent: Agent, folders: &Folders, names: &[String]) -> Plan {
+    plan_for(library, agent, folders, names, false, &[], true)
+}
+
+/// The plan itself; `made` is whether the agent's folder is taken to be there already.
+fn plan_for(library: &Library, agent: Agent, folders: &Folders, names: &[String], remove: bool, pending: &[String], made: bool) -> Plan {
     let in_library = |name: &str| pending.iter().any(|each| each == name) || library.skill(name).is_ok();
     let mut plan = Plan { agent, dir: None, make_dir: false, steps: Vec::new(), note: None, library: library.clone() };
     let Some(dir) = folders.skills_dir(agent) else {
         plan.note = Some(format!("no skills for it: {}", agent.no_skills_because().unwrap_or("it has no folder of skills")));
         return plan;
     };
-    if !folders.here(agent) {
+    if !made && !folders.here(agent) {
         plan.note = Some(format!("not here: it has no folder at {}", shown(folders.folder(agent))));
         return plan;
     }
