@@ -13,9 +13,9 @@
 //! Thread's start line, off their threads), where the update check would ask at all (a repository is told, and `check_updates` is not off).
 //!
 //! WHAT IS KEPT: the file as it was read, in Cursio's folder (`FILE`), written whole or not at all (`atomic_file`), for the start with no
-//! network. What an ask came to: the file (read and kept); a 404 (the file is gone: nothing is kept, and what was kept before is let go of,
-//! so a row that was taken out of the file stops being said); a body that is no file (the same); no answer at all (no network, a timeout: the
-//! copy stays as it is).
+//! network. What an ask came to: the file (read and kept); a 404 or a 410 (the file is gone: nothing is kept, and what was kept before is let go of,
+//! so a row that was taken out of the file stops being said); a body that is no file (the same); no answer at all (no network, a timeout) or an
+//! answer that says nothing of the file (a rate limit, a host in trouble: 403, 429, 500, 502, 503 ...): the copy stays as it is.
 //!
 //! THE SHAPE is written in `docs/REFERENCE.md`: `{"known_bad": [{"agent": "omp", "from": "14.9.0", "before": "14.9.3", "words": "..."}]}`.
 //! A row that is not whole (an agent that no card has, a version that is none, a window that is empty, a wrong type) is left out and the
@@ -54,6 +54,9 @@ const MOST_SENTENCES: usize = 1_000;
 
 /// The exit code that `curl --fail` ends with for an answer that is an error (404 among them).
 const HTTP_ERROR: i32 = 22;
+
+/// The most bytes of the head of an answer that are read: a status line and a few words.
+const MOST_HEAD_BYTES: u64 = 16 * 1024;
 
 /// Where the file is asked for: the head of the repository, so that a row is added or taken out by a change of one file.
 pub fn url(repo: &str) -> String {
@@ -190,11 +193,11 @@ pub enum Refresh {
     NotDue,
     /// The file was read and is kept.
     Fresh,
-    /// The answer was an error (404): there is no file, and nothing is kept.
+    /// The host said there is no such file (404, 410): nothing is kept.
     Gone,
     /// There was a body that is no file of this shape: nothing is kept.
     Garbage,
-    /// No answer: the copy stays as it was.
+    /// No answer, or an answer that says nothing of the file (a rate limit, a host in trouble): the copy stays as it was.
     Unreachable,
 }
 
@@ -218,7 +221,8 @@ enum Fetched {
 }
 
 /// Asks `program` for the file of `repo`. The body is read to a bound and not past it; the exit code tells an answer that is an error from no
-/// answer. The request is the update check's own (`update_check::transport`): the same words, the computer's proxy where it has one, two more tries after a failure of the road.
+/// answer, and the head of the same address tells which error (`says_no_such_file`). The request is the update check's own (`update_check::transport`): the same words, the computer's
+/// proxy where it has one, two more tries after a failure of the road.
 fn fetch(program: &OsStr, repo: &str) -> Fetched {
     use crate::update_check::transport;
     let address = url(repo);
@@ -227,9 +231,28 @@ fn fetch(program: &OsStr, repo: &str) -> Fetched {
     match transport::asked(&transport::again, &mut || transport::read(program, &request, &route, MOST_BYTES)) {
         Ok(read) if read.cut => Fetched::TooLong,
         Ok(read) => Fetched::Body(read.bytes),
-        Err(stop) if stop.code() == Some(HTTP_ERROR) => Fetched::Gone,
+        Err(stop) if stop.code() == Some(HTTP_ERROR) => {
+            if says_no_such_file(program, &address) {
+                Fetched::Gone
+            } else {
+                Fetched::Unreachable
+            }
+        }
         Err(_) => Fetched::Unreachable,
     }
+}
+
+/// Whether the host says, to an ask for the head of the address, that there is no such file: 404, or 410 for one that is gone for good. `curl --fail` ends with the same 22 for those
+/// and for a rate limit (403, 429), a gateway that is down (502, 503, 504) and a host in trouble (500); a bad hour at the host says nothing of the file, so of those the copy that was kept stays.
+/// A head that cannot be read says nothing either.
+fn says_no_such_file(program: &OsStr, address: &str) -> bool {
+    use crate::update_check::transport;
+    let request = transport::Request::new(address, transport::Ask::Head, transport::KNOWN_BAD);
+    let route = transport::route_for(&request);
+    let Ok(read) = transport::asked(&transport::again, &mut || transport::read(program, &request, &route, MOST_HEAD_BYTES)) else { return false };
+    let head = String::from_utf8_lossy(&read.bytes);
+    let status = head.lines().next().and_then(|line| line.split_whitespace().nth(1)).and_then(|code| code.parse::<u16>().ok());
+    matches!(status, Some(404 | 410))
 }
 
 /// The ask: when it is due at `now`, `program` (`curl`) is asked for the file of `repo`, and what comes back is kept in `dir` or let go of, as the

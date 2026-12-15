@@ -19,24 +19,32 @@ const TWO_ROWS: &str = r#"{"known_bad": [
 const OMP_WORDS: &str = "This version of omp is known not to work with Cursio.";
 
 /// A `curl` in `dir` that writes down its arguments (a line for each, then `--end`) in `calls` and prints what `body.txt` holds, then ends with
-/// `exit`. The body is a file so that a test can change the answer between two runs, and the exit code is a file too (`exit.txt`).
+/// `exit`. The body is a file so that a test can change the answer between two runs, and the exit code is a file too (`exit.txt`). Asked for a head (`--head`) it prints
+/// what `head.txt` holds, which says 404 until a test says otherwise (`head_says`), and ends well, as curl does for a head.
 fn curl(dir: &Path, body: &str, exit: i32) -> PathBuf {
     std::fs::write(dir.join("body.txt"), body).unwrap();
     std::fs::write(dir.join("exit.txt"), exit.to_string()).unwrap();
+    head_says(dir, "HTTP/2 404 \r\ncontent-type: text/plain\r\n\r\n");
     let here = dir.display();
     program(
         dir,
         "curl",
-        &format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{here}/calls'\nprintf -- '--end\\n' >> '{here}/calls'\ncat '{here}/body.txt'\nexit \"$(cat '{here}/exit.txt')\"\n"),
+        &format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{here}/calls'\nprintf -- '--end\\n' >> '{here}/calls'\ncase \" $* \" in *' --head '*) cat '{here}/head.txt'; exit 0 ;; esac\ncat '{here}/body.txt'\nexit \"$(cat '{here}/exit.txt')\"\n"),
         // The batch file is given each word in quotes, which `%~1` takes off, and the folder it is in is kept before `shift` moves `%0` along with the words.
         r#"set "here=%~dp0"
+set "head="
 :next
 if "%~1"=="" goto done
 >>"%here%calls" echo %~1
+if "%~1"=="--head" set "head=1"
 shift
 goto next
 :done
 >>"%here%calls" echo --end
+if defined head (
+type "%here%head.txt"
+exit /b 0
+)
 type "%here%body.txt"
 set /p code=<"%here%exit.txt"
 exit /b %code%"#,
@@ -47,6 +55,11 @@ exit /b %code%"#,
 fn answers(dir: &Path, body: &str, exit: i32) {
     std::fs::write(dir.join("body.txt"), body).unwrap();
     std::fs::write(dir.join("exit.txt"), exit.to_string()).unwrap();
+}
+
+/// What the stand-in prints when it is asked for a head: the lines of an answer, the first of which has the status.
+fn head_says(dir: &Path, head: &str) {
+    std::fs::write(dir.join("head.txt"), head).unwrap();
 }
 
 /// How many times the stand-in was started.
@@ -143,7 +156,7 @@ fn a_404_reads_as_no_file_lets_go_of_the_copy_that_was_kept_and_counts_for_its_h
     assert_eq!(kept_in(&data).len(), 2, "the rows of the file are whole");
     assert_eq!(kept_in(&data).len(), 2);
 
-    // An hour later the file is gone (curl's `--fail` ends with 22 for an error page and prints no body).
+    // An hour later the file is gone (curl's `--fail` ends with 22 for an error page and prints no body, and the head of the same address says 404).
     answers(&dir, "", 22);
     assert_eq!(refresh(program.as_os_str(), REPO, &data, NOW + EVERY), Refresh::Gone);
     assert!(!data.join(FILE).exists(), "a row that was taken out of the file is not said any more");
@@ -154,7 +167,42 @@ fn a_404_reads_as_no_file_lets_go_of_the_copy_that_was_kept_and_counts_for_its_h
     assert_eq!(refresh(program.as_os_str(), REPO, &data, NOW + EVERY + 59 * 60), Refresh::NotDue);
     assert_eq!(runs(&dir), before, "an ask inside the hour starts no curl");
     assert_eq!(refresh(program.as_os_str(), REPO, &data, NOW + 2 * EVERY), Refresh::Gone);
-    assert_eq!(runs(&dir), before + 1);
+    // MENDED to the new fact: a 404 is told from the other errors by one more ask of the same address (its head), so the hour's ask is two runs of curl and not one.
+    assert_eq!(runs(&dir), before + 2);
+}
+
+#[test]
+fn an_error_that_is_no_404_says_nothing_of_the_file_and_the_copy_that_was_kept_stays() {
+    let (_scratch, dir, data) = folders("busy");
+    let program = curl(&dir, TWO_ROWS, 0);
+    assert_eq!(refresh(program.as_os_str(), REPO, &data, NOW), Refresh::Fresh);
+    assert_eq!(kept_in(&data).len(), 2, "the rows of the file are whole");
+
+    // A host in trouble for an hour: a rate limit, a refusal for now, a gateway that is down. `--fail` ends with 22 for each, as it does for a 404.
+    answers(&dir, "", 22);
+    for (n, status) in ["429 Too Many Requests", "403 Forbidden", "500 Internal Server Error", "502 Bad Gateway", "503 Service Unavailable", "504 Gateway Timeout"].into_iter().enumerate() {
+        head_says(&dir, &format!("HTTP/2 {status}\r\ncontent-type: text/plain\r\n\r\n"));
+        assert_eq!(refresh(program.as_os_str(), REPO, &data, NOW + EVERY * (n as u64 + 1)), Refresh::Unreachable, "{status}");
+        assert_eq!(std::fs::read_to_string(data.join(FILE)).unwrap(), TWO_ROWS, "{status}: the copy stays as it was");
+        assert_eq!(kept_in(&data).len(), 2, "{status}");
+    }
+    // A head that has no status in it says nothing of the file either.
+    let at = NOW + EVERY * 10;
+    head_says(&dir, "");
+    assert_eq!(refresh(program.as_os_str(), REPO, &data, at), Refresh::Unreachable, "a head with nothing in it");
+    head_says(&dir, "this is no head\r\n");
+    assert_eq!(refresh(program.as_os_str(), REPO, &data, at + EVERY), Refresh::Unreachable, "a head with no status in it");
+    assert_eq!(kept_in(&data).len(), 2);
+
+    // The two answers that do say there is no file let go of it, and a 410 says it as a 404 does.
+    for (n, status) in ["404 Not Found", "410 Gone"].into_iter().enumerate() {
+        answers(&dir, TWO_ROWS, 0);
+        assert_eq!(refresh(program.as_os_str(), REPO, &data, at + EVERY * (2 * n as u64 + 3)), Refresh::Fresh, "{status}: the good file first");
+        answers(&dir, "", 22);
+        head_says(&dir, &format!("HTTP/2 {status}\r\n\r\n"));
+        assert_eq!(refresh(program.as_os_str(), REPO, &data, at + EVERY * (2 * n as u64 + 4)), Refresh::Gone, "{status}");
+        assert!(!data.join(FILE).exists(), "{status}: nothing is kept of a file that is gone");
+    }
 }
 
 #[test]
