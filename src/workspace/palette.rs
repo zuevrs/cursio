@@ -58,6 +58,8 @@ impl Workspace {
 
     /// Opens the one search (tabs, sessions, files, commands, history and what the palette always had), with `query` typed in it.
     pub(super) fn open_one(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The Board is put away as the search opens: the card that its keys are on is asked now, for the three rows that stand for its buttons (`overview/acts_by_name.rs`).
+        self.goto.board = self.board_doors(cx);
         let sources = self.goto_sources(cx);
         let go = Go {
             entries: self.palette_entries(cx),
@@ -167,8 +169,12 @@ impl Workspace {
                     this.keep_text_hits(palette, &choice, cx);
                     // The page goes while the pages behind it stay; a pick that opens another page puts this one behind it, and any other pick ends the search (`stack_page`).
                     let page = palette.clone();
+                    // The card of the Board that the search was opened over goes with the pick, for the rows that press its buttons (`Goto::board`), and with no other.
+                    let board = this.goto.board.take();
                     this.leave_palette(window, cx);
+                    this.goto.board = board;
                     this.run_choice(choice, alternate, other, window, cx);
+                    this.goto.board = None;
                     this.stack_page(&page, cx);
                 }
                 PaletteEvent::Preview(id) => this.preview_scheme(id, window, cx),
@@ -356,6 +362,7 @@ impl Workspace {
         self.end_preview(window, cx);
         self.palette = None;
         self.palette_events = None;
+        self.goto.board = None;
         self.focus_current(window, cx);
         cx.notify();
     }
@@ -962,6 +969,8 @@ impl Workspace {
         let closes = std::cell::OnceCell::new();
         // What waits for the person is read once too, for the two rows that are listed by it.
         let waits = std::cell::OnceCell::new();
+        // What the card that the keys of the Board are on offers, for the three rows that stand for its buttons (`overview/acts_by_name.rs`): read once, and only when the list gets to one of them.
+        let board = std::cell::OnceCell::new();
         entries.extend(
             Command::ALL
                 .iter()
@@ -1222,6 +1231,10 @@ impl Workspace {
                     // (`resume_compact_doors.rs`).
                     Command::ResumeAtReset => command.listed_when(crate::os_words::windows_words()) && self.resume_offer(cx).is_some(),
                     Command::CompactContext => command.listed_when(crate::os_words::windows_words()) && self.compact_door(cx) != crate::chat_ui::CompactDoor::Nothing,
+                    // What a card of the Board has a button for: listed while the Board is open and the card that its keys are on has the button, and over no other card (`overview/acts_by_name.rs`).
+                    Command::BoardFixCi | Command::BoardMerge | Command::BoardBringBack => {
+                        command.listed_when(crate::os_words::windows_words()) && board.get_or_init(|| self.board_doors_for_search(cx)).as_ref().is_some_and(|doors| doors.lists(**command))
+                    }
                     // The next pane that wants a look: where there is none the press goes nowhere.
                     Command::NextAttention => command.listed_when(crate::os_words::windows_words()) && self.next_wanted(cx).is_some(),
                     // What acts on the tab or the pane in front does nothing in a window with no tab, which does not hear the keys of these either (`palette/needs_a_tab.rs`).
@@ -1271,6 +1284,11 @@ impl Workspace {
                         Command::StopAgent => self.stop_agent_entry(entry, cx),
                         // Quiet, with its reason, while the ring's tray has its button waiting for the agent to be done.
                         Command::CompactContext => self.compact_entry(entry, cx),
+                        // The helper that the row starts is one of several that may be over: the line under its title says which, in the words of its row on the Board.
+                        Command::BoardBringBack => Entry {
+                            detail: board.get_or_init(|| self.board_doors_for_search(cx)).as_ref().and_then(|doors| doors.helper()).map(str::to_string),
+                            ..entry
+                        },
                         // Quiet, with its reason, where the pane in front cannot float or its tab keeps three floats.
                         Command::PopOutPane | Command::NewFloatingPane => self.float_entry(*command, entry),
                         // Quiet, with its reason, in the window of another computer: the dialog, the folders and the sessions that the command works on are this Mac's.

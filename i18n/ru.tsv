@@ -9790,9 +9790,13 @@ There is no model menu to open here	Здесь нет меню модели
 Resume when the limit resets	Продолжить, когда лимит сбросится
 resume continue go on limit limits reset resets rate quota usage stopped wait later again automatic automatically by itself thread agent	продолжить возобновить дальше лимит лимиты сброс сбросится квота использование остановлен ждать позже снова автоматически сам тред агент
 compact compress context window summarize summary shrink shorten tokens full long free up memory agent thread	сжать сжатие контекст окно суммировать сводка сократить уменьшить токены заполнен длинный освободить память агент тред
+fix ci failing failed checks check red broken build workflow actions pull request pr repair agent board card	починить исправить ci падает упали проверки проверка красный сборка воркфлоу пулл-реквест пр агент доска карточка
+merge squash pull request pr land github ready passed board card task	слить слияние влить сквош пулл-реквест пр github готов доска карточка задача
+bring back helper helpers worker workers closed over ended finished failed restart start again resume manager board card	вернуть назад помощник помощники воркер воркеры закрыт завершён упал перезапустить запустить снова возобновить менеджер доска карточка
 The limit line of this Thread offers no Resume at now	Строка лимита этого Треда сейчас не предлагает «Возобновить в»
 The agent is at work or not ready: compact once it is done	Агент работает или не готов: сожмите контекст, когда он закончит
 There is no agent here with a command to compact its context	Здесь нет агента с командой сжатия контекста
+No card of the Board offers this now	Сейчас ни одна карточка доски этого не предлагает
 Focus Pane	Фокус на панель
 Resize Pane	Изменить размер панели
 Move Pane	Переместить панель

@@ -90,6 +90,9 @@ table! {
     CompactNeedsIdleAgent: [Notice] tr_const!("The agent is at work or not ready: compact once it is done");
     /// The palette's `Compact context` pressed (by a key that was given to the row) where there is no agent to tell `/compact` or `/compress`: a pane that is no Thread, or an agent that has neither command.
     NoAgentToCompact: [Notice] tr_const!("There is no agent here with a command to compact its context");
+    /// The palette's `Fix CI`, `Merge` or `Bring back` pressed (by a key that was given to the row) where no card of the Board has the button: the Board is shut, or the card that its keys are on does not
+    /// offer it (its checks do not fail, its pull request is not ready, no helper of its family is over). Said on the card when the Board is open, and in the pane in front when it is not.
+    NoBoardCardForThis: [Notice] tr_const!("No card of the Board offers this now");
     /// Option-Command-L over a Thread that has neither a plan nor a goal: the key opens the card that the chip of the plan opens, and there is no chip.
     NoPlanToShow: [Note] tr_const!("There is no plan or goal to show in this Thread right now");
     /// Find a file (Shift-Command-B) in the window of a Computer that is not connected yet: the files are searched over there, and nothing is there to search until the link is up.

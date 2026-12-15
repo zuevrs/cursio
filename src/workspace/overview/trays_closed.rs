@@ -137,6 +137,13 @@ impl Block {
         OVER + LABEL_H + LABEL_GAP + rows + more
     }
 
+    /// The helper that a press of `Bring back` by name starts: the newest row whose own button would be answered, which is one that has a way back and is not waiting for the server already. The Manager's
+    /// pane and the entry of the helper, which is what the button's press names (`board_bring_back`), and the words that tell the helper apart: its name, its agent, how it ended and how long ago.
+    pub(in crate::workspace::overview) fn to_bring_back(&self) -> Option<(PaneId, u64, String)> {
+        let row = self.rows.iter().find(|row| row.way.is_ok() && !row.waiting)?;
+        Some((row.manager, row.id, format!("{} \u{b7} {}", row.title, row.words)))
+    }
+
     /// What the block says, a line for each part, for a script (`describe`).
     pub(in crate::workspace::overview) fn describe(&self) -> Vec<String> {
         let mut lines = vec![format!("closed: {} shown, {} more", self.rows.len(), self.more)];
@@ -157,11 +164,16 @@ impl Block {
     }
 }
 
-/// Which tab's card carries the block of the family that the tab at `ix` is in: the last card of the family in its lane (the family is the
-/// head and the tabs it began, together: `Laid::by_col`). `ix` is that card when this gives its head.
-fn carried_by(ix: usize, laid: &Laid) -> Option<usize> {
+/// The head of the family that the tab at `ix` is in (the head and the tabs it began, together: `Laid::by_col`), and the last card of the family in its lane, which carries its block.
+fn family_end(ix: usize, laid: &Laid) -> Option<(usize, usize)> {
     let head = laid.under.get(ix).copied().flatten().unwrap_or(ix);
     let last = laid.kids.get(head)?.last().copied().unwrap_or(head);
+    Some((head, last))
+}
+
+/// Which tab's card carries the block of the family that the tab at `ix` is in: the last card of the family in its lane. `ix` is that card when this gives its head.
+fn carried_by(ix: usize, laid: &Laid) -> Option<usize> {
+    let (head, last) = family_end(ix, laid)?;
     (last == ix).then_some(head)
 }
 
@@ -238,6 +250,12 @@ impl Workspace {
             })
             .collect();
         Block::of(head, rows)
+    }
+
+    /// The block of the family that the card of the tab at `ix` is in, whichever of the family's cards that is: the block hangs from the last one.
+    pub(in crate::workspace::overview) fn closed_block_of_family(&self, ix: usize, laid: &Laid) -> Option<Block> {
+        let (_, last) = family_end(ix, laid)?;
+        self.closed_block(last, laid)
     }
 
     /// How high the block under the card of the tab at `ix` is, nothing when its card carries none.

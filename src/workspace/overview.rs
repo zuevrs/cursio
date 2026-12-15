@@ -28,6 +28,9 @@ mod motion;
 pub(super) mod steps;
 /// The Board drawn: trays, cards, and the header over them.
 mod trays;
+/// `Fix CI`, `Merge` and `Bring back` by name: the palette's word for each of the three buttons of a card that had none, pressing the very button.
+mod acts_by_name;
+pub(super) use acts_by_name::Doors;
 /// A form that comes up over the overview and goes, in a window of GPUI's test platform.
 #[cfg(all(test, feature = "offscreen"))]
 mod form_over;

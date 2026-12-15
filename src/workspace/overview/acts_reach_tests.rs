@@ -1,5 +1,6 @@
 //! The law of the buttons of a card: whatever a card of the Board offers can be done without the pointer, by Return (which takes the card) or by a word of the palette, and where it
-//! cannot the gap is named here, so that it is owed and not lost. A card that offers what only a click can do sends a person at the keyboard out of the Board for it.
+//! cannot the gap is named here, so that it is owed and not lost. A card that offers what only a click can do sends a person at the keyboard out of the Board for it. Nothing is owed now:
+//! every button has its key or its word, and a button that comes without one fails the first test of this file.
 
 use super::Column;
 use super::board::{Act, Standing, offer};
@@ -11,7 +12,7 @@ use crate::palette::Command;
 enum Way {
     /// A key of the Board itself: Return takes the card (`overview_key`), which is what Open does.
     Key,
-    /// A word of the palette that does the same for the tab in front.
+    /// A word of the palette that does the same for the tab in front, or for the card that the keys of the Board are on.
     Word(Command),
     /// Nothing yet: the act has no key and no word, and is listed in `OWED`.
     Owed,
@@ -28,14 +29,21 @@ fn way(act: Act) -> Way {
         Act::Archive => Way::Word(Command::ArchiveTask),
         Act::FixReview => Way::Word(Command::AskFixComments),
         Act::Stop => Way::Word(Command::StopAgent),
-        // No word of the palette sends what failed in CI to the agent, merges a pull request, or brings back a helper that is over (the palette has `Ask the agent to fix the comments`
-        // for a review, and `Reopen closed tab` for a tab, which is no helper's session).
-        Act::FixCi | Act::Merge | Act::BringBack => Way::Owed,
+        // The three that the palette had no word for (it had `Ask the agent to fix the comments` for a review, and `Reopen closed tab` for a tab, which is no helper's session): each presses the very
+        // button, for the card that the keys of the Board are on (`acts_by_name.rs`).
+        Act::FixCi => Way::Word(Command::BoardFixCi),
+        Act::Merge => Way::Word(Command::BoardMerge),
+        Act::BringBack => Way::Word(Command::BoardBringBack),
     }
 }
 
-/// The acts that have no key and no word, by their names as a script knows them. Mended to the new fact when a word is made for one: take its slug off this list and give `way` the word.
-const OWED: [&str; 3] = ["board-bring-back", "board-fix-ci", "board-merge"];
+/// The acts that have no key and no word, by their names as a script knows them: none. When a button comes that has neither, name it here until its word is made, and take it off again when `way` has it.
+const OWED: [&str; 0] = [];
+
+/// The acts of `acts` that `way` leaves owed, by their names as a script knows them, in the order of `acts`.
+fn owed_by(way: impl Fn(Act) -> Way, acts: &[Act]) -> Vec<&'static str> {
+    acts.iter().filter(|act| matches!(way(**act), Way::Owed)).map(|act| act.slug()).collect()
+}
 
 /// Every act that some card offers: the cards of each column, for every standing that a tab can have (`offer` is a function of the two), and the one that only the rows under a
 /// Manager's card have (`BringBack`, which `offer` never gives), in the order of their names.
@@ -74,8 +82,23 @@ fn every_button_of_a_card_can_be_done_from_the_keyboard_or_is_owed_a_word() {
     for act in [Act::Resume, Act::Answer, Act::Diff, Act::Ship, Act::Archive, Act::FixReview, Act::Stop] {
         assert!(acts.contains(&act), "no card offers {}: the walk over the standings is short", act.slug());
     }
-    let owed: Vec<&str> = acts.iter().filter(|act| matches!(way(**act), Way::Owed)).map(|act| act.slug()).collect();
+    // The buttons that the palette had no word for have one each: the three of them are all in the walk.
+    for act in [Act::FixCi, Act::Merge, Act::BringBack] {
+        assert!(acts.contains(&act), "no card offers {}: the walk over the standings is short", act.slug());
+        assert!(matches!(way(act), Way::Word(_)), "{} has its word of the palette", act.slug());
+    }
+    let owed = owed_by(way, &acts);
     assert_eq!(owed, OWED, "a button that has a key or a word of the palette is no longer owed one (take it off `OWED` and name its word in `way`), or a new button has neither");
+}
+
+#[test]
+fn the_law_sees_a_button_that_has_neither_a_key_nor_a_word() {
+    // A way that knows only the key of the Board: every other button of every card is a gap, and each is named, in the order of the acts.
+    let only_the_key = |act: Act| if act == Act::Resume { Way::Key } else { Way::Owed };
+    let acts = offered();
+    let owed = owed_by(only_the_key, &acts);
+    assert_eq!(owed.len(), acts.len() - 1, "all but Open are owed: {owed:?}");
+    assert!(owed.contains(&Act::Merge.slug()) && !owed.contains(&Act::Resume.slug()), "{owed:?}");
 }
 
 #[test]

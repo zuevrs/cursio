@@ -25,8 +25,9 @@ use super::*;
 /// `Open settings` and the others that name an act stay in sentence case. Every other word that is written with a capital in the middle of a title still fails here.
 /// `Quick` was on the list for `Show Quick Terminal` and the others of the panel, and left it when the feature was written `Quick terminal` as `Quick entry` is
 /// (one case for one name); `Quick Look` is the system's own name and is written as the system writes it.
+/// `CI` joined the list for `Fix CI`: an initialism too, as `ID`, `PR` and `SSH` are, and the word that the button of a card of the Board has, which the palette's row is named after; the pin is mended to that one new fact.
 const KEEP: &[&str] =
-    &["Cursio", "Cursio's", "Cursor", "Zed", "Zen", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "Worktree", "MCP", "Manager", "Browser", "Look", "SSH", "URL", "JSON", "Markdown", "Board", "Glass", "Settings"];
+    &["Cursio", "Cursio's", "Cursor", "Zed", "Zen", "VS", "Code", "Thread", "Threads", "Terminal", "ID", "PR", "CI", "Worktree", "MCP", "Manager", "Browser", "Look", "SSH", "URL", "JSON", "Markdown", "Board", "Glass", "Settings"];
 
 /// The words of `title` after the first that begin with a capital and are not on the list above.
 fn capitals_in(title: &str) -> Vec<&str> {

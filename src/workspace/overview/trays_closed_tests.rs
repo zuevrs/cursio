@@ -165,6 +165,30 @@ fn the_last_card_of_a_family_carries_its_block_and_a_card_with_no_family_carries
 }
 
 #[test]
+fn the_end_of_a_family_is_found_from_any_card_of_it() {
+    let laid = Laid { under: vec![None, Some(0), Some(0), None], kids: vec![vec![1, 2], vec![], vec![], vec![]], ..Laid::default() };
+    assert_eq!([0, 1, 2, 3].map(|ix| family_end(ix, &laid)), [Some((0, 2)), Some((0, 2)), Some((0, 2)), Some((3, 3))], "its head and the card that carries its block");
+    assert_eq!(family_end(9, &laid), None);
+}
+
+#[test]
+fn a_press_by_name_takes_the_newest_row_that_a_press_of_its_button_would_be_answered_by_and_says_which() {
+    let rows = vec![
+        plain(&lost(5, "tester", End::Lost, 60, NoWay::Session)),
+        row_of(31, &gone(6, "builder", End::Done, 120), None, true),
+        row_of(31, &gone(7, "writer", End::Done, 300), None, false),
+        plain(&gone(8, "checker", End::Done, 4_000)),
+    ];
+    let block = Block::of(0, rows).expect("a block");
+    let (manager, id, said) = block.to_bring_back().expect("a row can be asked for");
+    assert_eq!((manager, id), (31, 7), "not the first: that one has no way back, and the next waits for the server already");
+    assert_eq!(said, format!("{} \u{b7} {}", block.rows[2].title, block.rows[2].words), "and the words that tell it apart from the others");
+    let only = |rows: Vec<Row>| Block::of(0, rows).and_then(|block| block.to_bring_back());
+    assert_eq!(only(vec![plain(&lost(1, "a", End::Done, 60, NoWay::Agent))]), None, "a row with no way back has no button");
+    assert_eq!(only(vec![row_of(1, &gone(2, "b", End::Done, 60), None, true)]), None, "a row that waits is not asked twice");
+}
+
+#[test]
 fn a_press_waits_ten_seconds_for_the_server_and_a_refusal_stays_on_its_row_for_a_minute() {
     let mut backs = Backs::default();
     let t0 = Instant::now();
@@ -252,6 +276,22 @@ fn the_helpers_that_are_over_stand_under_the_last_card_of_their_managers_family_
     alone.2.update(cx, |ws, _| ws.session.set_closed_for_test(1, Vec::new()));
     let said = dump(cx, &alone);
     assert!(closed_lines(&said, 0).is_empty(), "{said}");
+}
+
+#[gpui_kit::test]
+fn the_row_of_the_palette_for_a_helper_that_is_over_is_the_same_from_every_card_of_its_family(cx: &mut TestAppContext) {
+    let opened = family(cx, true, vec![gone(7, "writer", End::Done, 300)]);
+    open(cx, &opened);
+    // The block hangs under the helper's card, the last of the family, and the keys of the Board may be on the Manager's card above it: both are asked for the one helper.
+    for cursor in [0, 1] {
+        opened.2.update(cx, |ws, _| {
+            if let Some(overview) = ws.overview.as_mut() {
+                overview.cursor = cursor;
+            }
+        });
+        let doors = opened.2.read_with(cx, |ws, cx| ws.board_doors(cx)).expect("the card is on the Board");
+        assert!(doors.helper().is_some_and(|said| said.starts_with("writer")), "card {cursor}: {:?}", doors.helper());
+    }
 }
 
 #[gpui_kit::test]

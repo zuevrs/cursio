@@ -74,6 +74,9 @@ pub(super) struct Goto {
     /// The pages that the page in front was opened from, the one it came from last: they stand as they were left, with what was typed on each, the row it was on and how far it was
     /// scrolled, and Escape or a Backspace on an empty line brings the last back (`palette_back`). A pick that ends the search, or a click outside it, lets them all go.
     pub(super) pages: Vec<Entity<Palette>>,
+    /// What the card that the keys of the Board were on offered, when the search was opened over the Board: the search puts the Board away as it opens, and `Fix CI`, `Merge` and `Bring back` stand for the
+    /// buttons of that card for as long as the search is open and for the pick that ends it (`overview/acts_by_name.rs`).
+    pub(super) board: Option<super::overview::Doors>,
 }
 
 #[cfg(test)]
@@ -107,6 +110,7 @@ impl Goto {
             waiting_messages: Vec::new(),
             standings: None,
             pages: Vec::new(),
+            board: None,
         }
     }
 

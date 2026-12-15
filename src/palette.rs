@@ -1051,6 +1051,15 @@ pub enum Command {
     /// `Compact context` of the ring's tray, by name: the agent of the Thread with the keyboard is told `/compact`, or `/compress` where that is its word, as the tray's button tells it
     /// (`ChatView::compact_by_name`). It is listed where the agent has that command, and quiet with its reason while it cannot be answered now. It has no key of its own.
     CompactContext,
+    /// `Fix CI` of a card of the Board, by name: what failed in the checks of the card's pull request is read away from the window and put on the line of the card's agent, as the button reads and puts it
+    /// (`Workspace::board_do`). It is listed while the Board is open and the card that its keys are on offers the button, and in a search that was opened over such a card, as the Board goes when a
+    /// search opens (`Workspace::board_doors_for_search`); it has no key of its own.
+    BoardFixCi,
+    /// `Merge` of a card of the Board, by name: the tab of the card comes to the front and the one sheet that asks before a pull request is merged opens, as the button opens it. Listed as `BoardFixCi` is.
+    BoardMerge,
+    /// `Bring back` of the helpers under a Manager's card, by name: the newest helper of that card's family that is over and has a way back is started again in its own session, by the call that the row's
+    /// button makes (`Workspace::board_bring_back`). Listed as `BoardFixCi` is, while such a helper is there to be asked for.
+    BoardBringBack,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1409,6 +1418,9 @@ impl Command {
         Command::ChangeModel,
         Command::ResumeAtReset,
         Command::CompactContext,
+        Command::BoardFixCi,
+        Command::BoardMerge,
+        Command::BoardBringBack,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1767,6 +1779,10 @@ impl Command {
             Command::ChangeModel => tr_const!("Change model, effort or mode"),
             Command::ResumeAtReset => tr_const!("Resume when the limit resets"),
             Command::CompactContext => tr_const!("Compact context"),
+            // The names of the buttons of a card of the Board, word for word (`Act::label`): the Russian rows are theirs.
+            Command::BoardFixCi => tr_const!("Fix CI"),
+            Command::BoardMerge => tr_const!("Merge"),
+            Command::BoardBringBack => tr_const!("Bring back"),
         }
     }
 
@@ -2193,7 +2209,10 @@ impl Command {
             | Command::ShowAutomations
             | Command::ChangeModel
             | Command::ResumeAtReset
-            | Command::CompactContext => return None,
+            | Command::CompactContext
+            | Command::BoardFixCi
+            | Command::BoardMerge
+            | Command::BoardBringBack => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
@@ -2790,6 +2809,9 @@ impl Command {
             Command::ChangeModel => tr_const!("model models effort thinking reasoning level mode access permissions switch pick choose composer"),
             Command::ResumeAtReset => tr_const!("resume continue go on limit limits reset resets rate quota usage stopped wait later again automatic automatically by itself thread agent"),
             Command::CompactContext => tr_const!("compact compress context window summarize summary shrink shorten tokens full long free up memory agent thread"),
+            Command::BoardFixCi => tr_const!("fix ci failing failed checks check red broken build workflow actions pull request pr repair agent board card"),
+            Command::BoardMerge => tr_const!("merge squash pull request pr land github ready passed board card task"),
+            Command::BoardBringBack => tr_const!("bring back helper helpers worker workers closed over ended finished failed restart start again resume manager board card"),
         }
     }
 }
@@ -6104,6 +6126,11 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         // commands either, so that the names of the rows after them do not move.
         Choice::Command(Command::ResumeAtReset) => return "palette-resume-at-reset".to_string(),
         Choice::Command(Command::CompactContext) => return "palette-compact-context".to_string(),
+        // `ctl palette-fix-ci`, `ctl palette-merge` and `ctl palette-bring-back`: the rows that press `Fix CI`, `Merge` and `Bring back` of the Board's card; not counted among the commands either (the names of
+        // the buttons themselves are `board-fix-ci-N`, `board-merge-N` and `board-bring-back-N-M`).
+        Choice::Command(Command::BoardFixCi) => return "palette-fix-ci".to_string(),
+        Choice::Command(Command::BoardMerge) => return "palette-merge".to_string(),
+        Choice::Command(Command::BoardBringBack) => return "palette-bring-back".to_string(),
         Choice::Scheme(_) => "scheme",
         Choice::Style(_) => "style",
         Choice::Pick { .. } => "value",
@@ -8529,3 +8556,6 @@ mod profile_row_tests;
 // `Resume when the limit resets` and `Compact context`: each in the list once, with no key of its own, found by its words, and a name in scripts that leaves the places of the other rows.
 #[cfg(test)]
 mod resume_compact_rows_tests;
+// `Fix CI`, `Merge` and `Bring back`, the words for the buttons of a card of the Board: each in the list once, with no key of its own, found by its words, and a name in scripts that leaves the places of the other rows.
+#[cfg(test)]
+mod board_acts_rows_tests;

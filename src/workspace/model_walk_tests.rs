@@ -197,6 +197,7 @@ const A_MUTE: &str = "mutes the tab in front or lets it speak again: what a mute
 const NEEDS_A_CHIP: &str = "needs a Thread whose agent is up and has said what it can change, so that the chip at its foot has a menu to open; a stand-in pane is no Thread, so the command only says so (its own window test is in `palette_goes_somewhere_tests`)";
 const NEEDS_A_LIMIT_STOP: &str = "needs a Thread that stopped at a limit whose reset the agent said, so that its line offers `Resume at`; a stand-in pane is no Thread, so the command only says so (its own window test is `resume_compact_doors_window_tests`)";
 const NEEDS_AN_AGENT_THAT_COMPACTS: &str = "needs a Thread whose agent has `/compact` or `/compress` and is up, so that the ring's tray has the button; a stand-in pane is no Thread, so the command only says so (its own window test is `resume_compact_doors_window_tests`)";
+const NEEDS_A_CARD_WITH_THE_BUTTON: &str = "needs the Board open on a card that has the button (a pull request whose checks fail or that is ready to merge, a helper that is over under a Manager), or a search opened over such a card; the walk's window has none, so the command only says so (its own window tests are `overview/acts_by_name_tests`)";
 const A_BAR_UNDER_A_PANE: &str = "opens the bar under the Terminal pane in front that goes back through the tape of the session server: the bar is the pane view's own state, and the walk's stand-in session serves no tape to ask for";
 
 /// Every command, and whether the walk draws it. No `_` arm: a new `Command` is placed here before it compiles.
@@ -400,6 +401,8 @@ fn part_of(command: Command) -> Part {
         // The two words for what a Thread has a button for: a stand-in pane is no Thread, so each only says so (their own window tests are in `resume_compact_doors_window_tests`).
         ResumeAtReset => Part::Out(NEEDS_A_LIMIT_STOP),
         CompactContext => Part::Out(NEEDS_AN_AGENT_THAT_COMPACTS),
+        // The three buttons of a card of the Board by name: each is listed only for a card that has the button, while the Board is open on it or a search that was opened over it is.
+        BoardFixCi | BoardMerge | BoardBringBack => Part::Out(NEEDS_A_CARD_WITH_THE_BUTTON),
     }
 }
 

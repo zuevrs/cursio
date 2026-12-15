@@ -50,7 +50,7 @@ pub(in crate::workspace) enum Act {
     /// Ask to merge the pull request of the task on GitHub: the sheet that comes first is the one place it is done (`merge.rs`).
     Merge,
     /// Start a worker that is over again, in the session it was in (`trays_closed.rs`): the button of a row under a Manager's card. No card
-    /// of the Board offers it.
+    /// of the Board offers it; the palette's `Bring back` does what a press of the newest row's button does (`acts_by_name.rs`).
     BringBack,
 }
 
@@ -1020,7 +1020,7 @@ impl Workspace {
     // ---- the buttons ------------------------------------------------------------------------
 
     /// What a card says for a few seconds in place of its words.
-    fn board_say(&mut self, tab: u64, words: String, cx: &mut Context<Self>) {
+    pub(super) fn board_say(&mut self, tab: u64, words: String, cx: &mut Context<Self>) {
         if let Some(overview) = self.overview.as_mut() {
             overview.board.say(tab, words, Instant::now());
         }
