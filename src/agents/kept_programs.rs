@@ -206,7 +206,7 @@ pub fn kept_find_or_first(name: &str) -> Seen {
 }
 
 /// `kept_find_or_first` where the wait for the first answer is `within`.
-pub(super) fn kept_find_or_first_within(name: &str, within: Duration) -> Seen {
+pub(crate) fn kept_find_or_first_within(name: &str, within: Duration) -> Seen {
     if name.is_empty() || crate::os_exec::has_separator(name) {
         return Seen::Missing;
     }

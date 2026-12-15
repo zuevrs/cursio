@@ -54,21 +54,40 @@ pub fn standard_git() -> Option<PathBuf> {
 
 /// At start, on Windows: looks for git and, where there is none, says so in words: to standard error, which shows in the terminal that the program
 /// runs in (a start by double-click has no console: the window lets it go, `os_console`, and the words go nowhere there), and to the window's log,
-/// whose place `cursio doctor` gives. One line to each, and nothing where git is found or on another system.
+/// whose place `cursio doctor` gives. One line to each, and nothing where git is found or on another system. The look is made on a thread of its own
+/// (`look_by`): it walks the folders of the PATH (`disk::git`), and a folder on a share that is gone holds a walk for half a minute, which the start of
+/// the window does not wait for; the window is there while git is looked for, and the words come when the look has ended.
 pub fn look_at_start() {
-    if !cfg!(windows) || crate::disk::git().is_some() {
+    if !cfg!(windows) {
         return;
     }
-    let words = missing_words();
-    let _ = writeln!(std::io::stderr(), "cursio: {words}");
-    crate::window_log::note(&words);
+    let _ = look_by(crate::disk::git, |words| {
+        let _ = writeln!(std::io::stderr(), "cursio: {words}");
+        crate::window_log::note(words);
+    });
+}
+
+/// The look of `look_at_start`, where `ask` is what finds git and `say` what says the words where there is none. Both are done on a thread of their own, which is given back for whoever wants to wait for the
+/// end of it (a test); none where no thread could be made, and then the look is not made: Worktrees and Changes tell a person who needs git in their own words (`disk::GIT_NOT_INSTALLED`).
+fn look_by(ask: impl FnOnce() -> Option<PathBuf> + Send + 'static, say: impl FnOnce(&str) + Send + 'static) -> Option<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name("git-look".to_string())
+        .spawn(move || {
+            if ask().is_none() {
+                say(&missing_words());
+            }
+        })
+        .ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testkit::scratch::Scratch;
+    use crate::testkit::slack_for;
     use std::path::Path;
+    use std::sync::mpsc;
+    use std::time::Duration;
 
     fn vars<'a>(set: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
         move |name| set.iter().find(|(var, _)| *var == name).map(|(_, value)| OsString::from(*value))
@@ -127,5 +146,42 @@ mod tests {
         if !cfg!(windows) {
             assert_eq!(standard_git(), None);
         }
+    }
+
+    /// The look is made at the start of the window, on the thread that goes on to open it, and a folder of the PATH on a share that is gone holds the walk for git for half a minute. The git here never
+    /// answers (a channel that nobody sends on), and the start is made on a thread of the test that is waited for a moment: a look that waited for git would never come back.
+    #[test]
+    fn the_look_for_git_at_start_comes_back_while_git_has_not_answered_and_says_so_when_it_answers_none() {
+        let (release, held) = mpsc::channel::<()>();
+        let (said, heard) = mpsc::channel::<String>();
+        let (back, came) = mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let _ = look_by(
+                move || {
+                    let _ = held.recv();
+                    None
+                },
+                move |words| {
+                    let _ = said.send(words.to_string());
+                },
+            );
+            let _ = back.send(());
+        });
+        let returned = came.recv_timeout(slack_for(Duration::from_secs(2))).is_ok();
+        // Git answers now, and there is none: whatever the thread of the look was waiting in is let go.
+        drop(release);
+        assert!(returned, "the look for git held the thread that starts the window while git had not answered");
+        let words = heard.recv_timeout(slack_for(Duration::from_secs(10))).expect("a git that is none is told when it answers");
+        assert_eq!(words, missing_words(), "the words are the ones that say what to do");
+    }
+
+    #[test]
+    fn a_git_that_is_found_is_not_told_of() {
+        let (said, heard) = mpsc::channel::<String>();
+        let look = look_by(|| Some(PathBuf::from("git.exe")), move |words| {
+            let _ = said.send(words.to_string());
+        });
+        look.expect("a thread for the look").join().expect("the look ended");
+        assert!(heard.try_recv().is_err(), "git is there: nothing is said");
     }
 }

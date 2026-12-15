@@ -44,7 +44,7 @@ pub(crate) fn dialect_of(shell: &Path) -> Dialect {
 /// The shell a person gets in a pane when nothing else is said. On a Unix it is `$SHELL`, else the one in the password file, else zsh on
 /// a Mac and sh elsewhere, each of the first two only where a program is there to start (`first_shell_there`); `pty::user_shell` asks this, so that
 /// a pane, the server's lines and the start of a warm adapter (`acp::warm::login_command`) all name the same one; on Windows the first of PowerShell 7
-/// (where the PATH has `pwsh`), Windows PowerShell and `cmd`.
+/// (where the PATH has `pwsh`, as the window last heard of it: no folder is walked here, `default_shell_within`), Windows PowerShell and `cmd`.
 pub fn default_shell() -> PathBuf {
     #[cfg(unix)]
     {
@@ -63,8 +63,22 @@ pub fn default_shell() -> PathBuf {
     #[cfg(windows)]
     {
         let powershell = system_dir().join("WindowsPowerShell").join("v1.0").join("powershell.exe");
-        choose_shell(crate::agents::find("pwsh", &crate::agents::search_dirs()), powershell.is_file().then_some(powershell), cmd_program())
+        default_shell_within(crate::os_exec::dirs_within(), powershell, cmd_program())
     }
+}
+
+/// `default_shell` of a Windows, where `powershell` is the file of Windows PowerShell and `cmd` is the last of the three. The engine, the server and the window ask it (the window types a line into a pane in the
+/// spelling of its shell, `pty::user_shell`), and a plain walk of the folders of the PATH (`agents::find` over `agents::search_dirs`) is held for half a minute by a folder on a share that is gone. Where PowerShell 7
+/// is comes from the kept answer of the folders (`agents::kept_find`), read from memory; a program that nobody has asked about is asked for now, with the folders asked together, and waited for `within` at the most,
+/// once (`agents::kept_programs::kept_find_or_first_within`). Folders that have not answered by then leave PowerShell 7 not known, which is not "not installed": Windows PowerShell, which is a file of the system folder,
+/// stands in until they have (a pane that starts then runs PowerShell all the same, in its other edition).
+#[cfg(any(windows, test))]
+fn default_shell_within(within: std::time::Duration, powershell: PathBuf, cmd: PathBuf) -> PathBuf {
+    let pwsh = match crate::agents::kept_programs::kept_find_or_first_within("pwsh", within) {
+        crate::agents::Seen::At(path) => Some(path),
+        crate::agents::Seen::Missing | crate::agents::Seen::NotKnownYet => None,
+    };
+    choose_shell(pwsh, powershell.is_file().then_some(powershell), cmd)
 }
 
 /// The shell of a Unix: what `$SHELL` says, else what the password file says, each only where `there` finds a program to start, else zsh on a Mac and sh elsewhere. A `$SHELL` that
@@ -896,6 +910,10 @@ mod typed_in_tests;
 // The look at a shell that a pane is started with is bounded: a shell on a disk that does not answer is started as it was said.
 #[cfg(all(test, unix))]
 mod bounded_presses_tests;
+
+// The shell of a pane on Windows is asked for where nothing may wait: PowerShell 7 is read from the kept answer of the folders of the PATH, and the first question is bounded.
+#[cfg(test)]
+mod default_shell_asked_tests;
 
 #[cfg(test)]
 mod tests {

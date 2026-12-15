@@ -117,17 +117,82 @@ fn utf16(bytes: &[u8], big_endian: bool) -> String {
 }
 
 /// Whether a distribution of WSL is listed on this computer, or could not be told: either way a card does not say that WSL is missing. It is asked of `wsl.exe -l -q` the first
-/// time a card that needs WSL is read, which is where the cards are built, and kept for the session. Only Windows is asked, and a test starts no program: a Mac, a Linux and a test have none
+/// time a card that needs WSL is read, which is where the cards are built, and kept for the session; the program is asked on a thread of its own and is not waited for (`Listed`): until it has answered a
+/// card says nothing of WSL, and where it says that none is listed the windows are drawn again with the sentence. Only Windows is asked, and a test starts no program: a Mac, a Linux and a test have none
 /// listed, which is what a card that says it needs WSL said before it was asked.
 fn wsl_listed() -> bool {
     #[cfg(all(windows, not(test)))]
     {
-        static LISTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *LISTED.get_or_init(ask_wsl)
+        static LISTED: Listed = Listed::new();
+        LISTED.read(ask_wsl, crate::os_exec::tell_windows)
     }
     #[cfg(not(all(windows, not(test))))]
     {
         false
+    }
+}
+
+/// What `wsl.exe` said of the distributions, kept for the session: asked once, on a thread of its own, and read without waiting by whoever draws a card. A card is built on the thread of the window, and
+/// the program of a WSL that is stopped or half installed takes long to answer, or never does.
+#[cfg(any(windows, test))]
+pub(super) struct Listed {
+    state: std::sync::Mutex<Asked>,
+}
+
+/// Where the question to `wsl.exe` stands.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// Nobody has asked.
+    Not,
+    /// The question is out: the program has not answered.
+    Out,
+    /// The program answered: whether a distribution is listed (or it said nothing that could be read, which is as good as one: no card says that WSL is missing for that).
+    Said(bool),
+}
+
+#[cfg(any(windows, test))]
+impl Listed {
+    pub(super) const fn new() -> Listed {
+        Listed { state: std::sync::Mutex::new(Asked::Not) }
+    }
+
+    fn set(&self, to: Asked) {
+        *self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = to;
+    }
+
+    /// What `wsl.exe` said, none while it has not: what a test waits for.
+    #[cfg(test)]
+    pub(super) fn known(&self) -> Option<bool> {
+        match *self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner) {
+            Asked::Said(listed) => Some(listed),
+            Asked::Not | Asked::Out => None,
+        }
+    }
+
+    /// Whether a distribution is listed, as far as it is known: what the program said, and until it has said it, yes, so that a card says nothing of WSL, as it says nothing where a distribution is listed.
+    /// The first read starts the question (`ask`) on a thread of its own and does not wait for it; where the program says that none is listed, `changed` is called, so that the windows that drew the cards
+    /// are drawn again with the sentence that WSL is needed (`os_exec::tell_windows`). Where no thread can be made the program is never asked, and that is read as a program that said nothing that could be read.
+    pub(super) fn read(&'static self, ask: impl FnOnce() -> bool + Send + 'static, changed: fn()) -> bool {
+        {
+            let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            match *state {
+                Asked::Said(listed) => return listed,
+                Asked::Out => return true,
+                Asked::Not => *state = Asked::Out,
+            }
+        }
+        let started = std::thread::Builder::new().name("wsl-list".to_string()).spawn(move || {
+            let listed = ask();
+            self.set(Asked::Said(listed));
+            if !listed {
+                changed();
+            }
+        });
+        if started.is_err() {
+            self.set(Asked::Said(true));
+        }
+        true
     }
 }
 

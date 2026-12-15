@@ -818,13 +818,25 @@ fn explorer_arguments(path: &Path, how: Open) -> Vec<std::ffi::OsString> {
 
 /// The program that `windows_door` names, by its whole path where it is a program of this computer that is found (`SystemRoot` for Explorer; the PATH for the one that was named): none where it is not
 /// there, and then nothing is started. A program that was named with a place in it (`editor = "C:\Program Files\Notepad++\notepad++.exe"`) is the person's own way and is run as they wrote it
-/// (`agents::way_to`); a bare name is looked for in the folders of the PATH and nowhere else.
+/// (`agents::way_to`); a bare name is looked for in the folders of the PATH, as the window last heard of them, and nowhere else.
 #[cfg(any(not(feature = "offscreen"), test))]
 fn windows_program(program: WindowsProgram) -> Option<PathBuf> {
+    windows_program_within(program, crate::os_exec::dirs_within())
+}
+
+/// `windows_program` where the first answer of the folders is waited for `within`. This is a press, made on the thread of the window, and a folder of the PATH on a share that is gone holds a plain walk of the folders for
+/// half a minute: a bare name is read from the kept answer of the folders (`agents::kept_programs::kept_find_or_first_within`), and a program that nobody has asked about is asked for now, once, and waited for `within` at
+/// the most. A name that they have not answered for is not found yet and the press says so, as it says it of a name that is not there, and the next press finds it. A name with a place in it asks no folder at all (`agents::way_to`).
+#[cfg(any(not(feature = "offscreen"), test))]
+fn windows_program_within(program: WindowsProgram, within: std::time::Duration) -> Option<PathBuf> {
     match program {
         WindowsProgram::Explorer => Some(explorer_program()),
         WindowsProgram::Notepad => Some(crate::os_exec::text_editor()),
-        WindowsProgram::Named(app) => crate::agents::way_to(app, &crate::agents::search_dirs()),
+        WindowsProgram::Named(app) if crate::os_exec::has_separator(app) => crate::agents::way_to(app, &[]),
+        WindowsProgram::Named(app) => match crate::agents::kept_programs::kept_find_or_first_within(app, within) {
+            crate::agents::Seen::At(path) => Some(path),
+            crate::agents::Seen::Missing | crate::agents::Seen::NotKnownYet => None,
+        },
     }
 }
 

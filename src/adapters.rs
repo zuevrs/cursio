@@ -1484,10 +1484,20 @@ fn stamp_failure(w: &Where, adapter: &Adapter, now: SystemTime, reason: Option<R
 
 /// The person pressed `Try again` on a Thread whose adapter could not be put in place: what held a start back is forgotten, so that the next one tries at once and says what it
 /// finds as if it were the first. That is the stamp of the failed try (`failed`, which keeps the quiet moves of a window from asking again for `RETRY_AFTER`) and the reason
-/// that was said (`said`, which keeps the same words from being said twice).
+/// that was said (`said`, which keeps the same words from being said twice). This is a press, and the folder of the adapters is in the person's own profile, which may be on a share that does not answer:
+/// the two files are taken away by ONE question to the folder (`stuck_disk::looked`) that is waited for a blink at the most. A folder that does not answer is left to the question that is out for it, which takes the
+/// files away when the disk answers, and a press that comes while it is out is turned away at once and does not add a thread to it (the next press, after the folder is back, takes them away).
 pub fn forget_failure(w: &Where, adapter: &Adapter) {
-    remove_pointer(&w.home, adapter.name, "failed");
-    forget_said(w, adapter);
+    let (asked, adapter) = (w.clone(), adapter.clone());
+    let _ = crate::stuck_disk::looked(&forgetting(&adapter), &w.home, move || {
+        remove_pointer(&asked.home, adapter.name, "failed");
+        forget_said(&asked, &adapter);
+    });
+}
+
+/// The kind of the question that `forget_failure` asks of the folder of the adapters, for one adapter: the question of an adapter does not turn away the press of another.
+fn forgetting(adapter: &Adapter) -> String {
+    format!("forget-{}", adapter.name)
 }
 
 /// `forget_failure` for the agent that a command starts, where it is started through an adapter (`adapter_for`); nothing for any other.
@@ -2037,6 +2047,10 @@ mod lock_tests;
 #[cfg(test)]
 #[path = "adapters_reason_tests.rs"]
 mod reason_tests;
+
+#[cfg(test)]
+#[path = "adapters_forget_tests.rs"]
+mod forget_tests;
 
 #[cfg(test)]
 #[path = "adapters_own_tests.rs"]

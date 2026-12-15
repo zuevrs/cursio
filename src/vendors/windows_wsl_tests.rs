@@ -2,7 +2,11 @@
 //! and not where one is. What `wsl.exe -l -q` printed is read by a function that is given the bytes, so that every system reads the same ones: the program writes UTF-16 (little-endian, with
 //! or without a mark), and a computer that has no WSL gets a message in the same coding in the place of a list.
 
-use super::windows::{OnWindows, wsl_distributions};
+use super::windows::{Listed, OnWindows, wsl_distributions};
+use crate::testkit::slack_for;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 const NEEDS_WSL: &str = "Needs WSL on Windows: it has no native way there.";
 
@@ -53,4 +57,83 @@ fn the_card_says_it_needs_wsl_where_no_distribution_is_listed_and_says_nothing_w
         let look = OnWindows { install_words: Some("Look there."), ..OnWindows::NATIVE };
         assert_eq!(look.words_when(listed), Some("Look there."));
     }
+}
+
+/// The first card that needs WSL which is read asks `wsl.exe` (`wsl_listed`), and a card is read on the thread of the window: the program of a WSL that is stopped, or half installed, takes long to answer or never
+/// does. The `wsl.exe` here never answers (a channel that nobody sends on), and the cards are read on a thread of the test that is waited for a moment: a read that waited for the program would never come back.
+#[test]
+fn a_card_that_needs_wsl_is_read_while_wsl_exe_has_not_answered_and_says_so_when_it_answers_none() {
+    static LISTED: Listed = Listed::new();
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    static TOLD: AtomicUsize = AtomicUsize::new(0);
+    fn told() {
+        TOLD.fetch_add(1, Ordering::SeqCst);
+    }
+    let (release, held) = mpsc::channel::<()>();
+    let held = Arc::new(Mutex::new(held));
+    let (back, came) = mpsc::channel::<Vec<bool>>();
+    std::thread::spawn(move || {
+        let reads: Vec<bool> = (0..20)
+            .map(|_| {
+                let held = held.clone();
+                LISTED.read(
+                    move || {
+                        ASKED.fetch_add(1, Ordering::SeqCst);
+                        let _ = held.lock().expect("the stand-in is asked once").recv();
+                        false
+                    },
+                    told,
+                )
+            })
+            .collect();
+        let _ = back.send(reads);
+    });
+    let reads = came.recv_timeout(slack_for(Duration::from_secs(2)));
+    // `wsl.exe` answers now, and no distribution is listed: whatever waits for it is let go.
+    drop(release);
+    let reads = reads.expect("twenty reads of a card came back while wsl.exe had not answered");
+    assert!(reads.iter().all(|listed| *listed), "until the program answers the card says nothing of WSL, as it does where a distribution is listed: {reads:?}");
+    assert_eq!(OnWindows::NEEDS_WSL.words_when(reads[0]), None);
+    let until = Instant::now() + slack_for(Duration::from_secs(10));
+    while TOLD.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < until, "the windows were never told that wsl.exe answered");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!((LISTED.known(), ASKED.load(Ordering::SeqCst), TOLD.load(Ordering::SeqCst)), (Some(false), 1, 1), "asked once for the session, and the windows told once that what they drew is out of date");
+    assert_eq!(OnWindows::NEEDS_WSL.words_when(LISTED.read(|| true, told)), Some(NEEDS_WSL), "the next card says that it needs WSL");
+}
+
+#[test]
+fn a_computer_that_lists_a_distribution_is_asked_once_and_the_windows_have_nothing_to_draw_again() {
+    static LISTED: Listed = Listed::new();
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    static TOLD: AtomicUsize = AtomicUsize::new(0);
+    fn told() {
+        TOLD.fetch_add(1, Ordering::SeqCst);
+    }
+    let first = LISTED.read(
+        || {
+            ASKED.fetch_add(1, Ordering::SeqCst);
+            true
+        },
+        told,
+    );
+    let until = Instant::now() + slack_for(Duration::from_secs(10));
+    while LISTED.known().is_none() {
+        assert!(Instant::now() < until, "wsl.exe never answered");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let later: Vec<bool> = (0..20)
+        .map(|_| {
+            LISTED.read(
+                || {
+                    ASKED.fetch_add(1, Ordering::SeqCst);
+                    false
+                },
+                told,
+            )
+        })
+        .collect();
+    assert!(first && later.iter().all(|listed| *listed), "a distribution is listed, and a card says nothing of WSL: {first} {later:?}");
+    assert_eq!((ASKED.load(Ordering::SeqCst), TOLD.load(Ordering::SeqCst)), (1, 0), "asked once for the session, and what was drawn is not out of date");
 }
