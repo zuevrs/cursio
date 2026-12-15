@@ -173,6 +173,59 @@ fn a_copy_is_never_written_over_a_file_that_is_there_and_leaves_no_half_of_a_fil
 }
 
 #[test]
+fn a_copy_that_fails_once_its_name_is_taken_takes_the_name_away_again() {
+    let (_scratch, root) = place("os-fs-copy-half");
+    std::fs::create_dir(root.join("folder")).unwrap();
+
+    // A Unix opens a folder for reading and fails at the first read, when the new file is there already; Windows cannot open it, and then no file was made at all. Either way none stands there.
+    assert!(copy_new(&root.join("folder"), &root.join("half")).is_err(), "a folder is no file to copy");
+    assert!(std::fs::symlink_metadata(root.join("half")).is_err(), "and what was made for the copy is taken away again");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_has_the_mode_of_the_file_it_is_made_from() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_scratch, root) = place("os-fs-copy-mode");
+    std::fs::write(root.join("run.sh"), "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(root.join("run.sh"), std::fs::Permissions::from_mode(0o751)).unwrap();
+
+    copy_new(&root.join("run.sh"), &root.join("again.sh")).unwrap();
+
+    let mode = std::fs::metadata(root.join("again.sh")).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o751, "a program that is copied is still one that runs, and no more open than it was");
+}
+
+#[test]
+fn a_link_that_climbs_out_of_its_folder_is_given_to_the_junction_as_the_whole_place_it_leads_to() {
+    let (_scratch, root) = place("os-fs-stand-in-whole");
+    std::fs::create_dir_all(root.join("shared")).unwrap();
+    std::fs::create_dir_all(root.join("project")).unwrap();
+    let junctions = Junctions::default();
+    let link = root.join("project").join("link");
+
+    // A symbolic link may lead by a relative way, and a junction is given the whole place: the `..` is not left in it.
+    let how = stand_in_with(Path::new("../shared"), &link, &root.join("project"), None, &no_right, &|from, link| junctions.make(from, link));
+
+    assert_eq!(how.unwrap(), Linked::Junction);
+    assert_eq!(junctions.asked(), [(canonical(root.join("shared")).unwrap(), link)]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_leads_to_another_link_is_stood_in_for_by_what_the_last_one_leads_to() {
+    let (_scratch, root) = place("os-fs-stand-in-chain");
+    std::fs::create_dir(root.join("shared")).unwrap();
+    std::os::unix::fs::symlink(root.join("shared"), root.join("hop")).unwrap();
+    let junctions = Junctions::default();
+
+    let how = stand_in_with(Path::new("hop"), &root.join("link"), &root, None, &no_right, &|from, link| junctions.make(from, link));
+
+    assert_eq!(how.expect("a link to a folder is a folder, by however many links it is reached"), Linked::Junction);
+    assert_eq!(junctions.asked(), [(canonical(root.join("shared")).unwrap(), root.join("link"))]);
+}
+
+#[test]
 fn a_link_that_is_read_and_made_again_elsewhere_is_a_link_or_what_this_account_can_make_and_leads_to_the_same_files() {
     // What a copy of a link does (a paste in the Files tree): it reads where the link leads, a junction as well as a symbolic link, and makes another that leads there, with the right that this account has.
     let (_scratch, root) = place("os-fs-stand-in-read-back");
