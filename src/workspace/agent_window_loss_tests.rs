@@ -100,3 +100,23 @@ fn the_way_back_of_a_window_of_an_agent_asks_before_it_drops_comments_that_no_pr
     cx.run_until_parked();
     assert_eq!(open(cx), 0, "the press after the time to read it goes back");
 }
+
+#[gpui_kit::test]
+fn a_quit_asked_in_the_window_of_an_agent_brings_the_first_window_forward_where_the_question_stands(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    let carried = a_pane_to_carry(cx, &first, 7, true);
+    let (agent_handle, agent) = open_for(cx, handle, &first, carried);
+    // The question of a quit stands in a pane of the first window, which is not where the person is: it comes forward for the quit and for the end, and for nothing that says no question.
+    for (name, event, brings) in [
+        ("end", WorkspaceEvent::QuitAndEnd, true),
+        ("quit", WorkspaceEvent::Quit, true),
+        ("word", WorkspaceEvent::Tell("a word".into()), false),
+    ] {
+        cx.update_window(agent_handle, |_, window, _| window.activate_window()).expect("the window of the agent is open");
+        assert_eq!(cx.read(|cx| cx.active_window()), Some(agent_handle), "the person is in the window of the agent");
+        agent.update(cx, |_, cx| cx.emit(event.clone()));
+        cx.run_until_parked();
+        let front = cx.read(|cx| cx.active_window());
+        assert_eq!(front == Some(handle), brings, "{name}: the front window is {front:?}");
+    }
+}

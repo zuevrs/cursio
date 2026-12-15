@@ -1065,7 +1065,7 @@ impl AgentWindow {
         let Some((home, window)) = self.workspace.read(cx).agent.as_ref().map(|home| (home.workspace.clone(), home.window)) else {
             return;
         };
-        let raise = opens_a_sheet(&event);
+        let raise = shows_in_the_first_window(&event);
         let _ = home.update(cx, |home, cx| match event {
             WorkspaceEvent::FontSize(size) => home.apply_font_size(size, cx),
             event => cx.emit(event),
@@ -1084,12 +1084,15 @@ fn node_holds(node: &crate::config::NodeState, pane: PaneId) -> bool {
     }
 }
 
-/// Whether the event opens something over the window that the shell is in (a page of the settings, the welcome, the inbox, a sheet): the window of an agent is not
-/// that window, so the person is taken to it to see what was asked for.
-fn opens_a_sheet(event: &WorkspaceEvent) -> bool {
+/// Whether the event shows something in the window that the shell is in (a page of the settings, the welcome, the inbox, a sheet, and the question that a quit or an end asks, which stands in
+/// that window's pane): the window of an agent is not that window, so the person is taken to it to see what was asked for. Where it stayed behind, the first press would ask where nobody
+/// looks, and the press after it would answer a question that nobody read.
+fn shows_in_the_first_window(event: &WorkspaceEvent) -> bool {
     matches!(
         event,
-        WorkspaceEvent::Settings
+        WorkspaceEvent::Quit
+            | WorkspaceEvent::QuitAndEnd
+            | WorkspaceEvent::Settings
             | WorkspaceEvent::Welcome
             | WorkspaceEvent::Inbox
             | WorkspaceEvent::AddComputer
