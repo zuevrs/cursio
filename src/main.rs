@@ -58,6 +58,7 @@ mod elicit;
 mod facts;
 mod far;
 mod far_path;
+mod figures;
 mod firstrun;
 mod flavour;
 mod fold;

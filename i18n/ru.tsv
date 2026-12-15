@@ -9235,6 +9235,7 @@ ran {words}	выполнено {words}
 {n}ms	{n}мс
 <1s	<1с
 {whole}.{tenth}s	{whole},{tenth}с
+{whole}.{tenth}	{whole},{tenth}
 just now	только что
 yesterday	вчера
 {span} ago	{span} назад

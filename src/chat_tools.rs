@@ -844,8 +844,8 @@ pub fn page(title: &str, lines: &[String]) -> Option<Page> {
     Some(Page { url: url.to_string(), host: host.to_string(), path: path.to_string(), title: name, status })
 }
 
-/// How much text a card holds, in the units of a size: `812 B`, `12 KB`, `1.4 MB` (`facts::size_words`: the engine words a size too).
-pub use crate::facts::size_words;
+/// How much text a card holds, in the units of a size: `812 B`, `12 KB`, `1.4 MB` (`figures::size_words`: every size of the window is said by it).
+pub use crate::figures::size_words;
 
 /// The server and the tool of a call of a tool of a server, as agents word it: `mcp__github__search_issues` (Claude Code, omp),
 /// `Tool: github/search_issues` (Codex).
@@ -2259,11 +2259,6 @@ mod tests {
         assert_eq!(page("Fetch https://example.com/", &lines(&["HTTP/2 99999", "Status: 700"])).map(|got| got.status), Some(None));
         let unicode = page("Fetch https://example.com/", &lines(&["\u{0130} <title>The Guide</title>"])).unwrap();
         assert_eq!(unicode.title.as_deref(), Some("The Guide"));
-    }
-
-    #[test]
-    fn sizes_are_said_in_the_units_that_a_person_reads() {
-        assert_eq!([0, 812, 1024, 2048, 12_800, 150_000, 2_000_000].map(size_words), ["0 B", "812 B", "1 KB", "2 KB", "12.5 KB", "146 KB", "1.9 MB"]);
     }
 
     #[test]

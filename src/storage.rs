@@ -163,16 +163,6 @@ fn add(usage: &mut Usage, kind: Kind, bytes: u64) {
     }
 }
 
-/// A size in the words of the window: `812 B`, `12 KB`, `1.4 MB`, `2.3 GB` (the units are 1024, as `facts::size_words` has them).
-pub fn words(bytes: u64) -> String {
-    const GB: u64 = 1024 * 1024 * 1024;
-    if bytes >= GB {
-        tr_f!("{size} GB", size = format!("{:.1}", bytes as f64 / GB as f64))
-    } else {
-        crate::facts::size_words(bytes as usize)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,16 +281,6 @@ mod tests {
         assert!(usage.total >= BIG as u64 && usage.total < 2 * BIG as u64, "the file is counted once: {usage:?}");
         assert!(!usage.more_than, "{usage:?}");
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn a_size_is_worded_in_the_units_of_the_window_up_to_gigabytes() {
-        assert_eq!(words(0), "0 B");
-        assert_eq!(words(812), "812 B");
-        assert_eq!(words(12 * 1024), "12 KB");
-        assert_eq!(words(1_468_006), "1.4 MB");
-        assert_eq!(words(3 * 1024 * 1024 * 1024), "3.0 GB");
-        assert_eq!(words(2_469_606_195), "2.3 GB");
     }
 }
 

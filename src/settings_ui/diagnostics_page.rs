@@ -196,11 +196,11 @@ fn storage_parts(kept: Kept, removal_failed: Option<&str>) -> (Vec<Part>, Vec<Pa
         Kept::Counted(usage) | Kept::Removing(usage) => {
             let removing = matches!(kept, Kept::Removing(_));
             let folder = crate::os_paths::shown(&crate::config::data_dir());
-            let whole = crate::storage::words(usage.total);
+            let whole = crate::figures::size_words(usage.total);
             let said = if usage.more_than { tr_f!("At least {size} in {folder}", size = whole, folder = folder) } else { tr_f!("{size} in {folder}", size = whole, folder = folder) };
             let total = row(tr!(KEPT_TITLE), Some((said, Ink::Quiet)), STORAGE_WORDS, Control::ShowData);
             let size = |bytes: u64| {
-                let size = crate::storage::words(bytes);
+                let size = crate::figures::size_words(bytes);
                 if usage.more_than { tr_f!("At least {size}", size = size) } else { size }
             };
             // Each kind that Cursio keeps has its name, so that `Everything else` is what is left and stays small (his A1374: 2.3 of the 2.4 GB of a trial home were adapters, and stood as the rest).
@@ -211,7 +211,7 @@ fn storage_parts(kept: Kept, removal_failed: Option<&str>) -> (Vec<Part>, Vec<Pa
             let old = usage.old_adapters > 0;
             let about = match removal_failed {
                 Some(why) if old => (tr_f!("Old versions were not removed: {why}", why = why), Ink::Care),
-                _ if old => (tr_f!("{size} of old versions that nothing uses", size = crate::storage::words(usage.old_adapters)), Ink::Quiet),
+                _ if old => (tr_f!("{size} of old versions that nothing uses", size = crate::figures::size_words(usage.old_adapters)), Ink::Quiet),
                 _ => (tr!(ADAPTERS_ABOUT).to_string(), Ink::Quiet),
             };
             let control = Control::Adapters { text: size(usage.adapters), probe: "diagnostics-storage-adapters".to_string(), remove: old, removing };
@@ -750,17 +750,17 @@ impl SettingsView {
         let stored = match self.diagnostics.storage {
             None => String::new(),
             Some(Kept::Counting) => "  diagnostics storage: counting\n".to_string(),
-            Some(Kept::Removing(usage)) => format!("  diagnostics storage: removing old versions ({} old)\n", crate::storage::words(usage.old_adapters)),
+            Some(Kept::Removing(usage)) => format!("  diagnostics storage: removing old versions ({} old)\n", crate::figures::size_words(usage.old_adapters)),
             Some(Kept::Counted(usage)) => format!(
                 "  diagnostics storage: total {}; checkpoints {}; pictures {}; web {}; adapters {} (old {}); updates {}; everything else {}; at least: {}\n",
-                crate::storage::words(usage.total),
-                crate::storage::words(usage.checkpoints),
-                crate::storage::words(usage.pictures),
-                crate::storage::words(usage.web),
-                crate::storage::words(usage.adapters),
-                crate::storage::words(usage.old_adapters),
-                crate::storage::words(usage.updates),
-                crate::storage::words(usage.other()),
+                crate::figures::size_words(usage.total),
+                crate::figures::size_words(usage.checkpoints),
+                crate::figures::size_words(usage.pictures),
+                crate::figures::size_words(usage.web),
+                crate::figures::size_words(usage.adapters),
+                crate::figures::size_words(usage.old_adapters),
+                crate::figures::size_words(usage.updates),
+                crate::figures::size_words(usage.other()),
                 usage.more_than
             ),
         };
