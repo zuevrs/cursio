@@ -216,9 +216,11 @@ fn a_write_that_fails_after_the_message_was_taken_says_not_sent_cuts_the_line_an
     let (first, second) = (Attempt::next(), Attempt::next());
     assert!(session.input_marked(1, b"lost\r", first), "the queue took it: that is all that the window knew");
     assert!(pane.wait("the write to fail", |pane| pane.told_of(first) == vec![Outcome::NotSent]), "and then it is told that it never left");
-    assert_eq!(cuts.load(Ordering::SeqCst), 1, "the line is cut, once, so that the reader finds out at once");
+    // The writer says what became of the message, then cuts the line, then ends: a test that looks at once may look between the three.
+    assert!(pane.wait("the line to be cut", |_| cuts.load(Ordering::SeqCst) >= 1), "the line is cut, so that the reader finds out at once");
     assert!(!session.input_marked(1, b"too late\r", second), "nothing more is taken on a line that failed");
-    assert!(!session.input(1, b"typing"), "nor is typing");
+    assert!(pane.wait("the writer to be gone", |_| !session.input(1, b"typing")), "nor is typing, once the thread that wrote is gone");
+    assert_eq!(cuts.load(Ordering::SeqCst), 1, "the line was cut once");
     other.take();
     assert!(other.reports.is_empty(), "and what became of a message is told to its own pane only");
     pane.take();
