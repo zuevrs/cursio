@@ -11,7 +11,7 @@ fn message(place: usize, held: Option<usize>) -> Session {
 }
 
 fn goal_session() -> Session {
-    Session { subject: Subject::Goal { objective: "ship the release".into() }, draft: String::new(), draft_files: Vec::new() }
+    Session { subject: Subject::Goal { objective: "ship the release".into(), dropped: false }, draft: String::new(), draft_files: Vec::new() }
 }
 
 #[test]
@@ -44,6 +44,20 @@ fn only_a_message_that_waited_in_the_engines_queue_has_a_place_in_it_to_go_back_
     assert_ne!(goal_session().placeholder(), message(0, None).placeholder());
     assert_ne!(goal_session().banner(), message(0, None).banner());
     assert_ne!(message(0, None).placeholder(), message(0, None).banner(), "the empty field's words go on where the banner's end");
+}
+
+#[test]
+fn a_session_about_the_goal_knows_that_its_drop_went_and_a_message_has_no_goal_to_drop() {
+    let mut session = goal_session();
+    assert!(!session.goal_dropped(), "nothing is told when the session begins");
+    session.drop_went();
+    assert!(session.goal_dropped(), "what went is not told again");
+    assert!(session.is_goal(), "and it is still the session of the goal");
+    // The flag is the session's own: the session of the next edit starts from nothing.
+    assert!(!goal_session().goal_dropped());
+    let mut said = message(0, None);
+    said.drop_went();
+    assert!(!said.goal_dropped(), "a message has no goal to drop");
 }
 
 #[test]

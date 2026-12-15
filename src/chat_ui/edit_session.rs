@@ -3,13 +3,14 @@
 //! Cancel. Cancel, and Escape, put it all back where it stood: the message in the queue at the place it had, the goal as it was, and the words and files that were in the field
 //! before. Send does what Send does: the message goes to the end of the queue and is moved to its old place, the goal is made again with the new words.
 //!
-//! Cancel tells the agent more than once, and the link may take the first and not the next. A command that was not taken leaves the session as it was, with the words and the files in the
-//! field and the old draft in the session, and the next press tells what is left: a message that was told is never told twice.
+//! Both tell the agent more than once, and the link may take the first and not the next. A command that was not taken leaves the session as it was, with the words and the files in the
+//! field and the old draft in the session, and the next press tells what is left: a message that was told is never told twice, and a goal that was dropped is never dropped twice.
 //!
 //! The rules (`Session`, `moves_back`) are plain data, tested with no window (`tests/edit_session.rs`); the window's part and the banner are under `impl ChatView`.
 
 use super::foot_card::{FootCard, Sign, Way};
 use super::*;
+use crate::reasons::{Reason, Spot};
 
 /// What the field is changing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,8 +18,9 @@ pub(super) enum Subject {
     /// A message that waited: its place among all that wait (the engine's, then the window's own), its place among those that wait for the agent to come up where it was one of them,
     /// its words and the files that went with it.
     Message { place: usize, held: Option<usize>, words: String, files: Vec<String> },
-    /// The goal, with the objective that it had.
-    Goal { objective: String },
+    /// The goal, with the objective that it had, and whether the goal that was is dropped already: Send tells the drop and then the create, and where the link took the drop and not
+    /// the create the session stays, and the next press tells the create alone (Cancel makes the goal again as it was).
+    Goal { objective: String, dropped: bool },
 }
 
 /// One session: what is changed, and what the field held before it began.
@@ -51,6 +53,18 @@ impl Session {
     /// Whether the session is about the goal.
     pub(super) fn is_goal(&self) -> bool {
         matches!(self.subject, Subject::Goal { .. })
+    }
+
+    /// Whether the session is about the goal and the goal that was is dropped already, so that what is left to tell is the new one.
+    pub(super) fn goal_dropped(&self) -> bool {
+        matches!(self.subject, Subject::Goal { dropped: true, .. })
+    }
+
+    /// The drop of the goal that was went through: it is not told again.
+    pub(super) fn drop_went(&mut self) {
+        if let Subject::Goal { dropped, .. } = &mut self.subject {
+            *dropped = true;
+        }
     }
 
     /// The place that the message had in the engine's queue; none for the goal and for a message that waited for the agent to come up (the window's own list has its place).
@@ -88,14 +102,14 @@ impl ChatView {
     }
 
     /// Cancel: the session is over and everything is as it was before it. A message goes back to the queue at the place that it had (told to the engine as one that is said, and moved
-    /// from the end of the queue; one that waited for the agent goes back among those that wait for it), the field has its old words and files again, and the goal was never touched.
-    /// Where the link does not take the message, nothing is lost: the session stays, the field still has the message and its files, and the old draft is kept in the session for the
-    /// press that follows. Whether there was a session to cancel.
+    /// from the end of the queue; one that waited for the agent goes back among those that wait for it), the field has its old words and files again, and the goal was never touched
+    /// (one that Send dropped and could not make again is made as it was). Where the link does not take what Cancel has to tell, nothing is lost: the session stays, the field still has
+    /// the message or the new words, and the old draft is kept in the session for the press that follows. Whether there was a session to cancel.
     pub(super) fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(session) = self.edit_session.take() else { return false };
         let back = match session.subject.clone() {
             Subject::Message { place, held, words, files } => self.queue_back(place, held, words, files, cx),
-            Subject::Goal { .. } => true,
+            Subject::Goal { objective, dropped } => !dropped || self.goal_back(objective, cx),
         };
         if !back {
             // The command that did not go has said so (`tell`), and the key that asked was this session's all the same: it does not stop the agent.
@@ -133,6 +147,11 @@ impl ChatView {
         true
     }
 
+    /// The goal that Send dropped, and could not make again, is made as it was: with the objective that it had. Whether the agent was told.
+    fn goal_back(&mut self, objective: String, cx: &mut Context<Self>) -> bool {
+        self.tell(&chat::Input::Goal { op: "create".to_string(), objective: Some(objective) }, cx)
+    }
+
     /// A message that was told as the last of those that wait (`end` is the place it takes) is moved to `place`. The moves are told and nothing is moved in the window's own list
     /// (`queue_move` does both): the row of the message is not there yet, the agent says that it is queued after it was told, and a swap that the window made of rows that are not
     /// all there would be counted as done and the agent's word of that same move dropped (`ChatLog::optimistic_swaps`), which leaves the rows in another order than the queue.
@@ -160,7 +179,7 @@ impl ChatView {
             input.set_cursor_position(end_of(&objective), window, cx);
         });
         self.empty = objective.trim().is_empty();
-        self.edit_session = Some(Session { subject: Subject::Goal { objective }, draft, draft_files });
+        self.edit_session = Some(Session { subject: Subject::Goal { objective, dropped: false }, draft, draft_files });
         // The Edit stands on the card of the plan, which floats over the strip and over the banner that stands on the field: the card gives way, or the Cancel would lie under it and
         // a press on the card's own buttons would reach it too.
         self.foot_close(cx);
@@ -169,7 +188,8 @@ impl ChatView {
     }
 
     /// Send, in a session about the goal: the goal that was is dropped and made again with the words of the field. An empty field says nothing (Cancel is the way out). Whether
-    /// the press was the session's, which it is for as long as the session lasts.
+    /// the press was the session's, which it is for as long as the session lasts. A command that the link does not take leaves the session open with the words in the field and the
+    /// old draft in the session; a goal that was dropped is not dropped again by the press that follows, which tells the create alone (with the words as they are by then).
     pub(super) fn finish_goal_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.edit_session.as_ref().is_some_and(Session::is_goal) {
             return false;
@@ -178,11 +198,26 @@ impl ChatView {
         if text.is_empty() {
             return true;
         }
-        // A command that did not go says so (`tell`), and nothing is done after it: the session stays for another press.
-        if !self.tell(&chat::Input::Goal { op: "drop".to_string(), objective: None }, cx) {
+        let create = chat::Input::Goal { op: "create".to_string(), objective: Some(text) };
+        if !self.edit_session.as_ref().is_some_and(Session::goal_dropped) {
+            // What the program cannot take as one command is not told, and the goal is not dropped for it: the drop would go, the create would be refused, and the goal and the new words
+            // would both be gone. Its size is asked as it is told (`tell` refuses the same way, with the same note).
+            if chat::too_long_to_say(&create) {
+                self.terminal.update(cx, |terminal, cx| terminal.note(Reason::NotSentTooLong.at(Spot::Note), cx));
+                return true;
+            }
+            // A command that did not go says so (`tell`), and nothing is done after it: the session stays for another press.
+            if !self.tell(&chat::Input::Goal { op: "drop".to_string(), objective: None }, cx) {
+                return true;
+            }
+            if let Some(session) = self.edit_session.as_mut() {
+                session.drop_went();
+            }
+        }
+        // The goal that was is gone: a create that does not go leaves the session as it is, and the press that follows tells the create alone.
+        if !self.tell(&create, cx) {
             return true;
         }
-        self.tell(&chat::Input::Goal { op: "create".to_string(), objective: Some(text) }, cx);
         if let Some(session) = self.edit_session.take() {
             self.restore_draft(&session, window, cx);
         }

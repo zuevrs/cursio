@@ -12,6 +12,7 @@ use super::held_messages::{hear, on_its_way, say, up};
 use super::link_rule;
 use super::*;
 use crate::chat::{Event, Goal, Input};
+use crate::reasons::{Reason, Spot};
 
 /// The field has these words in it, and its flag of being empty is set as its change would set it (`set_value` makes no change that the view hears).
 fn write(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, words: &str) {
@@ -226,6 +227,18 @@ fn is_a_move(input: &Input) -> bool {
     matches!(input, Input::QueueMove { .. })
 }
 
+fn is_the_goal_made(input: &Input) -> bool {
+    matches!(input, Input::Goal { op, .. } if op == "create")
+}
+
+fn goal_dropped() -> Input {
+    Input::Goal { op: "drop".into(), objective: None }
+}
+
+fn goal_made(objective: &str) -> Input {
+    Input::Goal { op: "create".into(), objective: Some(objective.into()) }
+}
+
 /// Escape, pressed with the keyboard in the field (the key is the Cancel of the banner while a session lasts).
 fn press_escape_in_the_field(window: &mut Window, cx: &mut App, view: &Entity<ChatView>) {
     view.update(cx, |view, cx| window.focus(&view.focus, cx));
@@ -379,4 +392,128 @@ fn a_message_that_waited_for_the_agent_goes_back_among_those_that_wait_with_the_
     link.set(true);
     hear(cx, handle, &terminal, vec![up()]);
     assert_eq!(super::held_messages::told_words(), ["row", "one", "two", "three"], "told in the order they were said, each once");
+}
+
+#[gpui_kit::test]
+fn a_goal_that_was_dropped_and_not_made_again_keeps_the_new_words_and_the_press_after_it_makes_it_without_dropping_it_twice(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, false, the_goal(None));
+    let (mended, _link) = link_that_refuses(is_the_goal_made);
+    let draft = a_file("link-goal-draft.txt");
+    let draft_path = draft.to_str().unwrap().to_string();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.attach(std::slice::from_ref(&draft), cx));
+        write(window, cx, &view, "half a thought");
+        view.update(cx, |view, cx| view.begin_goal_edit(window, cx));
+        write(window, cx, &view, "Make the build green and the tests too");
+        forget_told();
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_so(), vec![goal_dropped(), goal_made("Make the build green and the tests too")], "the goal was dropped, and the link did not take the new one");
+        assert!(view.read(cx).editing_what_was_said(), "so the session stands");
+        assert_eq!(view.read(cx).draft(cx), "Make the build green and the tests too", "with the new words in the field");
+        assert_eq!(view.read(cx).attached(), [draft_path.clone()], "and the files of the draft where they were");
+        assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING], "and the Thread says that it did not go");
+        // The words are changed once more and the link is back: what did not go is told with the words as they are now, and the drop that went is not told again.
+        write(window, cx, &view, "Make the build green, then the tests");
+        mended.set(true);
+        forget_told();
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_so(), vec![goal_made("Make the build green, then the tests")], "the create alone");
+        assert!(!view.read(cx).editing_what_was_said());
+        assert_eq!(view.read(cx).draft(cx), "half a thought", "the field has the words it had before");
+        assert_eq!(view.read(cx).attached(), [draft_path.clone()]);
+        // The next change of the goal is an ordinary one: nothing of the first is left in it, and it begins with the drop.
+        view.update(cx, |view, cx| view.begin_goal_edit(window, cx));
+        write(window, cx, &view, "One more goal");
+        forget_told();
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_so(), vec![goal_dropped(), goal_made("One more goal")]);
+        assert!(!view.read(cx).editing_what_was_said());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn cancel_after_the_goal_was_dropped_and_not_made_again_makes_the_goal_as_it_was_and_stays_where_the_link_does_not_take_it(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, false, the_goal(None));
+    let (mended, _link) = link_that_refuses(is_the_goal_made);
+    cx.update_window(handle, |_, window, cx| {
+        write(window, cx, &view, "half a thought");
+        view.update(cx, |view, cx| view.begin_goal_edit(window, cx));
+        write(window, cx, &view, "Make the build green and the tests too");
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert!(view.read(cx).editing_what_was_said(), "the goal is dropped, and the session stands");
+        // Cancel while the link still does not take a goal: the goal that was is asked for again, it is not dropped again, and the words are not lost.
+        forget_told();
+        view.update(cx, |view, cx| view.cancel_edit(window, cx));
+        assert_eq!(said_so(), vec![goal_made("Make the build green")]);
+        assert!(view.read(cx).editing_what_was_said(), "it did not go: the session stands");
+        assert_eq!(view.read(cx).draft(cx), "Make the build green and the tests too", "with the new words in the field");
+        // The link is back: the goal is made as it was, and the field has the words it had before.
+        mended.set(true);
+        forget_told();
+        view.update(cx, |view, cx| view.cancel_edit(window, cx));
+        assert_eq!(said_so(), vec![goal_made("Make the build green")], "the goal as it was, once, and never dropped again");
+        assert!(!view.read(cx).editing_what_was_said());
+        assert_eq!(view.read(cx).draft(cx), "half a thought");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_goal_whose_drop_the_link_did_not_take_is_as_it_was_and_cancel_tells_nothing_and_the_press_after_it_drops_and_makes_it(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, false, the_goal(None));
+    let (link, _link) = link_you_can_break();
+    cx.update_window(handle, |_, window, cx| {
+        write(window, cx, &view, "half a thought");
+        view.update(cx, |view, cx| view.begin_goal_edit(window, cx));
+        write(window, cx, &view, "Make the build green and the tests too");
+        link.set(false);
+        forget_told();
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_so(), vec![goal_dropped()], "the drop did not go, and the create was not told after it");
+        assert!(view.read(cx).editing_what_was_said());
+        assert_eq!(view.read(cx).draft(cx), "Make the build green and the tests too");
+        assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING]);
+        // The goal was never touched: Cancel needs no link.
+        forget_told();
+        view.update(cx, |view, cx| view.cancel_edit(window, cx));
+        assert!(said_so().is_empty(), "nothing is told: {:?}", said_so());
+        assert!(!view.read(cx).editing_what_was_said());
+        assert_eq!(view.read(cx).draft(cx), "half a thought");
+        // The link is back, and the goal is written again from the start.
+        link.set(true);
+        view.update(cx, |view, cx| view.begin_goal_edit(window, cx));
+        write(window, cx, &view, "Make the build green and the tests too");
+        forget_told();
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_so(), vec![goal_dropped(), goal_made("Make the build green and the tests too")]);
+        assert!(!view.read(cx).editing_what_was_said());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_goal_too_long_for_one_command_is_refused_before_the_goal_is_dropped_and_the_edit_and_the_draft_stay(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, the_goal(None));
+    cx.update_window(handle, |_, window, cx| {
+        write(window, cx, &view, "half a thought");
+        view.update(cx, |view, cx| view.begin_goal_edit(window, cx));
+        let long = "z".repeat(140_000);
+        write(window, cx, &view, &long);
+        assert_eq!(view.read(cx).draft(cx).len(), long.len(), "the field takes the words");
+        forget_told();
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert!(said_so().is_empty(), "not even the drop is told, and the goal is as it was: {} commands", said_so().len());
+        assert_eq!(notes(&terminal, cx), [Reason::NotSentTooLong.at(Spot::Note)], "the Thread says why");
+        assert!(view.read(cx).editing_what_was_said(), "the edit stands");
+        assert_eq!(view.read(cx).draft(cx).len(), long.len(), "with the words in the field");
+        // Shorter words go as any: the goal that was is dropped and the new one is made.
+        write(window, cx, &view, "Make the build green and the tests too");
+        forget_told();
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_so(), vec![goal_dropped(), goal_made("Make the build green and the tests too")]);
+        assert!(!view.read(cx).editing_what_was_said());
+        assert_eq!(view.read(cx).draft(cx), "half a thought", "the draft that was put aside is back");
+    })
+    .unwrap();
 }
