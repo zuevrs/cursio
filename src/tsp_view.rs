@@ -1189,7 +1189,7 @@ impl Ctx<'_> {
                     .child(div().h_full().shaped(Form::Round).bg(if value.unwrap_or(0.0) >= 1.0 { theme.ok } else { theme.text_dim }).w(relative(value.unwrap_or(0.0)))),
             )
             .when_some(value, |row, value| {
-                row.child(div().text_size(px(SMALL)).text_color(theme.text_dim).child(SharedString::from(format!("{:.0}%", value * 100.0))))
+                row.child(div().text_size(px(SMALL)).text_color(theme.text_dim).child(SharedString::from(progress_percent(value))))
             })
             .into_any_element()
     }
@@ -2528,6 +2528,12 @@ fn interrupts(keys: &gpui_kit::Keystroke) -> bool {
     keys.key == "c" && keys.modifiers.control && !keys.modifiers.alt
 }
 
+/// The number beside the bar of a progress, in whole per cent: the nearest, but never `100%` before the bar is full (`0.996` is `99%`, since the bar is not).
+fn progress_percent(value: f32) -> String {
+    let whole = if value >= 1.0 { 100 } else { ((value.max(0.0) * 100.0).round() as u32).min(99) };
+    format!("{whole}%")
+}
+
 #[cfg(test)]
 mod altgr_tests;
 #[cfg(test)]
@@ -2538,6 +2544,8 @@ mod escapes_tests;
 mod picture_tests;
 #[cfg(test)]
 mod clip_tests;
+#[cfg(test)]
+mod progress_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
