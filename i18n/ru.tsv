@@ -808,7 +808,7 @@ Press the keys. Esc cancels, Backspace removes.	Нажмите клавиши. E
 Press the keys. Esc cancels.	Нажмите клавиши. Esc — отмена.
 Or tap {taps} twice	Или дважды нажмите {taps}
 Fixed: this key is not changed here	Закреплено: эту клавишу здесь не меняют
-Restore all defaults	Вернуть все значения по умолчанию
+Restore all defaults	Восстановить все значения по умолчанию
 another command	другая команда
 {keys} is used by {other}	{keys} уже занято: {other}
 Now the key after the prefix. Esc cancels.	Теперь клавиша после префикса. Esc — отмена.
@@ -817,8 +817,8 @@ Remove	Убрать
 Replace	Заменить
 Cancel	Отмена
 Press the keys…	Нажмите клавиши…
-Restore	Вернуть
-Sure? Restore	Уверены? Вернуть
+Restore	Восстановить
+Sure? Restore	Уверены? Восстановить
 That key cannot be used for a shortcut	Эту клавишу нельзя использовать в сочетании
 Preset	Набор
 Start from another terminal's keys; changes show first	Начните с клавиш другого терминала; изменения видны заранее
@@ -916,7 +916,7 @@ Take {label} out of the list? Nothing is deleted: {folder} and the Worktrees in 
 Take {label} out of the list? Nothing is deleted: {folder} stays.	Убрать {label} из списка? Ничего не удаляется: {folder} остаётся.
 Take it out	Убрать из списка
 Keep it	Оставить
-Put back	Вернуть
+Put back	Вернуть в список
 The name of its folder	Название её папки
 Logo	Логотип
 Worktree folder	Папка рабочих деревьев
@@ -1084,9 +1084,9 @@ Where a click on a web link in a pane opens it	Где открывается с�
 App links	Ссылки на приложения
 Trusted links	Доверенные ссылки
 Option as Meta	Option как Meta
-Alt sends Escape before the key; Special types the layout’s characters	Alt шлёт Escape перед клавишей; «Символы» набирает символы раскладки
+Alt sends Escape before the key; Special types the layout’s characters	Alt шлёт Escape перед клавишей; «Спецсимволы» набирает символы раскладки
 Alt	Alt
-Special	Символы
+Special	Спецсимволы
 Secure Keyboard Entry	Защищённый ввод с клавиатуры
 Option-click moves cursor	Щелчок с Option двигает курсор
 Moves the cursor along the line you are typing; only at a shell prompt	Двигает курсор вдоль набираемой строки; только в приглашении оболочки
@@ -1206,9 +1206,9 @@ No skill to teach	Нечему учить: навыка нет
 It tells Cursio its status by itself	Он сам сообщает Cursio своё состояние
 Setting up…	Настраиваем…
 Taking out…	Убираем…
-Take out	Убрать
+Take out	Убрать настройку
 Hooks and skill	Хуки и навык
-What Take out changes:	Что изменит «Убрать»:
+What Take out changes:	Что изменит «Убрать настройку»:
 Its tools from Cursio	Его инструменты от Cursio
 A worker it starts may	Воркер, которого он запускает, может
 {what}, at most	{what} — не больше
@@ -4749,7 +4749,7 @@ Cursio keeps no more schemes of your own while it runs; delete one, or start it 
 
 # Settings: src/theme_editor_ui.rs
 Name of the scheme	Имя схемы
-The window shows each color as you type it. Revert puts back what the sheet began with, and closing puts the window back.	Окно показывает каждый цвет по мере ввода. «Вернуть» возвращает то, с чего начался лист, а закрытие возвращает окно в прежний вид.
+The window shows each color as you type it. Revert puts back what the sheet began with, and closing puts the window back.	Окно показывает каждый цвет по мере ввода. «Отменить правки» возвращает то, с чего начался лист, а закрытие возвращает окно в прежний вид.
 APPEARANCE	ОФОРМЛЕНИЕ
 Edit this scheme	Изменить эту схему
 New scheme	Новая схема

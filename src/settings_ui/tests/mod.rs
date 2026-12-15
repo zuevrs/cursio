@@ -126,3 +126,5 @@ mod tools_verdict;
 mod reconnect_ends;
 // The law of a press that acts: a table of the controls with where each asks, what it shows while it works and what it says when it did not work, read against the sources and the words.
 mod press_law;
+// One Russian text is the words of one English label: the texts of the pages of Settings, the titles of the palette's commands and the rows of keys read against the table of Russian words, and the names of the rows in a Russian window.
+mod russian_one_word;
