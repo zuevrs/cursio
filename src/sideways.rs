@@ -24,8 +24,14 @@ thread_local! {
     static UNREACHED: Cell<Option<WindowId>> = const { Cell::new(None) };
 }
 
-/// What the table kept of a window that closes: nothing is let go of yet.
-pub(crate) fn forget_closed_windows(_cx: &mut App) {}
+/// A window that is closed leaves its list where it was: nothing asks for it again, for a window that is opened has a number of its own, so what stayed was the handles of one list for each window
+/// that the program had ever drawn a Thread in. Called once, when the app starts, and it holds for every window after.
+pub(crate) fn forget_closed_windows(cx: &mut App) {
+    cx.on_window_closed(|_, window| {
+        SCROLLERS.with(|all| all.borrow_mut().remove(&window));
+    })
+    .detach();
+}
 
 /// A window begins to build its frame: what its last frame offered is let go, and this frame offers its own.
 pub fn begin_frame(window: &Window) {
