@@ -223,7 +223,8 @@ pub fn ask_why_from(program: &OsStr, repo: &str, origin: &str) -> (Answer, Optio
 fn ask_url(program: &OsStr, repo: &str, url: &str, local: bool) -> (Answer, Option<String>) {
     let request = transport::Request::new(url, transport::Ask::Head, transport::LOOK).local(local);
     let route = transport::route_for(&request);
-    let head = match transport::asked(&transport::again, &mut || transport::read(program, &request, &route, MOST_HEAD_BYTES)) {
+    // A run that used up its time is not made again here: the person who pressed `Check for Updates` waits behind it, and the window looks again by its own pauses (`look_again_after`).
+    let head = match transport::asked(&transport::again_in_a_hurry, &mut || transport::read(program, &request, &route, MOST_HEAD_BYTES)) {
         Ok(read) if !read.cut => read.bytes,
         Ok(_) => return (Answer::Nothing, Some(now::TOO_MUCH.to_string())),
         Err(stop) => return (Answer::Nothing, Some(stop.look_words(&route))),

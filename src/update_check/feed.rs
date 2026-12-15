@@ -89,7 +89,8 @@ pub fn ask_why_from(program: &OsStr, repo: &str, origin: &str) -> (Answer, Optio
 fn ask_url(program: &OsStr, repo: &str, url: &str, local: bool) -> (Answer, Option<String>) {
     let request = transport::Request::new(url, transport::Ask::Page, transport::LOOK).local(local);
     let route = transport::route_for(&request);
-    let body = match transport::asked(&transport::again, &mut || transport::read(program, &request, &route, MOST_FEED_BYTES)) {
+    // As the look at the page of the release: a run that used up its time is not made again at once.
+    let body = match transport::asked(&transport::again_in_a_hurry, &mut || transport::read(program, &request, &route, MOST_FEED_BYTES)) {
         Ok(read) => read.bytes,
         Err(stop) => return (Answer::Nothing, Some(stop.look_words(&route))),
     };

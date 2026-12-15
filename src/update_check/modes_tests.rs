@@ -103,6 +103,26 @@ fn a_connection_that_ends_with_nothing_said_is_asked_three_times_and_says_that_i
     assert_eq!(why, Some(now::look_trouble(Some(52), &Route::Direct)));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_look_that_used_up_its_time_is_not_asked_again_at_once_and_one_that_failed_at_once_is() {
+    // A `curl` of the test's own that ends with the code it is told to and writes a line each time it is started. A run that used up its time (28) would take as long again, and the window looks
+    // again by its own pauses (`look_again_after`), so the person who pressed `Check for Updates` is not kept behind both; a failure that came at once has its two more tries.
+    let asks: [(&str, fn(&std::ffi::OsStr, &str, &str) -> (Answer, Option<String>)); 2] = [("page", super::ask_why_from), ("feed", feed::ask_why_from)];
+    for (name, ask) in asks {
+        for (code, runs_wanted) in [(28, 1), (7, 3)] {
+            let dir = crate::testkit::scratch::fresh(&format!("update-hurry-{name}-{code}"));
+            assert!(!dir.to_string_lossy().contains('\''), "the script quotes the folder in single quotes");
+            let curl = crate::testkit::stage::executable(&dir.join("curl"), format!("#!/bin/sh\necho run >> '{}/calls'\nexit {code}\n", dir.display()));
+            let (answer, why) = ask(curl.as_os_str(), REPO, "http://127.0.0.1:9");
+            assert_eq!(answer, Answer::Nothing, "{name} exit {code}");
+            assert_eq!(why, Some(now::look_trouble(Some(code), &Route::Direct)), "{name} exit {code}");
+            let started = std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().count());
+            assert_eq!(started, runs_wanted, "{name} exit {code}");
+        }
+    }
+}
+
 // ---- the feed of the releases -------------------------------------------------------------------------------------------------------------------
 
 /// A feed of releases the way GitHub writes it: an entry for each tag, whose link is the page of the release.
