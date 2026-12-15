@@ -26,6 +26,7 @@ fn heading(group: Option<&'static str>) -> Line {
         label: false,
         words: false,
         mono: false,
+        path: false,
         text: false,
         swatch: None,
         trailing: Trailing::None,

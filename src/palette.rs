@@ -107,6 +107,10 @@ mod set_tests;
 #[cfg(test)]
 mod recalled_stuck_tests;
 
+// Which second line is the folders of a file, cut in the middle when it is long (`rows::is_path`).
+#[cfg(test)]
+mod path_detail_tests;
+
 // The panes of a tab that has several, as rows of the one search (`palette_panes`): their kind, their words, their place in the lists.
 #[cfg(test)]
 mod pane_rows_tests;
@@ -5436,6 +5440,7 @@ impl Palette {
                     label,
                     words: matches!(entry.choice, Choice::Words(_)),
                     mono: matches!(entry.choice, Choice::History(_)),
+                    path: rows::is_path(&entry.choice),
                     text: matches!(entry.choice, Choice::Text { head: false, .. }),
                     swatch: match &entry.choice {
                         Choice::Scheme(id) => schemes::find(id).map(Swatch::of),
@@ -6420,6 +6425,8 @@ struct Line {
     words: bool,
     /// The title is a command line: written in the font of the terminal.
     mono: bool,
+    /// The second line is the folders of a file (`rows::is_path`): too long, it is cut in the middle.
+    path: bool,
     /// The title is a line of a file that says the words typed after `%`: written in the font of the terminal, with no tile before it (its
     /// place is kept, so that the line stands under the name of its file) and the whole room of the row to itself.
     text: bool,
@@ -7497,6 +7504,7 @@ mod tests {
             label: false,
             words: false,
             mono: false,
+            path: false,
             text: false,
             swatch: None,
             trailing: Trailing::None,

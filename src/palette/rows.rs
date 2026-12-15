@@ -51,6 +51,12 @@ pub(super) fn is_label(choice: &Choice, detail: Option<&SharedString>) -> bool {
         && detail.is_some_and(|detail| detail.chars().count() <= LABEL_MOST)
 }
 
+/// Whether the second line of a row of this kind is the folders that hold a file or a folder. A long one is cut in the middle and not at its end: the folder nearest the name is what tells two of
+/// one name apart, and the end is where it is.
+pub(super) fn is_path(choice: &Choice) -> bool {
+    matches!(choice, Choice::File(_) | Choice::Text { head: true, .. } | Choice::RecentDirectory(_) | Choice::GoToFolder(_))
+}
+
 impl Line {
     /// A second line that is a subtitle: it stands under the title and makes the row taller. What says how a row of an agent, a session or a tab stands (`standing`) is a word that stays on the title's
     /// line, at the end of it, as a line of a file's text is, and so is a label (`is_label`).
@@ -482,6 +488,8 @@ impl Rows {
             .whitespace_nowrap()
             .overflow_hidden()
             .text_ellipsis()
+            // The end of a file's name is what says what it is (`.rs`, `.test.tsx`), so a long name gives way in its middle, as the folders under it do.
+            .when(line.path, |title| title.text_ellipsis_middle())
             .text_size(px(measure::TITLE))
             .when_some(mono, |title, mono| title.font_family(mono))
             .text_color(if (line.dim || place.is_some_and(|place| place.context)) && !chosen { theme.text_dim } else { ink })
@@ -500,6 +508,7 @@ impl Rows {
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_ellipsis()
+                        .when(line.path, |detail| detail.text_ellipsis_middle())
                         .text_size(px(measure::SUBTITLE))
                         .text_color(quiet)
                         .child(StyledText::new(detail).with_highlights(detail_highlights))
