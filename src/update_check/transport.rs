@@ -10,7 +10,8 @@
 //! a shell's environment is asked or kept. A proxy that has a user name or a password is handed to curl in its config on standard input (`-K -`), never in the words of
 //! its command line, which every program of this computer can read, and it is never written in a log or a window: they have `host:port` and nothing else.
 //!
-//! A request that failed on the road is made again twice, after two seconds and after six (`retry`); what a failed request says goes to the log as ONE line
+//! A request that failed on the road is made again twice, after two seconds and after six (`retry`), except one that a person watches (`Request::within`), whose run that used up its time
+//! is not made again (`again_in_a_hurry`); what a failed request says goes to the log as ONE line
 //! (`update: STEP HOST ROUTE exit CODE SECONDSs`) in `window.log`, where the sentence of the window leaves the code out. What reads the answer is the caller's: this module starts curl,
 //! reads what it writes, and says how it ended.
 
@@ -63,15 +64,22 @@ pub struct Request<'a> {
     pub step: &'static str,
     /// A test's own server on this computer, in plain http: no proxy, and not https.
     pub local: bool,
+    /// How many seconds in all a person who watches this one request will wait for it, where that is less than `SMALL_SECONDS` (`within`).
+    pub patience: Option<u32>,
 }
 
 impl<'a> Request<'a> {
     pub fn new(url: &'a str, ask: Ask<'a>, step: &'static str) -> Request<'a> {
-        Request { url, ask, step, local: false }
+        Request { url, ask, step, local: false, patience: None }
     }
 
     pub fn local(self, local: bool) -> Request<'a> {
         Request { local, ..self }
+    }
+
+    /// The request of a person who is looking at a spinner for it: `seconds` in all, and not the forty-five of a small request. A big file has no time in all, so it takes none.
+    pub fn within(self, seconds: u32) -> Request<'a> {
+        Request { patience: Some(seconds), ..self }
     }
 }
 
@@ -92,7 +100,10 @@ pub fn words(request: &Request, proxied: bool) -> Vec<OsString> {
     add(&mut words, &["--max-redirs", "0", "--connect-timeout", CONNECT_SECONDS]);
     match request.ask {
         Ask::Big { .. } => add(&mut words, &["--speed-limit", STALL_BYTES, "--speed-time", if request.local { LOCAL_STALL_SECONDS } else { STALL_SECONDS }]),
-        _ => add(&mut words, &["--max-time", SMALL_SECONDS]),
+        _ => {
+            add(&mut words, &["--max-time"]);
+            words.push(request.patience.map_or_else(|| SMALL_SECONDS.to_string(), |seconds| seconds.to_string()).into());
+        }
     }
     if let Ask::Small { cap, .. } | Ask::Big { cap, .. } = request.ask {
         add(&mut words, &["--max-filesize"]);
@@ -247,6 +258,12 @@ fn pauses() -> &'static [Duration] {
 /// Whether a failure of one run is one that a new try may mend.
 pub fn again(stop: &Stop) -> bool {
     stop.worth_asking_again()
+}
+
+/// `again` for a request that a person watches (`Request::within`): a run that used up its time (curl's exit 28) is not made again, for the next would take as long and the person would wait for
+/// both. A failure that came at once (no connection, a link that dropped) still is: the two pauses are all that it costs.
+pub fn again_in_a_hurry(stop: &Stop) -> bool {
+    stop.worth_asking_again() && stop.code() != Some(retry::TIMED_OUT)
 }
 
 /// Asks with `once`, and again after each of the pauses for a failure that `again` says is worth it (`retry::asked`).

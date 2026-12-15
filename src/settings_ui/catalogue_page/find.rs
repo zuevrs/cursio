@@ -54,12 +54,20 @@ impl Find {
     }
 }
 
-/// Why nothing new came, in the words of the card.
-fn why_words(why: Why) -> &'static str {
+/// Why nothing new came, in the words of the card: what happened, and what to do where there is one thing to do. Only `NoNetwork` says that there is no network: a server that answered
+/// with an error, one that did not answer in time and one whose certificate was not taken are a network that is there.
+fn why_words(why: Why) -> String {
     match why {
-        Why::NoNetwork => tr!("No network"),
-        Why::TooBig => tr!("The list is too big to read"),
-        Why::Unreadable => tr!("The list could not be read"),
+        Why::NoNetwork => tr!("No network").to_string(),
+        Why::TooBig => tr!("The list is too big to read").to_string(),
+        Why::Unreadable => tr!("The list could not be read").to_string(),
+        Why::Refused => tr!("The server of the list answered with an error; try again later").to_string(),
+        Why::TooSlow => tr!("The server of the list did not answer in time; try again").to_string(),
+        // A clock that is far off makes every certificate one that has run out or has not begun, and that is the one cause that a person can mend: the step is the one that the look for an update gives.
+        Why::NotSecure => {
+            let step = if cfg!(target_os = "macos") { crate::update_check::now::CHECK_THE_CLOCK } else { crate::update_check::now::TRY_AGAIN };
+            format!("{}. {}", tr!("The certificate of the list's server was not accepted"), tr!(step))
+        }
     }
 }
 
@@ -207,7 +215,7 @@ impl SettingsView {
         let Some(why) = look.trouble.filter(|_| look.registry.rows.is_empty()) else {
             return self.find_listed(look, stacked, window, cx);
         };
-        vec![div().child(line("agents-find-says", why_words(why).to_string(), theme.text_dim))]
+        vec![div().child(line("agents-find-says", why_words(why), theme.text_dim))]
     }
 
     fn find_listed(&self, look: &Look, stacked: bool, window: &Window, cx: &mut Context<Self>) -> Vec<Div> {
@@ -311,7 +319,7 @@ impl SettingsView {
                         None => "no file".to_string(),
                     },
                     match look.trouble {
-                        Some(why) => why_words(why).to_string(),
+                        Some(why) => why_words(why),
                         None if look.asked => "asked".to_string(),
                         None => "not asked".to_string(),
                     }
@@ -337,7 +345,8 @@ mod tests {
 
     #[test]
     fn the_card_says_list_where_it_is_read_and_has_the_long_sentence_on_the_button() {
-        for text in [FIND_AGENT, FIND_AGENT_SAYS, why_words(Why::NoNetwork), why_words(Why::TooBig), why_words(Why::Unreadable)] {
+        let reasons = [Why::NoNetwork, Why::TooBig, Why::Unreadable, Why::Refused, Why::TooSlow, Why::NotSecure].map(why_words);
+        for text in [FIND_AGENT.to_string(), FIND_AGENT_SAYS.to_string()].into_iter().chain(reasons) {
             let low = text.to_lowercase();
             assert!(MACHINERY.iter().all(|word| !low.contains(word)), "{text}");
         }

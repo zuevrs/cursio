@@ -161,18 +161,42 @@ fn curl_is_asked_in_the_one_way_of_the_other_looks_and_with_no_redirect_cookie_o
     assert_eq!(body, text_of(&made_up()));
     assert_eq!(
         asked_with(&dir),
-        // MENDED to the new fact: the words of every request of the updater (`transport::words`): fifteen seconds to connect and forty-five in all (it had ten), and a redirect is https only too.
-        ["-q", "--silent", "--fail", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--connect-timeout", "15", "--max-time", "45", "--user-agent", "Cursio", "--", ADDRESS],
+        // MENDED to the new fact: the words of every request of the updater (`transport::words`): fifteen seconds to connect (it had ten), and a redirect is https only too. MENDED again: the total is
+        // twenty seconds, not forty-five, since a person looks at the page while the list is read (`PATIENCE_SECONDS`).
+        ["-q", "--silent", "--fail", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--connect-timeout", "15", "--max-time", "20", "--user-agent", "Cursio", "--", ADDRESS],
         "-q: no .curlrc; --fail: an error page is no body; a time to connect and a time in all; https only; no -L, no cookie file, no header of the person's"
     );
 }
 
+// MENDED to the new fact: this test said that a curl that ends with 22 (the host answered with an error) is no network. It is the host's answer, and a network that is there; the exit that stands for no
+// network here is 6 (a name that did not resolve).
 #[test]
-fn a_curl_that_fails_or_is_not_there_is_no_network() {
+fn a_curl_that_is_not_there_or_cannot_ask_at_all_is_no_network() {
     let dir = folder("acp-registry-fails");
-    assert_eq!(fetch(&address(curl_failing(&dir, 22))), Err(Why::NoNetwork));
+    assert_eq!(fetch(&address(curl_failing(&dir, 6))), Err(Why::NoNetwork));
     assert_eq!(fetch(&address(dir.join("no-such-curl"))), Err(Why::NoNetwork));
     assert_eq!(fetch(&Source::File(dir.join("no-such-file"))), Err(Why::NoNetwork));
+}
+
+#[test]
+fn how_curl_ended_says_what_went_wrong_and_only_a_road_that_is_not_there_is_no_network() {
+    // The exit of curl, what it comes to, and how often the stand-in is run for one reading: a failure of the road is asked again twice, what the host answered and a certificate are asked once, and
+    // so is a run that used up its time (a person is looking at the page, and the next run would take as long).
+    let table = [
+        (22, Why::Refused, 1),
+        (28, Why::TooSlow, 1),
+        (60, Why::NotSecure, 1),
+        (51, Why::NotSecure, 1),
+        (6, Why::NoNetwork, 3),
+        (7, Why::NoNetwork, 3),
+        (18, Why::NoNetwork, 3),
+        (52, Why::NoNetwork, 3),
+    ];
+    for (code, why, runs_wanted) in table {
+        let dir = folder(&format!("acp-registry-exit-{code}"));
+        assert_eq!(fetch(&address(curl_failing(&dir, code))), Err(why), "exit {code}");
+        assert_eq!(runs(&dir), runs_wanted, "exit {code}");
+    }
 }
 
 // ---- one mebibyte ----------------------------------------------------------------------------------------------------
@@ -571,6 +595,19 @@ fn with_no_network_and_no_copy_there_is_nothing_but_the_word_that_there_is_no_ne
     assert_eq!((seen.asked, seen.age, seen.trouble), (true, None, Some(Why::NoNetwork)));
     assert!(seen.registry.rows.is_empty());
     assert!(!cache.exists(), "nothing is kept for an answer that did not come");
+}
+
+#[test]
+fn a_host_that_answers_badly_or_not_in_time_leaves_the_old_copy_and_is_told_for_what_it_is() {
+    let dir = folder("acp-registry-badly");
+    let cache = dir.join("acp-registry.json");
+    look(&address(curl_saying(&dir, &text_of(&made_up()))), &cache, NOW, THIS);
+    let before = std::fs::read(&cache).unwrap();
+    for (code, why) in [(22, Why::Refused), (28, Why::TooSlow), (60, Why::NotSecure)] {
+        let seen = look(&address(curl_failing(&dir, code)), &cache, NOW + 2 * FRESH_FOR, THIS);
+        assert_eq!((seen.age, seen.trouble, seen.registry.rows.len()), (Some(2 * FRESH_FOR), Some(why), 3), "exit {code}");
+        assert_eq!(std::fs::read(&cache).unwrap(), before, "exit {code}: the copy that was good is still the one that is kept");
+    }
 }
 
 #[test]

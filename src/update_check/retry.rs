@@ -12,6 +12,9 @@ use std::time::Duration;
 /// failed) and 56 (receiving failed).
 pub const ROAD: [i32; 10] = [6, 7, 16, 18, 28, 35, 52, 55, 56, 92];
 
+/// The exit code of `curl` for a time that ran out: its `--max-time`, or a stall of a file. A run that ends this way has used all the time it was given.
+pub const TIMED_OUT: i32 = 28;
+
 /// The pauses before the first and the second new try of a request.
 pub const PAUSES: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(6)];
 

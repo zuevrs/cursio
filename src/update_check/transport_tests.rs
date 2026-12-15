@@ -51,6 +51,17 @@ fn every_kind_of_request_is_made_of_the_same_words_and_differs_only_where_its_ki
 }
 
 #[test]
+fn a_request_that_a_person_watches_has_a_total_time_of_its_own_and_a_big_file_has_none() {
+    let to = Path::new("/tmp/Cursio.dmg.part");
+    let watched = Request::new(URL, Ask::Page, LOOK).within(20);
+    assert_eq!(line(&watched, false), "-q --silent --fail --proto =https --proto-redir =https --max-redirs 0 --connect-timeout 15 --max-time 20 --user-agent Cursio --");
+    assert!(line(&Request::new(URL, Ask::Head, LOOK).within(20), false).contains("--max-time 20"), "a head is asked for in the time a person gives it");
+    assert!(line(&Request::new(URL, Ask::Page, LOOK), false).contains("--max-time 45"), "a request that nobody watches keeps the time of a small request");
+    let big = line(&Request::new(URL, Ask::Big { cap: 1, to, resume: false }, DOWNLOAD).within(20), false);
+    assert!(!big.contains("--max-time"), "a big file is ended by a stall and not by the clock: {big}");
+}
+
+#[test]
 fn a_server_of_a_tests_own_is_plain_http_to_this_computer_and_never_goes_through_a_proxy() {
     let request = Request::new("http://127.0.0.1:8080/x", Ask::Page, DOWNLOAD).local(true);
     assert_eq!(line(&request, false), "-q --silent --fail --proto =http --proto-redir =http --noproxy * --max-redirs 0 --connect-timeout 15 --max-time 45 --user-agent Cursio --");
@@ -188,6 +199,25 @@ fn a_request_that_fails_on_the_road_and_then_succeeds_is_asked_no_more() {
     let got = asked(&again, &mut || read_with(&curl, &request, &Route::Direct)).expect("the second try is the answer");
     assert!(got.bytes.starts_with(b"HTTP/2 302"), "{got:?}");
     assert_eq!(runs(&dir), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_that_used_up_its_time_is_not_asked_again_for_a_request_that_a_person_watches() {
+    let request = Request::new(URL, Ask::Page, LOOK).within(20);
+    // The stand-in ends at once with each code; what matters is how many times it is started. A failure of the road that came at once has its two more tries, and a time that ran out has none.
+    for (code, runs_wanted) in [(28, 1), (6, 3), (7, 3), (18, 3), (52, 3), (22, 1), (60, 1)] {
+        let dir = folder(&format!("hurry-{code}"));
+        let curl = stand_in(&dir, code);
+        let got = asked(&again_in_a_hurry, &mut || read_with(&curl, &request, &Route::Direct));
+        assert_eq!(got, Err(Stop::Exit(Some(code))), "exit {code}");
+        assert_eq!(runs(&dir), runs_wanted, "exit {code}");
+    }
+    // And the same stop is asked three times by a request that nobody watches: this is the one place that tells them apart.
+    let dir = folder("hurry-not");
+    let curl = stand_in(&dir, 28);
+    let got = asked(&again, &mut || read_with(&curl, &Request::new(URL, Ask::Page, LOOK), &Route::Direct));
+    assert_eq!((got, runs(&dir)), (Err(Stop::Exit(Some(28))), 3));
 }
 
 #[cfg(unix)]

@@ -6,15 +6,16 @@
 //!
 //! The read is made only when the person opens the list (never when the page opens, never at the start of Cursio), by `curl` as every other ask of
 //! Cursio is (there is no HTTP client in it, `outbound_tests/hosts.rs`): `-q` so that the person's own `.curlrc` is not read, `--fail` so that an
-//! error page is no body, ten seconds at the most, https only, no `-L` (a file that has moved says nothing: it is told as no network), no cookie
+//! error page is no body, twenty seconds in all (a person looks at the page while it is read: a run that used them up is not made again), https only, no `-L` (a file
+//! that has moved says nothing: it is told as unreadable), no cookie
 //! and no header of the person's, and not a byte past one mebibyte. What comes back is a file of a stranger: it is parsed by `serde_json` (which
 //! stops at a depth of 128), each row is read on its own so that one that is odd is left out and counted and never a crash, every word that
 //! could start a program is checked (`parse.rs`), and text that is shown is one line with no control sign.
 //!
 //! The one thing that is kept is the file itself, in `acp-registry.json` of Cursio's data folder, with the time it was read (`atomic_file`, for the
-//! person alone). A look within a day of it reads it and asks nothing; one past a day asks again and replaces it. With no network the old file is
-//! shown with how old it is, and with none there is nothing but the word that there is no network: the list of agents that is made by hand stays
-//! as it is. There is no setting: the read happens only when a person opens the list, and deleting `acp-registry.json` forgets what was kept.
+//! person alone). A look within a day of it reads it and asks nothing; one past a day asks again and replaces it. Where the ask does not come through (no network,
+//! an answer with an error, no answer in time, a certificate that was not accepted) the old file is shown with how old it is, and with none there is nothing but the
+//! word for what went wrong: the list of agents that is made by hand stays as it is. There is no setting: the read happens only when a person opens the list, and deleting `acp-registry.json` forgets what was kept.
 
 use crate::{atomic_file, catalogue};
 use serde::{Deserialize, Serialize};
@@ -47,6 +48,9 @@ pub const MOST_NAME_SHOWN: usize = 60;
 
 /// What the file that is kept may hold besides the registry itself: the time it was read and the braces round it.
 const KEPT_WRAPPER: u64 = 1024;
+
+/// How many seconds in all the one request of the list has: a person is looking at `Reading the list` for as long as it takes.
+const PATIENCE_SECONDS: u32 = 20;
 
 /// What a line of the log calls the request for the file (`update_check::transport`).
 const STEP: &str = "registry";
@@ -101,12 +105,18 @@ pub struct Registry {
 /// Why nothing new came.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// `curl` could not be started or did not end well (no network, a page that is not there or moved, a time that ran out).
+    /// `curl` could not be started, or the address could not be asked at all (a name that did not resolve, a refused or a dropped connection).
     NoNetwork,
     /// More than `MOST_BYTES` came.
     TooBig,
     /// A file came that is not a registry, or is cut short, or has no agent that can be read.
     Unreadable,
+    /// The host answered with an error status (a page that is not there, a rate limit, a gateway that is down): the network is there, and the answer is not.
+    Refused,
+    /// No answer came in the time that a person who watches is given (`PATIENCE_SECONDS`).
+    TooSlow,
+    /// The certificate of the host was not accepted: with a clock that is far off, every one is.
+    NotSecure,
 }
 
 /// What a look came to.
@@ -161,18 +171,30 @@ fn read_up_to(from: impl std::io::Read) -> Result<Vec<u8>, Why> {
     if body.len() as u64 > MOST_BYTES { Err(Why::TooBig) } else { Ok(body) }
 }
 
+/// What a stop of `curl` comes to for the person: the host answered with an error (`--fail`), no answer came in time, its certificate was not accepted, or the address could not be asked at all.
+/// Only the last is a missing network; the others are a network that is there and a host that is not well, which no check of the connection mends.
+fn why_of(stop: &crate::update_check::transport::Stop) -> Why {
+    match stop.code() {
+        Some(22) => Why::Refused,
+        Some(crate::update_check::retry::TIMED_OUT) => Why::TooSlow,
+        Some(51 | 60) => Why::NotSecure,
+        _ => Why::NoNetwork,
+    }
+}
+
 /// The file as the source says it: ONE request at the most, `MOST_BYTES` at the most, and nothing written.
 pub fn fetch(source: &Source) -> Result<Vec<u8>, Why> {
     match source {
         Source::Address { curl, address } => {
-            // The request is the update check's own (`update_check::transport`): the same words, the computer's proxy where it has one, two more tries after a failure of the road.
+            // The request is the update check's own (`update_check::transport`): the same words, the computer's proxy where it has one, two more tries after a failure of the road. A person
+            // watches `Reading the list` for as long as it takes, so it has `PATIENCE_SECONDS` in all and a run that used them up is not made again.
             use crate::update_check::transport;
-            let request = transport::Request::new(address, transport::Ask::Page, STEP);
+            let request = transport::Request::new(address, transport::Ask::Page, STEP).within(PATIENCE_SECONDS);
             let route = transport::route_for(&request);
-            match transport::asked(&transport::again, &mut || transport::read(curl.as_os_str(), &request, &route, MOST_BYTES)) {
+            match transport::asked(&transport::again_in_a_hurry, &mut || transport::read(curl.as_os_str(), &request, &route, MOST_BYTES)) {
                 Ok(read) if read.cut => Err(Why::TooBig),
                 Ok(read) => Ok(read.bytes),
-                Err(_) => Err(Why::NoNetwork),
+                Err(stop) => Err(why_of(&stop)),
             }
         }
         #[cfg(test)]

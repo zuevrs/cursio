@@ -4147,6 +4147,9 @@ Nothing is downloaded or run; Add fills in the form.	Ничего не скач�
 No network	Нет сети
 The list is too big to read	Список слишком большой, чтобы его прочитать
 The list could not be read	Список не удалось прочитать
+The server of the list answered with an error; try again later	Сервер списка ответил ошибкой; повторите позже
+The server of the list did not answer in time; try again	Сервер списка не ответил вовремя; повторите
+The certificate of the list's server was not accepted	Сертификат сервера списка не принят
 {count} and {left_out} that could not be read	{count}; {left_out} не удалось прочитать
 {count}. Read {age}.	{count}. Прочитано {age}.
 {count}. A copy read {age}. {}.	{count}. Копия, прочитанная {age}. {}.
