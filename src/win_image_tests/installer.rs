@@ -8,7 +8,7 @@ use crate::testkit::win_install::UNDER_LOCAL;
 const SCRIPT: &str = "release/windows/cursio.iss";
 
 /// The lines of one section of the script (`Files` for `[Files]`), up to the next section.
-fn section(text: &str, name: &str) -> Vec<String> {
+pub(super) fn section(text: &str, name: &str) -> Vec<String> {
     let header = format!("[{name}]");
     let lines: Vec<String> = text.lines().skip_while(|line| line.trim() != header).skip(1).take_while(|line| !line.trim_start().starts_with('[')).map(str::to_string).collect();
     assert!(!lines.is_empty(), "{SCRIPT} has no section {header}");
@@ -112,10 +112,13 @@ fn the_start_menu_the_path_and_the_uninstaller_are_there_and_take_only_what_is_t
     ] {
         assert!(text.contains(needle), "{SCRIPT} has no `{needle}`");
     }
-    // The uninstaller takes the folder away whole (the builds that Cursio put there itself are not among what Setup installed), but only a folder called Cursio.
+    // The uninstaller takes the folder away whole (the builds that Cursio put there itself are not among what Setup installed), but only the folder that the setup chooses for itself:
+    // a folder that was named with /DIR, whatever it is called, may be a person's own, and is left with what Setup did not write there.
     let delete = text.find("DelTree(ExpandConstant('{app}'), True, True, True)").expect("the uninstaller takes the folder with the builds of the updater away");
-    let guard = text.find("CompareText(ExtractFileName(Plain(ExpandConstant('{app}'))), 'Cursio') = 0").expect("only a folder that is called Cursio");
-    assert!(guard < delete, "the name is looked at before the folder is taken away");
+    let default_folder = format!("Plain(ExpandConstant('{{localappdata}}\\{UNDER_LOCAL}'))");
+    let guard = text.find(&format!("CompareText(Plain(ExpandConstant('{{app}}')), {default_folder}) = 0")).expect("only the folder that the setup chose for itself");
+    assert!(guard < delete, "the folder is looked at before it is taken away");
+    assert!(!text.contains("ExtractFileName"), "a name that a folder has is no proof that it is the one that was installed in");
     // Git for Windows is looked for, and said in words, with the page to get it from.
     assert!(text.contains("function GitIsHere") && text.contains("https://git-scm.com/download/win") && text.contains("SOFTWARE\\GitForWindows"));
 }
@@ -201,7 +204,7 @@ fn the_installer_is_named_after_the_zip_and_needs_a_windows_that_has_the_pseudo_
 }
 
 /// The parameters of a line of the script as Inno Setup reads them (`Name: "value"; Name: value`): a quoted value may hold a semicolon, and a quote inside one is written twice.
-fn params(line: &str) -> Vec<(String, String)> {
+pub(super) fn params(line: &str) -> Vec<(String, String)> {
     let mut chars = line.trim().chars().peekable();
     let mut found = Vec::new();
     while chars.peek().is_some() {
@@ -235,7 +238,7 @@ fn params(line: &str) -> Vec<(String, String)> {
     found
 }
 
-fn param<'a>(line: &'a [(String, String)], name: &str) -> Option<&'a str> {
+pub(super) fn param<'a>(line: &'a [(String, String)], name: &str) -> Option<&'a str> {
     line.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
 }
 

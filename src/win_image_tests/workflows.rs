@@ -23,7 +23,7 @@ fn no_workflow_runs_the_packaging_or_names_a_file_of_the_windows_release() {
             assert_eq!(text.matches(NOTES_NAME_THE_ZIP).count(), 1, "the first line of the release notes names the Windows zip once, in the words of the sentence");
             text = text.replace(NOTES_NAME_THE_ZIP, "");
         }
-        for needle in ["package.ps1", "cursio.iss", "ISCC", "windows-x64", "winimage"] {
+        for needle in ["package.ps1", "cursio.iss", "make_setup", "ISCC", "windows-x64", "winimage"] {
             assert!(!text.contains(needle), "{} names {needle}: the Windows image is made on the PC, not by a workflow", path.display());
         }
     }

@@ -1,0 +1,138 @@
+# Making the setup program and trying it on a computer that may be changed
+
+`cursio.iss` has never been compiled, and nothing that it would make has ever been run. This page is the work that makes the setup program for real and shows, on a computer that may be changed, that it installs, starts, updates a build that is there and removes itself without taking anything that is not its own. None of it has been done: every box in the table at the end is empty, and the setup program is not called tested until they are filled in. [SETUP.md](SETUP.md) lists what the setup writes, and that list is what the steps below look at.
+
+The zip stays as it is. `package.ps1` makes it, it needs no compiler and no setup program, and nothing here changes it. A computer with no `ISCC.exe` still has the zip.
+
+## What was tried without a compiler
+
+On the Windows PC that builds the zip there is no `ISCC.exe`, and none was installed or fetched. What ran there instead is named by what it is:
+
+- `make_setup.ps1` ran against a stand-in for the compiler (a small program that the tests make): in a folder with a space and Cyrillic letters in its name, it read the stage, the zip and the build, started the stand-in with the arguments that the real compiler gets, refused the stand-in's file because it is not an Inno Setup program, and kept it only as `.SIMULATED` when asked. That is **simulated**. It shows what the script does with what it is given, and says nothing of Inno Setup.
+- The text of `cursio.iss` was read against `src/win_install.rs`, `package.ps1` and the removal that the window offers, by tests that read files (`src/win_image_tests/installer.rs`, `src/win_image_tests/setup_build_tests.rs`). A model of its `[Files]` section, with the files put where the script puts them, was read by the code of the window as an install: the code found the build, the pointer and the launcher, an update from the window went on from it, and the removal named the uninstaller. It is a model: the real script was not run.
+- The launchers were run over that model folder, in a folder with a space and Cyrillic letters in its name, with a stand-in for `cursio.exe`: `cursio.cmd` of the repository and `cursio-launch.exe` built from `release/windows/cursio_launch.rs` (by the compiler of Rust on its own, not by the build that makes the zip). Both started the build that `current` names, gave it their words, and followed the pointer after the update code of the window moved it; `cursio.cmd` said that a build was not there, and ended with 9009, when `current` named one that is not. The stand-in is not Cursio, and the `cursio-launch.exe` of a release was not started.
+- The uninstaller's guard was mended on paper: a setup that was told another folder with `/DIR` leaves that folder's own files alone (SETUP.md, row 12). That is a change of the script that has not been compiled.
+
+Not tried, and what this page is for: a compile with a real `ISCC.exe`, the wizard, the silent setup, a first start of the installed program, a setup over an earlier build, the uninstaller, a standard account, and a profile with a space and Cyrillic letters in its name.
+
+## 1. What the work needs
+
+- A computer that may be changed: a virtual machine with a snapshot to go back to, or a PC that is wiped after. The setup puts the PATH, the Start menu, the menu of Explorer and the address `cursio://` into the profile of whoever runs it, so a PC whose owner has not said yes to that is not one. Windows 10 version 1809 or newer, or Windows 11, 64-bit.
+- Two standard accounts (not administrators): one with a plain name, and one whose name has a space and Cyrillic letters. From an administrator's PowerShell, the second one without typing the letters:
+
+```powershell
+$name = -join ([char[]](0x418, 0x432, 0x430, 0x43D)) + ' ' + (-join ([char[]](0x41F, 0x435, 0x442, 0x440, 0x43E, 0x432)))
+net user $name /add
+```
+
+  Sign in once as each, so that Windows makes the profile, and write down `$env:USERPROFILE` (it has to hold the space and the letters). One folder for the notes and the files that are carried over, made once by the administrator so that both accounts can write in it: `New-Item -ItemType Directory C:\SetupTest; icacls C:\SetupTest /grant 'Users:(OI)(CI)M'`.
+- Inno Setup 6.3 or newer, only on the computer that makes the setup program. Take it from where the owner of the build says, check its hash and signature, and do not run its own setup on a computer that is not to be changed: it writes the registry. [README.md](README.md) says how a release was looked at and that its compiler can be unpacked without running it (`innoextract`, on a Mac or a Linux machine). `make_setup.ps1` prints the compiler's file version and signature, so what was used is in the record.
+- Git for Windows: on the first passes, and a pass without it.
+- The scripts of this folder, run with the PowerShell that Windows has: `package.ps1`, `make_setup.ps1` (makes the setup program) and `check_install.ps1` (writes down what changed; it only reads, and it writes the one file it is given).
+
+## 2. Make the setup program
+
+On the computer that has the compiler, in the tree of the commit that is to be tried:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File release\windows\package.ps1 -OutDir C:\cp\out
+powershell -NoProfile -ExecutionPolicy Bypass -File release\windows\make_setup.ps1 -OutDir C:\cp\out -CheckOnly
+powershell -NoProfile -ExecutionPolicy Bypass -File release\windows\make_setup.ps1 -OutDir C:\cp\out
+```
+
+Skip the first line when the stage and the zip of this commit are there. A tree with changes that were not committed needs `-AllowDirty` on the first and the third, and then the setup program is for a look, never a release.
+
+- The second line compiles nothing: it reads the stage against `cursio.iss`, the zip, the build and the compiler, and ends with 0 when all is ready, with 3 when there is no compiler (nothing is then made, and the zip is as good as before), and with 1 for anything else, with the words that say what to mend.
+- The third line has to end with `setup: GENUINE: ... cursio-VERSION-windows-x64-setup.exe`, then `UNSIGNED` and `NOT RUN`. `SIMULATED` is not a setup program. Beside the zip it leaves `cursio-VERSION-windows-x64-setup.exe`, its `.sha256`, its `.txt` record (the compiler, the build, the hash of every file it carries, and what was not done) and its `.log`.
+- A compile error is a finding: write the compiler's line down and stop. The script has not been compiled before. Never use `-AllowSimulated` here: it is for the tests of the script, and keeps a stand-in's file as `.SIMULATED`.
+- Do it once more with the stage copied to a folder with a space and Cyrillic letters in its name (`-Stage`), to see the compiler take the path as one word.
+
+Copy to `C:\SetupTest` on the computer that may be changed: the setup program and its `.sha256`, the zip of the same version (for another Cursio to keep), and `check_install.ps1`. Check `Get-FileHash -Algorithm SHA256` of the setup program against the `.sha256`. A file copied without a browser has no mark that makes SmartScreen ask. When one asks: **More info**, **Run anyway**.
+
+## 3. Before each pass: what must not change
+
+Do this as the account that runs the pass. The files are made up for the test:
+
+```powershell
+$work = 'C:\SetupTest'                       # notes go here, never into a folder that is kept
+$project = "$env:USERPROFILE\Projects\demo"  # a person's project
+$named = "$env:USERPROFILE\Work\Cursio"      # a folder that is called Cursio and is somebody's own
+$zipcopy = "$env:USERPROFILE\Cursio-zip"     # another Cursio, unpacked from the zip
+New-Item -ItemType Directory -Force $work, $project, $named, "$env:APPDATA\cursio", "$env:LOCALAPPDATA\cursio" | Out-Null
+Set-Content "$project\notes.txt" 'my work'
+Set-Content "$named\project.txt" 'my work'
+Set-Content "$env:APPDATA\cursio\a.txt" 'a setting'
+Set-Content "$env:LOCALAPPDATA\cursio\b.txt" 'a setting'
+Expand-Archive -LiteralPath C:\SetupTest\cursio-VERSION-windows-x64.zip -DestinationPath $zipcopy
+reg add HKCU\Environment /v Path /t REG_EXPAND_SZ /d "%USERPROFILE%\bin;C:\Tools" /f   # a Path with a name that has a variable in it
+$keep = ($project, $named, $zipcopy, "$env:APPDATA\cursio", "$env:LOCALAPPDATA\cursio") -join ','
+$app = "$env:LOCALAPPDATA\Programs\Cursio"
+$check = 'C:\SetupTest\check_install.ps1'
+```
+
+Then, and again after every step that is named below as a snapshot:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File $check -Snapshot "$work\1-before.txt" -Keep $keep -Install $app -Registry
+powershell -NoProfile -ExecutionPolicy Bypass -File $check -Compare "$work\1-before.txt,$work\2-installed.txt"
+```
+
+A compare ends with 0 for no difference, 1 when only `install`, `reg` or `menu` lines differ (what an install or an uninstall is expected to do), and 2 when a `keep` line differs: a project, a setting, a copy from the zip or a folder that is called Cursio was changed, taken away or added to. A 2 is a failure of the setup program, whatever else the pass says.
+
+## 4. The passes
+
+Write down for each one: the exit code of Setup (0 is done), whether a box asked for an administrator (none may), the boxes that did show, and the compare lines.
+
+**P1, wizard, plain account, Git there.**
+1. Snapshot `1-before`. Run the setup program. There is no page for a folder, the task "Put Cursio on my PATH" is ticked, no administrator is asked for. Untick "Start Cursio" at the end.
+2. Snapshot `2-installed` and compare `1-before` with it. Expect no `keep` line, the rows of SETUP.md (files under `Programs\Cursio`, the Uninstall key, the folder menu and `cursio` keys, the start-menu entry, `Path` with the folder added once) and no `HKLM` line.
+3. In a new terminal: `cursio --version` answers (the PATH), and `Get-Content "$env:LOCALAPPDATA\Programs\Cursio\current"` is the version, one line.
+4. Start menu, Cursio: the window opens with no console window before it, and its taskbar button is the Cursio one. This is the first start: look at the first-run sheet, then close the window. Right-click a folder in Explorer, **Open in Cursio**: the window opens at that folder. `cursio://` in a browser's address bar opens it.
+5. Settings, Apps: one Cursio, with this version. Remove it there. Snapshot `3-removed` and compare `1-before` with it: no `keep` line, `Programs\Cursio` gone, the keys gone, `Path` as it was written (a `Path` that was a plain string comes back as an expandable one: write it down if so), no entry in the Start menu.
+6. Install again, start Cursio, and remove it from the window: Settings, About, under More, **Remove Cursio**. The window quits and starts `unins000.exe`, which asks once more. The same compare as in step 5.
+
+**P2, silent.** Setup with the switches below and then the uninstaller, `Programs\Cursio\unins000.exe`, with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="C:\SetupTest\unins.log"`. No box, no window, and `Path` the same after the setup as before it. Snapshots and compares as in P1. The quotes inside a word are what a profile with a space in its name needs, so the words are given as a list:
+
+```powershell
+$setup = 'C:\SetupTest\cursio-VERSION-windows-x64-setup.exe'
+$run = Start-Process -Wait -PassThru -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS="!path"', '/LOG="C:\SetupTest\setup.log"'
+$run.ExitCode
+```
+
+**P3, the account with a space and Cyrillic letters.** All of P1, and in step 4 also a folder with Cyrillic letters in its name under Documents, opened with **Open in Cursio**. The program, the launcher and the uninstaller all have that profile in their path.
+
+**P4, Git.** On a computer where `git.exe` is not on the PATH and Git for Windows is not installed, a wizard setup ends with the box that says where to get it, and a silent one with none. With Git on the PATH there is no box either way.
+
+**P5, an update over an earlier build.** Needs two setup programs of two versions: the earlier release's, or a build of the same tree with the version in `Cargo.toml` lowered (in a copy of the tree, with `-AllowDirty`). Install the earlier one, start Cursio from the Start menu, leave the window open, then run the later setup program over it.
+1. No box asks to close a program. `Programs\Cursio` has the folder of each version, `current` names the later one and `previous` the earlier one (each with a line end of Windows), and `cursio --version` in a new terminal says the later.
+2. Snapshots before and after: no `keep` line. Close the window, start Cursio again from the Start menu: it is the later build.
+3. Run the later setup program again, over itself, with the window open. The comment of `cursio.iss` says that no file of a program that runs is written over, because each build has a folder of its own; the same version twice is the one case where that is not so. Write down what Windows and Setup say.
+4. Make the folder `Programs\Cursio\0.0.1-extra` with a file in it (a build that the window put there), then uninstall: the folder goes with the rest, and no `keep` line appears.
+
+**P6, a folder that is called Cursio and is somebody's own.** With `$named` made as above, run the setup as in P2 with `"/DIR=`"$named`""` added to the list, and then its uninstaller. The folder is one of the kept ones, so the compare after the setup shows the files of the setup as added `keep` lines (the 2 is right there), and the compare after the uninstaller has to show none: `project.txt` is there, unchanged, the files that Setup put there are gone, and the folder and its own files stay. `Programs\Cursio` is never made by this pass. Run the setup without `/DIR` after it: it goes to `Programs\Cursio`, as `UsePreviousAppDir=no` says.
+
+**P7, the uninstaller with the window open.** Install, start Cursio, leave the window open and uninstall. Write down what Setup says and what is left. Nothing of a person's may differ (`keep`), and what is left of the program is written down, not argued with.
+
+**P8, the machine.** After P1: `Get-ChildItem 'C:\Program Files','C:\Program Files (x86)','C:\ProgramData' -Filter Cursio*` finds nothing and the `HKLM` lines of the snapshots do not differ. `whoami /groups` of the account has no administrators group enabled.
+
+## 5. After
+
+Go back to the snapshot of the machine, or delete the accounts and their profiles. Keep `$work`: the snapshots, the compares, the two logs and the record of the setup program are the evidence.
+
+## 6. What to say afterwards
+
+| Pass | Done on (machine, Windows build, Inno Setup version) | Setup exit | Compare exit | Result |
+| --- | --- | --- | --- | --- |
+| Compile (section 2) | | | | |
+| P1 | | | | |
+| P2 | | | | |
+| P3 | | | | |
+| P4 | | | | |
+| P5 | | | | |
+| P6 | | | | |
+| P7 | | | | |
+| P8 | | | | |
+
+A pass that was not done is "not tried", written as that. A setup program that was only compiled is a compiled file, a setup program that ran once is not an update, and one that ran with the window shut says nothing of what it does with the window open.
+
+No pass here covers the update that the window makes itself, from a release that it downloads (`src/win_install.rs` puts the new build in a folder beside the others and moves `current`): it needs a release to download. What the tests run of it is the code of `src/win_install.rs` against a model of the folder that Setup would leave (`src/win_image_tests/setup_build_tests.rs`), which is not an install. It is a pass of its own once a release can be had. Nor does a pass sign the setup program: it is unsigned, and SmartScreen asks about it.

@@ -262,8 +262,9 @@ begin
     RemoveFromUserPath(ExpandConstant('{app}'));
     RemoveLoginItem;
     // The builds that Cursio put there itself when it updated, the pointers and the stamps are not among what Setup installed: they go with the
-    // folder, but only a folder that is named Cursio (a setup that was told another folder with /DIR must not take that one away).
-    if CompareText(ExtractFileName(Plain(ExpandConstant('{app}'))), 'Cursio') = 0 then
+    // folder, but only the folder that this setup chooses for itself (DefaultDirName), and not one that it was told with /DIR: a folder of that
+    // name somewhere else may be a person's own, with their work in it, and then the uninstaller takes only the files that Setup put there.
+    if CompareText(Plain(ExpandConstant('{app}')), Plain(ExpandConstant('{localappdata}\Programs\Cursio'))) = 0 then
       DelTree(ExpandConstant('{app}'), True, True, True);
   end;
 end;

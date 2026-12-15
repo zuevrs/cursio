@@ -39,3 +39,8 @@ mod told;
 mod first_pages;
 // The scene tool puts no question to the system that waits for ever (b2600).
 mod scene_tool;
+// The script that makes the setup program from the stage (`release/windows/make_setup.ps1`), held as text, and on Windows run against a stand-in for the compiler.
+mod setup_build_tests;
+// The script that writes down what a setup program may change and what it must leave alone (`release/windows/check_install.ps1`), and the page of steps that uses it.
+// (Both files have `tests` in their names: they start programs, and the table of the programs that Cursio starts reads a file without it as the program's.)
+mod install_check_tests;
