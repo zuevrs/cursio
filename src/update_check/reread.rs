@@ -166,13 +166,14 @@ pub(super) fn reread_in(
 
 /// Whether the settings in `home` (the agent's own folder) no longer name the channel that held the offer of this agent back: the record keeps a limit for a copy of the agent's own installer, which the
 /// pass made while the settings named the channel that trails the feed (`reach_on`), and the settings do not name it now (the key was changed or taken away). The channel's page is not asked: the offer
-/// that its newest limited is whole again, and the day's pass says what a channel that was joined holds.
+/// that its newest limited is whole again, and the day's pass says what a channel that was joined holds. Only a read of the settings that is whole and names no such channel says that it was left: a
+/// file that could not be read just now (the agent may be writing it) leaves the limit where it is, and the next look reads it again.
 fn has_left_its_channel(record: &Record, spec: &VendorSpec, home: &impl Fn(&VendorSpec) -> PathBuf) -> bool {
     let (came, limit) = record.way_of(spec.key);
     if came != way::Came::Own || limit.is_none() {
         return false;
     }
-    spec.update_channel().is_some_and(|trailing| !channel::follows(&home(spec), &trailing))
+    spec.update_channel().is_some_and(|trailing| channel::standing(&home(spec), &trailing) == channel::Standing::Left)
 }
 
 /// The record after `found` was read: for each agent, the version that its copy says and the file that it was read from. A version that is another one is no more the pair that an update line left the agent

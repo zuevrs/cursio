@@ -208,11 +208,17 @@ pub fn facts(curl: &OsStr, candidate: &Candidate, found: &Look) -> Facts {
 ///   does), and not where the feed is that very package;
 /// - a copy of the agent's own installer follows the channel that its settings name, and where that is the one that trails the feed (`update_feed::Channel`) the channel's page is asked.
 ///
-/// Any other way, any other agent, and a settings file that names no such channel say nothing is limited. A page that said nothing is `Unsaid`.
+/// Any other way, any other agent, and a settings file that names no such channel say nothing is limited. A page that said nothing is `Unsaid`, and so is a settings file that could not be read just
+/// now (the agent may be writing it): no page is asked, and what the look before found stands, as it does for a page that said nothing.
 pub(super) fn reach_on(spec: &VendorSpec, came: Came, folder: &Path, ask: impl FnOnce(Feed) -> Option<String>) -> Reach {
+    use super::channel::{Standing, standing};
     let page = match (came, way::npm_package(spec), spec.update_channel()) {
         (Came::Npm, Some(package), _) if spec.update_feed != Feed::Npm(package) => Feed::Npm(package),
-        (Came::Own, _, Some(channel)) if super::channel::follows(folder, &channel) => Feed::Text(channel.newest),
+        (Came::Own, _, Some(channel)) => match standing(folder, &channel) {
+            Standing::Follows => Feed::Text(channel.newest),
+            Standing::Left => return Reach::Open,
+            Standing::Unsaid => return Reach::Unsaid,
+        },
         _ => return Reach::Open,
     };
     ask(page).map_or(Reach::Unsaid, Reach::Is)

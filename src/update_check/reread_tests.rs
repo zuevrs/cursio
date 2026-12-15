@@ -209,6 +209,33 @@ fn an_offer_that_a_channel_held_back_is_whole_again_when_the_settings_leave_that
 }
 
 #[test]
+fn a_settings_file_that_cannot_be_read_once_leaves_the_limit_where_it_is_and_only_a_whole_read_of_another_channel_lets_it_go() {
+    let (dir, home) = (folder("channel-torn-program"), folder("channel-torn-home"));
+    let program = claude(&dir, "2.1.2");
+    let channel = VendorId::Claude.spec().update_channel().expect("Claude Code has a channel that trails its feed");
+    follow(&home, Some(channel.word));
+    let mut record = kept("2.1.2", "2.1.9", Some(&program));
+    record.agents_ways.push("claude own 2.1.2".into());
+    let never = |_: VendorId, _: &Path| -> Result<String, String> { panic!("no program is started for a change of the settings") };
+    let at_home = |_: &VendorSpec| home.clone();
+    let dirs = std::slice::from_ref(&dir);
+    // The agent is writing its settings at the moment of the look: the file is empty, or cut short. That is no word of the channel, and the limit that its newest put on the offer stays.
+    for torn in [String::new(), format!("{{\"{}\": \"sta", channel.key)] {
+        std::fs::write(home.join(channel.file), &torn).unwrap();
+        assert!(reread_in(&record, dirs, &[], Duration::ZERO, never, at_home).is_empty(), "{torn:?}: a file that cannot be read says nothing, and the limit stays");
+    }
+    assert_eq!(super::agents::held(&record).len(), 1, "the page still says what the channel has");
+    // The next look reads the file whole, and it names the channel still.
+    follow(&home, Some(channel.word));
+    assert!(reread_in(&record, dirs, &[], Duration::ZERO, never, at_home).is_empty(), "a whole read that names the channel moves nothing");
+    // A whole read that names another channel is the one that lets the limit go.
+    follow(&home, Some("latest"));
+    let found = reread_in(&record, dirs, &[], Duration::ZERO, never, at_home);
+    assert!(found.len() == 1 && found[0].channel_left, "{found:?}");
+    assert_eq!(apply(record, &found).way_of("claude"), (Came::Own, None), "the limit of the channel that it has left is gone");
+}
+
+#[test]
 fn a_limit_that_is_not_a_channels_and_a_channel_that_is_joined_are_left_to_the_pass_of_the_day() {
     let (dir, home) = (folder("channel-bounds-program"), folder("channel-bounds-home"));
     let program = claude(&dir, "2.1.2");
