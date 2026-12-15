@@ -377,7 +377,9 @@ pub fn why(error: &Error, shown: &str) -> String {
         Error::Auth { .. } | Error::GhNotSignedIn => {
             tr_f!("{shown} needs a login that this computer does not have. Sign in with `gh auth login`, or set up an ssh key, in a terminal, then try again", shown = shown)
         }
-        Error::Offline { .. } | Error::GhUnreachable { .. } => tr!("the server cannot be reached: is there a network?").to_string(),
+        Error::Offline { .. } => tr!("the server cannot be reached: is there a network?").to_string(),
+        // `gh` said what it was (a gateway that is down, a rate limit, a certificate that was not taken): asking a person whether there is a network would blame a network that is there.
+        Error::GhUnreachable { why, .. } => why.words(),
         Error::NoGit => tr!("git is not installed").to_string(),
         Error::Timeout { secs } => tr_f!("the server did not answer in {}: try again", crate::elapsed::span(*secs)),
         Error::Failed { output, .. } | Error::GhFailed { output, .. } => {

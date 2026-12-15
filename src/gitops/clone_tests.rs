@@ -416,6 +416,16 @@ fn what_git_says_of_the_disk_and_of_the_network_is_told_in_the_words_of_the_rest
 }
 
 #[test]
+fn a_github_that_answered_badly_is_told_as_that_and_never_as_a_network_that_is_missing() {
+    for cause in [Unreachable::Server { status: 503 }, Unreachable::RateLimit { wait_secs: Some(90) }, Unreachable::RateLimit { wait_secs: None }, Unreachable::Certificate, Unreachable::Network] {
+        let words = why(&Error::GhUnreachable { why: cause, output: "gh said something".to_string() }, "o/r");
+        assert_eq!(words, cause.words(), "the sentence is the one that says what `gh` found, and nothing of gh's own line");
+        assert!(!words.contains("is there a network?"), "{cause:?}: {words}");
+    }
+    assert!(why(&Error::GhUnreachable { why: Unreachable::Server { status: 502 }, output: String::new() }, "o/r").contains("502"), "a gateway that is down says its status");
+}
+
+#[test]
 fn the_command_line_clones_a_folder_on_this_computer_and_says_where_it_went() {
     let Some(place) = Place::new("clone-cli") else { return };
     let (remote, url) = remote_of(&place);
