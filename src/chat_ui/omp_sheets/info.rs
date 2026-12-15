@@ -250,8 +250,10 @@ pub(super) fn usage_props(usage: Option<&Usage>, way: ScreenWay, parts: bool) ->
                 rows.push(line(tr!("Context"), &context, false));
                 rows.push(line(tr!("In the context"), &tokens, false));
                 rows.push(line(tr!("Window"), &tr_f!("{} tokens", crate::diff::thousands(usage.size as usize)), false));
-                let left = 100u64.saturating_sub(usage.percent().unwrap_or(0));
-                rows.push(line(tr!("Left"), &tr_f!("{} tokens ({left}%)", crate::diff::thousands(usage.size.saturating_sub(usage.used) as usize), left = left), false));
+                // What is left is a share of its own, cut down like the share that is used: 700 tokens of 200,000 are `<1%`, and what is left of a window that is full is `0%`.
+                let room = usage.size.saturating_sub(usage.used);
+                let left = crate::figures::percent_words(crate::figures::share(room, usage.size).unwrap_or(0), room > 0);
+                rows.push(line(tr!("Left"), &tr_f!("{} tokens ({left})", crate::diff::thousands(room as usize), left = left), false));
             }
             // It is not: only what is in it.
             None => rows.push(line(tr!("In the context"), &tokens, false)),
@@ -470,6 +472,17 @@ mod tests {
         let over = usage_props(Some(&Usage { used: 210_000, size: 200_000, cost: Some(Cost { amount: 0.0, currency: "USD".into() }) }), ScreenWay::Button, false);
         assert!(said(&over).contains(&"Left: 0 tokens (0%)".to_string()), "{:?}", said(&over));
         assert!(!said(&over).iter().any(|line| line.starts_with("Cost")), "a cost of nothing is not a line");
+    }
+
+    #[test]
+    fn a_window_that_is_nearly_full_is_not_said_to_be_full_and_what_is_left_of_it_is_not_said_to_be_nothing() {
+        let said_of = |used| said(&usage_props(Some(&Usage { used, size: 200_000, cost: None }), ScreenWay::Button, false));
+        let near = said_of(199_300);
+        assert!(near.contains(&"Context: 99% of 200k".to_string()) && near.contains(&"Left: 700 tokens (<1%)".to_string()), "{near:?}");
+        let full = said_of(200_000);
+        assert!(full.contains(&"Context: 100% of 200k".to_string()) && full.contains(&"Left: 0 tokens (0%)".to_string()), "{full:?}");
+        let half = said_of(100_000);
+        assert!(half.contains(&"Left: 100,000 tokens (50%)".to_string()), "{half:?}");
     }
 
     #[test]

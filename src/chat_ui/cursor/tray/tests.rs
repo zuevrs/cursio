@@ -18,10 +18,10 @@ fn said(percent: Option<&str>, used: &str, size: &str) -> String {
 
 #[test]
 fn the_readout_is_the_share_the_count_and_the_window_that_the_agent_said() {
-    for (used, size, percent) in [(74_000, 200_000, "37%"), (194_000, 200_000, "97%"), (200_000, 200_000, "100%"), (50_000, 1_000_000, "5%")] {
+    for (used, size, percent) in [(74_000, 200_000, "37%"), (194_000, 200_000, "97%"), (199_500, 200_000, "99%"), (200_000, 200_000, "100%"), (50_000, 1_000_000, "5%")] {
         assert_eq!(readout(&usage(used, size, None)), Some(said(Some(percent), &chat::compact(used), &chat::compact(size))));
     }
-    // A count that is something and rounds to nothing is less than one percent and not none.
+    // A count that is something and comes to less than a percent is less than one percent and not none.
     for (used, size) in [(300, 200_000), (1, 1_000_000)] {
         assert_eq!(readout(&usage(used, size, None)), Some(said(Some("<1%"), &chat::compact(used), &chat::compact(size))));
     }

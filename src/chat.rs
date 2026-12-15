@@ -1264,18 +1264,15 @@ impl Usage {
         self.used > 0
     }
 
-    /// How much of the context is used, in whole percent: not known where the agent has not said how much it holds. The sum is made in a width that a count of any size fits in, so that a count
-    /// that the agent got wrong by the size of a word of memory is a share far past full (the most a number can say, where the window is a few tokens) and never one that wrapped round to nothing.
+    /// How much of the context is used, in whole percent and cut down, so that a window with room in it is never `100%` (`figures::share`): not known where the agent has not said how much it
+    /// holds. A count that the agent got wrong by the size of a word of memory is a share far past full and never one that wrapped round to nothing.
     pub fn percent(&self) -> Option<u64> {
-        (self.size > 0).then(|| {
-            let share = (u128::from(self.used) * 100 + u128::from(self.size) / 2) / u128::from(self.size);
-            u64::try_from(share).unwrap_or(u64::MAX)
-        })
+        crate::figures::share(self.used, self.size)
     }
 
-    /// `21% of 200k`.
+    /// `21% of 200k`, and `<1% of 200k` for a count that is something and less than one in a hundred of the window.
     pub fn context_words(&self) -> Option<String> {
-        self.percent().map(|percent| format!("{percent}% of {}", compact(self.size)))
+        self.percent().map(|percent| format!("{} of {}", crate::figures::percent_words(percent, self.counted()), compact(self.size)))
     }
 
     /// What a chip says: the context, and the cost after it, or whichever of them there is. Nothing when there is neither.
@@ -1293,7 +1290,7 @@ impl Usage {
     /// What the chip of the ring says: the counted share of the context, and the cost after it, or whichever of them there is. Nothing for a window that was not counted and has no cost to speak of
     /// either: there is no ring then.
     pub fn ring_words(&self) -> Option<String> {
-        let share = self.ring_percent().map(|percent| format!("{percent}% of {}", compact(self.size)));
+        let share = self.ring_percent().and_then(|_| self.context_words());
         let parts: Vec<String> = [share, self.cost.as_ref().and_then(Cost::words)].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
     }
@@ -4759,6 +4756,9 @@ mod refusal_drawn_tests;
 // The refusal of a press on the first screen: the page stays where it was and says it once.
 #[cfg(test)]
 mod first_screen_refusal_tests;
+// The words of the context's share at the edges of the number.
+#[cfg(test)]
+mod usage_words_tests;
 
 /// A Thread's rows, which lie in a file while the Thread is out of sight and unread, and come back whole at the first read.
 pub(crate) mod filed_rows;

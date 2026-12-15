@@ -7129,7 +7129,7 @@ The file of this session is not known	Файл этой сессии неизв�
 Session info	Сведения о сессии
 This session of omp	Эта сессия omp
 In the context	В контексте
-{} tokens ({left}%)	токенов: {} ({left}%)
+{} tokens ({left})	токенов: {} ({left})
 Usage	Использование
 What this session has used	Что израсходовала эта сессия
 in the background	в фоне

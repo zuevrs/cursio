@@ -75,10 +75,10 @@ pub(in crate::chat_ui) fn tip_print(cache: &CacheTip, turn: Option<&Request>) ->
     cache.sentences.iter().filter(|sentence| Some(*sentence) != counted.as_ref()).cloned().collect::<Vec<_>>().join(" ")
 }
 
-/// How the share of the window that is used is written: whole percents, `<1%` for a count that is something and rounds to nothing. None where there is no count or no window to put it
-/// against: a share is not made up, and not written as a dash either (the count and the window are, and say it).
+/// How the share of the window that is used is written: whole percents, `<1%` for a count that is something and comes to less than one in a hundred (`figures::percent_words`). None where
+/// there is no count or no window to put it against: a share is not made up, and not written as a dash either (the count and the window are, and say it).
 fn percent_words(usage: &chat::Usage) -> Option<String> {
-    usage.percent().filter(|_| usage.counted()).map(|percent| if percent == 0 { "<1%".to_string() } else { format!("{percent}%") })
+    usage.percent().filter(|_| usage.counted()).map(|percent| crate::figures::percent_words(percent, true))
 }
 
 /// What the agent said of its context, as ONE readout: `37% · 74k of 200k`. The count and the window are always said, each as a dash where the agent did not say it (`— of 1M`, `5k of —`),
