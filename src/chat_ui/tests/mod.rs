@@ -386,3 +386,7 @@ mod custom_model_ids;
 mod deed_one_voice;
 // The rows of a Thread that the person opened are kept for it in a file of its session, found again where the session tells the conversation again, and dropped with the Thread.
 mod open_rows_kept;
+// Every door that gives a start up says the one word of its act, and `Stop` is left to what ends a turn, in both languages of the window.
+mod start_door_word;
+// The reason that a stalled turn is not offered the press to say its message again is told in a person's words and not in the engine's, in both languages of the window, and the screen reader says it as the line does.
+mod stall_reason_words;

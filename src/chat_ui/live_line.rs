@@ -116,7 +116,8 @@ pub(super) struct LiveLine {
     pub count: Option<String>,
     /// Which try of how many it is (`Retry 1 of 3`), for the wait and for the try that went after it, until the agent goes on.
     pub tries: Option<String>,
-    /// The line has a Stop: the one of the wait for a failed turn to be sent again, and the one that stands beside the notice of a quiet agent.
+    /// The line has a door that ends it: the Stop of the wait for a failed turn to be sent again and the one beside the notice of a quiet agent, and, for a start that has gone on long, the door that gives
+    /// the start up (`Way::StopWaiting`). `stop_word` says what it is called.
     pub stop: bool,
     /// That the agent has said and done nothing for a minute, in plain words (`quiet_words`). It counts as the time does, so it is never held.
     pub quiet: Option<String>,
@@ -127,12 +128,12 @@ pub(super) struct LiveLine {
     /// it is never held, and it is the only thing the line adds to the verb while it stands.
     pub not_stopped: Option<String>,
     /// The ways out of a wait that has gone on long (`wait_ladder`): a silent agent that the engine said so of (`Event::Silent`; `quiet` has the words) has `Keep waiting` and `Open in Terminal`
-    /// beside the Stop, and a start that has gone on for `wait_ladder::DOOR_AT` has the Stop and `Open in Terminal`. Empty for every other line.
+    /// beside the Stop, and a start that has gone on for `wait_ladder::DOOR_AT` has `Stop waiting` and `Open in Terminal`. Empty for every other line.
     pub ways: &'static [crate::wait_ladder::Way],
     /// `Stop and send again` stands beside the Stop (`stall_for`): the stream has told nothing for the three minutes of a stall, no call is open and nothing in the turn changed anything on the disk. One press
     /// stops the turn and says the same message once more.
     pub again: bool,
-    /// Why that press is not there where the stream has stalled (`a call is still open`, `this turn has changed files`): said after today's words, with the Stop alone beside them. It counts as the time does, so
+    /// Why that press is not there where the stream has stalled (`a tool is still running`, `this turn has changed files`): said after today's words, with the Stop alone beside them. It counts as the time does, so
     /// it is never held.
     pub why: Option<String>,
 }
@@ -161,20 +162,20 @@ pub(super) fn stalled_words(quiet_secs: u64) -> Option<String> {
     (quiet_secs >= STALL_FROM).then(|| tr_f!("the connection stalled for {took}", took = crate::elapsed::took_secs(quiet_secs)))
 }
 
-/// Why a stalled turn is not offered `Stop and send again` while a call is open: a build or a test run may take ten minutes and is no hang, and what it is doing is in its own row. Asked for through `tr!`
-/// where it is said.
-const CALL_OPEN: &str = tr_const!("a call is still open");
+/// Why a stalled turn is not offered `Stop and send again` while a tool is still running: a build or a test run may take ten minutes and is no hang, and what it is doing is in its own row. Asked for through
+/// `tr!` where it is said. It is said as a person would say it (a tool that runs), and not in the engine's word for it (a call that is open).
+const TOOL_RUNNING: &str = tr_const!("a tool is still running");
 /// Why a stalled turn is not offered `Stop and send again` once the turn has changed files: the same message sent again would meet what the first one left on the disk, and the person decides that.
 const CHANGED_FILES: &str = tr_const!("this turn has changed files");
 
 /// What the line says and offers where the stream of a turn has told nothing for `STALL_FROM` or more (`stall_for`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Stall {
-    /// The notice of the stall (`stalled_words`), in the place of the notice of a quiet agent. None where a call is open: the row of the call says what it does, and the line does not call a long build a stall.
+    /// The notice of the stall (`stalled_words`), in the place of the notice of a quiet agent. None where a tool is still running: its row says what it does, and the line does not call a long build a stall.
     pub words: Option<String>,
     /// `Stop and send again` stands beside the Stop: one press stops the turn and says the same message once more.
     pub offer: bool,
-    /// Why the press is not offered (`CALL_OPEN`, `CHANGED_FILES`), where it is not: the Stop alone stands beside today's words and this.
+    /// Why the press is not offered (`TOOL_RUNNING`, `CHANGED_FILES`), where it is not: the Stop alone stands beside today's words and this.
     pub why: Option<String>,
 }
 
@@ -201,7 +202,7 @@ pub(super) fn stall_for(quiet_secs: u64, call_open: bool, kinds: &[&str], agent:
     }
     let due = quiet_secs >= offer_from(agent);
     if call_open {
-        return due.then(|| Stall { words: None, offer: false, why: Some(tr!(CALL_OPEN).to_string()) });
+        return due.then(|| Stall { words: None, offer: false, why: Some(tr!(TOOL_RUNNING).to_string()) });
     }
     let changed = changes_files(kinds);
     Some(Stall { words: stalled_words(quiet_secs), offer: due && !changed, why: (due && changed).then(|| tr!(CHANGED_FILES).to_string()) })
@@ -1104,7 +1105,7 @@ impl Live {
                 // Where only the agent's own stream is at work (`Facts::stream`: no call, helper or wait of the engine's, and no wait for the person) and it has told nothing for
                 // `STALL_FROM`, the line says that the connection stalled, in the place of the notice of a quiet agent, whatever the verb is (`Thinking` as well as `Working`). Only
                 // the word is given (b3384): the Stop beside it is the person's, and so is the press that stops the turn and says its message again (`stall_for`: only where no call is open and the turn changed
-                // nothing on the disk; over a call that is open, or a turn that changed files, the line says why there is none).
+                // nothing on the disk; over a tool that is still running, or a turn that changed files, the line says why there is none).
                 let stall = ((facts.stream || facts.call_open) && !facts.steady && tries.is_none())
                     .then(|| stall_for(silent, facts.call_open, &facts.kinds.iter().map(String::as_str).collect::<Vec<_>>(), facts.agent))
                     .flatten();
@@ -1216,9 +1217,10 @@ impl Live {
                         let alpha = if moves { arrival.at((now.saturating_duration_since(*came).as_secs_f32() / arrival.motion.time.as_secs_f32()).min(1.0)).0 } else { 1.0 };
                         // The notice of a quiet agent has the Stop too, for every agent (`fix182`, b721): a person who reads `no word from OpenCode for 1m`
                         // should not have to look for the button that ends it.
-                        // The reason that the press is not there has the Stop beside it too, over a call that is open as over a turn that changed files: the Stop alone is what the person has.
+                        // The reason that the press is not there has the Stop beside it too, over a tool that is still running as over a turn that changed files: the Stop alone is what the person has.
                         let time = line.time.clone().filter(|_| !says_the_same_time(secs, said_silent));
-                        let (count, tried, stop) = (line.count.clone(), line.tries.clone(), line.stop || quiet.is_some() || ways.contains(&Way::Stop) || why.is_some() || again);
+                        let door = ways.contains(&Way::Stop) || ways.contains(&Way::StopWaiting);
+                        let (count, tried, stop) = (line.count.clone(), line.tries.clone(), line.stop || quiet.is_some() || door || why.is_some() || again);
                         Shown {
                             line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits, not_stopped, ways, again, why },
                             alpha,
@@ -1267,12 +1269,19 @@ pub(super) fn rest_el(verb: &str, rest: &str) -> Div {
     }
 }
 
-/// The Stop of a wait that is for a failed turn to be sent again: it ends the wait, and the turn ends as it would have without it, with its card
-/// and `Try again`. It is the button that Stop is (`press_stop`), in the line where the wait is said; over a start that has gone on long it gives the start up (`press_line_stop`).
-fn stop_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+/// What the door that ends the line says. Over a start that has gone on long (`Way::StopWaiting`) it gives the start up and says `Stop waiting`, the one word that every door of a start has
+/// (`chat_states::words::STOP_WAITING`: the room, the pill and the page of a session that opens say it too). Everywhere else the line's door ends a turn, the one that is at work, the one of a silent
+/// agent and the one that is sent again, and says `Stop`.
+pub(super) fn stop_word(line: &LiveLine) -> &'static str {
+    if line.ways.contains(&Way::StopWaiting) { tr!(chat_states::words::STOP_WAITING) } else { tr!("Stop") }
+}
+
+/// The door that ends the line, in the word that `stop_word` says: the Stop of a wait that is for a failed turn to be sent again (it ends the wait, and the turn ends as it would have without it, with
+/// its card and `Try again`; it is the button that Stop is, `press_stop`, in the line where the wait is said), and over a start that has gone on long the door that gives the start up (`press_line_stop`).
+fn stop_button(word: &'static str, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let view = view.clone();
     named(
-        super::cards::error_button(Button::new("chat-live-stop").label(tr!("Stop")), theme, cx)
+        super::cards::error_button(Button::new("chat-live-stop").label(word), theme, cx)
             .key_context(crate::controls::stop_context("chat-live-stop"))
             .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |this, cx| this.press_line_stop(cx)).ok();
@@ -1354,8 +1363,8 @@ fn ghost(entry: &Entry, details: gpui_kit::Hsla) -> AnyElement {
     named(old, || "chat-live-ghost".to_string()).into_any_element()
 }
 
-/// The ways out that stand at the end of the line, in the order of the table (`Wait::ways`): the Stop (the Force stop where a stop was not heard, which is the one Stop of the line in the word that says
-/// what it does now), then go on waiting, then the agent's own screen, then `Stop and send again`, the one press that ends a stalled turn and says its message once more. They are one box that the words
+/// The ways out that stand at the end of the line, in the order of the table (`Wait::ways`): the Stop (`Stop waiting` over a start, as in every door of a start; the Force stop where a stop was not
+/// heard, which is the one Stop of the line in the word that says what it does now), then go on waiting, then the agent's own screen, then `Stop and send again`, the one press that ends a stalled turn and says its message once more. They are one box that the words
 /// give way to (`WORDS_GIVE_WAY`) and that wraps once the words are gone: a door that does not fit whole beside the ones before it falls to a second line that the box has no height for, so it is left out
 /// and never cut by the pane's edge (`Stop and send again` in Russian was cut at its sixth letter in a Thread of 400 points, and so was the screen's door of a start). A door that is left out is not drawn at
 /// all (`Door`): it is not under a click and it takes no key, as it is not seen.
@@ -1364,7 +1373,7 @@ fn ways_out(line: &LiveLine, theme: Theme, view: &WeakEntity<ChatView>, cx: &App
     if line.not_stopped.is_some() {
         doors.push(force_stop_button(theme, view, cx));
     } else if line.stop {
-        doors.push(stop_button(theme, view, cx));
+        doors.push(stop_button(stop_word(line), theme, view, cx));
     }
     if line.ways.contains(&Way::KeepWaiting) {
         doors.push(keep_waiting_button(theme, view, cx));

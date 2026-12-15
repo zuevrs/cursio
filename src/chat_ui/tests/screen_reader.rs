@@ -261,9 +261,10 @@ fn what_a_person_must_hear_when_it_begins_is_the_name_of_the_status() {
 
 #[test]
 fn why_a_stalled_turn_has_no_press_to_say_its_message_again_is_in_the_description_and_not_in_the_name() {
+    // Mended to the new fact: the reason that a tool runs is said as a person says it (`a tool is still running`), where it was said in the engine's word for a call.
     let mut open = line("Running", "cargo build --release");
-    open.why = Some("a call is still open".into());
-    assert_eq!(status_words(&open), ("Agent is working".to_string(), "Running cargo build --release, a call is still open".to_string()));
+    open.why = Some("a tool is still running".into());
+    assert_eq!(status_words(&open), ("Agent is working".to_string(), "Running cargo build --release, a tool is still running".to_string()));
     let mut changed = line("Working", "");
     changed.why = Some("this turn has changed files".into());
     assert_eq!(status_words(&changed), ("Agent is working".to_string(), "this turn has changed files".to_string()), "a line with no words of its own has the reason alone");

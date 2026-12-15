@@ -68,10 +68,12 @@ fn a_wait_that_counts_says_the_seconds_that_the_ladder_gives_it_as_every_clock_o
 
 #[test]
 fn every_way_out_that_a_wait_has_is_named_in_both_languages() {
-    // What names each way where it is drawn. The `match` has an arm for each way, so a way that is added cannot be left without a name.
+    // What names each way where it is drawn. The `match` has an arm for each way, so a way that is added cannot be left without a name. Mended to the new fact: `Stop` and `Stop waiting` were the two names
+    // of the one way, and are two ways now, a turn that is stopped and a start that is given up.
     let names = |way: Way| -> &'static [&'static str] {
         match way {
-            Way::Stop => &["Stop", "Stop waiting"],
+            Way::Stop => &["Stop"],
+            Way::StopWaiting => &[crate::thread_states::words::STOP_WAITING],
             Way::KeepWaiting => &["Keep waiting"],
             Way::OpenInTerminal => &["Open in Terminal"],
             Way::ReconnectNow => &["Reconnect now"],

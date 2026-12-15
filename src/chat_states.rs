@@ -675,7 +675,7 @@ impl States {
                     .ways
                     .iter()
                     .filter_map(|way| match way {
-                        LadderWay::Stop => Some(self.button("chat-state-stop", tr!("Stop waiting"), Way::StopWaiting, cx)),
+                        LadderWay::StopWaiting => Some(self.button("chat-state-stop", tr!(words::STOP_WAITING), Way::StopWaiting, cx)),
                         // The other ways belong to the other waits of the ladder (`Wait::ways`); this wait has none of them.
                         _ => None,
                     })

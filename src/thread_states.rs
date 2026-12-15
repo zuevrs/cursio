@@ -61,6 +61,9 @@ pub(crate) mod words {
 
     // What can be done.
     pub const TRY_AGAIN: &str = tr_const!("Try again");
+    /// The word of every door that gives a start up (`wait_ladder::Way::StopWaiting`): the line under the field, the pill over it, the line over the rows and the page of a session that opens say it
+    /// with this one constant, so that one act has one word. `Stop` is the word of what ends a turn that runs, at the field and on a key.
+    pub const STOP_WAITING: &str = tr_const!("Stop waiting");
     /// The button on the last `Stopped` line, beside `Try again`: the agent goes on from where it stopped (`continue_where::press_words`).
     pub const CONTINUE: &str = tr_const!("Continue");
     pub const SWITCH_MODEL: &str = tr_const!("Switch model");

@@ -715,7 +715,7 @@ impl RenderOnce for Starting {
 /// engine ends it when its own time runs out, with the card of a Thread that did not start and the ways on from it.
 fn stop_waiting_button(theme: Theme, stop: OnStopWaiting, cx: &App) -> AnyElement {
     named(
-        error_button(Button::new("chat-start-stop").label(tr!("Stop waiting")), theme, cx)
+        error_button(Button::new("chat-start-stop").label(tr!(chat_states::words::STOP_WAITING)), theme, cx)
             .key_context(crate::controls::stop_context("chat-start-stop"))
             .on_click(move |event: &ClickEvent, window, cx| stop(event, window, cx)),
         || "chat-start-stop".to_string(),

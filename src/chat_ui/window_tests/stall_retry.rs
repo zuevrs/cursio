@@ -122,7 +122,8 @@ fn where_the_turn_changed_files_or_a_call_is_open_there_is_no_button_and_the_lin
         Event::ToolEnded { id: "e".into(), title: "src/main.rs".into(), ok: true, details: Vec::new(), stopped: false },
     ];
     let open = vec![Event::ToolBegan { id: "b".into(), title: "cargo build --release".into(), kind: "execute".into(), parent: None, agent: None, args: None }];
-    for (what, told, why) in [("an edit", edited, "chat-live-why-says-this-turn-has-changed-files"), ("a call that is open", open, "chat-live-why-says-a-call-is-still-open")] {
+    // The name of the box that says why is made of the words of the reason (`chat-live-why-says-...`), so it follows them: mended to the new fact, a tool that is still running is not said as a call.
+    for (what, told, why) in [("an edit", edited, "chat-live-why-says-this-turn-has-changed-files"), ("a tool that is still running", open, "chat-live-why-says-a-tool-is-still-running")] {
         let (_guard, handle, terminal, view) = chat_window(cx, true, [at_send(), told].concat());
         drawn(cx, handle, &view);
         crate::widgets::advance_clock(Duration::from_millis(300));

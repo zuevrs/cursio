@@ -67,7 +67,7 @@ pub enum Wait {
 /// What a person can do about a wait: the same words as the cards of the Thread that have them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Way {
-    /// End what is being waited for (`Stop`): a start that is given up, a turn that is stopped.
+    /// End the turn that is at work (`Stop`): the word of the key and of the button at the field.
     Stop,
     /// Go on waiting, and be told again after twice the time (`Keep waiting`).
     KeepWaiting,
@@ -75,6 +75,9 @@ pub enum Way {
     OpenInTerminal,
     /// Try the link now and not after the pause (`Reconnect now`).
     ReconnectNow,
+    /// Give a start up (`Stop waiting`): the first start of an agent, a session that opens, a sign-in that is waited for. It is one act with one word wherever its door stands, and `Stop` is left to what ends a
+    /// turn that runs.
+    StopWaiting,
 }
 
 /// What a wait is waited on, in the words of `still waiting for ...`.
@@ -100,18 +103,19 @@ impl Wait {
     }
 
     /// The ways out of this wait, in the order they stand, and only the ones that do something here: a start has no `Keep waiting` (it has its own longer clocks), a link has no `Stop`
-    /// (there is nothing that it was started for), and none of them has `Try again`, which is the card's once a start is over.
+    /// (there is nothing that it was started for), and none of them has `Try again`, which is the card's once a start is over. A start is given up with `StopWaiting` and a turn that is at
+    /// work is ended with `Stop`: no wait has both, so that one act is never said with two words.
     pub fn ways(self) -> &'static [Way] {
         match self {
-            Wait::Starting => &[Way::Stop, Way::OpenInTerminal],
+            Wait::Starting => &[Way::StopWaiting, Way::OpenInTerminal],
             // One door, and it is `Stop waiting`: a press of `Try again` was refused while the program that opens the session ran in front of the pane (`Terminal::resume_refusal`), so that
             // door did nothing. The press ends the wait, and the card that stands in its place has `Try again` and the agent's own screen (the Thread is over, and they work then).
-            Wait::Loading => &[Way::Stop],
+            Wait::Loading => &[Way::StopWaiting],
             Wait::Reconnecting => &[Way::ReconnectNow],
             Wait::Silent => &[Way::Stop, Way::KeepWaiting, Way::OpenInTerminal],
             // The page is the person's and the terminal is offered beside it by the card of the agent (`Input::SignInAtTerminal`); what the ladder adds is the end of the wait itself, which the engine
             // takes for the stop of a start while it waits in the sign-in (`Input::Cancel`).
-            Wait::SigningIn => &[Way::Stop],
+            Wait::SigningIn => &[Way::StopWaiting],
         }
     }
 
@@ -263,26 +267,44 @@ mod tests {
     }
 
     /// The page of a session that opens has the start's door at the start's second, and it is the one way that does something there (mended to the new fact: the ways were `Try again`
-    /// and `Open in Terminal` at thirty seconds, and the press of `Try again` was refused while the program that opens the session ran in front of the pane).
+    /// and `Open in Terminal` at thirty seconds, and the press of `Try again` was refused while the program that opens the session ran in front of the pane; and mended again: the one way is
+    /// `StopWaiting`, which is where `Stop` stood, for a start is given up with its own word and `Stop` is left to a turn).
     #[test]
     fn the_page_of_a_session_that_opens_has_one_door_at_the_second_that_the_line_of_a_start_has_it() {
-        assert_eq!(Wait::Loading.ways(), [Way::Stop]);
+        assert_eq!(Wait::Loading.ways(), [Way::StopWaiting]);
         assert_eq!(DOOR_AT, SECS(10));
         assert!(wait_ladder(Wait::Loading, DOOR_AT - MS(1)).ways.is_empty(), "no door before it");
-        assert_eq!(wait_ladder(Wait::Loading, DOOR_AT).ways, [Way::Stop]);
-        assert_eq!(wait_ladder(Wait::Loading, SECS(3600)).ways, [Way::Stop], "and it stays as long as the wait does");
+        assert_eq!(wait_ladder(Wait::Loading, DOOR_AT).ways, [Way::StopWaiting]);
+        assert_eq!(wait_ladder(Wait::Loading, SECS(3600)).ways, [Way::StopWaiting], "and it stays as long as the wait does");
     }
 
     /// A start has one door clock wherever its line stands: the room, the pill and the line over the rows all read `wait_ladder`, and it opens the door at the tenth second, not at the thirtieth
     /// at which the engine gives the start up by itself (mended to the new fact: the line over the rows kept its Stop and `Open in Terminal` until the thirtieth second, while the line of an
-    /// empty Thread had `Stop waiting` at the tenth).
+    /// empty Thread had `Stop waiting` at the tenth; and mended again: the door of a start is `StopWaiting` in the line over the rows as in the others, not `Stop`).
     #[test]
     fn a_start_has_its_door_at_the_tenth_second_wherever_its_line_stands() {
-        assert_eq!(Wait::Starting.ways(), [Way::Stop, Way::OpenInTerminal]);
+        assert_eq!(Wait::Starting.ways(), [Way::StopWaiting, Way::OpenInTerminal]);
         assert_eq!(Wait::Starting.ways_at(), DOOR_AT);
         assert!(wait_ladder(Wait::Starting, DOOR_AT - MS(1)).ways.is_empty());
-        assert_eq!(wait_ladder(Wait::Starting, DOOR_AT).ways, [Way::Stop, Way::OpenInTerminal]);
+        assert_eq!(wait_ladder(Wait::Starting, DOOR_AT).ways, [Way::StopWaiting, Way::OpenInTerminal]);
         assert!(DOOR_AT < SECS(30), "the door is there before the engine gives the start up");
+    }
+
+    /// One act, one word: every door that gives a START up is the same way (`StopWaiting`), the door that ends a turn at work is another (`Stop`), and no wait has both. The `match` has an arm for each
+    /// wait, so a wait that is added has to say which of the two it is before this compiles.
+    #[test]
+    fn a_start_is_given_up_with_stop_waiting_and_a_turn_at_work_is_ended_with_stop() {
+        for wait in Wait::ALL {
+            let is_a_start = match wait {
+                Wait::Starting | Wait::Loading | Wait::SigningIn => true,
+                Wait::Reconnecting | Wait::Silent => false,
+            };
+            let ways = wait.ways();
+            assert!(!(ways.contains(&Way::Stop) && ways.contains(&Way::StopWaiting)), "{wait:?} ends with two words");
+            assert_eq!(ways.contains(&Way::StopWaiting), is_a_start, "{wait:?}: a start is given up with `StopWaiting` and nothing else is");
+            assert!(!(is_a_start && ways.contains(&Way::Stop)), "{wait:?} is a start, and a start is not stopped like a turn");
+        }
+        assert!(Wait::Silent.ways().contains(&Way::Stop), "a turn that says nothing is ended with `Stop`");
     }
 
     /// A person meets the rungs of a start in this order: the spinner, the first words, the seconds, the door.

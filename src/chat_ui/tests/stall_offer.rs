@@ -36,7 +36,8 @@ fn line_after(facts: &Facts, tries: Option<Retrying>, secs: u64) -> LiveLine {
     live.lay_with(Some(facts), tries, at(t0, secs * 1000), true).line.expect("the line is up").line
 }
 
-const CALL_OPEN: &str = "a call is still open";
+// Mended to the new fact: the reason that a tool runs is said as a person says it (`a tool is still running`), where it was said in the engine's word for a call.
+const TOOL_RUNNING: &str = "a tool is still running";
 const CHANGED: &str = "this turn has changed files";
 
 // ---- the rule ----------------------------------------------------------------------------------------------------------------------
@@ -51,9 +52,9 @@ fn a_stall_is_offered_the_retry_only_where_no_call_is_open_and_nothing_was_chang
         ("the stall of a turn that ran no tool at all", STALL_FROM, false, &[], Some((true, None))),
         ("and for as long as it goes on", STALL_FROM + 600, false, &[], Some((true, None))),
         ("only reads of every kind", STALL_FROM, false, &["read", "search", "web_search", "fetch", "think"], Some((true, None))),
-        ("a call that is open: a build that takes long is no hang", STALL_FROM, true, &["read"], Some((false, Some(CALL_OPEN)))),
-        ("an open call after twenty minutes", 20 * 60, true, &["execute"], Some((false, Some(CALL_OPEN)))),
-        ("an open call that has changed files before: what is open is said first", STALL_FROM, true, &["edit"], Some((false, Some(CALL_OPEN)))),
+        ("a call that is open: a build that takes long is no hang", STALL_FROM, true, &["read"], Some((false, Some(TOOL_RUNNING)))),
+        ("an open call after twenty minutes", 20 * 60, true, &["execute"], Some((false, Some(TOOL_RUNNING)))),
+        ("an open call that has changed files before: what is open is said first", STALL_FROM, true, &["edit"], Some((false, Some(TOOL_RUNNING)))),
         ("an edit", STALL_FROM, false, &["read", "edit"], Some((false, Some(CHANGED)))),
         ("a file that was taken away", STALL_FROM, false, &["delete"], Some((false, Some(CHANGED)))),
         ("a file that was moved", STALL_FROM, false, &["move"], Some((false, Some(CHANGED)))),
@@ -166,7 +167,7 @@ fn where_a_call_is_open_the_line_says_so_and_has_the_stop_alone_however_long_it_
     for secs in [STALL_FROM, 20 * 60] {
         let line = line_after(&facts, None, secs);
         assert!(!line.again, "{secs} s: a long build is never taken for a hang: {line:?}");
-        assert_eq!((line.why.as_deref(), line.stop), (Some(CALL_OPEN), true), "{secs} s");
+        assert_eq!((line.why.as_deref(), line.stop), (Some(TOOL_RUNNING), true), "{secs} s");
         assert_ne!(line.quiet, stalled_words(secs), "{secs} s: it is no stall of the stream");
     }
 }

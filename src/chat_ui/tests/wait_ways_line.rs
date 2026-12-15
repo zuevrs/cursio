@@ -77,7 +77,8 @@ fn a_stop_on_its_way_and_a_turn_that_is_sent_again_have_words_of_their_own() {
 }
 
 /// Mended to the new fact: the door of a start was the thirtieth second here and is the tenth, as it is in the room and in the pill (`Wait::Starting.ways_at()`). The engine gives a start up by
-/// itself at thirty seconds, so a door from the thirtieth came at the moment the card of a failed start took the line's place.
+/// itself at thirty seconds, so a door from the thirtieth came at the moment the card of a failed start took the line's place. Mended again to the new fact: the way that the line has for a start is
+/// `StopWaiting`, the one that gives a start up in every place that draws it, where it was the `Stop` of a turn.
 #[test]
 fn a_start_that_goes_on_has_the_stop_and_the_terminal_from_ten_seconds_and_not_before() {
     let t0 = Instant::now();
@@ -87,7 +88,7 @@ fn a_start_that_goes_on_has_the_stop_and_the_terminal_from_ten_seconds_and_not_b
     }
     for secs in [10, 12, 29, 30, 31, 600] {
         let shown = Live::default().lay(starting_for(Duration::from_secs(secs)).as_ref(), t0, true).line.expect("a start past its quiet has its line");
-        assert_eq!(shown.line.ways, [Way::Stop, Way::OpenInTerminal], "{secs} s into the start");
+        assert_eq!(shown.line.ways, [Way::StopWaiting, Way::OpenInTerminal], "{secs} s into the start");
         assert!(shown.line.stop, "the Stop button of the line is drawn for it: {shown:?}");
     }
 }
@@ -101,7 +102,7 @@ fn the_three_places_of_a_start_open_their_doors_at_the_second_that_the_ladder_do
     for secs in 0..=40 {
         let age = Duration::from_secs(secs);
         let ladder = crate::wait_ladder::wait_ladder(Wait::Starting, age).ways;
-        let (stop, terminal) = (ladder.contains(&Way::Stop), ladder.contains(&Way::OpenInTerminal));
+        let (stop, terminal) = (ladder.contains(&Way::StopWaiting), ladder.contains(&Way::OpenInTerminal));
         assert_eq!((offers_stop_waiting(age, false, true), offers_terminal(age, false, true)), (stop, terminal), "the line under the field and the pill, {secs} s into the start");
         let shown = Live::default().lay(starting_for(age).as_ref(), t0, true).line;
         // The line over the rows comes with its quiet and says nothing before it; where it is there its ways are the ladder's.

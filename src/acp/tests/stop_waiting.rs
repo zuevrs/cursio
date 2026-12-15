@@ -47,7 +47,8 @@ fn an_agent_that_never_answers_is_walked_on_the_clock_of_the_page_and_ends_by_th
     talk.later(Duration::from_secs(1));
     talk.ev(Ev::Tick);
     assert_eq!(talk.exit, None, "the door comes while the engine still waits");
-    assert_eq!(wait_ladder(Wait::Loading, DOOR_AT).ways, [Way::Stop]);
+    // Mended to the new fact: the door of a start is the way that gives a start up (`StopWaiting`), where it was the `Stop` of the ladder.
+    assert_eq!(wait_ladder(Wait::Loading, DOOR_AT).ways, [Way::StopWaiting]);
     talk.says(chat::Input::StopWaiting);
     assert_eq!(talk.exit, Some(1));
     assert!(failure(&talk).is_some_and(|words| words.starts_with("you stopped waiting for")), "{:?}", talk.chat);

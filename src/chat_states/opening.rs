@@ -86,7 +86,8 @@ mod tests {
     const SECOND: Duration = Duration::from_secs(1);
     /// The first second of the count of an agent whose first start is a minute long (`chat_ui::cards::LONG_COUNT_FROM`).
     const LONG: Duration = SECOND;
-    const DOOR: &[Way] = &[Way::Stop];
+    /// The one door of the page (mended to the new fact: it is the way that gives a start up, `StopWaiting`, where it was the `Stop` of the ladder).
+    const DOOR: &[Way] = &[Way::StopWaiting];
 
     /// When each part is said: the age of the wait (a clock of the test's own, stepped by hand) and what has come, against what shows. The same table for a session that has no rows and for one
     /// that has some; nothing in it is a word, a size or a gap.
