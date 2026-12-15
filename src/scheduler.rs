@@ -62,6 +62,9 @@ fn slept_by(wall: i64, steady: Duration) -> i64 {
 /// The Automations that wait for something on GitHub (`on github pr_opened`): what is asked of the host for them, and what the host keeps between two looks.
 pub(crate) mod github;
 
+/// When an Automation runs next, told without arming or starting anything: the next three times on the clock of its zone, or why there are none.
+pub(crate) mod preview;
+
 /// The Automations that wait for an agent to fail (`on agent_failed`): a rescuer is started once for each failure of a seat, and never again for a seat that fails straight after it.
 mod rescue;
 
@@ -1653,6 +1656,11 @@ mod rescue_tests;
 
 #[cfg(test)]
 mod future_run_tests;
+
+#[cfg(test)]
+mod preview_tests;
+#[cfg(test)]
+mod preview_parity_tests;
 
 #[cfg(test)]
 mod put_back_tests;

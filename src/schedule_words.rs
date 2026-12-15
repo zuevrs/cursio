@@ -5,6 +5,7 @@ use crate::config::ScheduleConfig;
 use crate::gitops::PrEvent;
 use crate::runs::{self, Blame, Ending, Run, Status};
 use crate::schedule::Spec;
+use crate::scheduler::preview::Preview;
 use crate::elapsed::{ago, span_fine, took_secs};
 use crate::zone::{DAY, Zone, civil_from_days};
 
@@ -163,25 +164,21 @@ fn at_words(zone: &Zone, now: i64, at: i64) -> String {
 }
 
 /// When a schedule comes next, in words: off, when it happens (an event), due now (it missed its time while nothing ran
-/// it), or the time and how long to it.
+/// it), or the time and how long to it. It is the first of the times that `Preview` tells.
 pub fn next_words(schedule: &ScheduleConfig, history: &[Run], now: i64) -> String {
-    if !schedule.enabled {
+    match Preview::of_entry(schedule, history, now) {
         // One that the guard switched off says why, in the place where the others say when.
-        return match runs::guarded(history, &schedule.name) {
+        Preview::Paused => match runs::guarded(history, &schedule.name) {
             Some(_) => tr_f!("Off after {n} failures in a row", n = runs::GUARD_AFTER),
             None => tr!("Off").to_string(),
-        };
-    }
-    if schedule.spec().is_ok_and(|spec| spec.is_event()) {
-        return tr!("When it happens").to_string();
-    }
-    let Ok(zone) = schedule.zone() else {
-        return tr!("Never").to_string();
-    };
-    match crate::schedule_cmd::next_due(schedule, history, now) {
-        Some(due) if due <= now => tr!("Due now").to_string(),
-        Some(due) => tr_f!("{time} (in {span})", time = at_words(&zone, now, due), span = span_fine(due - now)),
-        None => tr!("Never").to_string(),
+        },
+        Preview::Event => tr!("When it happens").to_string(),
+        Preview::Missed { .. } => tr!("Due now").to_string(),
+        Preview::Runs { zone, times } => match times.first() {
+            Some(&due) => tr_f!("{time} (in {span})", time = at_words(&zone, now, due), span = span_fine(due - now)),
+            None => tr!("Never").to_string(),
+        },
+        Preview::Spent | Preview::Wrong(_) => tr!("Never").to_string(),
     }
 }
 
