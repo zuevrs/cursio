@@ -1040,3 +1040,5 @@ mod long_thread_counts;
 mod long_thread_laws;
 // A row that the person opened is open again when the Thread is told again in a new window, once the conversation is there, and shut again when he shuts it.
 mod open_rows_restart;
+// The card's shape against the rows that the kit's text area really laid out: a sentence typed a letter at a time at six widths is a row only while the kit has it in one row, and never has a scroll bar of its own while it may grow.
+mod field_follows_kit;

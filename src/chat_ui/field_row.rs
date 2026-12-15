@@ -22,6 +22,11 @@ pub(super) struct Card {
     pub drawn: Cell<f32>,
     /// How high what is inside it is when nothing holds it: what the move goes to.
     pub natural: Cell<f32>,
+    /// How many rows the kit's text area had the words in when it laid them out in the frame that the card was drawn in (none before it, and after the next frame took it): what the shape of the next frame is
+    /// planned by (`field::rows_planned`), for it is only after the layout that the kit knows.
+    pub kit_rows: Cell<usize>,
+    /// Whether the frame that the card was drawn in is the one row, which the listener of the card needs to ask for the next frame when the kit wraps the words in it.
+    pub row_now: Cell<bool>,
 }
 
 /// A change of shape that what is written made, and from where the card goes.
@@ -68,11 +73,13 @@ pub(super) struct Kept {
     /// The first menu that the key of the access opens in this frame has the list of the mode open and the keyboard in it (`model_menu::ModelMenuButton::mode_list_in`). Like `access_now`
     /// it dies with its frame: a menu that is opened by a press on the chip later is not opened at the mode.
     pub mode_list: Rc<Cell<bool>>,
+    /// What the kit's text area refused of the one row, while it holds: words that the estimate said were one line and that the kit laid out in more (`field::Refusal`).
+    pub refused: Option<field::Refusal>,
 }
 
 /// How wide `text` is set on one line in the field's own size, in points of the design: in the window's own font, rounded up to a whole point
 /// as the layout takes a line of text, so that a line that is said to fit by this measure is not wrapped by the layout.
-fn width_of(window: &Window, text: &str) -> f32 {
+pub(super) fn width_of(window: &Window, text: &str) -> f32 {
     let run = window.text_style().to_run(text.len());
     f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(PROSE), &[run], None).width).ceil() / crate::scale::factor()
 }
@@ -110,7 +117,7 @@ impl ChatView {
 
     /// `row_room` for words that need `wanted` points to be one line (`field::room_for_line`): the chips say less for them before the card is the stacked one for a line that the row can hold
     /// (`slots::one_row_for`).
-    fn row_room_for(&self, wanted: f32) -> Option<f32> {
+    pub(super) fn row_room_for(&self, wanted: f32) -> Option<f32> {
         let seen = self.bar_seen();
         let row = slots::one_row_for(seen.width, &seen.items, seen.short, seen.compact, wanted);
         row.fits.then_some(row.text)
@@ -136,8 +143,8 @@ impl ChatView {
     }
 
     /// What the card is in this frame, and what it is at rest in this pane. The text is one line only if it has no new line and its width fits
-    /// the room of the row (`field::fits_one_line`); the room is what the bar measured last, so a card is never a row that the chips have
-    /// no room for. `attached` is whether a file, a quote or an offer stands in the card over the text.
+    /// the room of the row (`field::fits_one_line`) and the kit's text area did not lay it out in more rows in the frame before, when that was the row (`field::rows_planned`); the room is what the bar
+    /// measured last, so a card is never a row that the chips have no room for. `attached` is whether a file, a quote or an offer stands in the card over the text.
     ///
     /// A change of shape that the writing made (a new line, a file, the text cleared or sent) begins a move: the height of the card goes from
     /// what it was drawn at to what the new shape is (`field_glide`). A change that the pane made (its width, the chips: the card at rest is
@@ -147,13 +154,17 @@ impl ChatView {
         // frame plans by the same number (`Kept::wanted`).
         let rest_room = self.row_room();
         let words = self.composer.read(cx).value();
+        // What the frame before was and what the kit's text area made of the words in it, taken before the words of this frame are asked of the row: the kit knows its rows only after the layout.
+        let last = field::Last { row: self.row.shape == Shape::OneRow, kit_rows: self.row.card.kit_rows.replace(0), wanted: self.row.wanted };
         self.row.wanted = field::room_for_line(words.as_ref(), |text| width_of(window, text)).unwrap_or(0.0);
         let room = self.row_room_for(self.row.wanted);
         let one_line = room.is_some_and(|room| field::fits_one_line(words.as_ref(), room, |text| width_of(window, text)));
-        let rows = if one_line { field::REST_ROWS } else { field::REST_ROWS + 1 };
+        let (rows, refused) = field::rows_planned(one_line, self.row.wanted, self.bar_seen().width, last, self.row.refused);
+        self.row.refused = refused;
         let (was, rest_was) = (self.row.shape, self.row.rest);
         self.row.rest = field::shape(field::REST_ROWS, false, rest_room);
         self.row.shape = field::shape(rows, attached, room);
+        self.row.card.row_now.set(self.row.shape == Shape::OneRow);
         let from = self.row.card.drawn.get();
         if self.row.known && self.row.shape != was && self.row.rest == rest_was && from > 0.0 && widgets::moves() {
             self.row.epoch += 1;
@@ -207,13 +218,19 @@ impl ChatView {
     }
 
     /// The card's own listener: it says how high the card was drawn and how high what is in it is (the first child is the box of what is in
-    /// it, the second the edge, which is as big as the card).
+    /// it, the second the edge, which is as big as the card), and how many rows the kit's text area has laid the words out in, which the next frame decides its shape by (`field::rows_planned`). Where
+    /// the card is the row and the kit has the words in more, it asks for that next frame, so that the card is the stacked one at once and the words are not left over the edge of a row until something else draws.
     pub(super) fn card_listener(&self) -> impl Fn(Vec<gpui_kit::Bounds<gpui_kit::Pixels>>, &mut Window, &mut App) + 'static {
-        let card = self.row.card.clone();
-        move |bounds, _, _| {
+        let (card, composer) = (self.row.card.clone(), self.composer.clone());
+        move |bounds, window, cx| {
             if let [inside, edge, ..] = bounds.as_slice() {
                 card.natural.set(f32::from(inside.size.height));
                 card.drawn.set(f32::from(edge.size.height));
+            }
+            let rows = composer.read(cx).display_map().wrap_row_count();
+            card.kit_rows.set(rows);
+            if card.row_now.get() && rows > field::REST_ROWS {
+                window.request_animation_frame();
             }
         }
     }

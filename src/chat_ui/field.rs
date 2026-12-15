@@ -24,6 +24,9 @@ use super::*;
 pub(in crate::chat_ui) mod offers_at;
 // What the field looks like while the agent works: the share of the full ink that each part of its chrome is drawn in (its fill does not change).
 pub(in crate::chat_ui) mod working;
+// What the card does with the rows that the kit's text area laid the words out in (`rows_planned`).
+#[cfg(test)]
+mod follows_kit;
 
 /// How many rows of text the field has when nothing is written, and the most that it grows to (as many as `MOST_HEIGHT` holds); past that the text scrolls inside. A pane that is not
 /// tall enough for that many has fewer (`most_rows`).
@@ -123,9 +126,13 @@ pub(super) fn x_lift(size: f32) -> f32 {
 pub(super) fn lifted(words: impl IntoElement, size: f32) -> Div {
     div().pb(px(2.0 * x_lift(size))).child(words)
 }
-/// What a line is kept short of the room by, to be said to fit it: the caret at its end, and what the layout rounds a line up by. A line
-/// that is within this of the room's end is already two, so that the card is never a row with a word clipped in it.
-pub(super) const FIT_SAFETY: f32 = 6.0;
+/// What the kit's text area keeps free at the right of a line before it wraps it, over its own padding: a line that comes within this of its right edge is two rows (the kit's `RIGHT_MARGIN`, which
+/// is private to it, so the window's tests ask the kit what it needs and hold this to the answer).
+pub(super) const KIT_WRAP_MARGIN: f32 = 10.0;
+/// What a line is kept short of the room by, to be said to fit it: what the kit's wrap keeps free (`KIT_WRAP_MARGIN`), and a point for what the layout rounds the room and the line to. A line that is within this
+/// of the room's end is already two, so that the card is never a row with a word clipped in it. It was 6, which is the caret and no more: four points short of the kit, and where the chip is cut to give the words exactly
+/// what they ask for, the kit wrapped a line that the card said was one.
+pub(super) const FIT_SAFETY: f32 = KIT_WRAP_MARGIN + 1.0;
 /// A line of more letters than this is never said to fit: the widest room that a row can give the text (the column is 780) is not as wide
 /// as this many of the narrowest letters, so the text is not set only to be told that it is long, and a paste of a book is no work.
 const LONGEST_LINE: usize = 300;
@@ -236,6 +243,48 @@ pub(super) fn room_for_line(text: &str, measure: impl FnOnce(&str) -> f32) -> Op
 /// Whether `text` is one line in a row that gives the text `room` points (`room_for_line`).
 pub(super) fn fits_one_line(text: &str, room: f32, measure: impl FnOnce(&str) -> f32) -> bool {
     text.is_empty() || room_for_line(text, measure).is_some_and(|needs| needs <= room + EPS)
+}
+
+/// How near two bars are in width to be the one bar: a quarter of a point, as the bar's own measure has it (`slots::Measured`).
+const BAR_NEAR: f32 = 0.25;
+
+/// What the frame before this one was, so far as the kit's text area can say it: the kit knows how many rows the words are in only once it has laid them out, at the width that the card gave them,
+/// so this is read after a frame was drawn and is for the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Last {
+    /// Whether that frame was the one row. The stacked card gives the words the whole of its width, and what the kit says of them there says nothing of the row.
+    pub row: bool,
+    /// How many rows the kit's text area had the words in when it laid them out in that frame (none where it laid nothing out).
+    pub kit_rows: usize,
+    /// What the words asked of the row in that frame (`room_for_line`).
+    pub wanted: f32,
+}
+
+/// Words that the estimate said were one line and the kit's text area laid out in more rows, in a card that was the one row. The card is not the row again for words that ask as much and for a bar that
+/// is no wider (`holds`), so that an estimate that is short of the kit's wrap does not take the card back to the row in the next frame, to have it refused in the one after.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Refusal {
+    /// What the words asked of the row (`room_for_line`).
+    wanted: f32,
+    /// How wide the bar was, in points.
+    bar: f32,
+}
+
+impl Refusal {
+    /// Whether it still holds for words that ask `wanted` of the row in a bar `bar` wide: words that are no fewer in no more room are wrapped by the kit as the refused ones were. Fewer words, or a wider
+    /// bar, are the estimate's to say again, and the kit's if the estimate says the row.
+    fn holds(self, wanted: f32, bar: f32) -> bool {
+        wanted + EPS >= self.wanted && bar <= self.bar + BAR_NEAR
+    }
+}
+
+/// How many rows the card plans the words in, to be given to `shape`, and the refusal that it keeps: what the estimate says (`fits` is `fits_one_line`), and two where the kit's text area laid the words of the
+/// frame before out in more than one row while the card was the row (`last`), for as long as that holds (`Refusal::holds`). The card is so the stacked one in the very next frame after the kit wraps the words, and
+/// the estimate can keep them in the row only while the kit agrees. `wanted` is what the words ask of the row now, `bar` how wide the bar is, and `kept` the refusal that the frames before made.
+pub(super) fn rows_planned(fits: bool, wanted: f32, bar: f32, last: Last, kept: Option<Refusal>) -> (usize, Option<Refusal>) {
+    let refused = if last.row && last.kit_rows > REST_ROWS { Some(Refusal { wanted: last.wanted, bar }) } else { kept };
+    let refused = refused.filter(|refusal| refusal.holds(wanted, bar));
+    (if fits && refused.is_none() { REST_ROWS } else { REST_ROWS + 1 }, refused)
 }
 
 /// Whether the keyed edge is drawn (the one step of edge that says where the keyboard is, `design::keyed_edge`: it was a ring of 3 : 1 until his A1037a): only when the
