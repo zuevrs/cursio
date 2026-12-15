@@ -498,7 +498,7 @@ impl SettingsView {
     pub(super) fn library_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         for field in self.library.fields() {
             if field.read(cx).focus.is_focused(window) && !field.read(cx).text().is_empty() {
-                field.update(cx, |field, cx| field.clear(window, cx));
+                field.update(cx, |field, cx| field.erase(window, cx));
                 return true;
             }
         }

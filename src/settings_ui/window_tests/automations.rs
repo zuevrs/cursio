@@ -78,9 +78,12 @@ fn a_schedule_is_made_in_the_form_once_its_time_is_one_and_a_wrong_one_is_told_a
     assert_eq!(picked.borrow().len(), 1);
     assert!(said(cx, &view).contains("note: An automation called Nightly is there already"));
 
-    // Cancel puts the form away with what was typed.
+    // Mended to the NEW fact, not loosened: words were typed in the form that no Save kept, so Cancel asks first, and Discard puts the form away with what was typed.
     drawn(cx, handle);
     click(cx, handle, "schedule-form-cancel");
+    assert!(said(cx, &view).contains("schedule form: new") && said(cx, &view).contains("asks: Discard what you typed?"));
+    drawn(cx, handle);
+    click(cx, handle, "schedule-form-discard");
     assert!(said(cx, &view).contains("schedule form: closed"));
     assert!(!drawn(cx, handle).has("schedule-form"));
 }

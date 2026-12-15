@@ -1268,7 +1268,7 @@ impl SettingsView {
         match event.keystroke.key.as_str() {
             "escape" if !fields[at].read(cx).text().is_empty() => {
                 self.computers.port_note = None;
-                fields[at].update(cx, |field, cx| field.clear(window, cx));
+                fields[at].update(cx, |field, cx| field.erase(window, cx));
                 true
             }
             "enter" if block == Block::Ports => {

@@ -18,6 +18,9 @@ pub(in crate::settings_ui) const CUSTOM_INSTRUCTIONS_WORDS: &str =
 /// What the text area says while it is empty: the limit is in the field too, and a test holds the number to `CUSTOM_INSTRUCTIONS_MOST`.
 pub(in crate::settings_ui) const CUSTOM_INSTRUCTIONS_PLACEHOLDER: &str = tr_const!("For example: Answer in French.\nKeep replies short.");
 
+/// The name of its `Reset`, which the scripts press and the question `Sure? Reset it` is kept by.
+const RESET: &str = "custom-instructions-clear";
+
 /// How tall the text area is: five lines to begin with, and it grows to twelve before it scrolls.
 const LINES: (usize, usize) = (5, 12);
 
@@ -39,8 +42,9 @@ impl SettingsView {
     /// card of the page's other rows.
     pub(super) fn custom_instructions_row(&self, window: &Window, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
+        let (reset, asked) = self.reset_face(RESET);
         let acts = vec![
-            self.form_act("custom-instructions-clear", tr!("Reset"), form::Act::Reset, false, Self::clear_custom_instructions, cx),
+            self.form_act(RESET, reset, form::Act::Reset, asked, Self::clear_custom_instructions, cx),
             self.form_act("custom-instructions-use", tr!("Use"), form::Act::Use, self.instructions_owed(cx).is_some(), Self::use_custom_instructions, cx),
         ];
         let well = self.form_area("custom-instructions-field", &self.instructions, acts, window, cx);
@@ -67,6 +71,7 @@ impl SettingsView {
 
     /// What was typed is more than the field keeps: it is cut at the last whole letter within the most (`graphemes::head`), and the count is drawn again.
     fn instructions_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset_kept();
         let text = self.instructions.read(cx).value().to_string();
         if text.chars().count() > CUSTOM_INSTRUCTIONS_MOST {
             let kept = crate::graphemes::head(&text, CUSTOM_INSTRUCTIONS_MOST).to_string();
@@ -90,12 +95,17 @@ impl SettingsView {
 
     /// `Use`: what was typed is the person's instructions; the keyboard goes back to the page.
     pub(super) fn use_custom_instructions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset_kept();
         self.save_custom_instructions(cx);
         window.focus(&self.focus, cx);
     }
 
-    /// `Reset`: no instructions.
+    /// `Reset`: no instructions. The first press asks (`Sure? Reset it`), and the press after it does this: the words that are typed and the words that the file keeps go together.
     pub(super) fn clear_custom_instructions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (typed, kept) = (self.instructions.read(cx).value().to_string(), self.config.custom_instructions.clone());
+        if !self.reset_goes(RESET, &typed, &kept, cx) {
+            return;
+        }
         self.instructions.update(cx, |state, cx| state.set_value(String::new(), window, cx));
         window.focus(&self.focus, cx);
         if !config::instructions_of(&self.config.custom_instructions).is_empty() {

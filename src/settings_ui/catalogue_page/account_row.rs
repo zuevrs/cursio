@@ -351,7 +351,7 @@ impl SettingsView {
             self.account_open_form(product, false, window, cx);
         } else {
             self.catalogue.accounts.said = None;
-            self.catalogue.accounts.name.update(cx, |field, cx| field.clear(window, cx));
+            self.catalogue.accounts.name.update(cx, |field, cx| field.erase(window, cx));
         }
         true
     }

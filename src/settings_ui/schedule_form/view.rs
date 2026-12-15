@@ -595,6 +595,44 @@ impl SettingsView {
         }
         let theme = self.theme;
         let ready = form.draft(cx).refusal_as_of(&self.other_schedules(), &form.zone, unix_now()).is_none();
+        // Save and Cancel; or, after a way out was pressed while words were in the form that no Save has kept, the question and its two answers (the sheet of the theme asks the same way).
+        let buttons: Vec<AnyElement> = if form.leaving {
+            vec![
+                div()
+                    .text_size(px(12.5))
+                    .line_height(px(18.0))
+                    .text_color(theme.text)
+                    .child(SharedString::from(tr!("Discard what you typed?")))
+                    .into_any_element(),
+                named(
+                    controls::destructive_button("schedule-form-discard", tr!("Discard"), false, theme)
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_close_form(window, cx))),
+                    || "schedule-form-discard".to_string(),
+                )
+                .into_any_element(),
+                named(
+                    widgets::button("schedule-form-keep", tr!("Keep editing"), Kind::Primary, theme)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.schedule_keep_editing(cx))),
+                    || "schedule-form-keep".to_string(),
+                )
+                .into_any_element(),
+            ]
+        } else {
+            vec![
+                named(
+                    widgets::button("schedule-form-save", tr!("Save automation"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_submit(window, cx))),
+                    || "schedule-form-save".to_string(),
+                )
+                .into_any_element(),
+                named(
+                    widgets::button("schedule-form-cancel", tr!("Cancel"), Kind::Quiet, theme)
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_cancel(window, cx))),
+                    || "schedule-form-cancel".to_string(),
+                )
+                .into_any_element(),
+            ]
+        };
         Some(
             div()
                 .flex_none()
@@ -604,22 +642,14 @@ impl SettingsView {
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .gap(px(8.0))
                         // The edge of the form's own text and boxes (the page's side room, the room that a window wider than the column leaves, and the room of a card's inside), so that Save stands
                         // under the boxes it saves.
                         .px(px(controls::XL + controls::MD + extra))
                         .py(px(controls::MD))
-                        .child(named(
-                            widgets::button("schedule-form-save", tr!("Save automation"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
-                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_submit(window, cx))),
-                            || "schedule-form-save".to_string(),
-                        ))
-                        .child(named(
-                            widgets::button("schedule-form-cancel", tr!("Cancel"), Kind::Quiet, theme)
-                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.schedule_close_form(window, cx))),
-                            || "schedule-form-cancel".to_string(),
-                        )),
+                        .children(buttons),
                 ),
         )
     }

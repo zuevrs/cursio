@@ -261,7 +261,7 @@ impl SettingsView {
     pub(super) fn profile_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let typed = self.catalogue.profiles.fields().into_iter().find(|field| field.read(cx).focus.is_focused(window) && !field.read(cx).text().is_empty()).cloned();
         let Some(field) = typed else { return false };
-        field.update(cx, |field, cx| field.clear(window, cx));
+        field.update(cx, |field, cx| field.erase(window, cx));
         self.catalogue.profiles.note = None;
         true
     }

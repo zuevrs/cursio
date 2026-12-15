@@ -60,7 +60,9 @@ impl SettingsView {
             // accent: press — the word `Use` of a field is in the accent while what is typed is not yet kept: it is what a person presses next
             (Act::Use, true) => theme.accent,
             (Act::Use, false) => theme.text_faint,
-            (Act::Reset, _) => theme.text_dim,
+            // A Reset that asked `Sure? Reset it` is in the red of a question.
+            (Act::Reset, true) => theme.danger,
+            (Act::Reset, false) => theme.text_dim,
         };
         let face = Button::new(id.clone())
             .label(label)

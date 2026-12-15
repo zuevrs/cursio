@@ -151,6 +151,8 @@ mod computer_looks_rows;
 mod send_words_row;
 // The block `Custom instructions` in the fold `More` of the Agents page: one text that every agent is told (`custom_instructions`, b2751).
 mod instructions_row;
+// The Reset of a text area of a person's own words asks first (`Sure? Reset it`).
+mod reset_sure;
 // The block `Commit and pull request asks` in the fold `More` of the Agents page: the words of the two asks of the Changes view (`[prompts]`: `git_commit`, `git_pull_request`).
 mod ask_words;
 // What the three text areas above owe the file when the window goes with the keyboard still in one.
@@ -1467,6 +1469,8 @@ pub struct SettingsView {
     /// The text area of the block `Custom instructions` of the fold `More` on the Agents page (`instructions_row.rs`, the key `custom_instructions`), and what listens to it.
     instructions: Entity<gpui_kit::component::input::TextareaState>,
     _instructions_listening: Subscription,
+    /// The Reset of a text area that was pressed once and has asked `Sure? Reset it` (`reset_sure.rs`): the press after it does the work.
+    reset_asked: Option<&'static str>,
     /// The two text areas of the block `Commit and pull request asks` of the same fold (`ask_words.rs`, the keys `git_commit` and `git_pull_request` of `[prompts]`), and what listens to them.
     asks: ask_words::Asks,
     /// The editor that a door to the editor started last, as the window that opened the settings knows it (`set_last_editor`): the Editor row says
@@ -1675,6 +1679,7 @@ impl SettingsView {
             send_words,
             instructions,
             _instructions_listening: instructions_listening,
+            reset_asked: None,
             asks,
             last_editor: None,
             editor_more: false,
@@ -3015,25 +3020,25 @@ impl SettingsView {
             "escape" => {
                 if in_program && !self.program.read(cx).text().is_empty() {
                     self.bad_name = false;
-                    self.program.update(cx, |field, cx| field.clear(window, cx));
+                    self.program.update(cx, |field, cx| field.erase(window, cx));
                 } else if in_name && !self.agent_name.read(cx).text().is_empty() {
                     self.agent_note = None;
-                    self.agent_name.update(cx, |field, cx| field.clear(window, cx));
+                    self.agent_name.update(cx, |field, cx| field.erase(window, cx));
                 } else if in_command && !self.agent_command.read(cx).text().is_empty() {
                     self.agent_note = None;
-                    self.agent_command.update(cx, |field, cx| field.clear(window, cx));
+                    self.agent_command.update(cx, |field, cx| field.erase(window, cx));
                 } else if in_machine && !self.machine_name.read(cx).text().is_empty() {
                     self.machine_note = None;
-                    self.machine_name.update(cx, |field, cx| field.clear(window, cx));
+                    self.machine_name.update(cx, |field, cx| field.erase(window, cx));
                 } else if in_host && !self.machine_host.read(cx).text().is_empty() {
                     self.machine_note = None;
-                    self.machine_host.update(cx, |field, cx| field.clear(window, cx));
+                    self.machine_host.update(cx, |field, cx| field.erase(window, cx));
                 } else if (in_host || in_machine) && self.computers.adding {
                     // An empty form is put away, as the form of an account is.
                     self.machine_form_close(window, cx);
                 } else if in_root && !self.root_field.read(cx).text().is_empty() {
                     self.root_note = None;
-                    self.root_field.update(cx, |field, cx| field.clear(window, cx));
+                    self.root_field.update(cx, |field, cx| field.erase(window, cx));
                 } else if in_keys_filter && !self.keys_filter.read(cx).text().is_empty() {
                     // The filter is emptied first: the whole list is back, and the keyboard stays in the box. An empty one is as the box of the search is: Escape is the settings' own.
                     self.keys_filter.update(cx, |field, cx| field.clear(window, cx));
@@ -3056,7 +3061,8 @@ impl SettingsView {
                 } else if self.close_tools_panel(window, cx) {
                     // A row of the Tools page was open: it is shut, and the settings stay.
                 } else {
-                    cx.emit(SettingsEvent::Close);
+                    // The window goes, unless the form of an Automation holds words that no Save has kept: that asks first.
+                    self.schedule_way_out(true, cx);
                 }
                 cx.stop_propagation();
             }
@@ -6228,9 +6234,9 @@ impl Render for SettingsView {
             .on_key_down(cx.listener(Self::key_down))
             // The keys of a window that is not the first: the one that puts a window away puts this one away (the pane's own key, ⌘W, and the window's, ⇧⌘W), as does the key that
             // opened it (`Shell::open_settings` raises the window when the press is made elsewhere); the system's own three are the window's.
-            .on_action(cx.listener(|_, _: &crate::actions::ClosePane, _, cx| cx.emit(SettingsEvent::Close)))
-            .on_action(cx.listener(|_, _: &crate::actions::CloseWindow, _, cx| cx.emit(SettingsEvent::Close)))
-            .on_action(cx.listener(|_, _: &crate::actions::OpenSettings, _, cx| cx.emit(SettingsEvent::Close)))
+            .on_action(cx.listener(|this, _: &crate::actions::ClosePane, _, cx| this.schedule_way_out(false, cx)))
+            .on_action(cx.listener(|this, _: &crate::actions::CloseWindow, _, cx| this.schedule_way_out(false, cx)))
+            .on_action(cx.listener(|this, _: &crate::actions::OpenSettings, _, cx| this.schedule_way_out(false, cx)))
             // The key of the Diagnostics page says where to go and does not put the window away: it is pressed here, in a window that is not the first, so the first window's own handler is not on the path.
             .on_action(cx.listener(|this, _: &crate::actions::OpenDiagnostics, window, cx| {
                 this.show_diagnostics(window, cx);

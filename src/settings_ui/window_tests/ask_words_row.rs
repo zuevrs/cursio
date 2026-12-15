@@ -133,6 +133,9 @@ fn the_areas_start_with_what_the_file_says_and_reset_empties_one_and_takes_its_k
     assert_eq!(held(cx, &view, Ask::Commit), COMMIT);
     assert_eq!(held(cx, &view, Ask::PullRequest), PULL);
     let (picks, _listening) = listen(cx, &view);
+    // Mended to the NEW fact, not loosened: the first press of Reset only asks (`Sure? Reset it`), and the press after it does what Reset always did.
+    touch(cx, handle, &view, "ask-commit-clear");
+    assert!(picks.borrow().is_empty() && held(cx, &view, Ask::Commit) == COMMIT, "the first press asks and takes nothing");
     touch(cx, handle, &view, "ask-commit-clear");
     assert_eq!(*picks.borrow(), [Pick::CommitAsk(String::new())]);
     assert_eq!(held(cx, &view, Ask::Commit), "", "the area is empty");

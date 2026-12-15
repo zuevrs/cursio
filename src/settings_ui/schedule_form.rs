@@ -130,6 +130,12 @@ impl Draft {
         }
     }
 
+    /// Whether the two hold the same words and choices. What is worked out from them (`when_refusal`, which follows the clock) is not one.
+    fn says_the_same(&self, other: &Draft) -> bool {
+        let bare = |draft: &Draft| Draft { when_refusal: None, ..draft.clone() };
+        bare(self) == bare(other)
+    }
+
     /// What a schedule of the config says, to be changed.
     fn of(schedule: &ScheduleConfig) -> Draft {
         let starts = match schedule.command_text() {
@@ -446,6 +452,10 @@ pub(super) struct ScheduleForm {
     pub(super) sure: Option<String>,
     /// Whether "More options" is open.
     more: bool,
+    /// What the form read when it was opened: a form that still reads so is put away at once, and one that does not asks first (`words_changed`).
+    opened: Draft,
+    /// Whether the form asks `Discard what you typed?`: a way out of it was pressed while it held words that were not saved.
+    pub(super) leaving: bool,
     /// Each change of a field is a new frame: the lines under the time follow what is typed.
     _watch: Vec<gpui_kit::Subscription>,
 }
@@ -485,6 +495,7 @@ impl ScheduleForm {
             .map(|one| {
                 cx.subscribe(one, |this, _, _: &FieldEvent, cx| {
                     this.schedules.form.note = None;
+                    this.schedules.form.leaving = false;
                     cx.notify();
                 })
             })
@@ -494,12 +505,14 @@ impl ScheduleForm {
         watch.push(cx.subscribe_in(&when, window, |this, when, _: &FieldEvent, window, cx| {
             let typed = when.read(cx).text().to_string();
             this.schedules.form.note = None;
+            this.schedules.form.leaving = false;
             this.schedules.form.read_when(&typed, window, cx);
             cx.notify();
         }));
         for part in [&minutes, &time, &date, &glob] {
             watch.push(cx.subscribe_in(part, window, |this, _, _: &FieldEvent, window, cx| {
                 this.schedules.form.note = None;
+                this.schedules.form.leaving = false;
                 this.schedules.form.write_when(window, cx);
                 cx.notify();
             }));
@@ -528,6 +541,8 @@ impl ScheduleForm {
             note: None,
             sure: None,
             more: false,
+            opened: Draft::blank(),
+            leaving: false,
             _watch: watch,
         }
     }
@@ -614,6 +629,11 @@ impl ScheduleForm {
         }
     }
 
+    /// Whether the form says something else than it did when it opened: words were typed or chosen that no Save has kept.
+    pub(super) fn words_changed(&self, cx: &App) -> bool {
+        self.open && !self.opened.says_the_same(&self.draft(cx))
+    }
+
     /// What is typed now.
     fn draft(&self, cx: &App) -> Draft {
         let text = |field: &Entity<Field>| field.read(cx).text().to_string();
@@ -687,6 +707,9 @@ impl ScheduleForm {
             out.push_str(&format!("    agent picked: {:?}\n", draft.agent_pick));
         }
         out.push_str(&format!("    check first {:?}\n    what it is for {:?}\n", draft.only_if, draft.about));
+        if self.leaving {
+            out.push_str("    asks: Discard what you typed?\n");
+        }
         let parts = self.parts(cx);
         let of_kind = match self.kind {
             WhenKind::Minutes => format!(" | minutes {:?}", parts.minutes),
@@ -747,6 +770,10 @@ impl SettingsView {
 
     /// "Edit" on a row: the form opens with what the schedule says.
     pub(super) fn schedule_edit(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // The form that is open and holds words that no Save has kept is not written over by another row's Edit: it asks first.
+        if self.schedule_asks_first(cx) {
+            return;
+        }
         let Some(schedule) = self.config.schedules.list.iter().find(|one| one.name == name) else { return };
         let (draft, zone) = (Draft::of(schedule), schedule.zone().unwrap_or_else(|_| Zone::local()));
         // What the open row said is in the form now, so the row is put away.
@@ -757,6 +784,9 @@ impl SettingsView {
     /// "Edit" on a row that the reader of the config refused: the form opens with its name and the words of its time that could not be
     /// read, to be put right. What else the entry says stays in the file, and Save writes the form's words over it.
     pub(super) fn schedule_edit_refused(&mut self, name: &str, when: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.schedule_asks_first(cx) {
+            return;
+        }
         let draft = Draft { name: name.to_string(), when: when.to_string(), ..Draft::blank() };
         self.schedules.open = None;
         self.schedule_open_form(Some(name.to_string()), draft, Zone::local(), window, cx);
@@ -785,6 +815,8 @@ impl SettingsView {
         if form.kind == WhenKind::Typed && !draft.when.trim().is_empty() {
             form.more = true;
         }
+        form.opened = form.draft(cx);
+        form.leaving = false;
         let focus = form.name.read(cx).focus.clone();
         window.focus(&focus, cx);
         // The form is at the top of the page, where the click on a row was not.
@@ -796,16 +828,61 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Cancel: the form is put away with what was typed in it, and the keyboard is the window's again.
+    /// The form is put away with what was typed in it, and the keyboard is the window's again. Save does this once what was typed is written, and `Discard` once it is not wanted; Cancel
+    /// and Escape come by `schedule_cancel`, which asks first where there is something to lose.
     pub(super) fn schedule_close_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let form = &mut self.schedules.form;
         form.open = false;
         form.editing = None;
         form.note = None;
         form.more = false;
+        form.leaving = false;
         form.fill(&Draft::blank(), window, cx);
         window.focus(&self.focus, cx);
         cx.notify();
+    }
+
+    /// Whether a way out of the form has to ask: it holds words that no Save has kept. The question is put then (`Discard what you typed?`), and nothing is put away.
+    fn schedule_asks_first(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.schedules.form.words_changed(cx) {
+            return false;
+        }
+        self.schedules.form.leaving = true;
+        cx.notify();
+        true
+    }
+
+    /// Cancel, and Escape in a field with nothing in it: a form that says what it said when it opened is put away, and one with words typed in it asks first, so that a press meant for
+    /// something else does not throw them away.
+    pub(super) fn schedule_cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.schedule_asks_first(cx) {
+            self.schedule_close_form(window, cx);
+        }
+    }
+
+    /// `Keep editing`: the question is put away and the form is as it was.
+    pub(super) fn schedule_keep_editing(&mut self, cx: &mut Context<Self>) {
+        self.schedules.form.leaving = false;
+        cx.notify();
+    }
+
+    /// A way out of the whole window (Command W, the red button, Close, Escape on the page) with the form of an Automation open and words in it that no Save has kept: it asks, as Cancel
+    /// does, and the window stays. The same way pressed again is the yes, but Escape on the question is `Keep editing`, as it is on every question.
+    pub(crate) fn schedule_way_out(&mut self, by_escape: bool, cx: &mut Context<Self>) {
+        let form = &mut self.schedules.form;
+        if self.page == Page::Schedules && form.words_changed(cx) {
+            if form.leaving && by_escape {
+                form.leaving = false;
+                cx.notify();
+                return;
+            }
+            if !form.leaving {
+                form.leaving = true;
+                cx.notify();
+                return;
+            }
+        }
+        cx.emit(SettingsEvent::Close);
     }
 
     /// Save: what was typed is checked as the reader of the config would, and only what it would keep is written.
@@ -925,12 +1002,17 @@ impl SettingsView {
         self.schedules.form.open && self.schedule_shown(cx).into_iter().any(|field| field.read(cx).focus.is_focused(window))
     }
 
-    /// Escape in a field of the form empties it; in an empty one it puts the form away, and not the settings.
+    /// Escape in a field of the form empties it (Command Z brings the words back); in an empty one it puts the form away, asking first if words were typed in it, and not the settings.
+    /// On the question it is `Keep editing`.
     pub(super) fn schedule_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.schedules.form.leaving {
+            self.schedule_keep_editing(cx);
+            return;
+        }
         let typed = self.schedule_shown(cx).into_iter().find(|field| field.read(cx).focus.is_focused(window) && !field.read(cx).text().is_empty());
         match typed {
-            Some(field) => field.update(cx, |field, cx| field.clear(window, cx)),
-            None => self.schedule_close_form(window, cx),
+            Some(field) => field.update(cx, |field, cx| field.erase(window, cx)),
+            None => self.schedule_cancel(window, cx),
         }
     }
 
@@ -1019,6 +1101,8 @@ mod names_folded_tests;
 mod check_tests;
 #[cfg(test)]
 mod about_tests;
+#[cfg(test)]
+mod leave_tests;
 
 #[cfg(test)]
 mod tests {

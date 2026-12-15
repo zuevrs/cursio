@@ -777,7 +777,7 @@ impl SettingsView {
         }
         let typed = self.catalogue.fields().into_iter().find(|field| field.read(cx).focus.is_focused(window) && !field.read(cx).text().is_empty()).cloned();
         let Some(field) = typed else { return false };
-        field.update(cx, |field, cx| field.clear(window, cx));
+        field.update(cx, |field, cx| field.erase(window, cx));
         self.catalogue.note = None;
         true
     }

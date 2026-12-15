@@ -100,7 +100,7 @@ impl SettingsView {
         if field.read(cx).text().is_empty() {
             window.focus(&self.focus, cx);
         } else {
-            field.update(cx, |field, cx| field.clear(window, cx));
+            field.update(cx, |field, cx| field.erase(window, cx));
         }
         true
     }

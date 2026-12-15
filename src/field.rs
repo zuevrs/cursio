@@ -193,6 +193,16 @@ impl Field {
         cx.notify();
     }
 
+    /// Empties the field so that Command Z brings the words back: for the Escape of a form, which is one press and not always meant. `clear` forgets what could be undone together with the
+    /// words, which is right where a field is reused for something else.
+    pub fn erase(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.text.is_empty() {
+            self.input.update(cx, |input, cx| input.replace_all("", window, cx));
+            self.changed(cx);
+        }
+        cx.notify();
+    }
+
     /// Puts text in before anyone is listening: no change is announced.
     pub fn preset(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let text = clean(text);

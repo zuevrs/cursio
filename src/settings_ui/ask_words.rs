@@ -140,8 +140,9 @@ impl SettingsView {
     pub(super) fn ask_words_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![calm::part_head(tr!(ASK_WORDS), ASK_WORDS_WORDS, &self.theme)];
         for ask in Ask::BOTH {
+            let (reset, asked) = self.reset_face(ask.clear_name());
             let acts = vec![
-                self.form_act(ask.clear_name(), tr!("Reset"), form::Act::Reset, false, move |this, window, cx| this.clear_ask(ask, window, cx), cx),
+                self.form_act(ask.clear_name(), reset, form::Act::Reset, asked, move |this, window, cx| this.clear_ask(ask, window, cx), cx),
                 self.form_act(ask.use_name(), tr!("Use"), form::Act::Use, self.ask_owed(ask, cx).is_some(), move |this, window, cx| this.use_ask(ask, window, cx), cx),
             ];
             let well = self.form_area(ask.field_name(), self.asks.state(ask), acts, window, cx);
@@ -158,6 +159,7 @@ impl SettingsView {
 
     /// What was typed is more than the area keeps: it is cut at the last whole letter within the most (`graphemes::head`), and the page is drawn again.
     fn ask_changed(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset_kept();
         let state = self.asks.state(ask).clone();
         let text = state.read(cx).value().to_string();
         if text.chars().count() > ASK_WORDS_MOST {
@@ -187,12 +189,17 @@ impl SettingsView {
 
     /// `Use`: what was typed is the words of the ask; the keyboard goes back to the page.
     fn use_ask(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset_kept();
         self.save_ask(ask, cx);
         window.focus(&self.focus, cx);
     }
 
-    /// `Reset`: no words of the person's own, and the ask has Cursio's again.
+    /// `Reset`: no words of the person's own, and the ask has Cursio's again. The first press asks (`Sure? Reset it`); the press after it does this.
     fn clear_ask(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        let (typed, kept) = (self.asks.state(ask).read(cx).value().to_string(), ask.said(&self.config).to_string());
+        if !self.reset_goes(ask.clear_name(), &typed, &kept, cx) {
+            return;
+        }
         self.asks.state(ask).update(cx, |state, cx| state.set_value(String::new(), window, cx));
         window.focus(&self.focus, cx);
         if !config::ask_words_of(ask.said(&self.config)).is_empty() {

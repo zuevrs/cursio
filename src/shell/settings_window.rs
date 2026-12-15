@@ -341,7 +341,7 @@ impl Shell {
             new.on_window_should_close(cx, move |_, cx| {
                 let asked = asked.clone();
                 cx.spawn(async move |cx| {
-                    let _ = asked.update(cx, |_, cx| cx.emit(SettingsEvent::Close));
+                    let _ = asked.update(cx, |view, cx| view.schedule_way_out(false, cx));
                 })
                 .detach();
                 false

@@ -1030,3 +1030,5 @@ mod plugin_remove_waits;
 mod updates_steady;
 // A button that changes its own word keeps its box, and what stands beside it keeps its place.
 mod label_swaps_steady;
+// The keys and buttons that put typed words away ask first, or can be taken back: the Automation form's Cancel, Escape and ways out, Escape in a field, the Reset of a text area.
+mod leave_words;

@@ -109,6 +109,9 @@ fn the_field_starts_with_what_the_file_says_and_reset_empties_it_and_takes_the_k
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_text(WORDS));
     assert_eq!(held(cx, &view), WORDS);
     let (picks, _listening) = listen(cx, &view);
+    // Mended to the NEW fact, not loosened: the first press of Reset only asks (`Sure? Reset it`), and the press after it does what Reset always did.
+    touch(cx, handle, &view, "custom-instructions-clear");
+    assert!(picks.borrow().is_empty() && held(cx, &view) == WORDS, "the first press asks and takes nothing");
     touch(cx, handle, &view, "custom-instructions-clear");
     assert_eq!(*picks.borrow(), [Pick::CustomInstructions(String::new())]);
     assert_eq!(held(cx, &view), "", "the field is empty");
