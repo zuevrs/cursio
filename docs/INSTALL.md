@@ -2,11 +2,27 @@
 
 Cursio is an ADE for coding agents. This page is for the app you download. To build it from the source yourself, see the README.
 
-**You need** a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. On macOS 15 the tests of a release run with the window drawn offscreen. Intel Macs and older macOS are not supported.
+**You need** a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. On macOS 15 the tests of a release run with the window drawn offscreen. The Apple menu, About This Mac, names your chip and your macOS.
 
-**Not in the app:** the coding agents. Install the ones you use, such as Claude Code or Codex. Cursio finds them on your Mac. The browser tools for agents also need a Chromium-based browser that you already have (Chrome, Brave, Edge, Chromium or Vivaldi).
+**The short way**
 
-**In one line** (macOS 15+, Apple silicon): the installer `release/install.sh` checks the release's disk image against its checksum, puts **Cursio** in Applications and clears the mark that makes macOS stop it the first time, so you can skip sections 1 to 3 and open **Cursio** from Applications. It asks for no password and changes no file of your shell. Nothing serves it from a web address yet, so run it from a copy of the repository with `sh release/install.sh`; until then, take the disk image from the release page, as the sections below say.
+1. On the [release page](https://github.com/zuevrs/cursio/releases/latest), take `Cursio-<version>-arm64.dmg`. It is the disk image for a Mac with Apple silicon, and every release has it.
+2. Double-click it, drag **Cursio** onto **Applications** in the window that opens, and eject the disk image.
+3. Open **Cursio** from Applications. This version is not signed with an Apple developer account yet, so macOS stops the first open once: section 3 has the steps that let it through.
+4. On the first screen, click **Continue**. Section 4 says what it does.
+
+Sections 1 to 4 are these steps in full.
+
+**If it does not go that way**
+
+- **You opened Cursio from the disk image.** It runs there, but it cannot update itself and it does not link the `cursio` command. A plain quit (⌘Q) leaves its background server running from the image, which can keep the image from ejecting: **Quit and End All Panes** (⌥⌘Q) ends the server, and the programs in your panes with it. Then drag Cursio onto **Applications**, eject the image and open it from there.
+- **You already have Cursio.** Quit it, drag the new one onto **Applications** and choose **Replace**. Your settings and your sessions stay where they are. Cursio also offers each new version itself. Section 7 says how, and has the steps by hand.
+- **The check in section 1 does not say `OK`**, or the disk image will not open. Section 1 says what to do.
+- **A different system.** Intel Macs and macOS 14 or older are not supported. A release has an Intel disk image only when `Cursio-<version>-x86_64.dmg` is on its page, and that file is made by hand when someone asks for it: say so on the [Issues page](https://github.com/zuevrs/cursio/issues). For a PC with 64-bit Windows 11 there is a first build, a ZIP, and a release page has it only when `cursio-<version>-windows-x64.zip` is among its files: the [install guide](https://cursio.dev/install/#windows) has the steps. A Windows installer is still in testing and is not offered yet.
+
+**Not in the app:** the coding agents. Install the ones you use, such as Claude Code or Codex. Cursio finds them on your Mac. With none installed, the first screen says so and points to Settings, Agents, which shows how to install each one (section 4). The browser tools for agents also need a Chromium-based browser that you already have (Chrome, Brave, Edge, Chromium or Vivaldi).
+
+**In one line** (optional; macOS 15+, Apple silicon): the installer `release/install.sh` checks the release's disk image against its checksum, puts **Cursio** in Applications (in `~/Applications` where `/Applications` is not writable) and clears the mark that makes macOS stop it the first time, so you can skip sections 1 to 3 and open **Cursio** from there. It asks for no password and changes no file of your shell. If it stops, it says why in one sentence. Nothing serves it from a web address yet, so run it from a copy of the repository with `sh release/install.sh`; until then, take the disk image from the release page, as the sections below say.
 
 ## 1. Download
 
@@ -16,11 +32,17 @@ Take `Cursio-<version>-arm64.dmg` and the file `Cursio-<version>-arm64.dmg.sha25
 shasum -a 256 -c Cursio-<version>-arm64.dmg.sha256
 ```
 
-It must print `OK`.
+It must print `OK`. If it does not, do not open the dmg. Both files must come from the same release page, and the dmg must still have the name that the `.sha256` file lists.
+
+- `FAILED` with `did NOT match` means that the dmg is cut or changed. Delete it and download it again.
+- `No such file or directory` or `FAILED open or read` means that the dmg is not in this folder under that name. A browser may change the name of a file that is already in Downloads, for example by adding ` (1)`: rename the dmg to `Cursio-<version>-arm64.dmg`, as it is on the release page.
+- `no properly formatted SHA checksum lines found` means that the `.sha256` file is not the release's own, for example a saved web page. Take it again from the files of the release page.
+
+If a fresh download still fails, or it says `OK` and the disk image still will not open, say so on the [Issues page](https://github.com/zuevrs/cursio/issues) with the version. Do not take the file from anywhere but the release page.
 
 ## 2. Install
 
-Double-click the dmg. Its window shows **Cursio**, an arrow and **Applications**: drag **Cursio** onto **Applications**. That is all there is to the install, and nothing of Cursio runs while you do it. Then eject the disk image (the eject button beside "Cursio" in Finder) and open **Cursio** from Applications. macOS stops the first open of a version that is not signed: **Open Anyway** in System Settings lets it through once, and section 3 has the steps.
+Double-click the dmg. Its window shows **Cursio**, an arrow and **Applications**: drag **Cursio** onto **Applications**. If Applications already holds a Cursio, quit it first and choose **Replace** when macOS asks (section 7). That is all there is to the install, and nothing of Cursio runs while you do it. Then eject the disk image (the eject button beside "Cursio" in Finder) and open **Cursio** from Applications, not from the disk image. macOS stops the first open of a version that is not signed: **Open Anyway** in System Settings lets it through once, and section 3 has the steps.
 
 ## 3. Open it the first time
 
@@ -42,7 +64,7 @@ If you have dragged the app to Applications already, clear the mark on the app i
 
 ## 4. The first screen
 
-The first time, Cursio shows **Set up agents**. It shows a mark for each coding agent it knows, one switch, and **Continue**. A dot on each mark says whether that agent's program is on your Mac (green), whether it said it has to sign in first (amber), or whether it is not installed (grey). Rest the pointer on a mark and the same is said in words. There is nothing to press on a mark: the screen has no sign-in and no install line, and you sign in to an agent in its own Thread. There is one switch: **Set up my agents so Cursio can tell me when one needs me**. The switch is on, and the pointer resting on it says that only the agents' own settings change and that Settings, Agents undoes it.
+The first time, Cursio shows **Set up agents**. It shows a mark for each coding agent it knows, one switch, and **Continue**. A dot on each mark says whether that agent's program is on your Mac (green), whether it said it has to sign in first (amber), whether it is not installed (grey), or whether it is here and cannot be run (red). A dim line names the colours that stand, and a line under the marks says which program cannot be run, and why. Rest the pointer on a mark and the same is said in words. There is nothing to press on a mark. Where no agent can be set up, one line says why and where to go: with no agent here it says **No agent found on this Mac** and that Settings, Agents shows how to install one, and with an agent that has to sign in first it says to sign in from Settings, Agents. The words Settings, Agents in these lines, and in the line under the switch below, open that page. There is one switch: **Set up my agents so Cursio can tell me when one needs me**. The switch is on, and the line under it says that only your agents' own settings change and that you can undo it in Settings, Agents.
 
 When you click **Continue**, Cursio changes only the settings folders of the agents that are here and not signed out (for Claude Code that is `~/.claude`, for Codex `~/.codex`). An agent that is not installed, or that has to sign in first, gets nothing: Cursio never writes to it. Each of the others gets what its own program can take:
 
@@ -50,11 +72,11 @@ When you click **Continue**, Cursio changes only the settings folders of the age
 - A short skill, which tells the agent how to use Cursio. Every agent has it except Antigravity, Devin, Droid, Gemini CLI, Grok Build and Hermes Agent, which Cursio watches and does not teach.
 - A short note at the start of each session, which tells an agent that runs in a Cursio pane where it is and what it can do. Claude Code, Codex, Cursor Agent and dsh get it. Continue turns the note on; in Settings, on the Agents page, More has a switch for each of its lines.
 
-Turn the switch off to leave your agents alone. Esc closes the screen and sets nothing up. Continue also starts putting the adapters of Claude Code, Codex and pi on your Mac, in the background (section 6).
+Turn the switch off to leave your agents alone. Esc closes the screen and sets nothing up. Continue also starts putting the adapters of Claude Code, Codex and pi on your Mac, in the background (section 6). Esc and Continue both open your first tab, the kind that ⌘T opens: a page of tiles, one for each agent that is here, the Browser and the Terminal. No message is sent to an agent until you write one.
 
-If the history of your agents on this Mac names folders that are still there, a second page, **Pick a folder to start in**, lists up to six of them, the newest first. Choose one and click **Start** to open it as a tab, or click **Skip**.
+If the history of your agents on this Mac names folders that are still there, Continue goes to a second page first, **Pick a folder to start in**, which lists up to six of them, the newest first. Choose one and click **Start** to open the first tab in it, or click **Skip**. **Choose another folder…** opens the folder dialog of macOS.
 
-If Cursio finds no agent, the first screen says so. The Thread of an agent that is not installed has **Show how to install**, which shows the line that installs each agent, and **Install in a terminal** beside a line types it into a new tab and leaves the Return to you. Cursio never installs an agent itself.
+If Cursio finds no agent, the first screen says so and you can still click **Continue**. Settings, Agents lists the agents that are not here and shows how to install each. The Thread of an agent that is not installed has **Show how to install**, which shows the line that installs each agent, and **Install in a terminal** beside a line types it into a new tab and leaves the Return to you. Cursio never installs an agent itself.
 
 You can set up an agent later, or take Cursio out of it again, in Settings, on the Agents page: pick the agent in the list and use **Take Cursio out of it**. The palette (⇧⌘P) has **Set up agents** to show the first screen again.
 

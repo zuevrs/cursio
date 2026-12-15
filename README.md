@@ -31,15 +31,17 @@ Cursio is an ADE for the agents you already use: Claude Code, Codex, Gemini CLI,
 
 ## Install
 
-Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/zuevrs/cursio/releases) and open it. You need a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. On macOS 15 the tests of a release run with the window drawn offscreen.
+Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/zuevrs/cursio/releases), open it, drag Cursio onto Applications and open it from there. You need a Mac with Apple silicon (M1 or newer) and macOS 15 or newer. On macOS 15 the tests of a release run with the window drawn offscreen.
 
 <!-- intel-dmg -->
-A release has a build for Macs with an Intel processor only when `Cursio-<version>-x86_64.dmg` is on its page, and that file is made when someone asks for it.
+Intel Macs are not supported. A release has a build for Macs with an Intel processor only when `Cursio-<version>-x86_64.dmg` is on its page, and that file is made when someone asks for it.
 Intel Mac or Windows on ARM? Open an issue on the [Issues page](https://github.com/zuevrs/cursio/issues). Cursio has not been tried on either, so you would be the first, and how many people ask tells us whether to build for them.
 
-This is an alpha (`0.1.0-alpha.14`), free under the [Apache-2.0](LICENSE) licence, and [NOTICES.md](NOTICES.md) has the licences of the software inside the app. It is not signed with an Apple developer account yet. The coding agents are not in the app: install the ones you use, and Cursio finds them on your Mac.
+This is an alpha (`0.1.0-alpha.14`), free under the [Apache-2.0](LICENSE) licence, and [NOTICES.md](NOTICES.md) has the licences of the software inside the app. It is not signed with an Apple developer account yet, so macOS stops the first open once. The coding agents are not in the app: install the ones you use, and Cursio finds them on your Mac.
 
-On a PC? There is a first build for 64-bit Windows 11, and the runs that are written down were on Windows 11: the [install guide](https://cursio.dev/install/#windows) has the steps.
+The [install guide](docs/INSTALL.md) has the steps that let the first open through. It also says what to do if you opened Cursio from the disk image, already have a copy, or have no agent installed yet.
+
+On a PC? There is a first build for 64-bit Windows 11, a ZIP, and the runs that are written down were on Windows 11: the [install guide](https://cursio.dev/install/#windows) has the steps. A release page has the ZIP only when `cursio-<version>-windows-x64.zip` is among its files. A Windows installer is still in testing and is not offered yet.
 
 ## What it does
 
