@@ -247,14 +247,14 @@ impl Replay {
 
 /// A time in the bar: `M:SS`, and `H:MM:SS` from the hour on.
 pub fn clock(ms: u64) -> String {
-    let seconds = (ms + 500) / 1000;
+    let seconds = ms.saturating_add(500) / 1000;
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     if hours > 0 { format!("{hours}:{minutes:02}:{seconds:02}") } else { format!("{minutes}:{seconds:02}") }
 }
 
 /// How long ago a time was, in the words of the head: seconds up to a minute, then minutes, then hours.
 pub fn how_long(ms: u64) -> String {
-    let seconds = (ms + 500) / 1000;
+    let seconds = ms.saturating_add(500) / 1000;
     if seconds < 60 {
         return tr_f!("{n} s", n = seconds);
     }
@@ -422,3 +422,7 @@ fn row_of(row: &GridRow<GridCell>, cols: usize, palette: &TermPalette, colors: &
 #[cfg(test)]
 #[path = "replay_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "replay_time_tests.rs"]
+mod time_tests;
