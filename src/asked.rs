@@ -13,6 +13,7 @@
 use crate::acp::{self, Listed};
 use crate::agents::{self, Agent, Form};
 use crate::far::{self, Far, Question};
+use crate::pipe_drain::{Drain, GRACE};
 use crate::sessions::Product;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -36,7 +37,7 @@ pub const WITHIN_SWITCH: Duration = Duration::from_secs(20);
 /// How many agents are asked at the same time.
 pub const AT_ONCE: usize = 3;
 /// The most that is read of what an agent printed.
-const MOST_PRINTED: u64 = 4 << 20;
+const MOST_PRINTED: usize = 4 << 20;
 /// The most that is read of a file that keeps an answer.
 const MOST_KEPT: u64 = 1 << 20;
 /// What a session is called that has no title and no agent's name to stand for it (the last resort: a session of an agent is called by the agent).
@@ -554,6 +555,12 @@ pub fn command_for(exe: &Path, root: &Path, argv: &[String]) -> Command {
     command
 }
 
+/// What a pipe that is read in the background said, as text, taken when the program has ended and not when the pipe has: a helper that the agent left running holds its
+/// output open for as long as it lives, and the sessions that were printed are not to wait for it.
+fn printed(pipe: Option<Drain>) -> String {
+    pipe.map(|pipe| String::from_utf8_lossy(&pipe.finish(GRACE).0).into_owned()).unwrap_or_default()
+}
+
 /// Runs the command, and ends it when it takes longer than `within`: `cursio acp --list` is told to end (it ends the agent,
 /// which it started in a group of its own), and what is still there a moment later is killed.
 fn run_list(mut command: Command, within: Duration) -> Result<Vec<Listed>, String> {
@@ -565,17 +572,8 @@ fn run_list(mut command: Command, within: Duration) -> Result<Vec<Listed>, Strin
     crate::os_process::own_group(&mut command);
     let mut child = command.spawn().map_err(|error| format!("cannot run it: {}", crate::io_words::why(&error)))?;
     let pid = child.id() as crate::os_process::Pid;
-    let printed = |pipe: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut text = String::new();
-            if let Some(pipe) = pipe {
-                let _ = pipe.take(MOST_PRINTED).read_to_string(&mut text);
-            }
-            text
-        })
-    };
-    let out = printed(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
-    let err = printed(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
+    let out = child.stdout.take().map(|pipe| Drain::start(pipe, MOST_PRINTED));
+    let err = child.stderr.take().map(|pipe| Drain::start(pipe, MOST_PRINTED));
     let began = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -594,12 +592,13 @@ fn run_list(mut command: Command, within: Duration) -> Result<Vec<Listed>, Strin
             #[cfg(windows)]
             let _ = child.kill();
             let _ = child.wait();
-            let _ = (out.join(), err.join());
+            // What it printed is of no use now: the readers end with the pipes, and nothing waits for them.
+            drop((out, err));
             return Err(format!("it did not answer in {}", crate::elapsed::span(within.as_secs())));
         }
         std::thread::sleep(Duration::from_millis(25));
     };
-    let (out, err) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
+    let (out, err) = (printed(out), printed(err));
     let code = status.and_then(|status| status.code());
     if code != Some(0) {
         return Err(reason_of(&err).unwrap_or_else(|| match code {
@@ -1153,6 +1152,8 @@ pub fn clear_refusal(pane: u32) {
 
 #[cfg(test)]
 mod epoch_tests;
+#[cfg(test)]
+mod held_pipe_tests;
 #[cfg(test)]
 mod placeholder_tests;
 #[cfg(test)]
