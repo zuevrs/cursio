@@ -1293,7 +1293,11 @@ impl ChatView {
                 this.drag_over::<ExternalPaths>(move |style, _, _, _| ask_card::dropping(style, theme))
             })
             // A Thread on another Computer takes no files, and the drop says why (`drop_paths`).
-            .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| this.drop_paths(dropped.paths(), window, cx)))
+            .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                this.drop_paths(dropped.paths(), window, cx);
+                // The drop comes out of the system's own loop for a drag: the window looks, as it does after a wake, whether it kept drawing.
+                crate::frame_watch::after_a_drop(window, dropped.paths().len(), cx);
+            }))
             .child(inside)
             .child(outline)
             .on_children_prepainted(self.card_listener());

@@ -302,9 +302,11 @@ fn unbase64(wire: &[u8]) -> Option<Vec<u8>> {
 
 /// Characters that show nothing and only shape the text around them: the ones that turn a line round or hide a stretch (`graphemes::is_unseen`),
 /// the soft hyphen, the joiner of graphemes, the fillers of Hangul, Khmer and Mongolian, the format marks of the block from U+2060, the
-/// interlinear marks, the musical ones and every tag character (U+E0000 on), which a model reads and a person does not.
+/// interlinear marks, the musical ones, every tag character (`graphemes::is_tag`) and what follows the tags up to U+E0FFF (the variation selectors
+/// of that plane), which a model reads and a person does not.
 fn is_invisible(ch: char) -> bool {
     graphemes::is_unseen(ch)
+        || graphemes::is_tag(ch)
         || matches!(
             ch,
             '\u{ad}'
@@ -317,7 +319,7 @@ fn is_invisible(ch: char) -> bool {
                 | '\u{ffa0}'
                 | '\u{fff9}'..='\u{fffb}'
                 | '\u{1d173}'..='\u{1d17a}'
-                | '\u{e0000}'..='\u{e0fff}'
+                | '\u{e0080}'..='\u{e0fff}'
         )
 }
 

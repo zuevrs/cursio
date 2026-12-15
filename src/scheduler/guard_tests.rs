@@ -168,3 +168,67 @@ fn the_switch_off_is_written_into_the_config_where_the_page_and_the_command_writ
     assert_eq!(std::fs::read_to_string(&path).unwrap(), written, "which leaves the file as it is");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A host whose seats all say that the agent failed with `said`, as an agent does when its provider or a limit stops it.
+fn failing_agent(said: &str) -> Starts {
+    Starts { look: Some(Look::Failed(said.into())), ..Starts::default() }
+}
+
+/// One round of an Automation that is due every ten minutes: it starts, and a moment later the host says how its seat is.
+fn round(engine: &mut Engine, host: &mut Starts, number: i64) {
+    let at = T0 + 600 * number;
+    engine.step(at, host);
+    engine.step(at + 3, host);
+}
+
+#[test]
+fn failures_of_the_provider_a_limit_and_the_network_do_not_switch_the_automation_off() {
+    let said = [
+        "API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}",
+        "You've hit your usage limit. Upgrade to Pro or try again in 4 days.",
+        "Error: getaddrinfo ENOTFOUND api.anthropic.com",
+    ];
+    for said in said {
+        let mut host = failing_agent(said);
+        let mut engine = engine("");
+        for number in 1..=6 {
+            round(&mut engine, &mut host, number);
+            assert!(engine.take_switched_off().is_empty(), "{said}: run {number}");
+        }
+        let failed = engine.runs().iter().filter(|run| run.status == Status::Failed).count();
+        assert_eq!(failed, 6, "{said}: every run is told as a failure, and none is counted toward the switch-off");
+        assert_eq!(engine.wanted(), 1, "{said}: it is still on");
+        assert!(engine.runs().iter().all(|run| !run.is_guard()), "{said}: no line of the guard");
+    }
+}
+
+#[test]
+fn three_failures_of_its_own_switch_it_off_whatever_the_provider_did_between_them() {
+    let (own, outage) = ("tests/run ended with code 2", "API Error: 529 overloaded_error");
+    let mut host = Starts::default();
+    let mut engine = engine("");
+    // Its own, an outage, its own, a lost connection, an outage, its own: the third of its own is the sixth run.
+    for (number, said) in [own, outage, own, "fetch failed", outage, own].into_iter().enumerate() {
+        host.look = Some(Look::Failed(said.into()));
+        round(&mut engine, &mut host, number as i64 + 1);
+        let off = engine.take_switched_off();
+        assert_eq!(off.is_empty(), number < 5, "run {}: {off:?}", number + 1);
+    }
+    assert_eq!(engine.runs().iter().filter(|run| run.is_guard()).count(), 1);
+    assert_eq!(engine.wanted(), 0);
+}
+
+#[test]
+fn an_outage_does_not_end_the_count_of_the_failures_that_came_before_it() {
+    let (own, outage) = ("tests/run ended with code 2", "Request timed out.");
+    let mut host = Starts::default();
+    let mut engine = engine("");
+    for (number, said) in [own, own, outage, outage, outage].into_iter().enumerate() {
+        host.look = Some(Look::Failed(said.into()));
+        round(&mut engine, &mut host, number as i64 + 1);
+        assert!(engine.take_switched_off().is_empty(), "run {}", number + 1);
+    }
+    host.look = Some(Look::Failed(own.into()));
+    round(&mut engine, &mut host, 6);
+    assert_eq!(engine.take_switched_off(), ["tests"], "two of its own, then its third after the outage");
+}

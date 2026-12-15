@@ -82,6 +82,8 @@ pub(in crate::chat_ui) mod wheel;
 mod growth_tests;
 #[cfg(test)]
 mod hints_tests;
+#[cfg(test)]
+mod tripwire_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod press_tests;
 #[cfg(all(test, feature = "offscreen"))]

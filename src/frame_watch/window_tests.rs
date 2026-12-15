@@ -60,6 +60,11 @@ impl Watched {
         cx.update_window(self.window, |_, window, cx| watch.start(window, cause, cx)).expect("the window is open");
     }
 
+    /// `files` files are dropped on the window, as the pane that takes the drop tells it.
+    fn gets_a_drop(&self, cx: &mut TestAppContext, files: usize) {
+        cx.update_window(self.window, |_, window, cx| after_a_drop(window, files, cx)).expect("the window is open");
+    }
+
     /// The clock goes on by `ms`, in steps of 10; at each step the display link, if it runs, takes the frame that was asked for.
     fn goes_on(&self, cx: &mut TestAppContext, ms: u64, link_runs: bool) {
         for _ in 0..ms / 10 {
@@ -200,4 +205,42 @@ fn the_window_becoming_visible_and_a_display_that_comes_each_start_a_watch_by_th
     cx.simulate_display_added(DisplayId::new(7), None);
     window.goes_on(cx, 500, false);
     assert!(window.told().iter().any(|line| line.contains("after a display changed")), "{:?}", window.told());
+}
+
+#[gpui_kit::test]
+fn a_file_dropped_on_a_window_that_then_draws_nothing_is_told_and_nudged_as_after_a_wake(cx: &mut TestAppContext) {
+    let window = Watched::wired(cx);
+    // A drop of nothing is no cause.
+    window.gets_a_drop(cx, 0);
+    window.goes_on(cx, 3_000, false);
+    assert!(window.told().is_empty() && window.nudges() == 0, "{:?}", window.told());
+    // A drop of a file, and the link stopped: the looks are at half a second and at two.
+    window.gets_a_drop(cx, 1);
+    window.goes_on(cx, 490, false);
+    assert_eq!(window.nudges(), 0, "nothing is looked at before half a second");
+    window.goes_on(cx, 10, false);
+    assert_eq!((window.told().len(), window.nudges()), (1, 1), "{:?}", window.told());
+    window.goes_on(cx, 1_500, false);
+    assert_eq!((window.told().len(), window.nudges()), (2, 2), "{:?}", window.told());
+    window.goes_on(cx, 60_000, false);
+    assert_eq!((window.told().len(), window.nudges()), (2, 2), "at most twice for one drop");
+}
+
+#[gpui_kit::test]
+fn twenty_drops_on_a_window_that_draws_say_nothing(cx: &mut TestAppContext) {
+    let window = Watched::wired(cx);
+    for _ in 0..20 {
+        window.gets_a_drop(cx, 2);
+        window.goes_on(cx, 3_000, true);
+    }
+    assert!(window.told().is_empty() && window.nudges() == 0, "{:?}", window.told());
+}
+
+#[gpui_kit::test]
+fn a_window_that_the_app_gave_no_watch_takes_a_drop_and_looks_at_nothing(cx: &mut TestAppContext) {
+    // A scripted run has no watch: the window is opened and the watch is not put over it.
+    let window = Watched::open(cx);
+    window.gets_a_drop(cx, 2);
+    window.goes_on(cx, 5_000, false);
+    assert!(window.told().is_empty() && window.nudges() == 0, "{:?}", window.told());
 }

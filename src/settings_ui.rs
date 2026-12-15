@@ -4848,6 +4848,8 @@ impl SettingsView {
                     ),
                     notify_grid::searchable(),
                 ];
+                // The line that says macOS has refused banners stands under Banners while it does (`banners_refused_row`).
+                entries.splice(1..1, self.banners_refused_searchable());
                 // The four rows of what each state sounds like are behind the fold `Sounds`, as the page has them (`tone_rows.rs`).
                 entries.extend(tone_rows::searchable().into_iter().map(|(title, detail, words, _)| (title, detail, words, Some(notifications_page::SOUNDS_ID))));
                 // Under Banners that are off nothing of theirs stands (`calm::dependents`); the flash of a pane needs no banner and so stands in either case.

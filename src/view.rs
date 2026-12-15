@@ -2470,6 +2470,8 @@ impl TerminalView {
     /// shell, as if pasted. On another computer the files themselves are what
     /// is wanted there, and the window is told of them.
     fn drop_paths(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        // The drop comes out of the system's own loop for a drag: the window looks, as it does after a wake, whether it kept drawing.
+        crate::frame_watch::after_a_drop(window, paths.paths().len(), cx);
         if self.far.is_some() && !paths.paths().is_empty() {
             cx.emit(TerminalViewEvent::Dropped(paths.paths().to_vec()));
             return;

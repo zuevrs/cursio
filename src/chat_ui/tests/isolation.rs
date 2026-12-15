@@ -26,7 +26,7 @@ fn a_pane_with_room_has_the_chip_for_both_ways_and_a_small_one_only_for_what_is_
     assert!(!stands(&project(false, 0), true), "a Small pane has one line for the folder, the place and the agent: a Thread in the folder itself is what every Thread is");
     assert!(stands(&project(true, 0), true), "a worktree that is chosen is said even there");
     let mut making = project(false, 0);
-    making.making = Some(IsolationMaking { words: "Making the worktree".into(), stopping: false });
+    making.making = Some(IsolationMaking { words: "Making the worktree".into(), stopping: false, age: std::time::Duration::ZERO });
     assert!(stands(&making, true), "and so is a worktree that is being made");
 }
 
@@ -106,4 +106,21 @@ fn a_first_message_is_too_long_by_the_bytes_of_the_command_that_tells_it_and_not
     // What is short is told as it always was, with or without files, and so is a message that holds nothing.
     assert!(!first_message_too_long("fix the build", &[]) && !first_message_too_long("fix the build", &["/tmp/a.png".to_string()]));
     assert!(!first_message_too_long("", &["/tmp/a.png".to_string()]) && !first_message_too_long("", &[]));
+}
+
+#[test]
+fn the_line_of_a_worktree_in_the_making_counts_its_seconds_from_the_clock_of_a_start() {
+    use crate::chat_ui::isolation::making_words;
+    use crate::wait_ladder::COUNT_AT;
+    use std::time::Duration;
+    let words = "Making the worktree";
+    for age in [Duration::ZERO, Duration::from_secs(1), COUNT_AT - Duration::from_millis(1)] {
+        assert_eq!(making_words(words, age), words, "{age:?}: a making that is young says no clock");
+    }
+    for secs in [COUNT_AT.as_secs(), 7, 59, 61, 3_600] {
+        let said = making_words(words, Duration::from_secs(secs));
+        assert!(said.starts_with(words) && said.contains(&crate::elapsed::took_secs(secs)), "{secs} s: {said}");
+    }
+    // The words of a Cancel that waits for git keep their clock too: the wait is the same wait.
+    assert!(making_words("Stopping once git is done", Duration::from_secs(20)).contains(&crate::elapsed::took_secs(20)));
 }

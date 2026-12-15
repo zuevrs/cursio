@@ -350,6 +350,11 @@ impl SettingsView {
     /// What macOS has let Cursio do is read again: when the page opens, when the window comes back to the front (the person was in System Settings, switching it on),
     /// after a press, and when the system has answered about banners. Only this page looks, and only while it is the page: what is not drawn is not looked into.
     pub(super) fn read_permissions(&mut self, cx: &mut Context<Self>) {
+        // The page `Notifications` tells when macOS has refused banners (`banners_refused_row`) and looks at nothing else of the Mac.
+        if self.page == Page::Notifications {
+            self.read_banners(cx);
+            return;
+        }
         if self.page != Page::Permissions {
             return;
         }
@@ -373,6 +378,46 @@ impl SettingsView {
             self.permissions = now;
             cx.notify();
         }
+    }
+
+    /// What macOS says of banners, read again for the page `Notifications` and for nothing else: as the page of the permissions looks, and again a moment later where the system answers late.
+    fn read_banners(&mut self, cx: &mut Context<Self>) {
+        self.read_banners_once(cx);
+        if self.permissions.banners.is_none() && self.permissions_system.answers_later() {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(400)).await;
+                let _ = this.update(cx, |this, cx| this.read_banners_once(cx));
+            })
+            .detach();
+        }
+    }
+
+    fn read_banners_once(&mut self, cx: &mut Context<Self>) {
+        if self.page != Page::Notifications {
+            return;
+        }
+        let now = self.permissions_system.banners();
+        if now != self.permissions.banners {
+            self.permissions.banners = now;
+            cx.notify();
+        }
+    }
+
+    /// Whether macOS has refused banners: what it says when it was asked and the person said no, or switched them off in System Settings. Not while they are allowed, never asked or not known.
+    fn banners_are_refused(&self) -> bool {
+        self.permissions.of(Permission::Notifications) == Standing::NotAllowed
+    }
+
+    /// The line of the page `Notifications` that says macOS has refused banners, and has the button to the pane where they are switched on: the row of the page of the permissions (`permission_row`), with
+    /// the same name, the same words and the same button, and none while banners are not refused. The switch of banners says yes either way; this is where a person learns why nothing is shown.
+    pub(super) fn banners_refused_row(&self, cx: &mut Context<Self>) -> Option<Item> {
+        self.banners_are_refused().then(|| self.permission_row(Permission::Notifications, cx))
+    }
+
+    /// The row of the table of the search that goes with that line, where the line stands.
+    pub(super) fn banners_refused_searchable(&self) -> Option<(&'static str, String, &'static str, Option<&'static str>)> {
+        let which = Permission::Notifications;
+        self.banners_are_refused().then(|| (which.title(), which.works().to_string(), which.search_words(), None))
     }
 
     /// What a search looks through on this page: the four rows, and the three of the capture of the window in front.

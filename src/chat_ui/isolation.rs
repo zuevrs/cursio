@@ -85,6 +85,8 @@ pub struct Making {
     pub words: String,
     /// Cancel was asked: the button is gone, and the words say what is waited for.
     pub stopping: bool,
+    /// How long the making has gone on (`wait_ladder::Wait::Making`): the line says the seconds once they are a few.
+    pub age: std::time::Duration,
 }
 
 /// What a press in the menu of the chip or under the field asks of the window.
@@ -239,6 +241,15 @@ pub(super) fn making_fits(room: Option<chat_states::starters::Room>) -> bool {
 /// break counts for the two bytes it becomes and a letter for the bytes it is made of, and not for the characters of the field.
 pub(super) fn first_message_too_long(words: &str, files: &[String]) -> bool {
     chat::too_long_to_say(&chat::Input::Say { text: words.to_string(), files: files.to_vec() })
+}
+
+/// The words of the line under the field while the worktree is made, with the seconds that the making has gone on once they are a few: from `wait_ladder::COUNT_AT`, the second that the clock of a
+/// start begins at, so that a worktree that takes long reads as progress and not as a standstill.
+pub(super) fn making_words(words: &str, age: std::time::Duration) -> String {
+    if age < crate::wait_ladder::COUNT_AT {
+        return words.to_string();
+    }
+    format!("{words} {}", crate::elapsed::took_secs(age.as_secs()))
 }
 
 /// The words of the line under the field while a Cancel waits for git: git is let finish what it began, so that no half of a worktree is left.
@@ -414,6 +425,8 @@ impl ChatView {
     /// words then say what is waited for). It takes the place of the starters.
     pub(super) fn isolation_making_view(&self, making: &Making, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
+        // What the wait shows is the ladder's (`wait_ladder::Wait::Making`): the way out stands from the first frame, and the words say their seconds from `making_words`.
+        let rung = crate::wait_ladder::wait_ladder(crate::wait_ladder::Wait::Making, making.age);
         let view = cx.entity().downgrade();
         let look = ButtonCustomVariant::new(cx)
             .color(theme.pill_hover.opacity(0.0))
@@ -445,7 +458,7 @@ impl ChatView {
                 .text_size(px(THREAD_ROW))
                 .text_color(dim(theme))
                 .child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-isolation-spinner"))
-                .child(div().min_w_0().truncate().child(SharedString::from(making.words.clone()))),
+                .child(div().min_w_0().truncate().child(SharedString::from(making_words(&making.words, making.age)))),
             || "chat-isolation-making".to_string(),
         );
         div()
@@ -455,7 +468,7 @@ impl ChatView {
             .w_full()
             .min_w_0()
             .child(line)
-            .children((!making.stopping).then(|| named(div().flex_none().child(cancel), || "chat-isolation-cancel".to_string())))
+            .children((!making.stopping && rung.ways.contains(&crate::wait_ladder::Way::Cancel)).then(|| named(div().flex_none().child(cancel), || "chat-isolation-cancel".to_string())))
             .into_any_element()
     }
 

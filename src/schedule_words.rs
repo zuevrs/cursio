@@ -3,7 +3,7 @@
 
 use crate::config::ScheduleConfig;
 use crate::gitops::PrEvent;
-use crate::runs::{self, Ending, Run, Status};
+use crate::runs::{self, Blame, Ending, Run, Status};
 use crate::schedule::Spec;
 use crate::elapsed::{ago, span_fine, took_secs};
 use crate::zone::{DAY, Zone, civil_from_days};
@@ -250,6 +250,17 @@ fn why_words(why: &str) -> String {
         other => other,
     };
     words.to_string()
+}
+
+/// What a failure that was not the run's own says it was, in the few words that stand in front of the reason under an Automation: the provider's service was busy, a limit was reached, the
+/// connection was lost. They are the Thread's own words for the same causes, so that one cause has one wording. Nothing for the run's own failure.
+pub fn blame_words(blame: Blame) -> Option<&'static str> {
+    match blame {
+        Blame::Itself => None,
+        Blame::Provider => Some(tr!("The service is busy")),
+        Blame::Limit => Some(tr!("A limit was reached")),
+        Blame::Network => Some(tr!("The connection was lost")),
+    }
 }
 
 /// What the card of an Automation says once the guard has switched it off: why it is off, and what to do.

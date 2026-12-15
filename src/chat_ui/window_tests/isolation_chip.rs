@@ -204,7 +204,7 @@ fn the_chip_is_a_stop_of_the_tab_key_after_the_folder_of_the_row(cx: &mut TestAp
 }
 
 pub(super) fn making(words: &str, stopping: bool) -> Isolation {
-    Isolation { making: Some(IsolationMaking { words: words.into(), stopping }), ..a_project(true) }
+    Isolation { making: Some(IsolationMaking { words: words.into(), stopping, age: std::time::Duration::ZERO }), ..a_project(true) }
 }
 
 #[gpui_kit::test]

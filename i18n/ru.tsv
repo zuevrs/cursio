@@ -7266,6 +7266,7 @@ The sessions of this agent are kept in a folder that could not be found	Папк
 # src/chat_ui/paste_chip.rs
 Show in field · {} pastes as text	Показать в поле · {} вставляет как текст
 Too large for the field: kept as a file. {} again pastes it as text	Слишком велик для поля: сохранён как файл. {} ещё раз вставит как текст
+{n} hidden character left out of the paste	{n} скрытый символ убран из вставки	{n} скрытых символа убрано из вставки	{n} скрытых символов убрано из вставки
 {lead}: it could not be kept for the message: {}	{lead}: не удалось сохранить для сообщения: {}
 {lead}: a message can carry up to {most} files	{lead}: к сообщению можно приложить не больше {most} файлов
 {lead} is not there to show: {}	{lead}: файла нет, показать нечего ({})
@@ -7961,6 +7962,8 @@ asking GitHub	при запросе к GitHub
 {status}, {when}, {why}{said}	{status}, {when}, {why}{said}
 Switched off after {n} failures in a row. Switch it on to try again.	Выключена после {n} сбоев подряд. Включите её, чтобы попробовать снова.
 Switched off, {when}: after {n} failures in a row	Выключена, {when}: после {n} сбоев подряд
+A limit was reached	Достигнут лимит
+{blame}, not counted: {said}	{blame}, не засчитано: {said}
 in {dir}	в {dir}
 Runs {command}	Запускает {command}
 Starts {agent}	Запускает {agent}

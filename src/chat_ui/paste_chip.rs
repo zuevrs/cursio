@@ -75,6 +75,11 @@ pub(super) fn big_words() -> String {
     tr_f!("Too large for the field: kept as a file. {} again pastes it as text", crate::keymap::live::chord_or("\u{21e7}\u{2318}V", "ctrl-shift-v"))
 }
 
+/// The one quiet line that says how many hidden characters were left out of a paste (`graphemes::without_tags`).
+pub(super) fn hidden_words(gone: usize) -> String {
+    tr_n!(gone, "{n} hidden character left out of the paste", "{n} hidden characters left out of the paste")
+}
+
 /// How many bytes of words the field may hold before they are folded over a chip as a long paste is. The field lays out each byte of its words for as long as they are there (some sixty bytes of
 /// layout for each, and more where they were typed key by key: 400 KB held about 25 MB, and 20 to 40 KB typed held 150 to 210 bytes for each), which a paste never costs it. A paste is a chip from
 /// `MOST_CHARS`; this is for the words that come into the field some other way: a draft that comes back, a message that is taken back, a burst of keys, a dictation.
@@ -258,6 +263,30 @@ impl ChatView {
         }
         let Some(words) = item.and_then(ClipboardItem::text).filter(|words| is_long(words)) else { return false };
         self.chip_of_long_words(words, cx).is_none()
+    }
+
+    /// ⌘V (or ⇧⌘V, `as_text`) with words on the clipboard that carry hidden characters (`graphemes::without_tags`: the tag block draws nothing and can spell a sentence that no person sees and a
+    /// model reads) while the field has the keyboard: the words go in without them, as they would have gone in were they all that there was (a chip where they are long, the field's own words
+    /// where they are not), and ONE quiet line says how many characters went. Whether the key was this one's: words with none of them are the field's own, here and on another computer alike.
+    pub(super) fn paste_cleaned(&mut self, item: Option<&ClipboardItem>, as_text: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.focus.is_focused(window) {
+            return false;
+        }
+        let Some(words) = item.and_then(ClipboardItem::text) else { return false };
+        let (clean, gone) = crate::graphemes::without_tags(&words);
+        if gone == 0 {
+            return false;
+        }
+        let clean = clean.into_owned();
+        let chipped = {
+            let kept = ClipboardItem::new_string(clean.clone());
+            if as_text { self.paste_big_as_file(Some(&kept), window, cx) } else { self.paste_chip(Some(&kept), window, cx) }
+        };
+        if !chipped {
+            self.composer.update(cx, |input, cx| input.insert(clean, window, cx));
+        }
+        self.quiet_once(&hidden_words(gone), cx);
+        true
     }
 
     /// ⇧⌘V with words on the clipboard that are too big for the field (`too_big_for_the_field`) while the field has the keyboard: they are kept as a file under a chip, as ⌘V keeps long

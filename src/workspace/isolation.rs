@@ -37,6 +37,8 @@ struct Making {
     step: Step,
     /// What the Thread says under its field.
     words: String,
+    /// When the making began: the Thread says how long it has gone on (`wait_ladder::Wait::Making`).
+    began: std::time::Instant,
     /// The first message and what was attached to it: they stay in the field until the worktree is there.
     said: String,
     files: Vec<String>,
@@ -217,7 +219,7 @@ impl Workspace {
         }
         let held = self.isolation.panes.get(&id).filter(|held| held.can())?;
         let Some(Ok(project)) = &held.project else { return None };
-        let making = held.making.as_ref().map(|making| IsolationMaking { words: making.words.clone(), stopping: making.stop.asked() });
+        let making = held.making.as_ref().map(|making| IsolationMaking { words: making.words.clone(), stopping: making.stop.asked(), age: making.began.elapsed() });
         // Where the copy would go, as the chip says it: the folder of this project's tasks, with `~` for the home folder. Where `worktree_dir` is no whole path
         // there is none to say, and making says why in its own words (`isolation_make`).
         let home = crate::procinfo::home();
@@ -396,7 +398,7 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| this.isolation_made(token, &plan, made, window, cx));
         });
         if let Some(held) = self.isolation.panes.get_mut(&id) {
-            held.making = Some(Making { token, stop, step: Step::Git, words: tr!(ISOLATION_MAKING).to_string(), said, files, work });
+            held.making = Some(Making { token, stop, step: Step::Git, words: tr!(ISOLATION_MAKING).to_string(), began: std::time::Instant::now(), said, files, work });
         }
         cx.notify();
     }

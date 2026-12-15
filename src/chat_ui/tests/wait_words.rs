@@ -2,7 +2,9 @@
 //! them, each wait has words of its own and none says another's, and every way out that a wait has is named in the window's language. No test here pins a word, a size or a gap: what is pinned is which
 //! facts the words are made of, and that they are told once for each language.
 
+use crate::chat_ui::ISOLATION_MAKING;
 use crate::chat_ui::cards::{starting_words_for, starting_words_from};
+use crate::chat_ui::isolation::making_words;
 use crate::chat_ui::live_line::silent_words;
 use crate::chat_ui::sign_in_way::signing_words;
 use crate::chat_ui::view_strips::link_words;
@@ -23,6 +25,7 @@ fn first_words(wait: Wait) -> String {
         Wait::Reconnecting => link_words(true, None),
         Wait::Silent => silent_words(130),
         Wait::SigningIn => signing_words(WHO),
+        Wait::Making => making_words(&crate::i18n::text(ISOLATION_MAKING), Duration::ZERO),
     }
 }
 
@@ -62,6 +65,9 @@ fn a_wait_that_counts_says_the_seconds_that_the_ladder_gives_it_as_every_clock_o
             // A link that is made again says how long it has been from the ladder's second line, and not before.
             let link = link_words(true, wait_ladder(Wait::Reconnecting, age).still);
             assert_eq!(link.contains(&seconds), age >= STILL_AT, "{lang:?}, a link lost {ms} ms ago: {link}");
+            // A worktree in the making counts from the same second as a start.
+            let making = making_words(&crate::i18n::text(ISOLATION_MAKING), age);
+            assert_eq!(making.contains(&seconds), age >= COUNT_AT, "{lang:?}, a worktree {ms} ms in the making: {making}");
         }
     }
 }
@@ -77,6 +83,7 @@ fn every_way_out_that_a_wait_has_is_named_in_both_languages() {
             Way::KeepWaiting => &["Keep waiting"],
             Way::OpenInTerminal => &["Open in Terminal"],
             Way::ReconnectNow => &["Reconnect now"],
+            Way::Cancel => &["Cancel"],
         }
     };
     let _speaking = speak(Lang::Ru);

@@ -1,6 +1,6 @@
 //! The beat of a second that a Thread has for what is counted on its screen: the seconds that a turn has been at work, every third second the time that each program it left
 //! running has been there (the tray), the seconds of a long start (dsh, Hermes Agent), and the answer, once it is old, of the port of the server that the chip over the field names
-//! (`port_watch`). It runs only while one of them is there to count. A Thread that stands at rest, and a Thread in a tab that nobody looks at is mostly one, keeps no clock: it was woken once a second, each Thread, for
+//! (`port_watch`), and the seconds of a worktree that is made for the first message (`counts_a_making`). It runs only while one of them is there to count. A Thread that stands at rest, and a Thread in a tab that nobody looks at is mostly one, keeps no clock: it was woken once a second, each Thread, for
 //! as long as the window lived, to find that there was nothing to count. What starts to count starts the beat (the Thread hears something: `keep_time` is asked at each thing
 //! it hears, when the view is made, and when an answer about a port comes), and the first beat that finds nothing to count ends it.
 
@@ -19,7 +19,14 @@ impl ChatView {
                 || self.counts_a_start(cx)
                 || self.counts_a_wait(cx)
                 || self.ports.counts_time()
-                || self.counts_a_helper(cx))
+                || self.counts_a_helper(cx)
+                || self.counts_a_making(cx))
+    }
+
+    /// Whether the first message waits for a worktree that is being made: the line under the field says how long it has gone on (`isolation::making_words`), and the beat draws it each second.
+    /// It is asked last, as it asks the window for the Thread's room and the others ask nothing.
+    fn counts_a_making(&self, cx: &App) -> bool {
+        self.isolation_busy(cx)
     }
 
     /// Whether a helper that has a card is at work, so that its row may say `Quiet for 10m` when it has said nothing for that long (`helper_quiet`): the notice is a look at the clock that nothing
@@ -76,7 +83,7 @@ impl ChatView {
                         || this.counts_a_start(cx)
                         || (tray::is_read_second(second) && this.counts_a_helper(cx));
                     let waiting = this.counts_a_wait(cx);
-                    if !this.still && (counting || waiting || this.ports.wake(widgets::now())) {
+                    if !this.still && (counting || waiting || this.counts_a_making(cx) || this.ports.wake(widgets::now())) {
                         // The room that says a wait for a session is a view of its own: it is drawn again with the Thread, or it says the second that it said before.
                         if waiting {
                             this.states.update(cx, |_, cx| cx.notify());

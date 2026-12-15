@@ -284,6 +284,7 @@ mod chip_kind_once;
 mod media_row;
 mod paste_chip;
 mod paste_chip_undo;
+mod paste_hidden;
 mod paste_screenshot_folder;
 mod retry_line;
 mod selection_bar_keys;
@@ -515,6 +516,7 @@ mod scroll_feel;
 mod wheel_glide;
 mod page_keys;
 mod jump_glide;
+mod jump_inset;
 mod thread_rubber_band;
 mod reflow_ease;
 // The scenes a Thread lives through, drawn frame by frame, and what the detector of a flash says of each (`flash_frames`).

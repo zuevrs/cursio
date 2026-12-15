@@ -70,7 +70,7 @@ fn the_door_of_the_line_over_the_rows_says_the_start_word_for_a_start_and_stop_f
     for wait in Wait::ALL {
         let is_a_start = match wait {
             Wait::Starting | Wait::Loading | Wait::SigningIn => true,
-            Wait::Reconnecting | Wait::Silent => false,
+            Wait::Reconnecting | Wait::Silent | Wait::Making => false,
         };
         assert_eq!(wait.ways().contains(&Way::StopWaiting), is_a_start, "{wait:?}");
     }

@@ -14,11 +14,15 @@
 //! a moment later, so that the second look sees the link and not the one frame that the nudge drew. A window that cannot be seen (covered, minimised, on a
 //! display that is asleep) is not drawn on purpose, and is never nudged.
 //!
+//! A file dropped on the window is the last cause (`after_a_drop`): the drop comes out of the system's own loop for a drag, and the window looks, as it does after a wake, whether
+//! the link kept drawing after it. The drop is told to the watch of its window by the pane that took it, which finds the watch by the window (`Watches`).
+//!
 //! One probe for each cause, no loop, and nothing asks for a frame while the window draws. A scripted run has no watch (`app.rs`). This is a defence and
 //! not a look: a window that draws has nothing told and nothing changed.
 
-use gpui_kit::{AnyWindowHandle, App, Window};
+use gpui_kit::{AnyWindowHandle, App, Global, Window, WindowId};
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -31,6 +35,8 @@ pub(crate) enum Cause {
     Display,
     /// The window became visible: it was covered, minimised, on another Space or on a display that was asleep.
     Shown,
+    /// A file was dropped on the window: the drop comes out of the system's own loop for a drag.
+    Dropped,
 }
 
 impl Cause {
@@ -40,6 +46,7 @@ impl Cause {
             Cause::Woke => "the Mac woke",
             Cause::Display => "a display changed",
             Cause::Shown => "the window became visible",
+            Cause::Dropped => "a file was dropped on the window",
         }
     }
 }
@@ -158,6 +165,11 @@ impl Watch {
 /// What starts a watch of `window`: the Mac waking, a display coming, going or changing (for any window and for this one), and this window becoming
 /// visible. The subscriptions are kept for the life of the app.
 pub(crate) fn watch_over(window: AnyWindowHandle, watch: &Rc<Watch>, cx: &mut App) {
+    // The windows that are gone are forgotten as a new one is put in.
+    let open: Vec<WindowId> = cx.windows().iter().map(|open| open.window_id()).collect();
+    let watches = cx.default_global::<Watches>();
+    watches.0.retain(|id, _| open.contains(id));
+    watches.0.insert(window.window_id(), watch.clone());
     cx.on_system_wake({
         let watch = watch.clone();
         move |cx| {
@@ -192,6 +204,29 @@ pub(crate) fn watch_over(window: AnyWindowHandle, watch: &Rc<Watch>, cx: &mut Ap
                 .detach();
         })
         .ok();
+}
+
+/// The watch of each window that has one, so that a pane that knows only its window can tell it of a drop.
+#[derive(Default)]
+struct Watches(HashMap<WindowId, Rc<Watch>>);
+
+impl Global for Watches {}
+
+/// Whether a drop is a cause to look at the window: it carried files. A drop of nothing changes nothing on the screen, so a window that stands as it was after it is no window that stopped.
+pub(crate) fn drop_is_cause(files: usize) -> bool {
+    files > 0
+}
+
+/// `files` were dropped on `window`: it looks, as it does after a wake, whether the display link kept drawing, and is nudged if it did not. A window that has no watch (a scripted run has none)
+/// is left alone.
+pub(crate) fn after_a_drop(window: &mut Window, files: usize, cx: &mut App) {
+    if !drop_is_cause(files) {
+        return;
+    }
+    let Some(watch) = cx.try_global::<Watches>().and_then(|watches| watches.0.get(&window.window_handle().window_id()).cloned()) else {
+        return;
+    };
+    watch.start(window, Cause::Dropped, cx);
 }
 
 /// The watch of the window as the app has it: what it says goes to the window's own log, and a nudge is the system's.

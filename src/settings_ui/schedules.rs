@@ -12,7 +12,7 @@ use super::*;
 use crate::config::ScheduleConfig;
 use crate::runs::{self, Run, Status};
 use crate::schedule::Spec;
-use crate::schedule_words::{guard_words, history_of, history_row_words, last_words, next_words, unix_now, what_words, when_line, when_words, word_of};
+use crate::schedule_words::{blame_words, guard_words, history_of, history_row_words, last_words, next_words, unix_now, what_words, when_line, when_words, word_of};
 use std::time::Duration;
 
 /// How often the history is read again while the page is open.
@@ -247,11 +247,16 @@ fn refused_words(problem: &str) -> Refused {
     Refused { name, said: tr_f!("Not read: {said}", said = said), named, when }
 }
 
-/// Why a run failed, in the one line the row shows under itself: the first line of what the run's note says, cut to `REASON_LETTERS`. Nothing where the run said nothing, so that the row
-/// says the word of how it went instead.
+/// Why a run failed, in the one line the row shows under itself: the first line of what the run's note says, cut to `REASON_LETTERS`. A run that the provider, a limit or the network failed says
+/// that first, and that it does not count toward the guard (`runs::Blame`), so that a person who sees three of them in a row knows why the Automation is still on. Nothing where the run said
+/// nothing, so that the row says the word of how it went instead.
 pub(super) fn failure_reason(run: &Run) -> Option<String> {
     let line = run.note.as_deref()?.lines().map(str::trim).find(|line| !line.is_empty())?;
-    Some(crate::graphemes::head(line, REASON_LETTERS).to_string())
+    let said = crate::graphemes::head(line, REASON_LETTERS);
+    Some(match blame_words(run.blame()) {
+        Some(blame) => tr_f!("{blame}, not counted: {said}", blame = blame, said = said),
+        None => said.to_string(),
+    })
 }
 
 /// What a row says under itself when its last run failed: the run's number, why (the first line of its note, or the word for how it ended where the run said nothing) and whether the run

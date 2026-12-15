@@ -8,6 +8,9 @@
 //! - from `STILL_AT` a quiet second line says what is still waited for and for how long (`still waiting for Claude Code · 12s`);
 //! - from `Wait::ways_at` the ways out stand beside it: the ones that belong to this wait (`Wait::ways`) and no others, from `DOOR_AT` for a start and `WAYS_AT` for the rest.
 //!
+//! The making of a worktree for the first message of a Thread (`Wait::Making`) is the last of them: its way out, `Cancel`, stands from its first frame (the button is there as soon as the line is), and
+//! its line counts its seconds from `COUNT_AT`, as the line of a start does.
+//!
 //! A session that is being opened is a START, and it takes the rungs that the line of a new Thread's start has: a spinner from `WORD_AT`, its first words from `SAYS_AT`, its seconds from
 //! `COUNT_AT` and its way out, `Stop waiting` (and the agent's own screen beside it, for a start that is not a session), from `DOOR_AT`. The line under the field, the pill, the line over the rows and the page read
 //! these constants and not numbers of their own.
@@ -62,6 +65,8 @@ pub enum Wait {
     Silent,
     /// The agent signs itself in, in the browser, and the Thread waits for the page to be gone through (`Event::SignInByAgent`). It is a part of the start, and its age is that of the start.
     SigningIn,
+    /// A worktree is being made for the first message of a Thread: git makes it, and then the project's setup runs. Its age is the time since the message was sent.
+    Making,
 }
 
 /// What a person can do about a wait: the same words as the cards of the Thread that have them.
@@ -78,6 +83,8 @@ pub enum Way {
     /// Give a start up (`Stop waiting`): the first start of an agent, a session that opens, a sign-in that is waited for. It is one act with one word wherever its door stands, and `Stop` is left to what ends a
     /// turn that runs.
     StopWaiting,
+    /// Stop making what was begun (`Cancel`): the button of the line of a worktree in the making. Git is let finish what it began and the setup is ended, so that no half of a worktree is left.
+    Cancel,
 }
 
 /// What a wait is waited on, in the words of `still waiting for ...`.
@@ -87,18 +94,21 @@ pub enum For {
     Agent,
     /// The link: no name, a computer is named by the card that stands over it.
     Link,
+    /// The worktree that is made: no name either, the line that says it stands under the field of the Thread that waits for it.
+    Worktree,
 }
 
 impl Wait {
     /// Every wait, so that a table can walk them and a new one cannot be left out of it.
     #[cfg(test)]
-    pub const ALL: [Wait; 5] = [Wait::Starting, Wait::Loading, Wait::Reconnecting, Wait::Silent, Wait::SigningIn];
+    pub const ALL: [Wait; 6] = [Wait::Starting, Wait::Loading, Wait::Reconnecting, Wait::Silent, Wait::SigningIn, Wait::Making];
 
     /// What the second line says that it is still waited for.
     pub fn waits_for(self) -> For {
         match self {
             Wait::Reconnecting => For::Link,
             Wait::Starting | Wait::Loading | Wait::Silent | Wait::SigningIn => For::Agent,
+            Wait::Making => For::Worktree,
         }
     }
 
@@ -116,6 +126,8 @@ impl Wait {
             // The page is the person's and the terminal is offered beside it by the card of the agent (`Input::SignInAtTerminal`); what the ladder adds is the end of the wait itself, which the engine
             // takes for the stop of a start while it waits in the sign-in (`Input::Cancel`).
             Wait::SigningIn => &[Way::StopWaiting],
+            // The person asked for this wait by sending the message, and the line that says it has had its `Cancel` from its first frame.
+            Wait::Making => &[Way::Cancel],
         }
     }
 
@@ -126,6 +138,8 @@ impl Wait {
         match self {
             Wait::Starting | Wait::Loading => DOOR_AT,
             Wait::Reconnecting | Wait::Silent | Wait::SigningIn => WAYS_AT,
+            // The way out of the making of a worktree is not a rescue from a hang but the other half of the message that was sent: it stands from the first frame.
+            Wait::Making => Duration::ZERO,
         }
     }
 }
@@ -224,7 +238,12 @@ mod tests {
     #[test]
     fn the_ladder_of_every_wait_is_one_table() {
         // The age from which the ways of a wait stand: the door of a start for a start and for a session that opens, thirty seconds for every other wait.
-        let ways_from = |wait: Wait| if matches!(wait, Wait::Starting | Wait::Loading) { MS(10_000) } else { MS(30_000) };
+        // (Mended to the new fact: the making of a worktree has its way out from the first frame.)
+        let ways_from = |wait: Wait| match wait {
+            Wait::Starting | Wait::Loading => MS(10_000),
+            Wait::Making => MS(0),
+            Wait::Reconnecting | Wait::Silent | Wait::SigningIn => MS(30_000),
+        };
         let all_ways = |wait: Wait, age: Duration| if age >= ways_from(wait) { wait.ways() } else { &[][..] };
         let rows: Vec<Row> = {
             let mut rows = Vec::new();
@@ -297,7 +316,7 @@ mod tests {
         for wait in Wait::ALL {
             let is_a_start = match wait {
                 Wait::Starting | Wait::Loading | Wait::SigningIn => true,
-                Wait::Reconnecting | Wait::Silent => false,
+                Wait::Reconnecting | Wait::Silent | Wait::Making => false,
             };
             let ways = wait.ways();
             assert!(!(ways.contains(&Way::Stop) && ways.contains(&Way::StopWaiting)), "{wait:?} ends with two words");
@@ -326,6 +345,19 @@ mod tests {
         for wait in [Wait::Starting, Wait::Loading, Wait::Silent] {
             assert_eq!(wait.waits_for(), For::Agent, "{wait:?}");
         }
+        assert_eq!(Wait::Making.waits_for(), For::Worktree);
+    }
+
+    /// The making of a worktree has `Cancel` and nothing else, from the first frame and for as long as it goes on; it is no start (no `Stop waiting`) and no turn (no `Stop`); and the second
+    /// at which its line counts is the clock of a start.
+    #[test]
+    fn the_making_of_a_worktree_has_cancel_from_its_first_frame_and_counts_from_the_clock_of_a_start() {
+        assert_eq!(Wait::Making.ways(), [Way::Cancel]);
+        assert_eq!(Wait::Making.ways_at(), Duration::ZERO);
+        for age in [Duration::ZERO, MS(1), COUNT_AT, SECS(3600)] {
+            assert_eq!(wait_ladder(Wait::Making, age).ways, [Way::Cancel], "{age:?}");
+        }
+        assert!(COUNT_AT > WORD_AT && COUNT_AT < STILL_AT, "the seconds of a line that has no second line come between its first word and the second line that the ladder gives the others");
     }
 
     /// The clock of the silence: said once, at the time, never before, and begun again by a sign of life.

@@ -132,6 +132,24 @@ impl ChatView {
         true
     }
 
+    /// ⌘V with words on the clipboard that carry hidden characters (`graphemes::without_tags`) while the card's field has the keyboard: the words are typed into the field without them, and ONE
+    /// quiet line says how many went. Whether the key was this one's: words with none of them are the field's own paste, and so is any paste once the answer has gone. Every card has a field,
+    /// so unlike the picture this does not ask whether the card takes files.
+    pub(super) fn ask_paste_cleaned(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.ask.draft.sent || self.ask_now(cx).is_none() || !self.ask.field.read(cx).focus.is_focused(window) {
+            return false;
+        }
+        let Some(words) = cx.read_from_clipboard().and_then(|item| item.text()) else { return false };
+        let (clean, gone) = crate::graphemes::without_tags(&words);
+        if gone == 0 {
+            return false;
+        }
+        let clean = clean.into_owned();
+        self.ask.field.update(cx, |field, cx| field.type_text(&clean, window, cx));
+        self.quiet_once(&super::paste_chip::hidden_words(gone), cx);
+        true
+    }
+
     /// What the card is given of the files, as elements: the button `Attach` for the end of its row for words, and the cards of the files
     /// that are attached with what was refused, for under the field. Neither for a card that takes no files, and no button once the answer
     /// has gone.

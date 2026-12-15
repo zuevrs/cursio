@@ -42,7 +42,7 @@ fn the_log_says_what_was_seen_how_long_after_what_and_that_the_window_was_nudged
 #[test]
 fn a_line_of_the_log_is_one_short_line_with_none_of_a_persons_words() {
     for look in [Look::Stalled, Look::Drew] {
-        for cause in [Cause::Woke, Cause::Display, Cause::Shown] {
+        for cause in [Cause::Woke, Cause::Display, Cause::Shown, Cause::Dropped] {
             for (nudged, at) in LOOKS.into_iter().enumerate() {
                 let line = told(look, cause, at, nudged).expect("a line");
                 assert!(line.len() < 160 && !line.contains('\n'), "{line}");
@@ -57,4 +57,23 @@ fn the_probe_is_armed_again_after_the_first_nudge_with_room_for_the_second_look_
     assert_eq!(LOOKS, [Duration::from_millis(500), Duration::from_millis(2000)]);
     // A link that runs ticks every 8 to 17 ms: the probe is armed 250 ms after the first look and has more than a second before the second.
     assert!(LOOKS[0] + AFTER_NUDGE + Duration::from_millis(1000) <= LOOKS[1]);
+}
+
+#[test]
+fn a_drop_is_a_cause_only_when_it_carried_files() {
+    assert!(!drop_is_cause(0), "a drop of nothing changes nothing on the screen: a window that stands as it was after it is no window that stopped");
+    assert!(drop_is_cause(1) && drop_is_cause(20));
+}
+
+#[test]
+fn each_cause_is_told_apart_in_the_log_and_a_drop_is_looked_at_as_the_others_are() {
+    let causes = [Cause::Woke, Cause::Display, Cause::Shown, Cause::Dropped];
+    for (nudged, at) in LOOKS.into_iter().enumerate() {
+        let lines: Vec<String> = causes.iter().map(|cause| told(Look::Stalled, *cause, at, nudged).expect("a line")).collect();
+        for (one, line) in lines.iter().enumerate() {
+            assert!(lines.iter().skip(one + 1).all(|other| other != line), "{line}");
+        }
+    }
+    // What a look finds does not depend on the cause: a window that can be seen and drew nothing after a drop is stalled as it is after a wake.
+    assert_eq!(found(true, 0, 0), Look::Stalled);
 }

@@ -108,3 +108,26 @@ fn a_pane_that_grows_gets_the_line_of_the_making_once_and_keeps_it(cx: &mut Test
         assert!(!flags[0], "{width} wide: the lowest pane has no room for it: {flags:?}");
     }
 }
+
+/// How wide the line is drawn for `isolation` in a pane that has the room for it, and whether Cancel stands with it.
+fn line_of(cx: &mut TestAppContext, isolation: Isolation) -> (f32, bool) {
+    let (_guard, handle, _terminal, _view, _said) = thread_with(cx, Some(isolation));
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn(window, cx, 900.0, 700.0);
+        (boxes.get("chat-isolation-making").map_or(0.0, |line| line.2), boxes.contains_key("chat-isolation-cancel"))
+    })
+    .unwrap()
+}
+
+/// The line says its seconds once the making has gone on for a few (the clock of a start, `wait_ladder::COUNT_AT`), and its Cancel stands from the first frame and stays.
+#[gpui_kit::test]
+fn the_line_of_a_worktree_in_the_making_says_its_seconds_once_they_are_a_few_and_keeps_its_cancel(cx: &mut TestAppContext) {
+    let aged = |secs: u64| Isolation {
+        making: Some(IsolationMaking { words: ISOLATION_MAKING.into(), stopping: false, age: Duration::from_secs(secs) }),
+        ..a_project(true)
+    };
+    let (young, cancel_at_first) = line_of(cx, aged(0));
+    let (old, cancel_later) = line_of(cx, aged(75));
+    assert!(young > 0.0 && cancel_at_first && cancel_later, "the line and its Cancel stand from the first frame and stay: {young}, {cancel_at_first}, {cancel_later}");
+    assert!(old > young, "the seconds are said once the making is old: {young} points wide, then {old}");
+}

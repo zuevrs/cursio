@@ -692,6 +692,7 @@ mod scene_card_small;
 mod scene_card_changed;
 // The page `macOS permissions`: a row for each of Screen Recording, Accessibility, Microphone and Notifications, how macOS stands, and the button that asks and opens the pane (b2608).
 mod permissions;
+mod banners_refused_line;
 // The setup of the capture of the window in front under those rows: the switch that is off, the leave to record the screen, and the key (b2604).
 mod capture_setup;
 // The row `Threads working at once` behind More on the Agents page: off until a number is asked for, a stepper, and a search that finds it.

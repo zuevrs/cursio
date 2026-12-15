@@ -91,18 +91,25 @@ impl ChatView {
 
     /// ⌘V with only a web address or a mail address on the clipboard, over words that are selected in the field: the words become a link to it, as Cursor's field does, as ONE
     /// step of undo with the words selected afterwards. At a caret, over words that are an address themselves, or over words that a link cannot be put on, the paste is the
-    /// field's own. Whether the key was this one's.
+    /// field's own. Whether the key was this one's. An address that carries hidden characters (`graphemes::without_tags`) is the address without them, and a line says how many went.
     pub(super) fn paste_link(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let (text, selection) = {
             let field = self.composer.read(cx);
             (field.value().to_string(), field.selected_range())
         };
-        let Some(address) = cx.read_from_clipboard().and_then(|item| item.text()).and_then(|copied| prompt_marks::url_of(&copied)) else { return false };
+        let copied = cx.read_from_clipboard().and_then(|item| item.text()).and_then(|copied| {
+            let (clean, gone) = crate::graphemes::without_tags(&copied);
+            prompt_marks::url_of(&clean).map(|address| (address, gone))
+        });
+        let Some((address, gone)) = copied else { return false };
         if selection.is_empty() || text.get(selection.clone()).is_none_or(|words| prompt_marks::url_of(words).is_some()) {
             return false;
         }
         let Some(edit) = prompt_marks::set_link(&text, selection, &address) else { return false };
         self.write_edit(&edit, window, cx);
+        if gone > 0 {
+            self.quiet_once(&super::paste_chip::hidden_words(gone), cx);
+        }
         true
     }
 

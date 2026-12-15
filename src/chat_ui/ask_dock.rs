@@ -749,9 +749,9 @@ impl ChatView {
                     cx.stop_propagation();
                 }
             }))
-            // A picture that is pasted in the field of a card that takes files is a file of the answer; words are the field's own.
+            // A picture that is pasted in the field of a card that takes files is a file of the answer; words are the field's own, but for the hidden characters that they carry.
             .capture_action(cx.listener(|this, _: &Paste, window, cx| {
-                if this.ask_paste_picture(window, cx) {
+                if this.ask_paste_picture(window, cx) || this.ask_paste_cleaned(window, cx) {
                     cx.stop_propagation();
                 }
             }))

@@ -245,7 +245,8 @@ impl ChatView {
     /// among them, which go along with the message as a dropped one does (`paste_files`): where the agent takes none, or the picture is too large, `attach` says
     /// so and the path is not pasted in its place. So are words that are the path of one picture and nothing else, with the picture's bytes beside them or not.
     /// ⇧⌘V asks for the words as they are: the paths of all the files, and any words. A web address or a mail address that is all there is on the clipboard, pasted over
-    /// words that are selected, makes them a link to it (`paste_link`), unless ⇧⌘V asked for the words as they are.
+    /// words that are selected, makes them a link to it (`paste_link`), unless ⇧⌘V asked for the words as they are. Words that carry hidden characters (the tag block, which no person sees
+    /// and a model reads) go on without them, whichever of these they are, and a line says how many went (`paste_cleaned`).
     pub(super) fn paste_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // Read first and at once, so that the flag of ⇧⌘V never waits for a paste that is not this one.
         let as_text = paste_chip::taken_as_text();
@@ -256,8 +257,12 @@ impl ChatView {
             return true;
         }
         if !self.local {
+            let item = cx.read_from_clipboard();
+            if self.paste_cleaned(item.as_ref(), as_text, window, cx) {
+                return true;
+            }
             // Words paste as words (the field's own paste); a picture or files with no words have no road to an agent on another Computer, and the key says so where it would do nothing.
-            let alone = cx.read_from_clipboard().is_some_and(|item| item.text().is_none() && (paths_on(&item).is_some() || picture_on(&item).is_some()));
+            let alone = item.is_some_and(|item| item.text().is_none() && (paths_on(&item).is_some() || picture_on(&item).is_some()));
             if alone {
                 self.quiet_once(Reason::NoFilesToAnotherComputer.at(Spot::Note), cx);
             }
@@ -277,6 +282,10 @@ impl ChatView {
         }
         if !as_text && let Some(path) = item.as_ref().and_then(paste_files::picture_in) {
             self.attach(&[path], cx);
+            return true;
+        }
+        // Words that carry hidden characters go on as the words without them (`paste_cleaned`), a chip or the field's, with a line that says how many went.
+        if self.paste_cleaned(item.as_ref(), as_text, window, cx) {
             return true;
         }
         if !as_text && self.paste_chip(item.as_ref(), window, cx) {

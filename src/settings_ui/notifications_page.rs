@@ -52,7 +52,7 @@ impl SettingsView {
         let notice_position = self.notice_places(self.config.notifications.position, cx);
         // The tone is the grid's Sound column, which has no master: its Focus row stands with the rows of the sound and not with the banners' rows. A Mac's own thing (`mac_only::ABSENT`).
         let focus = self.switch("told-focus-mute", told.focus_mute, Pick::NotifyFocusMute, cx);
-        let mut items = calm::calmed_all(vec![
+        let mut rows = vec![
             self.differing(
                 &view,
                 Key::NotifyEnabled,
@@ -72,7 +72,10 @@ impl SettingsView {
             self.row_tall(tr!("Notification position"), notify_grid::notice_position_about(), notify_grid::NOTICE_POSITION_WORDS, notice_position),
             // The button that tries the banner and the tone as they are set comes last, since it tries what the rows over it say.
             self.test_notification_row(cx),
-        ]);
+        ];
+        // Banners that macOS has refused: the switch says yes and nothing is shown, so the line that says why, and has the button to the pane where they are switched on, stands under it.
+        rows.splice(1..1, self.banners_refused_row(cx));
+        let mut items = calm::calmed_all(rows);
         // The grid of events and ways stands under the two switches that are the masters of its banner and badge columns.
         items.extend(self.notify_grid_items(told, cx));
         items.push(self.calm_fold(calm::MoreFold { id: SOUNDS_ID }, SOUNDS_TITLE, calm::calmed_all(self.tone_rows(cx)), cx));

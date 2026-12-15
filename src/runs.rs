@@ -12,6 +12,9 @@ use crate::os_fs::{FileExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+mod blame;
+pub use blame::Blame;
+
 /// How many runs are kept.
 pub const MOST_RUNS: usize = 500;
 /// The file is written again when it is bigger than this, so that it holds the runs and not all their changes.
@@ -161,6 +164,15 @@ impl Run {
         self.status == Status::Skipped && self.why == GUARD
     }
 
+    /// Whose failure this run was: its own, unless its note says that the provider, a limit or the network failed (`Blame`). Only a run that failed is asked: one that timed out ran past its
+    /// time by itself, and the rest did not fail.
+    pub fn blame(&self) -> Blame {
+        match (self.status, self.note.as_deref()) {
+            (Status::Failed, Some(note)) => Blame::of(note),
+            _ => Blame::Itself,
+        }
+    }
+
     /// Whether this run began the pane `pane` called `name` on `machine` (none: this computer). The name is looked at too: panes that the server starts are numbered from the same
     /// place each time it starts, so an old run's seat can carry the number of a pane that a later start made, and the name of a run's pane (`nightly-7/run`) is never the
     /// name of another.
@@ -170,22 +182,24 @@ impl Run {
 }
 
 /// How many runs of one Automation may fail one after another before the guard switches it off: a program that cannot work, or an agent that cannot start, would
-/// otherwise go on failing (and an agent on being woken and billed) every time it is due.
+/// otherwise go on failing (and an agent on being woken and billed) every time it is due. Only failures that were the run's own count (`Blame`).
 pub const GUARD_AFTER: usize = 3;
 
 /// The `why` of the line that the guard writes into the history when it switches an Automation off. The line starts nothing and is read when it is written: it is what
 /// the history says of the switch, and the place where the next count of failures begins.
 pub const GUARD: &str = "guard";
 
-/// How many runs of `name` ended in a failure one after another, counting back from the newest. A run that failed or timed out adds one; a run that finished well, or whose
+/// How many runs of `name` ended in a failure of their own one after another, counting back from the newest. A run that failed or timed out adds one; a run that finished well, or whose
 /// check was quiet, ends the count, and so does the guard's own line (what failed before the switch-off is not counted again when the person switches the Automation on). A run
-/// that goes on, and a line of one that was not made (skipped), leave the count as it was.
+/// that goes on, a line of one that was not made (skipped), and a run that the provider, a limit or the network failed (`Blame`) leave the count as it was: what the world did to a run says
+/// nothing of whether the Automation works, so a night of outages does not switch off the Automations that it failed.
 pub fn failures_in_a_row(history: &[Run], name: &str) -> usize {
     let mut of_it: Vec<&Run> = history.iter().filter(|run| run.schedule == name).collect();
     of_it.sort_by_key(|run| std::cmp::Reverse(run.id));
     let mut count = 0;
     for run in of_it {
         match run.status {
+            Status::Failed if !run.blame().counts() => {}
             Status::Failed | Status::TimedOut => count += 1,
             // A quiet run did not fail either: its check ran and had nothing to say.
             Status::Done | Status::Quiet => break,
@@ -477,6 +491,8 @@ mod link_tests;
 mod instants_tests;
 #[cfg(test)]
 mod guard_tests;
+#[cfg(test)]
+mod blame_tests;
 #[cfg(test)]
 mod ending_tests;
 #[cfg(test)]

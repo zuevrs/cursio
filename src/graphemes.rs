@@ -253,6 +253,62 @@ pub fn without_unseen_keeping_joiners(text: &str) -> String {
     seen
 }
 
+/// A character of the Unicode tag block (U+E0000 to U+E007F). It draws nothing and takes no room, and each of them stands for a letter of ASCII (U+E0041 is an `A`), so a run of them is a
+/// sentence that no person sees and that a model may read: words pasted from a page or a message can carry orders in them that their reader never saw.
+pub fn is_tag(ch: char) -> bool {
+    matches!(ch, '\u{e0000}'..='\u{e007f}')
+}
+
+/// The black flag, which the tags of the flags of England, Scotland and Wales come after: the one use of the tag block that is meant to be seen.
+const BLACK_FLAG: char = '\u{1f3f4}';
+
+/// The tag that ends the tags of a flag.
+const CANCEL_TAG: char = '\u{e007f}';
+
+/// The first byte, in UTF-8, of every character of the tag block.
+const TAG_LEAD: u8 = 0xf3;
+
+/// The codes of the three flags that are made of tags (the emoji set has these and no others), as the letters that the tags stand for.
+const FLAG_CODES: [&str; 3] = ["gbeng", "gbsct", "gbwls"];
+
+/// How many bytes at the start of `after`, the text behind a black flag, are the tags of a flag: the code of one of the three countries in tag letters, and the cancel tag. None where they are not.
+fn flag_tags(after: &str) -> Option<usize> {
+    FLAG_CODES.iter().find_map(|code| {
+        let mut tags: String = code.chars().filter_map(|letter| char::from_u32(0xe0000 + u32::from(letter))).collect();
+        tags.push(CANCEL_TAG);
+        after.starts_with(&tags).then_some(tags.len())
+    })
+}
+
+/// `text` without the characters of the tag block (`is_tag`), and how many went. The tags of a flag stay where they stand behind a black flag (the whole of them, the code and the cancel tag,
+/// so that a flag is still a flag) and nothing else does: a sentence cannot be carried behind a flag. Text with none of them comes back as it is, without a copy.
+pub fn without_tags(text: &str) -> (std::borrow::Cow<'_, str>, usize) {
+    // Almost no text has the byte that a tag begins with, and a search for one byte is quick at any size, where a walk over the characters of a paste of 20 MB is not.
+    if !text.as_bytes().contains(&TAG_LEAD) || !text.chars().any(is_tag) {
+        return (std::borrow::Cow::Borrowed(text), 0);
+    }
+    let mut kept = String::with_capacity(text.len());
+    let mut gone = 0;
+    let mut rest = text;
+    while let Some(ch) = rest.chars().next() {
+        let width = ch.len_utf8();
+        if ch == BLACK_FLAG
+            && let Some(tags) = flag_tags(&rest[width..])
+        {
+            kept.push_str(&rest[..width + tags]);
+            rest = &rest[width + tags..];
+            continue;
+        }
+        if is_tag(ch) {
+            gone += 1;
+        } else {
+            kept.push(ch);
+        }
+        rest = &rest[width..];
+    }
+    (std::borrow::Cow::Owned(kept), gone)
+}
+
 /// How many characters back from a joiner are looked at to find the cluster that ends there. A letter with its marks, or a few emoji joined, is far shorter; a name that is one cluster of
 /// thousands of characters (a chain of emoji, a letter under a pile of marks) is read by its last stretch, so that cleaning it is one pass over the text and not one more for each joiner in it.
 const JOINER_LOOKBACK: usize = 64;
@@ -298,6 +354,8 @@ mod clusters_tests;
 mod joiners_kept_tests;
 #[cfg(test)]
 mod on_one_line_turning_tests;
+#[cfg(test)]
+mod tags_tests;
 
 #[cfg(test)]
 mod tests {

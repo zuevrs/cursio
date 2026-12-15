@@ -780,7 +780,8 @@ impl Engine {
 
     /// The guard: an Automation whose runs failed `runs::GUARD_AFTER` times one after another is switched off, here at once (nothing more of it starts, what waits for a
     /// run is dropped) and, by `take_switched_off`, in the config. The history says so in a line of its own, which is also where the next count begins. It looks at the runs
-    /// that changed, so a run that fails in any of the ways (it could not start, a pane said so, the time ran out) is counted the same.
+    /// that changed, so a run that fails in any of the ways (it could not start, a pane said so, the time ran out) is counted the same, except that a failure of the provider, of a limit or of
+    /// the network is not the run's own and is not counted (`runs::Blame`).
     fn guard(&mut self, now: Unix) {
         let mut failed: Vec<String> = Vec::new();
         for id in &self.touched {
