@@ -978,45 +978,67 @@ pub(crate) fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
         .env("LC_ALL", "C");
     // A shell that keeps the repository of its dotfiles in `GIT_DIR`, or a hook that started this program, would have the changes of another project shown for this one.
     crate::gitops::forget_repository(&mut command);
-    read_within(&mut command, PATIENCE)
+    read_within(&mut command, PATIENCE).map(|(said, _)| said)
 }
 
-/// Runs `command` and gives what it wrote to standard output (the first `GIT_MOST` bytes of it), when it ended well within `patience`. One that is not done then is
+/// Runs `command` and gives what it wrote to standard output (the first `GIT_MOST` bytes of it), when it ended well within `patience`; and whether it said more than that,
+/// which ends it at that moment: the rest is for no one, and a diff of hundreds of megabytes is not waited for to its end (the card that shows the first part of a change
+/// says that it is a part). One that is not done by then is
 /// ended, with what it started, and is not waited for: on Windows the program that `git` names is a launcher that starts the git and waits for it (`cmd\git.exe` of
 /// Git for Windows, the shim of a package manager), so that ending the launcher ends no more than the launcher, and the git goes on with the pipe that its words come
 /// through, which a read to the pipe's end waits for until git is done (a git that was given eight seconds held the call up for as long as it took, and for good on a share
 /// that did not answer).
-fn read_within(command: &mut std::process::Command, patience: Duration) -> Result<Vec<u8>, String> {
+fn read_within(command: &mut std::process::Command, patience: Duration) -> Result<(Vec<u8>, bool), String> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = command.spawn().map_err(|problem| crate::io_words::why_not_started(&problem))?;
     let mut out = child.stdout.take().ok_or("no output")?;
-    let reader = std::thread::spawn(move || {
+    let (said, heard) = std::sync::mpsc::channel::<(Vec<u8>, bool)>();
+    std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = (&mut out).take(GIT_MOST).read_to_end(&mut bytes);
-        // What is more is read and let go, so that git is not left waiting to say it.
+        // One byte more, or the end of the pipe: that tells whether it said more than is kept. Said now, so that a call that is waiting on it ends git and does not wait for the rest.
+        let mut next = [0u8; 1];
+        let more = loop {
+            match out.read(&mut next) {
+                Ok(count) => break count > 0,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => break false,
+            }
+        };
+        let _ = said.send((bytes, more));
+        // What is more (for a call that was not ended: it came to its end by itself) is read and let go, so that git is not left waiting to say it.
         let _ = std::io::copy(&mut out, &mut std::io::sink());
-        bytes
     });
     let deadline = Instant::now() + patience;
+    let mut first = None;
     let finished = loop {
+        first = first.or_else(|| heard.try_recv().ok());
+        if first.as_ref().is_some_and(|(_, more)| *more) {
+            break true;
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status.success(),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
-            _ => {
-                // What the program started is ended first, found by the parent that the system lists for each program (a Unix program is git itself, and the kill is all there is).
-                #[cfg(windows)]
-                let _ = crate::os_process::kill_hard_group(child.id() as crate::os_process::Pid);
-                let _ = child.kill();
-                let _ = child.wait();
-                break false;
-            }
+            _ => break false,
         }
     };
+    let ended = child.try_wait().ok().flatten().is_some();
+    if !ended {
+        // What the program started is ended first, found by the parent that the system lists for each program (a Unix program is git itself, and the kill is all there is).
+        #[cfg(windows)]
+        let _ = crate::os_process::kill_hard_group(child.id() as crate::os_process::Pid);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
     if !finished {
         // The reader is let go: it ends by itself when the last program that holds the pipe lets it go.
         return Err("git did not say".to_string());
     }
-    Ok(reader.join().unwrap_or_default())
+    match first {
+        Some(said) => Ok(said),
+        // Git is done; the pipe is read to its end, which is only waited for if a program that git started holds it.
+        None => heard.recv().map_err(|_| "git did not say".to_string()),
+    }
 }
 
 /// What has changed in a project: what `git status` says. A folder that is no
@@ -2128,3 +2150,8 @@ mod disk_listing_bounds_tests;
 #[cfg(test)]
 #[path = "disk_changes_form_tests.rs"]
 mod disk_changes_form_tests;
+
+// A git that says without end is ended where what it said is more than is kept, and not at its time.
+#[cfg(test)]
+#[path = "disk_at_the_bound_tests.rs"]
+mod disk_at_the_bound_tests;

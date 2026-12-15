@@ -270,6 +270,9 @@ mod author_tests;
 /// What name a branch is sent under, and what it follows after: its own, whatever it followed (`git switch -c fix origin/main` is sent as `fix`), on real repositories.
 #[cfg(test)]
 mod push_name_tests;
+/// A call that only looks is ended where what it says is more than a call keeps.
+#[cfg(test)]
+mod at_the_bound_tests;
 /// The top of the working tree that a project's folder is in: where the files that `status` names are found (b4014). The window alone asks it.
 mod top;
 #[allow(unused_imports)]
@@ -814,6 +817,11 @@ impl Drain {
         }
     }
 
+    /// Whether the pipe has said more than is kept so far. Asked without waiting: where the reader holds the buffer just now it is asked again at the next look.
+    pub(crate) fn said_more(&self) -> bool {
+        self.buffer.try_lock().is_ok_and(|buffer| buffer.taken.cut)
+    }
+
     /// What the pipe said by `until`: if it is not at its end yet it is waited for till then and no longer, and what is in the
     /// buffer is taken. The caller thread drains the non-blocking pipe directly as well, so output already written by a child
     /// that has exited is never lost when the OS scheduler delays the background reader thread under heavy test concurrency.
@@ -989,10 +997,25 @@ pub(crate) fn run(
     input: Option<&[u8]>,
     patience: Duration,
 ) -> Result<Ran, Trouble> {
+    run_ending(program, dir, args, envs, input, patience, false)
+}
+
+/// `run`, and where `at_the_bound` is said a program that has said more than is kept (`MOST`, `Ran::cut`) is ended at that moment, with what it started: a call that only looks (a diff of
+/// a file of hundreds of megabytes) has nothing more that anyone reads, and went on writing the rest into the void until its time was out, so that it ended as a call that did not answer. It
+/// is told as one that ended well with its words cut: what it kept is all there is.
+pub(crate) fn run_ending(
+    program: &Path,
+    dir: &Path,
+    args: &[&str],
+    envs: &[(&str, &str)],
+    input: Option<&[u8]>,
+    patience: Duration,
+    at_the_bound: bool,
+) -> Result<Ran, Trouble> {
     let overall_deadline = Instant::now() + patience;
     loop {
         let remaining = overall_deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(50));
-        let ran = run_once(program, dir, args, envs, input, remaining)?;
+        let ran = run_once(program, dir, args, envs, input, remaining, at_the_bound)?;
         if !ran.ok() && Instant::now() < overall_deadline && is_transient_fork_or_exec_error(&ran.stderr) {
             std::thread::sleep(Duration::from_millis(10));
             continue;
@@ -1100,6 +1123,7 @@ fn run_once(
     envs: &[(&str, &str)],
     input: Option<&[u8]>,
     patience: Duration,
+    at_the_bound: bool,
 ) -> Result<Ran, Trouble> {
     let mut command = prepared(program, dir, args, envs, input.is_some());
     let spawn_deadline = Instant::now() + patience.min(Duration::from_secs(30));
@@ -1122,9 +1146,15 @@ fn run_once(
     }
     let (out, err) = (drain(child.stdout.take(), MOST), drain(child.stderr.take(), MOST));
     let deadline = Instant::now() + patience;
+    let mut ended_at_the_bound = false;
     let status = loop {
         out.poll_once();
         err.poll_once();
+        if at_the_bound && out.said_more() {
+            end_group(&mut child);
+            ended_at_the_bound = true;
+            break None;
+        }
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
@@ -1134,6 +1164,12 @@ fn run_once(
             }
         }
     };
+    if ended_at_the_bound {
+        // Not `stand_down`: what the program started goes with it.
+        let until = Instant::now() + GRACE;
+        let (out, err) = (out.take(until), err.take(until));
+        return Ok(Ran { code: Some(0), signal: None, stdout: out.bytes, stderr: err.bytes, cut: true });
+    }
     let Some(status) = status else { return Err(Trouble::Timeout) };
     following.stand_down();
     let until = Instant::now() + GRACE;
@@ -1184,7 +1220,7 @@ fn git(root: &Path, args: &[&str], patience: Duration, looking: bool, input: Opt
     }
     all.extend_from_slice(args);
     let envs: &[(&str, &str)] = if looking { &[("GIT_OPTIONAL_LOCKS", "0")] } else { &[] };
-    run(&program, root, &all, envs, input, patience).map_err(|problem| trouble(problem, patience, Error::NoGit))
+    run_ending(&program, root, &all, envs, input, patience, looking).map_err(|problem| trouble(problem, patience, Error::NoGit))
 }
 
 /// The same, and a git that refused is the error it says.

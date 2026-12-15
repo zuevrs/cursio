@@ -37,7 +37,8 @@ fn a_program_that_is_not_done_in_its_time_is_given_up_on_and_what_it_started_is_
 #[test]
 fn a_program_that_is_done_in_its_time_gives_what_it_said_and_one_that_failed_gives_nothing() {
     let patience = crate::testkit::slack_for(Duration::from_secs(20));
-    let said = read_within(&mut the_shell_runs("echo hi"), patience).unwrap();
-    assert_eq!(String::from_utf8_lossy(&said).trim(), "hi");
+    // `read_within` says too whether what git said was more than is kept: this is not.
+    let (said, cut) = read_within(&mut the_shell_runs("echo hi"), patience).unwrap();
+    assert_eq!((String::from_utf8_lossy(&said).trim(), cut), ("hi", false));
     assert_eq!(read_within(&mut the_shell_runs("exit 3"), patience), Err("git did not say".to_string()));
 }
