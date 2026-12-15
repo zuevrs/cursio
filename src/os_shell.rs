@@ -145,7 +145,8 @@ fn choose_shell(pwsh: Option<PathBuf>, powershell: Option<PathBuf>, cmd: PathBuf
     pwsh.or(powershell).unwrap_or(cmd)
 }
 
-/// The shell of a pane on Windows: the one a person has set in `SHELL` (Git Bash and MSYS set it; one that says nothing is none), else `found`,
+/// The shell of a pane on Windows: the one a person has set in `SHELL` (Git Bash and MSYS set it; one that says nothing is none, and one that names a file that is not
+/// there is none as well: `pty::shell_set` leaves it out, `shell_is_there`), else `found`,
 /// which is asked only then: the first of PowerShell 7, Windows PowerShell and `cmd` that is there (`default_shell`).
 #[cfg(any(windows, test))]
 pub fn pane_shell(configured: Option<std::ffi::OsString>, found: impl FnOnce() -> PathBuf) -> PathBuf {
@@ -153,6 +154,28 @@ pub fn pane_shell(configured: Option<std::ffi::OsString>, found: impl FnOnce() -
         Some(shell) => PathBuf::from(shell),
         None => found(),
     }
+}
+
+/// Whether the shell that `SHELL` names is a program that can be started, where `there` says which of the files that it is asked about are files (and none when the disk did not answer in a blink). A name with no
+/// folder in it (`bash`) is looked for on the PATH by whoever starts it; a path is a file, with the `.exe` that a start adds where the path has no extension (an MSYS shell writes `C:\Program Files\Git\usr\bin\bash`).
+/// A path that is no file (a Git for Windows that was taken away while `SHELL` still names its bash, `/usr/bin/bash`, which no program of Windows can open) is not a shell, as a `$SHELL` of a Unix that names nothing
+/// that can be started is none (`first_shell_there`): a pane that is given it dies at once with `cannot start`. A disk that did not answer is the person's own word, as it was before there was a look.
+#[cfg(any(windows, test))]
+pub(crate) fn shell_is_there_by(shell: &Path, there: impl FnOnce(&[PathBuf]) -> Option<Vec<bool>>) -> bool {
+    if shell.components().count() < 2 {
+        return true;
+    }
+    let mut files = vec![shell.to_path_buf()];
+    if shell.extension().is_none() {
+        files.push(shell.with_extension("exe"));
+    }
+    there(&files).is_none_or(|found| found.contains(&true))
+}
+
+/// `shell_is_there_by` for the disk, asked for a blink at the most (`stuck_disk::among`): the shell of a pane is asked by the thread that draws the window as well as by the one that starts a pane.
+#[cfg(windows)]
+pub(crate) fn shell_is_there(shell: &Path) -> bool {
+    shell_is_there_by(shell, |files| crate::stuck_disk::among("pane_shell", files, |file| file.is_file()))
 }
 
 /// What a shell of a pane is started with so that its prompts say where they begin and where they end, and which folder the shell is in: the
@@ -1028,6 +1051,47 @@ mod tests {
         assert_eq!(pane_shell(None, found), pwsh(), "a person who has said nothing gets the first that is there");
         assert_eq!(pane_shell(Some("".into()), found), pwsh(), "a variable that says nothing says nothing");
         assert_eq!(asked.get(), 2);
+    }
+
+    #[test]
+    fn a_shell_that_a_path_names_is_there_where_a_file_is_and_a_name_with_no_folder_is_left_to_the_path() {
+        let folder = std::env::temp_dir().join("a folder of no one's").join("Git").join("usr").join("bin");
+        let answer = |is: bool| move |files: &[PathBuf]| Some(vec![is; files.len()]);
+        let with_exe = folder.join("bash.exe");
+        assert!(!shell_is_there_by(&with_exe, answer(false)), "a path where no file stands is no shell: a pane that is given it dies at once");
+        assert!(shell_is_there_by(&with_exe, answer(true)), "a path where a file stands is the shell");
+        assert!(shell_is_there_by(&with_exe, |_| None), "a disk that did not answer in a blink is the person's word, as it was before there was a look");
+        assert!(shell_is_there_by(Path::new("bash"), |_| panic!("a name has no folder: whoever starts it looks on the PATH, and nothing is asked of the disk")));
+        assert!(shell_is_there_by(Path::new(""), |_| panic!("no name is asked of the disk")));
+        // The `.exe` that a start adds where a path has no extension is a file that is asked about too, and where the path has one it is not.
+        let asked = std::cell::RefCell::new(Vec::new());
+        let ask = |files: &[PathBuf]| {
+            asked.borrow_mut().extend_from_slice(files);
+            Some(vec![false; files.len()])
+        };
+        let bare = folder.join("bash");
+        assert!(!shell_is_there_by(&bare, ask));
+        assert!(!shell_is_there_by(&with_exe, ask));
+        assert_eq!(*asked.borrow(), [bare.clone(), bare.with_extension("exe"), with_exe.clone()]);
+        let only_the_exe = |files: &[PathBuf]| Some(files.iter().map(|file| file.extension().is_some()).collect());
+        assert!(shell_is_there_by(&bare, only_the_exe), "bash.exe is there, and `bash` is the shell of an MSYS that wrote it so");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_shell_that_is_a_file_of_the_disk_is_there_with_or_without_its_exe_and_a_path_of_no_file_is_not() {
+        let scratch = crate::testkit::scratch::Scratch::new("shell there");
+        let folder = scratch.create();
+        std::fs::write(folder.join("bash.exe"), b"").expect("a file");
+        std::fs::create_dir(folder.join("zsh.exe")).expect("a folder with the name of a program");
+        assert!(shell_is_there(&folder.join("bash.exe")));
+        assert!(shell_is_there(&folder.join("bash")), "the start adds the .exe");
+        assert!(shell_is_there(Path::new("bash")), "a name is for the PATH");
+        assert!(!shell_is_there(&folder.join("fish")), "a file that is not there");
+        assert!(!shell_is_there(&folder.join("fish.exe")));
+        assert!(!shell_is_there(&folder.join("zsh.exe")), "a folder is no program");
+        assert!(!shell_is_there(folder), "a folder is no program");
+        assert!(!shell_is_there(Path::new(r"\no folder of this name\usr\bin\bash")), "the path of an MSYS shell that no program of Windows can open");
     }
 
     #[test]

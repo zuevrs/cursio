@@ -115,6 +115,9 @@ mod resize_loss_tests;
 mod right_prompt_tests;
 #[cfg(all(test, windows))]
 mod leak_tests;
+// Programs that misbehave the way a terminal meets them (a flood, a reader that is held up, a window pulled about, a line of megabytes, the code pages of a Russian Windows).
+#[cfg(all(test, windows))]
+mod hunt_tests;
 
 /// A lock that a thread that has died holds is used all the same: the queue is only ever left in a state that is whole.
 #[cfg(any(windows, test))]

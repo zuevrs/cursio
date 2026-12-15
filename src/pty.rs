@@ -82,18 +82,19 @@ pub(crate) fn user_shell() -> String {
     crate::os_shell::default_shell().to_string_lossy().into_owned()
 }
 
-/// The user's shell on Windows: `SHELL` where something set it (Git Bash and MSYS do), else the first of PowerShell 7 (`pwsh`, where the PATH has it),
+/// The user's shell on Windows: `SHELL` where something set it (Git Bash and MSYS do) and names a program that can be started, else the first of PowerShell 7 (`pwsh`, where the PATH has it),
 /// Windows PowerShell and `cmd` that is there (`os_shell::default_shell`).
 #[cfg(windows)]
 pub(crate) fn user_shell() -> String {
     crate::os_shell::pane_shell(shell_set(), crate::os_shell::default_shell).to_string_lossy().into_owned()
 }
 
-/// What `SHELL` says on Windows, where something set it (Git Bash and MSYS do): the shell of a pane before any is looked for. The list of shells reads it here (`os_shell::list::installed`) and works out
-/// the rest from the files it asks about, so that it walks no folder of the PATH.
+/// What `SHELL` says on Windows, where something set it (Git Bash and MSYS do) and a program is there for it (`os_shell::shell_is_there`: a Git for Windows that was taken away, or the `/usr/bin/bash` of an MSYS
+/// shell, would give every pane that dies at once): the shell of a pane before any is looked for. The list of shells reads it here (`os_shell::list::installed`) and works out the rest from the files it asks
+/// about, so that it walks no folder of the PATH.
 #[cfg(windows)]
 pub(crate) fn shell_set() -> Option<std::ffi::OsString> {
-    std::env::var_os("SHELL")
+    std::env::var_os("SHELL").filter(|shell| crate::os_shell::shell_is_there(std::path::Path::new(shell)))
 }
 
 /// What the shell is called: `zsh`, `fish`.
