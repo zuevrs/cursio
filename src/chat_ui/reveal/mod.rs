@@ -43,6 +43,8 @@ mod fade;
 mod fade_tests;
 mod pacer;
 #[cfg(all(test, feature = "offscreen"))]
+mod long_answer_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod tests;
 
 use super::*;
@@ -64,6 +66,11 @@ pub(super) fn clock(cx: &App) -> Instant {
 /// How many characters an answer must have that comes in the look in which its turn ends before it is let in by the pace of an end, and not shown whole: a few
 /// lines come as one frame and nobody minds, a screenful does.
 const WHOLE_AT_END: usize = 1200;
+
+/// How many characters may come at once and be let into view by the pace. The rows are made again of what is in view at each
+/// step, and a wall of megabytes, let in over some forty steps, held the window for seconds at each of them; nobody reads it
+/// as it comes, so it is in view at once, as it is for a reader who is away from the end. The words that come after it are paced.
+const MOST_WALL: usize = 128 * 1024;
 
 /// The answer that is paced: its item, and the pace of its words.
 struct Active {
@@ -158,7 +165,10 @@ impl Reveal {
             && let Some(ix) = writing
             && let Some(Item::Said(text)) = log.items.get(ix)
         {
-            self.active = Some(Active { ix, pace: Pacer::begin(ms, seen_of(cache, ended, ix, text)) });
+            let seen = seen_of(cache, ended, ix, text);
+            if cut::chars_of(text).saturating_sub(seen) <= MOST_WALL {
+                self.active = Some(Active { ix, pace: Pacer::begin(ms, seen) });
+            }
         }
         // An answer that came in the look in which its turn ended was never at work in one: it comes into view as an end does, in the quarter of a second and a step, and not as one frame.
         // The footer that stands after it is new (`looked`) and the answer is the item before it; a Thread that was opened with its turn over, or whose rows were replaced whole, has no look before it.
@@ -173,7 +183,7 @@ impl Reveal {
             && let Some(Item::Said(text)) = log.items.get(ix)
         {
             let seen = seen_of(cache, ended, ix, text);
-            if cut::chars_of(text).saturating_sub(seen) >= WHOLE_AT_END {
+            if (WHOLE_AT_END..=MOST_WALL).contains(&cut::chars_of(text).saturating_sub(seen)) {
                 let mut pace = Pacer::begin(ms, seen);
                 pace.arrive(ms, text);
                 // The first words are in view in this look, as they are for every answer, and what is left comes from there.
@@ -188,6 +198,10 @@ impl Reveal {
             match log.items.get(active.ix) {
                 Some(Item::Said(text)) if active.pace.extends(text) => {
                     active.pace.arrive(ms, text);
+                    // A wall that is more than the pace takes in is in view at once, and the pace goes on from it.
+                    if active.pace.waiting() > MOST_WALL {
+                        active.pace.end_at_once(ms);
+                    }
                     let frame = active.pace.show(ms, text);
                     let done = active.pace.is_ending() && frame.next.is_none() && frame.chars == active.pace.arrived();
                     outcome.next = frame.next;

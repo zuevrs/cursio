@@ -1044,3 +1044,7 @@ mod long_thread_laws;
 mod open_rows_restart;
 // The card's shape against the rows that the kit's text area really laid out: a sentence typed a letter at a time at six widths is a row only while the kit has it in one row, and never has a scroll bar of its own while it may grow.
 mod field_follows_kit;
+// How long the window's thread is held by a Thread that holds a great deal: twenty thousand rows, five megabytes of one message, a table, a block of code, a tool's output (a tool for the tables).
+mod big_cases_hold;
+// A long answer is drawn row by row from the entry that the Thread made, and no row reads all of its words again.
+mod long_answer_draw;

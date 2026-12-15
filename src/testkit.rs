@@ -13,6 +13,7 @@ pub mod crowd;
 pub mod file_changes;
 pub mod gemini_screen;
 pub mod git;
+pub mod holds;
 pub mod hostile;
 #[cfg(feature = "gui")]
 pub mod keys;

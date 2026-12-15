@@ -3369,3 +3369,7 @@ mod of_the_whole_tests;
 #[cfg(test)]
 #[path = "card/hidden_count_tests.rs"]
 mod hidden_count_tests;
+// How long the window's thread is held by a project of a hundred thousand files and by a repository whose change is megabytes (a tool for the tables, nothing is asserted).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/big_cases_hold_tests.rs"]
+mod big_cases_hold_tests;

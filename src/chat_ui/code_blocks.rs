@@ -381,6 +381,11 @@ type PlacesAsked = (u64, Arc<[usize]>);
 pub(super) struct CachedSaid {
     pub(super) len: usize,
     pub(super) hash: u64,
+    /// Whether the answer was still being said when this was made (`SaidStore::held`), and whether the whole answer
+    /// was longer than `SPLIT_BYTES`: with `len`, what the draw of a row asks of an entry before it takes it as
+    /// the answer's (`said_for_draw`).
+    held: bool,
+    long: bool,
     pub(super) split: bool,
     /// How many rows the text that this was made for has by its blocks (`row_blocks_count`), cut into rows or not.
     pub(super) cut_len: usize,
@@ -527,6 +532,23 @@ impl RowEntry {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many bytes of the words of answers were read to know an entry of the cache again (`ensure_said`,
+    /// `ensure_split_said`): a test takes it before and after some frames to see that the draw of the rows of a long
+    /// answer read none of it again (`said_for_draw`).
+    pub(super) static READ_FOR_ENTRY: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts what is read to know an entry again, for the test that watches it.
+#[cfg(test)]
+fn reading(len: usize) {
+    READ_FOR_ENTRY.with(|read| read.set(read.get() + len));
+}
+
+#[cfg(not(test))]
+fn reading(_len: usize) {}
+
 pub(super) fn hash_of<T: Hash + ?Sized>(value: &T) -> u64 {
     let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);
@@ -637,7 +659,7 @@ fn finish_cached_said(
     cache: &RefCell<HashMap<usize, CachedSaid>>,
     ix: usize,
     text: &str,
-    hash: u64,
+    (hash, held, long): (u64, bool, bool),
     split: bool,
     cut_len: usize,
     raw: Vec<Block>,
@@ -665,6 +687,8 @@ fn finish_cached_said(
     let entry = CachedSaid {
         len,
         hash,
+        held,
+        long,
         split,
         cut_len,
         first_cut_of,
@@ -690,6 +714,7 @@ pub(super) fn ensure_split_said(cache: &impl SaidStore, ix: usize, text: &str) -
         return None;
     }
     let len = text.len();
+    reading(len);
     let hash = words_hash(text, hold, long);
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
         return found.split.then(|| found.clone());
@@ -702,7 +727,7 @@ pub(super) fn ensure_split_said(cache: &impl SaidStore, ix: usize, text: &str) -
         return None;
     }
     let cut = row_blocks_from(raw);
-    Some(finish_cached_said(cache, ix, text, hash, true, cut_len, cut))
+    Some(finish_cached_said(cache, ix, text, (hash, hold, long), true, cut_len, cut))
 }
 
 pub(super) fn ensure_said(cache: &impl SaidStore, ix: usize, text: &str) -> CachedSaid {
@@ -711,6 +736,7 @@ pub(super) fn ensure_said(cache: &impl SaidStore, ix: usize, text: &str) -> Cach
     let text = cache.shown(ix, text);
     let cache = cache.map();
     let len = text.len();
+    reading(len);
     let hash = words_hash(text, hold, long);
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
         return found.clone();
@@ -722,7 +748,19 @@ pub(super) fn ensure_said(cache: &impl SaidStore, ix: usize, text: &str) -> Cach
     let cut_len = row_blocks_count(&raw);
     let split = cut_len > 1 && (cut_len > SPLIT_BLOCKS || long);
     let raw = if split { row_blocks_from(raw) } else { raw };
-    finish_cached_said(cache, ix, text, hash, split, cut_len, raw)
+    finish_cached_said(cache, ix, text, (hash, hold, long), split, cut_len, raw)
+}
+
+/// The blocks of an answer for the draw of one of its rows. The rows were made from the entry when the Thread was
+/// last told what changed (`ensure_split_said` read the text then), so a draw takes the entry that stands for the
+/// text of this length in this state and reads the text again only where there is none. `ensure_said` hashed all of
+/// the answer for each row that was drawn, and an answer of five megabytes is some twenty thousand rows: the frames
+/// that drew the first of them held the window for many seconds.
+pub(super) fn said_for_draw(cache: &impl SaidStore, ix: usize, text: &str) -> CachedSaid {
+    let (hold, long) = (cache.held(ix), text.len() > SPLIT_BYTES);
+    let len = cache.shown(ix, text).len();
+    let found = cache.map().borrow().get(&ix).filter(|c| c.len == len && c.held == hold && c.long == long).cloned();
+    found.unwrap_or_else(|| ensure_said(cache, ix, text))
 }
 
 pub(super) fn build_rows_range(
@@ -1557,7 +1595,7 @@ pub(super) fn said_part_row(
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
             let Item::Said(text) = log.items.get(ix)? else { return None };
-            let cached = ensure_said(&this.said_blocks, ix, text);
+            let cached = said_for_draw(&this.said_blocks, ix, text);
             let block = cached.blocks.get(part)?.clone();
             let writing = log.working.is_some() && ix + 1 == log.items.len();
             let open_block = writing && cached.ends_open && part + 1 == parts_len;

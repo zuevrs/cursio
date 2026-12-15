@@ -211,7 +211,6 @@ impl Pacer {
     }
 
     /// What the text has of its characters that is not in view yet, as it was at the last frame.
-    #[cfg(test)]
     pub fn waiting(&self) -> usize {
         self.arrived.saturating_sub(self.shown)
     }

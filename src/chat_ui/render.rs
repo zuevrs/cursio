@@ -311,7 +311,7 @@ impl ChatView {
         let Some((ix, item)) = item else { return "other" };
         match (kind_word(item, self.slots.get(ix).map(|slot| slot.shown)), item) {
             ("answer", Item::Said(text)) => {
-                let cached = ensure_said(&self.said_blocks, ix, text);
+                let cached = said_for_draw(&self.said_blocks, ix, text);
                 super::slow_frames::answer_kind(&cached.blocks, entry.filter(|entry| entry.parts_len > 1).map(|entry| entry.part))
             }
             ("tool", Item::Tool(tool)) if super::slow_frames::is_diff(&tool.details) => "diff",

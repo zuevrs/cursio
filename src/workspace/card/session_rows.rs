@@ -3420,3 +3420,7 @@ mod held_key_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_filter_ends_tests.rs"]
 mod session_filter_ends_tests;
+// How long the window's thread is held by five thousand Sessions in the list (a tool for the tables, nothing is asserted).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "big_cases_sessions_tests.rs"]
+mod big_cases_sessions_tests;
