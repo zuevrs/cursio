@@ -80,3 +80,30 @@ fn the_note_needs_its_lines_with_the_air_it_hangs_in_and_is_not_drawn_in_a_room_
     // A pane that has measured nothing yet gives it its room, and the next frame says whether it stays.
     assert!(note_fits(None, |_| panic!("a room that is not known is not asked how many lines")));
 }
+
+#[test]
+fn a_first_message_is_too_long_by_the_bytes_of_the_command_that_tells_it_and_not_by_the_letters_of_the_field() {
+    use crate::chat::{self, Input};
+    use crate::chat_ui::isolation::first_message_too_long;
+    let limit = crate::ttyio::MOST_SAID / 2;
+    let command = |words: &str, files: &[String]| chat::input_command(&Input::Say { text: words.to_string(), files: files.to_vec() }).len();
+    // What is left for the words once the command around them is there, and what a letter of each kind weighs in it: a plain one a byte, a line break and a quote two (a backslash
+    // and a letter), a Russian capital two (UTF-8), an escape six (`\u001b`). The most of each that goes is told, and one more is not, though it is far fewer than the limit is of letters.
+    let room = limit - command("", &[]);
+    for (name, letter, weight) in [("a plain letter", "a", 1), ("a line break", "\n", 2), ("a quote", "\"", 2), ("a Russian capital", "\u{41c}", 2), ("an escape", "\u{1b}", 6)] {
+        let most = room / weight;
+        assert_eq!(command(&letter.repeat(most), &[]), limit - room % weight, "{name} weighs {weight} in the command");
+        assert!(!first_message_too_long(&letter.repeat(most), &[]), "{most} of {name} are the most that is told");
+        assert!(first_message_too_long(&letter.repeat(most + 1), &[]), "{name} counts for what it becomes in the command, so one more is too long");
+    }
+    // The paths of the files are in the same command: words that just fit do not with one file more, and files with no words at all are counted as they are.
+    let just = "a".repeat(room);
+    assert!(!first_message_too_long(&just, &[]));
+    assert!(first_message_too_long(&just, &["/tmp/a.png".to_string()]), "a path comes in the command with the words");
+    let paths = vec![format!("/tmp/{}", "a".repeat(1000)); 200];
+    assert!(first_message_too_long("", &paths), "files alone can be too long");
+    assert!(!first_message_too_long("", &paths[..50]), "and a few are not");
+    // What is short is told as it always was, with or without files, and so is a message that holds nothing.
+    assert!(!first_message_too_long("fix the build", &[]) && !first_message_too_long("fix the build", &["/tmp/a.png".to_string()]));
+    assert!(!first_message_too_long("", &["/tmp/a.png".to_string()]) && !first_message_too_long("", &[]));
+}

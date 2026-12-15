@@ -18,6 +18,7 @@ use super::*;
 use gpui_kit::component::Disableable as _;
 use std::rc::Rc;
 use crate::design::{Form, Shaped};
+use crate::reasons::{Reason, Spot};
 
 /// The names of the two ways (the rows of the menu, and what a script reads), what the chip says of each (`Isolation::chip_words`), and the line under the
 /// field while a worktree is made.
@@ -231,6 +232,13 @@ pub(super) fn making_fits(room: Option<chat_states::starters::Room>) -> bool {
     let Some(room) = room else { return true };
     // A hair of slack, as the note has it: the room is read from a box that is laid out on whole points.
     room.under + 0.5 >= making_need()
+}
+
+/// Whether the first message, with the paths of its files, is more than the program takes as one message (`chat::too_long_to_say`), measured as the very `Say` that the Thread
+/// in the worktree tells its agent when it is up (`first_message_goes_on`, then `held::flush_held`): the words and the paths as JSON inside a command, so that a quote or a line
+/// break counts for the two bytes it becomes and a letter for the bytes it is made of, and not for the characters of the field.
+pub(super) fn first_message_too_long(words: &str, files: &[String]) -> bool {
+    chat::too_long_to_say(&chat::Input::Say { text: words.to_string(), files: files.to_vec() })
 }
 
 /// The words of the line under the field while a Cancel waits for git: git is let finish what it began, so that no half of a worktree is left.
@@ -507,11 +515,20 @@ impl ChatView {
     /// The first message of a Thread whose work is to run in a worktree is not said to the agent that is up in the folder: the window makes the worktree and
     /// the Thread goes on in it. Whether this press was taken: it was, with `New worktree` chosen. The words stay in the field until the worktree is there, and
     /// a second press while it is made does nothing.
+    ///
+    /// A message that is too long to be said at all (`first_message_too_long`) makes no worktree: the Thread in it would hold the words and tell them
+    /// without measuring them, and the program drops what is too long and tells nobody, so the person would be left with a worktree and no message. The words
+    /// and the files stay in the field and the choice of the worktree stays, and the Thread says why with the line that every other door says
+    /// (`NotSentTooLong`), as a quiet note: a red one ends the room and the chip with it, and the cut words would then go to the agent in the folder itself.
     pub(super) fn isolation_takes(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         let Some(isolation) = self.isolation_now(cx).filter(|isolation| isolation.worktree) else { return false };
         if isolation.making.is_none() {
-            let files = self.files.iter().map(|file| file.path.clone()).collect();
-            cx.emit(ChatEvent::Isolation(Choice::Make { words: text.to_string(), files }));
+            let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+            if first_message_too_long(text, &files) {
+                self.quiet_once(Reason::NotSentTooLong.at(Spot::Note), cx);
+            } else {
+                cx.emit(ChatEvent::Isolation(Choice::Make { words: text.to_string(), files }));
+            }
         }
         true
     }
