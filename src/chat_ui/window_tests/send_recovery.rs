@@ -3,6 +3,10 @@
 //! pane by the test (`Terminal::hears_the_line_say`) for the message that the pane follows (`sends_for_test`). What the line says is proved apart, in `session_sends_wire_tests` and in
 //! `terminal::sends`.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
+use super::link_rule;
 use super::*;
 use crate::chat;
 use crate::session::{Attempt, Outcome};
@@ -233,6 +237,43 @@ fn the_note_stands_once_when_the_thread_is_told_again_after_the_line_is_mended(c
             assert!(view.recall_step(true, window, cx));
             assert_eq!(view.draft(cx), "wait for me");
         });
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_send_that_the_link_refused_keeps_its_words_and_files_and_is_no_lost_message_and_the_press_after_it_is_followed_alone(cx: &mut TestAppContext) {
+    // A session that is let go of, and a link that takes a command only while the switch is set: a person sees the same of a link that is down or being mended.
+    let (_guard, handle, terminal, view) = chat_window(cx, false, Vec::new());
+    let link = Rc::new(Cell::new(false));
+    let rule = Rc::clone(&link);
+    let _link = link_rule::follow(move |_| rule.get());
+    let shot = a_file("refused-shot.png");
+    cx.update_window(handle, |_, window, cx| {
+        forget_told();
+        view.update(cx, |view, cx| {
+            view.attach(std::slice::from_ref(&shot), cx);
+            view.composer.update(cx, |input, cx| input.set_value("is anyone there", window, cx));
+            view.send(window, cx);
+            assert_eq!(said_count(), 1, "it was told, and the link did not take it");
+            assert_eq!((view.draft(cx).as_str(), view.attached()), ("is anyone there", paths(&[&shot])), "the words and the file stay where they are");
+        });
+        assert_eq!(notes(&terminal, cx), [NOT_SENT_RECONNECTING], "the Thread says that it did not go, as it always did");
+        assert!(followed(&terminal, cx).is_empty(), "a message that stayed in the field was never given to the line: there is nothing to follow");
+        assert!(!terminal.read(cx).has_lost_send());
+        // The link is back: the press after it tells the message once, and the line follows that one only.
+        link.set(true);
+        forget_told();
+        view.update(cx, |view, cx| view.send(window, cx));
+        assert_eq!(said_count(), 1, "told once");
+        let tries = followed(&terminal, cx);
+        assert_eq!(tries.len(), 1, "and followed once");
+        line_says(&terminal, tries[0], Outcome::Unsure, cx);
+        view.update(cx, |view, cx| {
+            assert!(view.recall_step(true, window, cx));
+            assert_eq!((view.draft(cx).as_str(), view.attached()), ("is anyone there", paths(&[&shot])), "and it comes back once, with its file, when the line loses it");
+        });
+        assert!(!terminal.read(cx).has_lost_send());
     })
     .unwrap();
 }
