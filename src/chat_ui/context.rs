@@ -355,12 +355,13 @@ pub const MOST_LISTED: usize = 300;
 
 /// A folder as the words that go along: its files, each with its size. `more` files were left out.
 pub fn folder_text(folder: &str, entries: &[(String, u64)], more: usize) -> String {
-    let mut out = format!("# Folder: {}/\n# {} files\n\n", folder.trim_end_matches('/'), entries.len() + more);
+    let mut out = format!("# Folder: {}/\n# {}\n\n", folder.trim_end_matches('/'), files_said(entries.len() + more));
     for (path, size) in entries {
         out.push_str(&format!("{path}  ({})\n", crate::figures::size_words(*size)));
     }
     if more > 0 {
-        out.push_str(&format!("... and {more} more files\n"));
+        let noun = if more == 1 { "file" } else { "files" };
+        out.push_str(&format!("... and {more} more {noun}\n"));
     }
     out
 }
@@ -1092,7 +1093,7 @@ fn read_diff(root: &Path, branch: bool, base: Option<&str>) -> Result<Snapshot, 
         return Err("nothing has changed".to_string());
     }
     let (files, added, removed) = diff_counts(&patch);
-    let text = format!("# Changes in {name}: {about}\n# {files} files, +{added} -{removed}\n\n{}", clip_patch(&patch, MOST_PATCH));
+    let text = format!("# Changes in {name}: {about}\n# {}, +{added} -{removed}\n\n{}", files_said(files), clip_patch(&patch, MOST_PATCH));
     Ok(Snapshot { kind: Kind::Diff, label: diff_label(files, added, removed, branch), text })
 }
 
@@ -1238,6 +1239,15 @@ mod tests {
         assert_eq!(text, "# Folder: src/\n# 2 files\n\nsrc/a.rs  (120 B)\nsrc/b.rs  (4.0 KB)\n");
         assert!(folder_text("src", &entries, 7).ends_with("... and 7 more files\n"));
         assert!(folder_text("src", &entries, 7).contains("# 9 files"));
+    }
+
+    #[test]
+    fn a_folder_of_one_file_and_one_left_out_say_file_and_not_files() {
+        let one = vec![("src/a.rs".to_string(), 120)];
+        assert!(folder_text("src", &one, 0).starts_with("# Folder: src/\n# 1 file\n"));
+        assert!(folder_text("src", &one, 1).contains("# 2 files\n"));
+        assert!(folder_text("src", &one, 1).ends_with("... and 1 more file\n"));
+        assert!(folder_text("src", &one, 2).ends_with("... and 2 more files\n"));
     }
 
     #[test]

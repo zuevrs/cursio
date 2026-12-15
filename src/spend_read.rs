@@ -63,8 +63,20 @@ fn read_here(roots: &[PathBuf]) -> (sessions::Spend, sessions::Spend) {
     }
     sessions::keep_digests();
     rows.extend(crate::thread_usage::used_for(roots, &disk_ids, now));
-    spends(&rows, now)
+    spends_whole_from(&rows, now, crate::thread_usage::counted_from(now))
 }
+
+/// `spends`, told from which day the record of the Threads is whole (`thread_usage::counted_from`): what Cursio keeps of the Threads of agents that keep no record of their own is cut at a number of
+/// records, the oldest first, and a week or a month that reaches back past the cut says from which day it is whole.
+fn spends_whole_from(rows: &[sessions::Used], now: SystemTime, whole_from: Option<i64>) -> (sessions::Spend, sessions::Spend) {
+    let (mut week, mut month) = spends(rows, now);
+    week.counted_from(whole_from);
+    month.counted_from(whole_from);
+    (week, month)
+}
+
+#[cfg(test)]
+mod cut_tests;
 
 /// What the agents used in the last days in these projects, where the projects are: on this
 /// computer, or on the one that `far` is the way to. The days are those of this computer's clock, for it is what the

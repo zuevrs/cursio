@@ -17,6 +17,7 @@
 //! | Subagent roster (`subagents_of`) | omp (`details.progress`), Pi (`details.subagents`), Cursor/Codex (`subagent_progress`) |
 
 use super::*;
+use crate::figures::counted_en;
 
 // ---- what a tool's result says of a command ---------------------------------------------------
 //
@@ -154,24 +155,24 @@ fn output_of(raw: &Value) -> Option<String> {
         return Some(format!("Compacted {pre} \u{2192} {post} tokens"));
     }
     if let (Some(diags), Some(files)) = (raw.get("totalDiagnostics").and_then(Value::as_u64), raw.get("totalFiles").and_then(Value::as_u64)) {
-        return Some(format!("{diags} diagnostics in {files} files"));
+        return Some(format!("{} in {}", counted_en(diags, "diagnostic", "diagnostics"), counted_en(files, "file", "files")));
     }
     if let Some(matches) = raw.get("totalMatches").and_then(Value::as_u64) {
         let trunc = if raw.get("truncated") == Some(&Value::Bool(true)) { " (truncated)" } else { "" };
         return Some(match raw.get("totalFiles").and_then(Value::as_u64) {
-            Some(files) => format!("{matches} matches in {files} files{trunc}"),
-            None => format!("{matches} matches{trunc}"),
+            Some(files) => format!("{} in {}{trunc}", counted_en(matches, "match", "matches"), counted_en(files, "file", "files")),
+            None => format!("{}{trunc}", counted_en(matches, "match", "matches")),
         });
     }
     if let Some(files) = raw.get("totalFiles").and_then(Value::as_u64) {
         let trunc = if raw.get("truncated") == Some(&Value::Bool(true)) { " (truncated)" } else { "" };
-        return Some(format!("{files} files{trunc}"));
+        return Some(format!("{}{trunc}", counted_en(files, "file", "files")));
     }
     if let Some(refs) = raw.get("referenceCount").and_then(Value::as_u64) {
-        return Some(format!("{refs} references"));
+        return Some(counted_en(refs, "reference", "references"));
     }
     if let Some(results) = raw.get("resultCount").and_then(Value::as_u64) {
-        return Some(format!("{results} results"));
+        return Some(counted_en(results, "result", "results"));
     }
     some(text(raw, "output_for_prompt").map(|words| without_exit_line(words, exit_of(raw))))
         .or_else(|| some(text(raw, "output")))
@@ -2094,6 +2095,21 @@ pub fn link_keeps_address(command: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_tool_summed_up_says_its_noun_by_the_count() {
+        let said = |raw: Value| output_of(&raw).expect("a summary");
+        // Counts that a rule for plurals gets wrong are each said once: one is the one form, and none and the others are the many.
+        for (count, results) in [(0, "0 results"), (1, "1 result"), (2, "2 results"), (11, "11 results"), (21, "21 results")] {
+            assert_eq!(said(serde_json::json!({ "resultCount": count })), results);
+        }
+        assert_eq!(said(serde_json::json!({ "referenceCount": 1 })), "1 reference");
+        assert_eq!(said(serde_json::json!({ "totalFiles": 1, "truncated": true })), "1 file (truncated)");
+        assert_eq!(said(serde_json::json!({ "totalMatches": 1 })), "1 match");
+        assert_eq!(said(serde_json::json!({ "totalMatches": 1, "totalFiles": 1 })), "1 match in 1 file");
+        assert_eq!(said(serde_json::json!({ "totalMatches": 12, "totalFiles": 2 })), "12 matches in 2 files");
+        assert_eq!(said(serde_json::json!({ "totalDiagnostics": 1, "totalFiles": 3 })), "1 diagnostic in 3 files");
+    }
 
     #[test]
     fn a_file_goes_along_in_the_shape_that_the_agent_takes() {

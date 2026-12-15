@@ -271,7 +271,7 @@ pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
         out.set_font(family, font_size);
         if families.len() > 1 {
             out.skip(
-                format!("{} more font families", families.len() - 1),
+                crate::figures::counted_en(families.len() - 1, "more font family", "more font families"),
                 "Cursio draws a glyph that the font lacks from the families of font.fallback in config.toml (Nerd Font symbols are found by themselves)",
             );
         }
@@ -299,7 +299,7 @@ pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
         }
     }
     if unread_colours > 0 {
-        out.skip(format!("{unread_colours} colours"), "a colour in a form that is not #rrggbb, or one of the 256 of the palette past the first 16");
+        out.skip(crate::figures::counted_en(unread_colours, "colour", "colours"), "a colour in a form that is not #rrggbb, or one of the 256 of the palette past the first 16");
     }
     out.set_colours(own);
     // The word that shapes a generated palette is of use only where one is generated, and Cursio has no switch for it: it says so, once.
@@ -307,12 +307,12 @@ pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
         out.notes.push("palette-harmonious has no switch of its own: Cursio makes one palette for the light and the dark looks".to_string());
     }
     if keybinds > 0 {
-        out.keybinds_note.push(format!("{keybinds} key bindings (`keybind`): Cursio's keys are in Settings, Shortcuts"));
+        out.keybinds_note.push(format!("{} (`keybind`): Cursio's keys are in Settings, Shortcuts", crate::figures::counted_en(keybinds, "key binding", "key bindings")));
     }
     if !others.is_empty() {
         let shown: Vec<&str> = others.iter().take(8).map(String::as_str).collect();
         out.skip(
-            format!("{} other settings", others.len()),
+            crate::figures::counted_en(others.len(), "other setting", "other settings"),
             format!("Cursio has no place for them ({}{})", shown.join(", "), if others.len() > 8 { ", ..." } else { "" }),
         );
     }
@@ -539,12 +539,15 @@ shell-integration = zsh
         assert!(!skipped.iter().any(|what| what.starts_with("cursor style")), "{skipped:?}");
         assert!(imported.notes.iter().any(|note| note.contains("shape stays as it is set")), "{:?}", imported.notes);
         assert!(skipped.iter().any(|what| what.starts_with("window opacity")), "{skipped:?}");
-        assert!(skipped.iter().any(|what| what.starts_with("1 more font families")), "{skipped:?}");
+        // Mended to the new fact: one family is `1 more font family`, and no longer `1 more font families`.
+        assert!(skipped.iter().any(|what| what.starts_with("1 more font family")), "{skipped:?}");
         // MENDED to the NEW fact (b3895): `window-padding-x` comes as `terminal.padding_x` now and is no longer one of the settings that Cursio has no place for, so the other
         // settings are 1 (`shell-integration`) and were 2.
         assert_eq!(imported.padding_x, Some(8.0));
-        assert!(skipped.iter().any(|what| what.starts_with("1 other settings")), "{skipped:?}");
-        assert!(skipped.contains(&"1 colours"), "the palette entry 200 is past the 16: {skipped:?}");
+        // Mended to the new fact: one setting is `1 other setting`, and no longer `1 other settings`.
+        assert!(skipped.iter().any(|what| what.starts_with("1 other setting")), "{skipped:?}");
+        // Mended to the new fact: one colour is `1 colour`, and no longer `1 colours`.
+        assert!(skipped.contains(&"1 colour"), "the palette entry 200 is past the 16: {skipped:?}");
     }
 
     #[test]

@@ -176,7 +176,7 @@ impl SettingsView {
     fn more_sessions_row(&self, data: &Data) -> Option<AnyElement> {
         let earlier = &data.earlier;
         let place = earlier.lives_in.as_deref()?;
-        let value = (earlier.count > 0).then(|| if earlier.count >= MOST_SESSIONS { format!("{MOST_SESSIONS}+") } else { earlier.count.to_string() });
+        let value = (earlier.count > 0).then(|| crate::diff::at_least(earlier.count.min(MOST_SESSIONS), earlier.count >= MOST_SESSIONS));
         let newest = match earlier.newest {
             Some(secs) if earlier.count > 0 => tr_f!("The newest was {when}", when = crate::elapsed::ago(secs)),
             _ => tr!("None yet").to_string(),

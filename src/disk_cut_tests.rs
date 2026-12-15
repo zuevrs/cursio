@@ -24,3 +24,13 @@ fn a_list_as_long_as_the_most_that_are_kept_is_taken_to_be_cut_and_a_shorter_one
     let short = parse_status(&said(40)).len();
     assert_eq!((short, is_cut(short)), (40, false));
 }
+
+/// The list of the files of a project (`index`) stops at `INDEXED`, so one that long may be the start of a bigger project and a count made from it is written as a least, with the plus that every
+/// other cut count takes; a count of a shorter list is whole.
+#[test]
+fn a_list_of_files_as_long_as_the_index_gets_is_taken_to_be_cut_and_is_counted_as_a_least() {
+    for (count, cut, said) in [(0, false, "0"), (1, false, "1"), (INDEXED - 1, false, "99,999"), (INDEXED, true, "100,000+"), (INDEXED + 1, true, "100,001+")] {
+        assert_eq!(index_is_full(count), cut, "{count} listed");
+        assert_eq!(crate::diff::at_least(count, index_is_full(count)), said, "{count} listed");
+    }
+}

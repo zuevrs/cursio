@@ -597,7 +597,7 @@ pub fn parse(text: &str) -> Imported {
             ("send_composed_key_when_left_alt_is_pressed", Value::Bool(composes)) => left_composes = Some(*composes),
             ("send_composed_key_when_right_alt_is_pressed", Value::Bool(composes)) => right_composes = Some(*composes),
             ("keys" | "key_tables" | "mouse_bindings", Value::Table(entries)) => {
-                out.keybinds_note.push(format!("{} entries of config.{key}: Cursio's keys are in Settings, Shortcuts", entries.len()));
+                out.keybinds_note.push(format!("{} of config.{key}: Cursio's keys are in Settings, Shortcuts", crate::figures::counted_en(entries.len(), "entry", "entries")));
             }
             // A setting that Cursio reads, in a form that has to be run to know it (a call, a sum): left, and said so.
             (other, _) if READ.contains(&other) || other.starts_with("colors.") => {
@@ -645,7 +645,7 @@ pub fn parse(text: &str) -> Imported {
     if !others.is_empty() {
         let shown: Vec<&str> = others.iter().take(8).map(String::as_str).collect();
         out.skip(
-            format!("{} other settings", others.len()),
+            crate::figures::counted_en(others.len(), "other setting", "other settings"),
             format!("Cursio has no place for them ({}{})", shown.join(", "), if others.len() > 8 { ", ..." } else { "" }),
         );
     }
@@ -943,7 +943,8 @@ return config
         assert!(skipped.iter().any(|what| what.starts_with("shell (/bin/zsh)")), "{skipped:?}");
         // Mended to the NEW fact: `window_padding` is read now (its two sides are the room at the sides, and the table names none for the top and the bottom), so the one setting that Cursio has no
         // place for is the tab bar.
-        assert!(skipped.iter().any(|what| what.starts_with("1 other settings")), "{skipped:?}");
+        // Mended to the new fact: one setting is `1 other setting`, and no longer `1 other settings`.
+        assert!(skipped.iter().any(|what| what.starts_with("1 other setting")), "{skipped:?}");
         assert_eq!((imported.padding_x, imported.padding_y), (Some(4.0), None));
     }
 

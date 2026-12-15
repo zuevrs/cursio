@@ -72,7 +72,17 @@ fn a_dry_run_of_a_link_into_another_folder_reads_where_the_link_points_and_chang
         Ok(Some("{\n  \"a\": 1\n}\n".to_string()))
     };
     let told = change(&link, true, edit).ok().map(|done| done.says(&link, "did", "nothing"));
-    assert!(told.is_some_and(|words| words.contains("1 lines become 3")), "the dry run did not say what it would change");
+    // Mended to the new fact: one line `becomes` three, and no longer `1 lines become 3`.
+    assert!(told.is_some_and(|words| words.contains("1 line becomes 3")), "the dry run did not say what it would change");
     assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "{}\n");
     assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+}
+
+#[test]
+fn a_dry_run_says_its_verb_by_the_count_of_the_lines_it_began_with() {
+    // The counts where a rule for plurals goes wrong: none, the one count that takes the one form, and two, five, eleven and twenty-one.
+    for (before, said) in [(0, "0 lines become 3"), (1, "1 line becomes 3"), (2, "2 lines become 3"), (5, "5 lines become 3"), (11, "11 lines become 3"), (21, "21 lines become 3")] {
+        let words = crate::install::Done::Would(Some((before, 3))).says(std::path::Path::new("settings.json"), "did", "nothing");
+        assert!(words.ends_with(&format!(": {said} (nothing was written)")), "{before}: {words}");
+    }
 }

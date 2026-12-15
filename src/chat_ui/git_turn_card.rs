@@ -121,7 +121,7 @@ fn turn_row(ix: usize, card: &GitCard, theme: Theme, mono: &SharedString, view: 
     let pull = card.pull.as_ref().map(|pull| {
         let (url, press_view, name) = (pull.url.clone(), view.clone(), format!("chat-turn-git-pr-{ix}"));
         Row::new(("git-pr", ix))
-            .sign(widgets::ring(100, 14.0, pull_ring(pull.state, theme)))
+            .sign(widgets::ring(100.0, 14.0, pull_ring(pull.state, theme)))
             .name(format!("#{} {}", pull.number, pull.title))
             .figures(div().flex_none().text_size(px(thread_card::FIGURE)).line_height(px(thread_card::LINE)).text_color(pull_ink(pull.state, seat, theme)).child(pull_word(pull.state)))
             .press(move |_: &ClickEvent, _, cx| {

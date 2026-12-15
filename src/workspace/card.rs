@@ -2861,7 +2861,7 @@ impl Workspace {
         for line in &running {
             // How far an agent has come, as the ring round its dot says it (b3717), said only for a row that has one so that every other report is what it was.
             if let Some(fraction) = progress_ring::fraction(&line.agent) {
-                out.push_str(&format!("sessions progress: pane {} {}%\n", line.agent.key.1, (fraction * 100.0).round() as u32));
+                out.push_str(&format!("sessions progress: pane {} {}%\n", line.agent.key.1, crate::figures::percent_shown(f64::from(fraction) * 100.0)));
             }
             match &line.role {
                 family_rows::Role::Alone => {}

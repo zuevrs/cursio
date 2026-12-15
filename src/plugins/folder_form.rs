@@ -142,7 +142,7 @@ pub(super) fn command(verb: &str, which: Which, folder: &Path, dry: bool) -> (Ve
     let older = some_there || leftover;
     if dry {
         let lines: usize = parts.iter().map(|(_, text, _)| text.lines().count()).sum();
-        let mut said = vec![format!("would write {place}: {} files, {lines} lines (nothing was written)", parts.len())];
+        let mut said = vec![format!("would write {place}: {}, {} (nothing was written)", crate::figures::counted_en(parts.len(), "file", "files"), crate::figures::counted_en(lines, "line", "lines"))];
         if leftover {
             said.push(format!("would remove {} (nothing was removed)", shown(&single)));
         }

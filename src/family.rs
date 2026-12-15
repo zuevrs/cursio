@@ -1095,7 +1095,7 @@ mod tests {
             "refused: 6 agents already; Settings, Agents"
         );
         assert_eq!(
-            refusal_note("refused: pane 3 already started 1 agents; raise `orchestration.max_children` in config.toml or Settings"),
+            refusal_note("refused: pane 3 already started 1 agent; raise `orchestration.max_children` in config.toml or Settings"),
             "refused: 1 agent already; Settings, Agents"
         );
         assert_eq!(
@@ -1120,7 +1120,7 @@ mod tests {
             ("refused: pane 5 is at worker depth 3 (max_depth = 3)", "Agents may start agents 3 levels down, no further."),
             // MENDED for fix95 p2 (b317): since fix92 the number is not how many agents the parent STARTED but how many it has at work, or still open
             // for the second ceiling, so the words say what it counts (the note itself, `refused: N agents already`, is the one that fix92 pinned).
-            ("refused: pane 3 already started 1 agents (max_children = 1)", "This agent has 1 worker at work or still open, as many as it may."),
+            ("refused: pane 3 already started 1 agent (max_children = 1)", "This agent has 1 worker at work or still open, as many as it may."),
             ("refused: pane 3 already started 6 agents (max_children = 6)", "This agent has 6 workers at work or still open, as many as it may."),
             ("refused: max_depth", "This agent is too far down a chain of agents to start another."),
             ("refused: max_children", "This agent has as many workers at work or still open as it may."),
@@ -1138,7 +1138,7 @@ mod tests {
         // that are open, finished or idle ones too, have filled the second ceiling. One note says both, so the hint is true of both.
         let at_work = "refused: pane 3 already started 6 agents that are still at work (starting, working or waiting for you); workers that are finished do not count, so wait for one to finish, or raise `orchestration.max_children` in config.toml or Settings";
         let kept_open = "refused: pane 3 already started 24 agents and keeps all of them open (19 finished or idle); at most 24 may stay open (four times `orchestration.max_children`, up to 64), so close the finished ones with `pane_close` (`cursio close`), or raise `orchestration.max_children` in config.toml or Settings";
-        let one = "refused: pane 3 already started 1 agents that are still at work (starting, working or waiting for you); workers that are finished do not count, so wait for one to finish, or raise `orchestration.max_children` in config.toml or Settings";
+        let one = "refused: pane 3 already started 1 agent that is still at work (starting, working or waiting for you); workers that are finished do not count, so wait for one to finish, or raise `orchestration.max_children` in config.toml or Settings";
         for (message, want) in [
             (at_work, "This agent has 6 workers at work or still open, as many as it may."),
             (kept_open, "This agent has 24 workers at work or still open, as many as it may."),

@@ -302,7 +302,6 @@ This Thread could not be drawn	Этот Тред не удалось отобр�
 and {} more in Review	и ещё {} в Ревью
 {calls}, {at_work} at work	{calls}, в работе: {at_work}
 {count} file changed	{count} файл изменён	{count} файла изменено	{count} файлов изменено
-{count}{more} row	{count}{more} строка	{count}{more} строки	{count}{more} строк
 {count} column	{count} столбец	{count} столбца	{count} столбцов
 Usage and limits	Лимиты и расход
 Say where ssh goes: user@host, or a name from your ssh config	Скажите, куда идёт ssh: user@host или имя из ssh config
@@ -8888,7 +8887,7 @@ copy	копировать
 Type a few words	Введите несколько слов
 Words of three letters or more	Слова от трёх букв
 No Thread says these words	Ни один Тред не содержит этих слов
-{n} file in this project	Файлов в этом проекте: {n}	Файлов в этом проекте: {n}	Файлов в этом проекте: {n}
+{at} file in this project	Файлов в этом проекте: {at}	Файлов в этом проекте: {at}	Файлов в этом проекте: {at}
 Type part of a name	Введите часть имени
 No files in this project	В этом проекте нет файлов
 Light theme	Светлая тема
@@ -10283,3 +10282,4 @@ Caution	Осторожно
 # src/terminal/sends.rs
 Not sent: the connection broke first, so the Up arrow in an empty field brings it back	Не отправлено: соединение оборвалось раньше, поэтому стрелка вверх в пустом поле вернёт сообщение
 May not have arrived: the connection broke after, so the Up arrow in an empty field brings it back	Возможно, не дошло: соединение оборвалось после, поэтому стрелка вверх в пустом поле вернёт его
+Agents that keep no record of their own are counted from {day}	Агенты без собственных записей посчитаны с {day}

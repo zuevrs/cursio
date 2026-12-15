@@ -62,3 +62,12 @@ fn the_two_switches_are_off_until_the_file_says_so_and_read_back_on() {
     let on = Config::parse("[terminal]\nsmooth_scroll = true\noverscroll = true\n").unwrap();
     assert!(on.terminal.smooth_scroll && on.terminal.overscroll);
 }
+
+/// How many lines a pane keeps is a count like every other of the window: a number that the steps of the row do not name (the file may say any number up to the most) is told with its thousands told apart, as
+/// `diff::thousands` writes them, and not as a bare run of figures.
+#[test]
+fn a_count_of_lines_that_the_steps_do_not_name_is_written_as_every_count_is() {
+    for lines in [0, 999, 1_500, 12_345, 99_999] {
+        assert_eq!(lines_shown(lines), crate::diff::thousands(lines), "{lines}");
+    }
+}

@@ -28,6 +28,7 @@ fn words_that_are_no_palette_index_change_nothing() {
 fn an_index_past_the_sixteen_is_counted_as_left_out_whatever_way_it_is_written() {
     for index in ["200", "0xC8", "0o310", "0b11001000"] {
         let came = imported(&format!("palette = {index}=#102030\n"));
-        assert!(came.skipped.iter().any(|skipped| skipped.what == "1 colours"), "{index:?} is past the 16: {:?}", came.skipped.iter().map(|each| each.what.as_str()).collect::<Vec<_>>());
+        // Mended to the new fact: one colour is `1 colour`, and no longer `1 colours`.
+        assert!(came.skipped.iter().any(|skipped| skipped.what == "1 colour"), "{index:?} is past the 16: {:?}", came.skipped.iter().map(|each| each.what.as_str()).collect::<Vec<_>>());
     }
 }

@@ -959,10 +959,11 @@ impl Done {
         match self {
             Done::Told(text) => text.clone(),
             Done::Wrote(wrote) => said(path, wrote, did, nothing),
-            Done::Would(Some((before, after))) => format!(
-                "would change {}: {before} lines become {after} (nothing was written)",
-                shown(path)
-            ),
+            Done::Would(Some((before, after))) => {
+                // The verb stands by the count before it: `1 line becomes 3`, `3 lines become 12`.
+                let (lines, turns) = if *before == 1 { ("line", "becomes") } else { ("lines", "become") };
+                format!("would change {}: {before} {lines} {turns} {after} (nothing was written)", shown(path))
+            }
             Done::Would(None) => format!("would change {}: nothing, it is as wanted", shown(path)),
         }
     }

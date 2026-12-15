@@ -2388,7 +2388,7 @@ fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, 
     use thread_card::{Foot, Head};
 
     let PlanParts { strip, steps, open, lit, walk } = plan;
-    let percent = (strip.done * 100 / strip.of.max(1)) as u32;
+    let percent = strip.done as f64 * 100.0 / strip.of.max(1) as f64;
     let item = strip.item;
     let toggle = view.clone();
     let reveal = view.clone();

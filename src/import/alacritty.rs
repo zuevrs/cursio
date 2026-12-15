@@ -159,7 +159,7 @@ pub fn parse_toml(text: &str, read_import: &dyn Fn(&str) -> Option<String>) -> I
         .map(str::to_string);
     let bindings = root.get("keyboard").and_then(toml::Value::as_table).and_then(|keyboard| keyboard.get("bindings")).or_else(|| root.get("key_bindings")).and_then(toml::Value::as_array).map_or(0, Vec::len);
     if bindings > 0 {
-        out.keybinds_note.push(format!("{bindings} key bindings: Cursio's keys are in Settings, Shortcuts"));
+        out.keybinds_note.push(format!("{}: Cursio's keys are in Settings, Shortcuts", crate::figures::counted_en(bindings, "key binding", "key bindings")));
     }
     out.finish()
 }

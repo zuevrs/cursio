@@ -27,7 +27,8 @@ fn the_two_paddings_of_ghostty_come_as_the_two_numbers_of_the_room_and_neither_i
     let imported = ghostty("window-padding-x = 8\nwindow-padding-y = 6\nshell-integration = zsh\n");
     // What Cursio has no place for is the shell integration alone: the two paddings are not in the count, and not in the words that name the settings.
     let left: Vec<&str> = imported.skipped.iter().map(|one| one.what.as_str()).collect();
-    assert_eq!(left, ["1 other settings"], "{:?}", imported.skipped);
+    // Mended to the new fact: one setting is `1 other setting`, and no longer `1 other settings`.
+    assert_eq!(left, ["1 other setting"], "{:?}", imported.skipped);
     assert!(imported.skipped[0].why.contains("shell-integration") && !imported.skipped[0].why.contains("padding"), "{:?}", imported.skipped);
     assert!(!imported.is_empty(), "a room is something that came");
 
@@ -66,7 +67,8 @@ fn the_window_padding_of_wezterm_comes_as_the_two_numbers_of_the_room_and_is_not
     let imported = wezterm_with("config.window_padding = { left = 4, right = 4, top = 2, bottom = 2 }\nconfig.enable_tab_bar = false");
     assert_eq!((imported.padding_x, imported.padding_y), (Some(4.0), Some(2.0)));
     // What Cursio has no place for is the tab bar alone: the padding is not in the count, and not in the words that name the settings.
-    assert_eq!(what(&imported), ["1 other settings"], "{:?}", imported.skipped);
+    // Mended to the new fact: one setting is `1 other setting`, and no longer `1 other settings`.
+    assert_eq!(what(&imported), ["1 other setting"], "{:?}", imported.skipped);
     assert!(imported.skipped[0].why.contains("enable_tab_bar") && !imported.skipped[0].why.contains("window_padding"), "{:?}", imported.skipped);
     assert_eq!(imported.comes(), [("Horizontal padding", "4 pt".to_string()), ("Vertical padding", "2 pt".to_string())]);
     // An axis of which the table says no side says nothing, and a side that it leaves out is WezTerm's own nothing: the two sides of a pair must still be one number.

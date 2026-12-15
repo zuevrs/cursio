@@ -779,11 +779,16 @@ fn the_persons_limit(key: &str) -> String {
     format!("The limit (`{key}`) is the person's: Cursio's own settings and config.toml are not yours to change")
 }
 
+/// What the refusal of the helpers at work calls them after their count: one helper is `1 agent that is`, any other number `6 agents that are`. `waits_for_a_place` looks for both.
+const AT_WORK_ONE: &str = "agent that is";
+const AT_WORK_MANY: &str = "agents that are";
+
 /// What a start (and an adoption) is told when the helpers at work fill `max_children`. The number after `already started` is read back by
 /// `family::refusal_note` for the rail's note, so the words keep that shape.
 fn at_work_refusal(parent: u32, at_work: u32) -> String {
+    let those = if at_work == 1 { AT_WORK_ONE } else { AT_WORK_MANY };
     format!(
-        "refused: pane {parent} already started {at_work} agents that are still at work (starting, working or waiting for you); workers that are finished do not count, so wait for one to finish, do the work yourself, or tell the person. {}",
+        "refused: pane {parent} already started {at_work} {those} still at work (starting, working or waiting for you); workers that are finished do not count, so wait for one to finish, do the work yourself, or tell the person. {}",
         the_persons_limit("orchestration.max_children")
     )
 }
@@ -793,7 +798,8 @@ fn at_work_refusal(parent: u32, at_work: u32) -> String {
 /// closing them frees. It reads the words as `refusal_count` does, so `at_work_refusal` keeps the shape that both read. The start of a refusal is spelled `wire::REFUSED`, not as a string that begins `refused: `: that
 /// would be taken for words that a reply says, and `server_refusal_words_tests` wants a row of its table for every one of those.
 pub(crate) fn waits_for_a_place(message: &str) -> bool {
-    message.strip_prefix(wire::REFUSED).is_some_and(|rest| rest.starts_with("pane ")) && message.contains(" agents that are still at work (")
+    message.strip_prefix(wire::REFUSED).is_some_and(|rest| rest.starts_with("pane "))
+        && [AT_WORK_ONE, AT_WORK_MANY].iter().any(|those| message.contains(&format!(" {those} still at work (")))
 }
 
 /// What a start (and an adoption) is told when the panes it keeps open, finished ones and all, fill the second ceiling (`open_ceiling`).
@@ -12139,7 +12145,8 @@ sleep 6
         assert_eq!(server.pane(192).and_then(|pane| pane.parent()), None);
         // 190 has 191 under it, and one is all that this setting lets it have.
         let said = server.adopt(192, 190, &settings(2, 1)).unwrap_err();
-        assert!(said.contains("pane 190 already started 1 agents") && said.contains("`orchestration.max_children`"), "{said}");
+        // Mended to the new fact: a count of one takes the one form, `1 agent that is still at work`, and not `1 agents`.
+        assert!(said.contains("pane 190 already started 1 agent that is still at work") && said.contains("`orchestration.max_children`"), "{said}");
         assert_eq!(server.adopt(192, 190, &settings(2, 2)), Ok(()));
         assert!(other.wait_for(within, |reply| matches!(reply, Reply::Parent { pane: 192, parent: Some(190) }).then_some(())).is_some());
         assert_eq!(server.pane(192).and_then(|pane| pane.parent()), Some(190));
@@ -12242,7 +12249,8 @@ sleep 6
         let kinds = |pane: u32| server.feed_of(pane).iter().map(|event| (event.pane, event.kind)).collect::<Vec<_>>();
 
         let said = server.adopt(215, 214, &caps(1, 1)).unwrap_err();
-        assert!(said.starts_with("refused:") && said.contains("pane 214 already started 1 agents") && said.contains("`orchestration.max_children`"), "{said}");
+        // Mended to the new fact: a count of one takes the one form, `1 agent that is still at work`, and not `1 agents`.
+        assert!(said.starts_with("refused:") && said.contains("pane 214 already started 1 agent that is still at work") && said.contains("`orchestration.max_children`"), "{said}");
         // Nothing moved: it is under 213 as it was, nobody was told it had a new parent, and neither feed changed.
         assert_eq!(server.pane(215).and_then(|pane| pane.parent()), Some(213));
         assert_eq!(kinds(213), [(215, FeedKind::Started)]);

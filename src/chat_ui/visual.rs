@@ -268,12 +268,11 @@ fn make(kind: Visual, code: &str, colors: Option<&mermaid::Colors>) -> Preview {
     }
 }
 
-/// What the head of a table says: how many rows (with a plus where the table was cut) and how many columns, `2 rows · 3 columns`.
+/// What the head of a table says: how many rows (with a plus where the table was cut, as every cut count says it: `diff::at_least`) and how many columns, `2 rows · 3 columns`.
 pub(super) fn about_words(rows: usize, cut: bool, columns: usize) -> String {
-    let more = if cut { "+" } else { "" };
     format!(
         "{} \u{b7} {}",
-        tr_n!(rows, "{count}{more} row", "{count}{more} rows", count = crate::diff::thousands(rows), more = more),
+        tr_n!(if cut { usize::MAX } else { rows }, "{count} row", "{count} rows", count = crate::diff::at_least(rows, cut)),
         tr_n!(columns, "{count} column", "{count} columns", count = crate::diff::thousands(columns))
     )
 }

@@ -288,7 +288,7 @@ impl Engine {
                     self.put(out, &format!("  {shown}\n"));
                 }
                 if lines.len() > MOST_PLAN {
-                    let more = self.look.dim(&format!("  \u{2026} {} more lines", lines.len() - MOST_PLAN));
+                    let more = self.look.dim(&format!("  \u{2026} {}", crate::figures::counted_en(lines.len() - MOST_PLAN, "more line", "more lines")));
                     self.put(out, &format!("{more}\n"));
                 }
                 if !steps.is_empty() {

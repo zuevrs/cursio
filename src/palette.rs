@@ -6707,10 +6707,14 @@ fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<Stri
             (tr!("Words of three letters or more").to_string(), None)
         }
         Narrow::Words => (tr!("No Thread says these words").to_string(), None),
-        Narrow::Files if !typed => (
-            tr_n!(one.sources.files.len(), "{n} file in this project", "{n} files in this project"),
-            Some(tr!("Type part of a name").to_string()),
-        ),
+        Narrow::Files if !typed => {
+            // A project that fills the list has more files than it names: the count says `100,000+`, and its noun is the many form.
+            let (files, cut) = (one.sources.files.len(), crate::disk::index_is_full(one.sources.files.len()));
+            (
+                tr_n!(if cut { usize::MAX } else { files }, "{at} file in this project", "{at} files in this project", at = crate::diff::at_least(files, cut)),
+                Some(tr!("Type part of a name").to_string()),
+            )
+        }
         // Nothing typed, so nothing was looked for: it is not that nothing matches, there is nothing to list yet.
         Narrow::Agents if !typed => (tr!("No agents or sessions to show yet").to_string(), None),
         // Words typed and nothing found while a read is not done: the rows that it will bring are not there yet, and it is not yet that nothing matches.

@@ -266,7 +266,7 @@ fn command_one_file(verb: &str, which: Which, folder: &Path, dry: bool) -> (Vec<
             let older = text.is_some();
             if dry {
                 let lines = which.source().lines().count();
-                return (vec![format!("would write {place}: {lines} lines (nothing was written)")], None);
+                return (vec![format!("would write {place}: {} (nothing was written)", crate::figures::counted_en(lines, "line", "lines"))], None);
             }
             if let Err(error) = write(&path, which.source()) {
                 return (Vec::new(), Some(crate::io_words::cannot("write", path.display(), &error)));

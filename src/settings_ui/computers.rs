@@ -1905,7 +1905,7 @@ impl SettingsView {
         let show_values = matches!(state, MeterState::Live(_) | MeterState::Stale);
         let fmt_pct = |val: Option<f32>| -> String {
             match val.filter(|_| show_values) {
-                Some(pct) => format!("{}%", pct.round() as i64),
+                Some(pct) => format!("{}%", crate::figures::percent_shown(f64::from(pct))),
                 None => "\u{2014}".to_string(),
             }
         };
@@ -1946,7 +1946,7 @@ impl SettingsView {
         let one_meter = |label: &'static str, value: Option<f32>, bars: Vec<Option<f32>>| -> Div {
             let shown = value.filter(|_| show_values);
             let value_words = match shown {
-                Some(pct) => format!("{:>3}%", (pct.clamp(0.0, 100.0).round() as i64)),
+                Some(pct) => format!("{:>3}%", crate::figures::percent_shown(f64::from(pct))),
                 None => "\u{2014}".to_string(),
             };
             let value_color = match shown {

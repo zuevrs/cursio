@@ -14,7 +14,7 @@ const MOST: usize = 9;
 
 /// What a badge says of `count` things.
 pub(super) fn words(count: usize) -> String {
-    if count > MOST { format!("{MOST}+") } else { count.to_string() }
+    crate::diff::at_least(count.min(MOST), count > MOST)
 }
 
 /// The badge: a round fill of the colour of what waits for a person, with the ink of a fill on it and the number in it.

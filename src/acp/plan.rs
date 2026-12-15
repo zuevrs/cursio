@@ -314,9 +314,9 @@ impl Glance {
     }
 }
 
-/// What a cost is in a line: dollars and cents, and `<$0.01` for what a cent would round to nothing.
+/// What a cost is in a line, as everywhere else money is said (`figures::money_words`): dollars and cents, and `<$0.01` for what a cent would round to nothing, and for a cost that was said as none.
 fn cost_words(micros: u64) -> String {
-    if micros < 10_000 { "<$0.01".to_string() } else { format!("${:.2}", micros as f64 / 1_000_000.0) }
+    crate::figures::money_words(micros.max(1) as f64 / 1_000_000.0, Some("$"), "")
 }
 
 /// omp's own words for how hard a model thinks (`--thinking`): what may follow the colon after a model's id in a record, and is no part of the model.
@@ -359,7 +359,7 @@ fn glance_of(record: &Value) -> Option<Glance> {
             .filter(|cost| cost.is_finite() && *cost > 0.0)
             .map(|cost| (cost * 1_000_000.0).round() as u64),
         context: whole(record, "contextTokens").filter(|tokens| *tokens > 0),
-        percent: record.get("completionPercent").and_then(Value::as_f64).filter(|percent| percent.is_finite() && *percent >= 0.0).map(|percent| percent.min(100.0).round() as u8),
+        percent: record.get("completionPercent").and_then(Value::as_f64).filter(|percent| percent.is_finite() && *percent >= 0.0).map(crate::figures::percent_shown),
         retry: record.get("retryState").and_then(|state| whole(state, "attempt")).filter(|attempt| *attempt > 0),
         words_left_out: 0,
     };

@@ -488,6 +488,7 @@ pub(crate) fn say_limits(gather: &mut Gather, long: usize, cut: bool) {
         gather.note(format!("The file is longer than {LINES} lines, and only those are read"));
     }
     if long > 0 {
-        gather.note(format!("{long} lines are longer than {LINE} characters and are not read"));
+        let (lines, are) = if long == 1 { ("line", "is") } else { ("lines", "are") };
+        gather.note(format!("{} {lines} {are} longer than {LINE} characters and {are} not read", crate::diff::thousands_en(long)));
     }
 }

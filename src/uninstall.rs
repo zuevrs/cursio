@@ -831,32 +831,16 @@ fn measure(folder: &Path, most: usize) -> (u64, bool) {
     (bytes, true)
 }
 
-/// `812 B`, `3.2 KB`, `212 MB`, `1.4 GB`: the units of Finder, thousands.
-pub fn size_words(bytes: u64) -> String {
-    if bytes < 1000 {
-        return format!("{bytes} B");
-    }
-    let mut value = bytes as f64 / 1000.0;
-    let mut unit = 0;
-    // The figure is said with no decimal from 99.95 (one decimal would round it up to `100.0`) and the unit is the next from 999.5 (no decimal would round it up to `1000`).
-    while value >= 999.5 && unit < 3 {
-        value /= 1000.0;
-        unit += 1;
-    }
-    let name = ["KB", "MB", "GB", "TB"][unit];
-    if value >= 99.95 { format!("{value:.0} {name}") } else { format!("{value:.1} {name}") }
+/// The size of a folder as it is said beside its name. `size_words` is the ladder of `figures` that Storage reads the same bytes by: the window's own, or the English one for the line that the command prints.
+fn folder_size_words(folder: &Path, size_words: fn(u64) -> String) -> String {
+    size_said(measure(folder, MOST_ENTRIES), size_words)
 }
 
-/// The size of a folder as it is said beside its name.
-fn folder_size_words(folder: &Path) -> String {
-    size_said(measure(folder, MOST_ENTRIES))
-}
-
-/// What `measure` found, in words: a walk that stopped did not see all of it, and says `more than`.
-fn size_said(measured: (u64, bool)) -> String {
+/// What `measure` found, in words: a walk that stopped did not see all of it, and says `at least`, as Storage does of a folder that it did not read to its end.
+fn size_said(measured: (u64, bool), size_words: fn(u64) -> String) -> String {
     match measured {
         (bytes, true) => size_words(bytes),
-        (bytes, false) => format!("more than {}", size_words(bytes)),
+        (bytes, false) => format!("at least {}", size_words(bytes)),
     }
 }
 
@@ -902,6 +886,11 @@ impl Stays {
 /// Each row of `PLACES` that stays, in the order of the table: a folder with its size and the line that removes it, and the rest with how to take it away by hand. It reads the disk
 /// (a walk of each folder that stops after `MOST_ENTRIES`), so a window asks it off its own thread.
 pub fn stays(host: &Host) -> Vec<Stays> {
+    stays_in(host, |bytes| crate::figures::size_words(bytes))
+}
+
+/// `stays` with the sizes said by `size_words`: in the words of the window for its sheet, in English for the command.
+fn stays_in(host: &Host, size_words: fn(u64) -> String) -> Vec<Stays> {
     let mut places = Vec::new();
     for row in PLACES.iter().filter(|row| row.after == After::Stays && (!row.on_a_mac_only || cfg!(target_os = "macos"))) {
         let shown = |folder: &Path| command_link::shown(folder, Some(host.home()));
@@ -909,10 +898,10 @@ pub fn stays(host: &Host) -> Vec<Stays> {
             Place::Spread => Stays { what: row.what, shown: None, size: None, away: row.how.to_string() },
             Place::Folder(of) => {
                 let Some(folder) = of(host).filter(|folder| folder.is_dir()) else { continue };
-                Stays { what: row.what, shown: Some(shown(&folder)), size: Some(folder_size_words(&folder)), away: take_folder_away(&folder) }
+                Stays { what: row.what, shown: Some(shown(&folder)), size: Some(folder_size_words(&folder, size_words)), away: take_folder_away(&folder) }
             }
             Place::App => match host.app.as_deref().filter(|app| app.is_dir()) {
-                Some(app) => Stays { what: row.what, shown: Some(shown(app)), size: Some(folder_size_words(app)), away: app_away().to_string() },
+                Some(app) => Stays { what: row.what, shown: Some(shown(app)), size: Some(folder_size_words(app, size_words)), away: app_away().to_string() },
                 None => Stays { what: row.what, shown: None, size: None, away: app_away().to_string() },
             },
         };
@@ -924,7 +913,7 @@ pub fn stays(host: &Host) -> Vec<Stays> {
 /// Says what stays: each row of `PLACES` that stays, a folder with its size and the line that removes it, and the rest with how to take it away by hand.
 fn say_what_stays(host: &Host, out: &mut dyn Write) {
     let _ = writeln!(out, "\nWhat stays. This command touches none of it:");
-    for place in stays(host) {
+    for place in stays_in(host, |bytes| crate::figures::size_words_in_english(bytes)) {
         let _ = writeln!(out, "  {}", place.title());
         let _ = writeln!(out, "      To take it away: {}", place.away);
     }

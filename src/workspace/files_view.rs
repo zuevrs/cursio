@@ -582,6 +582,7 @@ impl Workspace {
                         .into_any_element()
                 } else {
                     let index = self.files.index.as_ref();
+                    let cut = index.is_some_and(|index| !index.partial && crate::disk::index_is_full(index.files.len()));
                     let mut list = div()
                         .id("files-found")
                         .flex_1()
@@ -610,7 +611,7 @@ impl Workspace {
                                 .pb(px(4.0))
                                 .text_size(px(11.0))
                                 .text_color(theme.text_faint)
-                                .child(SharedString::from(found_said(self.files.found.len(), self.files.found_all, reading))),
+                                .child(SharedString::from(found_said(self.files.found.len(), self.files.found_all, reading, cut))),
                             || "files-count".to_string(),
                         ))
                         .child(widgets::scrolling(list, &self.files.results))
@@ -1007,13 +1008,15 @@ impl Workspace {
 
 /// What the line above the rows of what was found says: how many files go with what was typed, that the rows are the best of
 /// more, and that the rest of the project is still being read.
-fn found_said(shown: usize, all: usize, reading: bool) -> String {
-    let files = |count: usize| tr_n!(count, "{count} file", "{count} files", count = crate::diff::thousands(count));
-    let (shown_said, all_said) = (crate::diff::thousands(shown), crate::diff::thousands(all));
+fn found_said(shown: usize, all: usize, reading: bool, cut: bool) -> String {
+    // Of a list that is as long as it gets (`disk::index_is_full`) what was found is at least that many (`4,213+`), and the noun is the many form.
+    let form = |count: usize| if cut { usize::MAX } else { count };
+    let files = |count: usize| tr_n!(form(count), "{count} file", "{count} files", count = crate::diff::at_least(count, cut));
+    let (shown_said, all_said) = (crate::diff::thousands(shown), crate::diff::at_least(all, cut));
     match (shown < all, reading) {
         (false, false) => files(all),
         // The noun goes with the whole, so it is the whole that picks the form (`of 1,021 files` is `из 1 021 файла` in Russian).
-        (true, false) => tr_n!(all, "The best {shown_said} of {n} file", "The best {shown_said} of {n} files", shown_said = shown_said, n = all_said),
+        (true, false) => tr_n!(form(all), "The best {shown_said} of {n} file", "The best {shown_said} of {n} files", shown_said = shown_said, n = all_said),
         (false, true) => tr_f!("{files} so far \u{b7} reading the rest\u{2026}", files = files(all)),
         (true, true) => tr_f!("The best {shown_said} of {all_said} so far \u{b7} reading the rest\u{2026}", shown_said = shown_said, all_said = all_said),
     }
@@ -1025,23 +1028,42 @@ mod tests {
 
     #[test]
     fn the_best_of_more_files_take_their_noun_from_the_total_in_each_language() {
-        crate::testkit::small::the_noun_follows_the_count(|all| found_said(1, all, false), &[2, 5, 11, 21, 22, 31]);
+        crate::testkit::small::the_noun_follows_the_count(|all| found_said(1, all, false, false), &[2, 5, 11, 21, 22, 31]);
     }
 
     #[test]
     fn the_line_over_what_was_found_counts_them_and_says_when_they_are_the_best_of_more_or_not_all_there_is() {
-        assert_eq!(found_said(1, 1, false), "1 file");
-        assert_eq!(found_said(12, 12, false), "12 files");
+        assert_eq!(found_said(1, 1, false, false), "1 file");
+        assert_eq!(found_said(12, 12, false, false), "12 files");
         // Mended to the new fact of b205 over this line: it pinned `The best 200 of 1432 files`; a count from 1,000 has its thousands told apart,
         // as every count of the window has.
-        assert_eq!(found_said(200, 1432, false), "The best 200 of 1,432 files");
-        assert_eq!(found_said(1432, 1432, false), "1,432 files");
-        assert_eq!(found_said(200, 1432, true), "The best 200 of 1,432 so far \u{b7} reading the rest\u{2026}");
-        assert_eq!(found_said(1432, 1432, true), "1,432 files so far \u{b7} reading the rest\u{2026}");
-        assert_eq!(found_said(200, 999, false), "The best 200 of 999 files");
-        assert_eq!(found_said(3, 3, true), "3 files so far \u{b7} reading the rest\u{2026}");
-        assert_eq!(found_said(1, 1, true), "1 file so far \u{b7} reading the rest\u{2026}");
-        assert_eq!(found_said(200, 900, true), "The best 200 of 900 so far \u{b7} reading the rest\u{2026}");
+        assert_eq!(found_said(200, 1432, false, false), "The best 200 of 1,432 files");
+        assert_eq!(found_said(1432, 1432, false, false), "1,432 files");
+        assert_eq!(found_said(200, 1432, true, false), "The best 200 of 1,432 so far \u{b7} reading the rest\u{2026}");
+        assert_eq!(found_said(1432, 1432, true, false), "1,432 files so far \u{b7} reading the rest\u{2026}");
+        assert_eq!(found_said(200, 999, false, false), "The best 200 of 999 files");
+        assert_eq!(found_said(3, 3, true, false), "3 files so far \u{b7} reading the rest\u{2026}");
+        assert_eq!(found_said(1, 1, true, false), "1 file so far \u{b7} reading the rest\u{2026}");
+        assert_eq!(found_said(200, 900, true, false), "The best 200 of 900 so far \u{b7} reading the rest\u{2026}");
+    }
+
+    /// A list that is as long as it gets may be the start of a bigger project, so what is found in it is at least that many: it takes the plus of every count that is cut, and the noun of the many form,
+    /// for one found as for a hundred thousand.
+    #[test]
+    fn what_is_found_in_a_list_that_is_as_long_as_it_gets_is_at_least_that_many_in_each_language() {
+        for (shown, all, reading, words) in [
+            (100_000, 100_000, false, "100,000+ files"),
+            (200, 100_000, false, "The best 200 of 100,000+ files"),
+            (1, 1, false, "1+ files"),
+            (12, 12, true, "12+ files so far \u{b7} reading the rest\u{2026}"),
+            (200, 4_213, true, "The best 200 of 4,213+ so far \u{b7} reading the rest\u{2026}"),
+        ] {
+            assert_eq!(found_said(shown, all, reading, true), words, "{shown} of {all}, reading {reading}");
+        }
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        for (shown, all, words) in [(100_000, 100_000, "100\u{a0}000+ файлов"), (2, 21, "Лучшие 2 из 21+ файлов"), (1, 1, "1+ файлов")] {
+            assert_eq!(found_said(shown, all, false, true), words, "{shown} of {all}");
+        }
     }
 
     /// After `из` the whole count is in the genitive, so the noun takes the form of the total: one for a total that ends in 1 (and not in 11), the other for every other total.
@@ -1056,7 +1078,7 @@ mod tests {
             (21, 22, "Лучшие 21 из 22 файлов"),
             (200, 1_001, "Лучшие 200 из 1\u{a0}001 файла"),
         ] {
-            assert_eq!(found_said(shown, all, false), words, "{shown} of {all}");
+            assert_eq!(found_said(shown, all, false, false), words, "{shown} of {all}");
         }
     }
 

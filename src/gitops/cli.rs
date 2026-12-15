@@ -933,7 +933,7 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             line.rest()?;
             let base = base_standing(root)?;
             let text = match &base {
-                Some(base) if base.behind > 0 => format!("{} ({} commits ahead of this branch)\n", base.name, base.behind),
+                Some(base) if base.behind > 0 => format!("{} ({} ahead of this branch)\n", base.name, crate::figures::counted_en(base.behind, "commit", "commits")),
                 Some(base) => format!("{}\n", base.name),
                 None => "this branch has no base to tell\n".to_string(),
             };

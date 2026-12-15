@@ -421,12 +421,12 @@ fn iterm_profile(profile: &Plist, out: &mut Imported, spaces: &mut Vec<String>) 
         _ => 0,
     };
     if mappings > 0 {
-        out.keybinds_note.push(format!("{mappings} key mappings of the profile: Cursio's keys are in Settings, Shortcuts"));
+        out.keybinds_note.push(format!("{} of the profile: Cursio's keys are in Settings, Shortcuts", crate::figures::counted_en(mappings, "key mapping", "key mappings")));
     }
     if let Some(Plist::Array(triggers)) = get("Triggers")
         && !triggers.is_empty()
     {
-        out.skip(format!("{} triggers", triggers.len()), "Cursio has nothing like iTerm2's triggers");
+        out.skip(crate::figures::counted_en(triggers.len(), "trigger", "triggers"), "Cursio has nothing like iTerm2's triggers");
     }
 }
 
@@ -696,7 +696,7 @@ pub fn parse_terminal(xml: &str, decode: &dyn Fn(&[u8]) -> Option<String>) -> Re
     }
     if !undecoded.is_empty() {
         out.skip(
-            format!("{} colours or fonts of the profile ({})", undecoded.len(), undecoded.iter().take(4).cloned().collect::<Vec<_>>().join(", ")),
+            format!("{} of the profile ({})", crate::figures::counted_en(undecoded.len(), "colour or font", "colours or fonts"), undecoded.iter().take(4).cloned().collect::<Vec<_>>().join(", ")),
             "they are archived by macOS in a form that plutil could not turn into text here",
         );
     }
@@ -800,7 +800,8 @@ mod tests {
         assert_eq!(imported.opacity, Some(0.75));
         assert_eq!(imported.shell.as_deref(), Some("/bin/fish"));
         assert!(imported.keybinds_note[0].starts_with("2 key mappings"));
-        assert!(imported.skipped.iter().any(|skipped| skipped.what == "1 triggers"));
+        // Mended to the new fact: one trigger is `1 trigger`, and no longer `1 triggers`.
+        assert!(imported.skipped.iter().any(|skipped| skipped.what == "1 trigger"));
     }
 
     #[test]

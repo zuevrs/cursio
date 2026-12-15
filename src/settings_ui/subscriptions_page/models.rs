@@ -135,6 +135,13 @@ pub(super) fn tokens_tip(place: Option<&str>) -> (String, String) {
     )
 }
 
+/// What the page says under the figures when the days are not whole from their first (`Spend::from`): the agents whose use only Cursio keeps are counted from the day, `Nov 12`.
+pub(super) fn counted_from(day: i64) -> String {
+    let (_, month, date) = crate::zone::civil_from_days(day);
+    let day = tr_f!("{month} {date}", month = crate::schedule_words::short_month(month), date = date);
+    tr_f!("Agents that keep no record of their own are counted from {day}", day = day)
+}
+
 /// The caption over the figure of all the days: `Last 7 days`.
 pub(super) fn last_days(days: usize) -> String {
     // words-allow: the length of the usage window (7 or 30 days), not how long ago anything was
@@ -145,6 +152,15 @@ pub(super) fn last_days(days: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The day that the note names is the calendar day of the number that `Spend::from` holds (day 20,000 was the fourth of October 2024), and the note is written in each language of the window.
+    #[test]
+    fn the_note_of_a_cut_names_the_calendar_day_of_the_day_number() {
+        assert!(counted_from(20_000).ends_with("Oct 4"), "{}", counted_from(20_000));
+        assert!(counted_from(20_030).ends_with("Nov 3"), "{}", counted_from(20_030));
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        assert!(counted_from(20_030).ends_with("3 ноября"), "{}", counted_from(20_030));
+    }
 
     #[test]
     fn the_money_line_begins_with_a_capital_and_ends_with_how_it_would_be_paid() {

@@ -2160,9 +2160,10 @@ pub fn still_dot_in(size: f32, colour: gpui_kit::Hsla) -> Div {
 }
 
 /// How far something has come, as a ring of this size: `percent` of it is drawn in `color`, clockwise from the top, over a faint
-/// track. The fraction is taken to the nearest five, which are the only rings that are ever made (see `assets`).
-pub fn ring(percent: u32, size: f32, color: gpui_kit::Hsla) -> gpui_kit::Svg {
-    let step = (percent.min(100) + 2) / 5 * 5;
+/// track. The fraction is taken to the nearest five, which are the only rings that are ever made (see `assets`), and the full ring is the whole only
+/// and the empty one none only (`figures::ring_step`).
+pub fn ring(percent: f64, size: f32, color: gpui_kit::Hsla) -> gpui_kit::Svg {
+    let step = crate::figures::ring_step(percent);
     gpui_kit::svg().path(SharedString::from(format!("cursio/ring-{step}.svg"))).size(px(size)).flex_none().text_color(color)
 }
 

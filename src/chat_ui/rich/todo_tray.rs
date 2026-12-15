@@ -234,7 +234,7 @@ fn row(row: &Row, theme: Theme, mono: &SharedString) -> AnyElement {
 /// what is blocked is left to the ring's colour and to the rows.
 fn head(phases: &[Phase], open: bool, roomy: bool, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let counts = tally(phases);
-    let percent = (counts.done * 100 / counts.total.max(1)) as u32;
+    let percent = counts.done as f64 * 100.0 / counts.total.max(1) as f64;
     let (title, count) = head_words(phases);
     let finished = counts.total > 0 && counts.done == counts.total;
     let dim = dim(theme);

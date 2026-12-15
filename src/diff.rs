@@ -388,7 +388,7 @@ pub fn review_for_agent(comments: &[Comment]) -> String {
         out.push('\n');
     }
     if comments.len() > MOST_COMMENTS {
-        out.push_str(&format!("\n... and {} more comments\n", comments.len() - MOST_COMMENTS));
+        out.push_str(&format!("\n... and {}\n", crate::figures::counted_en(comments.len() - MOST_COMMENTS, "more comment", "more comments")));
     }
     out
 }
@@ -539,7 +539,7 @@ impl Hunk {
             block.push_str(&sent_line(line, &mut cut));
         }
         if self.lines.len() > MOST_SENT {
-            block.push_str(&format!("... and {} more lines\n", self.lines.len() - MOST_SENT));
+            block.push_str(&format!("... and {}\n", crate::figures::counted_en(self.lines.len() - MOST_SENT, "more line", "more lines")));
         }
         fenced(&format!("This change in `{}` (git diff):\n", plain(path, MOST_SENT_LINE)), block, cut)
     }

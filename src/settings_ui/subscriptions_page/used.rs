@@ -37,7 +37,7 @@ pub(super) fn day_ink(ago: usize, empty: bool, on: Tone, theme: &Theme) -> Hsla 
 pub(super) fn spent_said(config: &crate::config::Config, kinds: &sessions::Kinds) -> String {
     let tokens = crate::chat::compact(kinds.total());
     match kinds.cost(config.usage.prices()) {
-        Some(cost) => format!("{tokens} \u{b7} {}{cost:.2}", config.usage.currency),
+        Some(cost) => format!("{tokens} \u{b7} {}", crate::figures::money_words(cost, Some(&config.usage.currency), "")),
         None => tokens,
     }
 }
@@ -61,6 +61,10 @@ pub(super) fn sections(subs: &Subs, spent: &Spent, config: &crate::config::Confi
     );
     if let Some((worth, tip)) = words::cost_per_use(spend, &rows, sessions::wall_now()) {
         out.push(cost_row(worth, tip, theme));
+    }
+    // A cap on what is kept left out the days before this one: the figures above are not whole before it, and the page says so.
+    if let Some(day) = spend.from {
+        out.push(note("card-usage-counted-from", words::counted_from(day), theme));
     }
     out.push(div().flex_none().w_full().h(px(6.0)).into_any_element());
     out.push(chart(spend, &said, CHART_H, theme));
@@ -286,6 +290,9 @@ fn more_row(name: &'static str, all: bool, more: usize, flag: fn(&mut Subs) -> &
     )
     .into_any_element()
 }
+
+#[cfg(test)]
+mod money_tests;
 
 #[cfg(test)]
 mod tests {

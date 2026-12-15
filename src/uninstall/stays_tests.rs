@@ -8,6 +8,11 @@ use super::steps_tests::world;
 use super::*;
 use crate::testkit::scratch::Scratch;
 
+/// The English ladder of `figures`, which is how the line that the command prints says a size.
+fn english(bytes: u64) -> String {
+    crate::figures::size_words_in_english(bytes)
+}
+
 fn write_bytes(path: &Path, count: usize) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, vec![b'x'; count]).unwrap();
@@ -18,29 +23,6 @@ fn stays(host: &Host) -> String {
     let mut out = Vec::new();
     say_what_stays(host, &mut out);
     String::from_utf8(out).unwrap()
-}
-
-#[test]
-fn sizes_are_said_in_thousands_as_the_finder_says_them() {
-    for (bytes, words) in [
-        (0, "0 B"),
-        (999, "999 B"),
-        (1000, "1.0 KB"),
-        (1500, "1.5 KB"),
-        (99_949, "99.9 KB"),
-        // A size that rounds up to the next figure or the next unit is said as that, not as `100.0 KB` or `1000 KB`.
-        (99_950, "100 KB"),
-        (100_000, "100 KB"),
-        (999_499, "999 KB"),
-        (999_500, "1.0 MB"),
-        (99_950_000, "100 MB"),
-        (999_999_999, "1.0 GB"),
-        (212_000_000, "212 MB"),
-        (1_400_000_000, "1.4 GB"),
-        (2_500_000_000_000, "2.5 TB"),
-    ] {
-        assert_eq!(size_words(bytes), words, "{bytes}");
-    }
 }
 
 #[test]
@@ -67,9 +49,10 @@ fn a_folder_is_the_bytes_of_its_files_with_links_not_followed_and_a_walk_that_st
     }
     let (bytes, whole) = measure(folder, 2);
     assert!(!whole && bytes <= 20, "{bytes} {whole}");
-    assert_eq!(folder_size_words(folder), "50 B");
-    assert_eq!(size_said((1500, false)), "more than 1.5 KB");
-    assert_eq!(size_said((1500, true)), "1.5 KB");
+    assert_eq!(folder_size_words(folder, english), "50 B");
+    // Mended to the new fact over this line: it pinned `more than 1.5 KB`; a folder that was not read to its end says `at least`, the words of Storage.
+    assert_eq!(size_said((1500, false), english), "at least 1.5 KB");
+    assert_eq!(size_said((1500, true), english), "1.5 KB");
     // A folder that is not there holds nothing.
     assert_eq!(measure(&folder.join("nothing"), 10), (0, true));
 }
@@ -86,7 +69,8 @@ fn what_stays_names_each_row_that_stays_with_the_size_of_each_folder_and_the_lin
     // A folder: its name, its size, and the line that removes it (the path whole, in quotes).
     assert!(said.contains(&format!("  Your settings and plugins: ~/.config/cursio (1.5 KB)\n      To take it away: rm -r '{}'\n", host.settings.display())), "{said}");
     let state = PLACES.iter().find(|row| row.key == "state").unwrap().what;
-    assert!(said.contains(&format!("  {state}: {} (2.0 MB)\n      To take it away: rm -r '{}'\n", host.data.display(), host.data.display())), "{said}");
+    // Mended to the new fact: a size is on the ladder that Storage reads it by, 1,024 apart, so 2,000,000 bytes are `1.9 MB` and no longer the `2.0 MB` of thousands.
+    assert!(said.contains(&format!("  {state}: {} (1.9 MB)\n      To take it away: rm -r '{}'\n", host.data.display(), host.data.display())), "{said}");
     // The app is named with its size, and is not given a line that deletes it.
     assert!(said.contains("The app: ") && said.contains("Cursio.app"), "{said}");
     assert!(said.contains(&format!("      To take it away: {}\n", app_away())), "{said}");
@@ -95,6 +79,26 @@ fn what_stays_names_each_row_that_stays_with_the_size_of_each_folder_and_the_lin
     for row in PLACES.iter().filter(|row| row.after == After::Stays && matches!(row.place, Place::Spread) && (!row.on_a_mac_only || cfg!(target_os = "macos"))) {
         assert!(said.contains(&format!("  {}\n      To take it away: {}\n", row.what, row.how)), "the row `{}` is not said:\n{said}", row.key);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_same_bytes_read_the_same_in_what_stays_as_in_storage() {
+    // 2,000,000 bytes are `1.9 MB` on the ladder of Storage and `2.0 MB` on a ladder of thousands: the two readings of one folder must be one.
+    let (_scratch, host, _link) = world("uninstall-stays-ladder");
+    write_bytes(&host.data.join("logs").join("server.log"), 2_000_000);
+    let state = PLACES.iter().find(|row| row.key == "state").unwrap().what;
+    let sheet = super::stays(&host);
+    let sized = sheet.iter().find(|place| place.what == state).and_then(|place| place.size.clone());
+    assert_eq!(sized, Some(crate::figures::size_words(2_000_000_u64)), "the sheet of the window");
+    assert_eq!(sized.as_deref(), Some("1.9 MB"));
+    // Said in Russian, the sheet reads the same bytes as Storage does, in the language of the window.
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let sheet = super::stays(&host);
+    let sized = sheet.iter().find(|place| place.what == state).and_then(|place| place.size.clone());
+    assert_eq!(sized, Some(crate::figures::size_words(2_000_000_u64)), "the sheet of the window, in Russian");
+    // The command prints English whatever the window speaks.
+    assert!(stays(&host).contains(&format!("{state}: {} (1.9 MB)", host.data.display())));
 }
 
 #[cfg(unix)]

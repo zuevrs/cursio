@@ -118,12 +118,13 @@ fn a_start_that_cannot_work_answers_at_once_closes_the_dead_pane_and_max_childre
         max_tab_panes: 8,
         ..Default::default()
     };
+    // Mended to the new fact (the count of one takes the one form: `1 agent that is`, not `1 agents that are`).
     // Mended to the new fact (fix92, t1): the cap counts the helpers at work, and its refusal says which kind counts and names the key; it no
     // longer tells the Manager to close a helper, because a finished one takes no place of it. `pane_close` is in the words of the second
     // ceiling, which finished helpers that are kept open fill.
     let refused = crate::server::check_orchestration_caps(&orch, &relations, Some(1)).unwrap_err();
     assert!(
-        refused.contains("pane 1 already started 1 agents that are still at work")
+        refused.contains("pane 1 already started 1 agent that is still at work")
             && refused.contains("finished")
             && refused.contains("`orchestration.max_children`"),
         "max_children refusal must say that helpers at work are counted, and name the key: {refused}"

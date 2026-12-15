@@ -42,3 +42,17 @@ fn words_that_find_nothing_while_a_read_is_not_done_say_what_is_read_and_not_tha
     assert_eq!(nothing_in_one(&one, Narrow::All, "").0, nothing);
     assert_eq!(nothing_in_one(&one, Narrow::Files, "main").0, reading);
 }
+
+/// The count of the files of a project is made from a list that stops at `disk::INDEXED`: a list that is as long as it gets is at least that many, as every cut count says, and the noun is the many form then.
+#[test]
+fn the_count_of_the_files_of_a_project_is_a_least_where_its_list_is_as_long_as_it_gets_in_each_language() {
+    let said = |count: usize| nothing_in_one(&one_with(&vec!["a.rs"; count], "", ""), Narrow::Files, "").0;
+    let most = crate::disk::INDEXED;
+    assert_eq!(said(1), "1 file in this project");
+    assert_eq!(said(2), "2 files in this project");
+    assert_eq!(said(most - 1), "99,999 files in this project");
+    assert_eq!(said(most), "100,000+ files in this project");
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    assert_eq!(said(21), "Файлов в этом проекте: 21");
+    assert_eq!(said(most), "Файлов в этом проекте: 100\u{a0}000+");
+}

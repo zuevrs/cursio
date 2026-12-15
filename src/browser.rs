@@ -853,7 +853,7 @@ fn page_text(raw: &str, max: usize) -> String {
 /// What `wait` with nothing to wait for does, and says it did.
 fn plain_wait(seconds: u64) -> (Duration, String) {
     let seconds = seconds.min(60);
-    (Duration::from_secs(seconds), format!("waited {seconds} seconds"))
+    (Duration::from_secs(seconds), format!("waited {}", crate::figures::counted_en(seconds, "second", "seconds")))
 }
 
 /// What a `wait` that ran out says it was waiting for: the text that did not come, the text that did not go, or both, so that the one who
@@ -867,9 +867,9 @@ fn ran_out_words(text: Option<&str>, gone: Option<&str>, there: bool, away: bool
         lacking.push(format!("\"{}\" did not go away", crate::graphemes::head(gone, 60)));
     }
     if lacking.is_empty() {
-        return format!("not there after {seconds} seconds");
+        return format!("not there after {}", crate::figures::counted_en(seconds, "second", "seconds"));
     }
-    format!("{} after {seconds} seconds", lacking.join(" and "))
+    format!("{} after {}", lacking.join(" and "), crate::figures::counted_en(seconds, "second", "seconds"))
 }
 
 /// The roles that something can be done with.

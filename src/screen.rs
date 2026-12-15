@@ -1300,9 +1300,10 @@ fn type_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     }
     let (app, delivery) = keyboard_target(sys, &args, &only, "type")?;
     let count = text.chars().count();
-    sys.note(&format!("type {count} characters, to {app}"));
+    let characters = crate::figures::counted_en(count, "character", "characters");
+    sys.note(&format!("type {characters}, to {app}"));
     sys.type_text(&text, delivery)?;
-    Ok((0, format!("typed {count} characters, to {app}\n")))
+    Ok((0, format!("typed {characters}, to {app}\n")))
 }
 
 fn key_command(sys: &mut impl Desktop, rest: &[String]) -> Done {

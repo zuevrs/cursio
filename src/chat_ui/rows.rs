@@ -2812,7 +2812,7 @@ pub(super) fn step_is_at_work(status: StepStatus, plan_at_work: bool) -> bool {
 pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let done = steps.iter().filter(|step| step.status == StepStatus::Done).count();
-    let percent = (done * 100 / steps.len().max(1)) as u32;
+    let percent = done as f64 * 100.0 / steps.len().max(1) as f64;
     let key = format!("plan-{ix}");
     // The plan of the turn that goes on is the one at work: it is open while it has steps to take. The plans before it, and this one once its turn
     // has ended, are a line each (a person can still open them).

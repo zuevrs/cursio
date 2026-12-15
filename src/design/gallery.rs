@@ -138,7 +138,7 @@ fn tile(theme: &Theme, product: Product, size: f32, mark: Mark) -> Div {
     };
     let tile = widgets::brand_tile(size, Tint::from(crate::mark::auto_rgb(key)), face, ring, *theme);
     match mark {
-        Mark::Spin(colour) => tile.child(div().absolute().top(px(-5.0)).right(px(-5.0)).child(widgets::ring(33, 12.0, colour))),
+        Mark::Spin(colour) => tile.child(div().absolute().top(px(-5.0)).right(px(-5.0)).child(widgets::ring(33.0, 12.0, colour))),
         _ => tile,
     }
 }

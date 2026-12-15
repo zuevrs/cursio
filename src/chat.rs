@@ -1242,7 +1242,7 @@ pub(crate) fn compact(count: u64) -> String {
 }
 
 impl Cost {
-    /// `$0.31`, or `1.50 CAD` where the sign of the currency is not known; nothing where there was no cost to speak of.
+    /// `$0.31`, or `1.50 CAD` where the sign of the currency is not known, and `$1,284` from a hundred on, as the Usage page says it (`figures::money_words`); nothing where there was no cost to speak of.
     pub fn words(&self) -> Option<String> {
         let sign = match self.currency.to_ascii_uppercase().as_str() {
             "USD" => Some("$"),
@@ -1259,14 +1259,7 @@ impl Cost {
     }
 
     fn said(amount: f64, sign: Option<&str>, currency: &str) -> Option<String> {
-        if !amount.is_finite() || amount <= 0.0 {
-            return None;
-        }
-        let (less, amount) = if amount < 0.01 { ("<", 0.01) } else { ("", amount) };
-        Some(match sign {
-            Some(sign) => format!("{less}{sign}{amount:.2}"),
-            None => format!("{less}{amount:.2} {currency}"),
-        })
+        (amount.is_finite() && amount > 0.0).then(|| crate::figures::money_words(amount, sign, currency))
     }
 }
 
@@ -1291,6 +1284,12 @@ impl Usage {
     pub fn words(&self) -> Option<String> {
         let parts: Vec<String> = [self.context_words(), self.cost.as_ref().and_then(Cost::words)].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+    }
+
+    /// How far the ring of the context is drawn, to the fraction of a percent that `ring_percent` cuts off: `0.4` for a context that holds something and is less than a percent of its window, which is a sliver
+    /// of a ring and not an empty one, and `99.6` for one that has room, which is not a full ring (`figures::ring_step`).
+    pub fn ring_share(&self) -> Option<f64> {
+        (self.counted() && self.size > 0).then(|| self.used as f64 * 100.0 / self.size as f64)
     }
 
     /// The share of the window that the ring of the context draws: only where the agent has counted what its context holds. A window that was named and never counted (Gemini CLI says `used: 0`

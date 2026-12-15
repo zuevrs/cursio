@@ -1824,10 +1824,9 @@ fn plain(value: Option<&Value>) -> String {
 }
 
 /// The number beside the bar of a progress, in whole per cent: the nearest, but never `100%` before the bar is full (`0.996` is `99%`, since the bar is not), and never under nothing or
-/// over the whole. The window and the plain lines of a surface say it with this one function, so that a bar and its words cannot differ.
+/// over the whole (`figures::percent_shown`). The window and the plain lines of a surface say it with this one function, so that a bar and its words cannot differ.
 pub(crate) fn progress_percent(value: f32) -> String {
-    let whole = if value >= 1.0 { 100 } else { ((value.max(0.0) * 100.0).round() as u32).min(99) };
-    format!("{whole}%")
+    format!("{}%", crate::figures::percent_shown(f64::from(value * 100.0)))
 }
 
 fn some_text(text: String) -> Option<String> {

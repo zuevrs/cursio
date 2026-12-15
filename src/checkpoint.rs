@@ -3606,7 +3606,7 @@ fn run_command(sub: &str, cli: &Cli, root: &Path) -> Result<i32> {
                     .collect();
                 say(serde_json::json!({ "title": title, "changes": patches }));
             } else {
-                println!("{title}: {} files", changes.len());
+                println!("{title}: {}", crate::figures::counted_en(changes.len(), "file", "files"));
                 for change in &changes {
                     let only = if change.mode_only() { " (mode only)" } else { "" };
                     match &change.from {

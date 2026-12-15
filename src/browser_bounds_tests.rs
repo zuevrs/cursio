@@ -186,6 +186,14 @@ fn a_wait_with_nothing_to_wait_for_says_how_long_it_waited_and_not_how_long_it_w
 }
 
 #[test]
+fn a_wait_of_one_second_says_second_and_none_says_seconds() {
+    assert_eq!(plain_wait(1).1, "waited 1 second");
+    assert_eq!(plain_wait(0).1, "waited 0 seconds");
+    assert_eq!(ran_out_words(Some("Done"), None, false, true, 1), "\"Done\" did not appear after 1 second");
+    assert_eq!(ran_out_words(None, None, true, true, 1), "not there after 1 second");
+}
+
+#[test]
 fn a_wait_that_ran_out_says_which_of_its_two_conditions_did_not_come_true() {
     assert_eq!(ran_out_words(Some("Done"), None, false, true, 30), "\"Done\" did not appear after 30 seconds");
     assert_eq!(ran_out_words(None, Some("Loading"), true, false, 5), "\"Loading\" did not go away after 5 seconds");

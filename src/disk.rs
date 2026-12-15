@@ -640,6 +640,12 @@ pub fn project_of(dir: &Path, home: Option<&Path>) -> Option<(PathBuf, Option<St
 /// The most files of a project that are looked through by name.
 pub(crate) const INDEXED: usize = 100_000;
 
+/// Whether a list that `index` made is as long as the list gets: the project may have more files than it names, so a count made from it is written with `diff::at_least` (`100,000+`), which is true of a project of
+/// exactly that many too.
+pub(crate) fn index_is_full(listed: usize) -> bool {
+    listed >= INDEXED
+}
+
 /// Whether `root` holds more than a project does: the person's home, and every folder that holds the home (`/Users`, the root of the disk). A walk of it for the names of
 /// its files reads all that the person keeps (the Mail, the Photos, the caches of every program) up to the cap, and on a Mac the folders of Documents, Desktop and Downloads
 /// ask the person for leave in the name of a window that only wanted a list to offer.

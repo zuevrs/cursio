@@ -173,20 +173,9 @@ const WRITE_5M_QUARTERS: u128 = 5;
 const WRITE_1H_QUARTERS: u128 = 8;
 
 /// An amount of money in a few characters: `$0.42`, `$14.20`, and from a hundred dollars on whole dollars, with a comma for the
-/// thousands: `$128`, `$1,284`.
+/// thousands: `$128`, `$1,284`. The spelling is `figures::money_words`, the one that the Thread and the rail say money in too.
 pub fn cost_said(cents: u64) -> String {
-    if cents < 10_000 {
-        return format!("${}.{:02}", cents / 100, cents % 100);
-    }
-    let dollars = (cents / 100 + u64::from(cents % 100 >= 50)).to_string();
-    let mut said = String::with_capacity(dollars.len() + dollars.len() / 3 + 1);
-    for (at, digit) in dollars.chars().enumerate() {
-        if at > 0 && (dollars.len() - at).is_multiple_of(3) {
-            said.push(',');
-        }
-        said.push(digit);
-    }
-    format!("${said}")
+    format!("${}", crate::figures::money_figure(cents))
 }
 
 /// A model's id said short, for a row of a list: `sonnet 5.5`, `opus 4.6`, `haiku 3.5`, `gpt-5-codex`. The date a version ends in

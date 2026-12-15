@@ -416,7 +416,7 @@ const SCROLLBACK_STEPS: [usize; 7] = [1_000, 2_000, 5_000, 10_000, 20_000, 50_00
 
 /// A number of lines, as the setting shows it: `10k`.
 fn lines_shown(lines: usize) -> String {
-    if lines >= 1000 && lines.is_multiple_of(1000) { format!("{}k", lines / 1000) } else { lines.to_string() }
+    if lines >= 1000 && lines.is_multiple_of(1000) { format!("{}k", lines / 1000) } else { crate::diff::thousands(lines) }
 }
 
 /// The card of the list of pages in the settings window: 216, inside the 200 to 240 that Rex Beta holds the divider of its settings window between (`settings_keys/001.c:243152`), so

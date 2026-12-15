@@ -415,7 +415,7 @@ impl SettingsView {
             return div().child(self.live_note(tr!("Reading the GPU\u{2026}")));
         };
         let percent = |share: f32| -> String {
-            let whole = (share * 100.0).round() as i64;
+            let whole = crate::figures::percent_shown(f64::from(share) * 100.0);
             if whole == 0 { "<1%".to_string() } else { format!("{whole}%") }
         };
         let bar = |share: f32| -> Div {
@@ -797,7 +797,7 @@ impl SettingsView {
                 Some(sample) => {
                     out.push_str(&format!("  diagnostics gpu: busy {}\n", sample.busy.map_or("unknown".to_string(), |busy| format!("{busy}%"))));
                     for share in &sample.shares {
-                        out.push_str(&format!("  diagnostics gpu program: {} {}%\n", share.name, (share.share * 100.0).round() as i64));
+                        out.push_str(&format!("  diagnostics gpu program: {} {}%\n", share.name, crate::figures::percent_shown(f64::from(share.share) * 100.0)));
                     }
                 }
             }

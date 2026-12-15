@@ -35,8 +35,8 @@ fn the_budget_of_a_goal_says_what_was_spent_of_what_it_may_and_never_makes_up_wh
 
 #[test]
 fn what_a_thread_cost_is_said_to_the_cent_and_less_than_a_cent_is_said_so() {
-    // (amount, currency, the words).
-    let table: [(f64, &str, Option<&str>); 14] = [
+    // (amount, currency, the words). Mended to the new fact: from a hundred on the cost is in whole units with a comma for the thousands, as the Usage page says it (`$1,235`, no longer `$1234.57`).
+    let table: [(f64, &str, Option<&str>); 17] = [
         (0.0, "USD", None),
         (-1.0, "USD", None),
         (f64::NAN, "USD", None),
@@ -44,7 +44,10 @@ fn what_a_thread_cost_is_said_to_the_cent_and_less_than_a_cent_is_said_so() {
         (0.004, "USD", Some("<$0.01")),
         (0.01, "USD", Some("$0.01")),
         (0.31, "USD", Some("$0.31")),
-        (1234.567, "USD", Some("$1234.57")),
+        (99.994, "USD", Some("$99.99")),
+        (100.0, "USD", Some("$100")),
+        (128.5, "USD", Some("$129")),
+        (1234.567, "USD", Some("$1,235")),
         (12.5, "EUR", Some("\u{20ac}12.50")),
         (3.0, "GBP", Some("\u{a3}3.00")),
         (0.31, "usd", Some("$0.31")),
@@ -57,7 +60,7 @@ fn what_a_thread_cost_is_said_to_the_cent_and_less_than_a_cent_is_said_so() {
         assert_eq!(cost.words().as_deref(), said, "{amount} {currency}");
     }
     // The badge of a card in the rail holds a sum of dollars and spells it as the chip does.
-    for amount in [0.0, 0.004, 0.01, 0.04, 0.31, 1234.567, f64::NAN] {
+    for amount in [0.0, 0.004, 0.01, 0.04, 0.31, 99.994, 128.5, 1234.567, f64::NAN] {
         assert_eq!(Cost::dollars(amount), Cost { amount, currency: "USD".into() }.words(), "{amount}");
     }
 }

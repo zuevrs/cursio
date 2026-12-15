@@ -340,7 +340,7 @@ pub(in crate::chat_ui) fn usage_ring(
     let ground = pane(theme);
     let color = ring_ink(usage.ring_percent().map_or(RingTone::Calm, ring_tone), theme);
     let mark = match usage.ring_percent() {
-        Some(percent) => named(div().flex().items_center().child(widgets::ring(percent.min(100) as u32, super::super::slots::RING, color)), || "chat-context-ring-mark".to_string()).into_any_element(),
+        Some(percent) => named(div().flex().items_center().child(widgets::ring(usage.ring_share().unwrap_or(percent as f64), super::super::slots::RING, color)), || "chat-context-ring-mark".to_string()).into_any_element(),
         None => super::super::cards::chip_words(SharedString::from(words)).text_color(color).into_any_element(),
     };
     // The ring is a control of the card's row, whose chips have no fill at rest and the wash of the pointer's own under it (`Theme::pill_hover`, as the chip of the model has it); its colour says

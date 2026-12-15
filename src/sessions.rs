@@ -2034,9 +2034,19 @@ pub struct Spend {
     pub models: Vec<ByModel>,
     /// How many sessions it is of.
     pub sessions: usize,
+    /// The first day, counted as `today` is, that what is told is whole from, when a cap on what is kept left out the days before it and some of those are days that are told of (`counted_from`).
+    /// None where nothing that is told of was left out.
+    pub from: Option<i64>,
 }
 
 impl Spend {
+    /// Notes that what is told is whole from `day` on, when a day of the days told of comes before it. A day that is no later than the first of them leaves nothing out of what is told, and a day after
+    /// today is today: the days that are told of are whole from the last of them at the soonest.
+    pub fn counted_from(&mut self, day: Option<i64>) {
+        let first = self.today - self.days.len() as i64 + 1;
+        self.from = day.filter(|day| !self.days.is_empty() && *day > first).map(|day| day.min(self.today));
+    }
+
     /// The day of the week of the day `ago` days back, from 0 for Sunday.
     pub fn weekday(&self, ago: usize) -> usize {
         // The first of January 1970 was a Thursday.

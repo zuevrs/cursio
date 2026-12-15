@@ -1,17 +1,13 @@
-//! One count is one writing (b340, fix98 p1). Five places in the program set a number's thousands apart with a comma, each with the same
-//! loop: `diff::thousands` (a `usize`), `chat::grouped` and `chat_checkpoint::grouped` (a `u64`), `import::grouped` and the dollars of
-//! `pricing::cost_said`. `diff::thousands` is the home that has the tests and the most callers, and the two that b340 names went into it. This file keeps
-//! it so: a lint reads the sources for a loop that asks for every third digit and pushes a comma, and finds it in `i18n.rs` once (`diff::thousands` asks it
-//! for the language of the window) and in the files of the table OWED, which are outside the pack and wait; and the one place that said a count with `chat::grouped` and no test of its words, the
-//! handoff brief, has its pin.
+//! Counts and monetary amounts share the grouping loop in `i18n::grouped`. The English formatter used by
+//! `figures::money_figure` and the localized formatter both use it. The source check also recognizes the comma
+//! in the language match, so it must find that loop and only the outstanding copies in `OWED`.
 
 use std::path::{Path, PathBuf};
 
 /// The files that still hold a copy of their own, and what is owed. The table only shrinks: a row goes with its copy, and a row whose file has
 /// no copy any more fails the test, so that whoever mends the file takes the row out.
-const OWED: [(&str, &str); 2] = [
+const OWED: [(&str, &str); 1] = [
     ("src/import.rs", "`pub fn grouped(usize)` has one caller (the Scrollback line of `comes`) and four asserts in `the_time_is_a_file_name`; the file is outside the pack of fix98, which found it as a fourth copy besides the three that b340 names"),
-    ("src/pricing.rs", "`cost_said` sets the thousands of its dollars apart in a loop of its own (`$1,284`); the dollars are a `u64` before they are digits, so `diff::thousands` writes the same words; the file is outside the pack of fix98, which found it as a fifth copy"),
 ];
 
 /// Every `.rs` file under `dir`, in the order of their names.

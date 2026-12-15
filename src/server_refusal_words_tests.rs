@@ -67,7 +67,8 @@ fn refusals() -> Vec<Row> {
     let family = [relation(1, None), relation(2, Some(1))];
     let too_much_power = crate::vendors::power::verdict_in(crate::vendors::power::Level::Full, "claude", None, None).expect_err("full access over a Manager that has none");
     vec![
-        row("at_work_refusal", "already started {at_work} agents that are still at work", at_work_refusal(7, 6), "wait for one to finish", true),
+        // Mended to the new fact: the noun and the verb after the count agree with it (`1 agent that is`, `6 agents that are`), so the source says them as one piece.
+        row("at_work_refusal", "already started {at_work} {those} still at work", at_work_refusal(7, 6), "wait for one to finish", true),
         row("kept_open_refusal (finished ones)", "already started {open} agents and keeps all of them open", kept_open_refusal(7, 24, 6, 6), "close the finished ones", true),
         row("kept_open_refusal (all at work)", "already started {open} agents and keeps all of them open", kept_open_refusal(7, 6, 6, 6), "wait for one to finish", true),
         row("orchestration_off_refusal", "refused: worker orchestration is disabled", orchestration_off_refusal(), "do the work yourself", true),
@@ -253,6 +254,18 @@ fn the_count_that_the_window_asks_for_is_still_in_the_new_words() {
     assert_eq!(refusal_count(&at_work_refusal(3, 6)), Some(6));
     assert_eq!(refusal_count(&kept_open_refusal(3, 24, 5, 6)), Some(24));
     assert_eq!(refusal_count(&orchestration_off_refusal()), None);
+}
+
+#[test]
+fn the_helpers_at_work_are_counted_with_the_noun_and_verb_of_their_number() {
+    // A table of the counts where a rule for plurals goes wrong: none, the one that takes the one form, and the numbers that Russian words by their last digit.
+    for (count, those) in [(0, "agents that are"), (1, "agent that is"), (2, "agents that are"), (5, "agents that are"), (11, "agents that are"), (21, "agents that are")] {
+        let said = at_work_refusal(3, count);
+        assert!(said.starts_with(&format!("refused: pane 3 already started {count} {those} still at work (")), "{said}");
+        // A start that is refused by it waits for its place whatever the count was, and the window reads the same count back.
+        assert!(waits_for_a_place(&said), "{said}");
+        assert_eq!(refusal_count(&said), Some(count), "{said}");
+    }
 }
 
 #[test]

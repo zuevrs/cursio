@@ -448,6 +448,26 @@ pub fn cost_nanos_in(root: &Path, now: SystemTime) -> u64 {
     state_dir().map_or(0, |dir| cost_nanos_in_dir(&dir, root, now))
 }
 
+/// The first day, counted as `Spend::today` is, that what the file in `dir` holds is whole from, when it holds the most that it keeps (`MAX_RECORDS`): the cap leaves out the oldest records first, so every
+/// day before the oldest one that is kept is short of what was used, and so may be the day of it (some of its records may be among those left out), which is why it is the day after. A record is dropped
+/// for its age before it is dropped for the count, so a file with fewer than the most has left out nothing that is in the days it is read for: None. A file that holds exactly the most is told as cut, for
+/// nothing in it says whether one more was.
+pub fn counted_from_in_dir(dir: &Path, now: SystemTime) -> Option<i64> {
+    let cutoff = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs().saturating_sub(KEEP_WINDOW_SECS);
+    let kept: Vec<i64> = load_in(dir).records.iter().filter(|rec| rec.at >= cutoff).map(|rec| rec.day).collect();
+    if kept.len() < MAX_RECORDS {
+        return None;
+    }
+    kept.into_iter().min().map(|day| day.saturating_add(1))
+}
+
+/// `counted_from_in_dir` from where Thread usage is kept: None where no place is set.
+pub fn counted_from(now: SystemTime) -> Option<i64> {
+    state_dir().and_then(|dir| counted_from_in_dir(&dir, now))
+}
+
+#[cfg(test)]
+mod cut_tests;
 #[cfg(test)]
 mod epoch_tests;
 #[cfg(test)]

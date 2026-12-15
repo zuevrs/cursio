@@ -2344,7 +2344,11 @@ fn choice_of(word: &str, menu: &menu::Menu) -> Result<usize, String> {
     if (1..=menu.options.len()).contains(&at) {
         Ok(at)
     } else {
-        Err(format!("there are {} options, and {word} is not one of them", menu.options.len()))
+        let there = match menu.options.len() {
+            1 => "there is 1 option".to_string(),
+            many => format!("there are {many} options"),
+        };
+        Err(format!("{there}, and {word} is not one of them"))
     }
 }
 
@@ -4598,6 +4602,8 @@ mod roster_others_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod seconds_tests;
+#[cfg(test)]
+mod choice_words_tests;
 #[cfg(test)]
 #[path = "control_shared_folder_tests.rs"]
 mod shared_folder_tests;

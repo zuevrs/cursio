@@ -29,6 +29,7 @@ fn spend_fixture(days: usize) -> sessions::Spend {
             part(Some("gpt-5-mini"), 10_000, 1_000),
         ],
         sessions: 9,
+        from: None,
     }
 }
 
@@ -99,6 +100,18 @@ fn the_money_line_is_what_it_would_cost_if_paid_per_use_and_says_how_sure_it_is(
     let line = said.lines().map(str::trim).find(|line| line.starts_with("usage cost: ")).unwrap_or_else(|| panic!("no cost in:\n{said}"));
     // Six models, one of them with no price and one with none named: the amount is a floor, said so, and it begins the sentence.
     assert!(line.starts_with("usage cost: At least $") && line.ends_with(" if paid per use"), "{line}");
+}
+
+/// A cap on what Cursio keeps of the Threads that agents record nowhere else leaves out the first days of a long week or month: the page then says from which day it is whole, in the faint words of its notes, and
+/// says nothing where nothing that it tells of was left out.
+#[gpui_kit::test]
+fn the_page_says_from_which_day_it_is_whole_only_where_a_cap_left_out_days_that_it_tells_of(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    open_more(cx, handle, &view);
+    feed(cx, handle, &view, |_| {});
+    assert!(!drawn(cx, handle).has("card-usage-counted-from"), "nothing was left out, so nothing is said");
+    feed(cx, handle, &view, |week| week.from = Some(week.today - 2));
+    assert!(drawn(cx, handle).has("card-usage-counted-from"), "days that the week tells of were left out, so the page says from which day it is whole");
 }
 
 #[gpui_kit::test]
