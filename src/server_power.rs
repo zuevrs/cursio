@@ -247,7 +247,12 @@ impl Server {
             return Ok(());
         }
         let names_an_agent = match launch.parent_pane.map(|parent| self.pane(parent)) {
-            Some(Some(pane)) => pane.is_agent(&lock(&pane.inner), &config::Config::load().0),
+            // The config is read before the pane's lock is taken: a file that is slow to read must not hold up
+            // everything that waits for the pane.
+            Some(Some(pane)) => {
+                let config = config::Config::load().0;
+                pane.is_agent(&lock(&pane.inner), &config)
+            }
             Some(None) => true,
             None => false,
         };
@@ -276,7 +281,10 @@ impl Server {
 
     /// Whether `pane` is there and no agent runs in it: what is typed into it is read by a shell, which runs a line that names a program.
     pub(super) fn is_plain_shell(&self, pane: u32) -> bool {
-        self.pane(pane).is_some_and(|target| !target.is_agent(&lock(&target.inner), &config::Config::load().0))
+        let Some(target) = self.pane(pane) else { return false };
+        // Read before the pane's lock is taken, as in `check_plugin_power`.
+        let config = config::Config::load().0;
+        !target.is_agent(&lock(&target.inner), &config)
     }
 }
 

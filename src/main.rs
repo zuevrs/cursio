@@ -1419,6 +1419,9 @@ mod clock_rules;
 mod panic_rules;
 
 #[cfg(test)]
+mod lock_rules;
+
+#[cfg(test)]
 mod hostile_readers_tests;
 
 #[cfg(test)]
