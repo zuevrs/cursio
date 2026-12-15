@@ -130,8 +130,9 @@ impl Swap {
         Busy { swap: self, counted: true }
     }
 
-    /// Shuts the gate and waits, for at most `within`, for every thread that is in to come out. When some do not, the gate is opened again and this says no.
-    fn shut(&self, within: Duration) -> bool {
+    /// Shuts the gate and waits, for at most `within`, for every thread that is in to come out. When some do not, the gate is opened again and this says none. What it gives opens the gate when it
+    /// is dropped, a panic included: there is no way to shut the gate and not open it again, and a gate that stayed shut would hold every request of every window for ever.
+    fn shut(&self, within: Duration) -> Option<Shut<'_>> {
         let until = Instant::now() + within;
         let mut counts = lock(&self.gate);
         counts.shut = true;
@@ -140,17 +141,11 @@ impl Swap {
             if left.is_zero() {
                 counts.shut = false;
                 self.moved.notify_all();
-                return false;
+                return None;
             }
             counts = self.moved.wait_timeout(counts, left).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
         }
-        true
-    }
-
-    /// Opens the gate: what waits goes on.
-    fn open(&self) {
-        lock(&self.gate).shut = false;
-        self.moved.notify_all();
+        Some(Shut { swap: self })
     }
 
     /// The connection says it can be told of a turn.
@@ -196,6 +191,31 @@ impl Drop for Busy<'_> {
                 self.swap.moved.notify_all();
             }
         }
+    }
+}
+
+/// The gate while it is shut: what waits at it goes on when this is dropped.
+struct Shut<'a> {
+    swap: &'a Swap,
+}
+
+impl Drop for Shut<'_> {
+    fn drop(&mut self) {
+        lock(&self.swap.gate).shut = false;
+        self.swap.moved.notify_all();
+    }
+}
+
+/// A turn that is going on, which is over when this is dropped, a panic included: a flag that stayed set would tell every window that asks afterwards that a turn is going on, and none would ever be made.
+#[cfg(unix)]
+struct Going<'a> {
+    swap: &'a Swap,
+}
+
+#[cfg(unix)]
+impl Drop for Going<'_> {
+    fn drop(&mut self) {
+        self.swap.running.store(false, Ordering::Release);
     }
 }
 
@@ -477,8 +497,10 @@ impl Server {
             client.reply(&Reply::Swap(SwapNews::Begins));
             return;
         }
-        let refusal = self.turn_into(client, binary);
-        self.swap.running.store(false, Ordering::Release);
+        let refusal = {
+            let _going = Going { swap: &self.swap };
+            self.turn_into(client, binary)
+        };
         let why = refusal.0;
         eprintln!("cursio: the server did not turn into the new build: {why}");
         // Every window that can be told is told that it does not, with why: the ones that were told it begins let go of what they kept, and the one that asked is told in any case.
@@ -529,20 +551,20 @@ impl Server {
         if let Some(host) = host {
             let _ = hard_end::within(Duration::from_secs(2), move || host.shutdown());
         }
+        // Only a turn that did not happen gets here, with the gate open again.
         let refusal = self.turn_with_the_gate_shut(&binary);
-        // Only a turn that did not happen gets here.
-        self.swap.open();
         if host_was_up {
             let _ = self.plugin_host();
         }
         refusal
     }
 
-    /// The part of the turn that is made with the gate shut. It shuts it, and opens it only to say that the turn did not happen.
+    /// The part of the turn that is made with the gate shut. It shuts it, and opens it only to say that the turn did not happen: whichever way this returns, a panic too, the gate is open again once
+    /// every lock that it took is let go of.
     fn turn_with_the_gate_shut(self: &Arc<Self>, binary: &std::path::Path) -> Refusal {
-        if !self.swap.shut(FREEZE_WITHIN) {
+        let Some(_shut) = self.swap.shut(FREEZE_WITHIN) else {
             return refuse("the server was busy with a request that did not end");
-        }
+        };
         if let Some(why) = self.not_now() {
             return refuse(why);
         }

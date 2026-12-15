@@ -54,6 +54,40 @@ fn a_timer_thread_with_no_look_to_wait_for_ends_and_the_next_look_starts_another
 }
 
 #[test]
+fn a_look_that_could_not_get_a_thread_leaves_the_next_look_to_ask_again() {
+    // The system has no thread to give for the first look. `running` says what the start gave, so it stays clear, and the second look makes the thread, which takes both.
+    let server = Server::new(false);
+    {
+        let _refused = threads::refuse("pane stop watches");
+        server.schedule_stop_watch(1, Instant::now());
+    }
+    assert!(!lock(&server.stop_timer).running, "no thread was made, and none is said to run");
+    server.schedule_stop_watch(2, Instant::now());
+    assert!(
+        waited_for(|| {
+            let timer = lock(&server.stop_timer);
+            timer.due.is_empty() && !timer.running
+        }),
+        "the thread of the second look took the looks that were due"
+    );
+}
+
+#[test]
+fn a_timer_thread_that_dies_of_a_panic_leaves_the_next_look_to_start_another() {
+    // A look that panics ends the thread while `running` is set: the look that is scheduled next would find one running and start none, for the rest of the server's life.
+    let server = Server::new(false);
+    lock(&server.stop_timer).running = true;
+    let held = Arc::downgrade(&server);
+    let dead = std::thread::spawn(move || {
+        let _dies = clears_when_it_dies(held);
+        panic!("a look failed in the middle");
+    })
+    .join();
+    assert!(dead.is_err(), "the thread panicked");
+    assert!(!lock(&server.stop_timer).running, "the next look starts a thread of its own");
+}
+
+#[test]
 fn a_look_that_is_due_later_is_waited_for_in_pieces_so_that_the_server_is_let_go_of_meanwhile() {
     // The same, with the next look a minute away: it is waited for in pieces of a second, and the server is let go of at the end of the first, not at the end of the minute.
     let server = Server::new(false);

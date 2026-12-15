@@ -223,6 +223,13 @@ pub fn spawn_program(words: &[String], cwd: Option<&Path>, size: Size, extra: &[
     spawn_shell(program, cwd, size, &extra, false, &plan)
 }
 
+/// The folder that a program is started in, as the child is told of it: none where there is none or it is no folder (the program then starts where the server is). It asks the disk, which
+/// may not answer, so it is asked before `SPAWN` is taken and never with it held: every other start of a pane in every window waits for that lock.
+#[cfg(unix)]
+fn folder_to_start_in(cwd: Option<&Path>) -> Option<CString> {
+    cwd.filter(|dir| dir.is_dir()).and_then(|dir| CString::new(dir.as_os_str().as_bytes()).ok())
+}
+
 /// The same for a shell that is named, started as `plan` says (see `shellint`): what a test needs, which must not change
 /// `$SHELL` of the whole program to get it.
 #[cfg(unix)]
@@ -235,6 +242,7 @@ pub fn spawn_shell(
     plan: &crate::shellint::Plan,
 ) -> io::Result<Spawned> {
     let name = shell.rsplit('/').next().unwrap_or("sh").trim_start_matches('-').to_string();
+    let cwd = folder_to_start_in(cwd);
 
     let guard = SPAWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (mut master, mut slave) = (0, 0);
@@ -317,9 +325,6 @@ pub fn spawn_shell(
         command.env_remove(name);
     }
 
-    let cwd = cwd
-        .filter(|dir| dir.is_dir())
-        .and_then(|dir| CString::new(dir.as_os_str().as_bytes()).ok());
     // SAFETY: the closure only makes async-signal-safe calls, as it must
     // between fork and exec.
     unsafe {
@@ -1140,3 +1145,5 @@ mod prompt_tests;
 mod profile_tests;
 #[cfg(all(test, unix))]
 mod shell_wait_tests;
+#[cfg(all(test, unix))]
+mod start_folder_tests;

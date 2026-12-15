@@ -4404,11 +4404,9 @@ impl Server {
         let mut timer = lock(&self.stop_timer);
         timer.due.insert(pane_id, at);
         if !timer.running {
-            timer.running = true;
             let weak = Arc::downgrade(self);
-            let _ = std::thread::Builder::new()
-                .name("pane stop watches".into())
-                .spawn(move || run_stop_timer(weak));
+            // What the start gave is what is said to run: a thread that could not be made leaves it clear, and the next look that is scheduled asks again.
+            timer.running = threads::named("pane stop watches".into()).spawn(move || run_stop_timer(weak)).is_ok();
         }
         self.stop_wake.notify_one();
     }
@@ -8924,12 +8922,23 @@ pub fn tell_within(socket: &std::path::Path, request: &Request, within: Duration
 /// The longest that the thread of the stop-watch timer waits with the server in its hand (`run_stop_timer`).
 const TIMER_HOLDS: Duration = Duration::from_secs(1);
 
+/// What the timer thread holds for the whole of its work: a look that panics ends the thread with `running` still set, and then no thread is ever started for the looks that are due
+/// (`schedule_stop_watch` sees one running), so every pane's stop look would be lost for as long as the server lives. A thread that ends in the usual way has cleared it under the lock.
+fn clears_when_it_dies(server: std::sync::Weak<Server>) -> threads::OnPanic<impl FnMut()> {
+    threads::on_panic(move || {
+        if let Some(server) = server.upgrade() {
+            lock(&server.stop_timer).running = false;
+        }
+    })
+}
+
 /// Waits on `Server::stop_wake` for the earliest trailing stop-watch deadline across all panes, in waits of `TIMER_HOLDS` at the most. The server is
 /// held for a wait and let go of between two, so one that nobody else holds is dropped, and this thread ends: a wait with no end held it for as
 /// long, and a server that a window made for itself was never let go of. With no pane that has a look to come the thread ends at once, and the next
 /// look that is scheduled starts it again (`schedule_stop_watch`): a thread that wakes each second to find that there is none costs a wake of the
 /// process for as long as the process lives.
 fn run_stop_timer(server: std::sync::Weak<Server>) {
+    let _dies = clears_when_it_dies(server.clone());
     loop {
         let Some(server) = server.upgrade() else {
             return;

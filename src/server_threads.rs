@@ -34,6 +34,22 @@ pub(super) fn named(name: String) -> Named {
     Named(name)
 }
 
+/// What a thread holds for the whole of its work when a flag was set before it began to say that a thread is at the work: `undo` is run if the thread ends by a panic, which skips the
+/// clearing that the end of the work does, and a flag that stayed set would keep every later look from starting a thread of its own. A thread that ends in the usual way has cleared the flag.
+pub(super) struct OnPanic<F: FnMut()>(F);
+
+pub(super) fn on_panic<F: FnMut()>(undo: F) -> OnPanic<F> {
+    OnPanic(undo)
+}
+
+impl<F: FnMut()> Drop for OnPanic<F> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            (self.0)();
+        }
+    }
+}
+
 impl Named {
     /// Starts the thread that runs `work`. The error is the system's own, and `io_words::why` says it in words.
     pub(super) fn spawn(self, work: impl FnOnce() + Send + 'static) -> std::io::Result<std::thread::JoinHandle<()>> {
@@ -76,5 +92,35 @@ impl Drop for Refusal {
                 parts.remove(at);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    #[test]
+    fn the_undo_is_run_when_the_thread_panics_and_only_then() {
+        let runs = Arc::new(AtomicU32::new(0));
+        let ended = runs.clone();
+        std::thread::spawn(move || {
+            let _guard = on_panic(move || {
+                ended.fetch_add(1, Ordering::SeqCst);
+            });
+        })
+        .join()
+        .unwrap();
+        assert_eq!(runs.load(Ordering::SeqCst), 0, "a thread that ends in the usual way has nothing to undo");
+        let died = runs.clone();
+        let dead = std::thread::spawn(move || {
+            let _guard = on_panic(move || {
+                died.fetch_add(1, Ordering::SeqCst);
+            });
+            panic!("the work failed in the middle");
+        })
+        .join();
+        assert!(dead.is_err());
+        assert_eq!(runs.load(Ordering::SeqCst), 1, "a thread that dies of a panic undoes what it set");
     }
 }

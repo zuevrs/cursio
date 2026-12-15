@@ -288,6 +288,7 @@ impl Server {
         let spawned = std::thread::Builder::new().name("overlap".into()).spawn({
             let helpers = helpers.clone();
             move || {
+                let _dies = clears_when_it_dies(server.clone());
                 let found = Server::ask_overlap(&helpers);
                 server.settle_overlap(&helpers, found, Instant::now());
             }
@@ -296,6 +297,12 @@ impl Server {
             lock(&self.overlap).running = false;
         }
     }
+}
+
+/// What the thread of a check holds for the whole of its work: a check that panics ends the thread with `running` still set, and `look_overlap` gives nothing while one is said to run, so no
+/// check would be made again for as long as the server lives. A check that ends in the usual way has cleared it in `settle_overlap`.
+fn clears_when_it_dies(server: Arc<Server>) -> threads::OnPanic<impl FnMut()> {
+    threads::on_panic(move || lock(&server.overlap).running = false)
 }
 
 /// The root of a pane's family: the pane that its parents lead to.
@@ -308,4 +315,24 @@ fn family_of(pane: u32, parents: &HashMap<u32, Option<u32>>) -> u32 {
         }
     }
     at
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_check_that_dies_of_a_panic_leaves_the_next_look_free_to_start_one() {
+        // The check is said to run from the look that gave it until `settle_overlap`; a panic in between skips that, and a watch that stays at `running` asks no more for the rest of the server's life.
+        let server = Server::new_test_server();
+        lock(&server.overlap).running = true;
+        let held = server.clone();
+        let dead = std::thread::spawn(move || {
+            let _dies = clears_when_it_dies(held);
+            panic!("the check failed in the middle");
+        })
+        .join();
+        assert!(dead.is_err(), "the thread panicked");
+        assert!(!lock(&server.overlap).running, "the next look may start a check");
+    }
 }

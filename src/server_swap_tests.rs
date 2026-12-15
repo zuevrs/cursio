@@ -100,7 +100,7 @@ fn a_gate_that_is_shut_waits_for_those_inside_and_gives_up_after_its_time() {
     let swap = Arc::new(Swap::default());
     let inside = swap.enter();
     let started = Instant::now();
-    assert!(!swap.shut(Duration::from_millis(80)), "one is inside for longer than the wait");
+    assert!(swap.shut(Duration::from_millis(80)).is_none(), "one is inside for longer than the wait");
     assert!(started.elapsed() >= Duration::from_millis(80));
     // It gave up, so the gate is open again: another thread goes in.
     let other = swap.clone();
@@ -111,14 +111,14 @@ fn a_gate_that_is_shut_waits_for_those_inside_and_gives_up_after_its_time() {
     });
     rx.recv_timeout(slack_for(Duration::from_secs(2))).expect("the gate is open again");
     drop(inside);
-    assert!(swap.shut(Duration::from_millis(200)), "nobody is inside any more");
-    swap.open();
+    assert!(swap.shut(Duration::from_millis(200)).is_some(), "nobody is inside any more");
 }
 
 #[test]
 fn a_request_waits_at_a_shut_gate_until_it_is_opened() {
     let swap = Arc::new(Swap::default());
-    assert!(swap.shut(Duration::from_millis(50)));
+    let shut = swap.shut(Duration::from_millis(50));
+    assert!(shut.is_some());
     let there = swap.clone();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -126,8 +126,41 @@ fn a_request_waits_at_a_shut_gate_until_it_is_opened() {
         tx.send(()).unwrap();
     });
     assert!(rx.recv_timeout(Duration::from_millis(200)).is_err(), "it waits while the gate is shut");
-    swap.open();
+    drop(shut);
     rx.recv_timeout(slack_for(Duration::from_secs(2))).expect("it goes in once the gate is open");
+}
+
+#[test]
+fn a_gate_that_a_turn_shut_is_open_again_when_the_turn_panics() {
+    let swap = Arc::new(Swap::default());
+    let turn = {
+        let swap = swap.clone();
+        std::thread::spawn(move || {
+            let _shut = swap.shut(Duration::from_millis(50)).expect("nobody is inside");
+            panic!("the turn failed in the middle");
+        })
+    };
+    assert!(turn.join().is_err(), "the turn panicked");
+    // A request goes in at once: the gate was not left shut behind the turn that died.
+    let there = swap.clone();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _in = there.enter();
+        tx.send(()).unwrap();
+    });
+    rx.recv_timeout(slack_for(Duration::from_secs(2))).expect("the gate is open again");
+}
+
+#[test]
+fn a_turn_that_panics_is_no_longer_going_on() {
+    let swap = Swap::default();
+    swap.running.store(true, Ordering::Release);
+    let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _going = Going { swap: &swap };
+        panic!("the turn failed in the middle");
+    }));
+    assert!(ended.is_err());
+    assert!(!swap.running.load(Ordering::Acquire), "a window that asks later is given a turn of its own");
 }
 
 #[test]
@@ -150,7 +183,7 @@ fn a_thread_that_is_inside_passes_again_while_the_gate_is_being_shut() {
     ready_rx.recv_timeout(slack_for(Duration::from_secs(2))).unwrap();
     let shutting = {
         let swap = swap.clone();
-        std::thread::spawn(move || swap.shut(Duration::from_secs(10)))
+        std::thread::spawn(move || swap.shut(Duration::from_secs(10)).is_some())
     };
     let until = Instant::now() + slack_for(Duration::from_secs(2));
     while !lock(&swap.gate).shut {
@@ -160,7 +193,6 @@ fn a_thread_that_is_inside_passes_again_while_the_gate_is_being_shut() {
     go_tx.send(()).unwrap();
     again_rx.recv_timeout(slack_for(Duration::from_secs(2))).expect("the thread that was inside went in again");
     assert!(shutting.join().unwrap(), "the gate shut once the thread came out");
-    swap.open();
 }
 
 #[test]
