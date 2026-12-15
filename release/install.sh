@@ -34,7 +34,8 @@ APP="Cursio.app"
 BUNDLE_ID="dev.cursio.terminal"
 USER_AGENT="Cursio"
 PLIST_BUDDY="/usr/libexec/PlistBuddy"
-# The caps and times of the update check's own download (src/update_check/download.rs): a head is given 10 seconds, the checksum file 20, the image 1800.
+# The caps are those of the update check's own download (src/update_check/download.rs). The times are this script's own: a head is given 10 seconds, the checksum file 20
+# and the image 1800 in all (the update check gives an image no whole time and ends it when it stalls, src/update_check/transport.rs).
 MAX_DMG_BYTES=400000000
 MAX_SUM_BYTES=4096
 DMG_SECONDS=1800

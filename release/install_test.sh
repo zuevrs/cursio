@@ -554,7 +554,8 @@ expect "the installer names the same file, in its own words" has "$install" 'Cur
 expect "...and holds the identifier that bundle.sh writes" has "$root/bundle.sh" '<key>CFBundleIdentifier</key><string>dev.cursio.terminal</string>'
 expect "...and the one that bundle.sh writes is the one the installer looks for" has "$install" 'BUNDLE_ID="dev.cursio.terminal"'
 # The words and the numbers of the update check's download, one by one: a curl option that one of them has and the other lacks is a difference to look at.
-both_say() { grep -qF -- "\"$1\"" "$root/src/update_check/download.rs" && grep -qF -- " $1 " "$install"; }
+# MENDED TO A NEW FACT (the update check builds its curl words in one place now, `transport::words`): the options are read from src/update_check/transport.rs and no longer from download.rs.
+both_say() { grep -qF -- "\"$1\"" "$root/src/update_check/transport.rs" && grep -qF -- " $1 " "$install"; }
 for option in --silent --head --fail --proto --proto-redir --max-redirs --connect-timeout --max-time --max-filesize --user-agent; do
     expect "$option is a word of the update check's curl and of the installer's" both_say "$option"
 done
@@ -562,9 +563,9 @@ pin() { grep -qF -- "$2" "$root/$1" && grep -qF -- "$3" "$install"; }
 expect "the user agent is the update check's" pin src/update_check.rs 'const USER_AGENT: &str = "Cursio";' 'USER_AGENT="Cursio"'
 expect "the largest image is the update check's" pin src/update_check/download.rs 'MOST_BYTES: u64 = 400_000_000;' 'MAX_DMG_BYTES=400000000'
 expect "the largest checksum file is the update check's" pin src/update_check/download.rs 'MOST_SUM_BYTES: u64 = 4096;' 'MAX_SUM_BYTES=4096'
-expect "the time of the image is the update check's" pin src/update_check/download.rs 'FILE_SECONDS: &str = "1800";' 'DMG_SECONDS=1800'
-expect "the time of the checksum file is the update check's" pin src/update_check/download.rs 'QUICK_SECONDS: &str = "20";' 'SUM_SECONDS=20'
-expect "the time of a head is the update check's" pin src/update_check/download.rs '"--head", "--max-time", "10"' 'PAGE_SECONDS=10'
+# The three pins of the times (the image 1800 seconds, the checksum file 20, a head 10) are gone: the update check has no such times any more. It waits 15 seconds to connect and
+# 45 in all for a small file, and it ends an image that stays under 1024 bytes a second for 30 seconds (`CONNECT_SECONDS`, `SMALL_SECONDS`, `STALL_BYTES` and `STALL_SECONDS`
+# in transport.rs), so no number is left to hold the installer's own DMG_SECONDS, SUM_SECONDS and PAGE_SECONDS to. The options --connect-timeout and --max-time stay held above.
 expect "the hosts a file may come from are the update check's three" pin src/update_check/download.rs '["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]' 'https://github.com/* | https://objects.githubusercontent.com/* | https://release-assets.githubusercontent.com/*'
 endgroup
 
@@ -744,6 +745,61 @@ done
 inst CURSIO_INSTALL_REPO=nonsense sh "$install" --base "$base" --dry-run --prefix "$p16"
 expect "with a folder the variable is not read, so a bad one does not matter: exit 0" same "$rc" 0
 expect "nothing was made" gone "$p16"
+endgroup
+
+# ---- 17 --------------------------------------------------------------------------------------------------------------------------------
+group "17 an image that is missing, cut or no disk image is refused and the app that was there stays; a space in a folder's name is no obstacle"
+# A person who took the files by hand may keep them in a folder with a space in its name, and a download goes wrong in three ways: the image is not there, it is cut short (the sum of
+# the release then does not match) or what came is no disk image at all (its sum is its own and honest, so the image is the first thing that is wrong). Each is tried over an older
+# Cursio that is already installed, because that is the app that an update must not lose.
+spaced="$tmp/early access"
+p17="$tmp/apps 17"
+mkdir -p "$spaced"
+cp "$rel/Cursio-$v8-arm64.dmg" "$rel/Cursio-$v8-arm64.dmg.sha256" "$spaced/"
+printf '%s\n' "$v8" > "$spaced/latest"
+inst CURSIO_INSTALL_BASE="file://$spaced" sh "$install" --prefix "$p17"
+expect "(control) files in a folder with a space in its name, into a folder with one: exit 0" same "$rc" 0
+expect "(control) ...the app is there, of the version in the file latest" app_is "$p17" "$v8"
+expect "(control) ...no quarantine mark" no_mark "$p17/Cursio.app"
+# refused WHAT FOLDER STATUS WORD: the installer is given FOLDER over the older app, and ends in one sentence with that STATUS that has WORD in it, and leaves nothing of its own.
+refused() {
+    inst CURSIO_INSTALL_BASE="file://$2" sh "$install" --prefix "$p17"
+    expect "$1: exit $3" same "$rc" "$3"
+    expect "$1: the sentence has '$4' in it" has "$err" "$4"
+    expect "$1: ONE line, on stderr, and nothing on stdout" same "$(lines "$err")$(wc -c < "$out" | tr -d ' ')" "10"
+    expect "$1: the app that was there is as it was" app_is "$p17" "$v8"
+    expect "$1: the prefix holds the app and nothing else" same "$(ls -A "$p17")" "Cursio.app"
+    expect "$1: the temporary folder is gone" empty_dir "$tdir"
+    expect "$1: the image is not attached" not_attached
+}
+noimage="$tmp/release no image"
+mkdir -p "$noimage"
+cp "$rel/Cursio-$v9-arm64.dmg.sha256" "$noimage/"
+printf '%s\n' "$v9" > "$noimage/latest"
+refused "the checksum file is there and the image is not" "$noimage" 3 "has no Cursio-$v9-arm64.dmg"
+cutdir="$tmp/release cut"
+mkdir -p "$cutdir"
+whole=$(wc -c < "$rel/Cursio-$v9-arm64.dmg" | tr -d ' ')
+head -c $((whole / 2)) "$rel/Cursio-$v9-arm64.dmg" > "$cutdir/Cursio-$v9-arm64.dmg"
+cp "$rel/Cursio-$v9-arm64.dmg.sha256" "$cutdir/"
+printf '%s\n' "$v9" > "$cutdir/latest"
+expect "(control) the cut image is half of the whole one" same "$(wc -c < "$cutdir/Cursio-$v9-arm64.dmg" | tr -d ' ')" "$((whole / 2))"
+refused "an image cut in half, with the sum of the whole one" "$cutdir" 1 "checksum"
+junk="$tmp/release junk"
+mkdir -p "$junk"
+head -c 40000 /dev/urandom > "$junk/Cursio-$v9-arm64.dmg"
+(cd "$junk" && shasum -a 256 "Cursio-$v9-arm64.dmg" > "Cursio-$v9-arm64.dmg.sha256")
+printf '%s\n' "$v9" > "$junk/latest"
+expect "(control) the sum of the file that is no image is its own" sh -c "cd '$junk' && shasum -a 256 -c 'Cursio-$v9-arm64.dmg.sha256'"
+refused "a file that is no disk image, with a sum of its own" "$junk" 1 "would not open"
+cp "$rel/Cursio-$v9-arm64.dmg" "$rel/Cursio-$v9-arm64.dmg.sha256" "$spaced/"
+printf '%s\n' "$v9" > "$spaced/latest"
+inst CURSIO_INSTALL_BASE="file://$spaced" sh "$install" --prefix "$p17"
+expect "(control) the whole image, taken again, replaces the older app: exit 0" same "$rc" 0
+expect "...ONE line, which says what was replaced by what" same "$(lines "$out")$(has "$out" "Replaced Cursio $v8 with $v9 in $p17/Cursio.app." && echo said)" "1said"
+expect "...the app is of the new version" app_is "$p17" "$v9"
+expect "...the prefix holds the app and nothing else" same "$(ls -A "$p17")" "Cursio.app"
+expect "...the temporary folder is gone" empty_dir "$tdir"
 endgroup
 
 echo "$((total - bad)) of $total groups went as drawn"
