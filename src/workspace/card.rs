@@ -1356,14 +1356,14 @@ fn earlier_tip(title: &str, first: &str, named: bool, recap: Option<&str>, used:
         told.push(tr_f!("It ended: {text}", text = sentence(recap)));
     }
     if let Some(usage) = used {
-        let (total, out, fresh) = (sessions::tokens_said(usage.total()), sessions::tokens_said(usage.out), sessions::tokens_said(usage.fresh));
+        let (total, out, fresh) = (crate::chat::compact(usage.total()), crate::chat::compact(usage.out), crate::chat::compact(usage.fresh));
         told.push(if usage.cached > 0 {
             tr_f!(
                 "Used {total} tokens ({out} written, {fresh} read for the first time), and read {cached} more from its cache.",
                 total = total,
                 out = out,
                 fresh = fresh,
-                cached = sessions::tokens_said(usage.cached)
+                cached = crate::chat::compact(usage.cached)
             )
         } else {
             tr_f!("Used {total} tokens ({out} written, {fresh} read for the first time).", total = total, out = out, fresh = fresh)
@@ -2924,7 +2924,7 @@ impl Workspace {
                                     let used = digest
                                         .and_then(|digest| digest.usage)
                                         .filter(|usage| usage.total() > 0)
-                                        .map(|usage| format!(" {{{} tokens}}", sessions::tokens_said(usage.total())))
+                                        .map(|usage| format!(" {{{} tokens}}", crate::chat::compact(usage.total())))
                                         .unwrap_or_default();
                                     let recap = digest
                                         .and_then(|digest| digest.recap.as_ref())
@@ -3163,7 +3163,8 @@ mod tests {
         // With what it used: one sentence.
         let used = sessions::Usage { fresh: 9_000, out: 3_100, cached: 40_000, ..Default::default() };
         let (_, hint) = earlier_tip(title, title, false, None, Some(used));
-        assert_eq!(hint, "Used 12k tokens (3.1k written, 9.0k read for the first time), and read 40k more from its cache.");
+        // The counts are said as the Thread says them (`chat::compact`): a tenth under 100k, and `9k` for 9,000, so the parts add up to the whole.
+        assert_eq!(hint, "Used 12.1k tokens (3.1k written, 9k read for the first time), and read 40k more from its cache.");
         // Named: the name is the label and what was asked first is under it; how it ended comes next, with a stop made.
         let (label, hint) = earlier_tip("Billing fix", title, true, Some("the tests pass"), None);
         assert_eq!(label, "Billing fix");

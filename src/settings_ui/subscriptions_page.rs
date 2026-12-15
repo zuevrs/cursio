@@ -179,7 +179,7 @@ impl SettingsView {
             let all = spend.all();
             // The span is put together from two pieces, for the words test reads `} days` in a literal as a time that a person is told (it is the line of a dump that a script reads).
             let span = spend.days.len().to_string() + " days";
-            let _ = writeln!(out, "  usage: {} today, {} in {span} ({} sessions)", sessions::tokens_said(spend.today().total()), used::spent_said(&self.config, &all), spend.sessions);
+            let _ = writeln!(out, "  usage: {} today, {} in {span} ({} sessions)", crate::chat::compact(spend.today().total()), used::spent_said(&self.config, &all), spend.sessions);
             let _ = writeln!(out, "  usage period: {}", if self.subs.month { "30 days" } else { "7 days" });
             let rows = models::model_rows_for_spend(spend);
             if let Some((said, _)) = models::cost_per_use(spend, &rows, sessions::wall_now()) {
@@ -187,9 +187,9 @@ impl SettingsView {
             }
             for row in &rows {
                 let cost = row.cents.map_or_else(|| "no price".to_string(), crate::pricing::cost_said);
-                let _ = writeln!(out, "  usage model: {} {} {cost}", row.name, sessions::tokens_said(row.tokens));
+                let _ = writeln!(out, "  usage model: {} {} {cost}", row.name, crate::chat::compact(row.tokens));
             }
-            let days: Vec<String> = spend.days.iter().map(|kinds| sessions::tokens_said(kinds.total())).collect();
+            let days: Vec<String> = spend.days.iter().map(|kinds| crate::chat::compact(kinds.total())).collect();
             let _ = writeln!(out, "  usage days: {}", days.join(" "));
             for (root, kinds) in &spend.projects {
                 let _ = writeln!(out, "  usage project: {} {}", self.config.project_label(root), used::spent_said(&self.config, kinds));

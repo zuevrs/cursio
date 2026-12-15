@@ -35,7 +35,7 @@ pub(super) fn day_ink(ago: usize, empty: bool, on: Tone, theme: &Theme) -> Hsla 
 
 /// What it came to, in tokens and, with prices, in money: `182k`, `182k \u{b7} $1.20`.
 pub(super) fn spent_said(config: &crate::config::Config, kinds: &sessions::Kinds) -> String {
-    let tokens = sessions::tokens_said(kinds.total());
+    let tokens = crate::chat::compact(kinds.total());
     match kinds.cost(config.usage.prices()) {
         Some(cost) => format!("{tokens} \u{b7} {}{cost:.2}", config.usage.currency),
         None => tokens,
@@ -55,7 +55,7 @@ pub(super) fn sections(subs: &Subs, spent: &Spent, config: &crate::config::Confi
             .w_full()
             .flex()
             .gap(px(28.0))
-            .child(figure("card-usage-today", tr!("Today").to_string(), sessions::tokens_said(spend.today().total()), words::tokens_tip(place), theme))
+            .child(figure("card-usage-today", tr!("Today").to_string(), crate::chat::compact(spend.today().total()), words::tokens_tip(place), theme))
             .child(figure("card-usage-total", words::last_days(spend.days.len()), said(&spend.all()), words::tokens_tip(place), theme))
             .into_any_element(),
     );
@@ -212,7 +212,7 @@ fn chart(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) -> Strin
         }))
     });
     // The scale: the tallest day, at the top, over a faint line across; the floor is the line the columns stand on.
-    let gutter = div().flex_none().w(px(30.0)).h(px(plot)).text_size(px(9.5)).line_height(px(10.0)).text_color(theme.text_faint).child(SharedString::from(sessions::tokens_said(most)));
+    let gutter = div().flex_none().w(px(30.0)).h(px(plot)).text_size(px(9.5)).line_height(px(10.0)).text_color(theme.text_faint).child(SharedString::from(crate::chat::compact(most)));
     let plot_area = div()
         .flex_1()
         .min_w_0()
@@ -252,7 +252,7 @@ fn line(id: String, name: String, tip: Option<(String, String)>, share: f32, tok
             move || format!("{id}-name")
         }))
         .child(share_bar(share, 3.0, theme).w(px(36.0)).flex_none())
-        .child(cell("tokens", MODEL_TOKENS, sessions::tokens_said(tokens)))
+        .child(cell("tokens", MODEL_TOKENS, crate::chat::compact(tokens)))
         .children(cost.map(|cost| cell("cost", MODEL_COST, cost)));
     let row = match tip {
         Some((title, hint)) => row.tooltip(widgets::tip_with(title, hint, theme)).into_any_element(),

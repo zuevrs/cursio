@@ -45,25 +45,6 @@ fn is_level(word: &str) -> bool {
     matches!(word, "off" | "auto" | "minimal" | "low" | "medium" | "high" | "xhigh" | "inherit")
 }
 
-/// A count of tokens in the short way: `900`, `8k`, `8.5k`, `131k`, `1M`, `1.5M`. From ten thousand the thousands are whole.
-pub(super) fn count_words(tokens: u64) -> String {
-    match tokens {
-        0..=999 => tokens.to_string(),
-        1_000..=9_999 => format!("{:.1}k", tokens as f64 / 1_000.0).replace(".0k", "k"),
-        10_000..=999_499 => format!("{}k", (tokens as f64 / 1_000.0).round() as u64),
-        _ => {
-            // Millions, with one decimal that is dropped when it is a zero. The letter is pushed on its own, so that the words lint does not read it
-            // as a time.
-            let mut text = format!("{:.1}", tokens as f64 / 1_000_000.0);
-            if text.ends_with(".0") {
-                text.truncate(text.len() - 2);
-            }
-            text.push('M');
-            text
-        }
-    }
-}
-
 /// The speed the catalog estimates, an integer from ten up and one decimal below, with a `~` in front: it is the catalog's own figure, not
 /// what omp measured.
 pub(super) fn speed_words(tps: f64) -> String {
@@ -147,10 +128,10 @@ fn chips_of(fact: &ModelFact, roles: &[Role]) -> Vec<Chip> {
 fn glance_of(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>) -> Glance {
     let mut facts: Vec<(String, String)> = Vec::new();
     if let Some(window) = fact.window {
-        facts.push((tr!("ctx").to_string(), count_words(window)));
+        facts.push((tr!("ctx").to_string(), crate::chat::compact(window)));
     }
     if let Some(out) = fact.max_out {
-        facts.push((tr!("out").to_string(), count_words(out)));
+        facts.push((tr!("out").to_string(), crate::chat::compact(out)));
     }
     let price = price_detail(fact);
     if !price.is_empty() {
@@ -173,7 +154,7 @@ fn glance_of(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>)
     chips.extend(chips_of(fact, roles));
     let warn = match (used, fact.window) {
         (Some(used), Some(window)) if used > window => {
-            tr_f!("The Thread is {} and this model reads {}: omp compacts it first.", count_words(used), count_words(window))
+            tr_f!("The Thread is {} and this model reads {}: omp compacts it first.", crate::chat::compact(used), crate::chat::compact(window))
         }
         _ => String::new(),
     };
@@ -190,7 +171,7 @@ fn row(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>, lead:
     if let (Some(used), Some(window)) = (used, fact.window)
         && used > window
     {
-        badges.push(Badge::new(&format!("ctx>{}", count_words(window)), Mood::Warn, tr!("The Thread is longer than this model reads: omp compacts it before it switches")));
+        badges.push(Badge::new(&format!("ctx>{}", crate::chat::compact(window)), Mood::Warn, tr!("The Thread is longer than this model reads: omp compacts it before it switches")));
     }
     if fact.new {
         badges.push(Badge::new(tr!("new"), Mood::New, tr!("A model that was released lately")));
@@ -215,7 +196,7 @@ fn row(fact: &ModelFact, current: bool, roles: &[Role], used: Option<u64>, lead:
         facts: vec![
             fact.intelligence.map(|int| format!("{}", int.round() as u64)).unwrap_or_default(),
             fact.speed.map(speed_words).unwrap_or_default(),
-            fact.window.map(count_words).unwrap_or_default(),
+            fact.window.map(crate::chat::compact).unwrap_or_default(),
             price_words(fact),
         ],
         // The price, which is the last of the facts, is good news where the model costs nothing.
@@ -330,13 +311,6 @@ mod tests {
             ModelFact { window: Some(8_000), price_in: Some(0.15), price_out: Some(0.5), beta: true, ..fact("local/small-8k") },
             fact("openai/gpt-no-figures"),
         ]
-    }
-
-    #[test]
-    fn a_count_of_tokens_is_said_short() {
-        for (tokens, said) in [(0, "0"), (900, "900"), (1_000, "1k"), (8_000, "8k"), (131_072, "131k"), (200_000, "200k"), (999_499, "999k"), (1_000_000, "1M"), (1_500_000, "1.5M"), (2_000_000, "2M")] {
-            assert_eq!(count_words(tokens), said, "{tokens}");
-        }
     }
 
     #[test]

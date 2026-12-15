@@ -1225,7 +1225,8 @@ impl CacheUsed {
     }
 }
 
-/// A count of tokens in few characters: `8.2k`, `200k`, `1M`.
+/// A count of tokens in few characters, the one way the window writes one (the Thread, the Usage page, the list of models): `8.2k`, `200k`, `1M`. A tenth under a hundred of a unit and
+/// whole units from there, so that a count is never wider than five characters until it is a billion; a count that rounds up to the next unit is said in it (`999_500` is `1M`).
 pub(crate) fn compact(count: u64) -> String {
     let trimmed = |value: f64, unit: &str| {
         let text = format!("{value:.1}");
@@ -1235,7 +1236,8 @@ pub(crate) fn compact(count: u64) -> String {
         0..=999 => count.to_string(),
         1000..=99_999 => trimmed(count as f64 / 1000.0, "k"),
         100_000..=999_499 => format!("{}k", (count + 500) / 1000),
-        _ => trimmed(count as f64 / 1_000_000.0, "M"),
+        1_000_000..=99_999_999 | 999_500..=999_999 => trimmed(count as f64 / 1_000_000.0, "M"),
+        _ => format!("{}M", (u128::from(count) + 500_000) / 1_000_000),
     }
 }
 
@@ -4772,6 +4774,9 @@ mod usage_words_tests;
 // What a goal and a Thread say of what they spent, at the edges of the number.
 #[cfg(test)]
 mod spend_words_tests;
+// A count of tokens, said one way wherever the window says one.
+#[cfg(test)]
+mod token_words_tests;
 
 /// A Thread's rows, which lie in a file while the Thread is out of sight and unread, and come back whole at the first read.
 pub(crate) mod filed_rows;

@@ -51,8 +51,6 @@ mod no_turn_tests;
 mod wall_pin_tests;
 #[cfg(test)]
 mod device_id_tests;
-#[cfg(test)]
-mod tokens_said_tests;
 // What a person typed in a message that Codex's desktop app or its editor extension wrapped in context (`title_of` titles by it).
 mod typed_request;
 mod live;
@@ -1243,22 +1241,6 @@ pub fn used_here(roots: &[PathBuf], most: usize, within: Option<Duration>) -> Ve
     match Homes::here() {
         Some(homes) => used_in(&homes, roots, most, within, wall_now()),
         None => Vec::new(),
-    }
-}
-
-/// A count of tokens, in as few letters as there can be: `812`, `9.9k`, `123k`, `1.3M`.
-pub fn tokens_said(count: u64) -> String {
-    // A tenth is counted in whole numbers: 9_999 is `10k`, as the range above it writes ten thousand, and not `10.0k` (`{:.1}` rounds up into the next range's width).
-    let tenths = |count: u64, unit: u64, letter: char| match (count + unit / 20) / (unit / 10) {
-        tenths @ 100.. => format!("{}{letter}", tenths / 10),
-        tenths => format!("{}.{}{letter}", tenths / 10, tenths % 10),
-    };
-    match count {
-        0..1000 => count.to_string(),
-        1000..10_000 => tenths(count, 1000, 'k'),
-        10_000..1_000_000 => format!("{}k", count / 1000),
-        1_000_000..10_000_000 => tenths(count, 1_000_000, 'M'),
-        _ => format!("{}M", count / 1_000_000),
     }
 }
 
@@ -3412,26 +3394,6 @@ mod tests {
         // One that was written to after what the clock says is now is not before the epoch.
         let ahead = Past { at: now + Duration::from_secs(10), ..past };
         assert_eq!(ahead.told(now).secs_ago, 0);
-    }
-
-    #[test]
-    fn tokens_are_counted_in_a_few_letters() {
-        for (count, said) in [
-            (0, "0"),
-            (812, "812"),
-            (999, "999"),
-            (1000, "1.0k"),
-            (9_940, "9.9k"),
-            (9_999, "10k"),
-            (12_345, "12k"),
-            (999_999, "999k"),
-            (1_000_000, "1.0M"),
-            (1_340_000, "1.3M"),
-            (9_999_999, "10M"),
-            (48_000_000, "48M"),
-        ] {
-            assert_eq!(tokens_said(count), said, "{count}");
-        }
     }
 
     #[test]
