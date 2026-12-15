@@ -488,6 +488,15 @@ fn remove_git_hooks(repo_dir: &Path) {
     }
 }
 
+/// The ref that a second, whole clone is made for after the first one (shallow, `--branch REF`) failed with `first_failure`, or none where there is no second clone. A shallow
+/// clone cannot take a commit, and that is what the whole clone is for. Where nothing answered, or not in time, the whole clone would meet the same network, ask it for
+/// more than the first did, and wait as long again (a person waits for it): the failure of the first is the answer.
+fn ref_for_a_whole_clone<'a>(ref_: Option<&'a str>, first_failure: &str) -> Option<&'a str> {
+    let said = first_failure.to_ascii_lowercase();
+    let the_network = ["timed out", "could not resolve host", "network is unreachable", "connection refused", "failed to connect", "couldn't connect to server", "connection reset"];
+    ref_.filter(|_| !the_network.iter().any(|words| said.contains(words)))
+}
+
 fn clone_git_to_staging(
     url: &str,
     ref_: Option<&str>,
@@ -517,7 +526,7 @@ fn clone_git_to_staging(
     };
 
     if let Err(first_err) = cloned {
-        if let Some(r) = ref_ {
+        if let Some(r) = ref_for_a_whole_clone(ref_, &first_err) {
             let _ = fs::remove_dir_all(staging_dir);
             run_git_command(
                 &["clone", "--no-local", "--no-tags", "--", url, &staging_str],
@@ -1826,6 +1835,8 @@ mod git_program_tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod luau_tests;
+#[cfg(test)]
+mod second_clone_tests;
 #[cfg(all(test, windows))]
 mod links_tests;
 #[cfg(test)]
