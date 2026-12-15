@@ -34,6 +34,37 @@ fn after_the_shell_answered(found: &mut HashSet<String>, scanned: &mut bool, has
     found.len() != before
 }
 
+/// The editors that the last walk of the disk found (`editors_by`), and none before one has ended.
+fn editors_kept() -> std::sync::MutexGuard<'static, Option<Vec<crate::editor::Found>>> {
+    static KEPT: std::sync::OnceLock<std::sync::Mutex<Option<Vec<crate::editor::Found>>>> = std::sync::OnceLock::new();
+    KEPT.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The editors that `walk` finds, asked of the disk for no longer than a blink (`stuck_disk::looked`). Finding them looks into the folders of the apps and into every folder of the `PATH`, and one
+/// that does not answer held the window still at every opening of the search and every time its list was made again. What a walk finds is kept, so that one that was late is read at the next
+/// asking; until one has ended there are none, and the rows that stand for an editor are left out.
+fn editors_by(walk: impl FnOnce() -> Vec<crate::editor::Found> + std::marker::Send + 'static) -> Vec<crate::editor::Found> {
+    crate::stuck_disk::looked("editors", std::path::Path::new("/"), move || {
+        let found = walk();
+        *editors_kept() = Some(found.clone());
+        found
+    })
+    .unwrap_or_else(|| editors_kept().clone().unwrap_or_default())
+}
+
+/// The editors that this computer has, for the rows of the search that stand for one.
+fn editors_in_a_blink() -> Vec<crate::editor::Found> {
+    // A test says which editors the machine has (`editor::pretend_has`) and says it on its own thread, which is the one that asks here: the walk is not handed to another one.
+    #[cfg(test)]
+    {
+        crate::editor::found()
+    }
+    #[cfg(not(test))]
+    {
+        editors_by(crate::editor::found)
+    }
+}
+
 impl Workspace {
     // ---- the palette -------------------------------------------------------
 
@@ -964,7 +995,7 @@ impl Workspace {
         let task_actions = task.as_ref().map(|here| self.task_run_actions(here)).unwrap_or_default();
         let task_serving = task.as_ref().is_some_and(|here| self.task_serving(here, cx));
         let front = self.tabs.get(self.active);
-        let editors = crate::editor::found();
+        let editors = editors_in_a_blink();
         // What the two lines that close other tabs would close is read once, and only when the list gets to them.
         let closes = std::cell::OnceCell::new();
         // What waits for the person is read once too, for the two rows that are listed by it.
@@ -1791,6 +1822,11 @@ mod palette_goes_somewhere;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "palette_goes_somewhere_tests.rs"]
 mod palette_goes_somewhere_tests;
+
+// The editors that the rows of the search stand for are asked of a disk that may not answer.
+#[cfg(test)]
+#[path = "palette_editors_tests.rs"]
+mod palette_editors_tests;
 
 #[cfg(test)]
 mod tests {
