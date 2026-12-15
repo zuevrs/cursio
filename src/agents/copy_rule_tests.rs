@@ -68,7 +68,7 @@ fn the_table_that_the_window_reads_takes_the_copy_the_shell_runs_where_the_folde
         let _said = say(&[("opencode", elsewhere.as_path())]);
         assert_eq!(table_says(&dirs), Some(Seen::At(first.clone())), "a copy that none of the asked folders has is not taken");
     }
-    assert_eq!(table_says(&[outside.clone()]), Some(Seen::At(elsewhere)), "one folder, one copy");
+    assert_eq!(table_says(std::slice::from_ref(&outside)), Some(Seen::At(elsewhere)), "one folder, one copy");
     assert_eq!(table_says(&[dir.join("nothing")]), Some(Seen::Missing), "every folder that answered and none has it");
 }
 

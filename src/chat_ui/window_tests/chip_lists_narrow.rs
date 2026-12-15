@@ -81,14 +81,11 @@ fn opened(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: 
     Some(cx.update_window(handle, |_, window, cx| drawn(window, cx, width, height)).unwrap())
 }
 
-/// Where the rows of the list that begin with `rows` stand: how wide the widest is, the left of the first and the right of the one that reaches furthest, and where
-/// the rows stand from the top and to the foot.
+/// Where the rows of the list that begin with `rows` stand: how wide the widest is, the left of the first and the right of the one that reaches furthest.
 struct Rows {
     wide: f32,
     left: f32,
     right: f32,
-    top: f32,
-    foot: f32,
 }
 
 fn rows_of(boxes: &Boxes, rows: &str) -> Rows {
@@ -99,8 +96,6 @@ fn rows_of(boxes: &Boxes, rows: &str) -> Rows {
         wide: ones.iter().map(|one| one.2).fold(f32::MIN, f32::max),
         left: ones.iter().map(|one| one.0).fold(f32::MAX, f32::min),
         right: ones.iter().map(|one| one.0 + one.2).fold(f32::MIN, f32::max),
-        top: ones.iter().map(|one| one.1).fold(f32::MAX, f32::min),
-        foot: ones.iter().map(|one| one.1 + one.3).fold(f32::MIN, f32::max),
     }
 }
 

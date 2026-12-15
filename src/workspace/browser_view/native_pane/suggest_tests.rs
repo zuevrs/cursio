@@ -48,7 +48,7 @@ fn the_arrows_move_the_light_and_enter_opens_the_page_it_is_on(cx: &mut TestAppC
 #[gpui_kit::test]
 fn an_arrow_that_is_held_stops_at_the_last_row_and_one_that_is_tapped_comes_round(cx: &mut TestAppContext) {
     // The table of the keys that are down is the app's own, put on before the window's listener as the app does at its start.
-    cx.update(|cx| crate::key_repeat::install(cx));
+    cx.update(crate::key_repeat::install);
     let (_guard, handle, ws, _) = with_pages_seen(cx, &SEEN);
     type_in_the_field(cx, handle, &ws, "rust");
     press(cx, handle, "down");

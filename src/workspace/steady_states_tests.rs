@@ -31,7 +31,8 @@ fn near(a: f32, b: f32) -> bool {
 #[gpui_kit::test]
 fn the_rows_of_the_list_of_tabs_keep_their_boxes_while_an_agent_in_one_of_them_goes_through_its_states(cx: &mut TestAppContext) {
     let (_guard, handle, view, _clock) = open(cx, &[(FIRST, "first"), (MIDDLE, "middle"), (LAST, "last")], false);
-    let states: [(&str, Option<(AgentState, Option<&str>)>); 6] = [
+    type Case<'a> = (&'a str, Option<(AgentState, Option<&'a str>)>);
+    let states: [Case<'_>; 6] = [
         ("no agent", None),
         ("at work", Some((AgentState::Working, Some("Reading src/lib.rs")))),
         ("asking", Some((AgentState::Waiting, Some("Run the tests?")))),
@@ -120,7 +121,8 @@ fn the_head_of_the_changes_panel_and_the_place_of_what_is_first_under_it_stay_pu
     let states: Vec<(&str, Option<gitops::Error>, Option<usize>)> =
         vec![("git is being asked", None, None), ("git failed", failed(), None), ("git answered with three files", None, Some(3)), ("git answered with sixty files", None, Some(60)), ("git failed after a read", failed(), Some(3))];
     // What a frame shows of the panel: the head, the first thing under it, and the names that were drawn (for the one who reads a failure).
-    let mut seen: Vec<(&str, Option<[f32; 4]>, Option<f32>, Vec<String>)> = Vec::new();
+    type Seen<'a> = (&'a str, Option<[f32; 4]>, Option<f32>, Vec<String>);
+    let mut seen: Vec<Seen<'_>> = Vec::new();
     for (name, trouble, read) in states {
         let read = read.map(|count| read_of(&view, cx, count));
         view.update(cx, |ws, cx| {

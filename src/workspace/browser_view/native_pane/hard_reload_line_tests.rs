@@ -23,5 +23,5 @@ fn the_menu_has_a_hard_reload_line_for_a_tab_that_has_an_address(cx: &mut TestAp
     assert!(ready.enabled, "a tab that has an address can ask for it again");
     assert!(!ready.shortcut.is_empty(), "and the line says the key that does the same");
     handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.page_menu_do(PageDo::HardReload, window, cx))).expect("the window is open");
-    assert!(went.moves.borrow().iter().any(|go| *go == Go::HardReload), "the page was asked for again with no cache: {:?}", went.moves.borrow());
+    assert!(went.moves.borrow().contains(&Go::HardReload), "the page was asked for again with no cache: {:?}", went.moves.borrow());
 }

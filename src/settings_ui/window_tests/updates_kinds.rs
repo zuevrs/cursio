@@ -90,7 +90,7 @@ fn a_run_of_update_all_is_known_by_how_its_rows_stand_in_whichever_language_thei
         let _speaking = crate::testkit::i18n::forced::speak(read);
         let (_guard, _handle, view) = settings_window(cx, Page::Updates, &Config::default());
         for (rows, goes) in runs {
-            told(cx, &view, rows.iter().map(|(key, status)| said_in(made, *key, *status)).collect());
+            told(cx, &view, rows.iter().map(|(key, status)| said_in(made, key, *status)).collect());
             assert_eq!(cx.update(|cx| view.read(cx).updates_all_goes()), goes, "{rows:?}: their words made in {made:?} and read in {read:?}");
         }
     }

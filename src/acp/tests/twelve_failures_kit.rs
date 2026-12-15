@@ -183,7 +183,6 @@ pub(super) fn fails_each_time(talk: &mut Talk, answer: Option<&str>, error: &Val
 
 /// One turn that ended as a failure, as the window was told of it.
 pub(super) struct Failed {
-    pub told: Vec<chat::Event>,
     /// The words that the turn ended with.
     pub said: String,
     pub plain: Plain,
@@ -207,7 +206,7 @@ pub(super) fn fail_turn(agent: Agent, resend: bool, drive: impl FnOnce(&mut Talk
     let said = said.clone();
     let tries = told.iter().filter(|event| matches!(event, chat::Event::Retrying { left: Some(_), .. })).count();
     let log = log_of(told.clone());
-    Ok(Failed { plain: plain_error(&said), said, log, prompts: prompts_sent(&talk).len(), tries, told })
+    Ok(Failed { plain: plain_error(&said), said, log, prompts: prompts_sent(&talk).len(), tries })
 }
 
 impl Failed {
@@ -327,11 +326,6 @@ impl Matrix {
             Err(panic) => Err(format!("panicked: {}", panic_words(panic.as_ref()))),
         };
         self.rows.push((n, failure, result));
-    }
-
-    /// A failure that this agent cannot produce, and why.
-    pub(super) fn not_applicable(&mut self, n: u8, failure: &'static str, why: &'static str) {
-        self.rows.push((n, failure, Ok(format!("n/a: {why}"))));
     }
 
     /// A cell that a test of another file holds (`file` is its path from `src/acp/`), where the cell is red if that test is not there any more.

@@ -11,9 +11,11 @@ fn away<'a>(computers: &[(&'a str, bool)]) -> Vec<&'a str> {
     computers.iter().filter(|(_, up)| !up).map(|(name, _)| *name).collect()
 }
 
+type Row = (&'static str, &'static [(Option<&'static str>, bool)], usize, usize);
+
 /// Each row: what it is about, the asks of the queue as `(the computer it waits on, whether its tab is muted)`, the count with the computers above as they stand, and the count when all of
 /// them are up.
-const TABLE: &[(&str, &[(Option<&str>, bool)], usize, usize)] = &[
+const TABLE: &[Row] = &[
     ("no ask, no number", &[], 0, 0),
     ("the asks of this Mac count", &[(None, false), (None, false)], 2, 2),
     ("a computer that is up counts", &[(Some("build box"), false)], 1, 1),

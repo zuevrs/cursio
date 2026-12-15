@@ -94,9 +94,8 @@ fn the_kinds_of_control_at_rest_on_the_default_pages_are_what_the_table_says_and
     let tracks = choices.iter().filter(|(_, words, select)| *words >= controls::SELECT_FROM && !*select).count();
     let selects = choices.iter().filter(|(_, words, select)| *words >= controls::SELECT_FROM && *select).count();
     assert!(selects > 0, "the choices of four words or more are selects: {choices:?}");
-    for (kind, now) in [(rules::TRACK_OF_FOUR, tracks)] {
-        let (_, said, why) = rules::KINDS_AT_REST.iter().find(|(name, ..)| *name == kind).expect("a line of KINDS_AT_REST for each kind");
-        assert!(now <= *said, "more {kind} at rest than the table says ({now}, the table says {said}): a new one is not made; {why}");
-        assert!(now >= *said, "fewer {kind} at rest than the table says ({now}, the table says {said}): lower the line, the table only shrinks");
-    }
+    let (kind, now) = (rules::TRACK_OF_FOUR, tracks);
+    let (_, said, why) = rules::KINDS_AT_REST.iter().find(|(name, ..)| *name == kind).expect("a line of KINDS_AT_REST for each kind");
+    assert!(now <= *said, "more {kind} at rest than the table says ({now}, the table says {said}): a new one is not made; {why}");
+    assert!(now >= *said, "fewer {kind} at rest than the table says ({now}, the table says {said}): lower the line, the table only shrinks");
 }

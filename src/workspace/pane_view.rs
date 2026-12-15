@@ -543,7 +543,7 @@ pub(super) fn ended_ink(exited: Option<i32>, lost: bool, reconnecting: bool, wai
 /// (`devbox: needs a login`), and their ink. None for a link that is up or is being mended by itself.
 fn link_wait(link: &crate::session::Condition) -> Option<(String, Ink)> {
     let crate::session::Condition::Stuck { short, .. } = link else { return None };
-    let said = super::sidebar::says::says(true, crate::machines::Status::Stuck(*short), false, None)?;
+    let said = super::sidebar::says::says(true, crate::machines::Status::Stuck(short), false, None)?;
     let mut letters = said.words.chars();
     let words = letters.next().map_or_else(String::new, |first| first.to_lowercase().chain(letters).collect());
     Some((words, said.ink))

@@ -57,7 +57,7 @@ fn files_words_and_a_picture_on_one_clipboard_are_a_paste_of_the_files(cx: &mut 
         };
         // A file that is no picture is its path in the words, and the name and the icon beside it are nobody's.
         paste(window, cx, &view, copied(&notes));
-        assert_eq!(view.read(cx).draft(cx), path_words(&[notes.clone()]));
+        assert_eq!(view.read(cx).draft(cx), path_words(std::slice::from_ref(&notes)));
         assert!(view.read(cx).attached().is_empty());
         // A file that is a picture goes along with the message, once: the bytes beside it are not a second picture.
         view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("", window, cx)));

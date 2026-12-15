@@ -34,10 +34,12 @@ pub fn system() -> Box<dyn Out> {
     }
 }
 
-/// A way out that plays nothing.
+/// A way out that plays nothing; a Mac's own window has the speaker instead, so it is not built there.
+#[cfg(not(all(target_os = "macos", not(feature = "offscreen"), not(test))))]
 #[derive(Default)]
 pub struct Silent;
 
+#[cfg(not(all(target_os = "macos", not(feature = "offscreen"), not(test))))]
 impl Out for Silent {
     fn play(&mut self, _wav: &Arc<Vec<u8>>, _volume: f32) {}
     fn begin_loop(&mut self, _wav: &Arc<Vec<u8>>, _volume: f32) -> Option<u64> {

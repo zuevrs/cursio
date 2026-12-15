@@ -144,7 +144,7 @@ fn the_frames_of_a_flight_are_a_frame_apart_from_its_beginning_and_the_last_is_i
     for time in [1u64, 7, 17, 33, 49] {
         let wait = flight.next_frame(at(began, time)).expect("a flight is on its way");
         let due = Duration::from_millis(time) + wait;
-        assert!(due.as_nanos() % FRAME.as_nanos() == 0 || due == end, "{time} ms: the next frame is at {due:?}");
+        assert!(due.as_nanos().is_multiple_of(FRAME.as_nanos()) || due == end, "{time} ms: the next frame is at {due:?}");
         assert!(wait > Duration::ZERO && due <= end);
     }
 }

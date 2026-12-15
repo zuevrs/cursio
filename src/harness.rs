@@ -1613,7 +1613,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 "closewindow" => {
                     match rest.trim() {
                         "agent" | "" => {
-                            if !cx.update(|cx| crate::workspace::agent_window::give_back_newest(cx)) {
+                            if !cx.update(crate::workspace::agent_window::give_back_newest) {
                                 eprintln!("cursio: closewindow: no window of an agent is open");
                             }
                         }

@@ -64,6 +64,8 @@ impl Stand {
 }
 
 /// What happens in a frame of a play.
+// A few dozen steps of a play are made in a test, so the size of the largest is of no matter.
+#[allow(clippy::large_enum_variant)]
 enum Do {
     /// The agent says it.
     Tell(Vec<Event>),

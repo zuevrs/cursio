@@ -87,7 +87,8 @@ fn a_jump_of_more_than_a_few_rows_ends_the_flight_and_shows_none() {
 fn none_of_these_glides_and_each_ends_the_flight_that_was_on_its_way() {
     let _guard = crate::probe::lock_window();
     let t0 = Instant::now();
-    let cases: [(&str, Box<dyn Fn(&mut Facts)>); 4] = [
+    type Case<'a> = (&'a str, Box<dyn Fn(&mut Facts)>);
+    let cases: [Case<'_>; 4] = [
         ("an outline that stands still (the pane has not the keyboard)", Box::new(|facts| facts.hollow = true)),
         ("the pane has not the keyboard", Box::new(|facts| facts.keyboard_here = false)),
         ("the window is not in front", Box::new(|facts| facts.in_front = false)),

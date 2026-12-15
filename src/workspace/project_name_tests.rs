@@ -100,7 +100,7 @@ fn two_rows_of_one_title_are_told_apart_by_the_name_and_the_logo_their_project_w
 
 #[gpui_kit::test]
 fn two_projects_of_one_name_are_named_with_where_each_is_and_a_project_alone_by_its_name_is_named_as_it_was(cx: &mut TestAppContext) {
-    let (_guard, _handle, workspace) = window(cx, move |window, cx| quiet_workspace(window, cx));
+    let (_guard, _handle, workspace) = window(cx, quiet_workspace);
     let named: std::collections::HashMap<PathBuf, String> = cx.update(|cx| {
         let ws = workspace.read(cx);
         let roots = [Path::new("/w/a/api"), Path::new("/w/b/api"), Path::new("/w/web")];

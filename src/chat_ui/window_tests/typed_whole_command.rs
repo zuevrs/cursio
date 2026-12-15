@@ -46,7 +46,7 @@ fn fork_typed_where_no_message_is_written_yet_says_so_when_return_takes_its_row_
         assert_eq!((rows.first().map(String::as_str), at), (Some("/fork"), 0), "the command that was typed stands first, and is the pick: {rows:?}");
         // Return, as the key does it: the row that is picked is taken, and it is not the show that has the letters in its name.
         view.update(cx, |view, cx| view.offer_accept(None, window, cx));
-        assert_eq!(quiet_notes(&terminal, cx), [reason.clone()], "the Thread says why, once, and no show was started");
+        assert_eq!(quiet_notes(&terminal, cx), std::slice::from_ref(&reason), "the Thread says why, once, and no show was started");
         // Mended to the new fact: a command that cannot run did nothing with the words, so they stay in the field (the words of a model that names none stay, and so do those of a side that
         // cannot be asked), where they were taken for a line that was sent and left it.
         assert_eq!(view.read(cx).draft(cx), "/fork", "the words stay in the field: nothing was done with them");
@@ -70,7 +70,7 @@ fn a_command_that_cannot_run_typed_with_a_file_in_the_message_says_why_and_is_no
     view.update(cx, |view, _| view.files.push(Attached { path: "/w/notes.txt".into(), size: 12, lines: Some(1), pill: None }));
     cx.update_window(handle, |_, window, cx| {
         write_and_send(&view, "/fork", window, cx);
-        assert_eq!(quiet_notes(&terminal, cx), [reason.clone()], "the Thread says why");
+        assert_eq!(quiet_notes(&terminal, cx), std::slice::from_ref(&reason), "the Thread says why");
         assert_eq!(view.read(cx).draft(cx), "/fork", "the words stay");
         assert_eq!(view.read(cx).files.len(), 1, "and so does the file");
         // Return again over the words and the file that stayed is the same press: the Thread says why again.
@@ -90,7 +90,7 @@ fn return_pressed_again_over_a_command_that_cannot_run_says_why_each_time_and_do
     forget_told();
     cx.update_window(handle, |_, window, cx| {
         write_and_send(&view, "/fork", window, cx);
-        assert_eq!(quiet_notes(&terminal, cx), [reason.clone()], "the first Return says why");
+        assert_eq!(quiet_notes(&terminal, cx), std::slice::from_ref(&reason), "the first Return says why");
         view.update(cx, |view, cx| view.send(window, cx));
         assert_eq!(quiet_notes(&terminal, cx), [reason.clone(), reason.clone()], "the second says it again: a press that does nothing says why each time");
         view.update(cx, |view, cx| view.send(window, cx));
@@ -118,7 +118,7 @@ fn ask_typed_where_the_agent_has_no_ask_mode_says_so_and_takes_no_command_that_h
         let (rows, at) = view.read(cx).offers().expect("what was typed has a row, though it cannot be run");
         assert_eq!((rows.first().map(String::as_str), at), (Some("/ask"), 0), "{rows:?}");
         view.update(cx, |view, cx| view.offer_accept(None, window, cx));
-        assert_eq!(quiet_notes(&terminal, cx), [reason.clone()]);
+        assert_eq!(quiet_notes(&terminal, cx), std::slice::from_ref(&reason));
         // Mended to the new fact (see the test of `/fork`): the words stay in the field.
         assert_eq!(view.read(cx).draft(cx), "/ask");
         assert!(said_so().is_empty(), "{:?}", said_so());

@@ -145,6 +145,7 @@ impl Answer {
     fn of(reply: Reply) -> Answer {
         match reply {
             Reply::Cancel => Answer::Cancel,
+            #[cfg(test)]
             Reply::Stop => Answer::Stop,
             Reply::Keep(_) => Answer::Close,
         }

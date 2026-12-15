@@ -170,7 +170,7 @@ fn what_the_find_says_of_rows_that_grow_are_put_in_are_taken_out_or_changed_is_w
         for step in 0..160 {
             let len = rows.len();
             let what = match rng.below(14) {
-                0 | 1 | 2 => {
+                0..=2 => {
                     let item = kinds(&mut rng, step);
                     rows.push(item);
                     "push"
@@ -227,10 +227,10 @@ fn what_the_find_says_of_rows_that_grow_are_put_in_are_taken_out_or_changed_is_w
                 }
                 12 => {
                     let asks: Vec<usize> = rows.iter().enumerate().filter(|(_, item)| matches!(item, Item::Ask(_))).map(|(at, _)| at).collect();
-                    if let Some(&at) = asks.get(rng.below(asks.len().max(1))) {
-                        if let Some(Item::Ask(ask)) = rows.get_mut(at) {
-                            ask.answer = Some(Answer { ok: true, label: Some("Allow".into()) });
-                        }
+                    if let Some(&at) = asks.get(rng.below(asks.len().max(1)))
+                        && let Some(Item::Ask(ask)) = rows.get_mut(at)
+                    {
+                        ask.answer = Some(Answer { ok: true, label: Some("Allow".into()) });
                     }
                     "answer"
                 }

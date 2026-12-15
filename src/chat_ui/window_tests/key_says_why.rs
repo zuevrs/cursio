@@ -64,9 +64,9 @@ fn the_key_of_the_levels_and_the_key_of_the_access_say_what_the_typed_commands_s
     let before = said(cx, &terminal);
     keyboard_in_field(cx, handle, &view);
     press(cx, handle, chord("cmd-shift-/", "ctrl-shift-/"));
-    assert_eq!(said_since(cx, &terminal, &before), [levels.clone()], "the key of the levels says what the typed command says");
+    assert_eq!(said_since(cx, &terminal, &before), std::slice::from_ref(&levels), "the key of the levels says what the typed command says");
     press(cx, handle, chord("cmd-shift-/", "ctrl-shift-/"));
-    assert_eq!(said_since(cx, &terminal, &before), [levels.clone()], "pressed again it does not fill the Thread with the same line");
+    assert_eq!(said_since(cx, &terminal, &before), std::slice::from_ref(&levels), "pressed again it does not fill the Thread with the same line");
     press(cx, handle, chord("cmd-.", "ctrl-."));
     assert_eq!(said_since(cx, &terminal, &before), [levels, access], "the key of the access says what the typed command says");
 }

@@ -140,7 +140,8 @@ pub fn spawn(program: &OsStr, request: &Request, route: &Route, stdout: Stdio) -
 pub enum Stop {
     /// The program could not be started: the system's own words.
     NotStarted(String),
-    /// It wrote more than a head is.
+    /// It wrote more than a head is. Only the tests make it: the reads that were cut tell `now::TOO_MUCH` themselves.
+    #[cfg(test)]
     TooMuch,
     /// The system could not wait for it: its own words.
     Wait(String),
@@ -166,6 +167,7 @@ impl Stop {
     pub fn words(&self, route: &Route) -> String {
         match self {
             Stop::NotStarted(words) | Stop::Wait(words) => words.clone(),
+            #[cfg(test)]
             Stop::TooMuch => now::TOO_MUCH.to_string(),
             Stop::Exit(code) => now::trouble(*code, route),
         }

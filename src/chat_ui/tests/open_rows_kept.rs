@@ -46,7 +46,8 @@ fn a_call_a_strip_and_a_thought_that_were_opened_are_kept_and_a_row_at_work_neve
         call("c4", ToolState::Done),
     ];
     // (the case, the rows that the person pressed, the rows at work, the names that are kept)
-    let cases: [(&str, &[&str], &[usize], Vec<Option<usize>>); 6] = [
+    type Case<'a> = (&'a str, &'a [&'a str], &'a [usize], Vec<Option<usize>>);
+    let cases: [Case<'_>; 6] = [
         ("nothing was opened", &[], &[], vec![]),
         ("a call and a thought", &["tool-1", "thought-2"], &[], vec![Some(1), Some(2)]),
         ("a call that is at work is not kept", &["tool-1", "tool-4"], &[4], vec![Some(1)]),

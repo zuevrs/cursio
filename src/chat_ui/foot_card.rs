@@ -50,8 +50,6 @@ pub(super) enum Sign {
     Edit,
     /// The microphone, while the person talks.
     Mic,
-    /// The terminal, for what runs in the background.
-    Terminal,
     /// The arc that turns while something is got ready for the person, who only waits (the mark of the quiet line of a start).
     Working,
 }
@@ -320,7 +318,6 @@ impl FootCard {
             Sign::Info => glyph(assets::INFORMATION_CIRCLE, crate::controls::ICON_SMALL, theme.text_faint).into_any_element(),
             Sign::Edit => glyph(assets::PENCIL, crate::controls::ICON_SMALL, theme.text_faint).into_any_element(),
             Sign::Mic => glyph(assets::MIC, crate::controls::ICON_SMALL, theme.text_faint).into_any_element(),
-            Sign::Terminal => glyph(assets::TERMINAL, crate::controls::ICON_SMALL, theme.text_faint).into_any_element(),
             Sign::Working => widgets::spinner(crate::controls::ICON_SMALL, theme.working(), (name, 1usize)),
         };
         let wide: Vec<f32> = ways.iter().map(Way::wide).collect();

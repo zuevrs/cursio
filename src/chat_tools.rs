@@ -1026,6 +1026,8 @@ impl Tree {
 
     /// Rebuilds the tree from `from` onward when earlier turns are unchanged.
     /// `from` must be the start of a turn (e.g. a non-queued `Item::User` or `0`).
+    /// Built for the tests alone: a Thread hands over the tree it had (`of_from_taking`).
+    #[cfg(test)]
     pub fn of_from(items: &[Item], from: usize, prev: &Tree) -> Tree {
         Self::of_from_taking(items, from, prev.clone())
     }

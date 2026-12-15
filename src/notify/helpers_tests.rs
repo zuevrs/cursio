@@ -48,9 +48,11 @@ fn show(told: &[Notice]) -> Vec<String> {
         .collect()
 }
 
+type Row = (&'static str, Option<u32>, &'static str, u64, &'static [&'static str]);
+
 /// What a Manager's family does, as rows: what the row is about, the Manager the family has, the events (see `events`), the time of the look in milliseconds, and the notices that stand then.
 /// The ends that are "together" are written 20 seconds apart at most and the ones that are "apart" 100 seconds at least, so that no row depends on the exact bound (the next test does).
-const TABLE: &[(&str, Option<u32>, &str, u64, &[&str])] = &[
+const TABLE: &[Row] = &[
     ("one helper ends: its own line, as it always was", Some(MANAGER), "e2@0", 0, &["P2 ended [2]"]),
     ("two helpers end five seconds apart: one notice, the Manager's", Some(MANAGER), "e2@0 e3@5000", 5_000, &["M1 ended [2 3]"]),
     ("three helpers, five seconds apart", Some(MANAGER), "e2@0 e3@5000 e4@10000", 10_000, &["M1 ended [2 3 4]"]),
@@ -196,7 +198,7 @@ fn when_the_person_is_back_the_notice_goes_and_the_next_one_is_a_banner_again() 
     assert!(notifier.group(finished(MANAGER, "2 ended"), &[2, 3], &mut recorder));
     let first = recorder.posted[0].tag.to_string();
     notifier.retract(&mut recorder);
-    assert_eq!(recorder.dismissed, [first.clone()]);
+    assert_eq!(recorder.dismissed, std::slice::from_ref(&first));
     assert!(notifier.group(finished(MANAGER, "2 ended"), &[5, 6], &mut recorder));
     assert_ne!(recorder.posted[1].tag.to_string(), first, "a notice that was put away is not told again under its old name");
     assert_eq!(notifier.count(), 2);

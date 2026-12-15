@@ -64,7 +64,7 @@ fn the_turn_ends() -> Vec<Event> {
 
 /// The keys bound as the app binds them, and the keyboard in the pane that the scene shows, as a window of a person has them.
 fn keys_in_the_pane(cx: &mut TestAppContext, scene: &Scene) {
-    cx.update(|cx| crate::app::bind_keys(cx));
+    cx.update(crate::app::bind_keys);
     run(cx, scene.handle, &scene.ws, |ws, window, cx| ws.focus_current(window, cx));
 }
 

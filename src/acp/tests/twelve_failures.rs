@@ -246,8 +246,6 @@ pub(super) fn all(parts: Vec<Vec<Sent>>) -> Vec<Sent> {
 
 /// What happens to the Thread on that day.
 pub(super) enum Day {
-    /// The agent cannot fail so, and why.
-    Cannot(&'static str),
     /// Turns that fail, each with each of its frames, and are told as the cause that the turn names, with its one thing to do.
     Turns(Vec<Turn>),
     /// A program that wants signing in at the start, as the card's dialect says it (`initialize` that lists these ways, `session/new` refused with `Authentication required`): the card
@@ -255,8 +253,6 @@ pub(super) enum Day {
     WantsSignIn(&'static [(&'static str, &'static str)]),
     /// A real program refused with what each recording holds (`real_signed_out/*.json`): the card that asks to sign in, or a first message that fails as a sign-in.
     Recorded(&'static [&'static str]),
-    /// Several days, each judged, and what each of them came to put together.
-    Many(Vec<Day>),
     /// The program ends in the middle of a turn, with each of the codes of `ENDS`.
     Exits,
     /// The program speaks a version of the protocol that is not Cursio's, or none.
@@ -919,20 +915,12 @@ fn closed_folder(vendor: VendorId, came: &mut Came) {
 /// What the Thread comes to on `day`.
 fn judge(vendor: VendorId, day: &Day) -> Came {
     match day {
-        Day::Cannot(why) => Came { said: vec![format!("n/a: {why}")], wrong: Vec::new() },
         Day::Turns(turns) => turn_cell(vendor, turns),
         Day::WantsSignIn(ways) => wants_cell(vendor, ways),
         Day::Recorded(recordings) => {
             let mut came = Came::default();
             for recording in *recordings {
                 came.put(recorded_cell(vendor, recording));
-            }
-            came
-        }
-        Day::Many(days) => {
-            let mut came = Came::default();
-            for day in days {
-                came.put(judge(vendor, day));
             }
             came
         }

@@ -431,7 +431,7 @@ mod tests {
         let door = Seen { signed_out: true, ..asked("Antigravity") };
         let named = |seen: &[Seen]| names_its_agent(&plan(seen));
         assert!(!named(&[]), "no line, no name");
-        assert!(!named(&[told.clone()]), "numbers are told apart by their meters and figures");
+        assert!(!named(std::slice::from_ref(&told)), "numbers are told apart by their meters and figures");
         assert!(!named(&[told.clone(), asked("Antigravity")]), "a line of words that stands alone has no twin");
         assert!(named(&[asked("Antigravity"), pressed.clone()]), "two lines of words are told apart by their names");
         assert!(named(&[told, door, pressed]), "a door is a line of words too, and a line of numbers beside them does not change that");

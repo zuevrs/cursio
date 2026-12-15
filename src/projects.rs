@@ -776,6 +776,9 @@ impl Recents {
 ///
 /// One folder is one line however it was written (through a link, as `/private/var` or `/var`, in another case where the disk reads two as one): the line that was worked in last, the first of `recent`, is the one
 /// that stays. A folder of a linked Worktree is a place of its project, so it is listed as the project and never as one of its own. Two folders that only share a name are two lines.
+///
+/// Built for the tests alone: the window asks `listed_with`, which also leaves out the projects that a person took out of the list.
+#[cfg(test)]
 pub fn listed(notes: &crate::disk_seen::Notes, recent: &[PathBuf], scanned: &[PathBuf]) -> Vec<PathBuf> {
     listed_with(notes, recent, scanned, |_| true)
 }

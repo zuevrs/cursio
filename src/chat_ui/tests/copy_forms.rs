@@ -1,7 +1,6 @@
 //! What an answer puts on the clipboard: one form, the words as the window shows them, wherever Copy stands (under the message, in its menu, at the end of the turn), and the Markdown that
 //! the agent wrote as the second form, which the menu of a message offers as a line of its own. What another agent is given to read of a turn is still the Markdown.
 
-use super::*;
 use crate::chat::{How, Item};
 use crate::chat_msgs::{copy_in, copy_markdown, copy_text, CopyForm};
 use crate::chat_ui::rows::{turn_answer, turn_answer_place, turn_answer_words};

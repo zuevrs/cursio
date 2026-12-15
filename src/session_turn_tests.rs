@@ -9,6 +9,8 @@ use std::io::BufReader;
 use std::sync::mpsc;
 
 /// What the far end heard from the window, with the number of the connection it heard it on.
+// A few are made in a test, so the size of the largest is of no matter.
+#[allow(clippy::large_enum_variant)]
 enum Said {
     Request(usize, Request),
     Input(usize, u32, Vec<u8>),

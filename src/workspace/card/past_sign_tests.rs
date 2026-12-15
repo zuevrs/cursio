@@ -120,7 +120,7 @@ fn the_sign_goes_with_its_block_when_the_heading_folds_or_the_switch_is_off(cx: 
     cx.update(|cx| view.update(cx, |ws, cx| ws.toggle_list_fold(Path::new(OTHER), cx)));
     settle(cx, handle);
     assert_eq!(signs(cx, handle).len(), 1, "the project that is folded has no rows and no sign: {:?}", signs(cx, handle));
-    cx.update(|cx| view.update(cx, |ws, cx| ws.sidebar.past = false));
+    cx.update(|cx| view.update(cx, |ws, _cx| ws.sidebar.past = false));
     settle(cx, handle);
     assert!(signs(cx, handle).is_empty(), "the switch is off: no past row, no sign: {:?}", signs(cx, handle));
 }

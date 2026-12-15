@@ -329,10 +329,10 @@ fn act(cx: &mut TestAppContext, world: &mut World, model: &Model, step: &Step) -
             let said = world.handle.update(cx, |_, window, cx| world.first.update(cx, |ws, cx| ws.on_news(News::Gone(pane), window, cx)));
             cx.run_until_parked();
             said.map_err(|_| "the first window is not open".to_string())?;
-            if let Some(open) = world.agents.remove(&pane) {
-                if is_open(cx, open.handle) {
-                    return Err(format!("the window of pane {pane} is still open after its agent was closed from somewhere else"));
-                }
+            if let Some(open) = world.agents.remove(&pane)
+                && is_open(cx, open.handle)
+            {
+                return Err(format!("the window of pane {pane} is still open after its agent was closed from somewhere else"));
             }
         }
         Step::SignIn(pane, on) => {
@@ -500,10 +500,10 @@ fn rules(cx: &mut TestAppContext, world: &World, model: &Model, before: &Before,
 fn close_all(cx: &mut TestAppContext, world: &mut World) {
     let out: Vec<PaneId> = world.agents.keys().copied().collect();
     for pane in out {
-        if let Some(open) = world.agents.remove(&pane) {
-            if is_open(cx, open.handle) {
-                press_the_red_button(cx, open.handle);
-            }
+        if let Some(open) = world.agents.remove(&pane)
+            && is_open(cx, open.handle)
+        {
+            press_the_red_button(cx, open.handle);
         }
     }
     let _ = cx.update_window(world.handle, |_, window, _| window.remove_window());

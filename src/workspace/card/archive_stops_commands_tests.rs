@@ -59,8 +59,10 @@ fn told_from_now_on(cx: &mut TestAppContext, view: &Entity<Workspace>) -> std::r
     told
 }
 
+type Opened = (crate::probe::WindowGuard, Entity<Workspace>, Vec<sessions::Past>, std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+
 /// A window whose pane in front is the Thread of the session `stop-1` (the first of two in the list), and the line that tells go to the sink that is given back.
-fn a_thread_in_the_list(cx: &mut TestAppContext, programs: Vec<Left>, tasks: Vec<Subagent>) -> (crate::probe::WindowGuard, Entity<Workspace>, Vec<sessions::Past>, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
+fn a_thread_in_the_list(cx: &mut TestAppContext, programs: Vec<Left>, tasks: Vec<Subagent>) -> Opened {
     let list = vec![past("stop-1", "Serve the docs", 30), past("stop-2", "Write the changelog", 90)];
     let (guard, handle, view) = panel(cx, 244.0, list.clone());
     settle(cx, handle);

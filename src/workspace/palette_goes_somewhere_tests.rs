@@ -105,7 +105,8 @@ fn the_rows_that_step_to_another_tab_stand_exactly_where_a_press_brings_one_to_t
         ws.tabs[1].kept_with = Some(root("b"));
         ws.folded.insert(root("b"));
     }
-    let table: [(&str, &[&'static [PaneId]], fn(&mut Workspace), bool); 5] = [
+    type Case<'a> = (&'a str, &'a [&'static [PaneId]], fn(&mut Workspace), bool);
+    let table: [Case<'_>; 5] = [
         ("one tab: there is no other to go to", &[&[1]], nothing, false),
         ("one tab of two panes: the panes are not tabs", &[&[1, 2]], nothing, false),
         ("two tabs: each key goes to the other", &[&[1], &[2]], nothing, true),
@@ -126,7 +127,8 @@ fn the_rows_that_step_to_another_tab_stand_exactly_where_a_press_brings_one_to_t
 #[gpui_kit::test]
 fn the_rows_for_folding_stand_exactly_where_a_press_folds_or_unfolds_a_project(cx: &mut TestAppContext) {
     // (the state, the project of each tab (none for a tab that is in no project), the projects that are folded, whether the first row stands, whether the second)
-    let table: [(&str, &[&str], &[&str], bool, bool); 7] = [
+    type Case<'a> = (&'a str, &'a [&'a str], &'a [&'a str], bool, bool);
+    let table: [Case<'_>; 7] = [
         ("one tab in a project: nothing else to fold, nothing folded", &["a"], &[], false, false),
         ("two tabs of one project: nothing else to fold", &["a", "a"], &[], false, false),
         ("two tabs in no project: no project at all", &["", ""], &[], false, false),
@@ -162,7 +164,8 @@ fn the_rows_for_folding_stand_exactly_where_a_press_folds_or_unfolds_a_project(c
 #[gpui_kit::test]
 fn the_rows_for_what_waits_stand_where_an_agent_waits_and_the_jump_row_only_where_it_waits_in_another_tab(cx: &mut TestAppContext) {
     // (the state, what each pane says (the pane 1 is in the tab in front, the pane 2 in the other tab), whether the inbox's row stands, whether the jump key's)
-    let table: [(&str, &[(PaneId, AgentState)], bool, bool); 8] = [
+    type Case<'a> = (&'a str, &'a [(PaneId, AgentState)], bool, bool);
+    let table: [Case<'_>; 8] = [
         ("no agent says anything", &[], false, false),
         ("the agent of the other tab is at work: nobody waits for the person", &[(2, AgentState::Working)], false, false),
         ("the agent of the other tab asks", &[(2, AgentState::Waiting)], true, true),

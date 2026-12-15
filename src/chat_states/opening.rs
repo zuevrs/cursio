@@ -66,9 +66,9 @@ pub(super) fn page_at(age: Duration, kept: bool, starting: bool, up: bool, loade
     if crate::quiet_start::loading_young_for(kept, starting, age) {
         return None;
     }
-    let secs = (age >= count_from).then(|| age.as_secs());
+    let secs = (age >= count_from).then_some(age.as_secs());
     let says = age >= SAYS_AT.min(count_from);
-    let line = says.then(|| match loaded {
+    let line = says.then_some(match loaded {
         0 => Line::Opening { secs },
         loaded => Line::Rows { loaded, total, secs },
     });

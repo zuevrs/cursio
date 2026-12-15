@@ -319,6 +319,8 @@ impl Element for Glide {
 /// The row as it is, or held in a box that glides where `on` is true: it is the row at the end of a list that follows its end, and motion
 /// is wanted. `came` is that the row was not there a moment ago. `clip` is for a row that has another row that glides below it: its box is
 /// not the last, so it opens as a window over its text and does not overflow onto the row under it.
+/// Built for the tests alone: the list calls `wrap_remembering`.
+#[cfg(test)]
 fn wrap(row: AnyElement, entry: RowEntry, came: bool, room: f32, on: bool, clip: bool) -> AnyElement {
     wrap_remembering(row, entry, came, room, on, clip, None)
 }

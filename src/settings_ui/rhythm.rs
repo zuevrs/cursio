@@ -1,9 +1,8 @@
 //! The rhythm of a settings page, as ONE table: how big the words are that are not a row's, and how much room lies between the parts of a page, each
 //! number with its reason (`design51`, his A835: "everything neatly divided and described, like Cursor's"). Every reason is a measure: the Appearance
 //! page as it was, set against the page of the Parallax scenes in his picture (`z07`), both read in points at the size of OUR row title (13), so that
-//! what is left to compare is the room and not the type. A number moved to his where it was nothing yet (a lead, the size of a label) or was within
-//! `BAND` of ours; the rest stand as they were, and `KEPT` lists each with how far it is from his, so that a later word of his finds where it stands
-//! and what it would cost (a bigger row needs a bigger control, a wider inset needs a card laid out again).
+//! what is left to compare is the room and not the type. A number moved to his where it was nothing yet (a lead, the size of a label) or was close to
+//! ours; the rest stand as they were (a bigger row needs a bigger control, a wider inset needs a card laid out again).
 //!
 //! The head of a page is the title row, the lead under it where there is one, and the room round them. The label over a card is small and grey and
 //! stands outside it, with room over it that tells one section from the next (`controls::settings_section_header`, `room_over` in `settings_ui.rs`).
@@ -13,10 +12,6 @@ use crate::scale::px;
 use crate::theme::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{Div, ParentElement, SharedString, Styled, div};
-
-/// How far from his a number may be and still be moved to his: 15 per cent of ours.
-#[cfg(test)]
-pub(crate) const BAND: f32 = 0.15;
 
 // ---- the head of a page ------------------------------------------------------------------------------------------------
 
@@ -121,36 +116,3 @@ pub(crate) fn page_room(card: f32, strip: f32, head: f32) -> f32 {
 pub(crate) fn lead_fits(card: f32, narrow: bool, head: f32) -> bool {
     page_room(card, if narrow { NARROW_STRIP } else { 0.0 }, head_with_lead(head, LEAD_LINES)) >= THREE_ROWS
 }
-
-// ---- what was measured and left alone ----------------------------------------------------------------------------------
-
-/// One thing of the measure: his number at our type, ours, and why it stands.
-#[cfg(test)]
-pub(crate) struct Measured {
-    pub(crate) what: &'static str,
-    pub(crate) his: f32,
-    pub(crate) ours: f32,
-    pub(crate) why: &'static str,
-}
-
-/// What lies outside the band and was NOT moved: each would need a layout of its own (a bigger control, a wider inset), and no row may be laid out
-/// again by this look. His to ask for; the distance says what it would cost.
-#[cfg(test)]
-pub(crate) const KEPT: [Measured; 7] = [
-    Measured { what: "page title, size", his: 21.6, ours: 18.0, why: "the head's title row, and the arrows and the close sign are centred on it" },
-    Measured { what: "card inset: the card's side to the words", his: 20.3, ours: 1.0 + controls::MD, why: "a lit row has MD of room round its words" },
-    Measured { what: "row with a line, height", his: 71.6, ours: TOLD_ROW, why: "every row of every page is laid out by `scale::PADS`, and a script presses them" },
-    Measured { what: "row top to its title's tall letters", his: 20.3, ours: 15.0, why: "the same pad as the row's height" },
-    Measured { what: "row line's baseline to the row's foot", his: 19.5, ours: 14.0, why: "the same pad as the row's height" },
-    Measured { what: "switch, height", his: 27.7, ours: 20.0, why: "a control of the kit, drawn the same on every page" },
-    Measured { what: "select or choice, height", his: 37.4, ours: controls::CONTROL, why: "a control of the kit, drawn the same on every page" },
-];
-
-/// What lies inside the band and stands as it is: the difference is less than the step between two sizes of the window's own ladder.
-#[cfg(test)]
-pub(crate) const SAME: [Measured; 4] = [
-    Measured { what: "card radius", his: 13.6, ours: crate::design::Form::Panel.corner().points(), why: "14 is the panel's corner in the family of forms" },
-    Measured { what: "row title, size", his: 13.0, ours: controls::SETTING_TITLE, why: "the same size" },
-    Measured { what: "row line, size", his: 11.9, ours: 12.0, why: "the same size" },
-    Measured { what: "row title's baseline to its line's", his: 22.0, ours: 21.0, why: "the same gap, within a point" },
-];

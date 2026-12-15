@@ -109,7 +109,8 @@ fn the_rows_over_the_row_of_an_agent_and_the_rows_under_it_keep_their_places_whi
         ("the update waits", claude_says(follow::WAITS, Status::Waits), behind.clone()),
         ("the update took", claude_says("Updated to 2.1.9", Status::Took), took.clone()),
     ];
-    let mut seen: Vec<(&str, BTreeMap<String, Spot>, Option<f32>, String)> = Vec::new();
+    type Seen<'a> = (&'a str, BTreeMap<String, Spot>, Option<f32>, String);
+    let mut seen: Vec<Seen<'_>> = Vec::new();
     for (name, follows, record) in &states {
         told(cx, &view, follows.clone(), record);
         let all = drawn(cx, handle);
@@ -120,10 +121,10 @@ fn the_rows_over_the_row_of_an_agent_and_the_rows_under_it_keep_their_places_whi
     let (_, first, _, _) = &seen[0];
     for (name, words, _, _) in seen.iter().skip(1) {
         for (row, spot) in words.iter().filter(|(row, _)| row.as_str() != "updates-state-claude") {
-            if let Some(was) = first.get(row) {
-                if !near(spot.y, was.y) {
-                    moved.push(format!("{name}: the word of {row} is at {:.0} (it was at {:.0})", spot.y, was.y));
-                }
+            if let Some(was) = first.get(row)
+                && !near(spot.y, was.y)
+            {
+                moved.push(format!("{name}: the word of {row} is at {:.0} (it was at {:.0})", spot.y, was.y));
             }
         }
     }

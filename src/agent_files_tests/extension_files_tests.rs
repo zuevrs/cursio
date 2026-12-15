@@ -87,7 +87,6 @@ struct Placed {
     path: PathBuf,
     real: PathBuf,
     link: bool,
-    before: Option<Vec<u8>>,
 }
 
 fn place(which: Which, state: Ext, home: &std::path::Path) -> Placed {
@@ -140,8 +139,7 @@ fn place(which: Which, state: Ext, home: &std::path::Path) -> Placed {
         }
         Ext::IsAFolder => std::fs::create_dir_all(&path).unwrap(),
     }
-    let before = std::fs::read(&path).ok();
-    Placed { folder, path, real, link, before }
+    Placed { folder, path, real, link }
 }
 
 fn exercise(which: Which, state: Ext) -> (Broken, String) {

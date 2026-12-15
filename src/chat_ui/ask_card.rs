@@ -2706,8 +2706,7 @@ mod tests {
         draft.edge(&own, false);
         assert_eq!((draft.cursor, draft.other, draft.picks.clone()), (Some(0), false, vec![0]));
         // A card that was sent takes no key, and a card with no row has none to go to.
-        let mut sent = Draft::default();
-        sent.sent = true;
+        let mut sent = Draft { sent: true, ..Draft::default() };
         sent.edge(&single, true);
         assert_eq!((sent.cursor, sent.keys), (None, false));
         let mut none = Draft::default();

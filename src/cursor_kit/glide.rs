@@ -55,6 +55,7 @@ pub fn distance(from: Spot, to: Spot) -> f32 {
 /// How long a flight of `distance` cells takes: `SHORTEST` for one cell or less, `PER_CELL` more for each cell past the first, and never more than `LONGEST`.
 pub fn time(distance: f32) -> Duration {
     // `max` and `min` give the other number where one is not a number, so a distance that is none takes the least time (a `clamp` would hand a Duration a NaN).
+    #[allow(clippy::manual_clamp)]
     let past = (distance - 1.0).max(0.0).min(1_000.0);
     (SHORTEST + PER_CELL.mul_f32(past)).min(LONGEST)
 }

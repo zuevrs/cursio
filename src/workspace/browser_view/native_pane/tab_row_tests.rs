@@ -2,7 +2,6 @@
 //! clipped at its edge, so from about the tenth tab of a narrow pane the plus, and the chip and the close of the tab that was opened last, were out of reach. A window of the test platform with a
 //! stand-in for the system's web view.
 use super::super::head_like_thread_tests::{chips_of, frames, head_of, native_browser, on_and_away, pointer_on};
-use super::*;
 use crate::workspace::popover_kit as kit;
 use gpui_kit::TestAppContext;
 

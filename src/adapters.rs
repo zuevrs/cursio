@@ -1790,12 +1790,8 @@ pub fn reason_in_note(text: &str) -> Option<Reason> {
     Reason::from_key(text.trim().strip_prefix(NOT_PUT_IN_PLACE)?.trim())
 }
 
-/// Makes the adapter of this command ready, waiting for the first install when there is none (`progress` is told how long). Anything that
+/// Makes the adapter of this command ready on `w`, waiting for the first install when there is none (`progress` is told how long). Anything that
 /// goes wrong leaves the `npx` line.
-pub fn make_ready(command: &[String], progress: &mut dyn FnMut(&Adapter, Duration)) -> Ready {
-    make_ready_in(&Where::here(), command, progress)
-}
-
 pub fn make_ready_in(w: &Where, command: &[String], progress: &mut dyn FnMut(&Adapter, Duration)) -> Ready {
     let Some((adapter, _)) = adapter_for(command) else { return Ready::Own };
     let _starting = own::starting();

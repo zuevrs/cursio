@@ -967,7 +967,7 @@ pub struct Silent {
 impl Silent {
     /// How long the agent has said nothing, counted on from what the Thread was told.
     pub fn for_how_long(&self) -> Duration {
-        Duration::from_secs(self.told) + self.at.elapsed()
+        Duration::from_secs(self.told()) + self.at.elapsed()
     }
 
     /// The seconds that the Thread was told, without counting on: what a run of pictures says, for a picture does not depend on how long the script took.

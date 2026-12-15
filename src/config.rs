@@ -714,7 +714,8 @@ impl GridAnchor {
         }
     }
 
-    /// How the file says it.
+    /// How the file says it; only the tests ask, so it is built for them alone.
+    #[cfg(test)]
     pub fn word(self) -> &'static str {
         match self {
             GridAnchor::Top => "top",

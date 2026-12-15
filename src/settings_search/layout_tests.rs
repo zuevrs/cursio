@@ -18,7 +18,8 @@ fn a_word_typed_on_the_other_layout_finds_the_row_it_meant() {
     assert_eq!(order("ЕРУЬУ", &entries), [1], "a capital is the same keys");
     assert_eq!(order("ntvf", &entries), [3], "the keys of `тема` typed on the English layout");
     // The letters that were found are marked in the label, as for a query that was typed as it was meant.
-    assert_eq!(rank("еруьу", &entries)[0].marks, [0..5]);
+    let whole = 0..5;
+    assert_eq!(rank("еруьу", &entries)[0].marks, [whole]);
 }
 
 #[test]

@@ -22,7 +22,7 @@ fn a_file_of_any_odd_name_or_kind_goes_along_or_is_refused_in_a_line_that_names_
     let target = file("target.txt", "words");
     let link = dir.join("link.txt");
     symlink(&target, &link).unwrap();
-    let goes = vec![
+    let goes = [
         file("a name with spaces.txt", "words"),
         file("Привет, мир.txt", "слова"),
         file("it's \"quoted\" $HOME `tick` \\back.txt", "words"),

@@ -82,7 +82,7 @@ fn a_thread_that_went_on_before_the_window_kept_them_has_them_read_out_of_its_po
     rows.push((Item::User { text: brief_pointer("carried-brief-old"), queued: false, files: Vec::new() }, String::new()));
     // What a build before this filed: the rows, and no word of the sessions they carry.
     let kept = crate::chat_kept::Kept { rows, ..Default::default() };
-    crate::chat_kept::save("carried-brief-new", &kept).expect("the rows are filed");
+    crate::testkit::chat_kept::save("carried-brief-new", &kept).expect("the rows are filed");
     let (_pane_session, terminal) = pane(7740, cx);
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.resumes("carried-brief-new".to_string())));
     assert_eq!(carried_of(cx, &terminal), ids(&["carried-brief-old"]));
@@ -98,7 +98,7 @@ fn a_thread_that_went_on_once_before_the_window_kept_them_is_told_the_session_by
     // What a build before this filed for a Thread that went on from omp once: the rows of omp, no pointer among them, no word of what is carried. The session that the work came
     // from is in the brief that the new session's own first message points to.
     let pointer = brief_pointer("carried-once-old");
-    crate::chat_kept::save("carried-once-new", &crate::chat_kept::Kept { rows: rows_of_omp(), ..Default::default() }).expect("the rows are filed");
+    crate::testkit::chat_kept::save("carried-once-new", &crate::chat_kept::Kept { rows: rows_of_omp(), ..Default::default() }).expect("the rows are filed");
     let (_session, terminal) = pane(7750, cx);
     cx.update(|cx| terminal.update(cx, |terminal, _| terminal.resumes("carried-once-new".to_string())));
     assert!(carried_of(cx, &terminal).is_empty(), "nothing in the rows above names a brief: the session is not known before the Thread is heard");

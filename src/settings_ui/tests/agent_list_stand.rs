@@ -82,7 +82,7 @@ fn the_list_asks_a_step_of_an_agent_used_in_a_terminal_tab_whose_hooks_are_not_a
 fn hooks_that_a_file_of_the_project_has_are_heard_and_ask_no_step_of_the_list() {
     let codex = entry(welcome::Agent::Codex, Kind::Acp);
     for (hearing, step) in [(Hearing::Project, false), (Hearing::Local, false), (Hearing::User, true), (Hearing::Not, true)] {
-        let look = |_: welcome::Agent| Look { hooks: Some(Hooks::Open), skill: Some(Has::Installed), beside: Some(hearing), ..Look::default() };
+        let look = |_: welcome::Agent| Look { hooks: Some(Hooks::Open), skill: Some(Has::Installed), beside: Some(hearing) };
         let line = line_of(&codex, &State::Ready, false, false, true, &look);
         assert_eq!(line.hears == Hears::Not, step, "{hearing:?}");
         assert_eq!(matches!(listed_setup(&codex, &line), Setup::Off | Setup::Part(_)), step, "{hearing:?}");

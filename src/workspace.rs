@@ -2685,6 +2685,8 @@ impl Drag {
 }
 
 /// What the window needs to hear from a workspace.
+// An event is made, heard and dropped at once, and the one large variant (the agents' versions) comes only when a read ends: a box would add an allocation and save nothing that is felt.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
 pub enum WorkspaceEvent {
     /// The last tab was closed: there is nothing left to show.

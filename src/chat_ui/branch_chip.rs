@@ -1,5 +1,5 @@
 //! Where the Thread works, `folder > branch`, and how the pull request of the branch stands: the facts that the pane's head says in its quiet line, and the door to the Branch view that
-//! the words are (`ChatView::where_door`, read by the window where it draws the head).
+//! the words are (`ChatView::where_door_of`, read by the window where it draws the head).
 //!
 //! What it says is the window's to know (it reads git and GitHub for the folder of the pane), so the window hands the Thread two sources to ask, as it does for the door of the head
 //! (`set_door_source`): the one that says where the folder stands NOW (`set_where_source`: the branch it is on, and whether it is a linked Worktree) and the one that says how the
@@ -239,6 +239,7 @@ impl ChatView {
     }
 
     /// Whether a switch of branch is running in this Thread's folder now.
+    #[cfg(test)]
     fn switching_now(&self, cx: &App) -> bool {
         self.pills.branch.switching.as_ref().is_some_and(|source| source(cx))
     }
@@ -248,7 +249,8 @@ impl ChatView {
         self.pills.branch.halfway.as_ref().and_then(|source| source(cx))
     }
 
-    /// What the pull request of the branch says now, for the places that look at it without drawing it (a script, a test).
+    /// What the pull request of the branch says now, for the places that look at it without drawing it (a test).
+    #[cfg(test)]
     pub fn branch_chip_now(&self, cx: &App) -> Option<BranchChip> {
         self.pills.branch.source.as_ref().and_then(|source| source(cx))
     }
@@ -263,6 +265,7 @@ impl ChatView {
     }
 
     /// The chain for this Thread now, or none where it has none: the Thread works in no folder, or the window says nothing of where it works.
+    #[cfg(test)]
     pub(super) fn where_chain(&self, cx: &App) -> Option<Chain> {
         self.pills.branch.place.as_ref()?;
         self.where_chain_of(self.where_now(cx), self.branch_chip_now(cx), cx)
@@ -282,6 +285,7 @@ impl ChatView {
     }
 
     /// What the head of the pane says of where this Thread works now, or none where it has nothing to say (`where_chain`).
+    #[cfg(test)]
     pub fn where_door(&self, cx: &App) -> Option<WhereDoor> {
         self.where_door_of(self.where_now(cx), self.branch_chip_now(cx), self.switching_now(cx), cx)
     }

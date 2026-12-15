@@ -152,7 +152,8 @@ mod tests {
     fn what_is_out_of_sight_at_each_end_is_counted_in_tabs_with_the_nearest_chip_named() {
         // The view is 520 wide: five whole chips of the fourteen stand in it when it is at the start, and a chip stands in it when more than a fade's worth (28) of it does.
         let chips = row(14, 0.0);
-        let cases: [(&str, (f32, f32), ((usize, Option<usize>), (usize, Option<usize>))); 8] = [
+        type Case<'a> = (&'a str, (f32, f32), ((usize, Option<usize>), (usize, Option<usize>)));
+        let cases: [Case<'_>; 8] = [
             ("at the start: the nine past the right end are told there, the nearest first", (0.0, 520.0), ((0, None), (9, Some(5)))),
             ("at the end: the nine before the left end are told there, the nearest to it is the last of them", (936.0, 1456.0), ((9, Some(8)), (0, None))),
             ("in the middle with chips cut at both ends: a cut chip with more than the fade showing is in sight", (150.0, 670.0), ((1, Some(0)), (7, Some(7)))),

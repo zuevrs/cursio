@@ -16,7 +16,8 @@ fn every_press_that_restarts_asks_keeps_goes_on_or_does_nothing_by_what_runs_and
     let another = Phase::Ready(Language::Another { theirs: 9 });
     let soon = |ms: u64| AT + Duration::from_millis(ms);
     // (what is said, how far the update has got, when the card asked, the clock now, whether a program runs, what the press does, what the card holds after it)
-    let table: Vec<(&str, Option<Phase>, Option<Duration>, Duration, bool, Leave, Option<Duration>)> = vec![
+    type Case<'a> = (&'a str, Option<Phase>, Option<Duration>, Duration, bool, Leave, Option<Duration>);
+    let table: Vec<Case<'_>> = vec![
         ("nothing runs: the restart begins", Some(ready()), None, AT, false, Leave::Go, None),
         ("a program runs and nobody asked: the card asks and the update waits", Some(ready()), None, AT, true, Leave::Ask, Some(AT)),
         ("the same where the card is the one that asks about the panes", Some(another.clone()), None, AT, true, Leave::Ask, Some(AT)),

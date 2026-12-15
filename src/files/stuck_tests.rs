@@ -112,7 +112,7 @@ fn a_path_that_does_not_answer_is_taken_for_one_that_runs_and_is_never_handed_to
     std::fs::write(&notes, "x").unwrap();
     let said = notes.to_string_lossy().into_owned();
     assert!(!runs_when_opened(&notes), "a note that is there is no program");
-    assert_eq!(open_words(&notes, Open::Default), [said.clone()], "and is opened as the Mac opens it");
+    assert_eq!(open_words(&notes, Open::Default), std::slice::from_ref(&said), "and is opened as the Mac opens it");
     let release = hold_out(&notes);
     assert!(runs_when_opened(&notes), "a path that does not answer is not known to be safe to open: it is taken for one that runs");
     assert_eq!(open_words(&notes, Open::Default), ["-t".to_string(), said.clone()], "so it is opened as text, which starts nothing");
@@ -127,7 +127,7 @@ fn a_folder_that_does_not_answer_is_shown_in_finder_and_not_opened() {
     let folder = dir.join("sub");
     std::fs::create_dir_all(&folder).unwrap();
     let said = folder.to_string_lossy().into_owned();
-    assert_eq!(open_words(&folder, Open::Show), [said.clone()], "a folder that is there is opened");
+    assert_eq!(open_words(&folder, Open::Show), std::slice::from_ref(&said), "a folder that is there is opened");
     let release = hold_out(&folder);
     assert_eq!(open_words(&folder, Open::Show), ["-R".to_string(), said], "one that does not answer is shown, selected, and nothing waits for it");
     release.send(()).unwrap();

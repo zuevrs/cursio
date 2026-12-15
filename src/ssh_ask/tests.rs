@@ -406,27 +406,27 @@ fn a_program_that_said_nothing_in_time_is_asked_again_after_a_while_and_one_that
     let never = || -> Said { panic!("`-V` was asked again of a program that was not to be") };
 
     // The first start was too slow to say anything: that is told as it was, and the attempts that come in the moment after it do not each ask again.
-    assert_eq!(asks_in(&known, "ssh", &clock, || Said::Nothing), Asks::Unknown);
+    assert_eq!(asks_in(&known, "ssh", clock, || Said::Nothing), Asks::Unknown);
     after.set(ASK_AGAIN_AFTER / 2);
-    assert_eq!(asks_in(&known, "ssh", &clock, never), Asks::Unknown);
+    assert_eq!(asks_in(&known, "ssh", clock, never), Asks::Unknown);
     // After the moment it is asked, and it says what it is: that is the answer for good.
     after.set(ASK_AGAIN_AFTER);
-    assert_eq!(asks_in(&known, "ssh", &clock, || Said::Version(9, 6)), Asks::Yes);
+    assert_eq!(asks_in(&known, "ssh", clock, || Said::Version(9, 6)), Asks::Yes);
     after.set(ASK_AGAIN_AFTER * 1000);
-    assert_eq!(asks_in(&known, "ssh", &clock, never), Asks::Yes, "what it said stays");
+    assert_eq!(asks_in(&known, "ssh", clock, never), Asks::Yes, "what it said stays");
 
     // A program that said it is no OpenSSH, and one that said it is an old one, are what they are: no later look is made at them.
-    assert_eq!(asks_in(&known, "another", &clock, || Said::Another), Asks::Unknown);
-    assert_eq!(asks_in(&known, "old", &clock, || Said::Version(7, 7)), Asks::Older(7, 7));
+    assert_eq!(asks_in(&known, "another", clock, || Said::Another), Asks::Unknown);
+    assert_eq!(asks_in(&known, "old", clock, || Said::Version(7, 7)), Asks::Older(7, 7));
     after.set(ASK_AGAIN_AFTER * 2000);
-    assert_eq!(asks_in(&known, "another", &clock, never), Asks::Unknown);
-    assert_eq!(asks_in(&known, "old", &clock, never), Asks::Older(7, 7));
+    assert_eq!(asks_in(&known, "another", clock, never), Asks::Unknown);
+    assert_eq!(asks_in(&known, "old", clock, never), Asks::Older(7, 7));
 
     // Silent a second time, it is silent for a moment again and no longer.
-    assert_eq!(asks_in(&known, "slow", &clock, || Said::Nothing), Asks::Unknown);
+    assert_eq!(asks_in(&known, "slow", clock, || Said::Nothing), Asks::Unknown);
     after.set(ASK_AGAIN_AFTER * 2000 + ASK_AGAIN_AFTER);
-    assert_eq!(asks_in(&known, "slow", &clock, || Said::Nothing), Asks::Unknown);
-    assert_eq!(asks_in(&known, "slow", &clock, never), Asks::Unknown, "the moment began again with the second silence");
+    assert_eq!(asks_in(&known, "slow", clock, || Said::Nothing), Asks::Unknown);
+    assert_eq!(asks_in(&known, "slow", clock, never), Asks::Unknown, "the moment began again with the second silence");
 }
 
 #[cfg(unix)]

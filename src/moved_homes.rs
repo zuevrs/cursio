@@ -132,16 +132,14 @@ pub(crate) fn begin() {
 /// What the login shell exports as `name`, when it was asked and has said it: for a place that has its own way of reading the process's environment (one that a test pins) and takes only the shell's
 /// word after it. Never waits and never asks.
 pub(crate) fn from_the_shell(name: &str) -> Option<OsString> {
+    // A test pins what the shell says (`pin_in_test`) and never asks it (`begin`), so the state holds no word there and the pinned ways are all there is.
     #[cfg(test)]
-    {
-        PINNED.with(|slot| slot.borrow().get(name).cloned())
+    if let Some(way) = PINNED.with(|slot| slot.borrow().get(name).cloned()) {
+        return Some(way);
     }
-    #[cfg(not(test))]
-    {
-        match &*ask_state() {
-            Ask::Said(ways) => ways.get(name).cloned(),
-            Ask::NotYet | Ask::Out => None,
-        }
+    match &*ask_state() {
+        Ask::Said(ways) => ways.get(name).cloned(),
+        Ask::NotYet | Ask::Out => None,
     }
 }
 

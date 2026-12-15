@@ -900,6 +900,8 @@ pub(super) fn note_arrivals(arrived: &mut HashMap<usize, (u64, Instant)>, before
 /// Notes the rows of messages that waited for their turn and were taken by the agent: they had no row (see `parked`) at the last look, and
 /// have one now (`was` are the slots as they were, `slots` as they are). Each comes as a row that came, in its place among the rows that
 /// are built, which begin at `from` (`sigs` are of those), as the line of it in the queue goes.
+/// Built for the tests alone: the list calls `note_taken_from`.
+#[cfg(test)]
 pub(super) fn note_taken(arrived: &mut HashMap<usize, (u64, Instant)>, items: &[Item], was: &[Slot], slots: &[Slot], from: usize, sigs: &[u64], now: Instant) {
     note_taken_from(arrived, items, was, 0, slots, from, sigs, now)
 }

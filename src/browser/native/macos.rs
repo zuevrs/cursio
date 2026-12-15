@@ -981,7 +981,7 @@ fn system_words(code: isize) -> Option<String> {
         -1200 => tr!("The secure connection could not be made").to_string(),
         -1201 => tr!("The site's certificate has expired").to_string(),
         // `NSURLErrorServerCertificateUntrusted`, `...HasUnknownRoot` and `...NotYetValid`.
-        -1202 | -1203 | -1204 => tr!("The site's certificate is not valid").to_string(),
+        -1204..=-1202 => tr!("The site's certificate is not valid").to_string(),
         -1205 => tr!("The certificate that was sent to the site has errors").to_string(),
         _ => return None,
     })

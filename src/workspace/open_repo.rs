@@ -375,16 +375,16 @@ mod tests {
         let base = tree("parent-stuck", &["home/code", "home/dev/a"]);
         let home = base.join("home");
         let (code, project) = (home.join("code"), home.join("dev/a"));
-        assert_eq!(default_parent(&[code.clone()], &[project.clone()], None, Some(&home)), code, "the disk answers: the first folder of the settings that is there");
+        assert_eq!(default_parent(std::slice::from_ref(&code), std::slice::from_ref(&project), None, Some(&home)), code, "the disk answers: the first folder of the settings that is there");
         // The folder that holds the folders of the settings and of the projects stops answering.
         let place = crate::stuck_disk::place_of("clone", &home);
         let release = hold_out(&place);
         let began = std::time::Instant::now();
-        assert_eq!(default_parent(&[code.clone()], &[project.clone()], None, Some(&home)), home.join("Projects"), "a folder that has not answered is not known to be there");
+        assert_eq!(default_parent(std::slice::from_ref(&code), std::slice::from_ref(&project), None, Some(&home)), home.join("Projects"), "a folder that has not answered is not known to be there");
         assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_millis(500)), "the press was held by a disk that does not answer");
         release.send(()).unwrap();
         until_back(&place);
-        assert_eq!(default_parent(&[code.clone()], &[project], None, Some(&home)), code, "and once it has answered the folder is the one");
+        assert_eq!(default_parent(std::slice::from_ref(&code), &[project], None, Some(&home)), code, "and once it has answered the folder is the one");
         let _ = std::fs::remove_dir_all(&base);
     }
 }

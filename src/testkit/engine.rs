@@ -59,6 +59,9 @@ pub(crate) mod chat {
         pub(crate) use crate::chat::kept_notes::use_test_dir;
     }
 }
+pub(crate) mod chat_kept {
+    pub(crate) use crate::chat_kept::save;
+}
 pub(crate) mod chat_options {
     pub(crate) use crate::chat_options::fixtures;
 }
@@ -122,7 +125,7 @@ pub(crate) mod library_skills {
     pub(crate) use crate::library_skills::install;
 }
 pub(crate) mod limits {
-    pub(crate) use crate::limits::{pretend_front, reset_clock};
+    pub(crate) use crate::limits::reset_clock;
     #[cfg(feature = "offscreen")]
     pub(crate) use crate::limits::{
         AntigravityFailure, CursorFailure, Failure, UsageWhich, answer_antigravity_in_test, answer_cursor_in_test, answer_in_test, answer_usage_in_test, antigravity_present_in_test, ask_state,

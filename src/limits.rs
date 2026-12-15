@@ -900,23 +900,7 @@ pub fn set_front(front: bool) {
 }
 
 pub fn in_front() -> bool {
-    #[cfg(test)]
-    if let Some(front) = PRETEND_FRONT.with(|pretend| pretend.get()) {
-        return front;
-    }
     FRONT.load(Ordering::Relaxed)
-}
-
-#[cfg(test)]
-thread_local! {
-    /// What a test says of the app in front, for its own thread: the rail of every other window that a test draws says the shared flag at its own tick.
-    static PRETEND_FRONT: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
-}
-
-/// For a test: Cursio is the app in front (or is not) for this thread, whatever the shared flag says; `None` gives the shared flag back.
-#[cfg(test)]
-pub fn pretend_front(front: Option<bool>) {
-    PRETEND_FRONT.with(|pretend| pretend.set(front));
 }
 
 /// What was read last (and, in a build for a test, what a test asked Codex, Antigravity, Cursor Agent, Grok or omp for beside it: `codex_ask::beside`).
@@ -2247,6 +2231,8 @@ pub fn ask_now(name: &str) -> bool {
 
 /// What the window starts when it asks by itself (`at_hand::by_itself`): Codex and Antigravity, whose programs answer a read, and Grok and omp where their programs are here and not asked in the last ten minutes
 /// (`usage_ask::ask_if_due`, which never starts Grok's service). Cursor Agent keeps the press (`at_hand::TELLERS`).
+/// A test asks nothing by itself (`at_hand::by_itself`), so this is not built for one.
+#[cfg(not(test))]
 pub(crate) fn ask_by_itself_now(name: &str) -> bool {
     codex_ask::ask_now(name) || antigravity_ask::ask_now(name) || usage_ask::ask_if_due(name)
 }

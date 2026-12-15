@@ -1039,9 +1039,10 @@ fn line(
     let whole = notice.raw.as_deref().unwrap_or(notice.text.as_str());
     // The room that the words have on their line is what is left of the card when its cross and its button have theirs: a sentence that fits is not offered to be opened, which would open nothing.
     let long = is_long(cx, whole, width, if notice.stays() { CROSS } else { 0.0 } + notice.action.as_ref().map_or(0.0, Action::room));
+    type Press = std::rc::Rc<dyn Fn(usize, &ClickEvent, &mut Window, &mut gpui_kit::App)>;
     // A click on the button is not also a click on the words, which put the line away. The button stands in a well of its own, so that it
     // is not read as the last words of the sentence.
-    let press: std::rc::Rc<dyn Fn(usize, &ClickEvent, &mut Window, &mut gpui_kit::App)> = std::rc::Rc::new(press);
+    let press: Press = std::rc::Rc::new(press);
     let button = notice.action.as_ref().map(|action| {
         // One control at the end of the line, the `nth` of them (0 is the button of the line itself). The picture of a line that went is no control: a script that asks for a name finds the live
         // line's, never this one, and a press on it is the live line's press, so it has no handler of its own (one that stops the press would keep it from the button of the line that took its
@@ -1217,7 +1218,8 @@ mod tests {
     #[test]
     fn the_line_at_the_foot_takes_the_words_that_a_pane_said_too_and_never_an_error() {
         // (what the panes' notes say, what the line at the foot says, the panes that give their note up)
-        let table: [(&[(PaneId, &str, bool)], &str, &[PaneId]); 6] = [
+        type Case<'a> = (&'a [(PaneId, &'a str, bool)], &'a str, &'a [PaneId]);
+        let table: [Case<'_>; 6] = [
             (&[(1, "Link copied", false)], "Link copied", &[1]),
             (&[(1, "Link copied", false), (2, "Link copied", false)], "Link copied", &[1, 2]),
             (&[(1, "Copied", false)], "Link copied", &[]),

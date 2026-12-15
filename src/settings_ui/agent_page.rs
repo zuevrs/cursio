@@ -398,7 +398,7 @@ impl SettingsView {
         let plan_setting = [SHOW_LEFT, IN_LIST, TASK_BUDGET].iter().any(|own| tr!(*own) == title) && self.plan_settings_on_cards();
         if is_frame(&everyone::AGENT_FRAMES) || plan_setting {
             let fits = |this: &Self, vendor: VendorId| !plan_setting || this.agent_tells_plan(vendor);
-            if self.catalogue.agent_page.picked.map_or(true, |picked| !fits(self, picked)) {
+            if self.catalogue.agent_page.picked.is_none_or(|picked| !fits(self, picked)) {
                 let to = {
                     let lines = self.agent_page_lines();
                     let thread = self.catalogue.agent_page.thread.as_ref().map(|(vendor, _)| *vendor);
@@ -607,8 +607,7 @@ impl SettingsView {
         // What a search for an agent, for how it stands or for what can be done with it finds is a line of no height at the top of the page.
         items.push(self.agent_page_list_mark());
         // What is behind the fold of the page: the groups of what is rarely changed, the same on every agent (`more`).
-        let more: Vec<Item>;
-        match stand {
+        let more: Vec<Item> = match stand {
             // Nothing of an agent that is not here is shown but how to get it, where its page is on the web and the program that runs it. That is three lines and no more, so there is no fold.
             Stand::NotInstalled => {
                 items.push(self.agent_page_get(row, cx));
@@ -657,9 +656,9 @@ impl SettingsView {
                         agent_card::Part::Get | agent_card::Part::Program => {}
                     }
                 }
-                more = kept;
+                kept
             }
-        }
+        };
         items.push(self.calm_more(calm::MoreFold { id: ADVANCED_AGENT }, more, cx));
         items
     }

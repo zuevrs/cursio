@@ -9,7 +9,7 @@ use crate::probe;
 use crate::testkit::steps::{point_at, press_at, release_at, settle};
 use crate::theme::{Appearance, Theme};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, StatefulInteractiveElement as _, TestAppContext, WindowOptions};
+use gpui_kit::{AnyWindowHandle, TestAppContext, WindowOptions};
 
 /// Two controls side by side, each with a tooltip.
 struct Two;

@@ -3,7 +3,7 @@
 //! person is looking, until the next press. One table lists the controls that act, with what each one does of that, and the tests read the table against the sources and
 //! against the words of the window: the table is whole (every event of the settings is a press with a row, a door, or a thing that the page tells; every control that asks
 //! has a row), its words are words of the window (rows of the Russian table), and a line that says a failure carries its cause. A fault that is known and left open is a row
-//! of its own (`Works::Open`, `Fails::Open`), so that it stands in the table with its reason and the count of them can only go down. Nothing of a look is pinned: no size,
+//! of its own (`Fails::Open`), so that it stands in the table with its reason and the count of them can only go down. Nothing of a look is pinned: no size,
 //! no colour, no sentence beyond the keys of the table.
 
 use std::collections::BTreeSet;
@@ -31,8 +31,6 @@ enum Works {
     Words(&'static str),
     /// The state of the row, as the page keeps it (a name that stands in the sources).
     Row(&'static str),
-    /// A fault that is known and left open: what the person sees now.
-    Open(&'static str),
 }
 
 /// What it says when it did not work.
@@ -328,10 +326,6 @@ fn every_press_that_acts_has_a_working_state_and_a_failure_that_names_why() {
             Works::Over(reason) => long_enough(reason, at),
             Works::Words(key) => said(key, at),
             Works::Row(name) => assert!(held(name), "{at}: the state `{name}` is in no source"),
-            Works::Open(reason) => {
-                long_enough(reason, at);
-                open += 1;
-            }
         }
         match press.fails {
             Fails::Cannot(reason) | Fails::Opened(reason) => long_enough(reason, at),

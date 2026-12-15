@@ -20,8 +20,10 @@ fn host_says(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Set
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_plugin_progress(Some(said), cx))).unwrap();
 }
 
+type TwoOpen = (WindowGuard, AnyWindowHandle, Entity<SettingsView>, Rc<RefCell<Vec<PluginDo>>>, gpui_kit::Subscription);
+
 /// A page with two plugins that are open, and a sink for what the page asks of the window.
-fn two_open(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>, Rc<RefCell<Vec<PluginDo>>>, gpui_kit::Subscription) {
+fn two_open(cx: &mut TestAppContext) -> TwoOpen {
     let (guard, handle, view) = settings_window(cx, Page::Plugins, &Config::default());
     let events: Rc<RefCell<Vec<PluginDo>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = events.clone();

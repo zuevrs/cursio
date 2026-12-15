@@ -44,7 +44,8 @@ const CHANGED: &str = "this turn has changed files";
 #[test]
 fn a_stall_is_offered_the_retry_only_where_no_call_is_open_and_nothing_was_changed_and_says_why_where_it_is_not() {
     // What is told: how long the silence is, whether a call is open, the kinds of the tools that ran; what is asked: is the retry offered, and what is said of why it is not.
-    let table: &[(&str, u64, bool, &[&str], Option<(bool, Option<&str>)>)] = &[
+    type Case<'a> = (&'a str, u64, bool, &'a [&'a str], Option<(bool, Option<&'a str>)>);
+    let table: &[Case<'_>] = &[
         ("a second short of the stall", STALL_FROM - 1, false, &[], None),
         ("a second short of it, with a call open: the line says nothing new", STALL_FROM - 1, true, &["execute"], None),
         ("the stall of a turn that ran no tool at all", STALL_FROM, false, &[], Some((true, None))),

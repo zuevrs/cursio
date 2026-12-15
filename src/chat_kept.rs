@@ -238,6 +238,8 @@ fn path_in(folder: &Path, session: &str) -> Option<PathBuf> {
 
 /// Keeps `kept` for the Thread whose session is `session`, within the caps, and lets the oldest files of the folder go beyond `MOST_FILES`.
 /// Nothing is made for rows that are none, nor for an id that is not a name of a file.
+/// Built for the tests alone: the window keeps the stays beside the rows (`save_with_visits`).
+#[cfg(test)]
 pub fn save(session: &str, kept: &Kept) -> std::io::Result<()> {
     save_in(&folder(), session, kept, MOST_FILES)
 }
@@ -247,6 +249,7 @@ pub fn save_with_visits(session: &str, kept: &Kept, visits: &[Visit]) -> std::io
     save_in_with(&folder(), session, kept, visits, MOST_FILES)
 }
 
+#[cfg(test)]
 fn save_in(folder: &Path, session: &str, kept: &Kept, most_files: usize) -> std::io::Result<()> {
     save_in_with(folder, session, kept, &[], most_files)
 }

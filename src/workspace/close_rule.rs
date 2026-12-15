@@ -101,13 +101,15 @@ pub(super) fn plan(work: &Work, way: Way) -> Plan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Reply {
     Cancel,
-    /// Ends what runs now and closes.
+    /// Ends what runs now and closes. Only the tests make it (`replies`, `confirmed`).
+    #[cfg(test)]
     Stop,
     /// Closes and lets it go on for this many seconds.
     Keep(u32),
 }
 
 /// The answers a card for a plan offers: `Cancel` and `Stop and close` always, and `Close and keep running` only where the plan has a time for it.
+#[cfg(test)]
 pub(super) fn replies(keep: Option<u32>) -> Vec<Reply> {
     let mut all = vec![Reply::Cancel, Reply::Stop];
     all.extend(keep.map(Reply::Keep));
@@ -121,6 +123,7 @@ pub(super) fn safe(keep: Option<u32>) -> Reply {
 
 /// The answer that the same press of the cross gives once the card could be read: it is the yes, and it closes the way that loses the least, which is keeping where it is offered and
 /// else the stop (as the second press of the close has always ended what ran in a tab that could not be kept).
+#[cfg(test)]
 pub(super) fn confirmed(keep: Option<u32>) -> Reply {
     keep.map_or(Reply::Stop, Reply::Keep)
 }

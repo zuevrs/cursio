@@ -42,10 +42,6 @@ pub struct Spring {
     pub damping: f32,
 }
 
-/// A thing that keeps up with a hand: a slider's thumb, anything that is told where to be on every frame. Stiff, and a little under critical
-/// damping, so it follows closely and never swings. No window has one yet, so only the tests of the table read it.
-#[cfg(test)]
-pub const FOLLOW: Spring = Spring::new(900.0, 54.0);
 /// A thing that arrives and settles: the lit square of the rail. It runs a little past the end (about 4 per cent of the move) and comes
 /// back, which is what makes an arrival read as a thing with weight and not as a slide.
 pub const SETTLE: Spring = Spring::new(280.0, 24.0);

@@ -35,9 +35,12 @@ pub(super) struct Row {
 /// The most roots whose kind and branch are kept: a list of projects is a few dozen, and when the notes are full they begin again.
 const NOTED_MOST: usize = 512;
 
+/// The kind and the branch of each project that the disk has said something of.
+type Notes = HashMap<PathBuf, (projects::Kind, Option<String>)>;
+
 /// What the disk said of each project the last time it said anything: what kind it is and the branch it is on.
-fn noted() -> MutexGuard<'static, HashMap<PathBuf, (projects::Kind, Option<String>)>> {
-    static NOTES: OnceLock<Mutex<HashMap<PathBuf, (projects::Kind, Option<String>)>>> = OnceLock::new();
+fn noted() -> MutexGuard<'static, Notes> {
+    static NOTES: OnceLock<Mutex<Notes>> = OnceLock::new();
     NOTES.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -52,7 +55,7 @@ fn tab_among(root: &Path, order: &[TabStands], by_disk: bool) -> Option<usize> {
     };
     order
         .iter()
-        .find(|tab| tab.front.as_ref().is_some_and(&inside))
+        .find(|tab| tab.front.as_ref().is_some_and(inside))
         .or_else(|| order.iter().find(|tab| tab.floats.iter().any(&inside)))
         .map(|tab| tab.at)
 }

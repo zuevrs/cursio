@@ -309,7 +309,8 @@ pub(crate) mod loopback {
 
     /// What a holder or a server leaves when its program is killed, for a test: the key file of the program `pid` (one that is gone), with the port of `stranger`, which is a
     /// listener of the test's own. A program that took the file for a live one would send its key to the stranger, and the test sees it do so.
-    #[cfg(test)]
+    /// Only a test that runs on Windows asks for it, so it is built there alone.
+    #[cfg(all(test, windows))]
     pub(crate) fn leave_a_key_file_of_a_program_that_is_gone(path: &Path, pid: u32, stranger: &TcpListener) -> io::Result<()> {
         write_key_file_of(path, stranger.local_addr()?.port(), &Key::fresh(), pid)
     }

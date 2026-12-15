@@ -79,7 +79,8 @@ fn the_rows_of_a_pill_are_the_items_of_a_list_that_it_names_and_the_press_of_a_r
         .filter(|node| node.0 == Role::ListItem && node.3.starts_with(&list.3) && node.3.last().is_some_and(|id| id.to_string().starts_with("customize-item-")))
         .count();
     assert_eq!(items, 3, "one item for each skill: {all:?}");
-    let press = |all: &[(Role, Option<String>, Option<bool>, Vec<ElementId>)]| {
+    type Node = (Role, Option<String>, Option<bool>, Vec<ElementId>);
+    let press = |all: &[Node]| {
         all.iter().find(|node| node.0 == Role::Button && node.3.last() == Some(&ElementId::from("customize-row-skills-review"))).cloned().expect("the press of the row is a button")
     };
     let shut = press(&all);

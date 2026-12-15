@@ -111,8 +111,11 @@ fn read_seen(named: &Path, folder: Option<&Path>) -> Option<Seen> {
     Some(Seen { real, inside, is_file: meta.is_file(), len: meta.len() })
 }
 
+/// A verdict that was told for a file, by the name and the folder of the Thread it was told in.
+type Told = ((PathBuf, Option<PathBuf>), Verdict);
+
 /// The verdicts that were told while the disk answered, by the name and the folder of the Thread, the last few: what a row says of a file whose disk has stopped answering.
-static KEPT_VERDICTS: std::sync::Mutex<Vec<((PathBuf, Option<PathBuf>), Verdict)>> = std::sync::Mutex::new(Vec::new());
+static KEPT_VERDICTS: std::sync::Mutex<Vec<Told>> = std::sync::Mutex::new(Vec::new());
 const KEPT_VERDICTS_MOST: usize = 32;
 
 fn remember(key: (PathBuf, Option<PathBuf>), verdict: &Verdict) {

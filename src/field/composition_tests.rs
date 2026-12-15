@@ -7,7 +7,7 @@ use super::*;
 use crate::probe::WindowGuard;
 use crate::testkit::steps::press_keys;
 use crate::theme::{Appearance, Theme};
-use gpui_kit::{AnyWindowHandle, Entity, EntityInputHandler as _, TestAppContext, WindowOptions};
+use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, WindowOptions};
 use std::cell::RefCell;
 use std::rc::Rc;
 

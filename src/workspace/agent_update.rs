@@ -204,7 +204,7 @@ impl Workspace {
                         Some(program) => crate::update_check::agents::read_at(vendor, program, &dirs),
                         None => crate::update_check::agents::read_again(vendor, &dirs),
                     };
-                    let mut came = run::update_of(&way, &line, program.as_deref(), spec.install, asked.as_deref(), &read);
+                    let mut came = run::update_of(&way, &line, program.as_deref(), spec.install, asked.as_deref(), read);
                     // A line that ended well and left the version where it was may have put the new one in place a moment after its end: it is read once more before it is said that nothing changed.
                     let stayed = match &came {
                         run::State::Stayed { still } => Some(still.clone()),

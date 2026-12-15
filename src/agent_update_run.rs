@@ -29,6 +29,8 @@ pub const KEEP: usize = 4096;
 
 /// How long after a line that ended well and left the agent on the version it was on the version is read once more, before it is said that the line changed nothing: a link that is moved when the
 /// program that ran the line has gone, or an installer that finishes in the background, puts the new version in place a moment after the line's end.
+/// A test gives its own way (`Way::stand_in`), so this is not built for one.
+#[cfg(not(test))]
 pub const LATER: Duration = Duration::from_secs(3);
 
 /// How long a row says what its update came to before it is a row of the list again (or gone from it).

@@ -374,6 +374,9 @@ pub(super) const SPLIT_BYTES: usize = 1_200;
 /// The last question that `first_part_with` was asked (the words and how they are read) and the part that it answered.
 type FirstHit = Option<((String, Options), usize)>;
 
+/// The key that `place_counts` was last asked with (`Lights::key`) and the places that it answered.
+type PlacesAsked = (u64, Arc<[usize]>);
+
 #[derive(Clone, Debug)]
 pub(super) struct CachedSaid {
     pub(super) len: usize,
@@ -390,7 +393,7 @@ pub(super) struct CachedSaid {
     /// The last question that `first_part_with` was asked and its answer: the row of each part asks it in each frame while a find is open.
     first_hit: Arc<std::sync::Mutex<FirstHit>>,
     /// The last way of reading the words that `place_counts` was asked for (`Lights::key`) and what it answered.
-    places: Arc<std::sync::Mutex<Option<(u64, Arc<[usize]>)>>>,
+    places: Arc<std::sync::Mutex<Option<PlacesAsked>>>,
 }
 
 impl CachedSaid {
@@ -1614,6 +1617,8 @@ fn prose_view_in_column(id: (&'static str, usize), words: SharedString, theme: T
 
 /// The same, for the block that is the END of the answer that is being written: a table that ends its words is not given the three items that stand under a table until
 /// something comes after it or the answer is done (`ends_the_words`). `of_the_column` is as for `prose_view_in_column`.
+// A thin way into `prose_view_with` (ten arguments, allowed there): it fixes two of them and hands on the other eight as they came.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn prose_view_writing_at_end(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool, of_the_column: bool, lights: Option<Lights>) -> AnyElement {
     prose_view_with(id, words, theme, None, motion, door, narrow, of_the_column, true, lights)
 }

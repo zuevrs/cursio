@@ -59,7 +59,7 @@ fn the_thread_is_told_which_file_is_open_when_one_is_opened_and_none_when_it_is_
     cx.update(|cx| workspace.update(cx, |ws, _| ws.files.tree = Some(crate::files::Tree::far(scratch.0.clone()))));
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.preview_open(&file, window, cx))).expect("the window is open");
     settle(cx, handle);
-    assert_eq!(cx.update(|cx| workspace.read(cx).open_file_paths()), [file.clone()], "the window says that the file that is looked at is open");
+    assert_eq!(cx.update(|cx| workspace.read(cx).open_file_paths()), std::slice::from_ref(&file), "the window says that the file that is looked at is open");
     assert_eq!(told(cx, &workspace), Some(vec![file]), "and the Thread was told, by the frame that followed");
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.preview_close(window, cx))).expect("the window is open");
     settle(cx, handle);

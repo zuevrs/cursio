@@ -734,20 +734,20 @@ impl SettingsView {
 
     /// A row of the list is ticked, or let go.
     fn library_pick(&mut self, at: usize, cx: &mut Context<Self>) {
-        if let Some(picks) = &mut self.library.picks {
-            if !picks.ticked.remove(&at) {
-                picks.ticked.insert(at);
-            }
+        if let Some(picks) = &mut self.library.picks
+            && !picks.ticked.remove(&at)
+        {
+            picks.ticked.insert(at);
         }
         cx.notify();
     }
 
     /// An agent that the ticked skills are linked into as well is chosen, or let go.
     fn library_pick_give(&mut self, agent: Who, cx: &mut Context<Self>) {
-        if let Some(picks) = &mut self.library.picks {
-            if !picks.give.remove(&agent) {
-                picks.give.insert(agent);
-            }
+        if let Some(picks) = &mut self.library.picks
+            && !picks.give.remove(&agent)
+        {
+            picks.give.insert(agent);
         }
         cx.notify();
     }

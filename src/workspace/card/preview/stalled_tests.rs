@@ -3,7 +3,6 @@
 //! stand-in of `read_later`, which never returns, and the file is one of a folder that the test made. Nothing here pins a size, a colour or a word of the look.
 
 use super::at_revision_tests::{open, said, settle, with};
-use super::*;
 use crate::controls::SLOW_AFTER;
 use crate::read_later::stood;
 use crate::testkit::scratch::Scratch;

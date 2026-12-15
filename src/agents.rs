@@ -969,11 +969,6 @@ fn places_by(path: Option<&std::ffi::OsStr>, home: Option<&Path>, var: &dyn Fn(&
     dirs
 }
 
-#[cfg(test)]
-fn search_dirs_of_the_process() -> Vec<PathBuf> {
-    search_dirs_of_the_process_by(true)
-}
-
 /// The places of this process (`places_by`), where `from_disk` says whether what the person's home holds is read to find more of them.
 fn search_dirs_of_the_process_by(from_disk: bool) -> Vec<PathBuf> {
     let path = std::env::var_os("PATH");

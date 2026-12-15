@@ -353,10 +353,13 @@ fn is_of_the_row(slot: Slot) -> bool {
     matches!(slot, Slot::Attach | Slot::Mode | Slot::Model | Slot::Ring | Slot::Voice | Slot::Send | Slot::More)
 }
 
+/// One rung of `Ladder`: what the mode's chip is and what the model's chip is, each with its width and none where the bar has none.
+type Rung = (Option<(bool, f32)>, Option<(Form, f32)>);
+
 /// The ways that the mode's chip and the model's chip say less, in the order in which they do it: the chip of the model stays whole while the chip of the mode gives up its words for its picture
 /// (`compact`, where it has one), and then the model says its mark and its name only, and then its mark alone. Each is the width of the mode's chip (none where the bar has no mode) and the form of
 /// the model's chip with its width (none where it has none).
-type Ladder = Vec<(Option<(bool, f32)>, Option<(Form, f32)>)>;
+type Ladder = Vec<Rung>;
 
 /// The pairs of `Ladder` for a mode of `mode` points (whole) or `compact` (its picture alone), and the forms of the model's chip: `whole`, and what `short` says.
 fn ladder(mode: Option<f32>, compact: Option<f32>, model: Option<f32>, short: Option<Short>) -> Ladder {
@@ -412,7 +415,7 @@ pub(super) fn one_row_for(width: f32, items: &[Item], short: Option<Short>, comp
     let others: f32 = [Slot::Ring, Slot::Voice, Slot::Send].into_iter().filter_map(wide).map(|each| GAP + each).sum();
     let pairs = ladder(wide(Slot::Mode), compact, wide(Slot::Model), short);
     // What the words have where the mode's chip and the model's are these.
-    let room = |pair: &(Option<(bool, f32)>, Option<(Form, f32)>)| {
+    let room = |pair: &Rung| {
         width - lead.unwrap_or(0.0) - tail - others - pair.0.map_or(0.0, |(_, each)| GAP + each) - pair.1.map_or(0.0, |(_, each)| GAP + each)
     };
     let mut chosen = pairs.iter().find(|pair| room(pair) + EPS >= least).or_else(|| pairs.last()).copied().unwrap_or((None, None));
@@ -471,7 +474,7 @@ pub(super) fn stacked_forms(width: f32, items: &[Item], short: Option<Short>, co
     let whole = wide(Slot::Model)?;
     let fixed: Vec<f32> = [Slot::Attach, Slot::Ring, Slot::Voice, Slot::Send].into_iter().filter_map(wide).collect();
     let pairs = ladder(wide(Slot::Mode), compact, Some(whole), short);
-    let held = |pair: &(Option<(bool, f32)>, Option<(Form, f32)>)| {
+    let held = |pair: &Rung| {
         let chips: Vec<f32> = pair.0.iter().map(|(_, each)| *each).chain(pair.1.iter().map(|(_, each)| *each)).collect();
         fixed.iter().sum::<f32>() + chips.iter().sum::<f32>() + GAP * (fixed.len() + chips.len()).saturating_sub(1) as f32
     };
@@ -970,6 +973,8 @@ impl ChatView {
     /// the field (`text`), in the places that `Bar` gives them (the owner's A910, way C: the model is in the card's row, as Cursor's field has it; his A1395: so are the mode and the ring, and
     /// the line that stood under the card is gone). What is not the usual (another setting, the plan nearly gone), what the Thread was given and the buttons of plugins stand in the row of
     /// the stacked card, which the card is where one of them is. `can_compact` says that the agent can be asked to compact (the ring's tray offers it).
+// Each part of the bar is a control that the caller has already built; a struct to carry them would be made for this one call.
+#[allow(clippy::too_many_arguments)]
     pub(super) fn bar(
         &mut self,
         clip: Option<AnyElement>,
