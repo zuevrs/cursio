@@ -5002,8 +5002,6 @@ Cursio does not know where {agent}’s server is: only the line that started it 
 {agent} asks for a password to join: set {variable} before Cursio starts, then join again	{agent} просит пароль для подключения: задайте {variable} до запуска Cursio и подключитесь снова
 {agent} did not say whether {session} still runs: {why}	{agent} не сообщил, идёт ли ещё {session}: {why}
 # src/workspace/card/preview.rs
-{kb} KB	{kb} КБ
-{mb} MB	{mb} МБ
 The other computer did not say what is in it.	Другой компьютер не сообщил, что в нём лежит.
 Open in {name}	Открыть в {name}
 Rendered or raw	Готовый вид или исходный

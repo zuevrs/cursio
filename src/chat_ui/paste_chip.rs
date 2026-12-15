@@ -104,11 +104,11 @@ pub(super) fn names(paths: &[&str]) -> Vec<Option<String>> {
 }
 
 /// What the chip says under its name, `312 lines · 14 KB`, in the words of the other chips (`weight_words` says `1 line` for one line and
-/// `bytes_shown` says the size): only what is known. The lines are not counted for a file that is read back from the disk when it is over
+/// `figures::size_words` says the size): only what is known. The lines are not counted for a file that is read back from the disk when it is over
 /// `COUNT_LINES_UP_TO`, and then the size is all there is.
 pub(super) fn about(size: Option<u64>, lines: Option<usize>) -> String {
     let lines = lines.and_then(|lines| weight_words(None, Some(lines)));
-    [lines, size.map(bytes_shown)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")
+    [lines, size.map(crate::figures::size_words)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")
 }
 
 /// How many lines of the text the chip shows when it is rested on, and how wide each of them may be: what the chip of an element shows.

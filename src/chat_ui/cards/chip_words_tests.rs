@@ -47,7 +47,7 @@ fn the_tooltip_of_a_chip_is_what_it_was_the_first_lines_of_an_element_or_its_kin
 fn the_small_print_says_the_kind_once_then_the_size_that_the_badge_does_not_and_is_empty_where_nothing_is_known() {
     let table = [
         // The field, with its own label over it: the kind, and the size where the badge beside the name says the lines.
-        ("Element", Some(2048), Some(7), "Element \u{b7} 2 KB"),
+        ("Element", Some(2048), Some(7), "Element \u{b7} 2.0 KB"),
         ("Element", Some(2048), None, "Element"),
         ("Element", None, None, "Element"),
         // A file of the project, as it was.
@@ -55,7 +55,7 @@ fn the_small_print_says_the_kind_once_then_the_size_that_the_badge_does_not_and_
         ("File", None, None, "File"),
         ("PNG", Some(77), None, "PNG"),
         // Called by its kind: no kind. The size where the badge says the lines; where it says the size, or nothing is known, nothing.
-        ("", Some(2048), Some(7), "2 KB"),
+        ("", Some(2048), Some(7), "2.0 KB"),
         ("", Some(77), Some(1), "77 B"),
         ("", Some(3 * 1_048_576), Some(900), "3.0 MB"),
         ("", Some(2048), None, ""),
@@ -85,7 +85,7 @@ fn a_chip_that_was_sent_says_its_kind_once_whatever_is_known_of_its_weight() {
 fn the_badge_says_the_lines_when_they_were_counted_else_the_size_and_nothing_when_neither_is_known() {
     assert_eq!(weight_words(Some(2048), Some(1)).as_deref(), Some("1 line"));
     assert_eq!(weight_words(Some(2048), Some(140)).as_deref(), Some("140 lines"));
-    assert_eq!(weight_words(Some(2048), None).as_deref(), Some("2 KB"));
+    assert_eq!(weight_words(Some(2048), None).as_deref(), Some("2.0 KB"));
     assert_eq!(weight_words(None, Some(3)).as_deref(), Some("3 lines"));
     assert_eq!(weight_words(None, None), None);
 }

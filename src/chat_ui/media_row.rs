@@ -91,7 +91,7 @@ pub(super) fn name_on_chip(path: &str, called: Option<&str>) -> String {
 /// words, and what the file weighs where that is known (`12 KB`; a message that was sent a while ago does not look at its files again).
 pub(super) fn caption(name: &str, size: Option<u64>) -> String {
     match size {
-        Some(bytes) => format!("{name} \u{b7} {}", bytes_shown(bytes)),
+        Some(bytes) => format!("{name} \u{b7} {}", crate::figures::size_words(bytes)),
         None => name.to_string(),
     }
 }

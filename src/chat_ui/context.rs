@@ -357,7 +357,7 @@ pub const MOST_LISTED: usize = 300;
 pub fn folder_text(folder: &str, entries: &[(String, u64)], more: usize) -> String {
     let mut out = format!("# Folder: {}/\n# {} files\n\n", folder.trim_end_matches('/'), entries.len() + more);
     for (path, size) in entries {
-        out.push_str(&format!("{path}  ({})\n", super::bytes_shown(*size)));
+        out.push_str(&format!("{path}  ({})\n", crate::figures::size_words(*size)));
     }
     if more > 0 {
         out.push_str(&format!("... and {more} more files\n"));
@@ -1230,7 +1230,7 @@ mod tests {
     fn a_folder_is_its_files_with_their_sizes_and_how_many_were_left_out() {
         let entries = vec![("src/a.rs".to_string(), 120), ("src/b.rs".to_string(), 4096)];
         let text = folder_text("src/", &entries, 0);
-        assert_eq!(text, "# Folder: src/\n# 2 files\n\nsrc/a.rs  (120 B)\nsrc/b.rs  (4 KB)\n");
+        assert_eq!(text, "# Folder: src/\n# 2 files\n\nsrc/a.rs  (120 B)\nsrc/b.rs  (4.0 KB)\n");
         assert!(folder_text("src", &entries, 7).ends_with("... and 7 more files\n"));
         assert!(folder_text("src", &entries, 7).contains("# 9 files"));
     }

@@ -112,7 +112,7 @@ fn a_long_paste_is_one_chip_over_the_field_and_the_field_keeps_what_it_had(cx: &
         let drawn = frames_of(window, cx);
         assert!(drawn.contains_key("chat-file-0"), "{:?}", drawn.keys().collect::<Vec<_>>());
         assert_eq!(under(&drawn, "chat-file-name-0-"), [slug("Pasted text")]);
-        assert_eq!(under(&drawn, "chat-file-about-0-"), [slug(&format!("312 lines \u{b7} {}", bytes_shown(text.len() as u64)))]);
+        assert_eq!(under(&drawn, "chat-file-about-0-"), [slug(&format!("312 lines \u{b7} {}", crate::figures::size_words(text.len() as u64)))]);
         assert!(!drawn.contains_key("chat-file-weight-0"), "the lines are said once, under the name");
         assert!(!drawn.contains_key("chat-context-0"), "a paste is a file chip, as the others are named");
         // The chip's first lines are what it says when it is rested on, and the hint is under them.
@@ -369,8 +369,8 @@ fn a_chip_in_the_sent_message_is_drawn_from_its_file_with_its_name_and_its_weigh
         let drawn = frames_of(window, cx);
         assert_eq!(under(&drawn, "user-file-name-0-"), [slug("Pasted text")]);
         assert_eq!(under(&drawn, "user-file-name-1-"), [slug("Pasted text 2")]);
-        assert_eq!(under(&drawn, "user-file-about-0-"), [slug(&format!("90 lines \u{b7} {}", bytes_shown(one.len() as u64)))]);
-        assert_eq!(under(&drawn, "user-file-about-1-"), [slug(&format!("5 lines \u{b7} {}", bytes_shown(two.len() as u64)))]);
+        assert_eq!(under(&drawn, "user-file-about-0-"), [slug(&format!("90 lines \u{b7} {}", crate::figures::size_words(one.len() as u64)))]);
+        assert_eq!(under(&drawn, "user-file-about-1-"), [slug(&format!("5 lines \u{b7} {}", crate::figures::size_words(two.len() as u64)))]);
         assert!(!drawn.contains_key("user-file-weight-0"), "no badge: the lines are in the line under the name");
         // Once drawn, the weight is known: the file can go and the next frame says the same.
         std::fs::remove_file(&files[0]).unwrap();

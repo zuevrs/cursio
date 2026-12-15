@@ -3513,7 +3513,7 @@ pub(super) fn attachment_card(name: String, tip: String, media: AttachmentMedia,
 pub(super) fn weight_words(size: Option<u64>, lines: Option<usize>) -> Option<String> {
     match (lines, size) {
         (Some(lines), _) => Some(tr_n!(lines, "{shown} line", "{shown} lines", shown = crate::diff::thousands(lines))),
-        (None, Some(bytes)) => Some(bytes_shown(bytes)),
+        (None, Some(bytes)) => Some(crate::figures::size_words(bytes)),
         (None, None) => None,
     }
 }
@@ -3522,8 +3522,8 @@ pub(super) fn weight_words(size: Option<u64>, lines: Option<usize>) -> Option<St
 /// its kind already gives no kind (`""`, see `kind_under`): what is left is the size, or nothing, which the card does not draw.
 pub(super) fn about_words(kind: &str, size: Option<u64>, lines: Option<usize>) -> String {
     match (size, lines) {
-        (Some(bytes), Some(_)) if kind.is_empty() => bytes_shown(bytes),
-        (Some(bytes), Some(_)) => format!("{kind} \u{b7} {}", bytes_shown(bytes)),
+        (Some(bytes), Some(_)) if kind.is_empty() => crate::figures::size_words(bytes),
+        (Some(bytes), Some(_)) => format!("{kind} \u{b7} {}", crate::figures::size_words(bytes)),
         _ => kind.to_string(),
     }
 }
@@ -3584,16 +3584,6 @@ fn read_weight(path: &Path) -> Option<KeptWeight> {
     }
     let bytes = std::fs::read(path).ok()?;
     Some((bytes.len() as u64, lines_in(&bytes)))
-}
-
-/// How big a file is, in the words of the one who looks at it.
-pub(super) fn bytes_shown(bytes: u64) -> String {
-    match bytes {
-        0..=1023 => tr_f!("{bytes} B", bytes = bytes),
-        // Up to the size whose kilobytes still round to less than 1024: a size just under a megabyte is said in megabytes (1,048,575 B is not `1024 KB`).
-        1024..=1_048_063 => tr_f!("{size} KB", size = format!("{:.0}", bytes as f64 / 1024.0)),
-        _ => tr_f!("{size} MB", size = format!("{:.1}", bytes as f64 / 1_048_576.0)),
-    }
 }
 
 #[cfg(test)]

@@ -93,7 +93,7 @@ pub(super) fn told(table: &Table, read: u64) -> Option<String> {
         }
     }
     if !table.whole {
-        parts.push(tr_f!("Only the first {read} of the file are read", read = size_said(read)));
+        parts.push(tr_f!("Only the first {read} of the file are read", read = crate::figures::size_words(read)));
     }
     (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
 }
@@ -109,7 +109,7 @@ pub(super) fn details(table: &Table, size: u64) -> String {
         tr_n!(rows, "first {count} row", "first {count} rows", count = diff::thousands(rows))
     };
     let columns_said = tr_n!(columns, "{count} column", "{count} columns", count = diff::thousands(columns));
-    format!("{} \u{b7} {rows_said} \u{b7} {columns_said}", size_said(size))
+    format!("{} \u{b7} {rows_said} \u{b7} {columns_said}", crate::figures::size_words(size))
 }
 
 /// A row for the harness: its first twelve cells, each cut to twenty-four letters, between bars.
@@ -332,14 +332,14 @@ mod tests {
         }
         assert_eq!(told(&table(&both), 0).as_deref(), Some("and 1 more row, 10 more columns"));
         let cut = table_file::table_of("a,b\n1,2\n3,4\n", false, Delimiter::Comma);
-        assert_eq!(told(&cut, 20 << 20).as_deref(), Some("Only the first 20.0 MB of the file are read"));
+        assert_eq!(told(&cut, 20 << 20).as_deref(), Some("Only the first 20 MB of the file are read"));
     }
 
     #[test]
     fn the_head_of_the_card_says_the_size_and_how_many_rows_and_columns() {
         assert_eq!(details(&table("a,b\n1,2\n3,4\n"), 12), "12 B \u{b7} 2 rows \u{b7} 2 columns");
         assert_eq!(details(&table("a\n"), 2), "2 B \u{b7} 1 row \u{b7} 1 column");
-        assert_eq!(details(&table_file::table_of("a,b\n1,2\n3,4\n", false, Delimiter::Comma), 30_000_000), "28.6 MB \u{b7} first 2 rows \u{b7} 2 columns");
+        assert_eq!(details(&table_file::table_of("a,b\n1,2\n3,4\n", false, Delimiter::Comma), 30_000_000), "29 MB \u{b7} first 2 rows \u{b7} 2 columns");
     }
 
     #[test]

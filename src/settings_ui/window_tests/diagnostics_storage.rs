@@ -88,7 +88,7 @@ fn the_adapters_have_a_button_that_removes_old_versions_only_where_there_are_old
     let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
     counted(cx, handle, &view, Kept::Counted(found()));
     let with_old = rows(cx, &view);
-    assert_eq!(detail_of(&with_old, "Agent adapters"), "150.0 MB of old versions that nothing uses", "{with_old:?}");
+    assert_eq!(detail_of(&with_old, "Agent adapters"), "150 MB of old versions that nothing uses", "{with_old:?}");
     assert!(drawn(cx, handle).has("diagnostics-storage-remove-old"), "something is old, so the button is there");
     // Nothing old: the line says what the adapters are for, and there is no button to press for nothing.
     counted(cx, handle, &view, Kept::Counted(Usage { old_adapters: 0, ..found() }));

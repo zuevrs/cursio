@@ -56,7 +56,7 @@ pub(super) fn read_pdf(root: &Path, rel: &str, path: &Path) -> Read {
         Err(why) => return Read::Done(Err(why)),
         Ok((_, head)) if !pdf_pages::has_header(&head) => return Read::NotPdf,
         Ok((size, _)) if size > pdf_pages::MOST_BYTES => {
-            return Read::Done(Err(tr_f!("{name} is {size}, which is too big to show here.", name = name, size = size_said(size))));
+            return Read::Done(Err(tr_f!("{name} is {size}, which is too big to show here.", name = name, size = crate::figures::size_words(size))));
         }
         Ok(_) => {}
     }
@@ -71,7 +71,7 @@ pub(super) fn read_pdf(root: &Path, rel: &str, path: &Path) -> Read {
 /// What the head of the card says of the file: its size and how many pages it has.
 pub(super) fn details(pdf: &Pdf, size: u64) -> String {
     let total = pdf.total();
-    tr_n!(total, "{size} \u{b7} {pages} page", "{size} \u{b7} {pages} pages", size = size_said(size), pages = diff::thousands(total))
+    tr_n!(total, "{size} \u{b7} {pages} page", "{size} \u{b7} {pages} pages", size = crate::figures::size_words(size), pages = diff::thousands(total))
 }
 
 /// What the foot says: which page the scroll is at, of the pages that are laid out, and in the same line the pages that are left out.
@@ -370,7 +370,7 @@ mod tests {
         };
         assert_eq!(said("damaged.pdf"), "damaged.pdf is damaged, so it is not shown.");
         assert_eq!(said("locked.pdf"), "locked.pdf is protected by a password, so it is not shown.");
-        assert_eq!(said("huge.pdf"), "huge.pdf is 130.0 MB, which is too big to show here.");
+        assert_eq!(said("huge.pdf"), "huge.pdf is 130 MB, which is too big to show here.");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

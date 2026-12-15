@@ -65,12 +65,12 @@ fn the_second_line_says_the_lines_and_the_size_in_the_words_of_the_other_chips()
     let table = [
         (Some(14 * 1024), Some(312), "312 lines \u{b7} 14 KB"),
         (Some(14 * 1024 + 300), Some(312), "312 lines \u{b7} 14 KB"),
-        (Some(1_200), Some(1), "1 line \u{b7} 1 KB"),
+        (Some(1_200), Some(1), "1 line \u{b7} 1.2 KB"),
         (Some(77), Some(1), "1 line \u{b7} 77 B"),
         // Mended for fix95 p4 (b215): a count from a thousand up has its commas, as every count of the window does.
         (Some(3 * 1_048_576 + 524_288), Some(90_000), "90,000 lines \u{b7} 3.5 MB"),
         // The lines of a file that is read back from the disk are not counted over a megabyte: the size is what is known.
-        (Some(20 * 1_048_576), None, "20.0 MB"),
+        (Some(20 * 1_048_576), None, "20 MB"),
         (None, Some(5), "5 lines"),
         (None, None, ""),
     ];
@@ -245,7 +245,7 @@ fn a_paste_of_twenty_megabytes_is_a_chip_without_a_wait_and_a_file_that_is_the_t
         let counted = kept.lines.expect("the lines of a text in hand are counted however long it is");
         assert_eq!(counted, if what == "one line" { 1 } else { (20 << 20) / 52 });
         // What the chip says of it is its lines and its size, even though the file is too long for the lines to be counted from the disk.
-        assert!(about(Some(kept.size), kept.lines).ends_with(" \u{b7} 20.0 MB"), "{}", about(Some(kept.size), kept.lines));
+        assert!(about(Some(kept.size), kept.lines).ends_with(" \u{b7} 20 MB"), "{}", about(Some(kept.size), kept.lines));
     }
 }
 

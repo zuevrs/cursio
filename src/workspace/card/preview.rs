@@ -342,21 +342,6 @@ impl Preview {
     }
 }
 
-/// How a byte count is said: `812 B`, `14.2 KB`, `3.1 MB`.
-pub(super) fn size_said(bytes: u64) -> String {
-    const KB: f64 = 1024.0;
-    let size = bytes as f64;
-    if bytes < 1024 {
-        tr_f!("{bytes} B", bytes = bytes)
-    } else if size < KB * KB {
-        tr_f!("{kb} KB", kb = format!("{:.1}", size / KB))
-    } else if size < KB * KB * KB {
-        tr_f!("{mb} MB", mb = format!("{:.1}", size / (KB * KB)))
-    } else {
-        tr_f!("{gb} GB", gb = format!("{:.1}", size / (KB * KB * KB)))
-    }
-}
-
 /// Whether a file is a picture that can be drawn, by what its name ends in.
 pub(super) fn is_image(path: &Path) -> bool {
     path.extension()
@@ -1062,7 +1047,7 @@ impl Workspace {
         out.push_str(&format!(
             "preview: {} ({}) {shown}{}\n",
             preview.path.strip_prefix(&preview.root).unwrap_or(&preview.path).display(),
-            size_said(preview.size),
+            crate::figures::size_words(preview.size),
             if preview.far { ", on another computer" } else { "" },
         ));
         // Where the file is read: in the panel, as wide as the last frame drew the panel, the tree and the file (the tree is 0 where the tab shows the file alone), or not drawn
@@ -1485,7 +1470,7 @@ impl Workspace {
         let folders = inside.parent().filter(|dir| !dir.as_os_str().is_empty()).map(|dir| format!("{}/", dir.display())).unwrap_or_default();
         let details = match preview.file() {
             Shown::Text { count, cut, .. } => {
-                let (size, lines) = (size_said(preview.size), diff::thousands(*count));
+                let (size, lines) = (crate::figures::size_words(preview.size), diff::thousands(*count));
                 Some(if *cut {
                     tr_n!(*count, "{size} \u{b7} first {lines} line", "{size} \u{b7} first {lines} lines", size = size, lines = lines)
                 } else {
@@ -1494,7 +1479,7 @@ impl Workspace {
             }
             Shown::Table { table, .. } => Some(table::details(table, preview.size)),
             Shown::Pdf(pdf) => Some(pages::details(pdf, preview.size)),
-            Shown::Image | Shown::Binary => Some(size_said(preview.size)),
+            Shown::Image | Shown::Binary => Some(crate::figures::size_words(preview.size)),
             Shown::Reading | Shown::Said(_) | Shown::Plugin(_) => None,
         };
         // The head holds a name, a size, one button, the three dots and the cross: it goes to pictures only under 520 points.
@@ -1617,12 +1602,12 @@ impl Workspace {
             Shown::Plugin(_) => div().p(px(8.0)).child(said(tr!("Reading\u{2026}"), theme)).into_any_element(),
             Shown::Said(text) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
             Shown::Binary if preview.at.is_some() => {
-                card(crate::files_list::icon_of(&name, false, false), name.clone(), tr_f!("Not text \u{b7} {size}. It is shown here as a file of the project at that revision.", size = size_said(preview.size)))
+                card(crate::files_list::icon_of(&name, false, false), name.clone(), tr_f!("Not text \u{b7} {size}. It is shown here as a file of the project at that revision.", size = crate::figures::size_words(preview.size)))
             }
             Shown::Binary => card(
                 crate::files_list::icon_of(&name, false, false),
                 name.clone(),
-                tr_f!("Not text \u{b7} {size}. {hint}", size = size_said(preview.size), hint = tr!(crate::os_words::file_words(tr_const!("Open it in an editor, or show it in Finder.")))),
+                tr_f!("Not text \u{b7} {size}. {hint}", size = crate::figures::size_words(preview.size), hint = tr!(crate::os_words::file_words(tr_const!("Open it in an editor, or show it in Finder.")))),
             ),
             Shown::Image if local => div()
                 .flex_1()
@@ -1654,10 +1639,10 @@ impl Workspace {
                 .child(div().flex_none().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(format!(
                     "{} \u{b7} {}",
                     inside.extension().map(|ext| ext.to_string_lossy().to_uppercase()).unwrap_or_default(),
-                    size_said(preview.size)
+                    crate::figures::size_words(preview.size)
                 ))))
                 .into_any_element(),
-            Shown::Image => card(assets::FILE_IMAGE, name.clone(), tr_f!("A picture \u{b7} {size}", size = size_said(preview.size))),
+            Shown::Image => card(assets::FILE_IMAGE, name.clone(), tr_f!("A picture \u{b7} {size}", size = crate::figures::size_words(preview.size))),
             Shown::Table { table, read } => self.preview_table(preview, table, *read, room.w, size, window, cx),
             Shown::Pdf(pdf) => self.preview_pdf(preview, pdf, room, window, cx),
             Shown::Text { rows, count, cut, page, .. } => {
@@ -1895,16 +1880,6 @@ fn lit_pill(id: &'static str, label: impl Into<SharedString>, theme: Theme) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_size_is_said_in_the_unit_that_it_fits() {
-        assert_eq!(size_said(0), "0 B");
-        assert_eq!(size_said(812), "812 B");
-        assert_eq!(size_said(1024), "1.0 KB");
-        assert_eq!(size_said(14_540), "14.2 KB");
-        assert_eq!(size_said(3 * 1024 * 1024 + 100_000), "3.1 MB");
-        assert_eq!(size_said(5 << 30), "5.0 GB");
-    }
 
     #[test]
     fn a_picture_is_known_by_the_end_of_its_name() {

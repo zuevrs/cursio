@@ -1,25 +1,7 @@
-//! The size of a file and the words of a path, said so that they are true (b4846): a size just under a megabyte is not `1024 KB`, and a path that has a quote in it is put into
-//! the words of a message so that the words read back as that one path.
+//! The words of a path, said so that they are true: a path that has a quote in it is put into the words of a message so that the words read back as that one path.
 
 use super::*;
 use std::path::PathBuf;
-
-#[test]
-fn a_size_is_said_in_the_unit_that_it_does_not_round_up_out_of() {
-    assert_eq!(cards::bytes_shown(0), "0 B");
-    assert_eq!(cards::bytes_shown(1023), "1023 B");
-    assert_eq!(cards::bytes_shown(1024), "1 KB");
-    assert_eq!(cards::bytes_shown(1_048_063), "1023 KB");
-    // The kilobytes of these round to 1024, which is a megabyte, so they are said as one.
-    assert_eq!(cards::bytes_shown(1_048_064), "1.0 MB");
-    assert_eq!(cards::bytes_shown(1_048_575), "1.0 MB");
-    assert_eq!(cards::bytes_shown(1_048_576), "1.0 MB");
-    assert_eq!(cards::bytes_shown(1_572_864), "1.5 MB");
-    for bytes in (0..2_200_000u64).step_by(7) {
-        let said = cards::bytes_shown(bytes);
-        assert!(!said.starts_with("1024 "), "{bytes} B is said as {said:?}");
-    }
-}
 
 #[test]
 fn a_path_that_has_a_space_or_a_quote_in_it_is_one_quoted_word_with_the_quote_escaped() {

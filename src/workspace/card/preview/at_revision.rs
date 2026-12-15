@@ -64,7 +64,7 @@ pub(super) fn read_revision(root: &Path, rel: &str, rev: &str, path: &Path) -> (
             Ok(shown_of(disk::glance_of_bytes(size, kept, disk::GLANCE_LINES), path))
         }
         Held::TooBig { size } => {
-            Err(tr_f!("It is {size} at {label}: too big to be shown here (the most is {most}).", size = size_said(size), label = label, most = size_said(gitops::MOST_SHOWN)))
+            Err(tr_f!("It is {size} at {label}: too big to be shown here (the most is {most}).", size = crate::figures::size_words(size), label = label, most = crate::figures::size_words(gitops::MOST_SHOWN)))
         }
         Held::Submodule => Err(tr_f!("At {label} this is a submodule: a commit of another project, and no file.", label = label)),
         Held::Folder => Err(tr_f!("At {label} this is a folder, not a file.", label = label)),
