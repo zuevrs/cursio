@@ -825,6 +825,9 @@ mod opencode_reads_claude_tests;
 #[cfg(test)]
 mod earlier_library_tests;
 
+#[cfg(test)]
+mod made_first_tests;
+
 #[cfg(all(test, windows))]
 mod earlier_junction_tests;
 
