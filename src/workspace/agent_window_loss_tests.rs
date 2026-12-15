@@ -4,7 +4,7 @@
 //! window of an agent asks before its own way out drops the comments that it holds.
 
 use super::agent_window::{self, Carried};
-use super::agent_window_tests::{a_first_window, a_pane_to_carry, draw, open_for, pane_info};
+use super::agent_window_tests::{a_first_window, a_pane_to_carry, draw, give_a_tab, open_for, pane_info};
 use super::*;
 use gpui_kit::TestAppContext;
 
@@ -66,7 +66,7 @@ fn the_restart_for_an_update_waits_for_an_agent_that_works_in_a_window_of_its_ow
     let (_agent_handle, agent) = open_for(cx, handle, &first, carried);
     let held = cx.update(|cx| (first.read(cx).update_busy(cx), first.read(cx).update_agents_busy(cx)));
     assert!(held.0.working && held.1.working, "an agent at work holds the update back in both looks, wherever its window is: {:?} {:?}", held.0.working, held.1.working);
-    // The turn is over; what is left is review comments that only the window of the agent holds.
+    // Review comments that only the window of the agent holds hold the restart back as well.
     agent.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/some/project"), 2, 0));
     let held = cx.update(|cx| first.read(cx).update_agents_busy(cx));
     assert!(held.unsent, "comments written in the window of the agent hold the update back as those of the first window do");
@@ -75,6 +75,7 @@ fn the_restart_for_an_update_waits_for_an_agent_that_works_in_a_window_of_its_ow
 #[gpui_kit::test]
 fn the_way_back_of_a_window_of_an_agent_asks_before_it_drops_comments_that_no_prompt_has_taken(cx: &mut TestAppContext) {
     let (_guard, handle, first) = a_first_window(cx);
+    give_a_tab(cx, handle, &first, 1);
     let carried = a_pane_to_carry(cx, &first, 7, true);
     let (agent_handle, agent) = open_for(cx, handle, &first, carried);
     draw(cx, agent_handle);
