@@ -109,6 +109,19 @@ fn closing_the_group_of_a_project_says_how_many_it_holds_and_that_it_is_locked()
     use project_lock::project_asks;
     assert_eq!(project_asks(3, "app", false), "Close the 3 tabs of app? Do it again to confirm", "the words of before the lock");
     assert_eq!(project_asks(3, "app", true), "Close the 3 tabs of app? They are locked. Do it again to confirm");
+    // A project that holds one tab says `tab`: the count is of the group, and a group can be one.
+    assert_eq!(project_asks(1, "app", false), "Close the 1 tab of app? Do it again to confirm");
+    assert_eq!(project_asks(1, "app", true), "Close the 1 tab of app? They are locked. Do it again to confirm");
+}
+
+#[test]
+fn closing_the_group_of_a_project_counts_its_tabs_in_the_form_of_the_number_in_russian() {
+    use project_lock::project_asks;
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    for (count, said) in [(1, "1 вкладку"), (2, "2 вкладки"), (5, "5 вкладок"), (11, "11 вкладок"), (21, "21 вкладку"), (22, "22 вкладки")] {
+        assert_eq!(project_asks(count, "app", false), format!("Закрыть {said} проекта app? Повторите, чтобы подтвердить"), "{count}");
+        assert_eq!(project_asks(count, "app", true), format!("Закрыть {said} проекта app? Они заблокированы. Повторите, чтобы подтвердить"), "{count}, locked");
+    }
 }
 
 #[test]

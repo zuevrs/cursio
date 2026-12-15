@@ -36,9 +36,9 @@ pub(super) fn bulk_asks(locked: usize, total: usize) -> Option<String> {
 /// What closing all the tabs of a project asks, once: how many it holds, and, for a locked project, that it is locked.
 pub(super) fn project_asks(count: usize, name: &str, locked: bool) -> String {
     if locked {
-        tr_n!(count, "Close the {n} tabs of {name}? They are locked. Do it again to confirm", "Close the {n} tabs of {name}? They are locked. Do it again to confirm", name = name)
+        tr_n!(count, "Close the {n} tab of {name}? They are locked. Do it again to confirm", "Close the {n} tabs of {name}? They are locked. Do it again to confirm", name = name)
     } else {
-        tr_n!(count, "Close the {n} tabs of {name}? Do it again to confirm", "Close the {n} tabs of {name}? Do it again to confirm", name = name)
+        tr_n!(count, "Close the {n} tab of {name}? Do it again to confirm", "Close the {n} tabs of {name}? Do it again to confirm", name = name)
     }
 }
 

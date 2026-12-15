@@ -895,9 +895,9 @@ pub fn fold_tip(names: &[String], asking: usize, working: usize, failed: usize) 
     if asking + working + failed == 0 {
         return names.join(", ");
     }
-    let mut said = vec![tr_n!(names.len(), "{n} tabs", "{n} tabs")];
+    let mut said = vec![tr_n!(names.len(), "{n} tab", "{n} tabs")];
     if asking > 0 {
-        said.push(tr_n!(asking, "{n} ask something of you", "{n} ask something of you"));
+        said.push(tr_n!(asking, "{n} asks something of you", "{n} ask something of you"));
     }
     if working > 0 {
         said.push(crate::words_running::AGENTS_WORKING.count(working));
@@ -1923,10 +1923,13 @@ mod tests {
     fn the_tip_of_a_folded_chip_names_the_tabs_or_says_what_the_agents_in_them_do() {
         let names = vec!["alpha".to_string(), "alpha 2".to_string()];
         assert_eq!(fold_tip(&names, 0, 0, 0), "alpha, alpha 2");
-        assert_eq!(fold_tip(&names, 1, 0, 0), "2 tabs, 1 ask something of you");
+        // Mended to the new fact: one agent that asks `asks`, as one tab is a `tab` (the English of the code said `1 ask` and `1 tabs`).
+        assert_eq!(fold_tip(&names, 1, 0, 0), "2 tabs, 1 asks something of you");
+        assert_eq!(fold_tip(&names, 2, 0, 0), "2 tabs, 2 ask something of you");
+        assert_eq!(fold_tip(&names[..1], 1, 0, 0), "1 tab, 1 asks something of you");
         // MENDED to the new fact (build157, item 6): an agent that does its turn is `working`, as everywhere else, and no longer `at work`.
         assert_eq!(fold_tip(&names, 0, 2, 0), "2 tabs, 2 working");
-        assert_eq!(fold_tip(&names, 1, 1, 1), "2 tabs, 1 ask something of you, 1 working, 1 stopped with an error");
+        assert_eq!(fold_tip(&names, 1, 1, 1), "2 tabs, 1 asks something of you, 1 working, 1 stopped with an error");
     }
 
     #[test]

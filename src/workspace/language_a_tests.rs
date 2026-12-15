@@ -111,11 +111,12 @@ fn a_counted_noun_of_the_tab_strip_is_what_the_code_wrote_in_english_and_takes_i
     let tip = |count: usize, asking: usize| tabs::fold_tip(&names(count), asking, 0, 0);
     assert_eq!(i18n::lang(), Lang::En);
     assert_eq!(tip(5, 2), "5 tabs, 2 ask something of you");
-    assert_eq!(tip(1, 1), "1 tabs, 1 ask something of you", "the code never varied the word, so English does not either");
+    // Mended to the new fact: the English of the code never varied these two words (`1 tabs`, `1 ask`), and a person reads `1 tab, 1 asks`.
+    assert_eq!(tip(1, 1), "1 tab, 1 asks something of you");
     assert_eq!(tabs::fold_tip(&names(2), 0, 0, 0), "tab 0, tab 1", "nothing asks: the names are the tip, in any language");
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
-    // `{n} tabs` and `{n} ask something of you` each have a row of three forms. The second had none when this was written and stayed the English of the code with its number in it:
+    // `{n} tab` and `{n} asks something of you` each have a row of three forms. The second had none when this was written and stayed the English of the code with its number in it:
     // mended to the new fact, which is the row that the Russian words of the window brought.
     for (count, said) in [(1, "1 вкладка"), (2, "2 вкладки"), (4, "4 вкладки"), (5, "5 вкладок"), (11, "11 вкладок"), (21, "21 вкладка"), (22, "22 вкладки"), (112, "112 вкладок")] {
         assert_eq!(tip(count, 3), format!("{said}, 3 спрашивают вас"), "{count} tabs");

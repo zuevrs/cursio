@@ -261,7 +261,6 @@ Only whitespace changed: the letters are the same.	Изменились толь
 Skip	Пропустить
 # The Workspace area, first slice (i18n_workspace_a, his A1033): one row for each kind of text that was mended by hand, which its tests read (src/workspace/language_a_tests.rs):
 # the tip of a folded chip (src/tabs.rs, fold_tip), a sentence of the agents' catalogue with a hole (src/catalogue.rs, check_env_name) and the hint of a field that renames a tab (src/tabs.rs, tab_name_hint).
-{n} tabs	{n} вкладка	{n} вкладки	{n} вкладок
 {name} is not the name of a variable: capital letters, digits and _, like MY_AGENT_API_KEY	{name} — не имя переменной: заглавные буквы, цифры и _, например MY_AGENT_API_KEY
 Empty: automatic name	Пусто: автоматическое имя
 # The Thread's states, the limits, what runs and the note of a press that could not be carried out (src/chat_states.rs, src/words_running.rs, i18n slice 14)
@@ -2641,7 +2640,7 @@ Stop Dictating	Остановить диктовку
 # src/tabs.rs
 Empty: its own title	Пусто: своё название
 Name this tab	Назовите эту вкладку
-{n} ask something of you	{n} спрашивает вас	{n} спрашивают вас	{n} спрашивают вас
+{n} asks something of you	{n} спрашивает вас	{n} спрашивают вас	{n} спрашивают вас
 {n} stopped with an error	{n} остановился с ошибкой	{n} остановились с ошибкой	{n} остановились с ошибкой
 a new Thread	новый Тред
 goes back to its session	возвращается в свою сессию
@@ -5889,8 +5888,8 @@ Lock tabs	Заблокировать вкладки
 Unlock tabs	Разблокировать вкладки
 Unlocked {name}: its tabs close as any tab does	{name} разблокирован: его вкладки закрываются как любые другие
 Close {n} tab, {locked} of them locked? Do it again to confirm	Закрыть {n} вкладку (из них заблокировано: {locked})? Повторите, чтобы подтвердить	Закрыть {n} вкладки (из них заблокировано: {locked})? Повторите, чтобы подтвердить	Закрыть {n} вкладок (из них заблокировано: {locked})? Повторите, чтобы подтвердить
-Close the {n} tabs of {name}? They are locked. Do it again to confirm	Закрыть {n} вкладку проекта {name}? Они заблокированы. Повторите, чтобы подтвердить	Закрыть {n} вкладки проекта {name}? Они заблокированы. Повторите, чтобы подтвердить	Закрыть {n} вкладок проекта {name}? Они заблокированы. Повторите, чтобы подтвердить
-Close the {n} tabs of {name}? Do it again to confirm	Закрыть {n} вкладку проекта {name}? Повторите, чтобы подтвердить	Закрыть {n} вкладки проекта {name}? Повторите, чтобы подтвердить	Закрыть {n} вкладок проекта {name}? Повторите, чтобы подтвердить
+Close the {n} tab of {name}? They are locked. Do it again to confirm	Закрыть {n} вкладку проекта {name}? Они заблокированы. Повторите, чтобы подтвердить	Закрыть {n} вкладки проекта {name}? Они заблокированы. Повторите, чтобы подтвердить	Закрыть {n} вкладок проекта {name}? Они заблокированы. Повторите, чтобы подтвердить
+Close the {n} tab of {name}? Do it again to confirm	Закрыть {n} вкладку проекта {name}? Повторите, чтобы подтвердить	Закрыть {n} вкладки проекта {name}? Повторите, чтобы подтвердить	Закрыть {n} вкладок проекта {name}? Повторите, чтобы подтвердить
 This tab is not in a project: there is nothing to lock	Эта вкладка не в проекте: блокировать нечего
 # src/workspace/prompt_bar.rs
 $ Shell	$ Оболочка
