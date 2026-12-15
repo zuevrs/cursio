@@ -2739,7 +2739,17 @@ pub fn prune_shadows() -> usize {
     prune_shadows_in(&shadows) + shadow_prune::take_empty_in(&shadows, SystemTime::now())
 }
 
-/// Removes every shadow store in `shadows` whose project folder (`cursio-root`) is no longer on disk.
+/// Whether the folder of a store is gone for good: there is nothing at its path, in a place that is there. A folder on a drive that is not plugged in or a share that is not mounted,
+/// behind a link whose target is away, or in a place that this program may not look into, is out of sight and not gone, and the checkpoints kept for it are what a person would want back
+/// with it.
+fn folder_is_gone(root: &Path) -> bool {
+    match std::fs::symlink_metadata(root) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => root.parent().is_some_and(Path::is_dir),
+        _ => false,
+    }
+}
+
+/// Removes every shadow store in `shadows` whose project folder (`cursio-root`) is gone from disk (`folder_is_gone`).
 pub fn prune_shadows_in(shadows: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(shadows) else { return 0 };
     let mut removed = 0;
@@ -2751,7 +2761,7 @@ pub fn prune_shadows_in(shadows: &Path) -> usize {
         let Ok(bytes) = std::fs::read(path.join("cursio-root")) else { continue };
         let root = crate::os_fs::os_str_from_bytes(&bytes);
         let root = Path::new(&*root);
-        if !root.exists() && std::fs::remove_dir_all(&path).is_ok() {
+        if folder_is_gone(root) && std::fs::remove_dir_all(&path).is_ok() {
             removed += 1;
         }
     }
@@ -3574,6 +3584,8 @@ mod silent_git_tests;
 mod warm_turn_calls_tests;
 #[cfg(test)]
 mod project_tests;
+#[cfg(test)]
+mod gone_folder_tests;
 #[cfg(test)]
 mod scope_words_tests;
 #[cfg(test)]
