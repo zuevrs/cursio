@@ -1701,6 +1701,9 @@ mod update_idle_window_tests;
 // What holds the update that goes by itself back: a turn, a question, a command, a queued message and the person at the keys.
 #[cfg(all(test, feature = "offscreen"))]
 mod update_busy_tests;
+// Review comments that no prompt has taken hold that update back too: it waits until they are added to a prompt or put away.
+#[cfg(all(test, feature = "offscreen"))]
+mod update_comments_tests;
 // `Update when idle` on the card of an update that is ready: it waits for the agents alone, says what for, and can be cancelled.
 #[cfg(all(test, feature = "offscreen"))]
 mod update_restart_idle_window_tests;
