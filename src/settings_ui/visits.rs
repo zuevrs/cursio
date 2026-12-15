@@ -4,6 +4,10 @@
 
 use super::*;
 
+/// What a visit has changed, to list and to put back. Built for tests until the view keeps one (the module says how).
+#[cfg(test)]
+pub(super) mod changes;
+
 /// The most pages kept. The 33rd visit lets the oldest go, so a long afternoon in Settings never grows the list.
 pub(super) const MOST: usize = 32;
 
