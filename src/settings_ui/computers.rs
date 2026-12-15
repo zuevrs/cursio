@@ -1038,7 +1038,7 @@ impl SettingsView {
                 let (words, failed) = match outcome {
                     Ok(()) => {
                         // One whole sentence for each way, with the file, its size and where it went as holes: the verb is not a word to put into a sentence of another shape.
-                        let (from, size) = (base_name(&plan.from), transfer::megabytes(plan.size));
+                        let (from, size) = (base_name(&plan.from), crate::figures::size_words(plan.size));
                         let said = match plan.direction {
                             transfer::Direction::Send => tr_f!("Sent {} ({}) to {to}.", from, size, to = format!("{name}:{}", plan.to)),
                             transfer::Direction::Fetch => tr_f!("Fetched {} ({}) to {to}.", from, size, to = plan.to),
@@ -1804,9 +1804,9 @@ impl SettingsView {
                             tr!("Stopping\u{2026}").to_string()
                         } else if plan.direction == transfer::Direction::Send {
                             // A whole sentence for each way, not a verb put into one.
-                            tr_f!("Sending {}: {} of {}", base_name(&plan.from), transfer::megabytes(*done), transfer::megabytes(plan.size))
+                            tr_f!("Sending {}: {} of {}", base_name(&plan.from), crate::figures::size_words(*done), crate::figures::size_words(plan.size))
                         } else {
-                            tr_f!("Fetching {}: {} of {}", base_name(&plan.from), transfer::megabytes(*done), transfer::megabytes(plan.size))
+                            tr_f!("Fetching {}: {} of {}", base_name(&plan.from), crate::figures::size_words(*done), crate::figures::size_words(plan.size))
                         },
                         theme.text_dim,
                     ))
@@ -1877,8 +1877,8 @@ impl SettingsView {
                 "  transfer: {} {} with {machine}: {} of {}\n",
                 if plan.direction == transfer::Direction::Send { "sending" } else { "fetching" },
                 base_name(&plan.from),
-                transfer::megabytes(*done),
-                transfer::megabytes(plan.size)
+                crate::figures::size_words(*done),
+                crate::figures::size_words(plan.size)
             )),
             Some(Moving::Finished { machine, words, failed }) => {
                 out.push_str(&format!("  transfer: {} with {machine}: {}\n", if *failed { "failed" } else { "done" }, words.replace('\n', " / ")))

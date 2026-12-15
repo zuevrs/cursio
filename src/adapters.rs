@@ -232,7 +232,7 @@ pub fn preparing_line_sized(who: &str, secs: u32, bytes: Option<u64>) -> String 
     let span = install_time(secs);
     let lead = if secs >= STILL_FROM { "Still getting" } else { "Getting" };
     match bytes.filter(|bytes| *bytes >= SHOW_SIZE_FROM) {
-        Some(bytes) => format!("{lead} {who} ready (first time only)\u{2026} {span}, {}", crate::transfer::megabytes(bytes)),
+        Some(bytes) => format!("{lead} {who} ready (first time only)\u{2026} {span}, {}", crate::figures::size_words(bytes)),
         None => format!("{lead} {who} ready (first time only)\u{2026} {span}"),
     }
 }
@@ -1904,7 +1904,7 @@ pub fn table(rows: &[Row], now: SystemTime) -> String {
         text.push_str(&format!("{:<8} {:<40} {:<10} {:<10} {}\n", row.name, row.package, version(&row.current), version(&row.next), looked));
     }
     if let Some(row) = rows.first() {
-        text.push_str(&format!("\nNode's compile cache: {} (at most {})\n", crate::transfer::megabytes(row.compile_cache_bytes), crate::transfer::megabytes(COMPILE_CACHE_MOST)));
+        text.push_str(&format!("\nNode's compile cache: {} (at most {})\n", crate::figures::size_words(row.compile_cache_bytes), crate::figures::size_words(COMPILE_CACHE_MOST)));
     }
     text
 }

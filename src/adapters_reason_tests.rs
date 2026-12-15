@@ -288,10 +288,10 @@ fn the_size_of_an_install_is_told_from_a_megabyte_on_and_with_the_seconds() {
     // From it the seconds are told, and from a megabyte the size, after them, as the one place that says a size says it (`transfer::megabytes`).
     let plain = preparing_line_sized("Codex", 41, None);
     let sized = preparing_line_sized("Codex", 41, Some(mb(220)));
-    assert!(sized.starts_with(&plain) && sized.ends_with(&crate::transfer::megabytes(mb(220))) && sized.len() > plain.len(), "{plain} / {sized}");
+    assert!(sized.starts_with(&plain) && sized.ends_with(&crate::figures::size_words(mb(220))) && sized.len() > plain.len(), "{plain} / {sized}");
     assert_eq!(preparing_line_sized("Codex", 41, Some((1 << 20) - 1)), plain, "under a megabyte there is no news");
     assert_eq!(preparing_line_sized("Codex", 41, Some(0)), plain);
-    assert!(preparing_line_sized("Codex", 41, Some(mb(41))).ends_with(&crate::transfer::megabytes(mb(41))));
+    assert!(preparing_line_sized("Codex", 41, Some(mb(41))).ends_with(&crate::figures::size_words(mb(41))));
     // The line of a name that is no adapter's has no size to look up.
     assert_eq!(preparing_line("Some other agent", 41), preparing_line_sized("Some other agent", 41, None));
 }

@@ -30,7 +30,7 @@ pub(super) struct Fetch {
 /// The size of the whole fetch, as the card says it: `about 197 MB`, in whole megabytes, for it is a guess and `about 12.0 MB` claims more than the card knows (what has come is
 /// counted to a tenth, `how_far`).
 fn size_of(mb: u32) -> String {
-    crate::transfer::megabytes(u64::from(mb) << 20).replace(".0 ", " ")
+    tr_f!("{size} MB", size = mb)
 }
 
 /// The title: the thing that the person asked for, which is the agent, and where it is to run when that is another computer than this. It says nothing of what is done to get it: that is the
@@ -69,7 +69,7 @@ pub(super) fn how_far(fetch: &Fetch) -> String {
     // What has come is told beside the size under the head, so only where that size is known.
     let line = match fetch.bytes.filter(|bytes| *bytes >= (1 << 20) && fetch.mb > 0) {
         Some(bytes) => {
-            let done = crate::transfer::megabytes(bytes);
+            let done = crate::figures::size_words(bytes);
             if still {
                 tr_f!("Still getting it ready\u{2026} {span}, {done}", span = span, done = done)
             } else {
@@ -173,7 +173,7 @@ mod tests {
         }
         // What has come stays beside the time, as before the minute.
         let late = how_far(&fetch(Some(125), Some(8 << 20)));
-        assert!(late.contains(&crate::transfer::megabytes(8 << 20)), "{late}");
+        assert!(late.contains(&crate::figures::size_words(8 << 20)), "{late}");
         // The words of the first seconds are the words of a Thread that has been told nothing yet.
         assert_eq!(head(&how_far(&fetch(None, None))), head(&how_far(&fetch(Some(3), None))));
     }

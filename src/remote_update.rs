@@ -335,14 +335,10 @@ impl Step {
     pub fn words(self) -> String {
         match self {
             Step::Asking => tr!("Asking what is there\u{2026}").to_string(),
-            Step::Sending { sent, of } => tr_f!("Sending Cursio\u{2026} {sent} of {of}", sent = mib(sent), of = mib(of)),
+            Step::Sending { sent, of } => tr_f!("Sending Cursio\u{2026} {sent} of {of}", sent = crate::figures::size_words(sent), of = crate::figures::size_words(of)),
             Step::Switching => tr!("Checking it runs there, and switching\u{2026}").to_string(),
         }
     }
-}
-
-fn mib(bytes: u64) -> String {
-    tr_f!("{size} MB", size = format!("{:.1}", bytes as f64 / (1 << 20) as f64))
 }
 
 /// What came of it, for the words of the settings.

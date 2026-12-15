@@ -41,7 +41,7 @@ fn the_seconds_go_on_after_the_first_minute_and_the_size_stays_at_the_end() {
         let plain = line(secs, None);
         assert!(plain.ends_with(&install_time(secs)), "{secs} s: the time is the end of a line with no size: {plain}");
         let sized = line(secs, Some(220 << 20));
-        assert!(sized.contains(&install_time(secs)) && sized.ends_with(&crate::transfer::megabytes(220 << 20)), "{secs} s: the size follows the time: {sized}");
+        assert!(sized.contains(&install_time(secs)) && sized.ends_with(&crate::figures::size_words(220 << 20)), "{secs} s: the size follows the time: {sized}");
         assert_eq!(head(&sized), head(&plain), "{secs} s: a size does not change the head");
     }
 }

@@ -20,7 +20,7 @@ fn all_the_words() -> Vec<String> {
 #[test]
 fn in_english_the_words_of_an_update_are_what_they_always_were() {
     assert_eq!(Step::Asking.words(), "Asking what is there\u{2026}");
-    assert_eq!(Step::Sending { sent: 3 << 20, of: 12 << 20 }.words(), "Sending Cursio\u{2026} 3.0 MB of 12.0 MB");
+    assert_eq!(Step::Sending { sent: 3 << 20, of: 12 << 20 }.words(), "Sending Cursio\u{2026} 3.0 MB of 12 MB");
     assert_eq!(Step::Switching.words(), "Checking it runs there, and switching\u{2026}");
     assert_eq!(
         outcome(false, Some("bbb"), false).words("devbox"),

@@ -127,15 +127,9 @@ impl Confirm {
     pub fn words(&self) -> String {
         match self {
             Confirm::Overwrite(path) => tr_f!("{path} is there already. Replace it?", path = path),
-            Confirm::Big(size) => tr_f!("This file is {size}. Move it?", size = megabytes(*size)),
+            Confirm::Big(size) => tr_f!("This file is {size}. Move it?", size = crate::figures::size_words(*size)),
         }
     }
-}
-
-/// A size in megabytes, as a person says it.
-pub fn megabytes(bytes: u64) -> String {
-    let megabytes = bytes as f64 / f64::from(1 << 20);
-    if megabytes >= 100.0 { format!("{megabytes:.0} MB") } else { format!("{megabytes:.1} MB") }
 }
 
 /// What was at the place a fetch goes to when its plan was made. The yes that the person gave was for that: when the file has
@@ -781,8 +775,12 @@ mod tests {
         File::create(&local).unwrap().set_len(BIG + 1).unwrap();
         let plan = prepare_send(&over, "me@devbox", &local, "~/inbox/new.bin").unwrap();
         assert_eq!(plan.confirm, [Confirm::Big(BIG + 1)]);
-        assert_eq!(megabytes(5 << 20), "5.0 MB");
-        assert_eq!(megabytes(250 << 20), "250 MB");
+    }
+
+    #[test]
+    fn the_question_about_a_big_file_says_its_size_in_the_unit_that_fits() {
+        assert_eq!(Confirm::Big(BIG + 1).words(), "This file is 200 MB. Move it?");
+        assert_eq!(Confirm::Big(5 << 30).words(), "This file is 5.0 GB. Move it?", "five gigabytes are not `5120 MB`");
     }
 
     #[cfg(unix)]
