@@ -27,6 +27,11 @@ fn told(mistake: &theme::custom::Mistake) -> String {
     }
 }
 
+/// The first mistake that is new and how many looks have one besides: `and 1 more look has a mistake` for one, `and 2 more looks have a mistake` for two.
+pub(super) fn more_told(first: String, more: usize) -> String {
+    tr_n!(more, "{first}; and {n} more look has a mistake", "{first}; and {n} more looks have a mistake", first = first)
+}
+
 impl Shell {
     /// Begins to listen to the folder of looks, or begins again where it is now (made while the window was open, which is what the
     /// wake that finds it there asks for). Not in the tests of the crate: a window test that wants the wake calls `schemes_woken`.
@@ -84,7 +89,7 @@ impl Shell {
         if let Some(first) = new.first() {
             let said = match new.len() {
                 1 => told(first),
-                more => tr_n!(more - 1, "{first}; and {n} more looks have a mistake", "{first}; and {n} more looks have a mistake", first = told(first)),
+                more => more_told(told(first), more - 1),
             };
             if let Some(workspace) = self.workspace() {
                 workspace.update(cx, |workspace, cx| workspace.say_here_error(said, cx));

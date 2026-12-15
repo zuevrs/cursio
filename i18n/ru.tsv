@@ -2573,7 +2573,7 @@ No automation has anything for you	У автоматизаций для вас �
 {stem}.toml has a mistake at {text}	В {stem}.toml ошибка в {text}
 {stem}.toml has a mistake: {text}; the look stays as it was	В {stem}.toml ошибка: {text}; схема остаётся прежней
 {stem}.toml has a mistake: {text}	В {stem}.toml ошибка: {text}
-{first}; and {n} more looks have a mistake	{first}; и ещё в {n} схеме ошибка	{first}; и ещё в {n} схемах ошибка	{first}; и ещё в {n} схемах ошибка
+{first}; and {n} more look has a mistake	{first}; и ещё в {n} схеме ошибка	{first}; и ещё в {n} схемах ошибка	{first}; и ещё в {n} схемах ошибка
 # src/shell/watching.rs
 no answer in {time}	нет ответа за {time}
  (exit {code})	 (код выхода {code})

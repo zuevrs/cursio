@@ -221,6 +221,9 @@ mod quit_elsewhere_tests;
 // A yes that was given in a row of the settings is an answer: the window does not ask it again, and it opens the app again only where it has the way.
 #[cfg(all(test, feature = "offscreen"))]
 mod end_asked_tests;
+// How many more looks have a mistake: the count says its verb and its noun in English and in Russian.
+#[cfg(all(test, feature = "offscreen"))]
+mod schemes_count_tests;
 
 /// How often the config file is looked at, to take up what was changed in it
 /// by hand.
