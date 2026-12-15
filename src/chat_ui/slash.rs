@@ -59,9 +59,10 @@ impl ChatView {
                 self.run_own(which, &words, text, &talk, window, cx);
                 true
             }
-            // Nothing was done with the words, so they stay in the field, and the Thread says why each time Return is pressed over them: a press that does nothing says so, as often as it is made.
+            // Nothing was done with the words, so they stay in the field, and the Thread says why once while that note stands: Return pressed again over them, and a Return held down (about thirty
+            // presses a second, each note filed with the Thread, 200 at most), is the same refusal and not another line.
             Said::Cannot(why) => {
-                self.quiet(&why, cx);
+                self.quiet_once(&why, cx);
                 true
             }
             Said::Away(name) => {
@@ -129,7 +130,7 @@ impl ChatView {
             }
             // A command of the window's that this Thread cannot run says why with files in the message as without them, and is no words for the model: the words and the files stay.
             Said::Cannot(why) => {
-                self.quiet(&why, cx);
+                self.quiet_once(&why, cx);
                 true
             }
             _ => false,
@@ -178,9 +179,10 @@ impl ChatView {
                 self.open_sheet(*sheet, "", window, cx);
                 true
             }
-            // A command that this Thread cannot run says why, as the same line sent does (`run_typed`), and no other row is run in its place. The words stay in the field.
+            // A command that this Thread cannot run says why, as the same line sent does (`run_typed`), and no other row is run in its place. The words stay in the field, so the row taken again says
+            // it once while the note stands, as the line sent again does.
             Offer::Cannot(refusal) => {
-                self.quiet(&refusal.why, cx);
+                self.quiet_once(&refusal.why, cx);
                 true
             }
             _ => false,
@@ -314,7 +316,7 @@ impl ChatView {
                     "on" => true,
                     "off" => false,
                     _ => {
-                        self.quiet(tr!("Say /fast on or /fast off."), cx);
+                        self.quiet_once(tr!("Say /fast on or /fast off."), cx);
                         return;
                     }
                 };
@@ -327,7 +329,7 @@ impl ChatView {
             Builtin::New => {
                 // A new thread lets go of the one that runs: not while the agent is at work, where a typed word would end the turn.
                 if talk.working {
-                    self.quiet(tr!(AT_WORK), cx);
+                    self.quiet_once(tr!(AT_WORK), cx);
                     return;
                 }
                 self.spent(text, window, cx);
@@ -410,7 +412,7 @@ impl ChatView {
                 Builtin::Thinking => tr!("No level has these words."),
                 _ => tr!("No mode has these words."),
             };
-            self.quiet(said, cx);
+            self.quiet_once(said, cx);
             return;
         }
         // The word that was typed stays where it is the agent's own for the command (`/agents` of OpenCode), as the person wrote it.
