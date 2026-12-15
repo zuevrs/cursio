@@ -12,10 +12,11 @@ use gpui_kit::{AppContext as _, TestAppContext};
 fn the_keyboard_on_any_stop_of_the_head_is_the_keyboard_in_the_head_and_off_the_head_it_is_not(cx: &mut TestAppContext) {
     let project = Project::make("quiet-head");
     let (_guard, handle, view) = files_window(cx, InterfaceStyle::Classic, false, 520.0, &project);
-    // The head is drawn, which makes the stops that it has. The cross is not drawn where the bar's own button is over the head, so it is the one that may be missing.
-    spots(cx, handle, "files-");
+    // The head is drawn, and each control of it is read by the name that it is drawn under, which is the name of its stop. The stops that the window keeps would prove nothing here: asking whether the
+    // keyboard is in the head makes one for every name of the list. The cross is not drawn where the bar's own button is over the head, so it is the one that may be missing.
+    let drawn = spots(cx, handle, "");
     for stop in HEAD_STOPS.into_iter().filter(|stop| *stop != "files-close") {
-        assert!(view.read_with(cx, |ws, _| ws.files.card.stops.borrow().contains_key(stop)), "the head draws a stop called {stop}");
+        assert!(drawn.contains_key(stop), "the head draws a control called {stop}: {:?}", drawn.keys().collect::<Vec<_>>());
     }
     let in_head = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| view.read(cx).head_has_keys(window, cx)).expect("the window is open");
     cx.update_window(handle, |_, window, cx| window.blur(cx)).expect("the window is open");
