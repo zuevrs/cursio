@@ -186,7 +186,7 @@ impl Workspace {
     /// that runs in front of the shell), the first press asks for confirmation, with the count, and says no; the second press after the reading pause says yes. A window with
     /// only shells at their prompts, or panes that ended, quits at once.
     pub fn confirm_quit_and_end(&mut self, cx: &mut Context<Self>) -> bool {
-        let alive = self.alive_in(&self.panes_to_end(), cx);
+        let alive = self.alive_in(&self.panes_to_end(), cx) + self.alive_in_agent_windows(cx);
         // The shell of the Quick Terminal ends with the app too: where it runs a program this question names it, and is the only one (`quit_and_end_asks_with_the_panel`).
         let asks = if self.update_ends_a_program(cx) { quit_and_end_and_panel_asks(alive) } else { quit_and_end_asks(alive) };
         if let Some(words) = asks {
@@ -203,7 +203,7 @@ impl Workspace {
     /// (`confirm_quit_and_end`). The press that answers it is the only press, so the Shell asks nothing more of the panel (`Shell::asks_before_ending`); with no session to end the panel's program
     /// is asked about by the Shell on its own, as `Quit` asks it.
     pub fn quit_and_end_asks_with_the_panel(&self, cx: &gpui_kit::App) -> bool {
-        self.update_ends_a_program(cx) && self.alive_in(&self.panes_to_end(), cx) > 0
+        self.update_ends_a_program(cx) && self.alive_in(&self.panes_to_end(), cx) + self.alive_in_agent_windows(cx) > 0
     }
 
     /// What holds the panes of this window (`Session::holder`): where it is the window itself, they end with it.
@@ -219,10 +219,33 @@ impl Workspace {
     /// What `Quit and End All Panes` would end now, counted as its own question counts it (`alive_in`), with how many of those sessions have an agent working and whether a program runs in the shell of the
     /// Quick Terminal, which the end of the app hangs up on (`update_ends_a_program`). The row `Session server` of the settings reads it as its question opens, so that the yes of the row is told what it ends.
     pub fn at_stake_in_ending(&self, cx: &gpui_kit::App) -> crate::settings_ui::AtStake {
+        let (mut sessions, mut working) = self.sessions_and_turns_here(cx);
+        for window in self.agent_window_workspaces() {
+            let (there, turns) = window.read(cx).sessions_and_turns_here(cx);
+            sessions += there;
+            working += turns;
+        }
+        crate::settings_ui::AtStake { sessions, working, panel_program: self.update_ends_a_program(cx) }
+    }
+
+    /// What ending would stop in the panes of this window alone: the sessions that `alive_in` counts, and how many of those have an agent working.
+    fn sessions_and_turns_here(&self, cx: &gpui_kit::App) -> (usize, usize) {
         let panes = self.panes_to_end();
         let sessions = self.alive_in(&panes, cx);
         let working = self.busy_among(&self.agents(cx), &panes, cx).iter().filter(|(state, _)| *state == Busy::Working).count();
-        crate::settings_ui::AtStake { sessions, working: working.min(sessions), panel_program: self.update_ends_a_program(cx) }
+        (sessions, working.min(sessions))
+    }
+
+    /// `alive_in` for what `Quit and End All Panes` ends in the windows that hold an agent taken out of this one (`agent_window_workspaces`): a Thread that is up there is a session that the end stops as
+    /// much as one in a tab, and a question that left it out ended an agent that worked in a window of its own with nothing asked.
+    fn alive_in_agent_windows(&self, cx: &gpui_kit::App) -> usize {
+        self.agent_window_workspaces()
+            .iter()
+            .map(|window| {
+                let window = window.read(cx);
+                window.alive_in(&window.panes_to_end(), cx)
+            })
+            .sum()
     }
 
     #[cfg(all(test, feature = "offscreen"))]

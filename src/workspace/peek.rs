@@ -79,6 +79,11 @@ impl Workspace {
         self.files.card.review.as_ref().map_or(0, |review| diff::tally(&review.comments).ready())
     }
 
+    /// `comments_waiting` of this window and of the windows that hold an agent taken out of it: a review written there is held by that window alone as well, and ends with it.
+    pub fn comments_waiting_everywhere(&self, cx: &gpui_kit::App) -> usize {
+        self.comments_waiting() + self.agent_window_workspaces().iter().map(|window| window.read(cx).comments_waiting()).sum::<usize>()
+    }
+
     /// Whether the end of the window may go on while `waiting` comments (of this window or of another one that the app holds) are not on a prompt: the first press says how many go and
     /// the window stays, the same press again, after the time to read it, says yes (`confirm.rs`).
     pub fn ask_before_dropping_comments(&mut self, waiting: usize, cx: &mut Context<Self>) -> bool {

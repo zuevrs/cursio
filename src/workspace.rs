@@ -2108,6 +2108,9 @@ mod agent_window_walk_tests;
 // What a script is given to drive the windows of agents: the open ones by pane, and the red button of the newest.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_window_script_tests;
+// An agent in a window of its own is counted by what the first window asks before it ends something, and the window of an agent asks about its own review comments.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_window_loss_tests;
 // A window judges what it can start and offer by the programs of its own place: this Mac's, or what the Computer of its window said it has.
 #[cfg(all(test, feature = "offscreen"))]
 mod place_judges_tests;

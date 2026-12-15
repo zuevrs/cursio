@@ -1,7 +1,8 @@
 //! The system's Quit pressed where no window of the app takes it. An action goes to the window that has the keyboard first and to the app after it: the first window has its own `Quit`
 //! (`Shell::quit`, which asks before it ends what would be lost), but the settings window, the window of an agent taken out of the first, the Quick Terminal's panel and a moment with
 //! no window in front have none, so the app's own answer was to quit at once, with none of the questions that the first window asks (the review comments that no prompt has taken, the
-//! panes that no server holds, the program of the Quick Terminal's shell). The app's answer is now the first window's Quit.
+//! panes that no server holds, the program of the Quick Terminal's shell). The app's answer is now the first window's Quit. The line of the menu bar's list and the tray's (`Command::Quit`) is
+//! pressed with the window out of sight as well, and goes the same way: a question that it puts brings the window to the person.
 
 use super::*;
 use gpui_kit::{AnyWindowHandle, Global};

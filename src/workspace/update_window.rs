@@ -796,8 +796,18 @@ impl Workspace {
     /// processes is looked at last, and only where nothing cheaper has held the update back already, because that look costs; it is the one that sees a server or a build that an agent left running.
     pub(super) fn update_busy(&self, cx: &gpui_kit::App) -> Busy {
         // A program of the quick terminal ends with the restart, as a command of an agent does: the start that goes by itself waits for it, and never asks.
-        // Review comments that no prompt has taken are kept by this window alone: a restart that nobody is at would put them away unasked, so it waits for them too (`unsent`).
-        let mut busy = Busy { touched: touched_lately(since_touch()), running: self.update_ends_a_program(cx), unsent: self.comments_waiting() > 0, ..Busy::default() };
+        // Review comments that no prompt has taken are kept by the window that holds them alone: a restart that nobody is at would put them away unasked, so it waits for them too (`unsent`).
+        let mut busy = Busy { touched: touched_lately(since_touch()), running: self.update_ends_a_program(cx), unsent: self.comments_waiting_everywhere(cx) > 0, ..Busy::default() };
+        busy = self.update_busy_in_panes(busy, cx);
+        // An agent in a window of its own ends with the restart as one in a tab does.
+        for window in self.agent_window_workspaces() {
+            busy = window.read(cx).update_busy_in_panes(busy, cx);
+        }
+        busy
+    }
+
+    /// What the panes of this window alone add to `busy`.
+    fn update_busy_in_panes(&self, mut busy: Busy, cx: &gpui_kit::App) -> Busy {
         for (id, pane) in &self.panes {
             let terminal = pane.terminal.read(cx);
             if terminal.exited.is_some() || terminal.lost {
@@ -815,7 +825,16 @@ impl Workspace {
     /// What the agents of the window hold back now: `update_busy` without the person's last key or click and without the look at what runs in a Thread's processes, so it is cheap enough for the card to
     /// ask at every frame it is drawn. The review comments that no prompt has taken are kept: even a start that the person asked for waits for the agents alone must not put away what only the window holds.
     pub(super) fn update_agents_busy(&self, cx: &gpui_kit::App) -> Busy {
-        let mut busy = Busy { unsent: self.comments_waiting() > 0, ..Busy::default() };
+        let mut busy = Busy { unsent: self.comments_waiting_everywhere(cx) > 0, ..Busy::default() };
+        busy = self.update_agents_busy_in_panes(busy, cx);
+        for window in self.agent_window_workspaces() {
+            busy = window.read(cx).update_agents_busy_in_panes(busy, cx);
+        }
+        busy
+    }
+
+    /// What the agents in the panes of this window alone add to `busy`.
+    fn update_agents_busy_in_panes(&self, mut busy: Busy, cx: &gpui_kit::App) -> Busy {
         for pane in self.panes.values() {
             let terminal = pane.terminal.read(cx);
             if terminal.exited.is_some() || terminal.lost {

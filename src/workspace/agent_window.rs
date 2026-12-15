@@ -727,6 +727,18 @@ impl Workspace {
         })
     }
 
+    /// The workspaces of the windows that hold an agent taken out of this one, each once. Their panes are no part of this window's tabs, so what a question about ending counts (the sessions, the
+    /// turns, the review comments that no prompt has taken) it counts there too: an agent that works in a window of its own ends with the app as one in a tab does.
+    pub(crate) fn agent_window_workspaces(&self) -> Vec<Entity<Workspace>> {
+        let mut found: Vec<Entity<Workspace>> = Vec::new();
+        for workspace in self.moved.iter().filter_map(|seat| seat.workspace.upgrade()) {
+            if !found.contains(&workspace) {
+                found.push(workspace);
+            }
+        }
+        found
+    }
+
     /// Brings the window that holds the pane `id` to the front, and says whether there is one.
     pub(in crate::workspace) fn raise_agent_window(&self, id: PaneId, cx: &mut Context<Self>) -> bool {
         let Some(seat) = self.seat_holding(id, cx) else {
@@ -938,11 +950,18 @@ impl AgentWindow {
             let asking = workspace.read(cx).attention();
             this.tell_attention(asking, cx);
         });
-        // The red button: the agent goes back before the window does. The key of the window and the command are asked the same way (`give_back`).
+        // The red button: the agent goes back before the window does. The key of the window and the command are asked the same way (`give_back`), after the question that the window asks
+        // where it holds review comments that no prompt has taken (`may_go`): the window stays while that is asked.
         let this = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             if let Some(this) = this.upgrade() {
-                this.update(cx, |this, cx| this.give_back(window, cx));
+                return this.update(cx, |this, cx| {
+                    let goes = this.may_go(cx);
+                    if goes {
+                        this.give_back(window, cx);
+                    }
+                    goes
+                });
             }
             true
         });
@@ -964,11 +983,20 @@ impl AgentWindow {
             }
             // `Move back to window`: the window ends as its red button ends it, and the agent is in the tab it came from.
             WorkspaceEvent::BackHome => {
-                self.give_back(window, cx);
-                window.remove_window();
+                if self.may_go(cx) {
+                    self.give_back(window, cx);
+                    window.remove_window();
+                }
             }
             other => self.ask_home(other.clone(), cx),
         }
+    }
+
+    /// Whether the window may go now. The review comments of this window that no prompt has taken are held by it alone and go with it, so a way out that would drop them asks first
+    /// (`Workspace::ask_before_dropping_comments`): the first press says how many go and the window stays, the same press again, after the time to read it, goes on.
+    pub(in crate::workspace) fn may_go(&mut self, cx: &mut Context<Self>) -> bool {
+        let waiting = self.workspace.read(cx).comments_waiting();
+        waiting == 0 || self.workspace.update(cx, |workspace, cx| workspace.ask_before_dropping_comments(waiting, cx))
     }
 
     /// The window is closing: the agent goes back to the window it came from as a tab, at the place its tab stood, with the words in its field and the place it is read at; the
@@ -1097,8 +1125,10 @@ impl Render for AgentWindow {
             .on_action(|_: &Zoom, window, _| window.zoom_window())
             .on_action(|_: &ToggleFullScreen, window, _| window.toggle_fullscreen())
             .on_action(cx.listener(|this, _: &CloseWindow, window, cx| {
-                this.give_back(window, cx);
-                window.remove_window();
+                if this.may_go(cx) {
+                    this.give_back(window, cx);
+                    window.remove_window();
+                }
             }))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.ask_home(WorkspaceEvent::Settings, cx)))
             .on_action(cx.listener(|this, _: &OpenWelcome, _, cx| this.ask_home(WorkspaceEvent::Welcome, cx)))

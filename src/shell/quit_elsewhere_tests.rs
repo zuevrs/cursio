@@ -1,6 +1,6 @@
 //! A Quit pressed in a window that has none of its own is the first window's Quit (`quit_elsewhere.rs`). The settings window, the window of an agent taken out and the Quick Terminal's panel
 //! used to quit the app at once, with none of the questions that the first window asks; now the first window is asked and answers as it does for its own press: a line, the window
-//! comes forward to show it, and the app stays. Where nothing is at stake the window is not brought forward for it. The shell is GPUI's test platform over a session that is closed; the
+//! comes forward to show it, and the app stays; so does the line of the menu bar's list. Where nothing is at stake the window is not brought forward for it. The shell is GPUI's test platform over a session that is closed; the
 //! question that stands in for them all is the one about the program of the Quick Terminal's shell, which asks while a run is scripted too. No test ends the app: `Shell::quit_now` ends
 //! every forward of the process.
 
@@ -49,6 +49,18 @@ fn a_quit_pressed_in_the_settings_window_asks_what_the_first_window_asks_and_bri
     let said = notes(cx, &o);
     assert!(said.len() == 1 && said[0].contains("quick terminal"), "the question stands in the first window: {said:?}");
     assert!(first_window_is_shown(cx, &o), "and the first window comes forward, where the line is read");
+}
+
+#[gpui_kit::test]
+fn the_quit_of_the_menu_bar_asks_in_a_window_that_comes_forward_to_show_it(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    press(cx, &o);
+    runs(cx, &o, "sleep");
+    first_window_away(cx, &o);
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.command(Command::Quit, window, cx))).expect("the window is open");
+    let said = notes(cx, &o);
+    assert!(said.len() == 1 && said[0].contains("quick terminal"), "the question stands in the first window: {said:?}");
+    assert!(first_window_is_shown(cx, &o), "and the window is brought to the person, who may have pressed the line with it out of sight");
 }
 
 #[gpui_kit::test]

@@ -2372,8 +2372,8 @@ impl Shell {
     }
 
     /// The end of the app, or the close of the window, puts away the review comments that no prompt has taken: they are held by the windows and kept in no file, and putting them away by hand asks
-    /// (`Workspace::ask_before_dropping_comments`). The first press says how many go and the end waits, the same press again, after the time to read it, goes on. The count is of every Computer's window and
-    /// the question is put in the one in front, where it is read. A run that is scripted has nobody to ask. True when it asked and the end waits.
+    /// (`Workspace::ask_before_dropping_comments`). The first press says how many go and the end waits, the same press again, after the time to read it, goes on. The count is of every Computer's window
+    /// and of the windows that hold an agent taken out of them, and the question is put in the one in front, where it is read. A run that is scripted has nobody to ask. True when it asked and the end waits.
     fn comments_wait(&mut self, cx: &mut Context<Self>) -> bool {
         if self.scripted {
             return false;
@@ -2382,7 +2382,7 @@ impl Shell {
             .list
             .iter()
             .filter_map(|machine| match &machine.slot {
-                Slot::Ready { workspace, .. } => Some(workspace.read(cx).comments_waiting()),
+                Slot::Ready { workspace, .. } => Some(workspace.read(cx).comments_waiting_everywhere(cx)),
                 _ => None,
             })
             .sum();
@@ -2848,7 +2848,8 @@ impl Shell {
                 self.show(window, cx);
                 self.open_diagnostics(window, cx);
             }
-            Command::Quit => self.quit(window, cx),
+            // The line of the menu bar's list, or of the tray's: pressed while the window may be out of sight, so a question that it puts brings the window with it (`quit_from_elsewhere`).
+            Command::Quit => self.quit_from_elsewhere(window, cx),
             Command::QuickEntry => self.toggle_quick_entry(window, cx),
             #[cfg(any(not(windows), test))]
             Command::ToggleQuickTerminal => self.toggle_quick_terminal(window, cx),

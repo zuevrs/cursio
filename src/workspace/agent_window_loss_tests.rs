@@ -1,0 +1,101 @@
+//! An agent that was taken out into a window of its own is in no tab of the window it came from, so every count that window makes of what an end would lose missed it: `Quit and End All
+//! Panes` and the quit of a window that holds its own panes asked about the tabs alone and ended an agent that worked in its own window with nothing said, the restart for an update did not
+//! wait for it, and the review comments written in that window were counted by nothing. The windows that hold an agent (`agent_window_workspaces`) are counted with the first one, and the
+//! window of an agent asks before its own way out drops the comments that it holds.
+
+use super::agent_window::{self, Carried};
+use super::agent_window_tests::{a_first_window, a_pane_to_carry, draw, open_for, pane_info};
+use super::*;
+use gpui_kit::TestAppContext;
+
+/// A pane that holds the Thread of an agent at work, to be carried into a window of its own.
+fn a_working_pane_to_carry(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> Carried {
+    let events = [
+        crate::chat::Event::Reset,
+        crate::chat::Event::Hello { who: "Claude Code".into(), cwd: "/tmp".into(), ready: true, session: None },
+        crate::chat::Event::Started,
+    ];
+    cx.update(|cx| {
+        let (session, palette) = (workspace.read(cx).session.clone(), workspace.read(cx).theme.term);
+        let info = pane_info(id);
+        let terminal = cx.new(|cx| Terminal::attach(&session, &info, palette, cx));
+        session.unregister(id);
+        terminal.update(cx, |terminal, cx| terminal.hears(&events, cx));
+        Carried::of(id, terminal)
+    })
+}
+
+#[gpui_kit::test]
+fn the_questions_about_ending_count_an_agent_that_works_in_a_window_of_its_own(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    let before = cx.update(|cx| first.read(cx).at_stake_in_ending(cx));
+    assert_eq!((before.sessions, before.working), (0, 0), "the first window holds nothing yet");
+    let carried = a_working_pane_to_carry(cx, &first, 7);
+    let _agent = open_for(cx, handle, &first, carried);
+    let after = cx.update(|cx| first.read(cx).at_stake_in_ending(cx));
+    assert_eq!((after.sessions, after.working), (1, 1), "the Thread that works in its own window is a session and a turn that the end stops");
+    // The command asks about it as it asks about one in a tab: the first press says no, and the press after the time to read the question says yes.
+    let asked = first.update(cx, |ws, cx| ws.confirm_quit_and_end(cx));
+    assert!(!asked, "the first press asks and the end waits");
+    first.update(cx, |ws, _| ws.age_quit_confirm_for_test(Duration::from_secs(1)));
+    assert!(first.update(cx, |ws, cx| ws.confirm_quit_and_end(cx)), "the press after the time to read it ends");
+}
+
+#[gpui_kit::test]
+fn a_window_with_no_agent_out_asks_nothing_where_nothing_runs(cx: &mut TestAppContext) {
+    let (_guard, _handle, first) = a_first_window(cx);
+    assert!(first.update(cx, |ws, cx| ws.confirm_quit_and_end(cx)), "nothing is alive in any window: the end goes on at once");
+}
+
+#[gpui_kit::test]
+fn the_comments_written_in_a_window_of_an_agent_are_counted_with_those_of_the_first(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    first.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/some/project"), 1, 0));
+    let carried = a_pane_to_carry(cx, &first, 7, true);
+    let (_agent_handle, agent) = open_for(cx, handle, &first, carried);
+    agent.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/some/project"), 2, 3));
+    assert_eq!(first.read_with(cx, |ws, _| ws.comments_waiting()), 1, "the first window's own count is its own");
+    assert_eq!(cx.update(|cx| first.read(cx).comments_waiting_everywhere(cx)), 3, "the comments of the window of the agent that no prompt has taken are in the count, those that are on one are not");
+}
+
+#[gpui_kit::test]
+fn the_restart_for_an_update_waits_for_an_agent_that_works_in_a_window_of_its_own_and_for_comments_written_there(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    assert!(!cx.update(|cx| first.read(cx).update_busy(cx).working), "no agent works to start with");
+    let carried = a_working_pane_to_carry(cx, &first, 7);
+    let (_agent_handle, agent) = open_for(cx, handle, &first, carried);
+    let held = cx.update(|cx| (first.read(cx).update_busy(cx), first.read(cx).update_agents_busy(cx)));
+    assert!(held.0.working && held.1.working, "an agent at work holds the update back in both looks, wherever its window is: {:?} {:?}", held.0.working, held.1.working);
+    // The turn is over; what is left is review comments that only the window of the agent holds.
+    agent.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/some/project"), 2, 0));
+    let held = cx.update(|cx| first.read(cx).update_agents_busy(cx));
+    assert!(held.unsent, "comments written in the window of the agent hold the update back as those of the first window do");
+}
+
+#[gpui_kit::test]
+fn the_way_back_of_a_window_of_an_agent_asks_before_it_drops_comments_that_no_prompt_has_taken(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = a_first_window(cx);
+    let carried = a_pane_to_carry(cx, &first, 7, true);
+    let (agent_handle, agent) = open_for(cx, handle, &first, carried);
+    draw(cx, agent_handle);
+    let open = |cx: &mut TestAppContext| cx.read(|cx| agent_window::open_ones(cx).len());
+    assert_eq!(open(cx), 1);
+    // Nothing is lost where no comment waits: the window goes back at once.
+    let nothing = a_pane_to_carry(cx, &first, 8, true);
+    let (_other_handle, other) = open_for(cx, handle, &first, nothing);
+    assert_eq!(open(cx), 2);
+    other.update(cx, |_, cx| cx.emit(WorkspaceEvent::BackHome));
+    cx.run_until_parked();
+    assert_eq!(open(cx), 1, "a window with no comment waiting goes back without a question");
+    // Comments that wait: the first press says how many go and the window stays; the press after the time to read it goes back.
+    agent.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/some/project"), 2, 1));
+    agent.update(cx, |_, cx| cx.emit(WorkspaceEvent::BackHome));
+    cx.run_until_parked();
+    assert_eq!(open(cx), 1, "the window stays while the question stands");
+    let said = agent.read_with(cx, |ws, _| ws.notes_for_test());
+    assert!(said.len() == 1 && said[0].contains("2 comments"), "the question says how many go: {said:?}");
+    agent.update(cx, |ws, _| ws.age_quit_confirm_for_test(Duration::from_secs(1)));
+    agent.update(cx, |_, cx| cx.emit(WorkspaceEvent::BackHome));
+    cx.run_until_parked();
+    assert_eq!(open(cx), 0, "the press after the time to read it goes back");
+}
