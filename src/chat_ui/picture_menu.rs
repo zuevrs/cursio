@@ -15,8 +15,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 /// The most that is read of a file to put it on the clipboard or in another file: what `pictures` draws is at most 10 MiB, and a file
-/// that a card names can be bigger. A picture of more than this is a file to open in its own program.
-const MOST_BYTES: u64 = 64 * 1024 * 1024;
+/// that a card names can be bigger. A picture of more than this is a file to open in its own program, as it is for the Files preview.
+const MOST_BYTES: u64 = crate::picture_cache::MOST_FILE_BYTES;
 
 /// A picture of the Thread, as the menu and the viewer are asked about it: where its pixels are, and the words it was given.
 #[derive(Clone, Debug)]

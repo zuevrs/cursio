@@ -116,6 +116,9 @@ mod page_hostile_tests;
 // A picture that is opened is asked its size of the disk on a thread of the disk's own.
 #[cfg(test)]
 mod picture_size_tests;
+// A file that is named as a picture and is no plain file, or is too big to be drawn, is a card.
+#[cfg(all(test, feature = "offscreen"))]
+mod picture_card_tests;
 // A file whose read never ends says so after a while, and Try again asks for it once more.
 #[cfg(all(test, feature = "offscreen"))]
 mod stalled_tests;
@@ -201,12 +204,18 @@ fn stamp_of(path: &Path) -> Option<Stamp> {
     Some((meta.len(), meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH)))
 }
 
-/// How many bytes a picture has, for the line under it, asked of the disk on a thread of its own and waited for a moment (`stuck_disk`) because a click asks it: a picture that cannot be read, or that
-/// is in a folder that does not answer, has none to say. `size` is the question, given so that a test can hold it.
-fn picture_size_by(path: &Path, size: impl FnOnce(&Path) -> u64 + std::marker::Send + 'static) -> u64 {
+/// How many bytes a picture has, for the line under it, and whether it is a file that a picture is drawn from (`picture_cache::is_drawn_from`): a file named as a picture that is a pipe or is far too big is
+/// a card, and is not handed to the loader of pictures, which reads a file whole. Asked of the disk on a thread of its own and waited for a moment (`stuck_disk`) because a click asks it: a picture that
+/// cannot be read, or that is in a folder that does not answer, has no size to say and is drawn as it was. `ask` is the question, given so that a test can hold it.
+fn picture_facts_by(path: &Path, ask: impl FnOnce(&Path) -> (u64, bool) + std::marker::Send + 'static) -> (u64, bool) {
     let asked = path.to_path_buf();
     let place = crate::stuck_disk::place_of("picture", path.parent().unwrap_or(path));
-    crate::stuck_disk::within(&place, crate::stuck_disk::PATIENCE_ASKED, move || size(&asked)).unwrap_or(0)
+    crate::stuck_disk::within(&place, crate::stuck_disk::PATIENCE_ASKED, move || ask(&asked)).unwrap_or((0, true))
+}
+
+/// What the disk says of the file of a picture (`picture_facts_by`): how many bytes it has and whether it is drawn. A file that is not there is drawn, as it was: the picture says that it is gone.
+fn picture_on_disk(path: &Path) -> (u64, bool) {
+    std::fs::metadata(path).map_or((0, true), |meta| (meta.len(), crate::picture_cache::is_drawn_from(&meta)))
 }
 
 /// What the viewer keeps to tell that the file has been written to since it was read (`preview_follow`).
@@ -605,8 +614,9 @@ impl Workspace {
         let picture = !remote && is_image(&path);
         let follow = (!remote && !picture).then(|| Follow::new(rel.clone()));
         let (shown, size, reading) = if picture {
-            let size = picture_size_by(&path, |path| std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0));
-            (Shown::Image, size, None)
+            // What is no plain file, or is too big for a picture, is a card that says so: the loader of pictures would read it to its end.
+            let (size, drawn) = picture_facts_by(&path, picture_on_disk);
+            (if drawn { Shown::Image } else { Shown::Binary }, size, None)
         } else {
             (Shown::Reading, 0, Some(self.preview_read(&root, &rel, &path, Form::Natural, cx)))
         };

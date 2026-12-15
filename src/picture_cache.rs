@@ -75,6 +75,16 @@ pub const SAFE: usize = 12;
 /// count the pixels alone, so what it held was twice what it said: a picture is weighed by `weight_of`, texture included.
 pub const MOST_BYTES: usize = 256 << 20;
 
+/// The most that a file may hold to be drawn as a picture, or to be copied or saved as one. GPUI reads the file of a picture whole and decodes all of it (every frame of a GIF), so a bigger file is a
+/// file to open in its own program.
+pub const MOST_FILE_BYTES: u64 = 64 << 20;
+
+/// Whether what the disk says of a file is a file that a picture is drawn from: a plain file of at most `MOST_FILE_BYTES`. A pipe, a socket, a folder and a link to a device are not: GPUI reads the file
+/// to its end, and a read of a pipe or of `/dev/zero` has none. `meta` is what `std::fs::metadata` says, which follows a link.
+pub fn is_drawn_from(meta: &std::fs::Metadata) -> bool {
+    meta.is_file() && meta.len() <= MOST_FILE_BYTES
+}
+
 /// How many times over the decoded pixels of a picture are held once it is drawn: the pixels themselves, and the texture that GPUI puts them in on the graphics card and gives back only
 /// with `drop_image` (four bytes a pixel in both, so the texture is as large as the pixels). On a Mac the card's memory is the same memory as the window's.
 const COPIES: usize = 2;
@@ -551,6 +561,9 @@ pub(crate) fn bled_bytes(pixels: &[u8], width: usize, height: usize) -> Option<V
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod file_tests;
 
 #[cfg(test)]
 mod fit_tests;

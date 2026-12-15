@@ -1185,25 +1185,18 @@ fn new_file_lines(root: &Path, path: &str, most: u64) -> Option<(usize, u64)> {
 
 // ---- what a tab says of its folder (see `facts`) -----------------------------------------------------------------
 
-/// A small file as text. What is longer than a line or two is none of what this is used for (a `HEAD`, a `.git` file).
-fn small_text(path: &Path) -> Option<String> {
-    let mut text = String::new();
-    std::fs::File::open(path).ok()?.take(1024).read_to_string(&mut text).ok()?;
-    Some(text)
-}
-
 /// The git folder of a project: its `.git`, or the folder that the `.git` file of a linked worktree names.
 pub fn git_folder(root: &Path) -> Option<PathBuf> {
     let dot = root.join(".git");
     if dot.is_dir() {
         return Some(dot);
     }
-    crate::facts::gitdir_of(&small_text(&dot)?, root)
+    crate::facts::gitdir_of(&crate::os_fs::read_note(&dot)?, root)
 }
 
 /// What the `HEAD` of a git folder says.
 pub fn head_of(git: &Path) -> crate::facts::Head {
-    small_text(&git.join("HEAD")).map_or(crate::facts::Head::Unknown, |text| crate::facts::parse_head(&text))
+    crate::os_fs::read_note(&git.join("HEAD")).map_or(crate::facts::Head::Unknown, |text| crate::facts::parse_head(&text))
 }
 
 /// The branch that the remote called `remote` calls its own (`refs/remotes/REMOTE/HEAD`), when a clone has taken note of it. A
@@ -1213,8 +1206,8 @@ pub fn remote_default(git: &Path, remote: &str) -> Option<String> {
     if remote.split(['/', '\\']).any(|part| matches!(part, "" | "." | "..")) {
         return None;
     }
-    let common = small_text(&git.join("commondir")).map_or_else(|| git.to_path_buf(), |relative| git.join(relative.trim()));
-    crate::facts::default_branch_of(&small_text(&common.join("refs").join("remotes").join(remote).join("HEAD"))?, remote)
+    let common = crate::os_fs::read_note(&git.join("commondir")).map_or_else(|| git.to_path_buf(), |relative| git.join(relative.trim()));
+    crate::facts::default_branch_of(&crate::os_fs::read_note(&common.join("refs").join("remotes").join(remote).join("HEAD"))?, remote)
 }
 
 /// The branch that the project's own remote calls its own: the remote is the one that every other read of a project has for it (`gitops::primary_remote`:

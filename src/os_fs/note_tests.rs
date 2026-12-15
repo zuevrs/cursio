@@ -100,6 +100,43 @@ fn nothing_that_asks_a_clone_or_a_worktree_for_its_branch_or_its_folders_waits_o
     assert_eq!(roots, 1, "the worktree's own folder in git, and no clone to add where `commondir` cannot be read");
 }
 
+#[cfg(unix)]
+#[test]
+fn what_a_tab_reads_of_a_project_for_its_branch_and_its_remote_waits_on_no_pipe() {
+    let dir = crate::testkit::scratch::fresh("note-tab-facts");
+    // A clone whose HEAD, `commondir` and note of its remote's branch are pipes.
+    let git = dir.join("clone/.git");
+    std::fs::create_dir_all(git.join("refs/remotes/origin")).unwrap();
+    for name in ["HEAD", "commondir", "refs/remotes/origin/HEAD"] {
+        pipe_at(&git.join(name));
+    }
+    // A project whose `.git` is a pipe, and a worktree whose `.git` file names a folder that is real.
+    let stranger = dir.join("stranger");
+    std::fs::create_dir_all(&stranger).unwrap();
+    pipe_at(&stranger.join(".git"));
+    let admin = dir.join("admin");
+    let worktree = dir.join("worktree");
+    std::fs::create_dir_all(&admin).unwrap();
+    std::fs::create_dir_all(&worktree).unwrap();
+    std::fs::write(worktree.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+    std::fs::write(admin.join("HEAD"), "ref: refs/heads/side\n").unwrap();
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tell.send((
+            crate::disk::head_of(&git),
+            crate::disk::remote_default(&git, "origin"),
+            crate::disk::git_folder(&stranger),
+            crate::disk::git_folder(&worktree).map(|folder| crate::disk::head_of(&folder)),
+        ));
+    });
+    let (head, default, folder, side) =
+        told.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))).expect("the look at a project's branch does not wait for a writer to a pipe");
+    assert_eq!(head, crate::facts::Head::Unknown, "a HEAD that is a pipe names no branch");
+    assert_eq!(default, None);
+    assert_eq!(folder, None, "a `.git` that is a pipe is no git folder");
+    assert_eq!(side, Some(crate::facts::Head::Branch("side".to_string())), "a note that is a plain file is read as it was");
+}
+
 #[cfg(feature = "gui")]
 #[test]
 fn the_git_file_of_a_worktree_is_still_followed_to_the_folder_it_names() {

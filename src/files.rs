@@ -1008,6 +1008,9 @@ mod hostile_tests;
 #[cfg(test)]
 mod open_guard_tests;
 
+#[cfg(test)]
+mod plain_read_tests;
+
 // A chain of folders that hold one folder each is one line (b5190).
 #[cfg(test)]
 mod compact_tests;
