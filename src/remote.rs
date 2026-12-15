@@ -1297,6 +1297,27 @@ pub fn install(machine: &MachineConfig) -> Result<String, String> {
 /// program that was meant.
 const NOT_THE_PROGRAM: i32 = 42;
 
+/// What `install_with` asks of the far end first: what kind of computer it is, and in a second line whether it has `gzip`, which takes the program out
+/// when it is sent compressed (`on_the_wire`). The question ends well when there is no `gzip`, and a stand-in that answers `uname -sm` alone says none.
+const WHAT_IT_IS: &str = "uname -sm; if command -v gzip >/dev/null 2>&1; then echo gzip; fi";
+
+/// What `WHAT_IT_IS` was answered: the kind of computer, as `uname -sm` words it, and whether the program may be sent compressed there (the far end has `gzip`
+/// and this program can make the stream: `host::can_squeeze`).
+fn kind_and_gzip(said: &str) -> (String, bool) {
+    match said.trim_end().rsplit_once('\n') {
+        Some((kind, "gzip")) => (kind.trim().to_string(), crate::host::can_squeeze()),
+        _ => (said.trim().to_string(), false),
+    }
+}
+
+/// What a program goes to the far end as: itself, or (`squeeze`) a gzip stream of it, which the far end takes out as it comes (`gzip -dc`). The
+/// compression is done here, and not asked of ssh, because ssh compresses at the sixth level only and leaves it off on a connection that is shared
+/// (`ControlMaster`), where a program would go as it is whatever was asked.
+pub(crate) fn on_the_wire<'a>(file: impl Read + 'a, squeeze: bool) -> Box<dyn Read + 'a> {
+    let file: Box<dyn Read + 'a> = Box::new(file);
+    if squeeze { crate::host::squeezed(file) } else { file }
+}
+
 fn install_with(
     program: &str,
     machine: &MachineConfig,
@@ -1305,15 +1326,22 @@ fn install_with(
     dir: Option<&str>,
     version: &str,
 ) -> Result<String, String> {
-    let theirs = run_there(program, machine, "uname -sm")?.trim().to_string();
+    let (theirs, squeeze) = kind_and_gzip(&run_there(program, machine, WHAT_IT_IS)?);
     let sent = program_for(&machine.host, &theirs, &own_platform(), exe, helpers)?;
     let target = dir.map_or_else(|| format!("\"{THERE_DIR}\""), quote);
     let expected = format!("cursio {version}");
+    // What comes in is written to a new file, as it is or (when it was sent compressed) taken out of its gzip. A stream that ends short or
+    // that is not whole is `gzip`'s to say, and what was written of it is not left there.
+    let receive = if squeeze {
+        "gzip -dc > \"$dir/.cursio-new\" || { rm -f \"$dir/.cursio-new\"; exit 1; }"
+    } else {
+        "cat > \"$dir/.cursio-new\""
+    };
     // The new file is run before it takes the place of the old one: a program
     // that does not run there (a half of it, one for another kind of computer)
     // must not be what is left of a Cursio that did.
     let copy = format!(
-        "set -e; dir={target}; mkdir -p \"$dir\"; cat > \"$dir/.cursio-new\"; \
+        "set -e; dir={target}; mkdir -p \"$dir\"; {receive}; \
          chmod 755 \"$dir/.cursio-new\"; \
          said=$(\"$dir/.cursio-new\" --version 2>&1 || true); \
          if [ \"$said\" != {want} ]; then rm -f \"$dir/.cursio-new\"; \
@@ -1334,7 +1362,7 @@ fn install_with(
     let (copied, printed) = std::thread::scope(|scope| {
         let waiting = scope.spawn(|| print_of(child, 0, MOST_EXEC_ERR, &NEVER, Some(INSTALL)));
         // Its input is closed as the copy ends, which is how the far end is told the file is over.
-        let copied = stdin.map(|mut stdin| io::copy(&mut file, &mut stdin));
+        let copied = stdin.map(|mut stdin| io::copy(&mut on_the_wire(&mut file, squeeze), &mut stdin));
         (copied, waiting.join())
     });
     let printed = printed
@@ -1901,6 +1929,8 @@ mod tests {
     #[cfg(windows)]
     mod ask_through_the_window_on_windows;
     mod forwardings;
+    #[cfg(all(unix, feature = "gui"))]
+    mod program_on_the_wire;
     mod remote_command;
     #[cfg(feature = "gui")]
     mod ask_through_the_window;

@@ -38,6 +38,8 @@ From a terminal, `cursio machine update NAME` updates one computer of the config
 cursio machine update devbox
 ```
 
+The program of Cursio goes over `ssh` compressed (as a `gzip` stream, a little over 40% of its size) when Cursio installs or updates itself on a computer that has `gzip` to take it out, as every Mac and Linux computer has: a Mac's program of 105 MB is about 45 MB on the wire, and a program for Linux of 26 or 31 MB is about 12 or 13 MB. A computer that has no `gzip` is sent the program as it is, and so is a Windows computer, and a file that you send yourself.
+
 A computer whose entry has a `command` runs that program, so an update cannot change what it runs. The command says so (`NAME runs PATH: the update did not change it`), asks nothing of the computer, and ends with 1, as Settings does.
 
 ## How it is reached

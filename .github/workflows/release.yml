@@ -86,6 +86,9 @@ jobs:
       # here and not in the Build step alone because bundle.sh runs `cargo build --release` again: a compile that sees another value builds again,
       # and the app that is bundled would be the one made without it.
       CURSIO_RELEASE_REPO: ${{ github.repository }}
+      # A release is built whole, with no incremental compilation, which `[profile.release]` has on for quick own builds and which leaves a bigger program (bundle.sh says
+      # why). The cache action sets it on GitHub's own Macs; this is the same on ours. It is here for the reason of the line above: bundle.sh's compile has to see what the Build step saw.
+      CARGO_INCREMENTAL: "0"
       # CURSIO_LINUX: "0" # take the first # away to make the app without the programs for Linux computers (see "Look at what was made")
       # CURSIO_WINDOWS_EXE: the cursio.exe that a Windows computer built of this commit (`cargo build --locked --release --no-default-features`); bundle.sh puts it
       # in the app as the program that "Install Cursio" sends to a Windows PC, and "Look at what was made" asks for it when this is set (docs/RELEASE.md).
@@ -148,7 +151,7 @@ jobs:
 
       - name: Build
         shell: bash
-        # With the default Xcode (16.4, SDK 15.5). [profile.release] has incremental = true and the cache action turns it off, so this is
+        # With the default Xcode (16.4, SDK 15.5). [profile.release] has incremental = true and the job's CARGO_INCREMENTAL turns it off, so this is
         # the same source as the one the Mac mini tests but not the same machine code: the usual way of a release.
         # ONE flag, for the three programs (the app, and the two for Linux computers that bundle.sh builds in a later step, which sees it
         # because it is written to GITHUB_ENV too: a build that saw another RUSTFLAGS would be another build for cargo, and the app that is
@@ -164,7 +167,9 @@ jobs:
           # target/x86_64-apple-darwin/release (bundle.sh reads CURSIO_MAC_ARCH and looks there).
           target_flag=""
           if [ "$CURSIO_MAC_ARCH" = x86_64 ]; then target_flag="--target x86_64-apple-darwin"; fi
-          cargo build --locked --release $target_flag
+          # The features of the app are the ones that bundle.sh builds it with: another set is another build for cargo (the feature swaps the whole renderer for GPUI Fast),
+          # and bundle.sh would compile the program, and the crates under it, a second time.
+          cargo build --locked --release --features native-browser $target_flag
 
       - name: Pick Xcode 26 for the icon
         shell: bash

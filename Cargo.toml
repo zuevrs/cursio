@@ -59,6 +59,10 @@ notify = { version = "8", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "bmp", "tiff"], optional = true }
 # `dsh` keeps its sessions as concatenated zstd frames (`session.v3.jsonl.zstd`).
 ruzstd = "0.9.1"
+# The program that an install or an update sends to another computer is sent as a gzip stream (`host_gui::squeeze`, asked for by `remote::on_the_wire`), a third of the bytes, which the far end takes out with `gzip`.
+# The window's libraries (`png`, `tiff`, `usvg`) have this crate in the build already, at this version, and it was in `Cargo.lock` before it was listed here. Only the window sends
+# a program, so only its build has it: the session server that is cross-built for other systems does not grow by it.
+flate2 = { version = "1.1", optional = true }
 # The sum of the file of an update is made in the program (`update_check::download`), where it was `shasum`, which a PC has none of. The window's
 # libraries (`rust-embed-utils`) have this crate in the build already, at this version, and it was in `Cargo.lock` before it was listed here.
 sha2 = "0.11"
@@ -94,6 +98,7 @@ gui = [
     "dep:objc2-av-foundation",
     "dep:raw-window-handle",
     "dep:sys-locale",
+    "dep:flate2",
 ]
 # The Luau engine that runs the window's plugins (`mlua`, above). It is a default feature beside `gui` and in no other feature, so that every build that takes the defaults (the app,
 # `--features offscreen`, `--features native-browser`) has it and `--no-default-features` stays what it was: Rust only. `--no-default-features --features gui` is the window with no

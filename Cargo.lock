@@ -1272,6 +1272,7 @@ dependencies = [
  "core-foundation 0.10.1",
  "core-graphics 0.25.0",
  "embed-resource",
+ "flate2",
  "futures",
  "gpui-kit",
  "icu_normalizer",

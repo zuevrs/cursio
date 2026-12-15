@@ -28,6 +28,13 @@ cargo_home="${CARGO_HOME:-${HOME:+$HOME/.cargo}}"
 if [ -n "${CURSIO_RELEASE_REPO:-}" ] && [ -n "$cargo_home" ] && [ -z "${RUSTFLAGS:-}" ] && [ -z "${CARGO_ENCODED_RUSTFLAGS:-}" ]; then
     export RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo"
 fi
+# A release is built whole. With incremental compilation, which `[profile.release]` asks for so that every own build is quick to make again, cargo cuts each crate
+# into 256 pieces that are optimised one by one (16 without it), and the program that comes out is bigger (a little under 1% after the strip, 3% before it). The release workflow has it off as
+# well (CARGO_INCREMENTAL in the env of its job, and the cache action on GitHub's Macs), for a compile that sees another value builds again. A value that the caller
+# has is left as it is, and a bundle that anyone builds for themselves is built as it always was.
+if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
+    export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
+fi
 arch="${CURSIO_MAC_ARCH:-}"
 case "${arch:-arm64}" in
     arm64) cargo_target="" ;;

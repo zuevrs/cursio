@@ -42,6 +42,7 @@ cat > "$tmp/bin/cargo" <<'CARGO'
 #!/bin/sh
 echo "$*" >> "$CALLS"
 echo "RUSTFLAGS=${RUSTFLAGS-unset} STRIP=${CARGO_PROFILE_RELEASE_STRIP-unset}" >> "$ENVS"
+echo "${CARGO_INCREMENTAL-unset}" >> "$ENVS.incremental"
 triple=""
 dir="$CARGO_TARGET_DIR"
 while [ $# -gt 0 ]; do
@@ -76,7 +77,7 @@ chmod +x "$tmp/bin/cargo" "$tmp/bin/rustc"
 
 # run [VAR=value ...]: bundle.sh with a target folder that is new (an old build of the other CPU lies where a plain cargo writes), the stand-ins first
 # on the PATH and no CURSIO_MAC_ARCH unless it is given, and none of the words that make a release or a flag (the shell that runs this may have them).
-# Sets rc, said, target, calls (the lines cargo was started with) and envs (for each start, what it found of RUSTFLAGS and of the strip).
+# Sets rc, said, target, calls (the lines cargo was started with), envs (for each start, what it found of RUSTFLAGS and of the strip) and incremental (what it found of CARGO_INCREMENTAL, a word for each start).
 run() {
     runs=$((runs + 1))
     target="$tmp/target-$runs"
@@ -84,13 +85,15 @@ run() {
     envs="$tmp/envs-$runs"
     : > "$calls"
     : > "$envs"
+    : > "$envs.incremental"
     mkdir -p "$target/release"
     cp "$standin/arm64" "$target/release/cursio"
     rc=0
-    said=$(env -u CURSIO_MAC_ARCH -u CURSIO_LINUX -u CURSIO_WINDOWS_EXE -u CURSIO_RELEASE_REPO -u CURSIO_NATIVE_BROWSER -u CURSIO_LINK_SDK -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_PROFILE_RELEASE_STRIP -u CARGO_HOME \
+    said=$(env -u CURSIO_MAC_ARCH -u CURSIO_LINUX -u CURSIO_WINDOWS_EXE -u CURSIO_RELEASE_REPO -u CURSIO_NATIVE_BROWSER -u CURSIO_LINK_SDK -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_PROFILE_RELEASE_STRIP -u CARGO_INCREMENTAL -u CARGO_HOME \
         PATH="$tmp/bin:$PATH" CARGO_TARGET_DIR="$target" CALLS="$calls" ENVS="$envs" STANDIN="$standin" LIBS="$tmp/libs-$runs" \
         INSTALLED="x86_64-apple-darwin" CURSIO_DEV_KEYCHAIN="$tmp/no-keychain" CURSIO_LINUX=0 "$@" sh "$bundle" 2>&1) || rc=$?
     calls=$(cat "$calls")
+    incremental=$(tr '\n' ' ' < "$envs.incremental")
     envs=$(cat "$envs")
 }
 
@@ -214,6 +217,19 @@ expect "a release: cargo strips the two programs for Linux, and not the Mac's" "
 expect "a release: both programs for Linux are in the app" "$(ls "$target/Cursio.app/Contents/Resources/remote" | tr '\n' ' ')" "cursio-linux-aarch64 cursio-linux-x86_64 "
 run CURSIO_LINUX=1 INSTALLED="$linux_libs"
 expect "no release: no program for Linux is stripped by cargo" "$(printf '%s\n' "$envs" | tr '\n' ' ')" "RUSTFLAGS=unset STRIP=unset RUSTFLAGS=unset STRIP=unset RUSTFLAGS=unset STRIP=unset "
+
+# A release is built whole, with no incremental compilation (the program is bigger with it), for the Mac's program and for each of the two for Linux, and a word of
+# the caller's stays; the bundle that anyone builds for themselves is told nothing of it, so that their own build stays quick to make again.
+run
+expect "no release: cargo is told nothing of incremental compilation" "$incremental" "unset "
+run CURSIO_RELEASE_REPO=owner/name
+expect "a release: cargo is told to build whole" "$incremental" "0 "
+run CURSIO_RELEASE_REPO=owner/name CARGO_INCREMENTAL=1
+expect "a release with a CARGO_INCREMENTAL of the caller: left as it is" "$incremental" "1 "
+run CURSIO_RELEASE_REPO=owner/name CURSIO_LINUX=1 INSTALLED="$linux_libs"
+expect "a release: the two programs for Linux are built whole as well" "$incremental" "0 0 0 "
+run CURSIO_LINUX=1 INSTALLED="$linux_libs"
+expect "no release: the programs for Linux are told nothing of it either" "$incremental" "unset unset unset "
 
 # The program for Windows is the file that a Windows computer made: bundle.sh builds nothing for it (a Mac cannot link one), looks at its first two letters, and
 # puts it beside the programs for Linux as it is. Without it the app is made as before, and only a release says so.

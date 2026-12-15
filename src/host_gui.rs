@@ -1,14 +1,15 @@
 //! The window's half of `host`: what only a program with a window has (the log, the languages of the system, the regular expressions of a page's
-//! `input`, the decoder of the scripted app's pictures, the listening to a plugin's folder, the list of what happened to the window, the file of the window's own log and the checks of strict mode that the scripted app runs), which `main` hands to the engine when it starts.
+//! `input`, the decoder of the scripted app's pictures, the listening to a plugin's folder, the list of what happened to the window, the file of the window's own log, the squeezing of a program on its way to another computer and the checks of strict mode that the scripted app runs), which `main` hands to the engine when it starts.
 //! A test of a build with a window finds the same.
 
 use std::fmt::Arguments;
+use std::io::Read;
 
 use crate::host::{Hooks, Level, Listening};
 
 /// What this program has of each.
 pub fn hooks() -> Hooks {
-    Hooks { say: Some(say), languages: Some(languages), matches: Some(matches), decoder: decoder(), plugin_watch: Some(plugin_watch), window_note: Some(window_note), window_log: Some(crate::window_log::note), strict: strict() }
+    Hooks { say: Some(say), languages: Some(languages), matches: Some(matches), decoder: decoder(), plugin_watch: Some(plugin_watch), window_note: Some(window_note), window_log: Some(crate::window_log::note), squeeze: Some(squeeze), strict: strict() }
 }
 
 fn say(level: Level, target: &str, words: Arguments<'_>) {
@@ -27,6 +28,15 @@ fn strict() -> Option<&'static dyn crate::host::Strict> {
 #[cfg(not(feature = "offscreen"))]
 fn strict() -> Option<&'static dyn crate::host::Strict> {
     None
+}
+
+/// What a program goes to another computer as, at the second of the nine levels of compression: the program of a Mac (104.6 MB) is 45.0 MB at the second and
+/// 42.5 at the sixth, which is the one that ssh has when it compresses by itself, but the second takes 1.2 s of a core and the sixth 3.1: a line that is quicker
+/// than that is hardly slowed down by it (a gigabit line takes 0.95 s to carry the program as it is, and 1.2 with this), and one that is slower carries 57% fewer
+/// bytes. The first level takes 0.6 s and leaves 50.5 MB, and the third 1.6 s for 43.5 MB (measured on a busy Mac, so the times are the more). The compression is
+/// done here, and not asked of ssh, because ssh compresses at the sixth level only and leaves it off on a connection that is shared (`ControlMaster`).
+fn squeeze<'a>(file: Box<dyn Read + 'a>) -> Box<dyn Read + 'a> {
+    Box::new(flate2::read::GzEncoder::new(file, flate2::Compression::new(2)))
 }
 
 fn window_note(words: &str) {

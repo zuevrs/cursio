@@ -1,9 +1,9 @@
 //! What the program that hosts the engine hands it when it starts, for the few things that only a program with a window has: the log that the libraries
 //! under it write to, the languages that the system prefers, the check of a pattern with a regular expression, the decoder of pictures that the scripted
-//! app carries, the listening to the files of a plugin's folder, the list of what happened to the window, the file of the window's own log and the checks of strict mode that the tests and
-//! the scripted app run over the lines that are sent to an agent (`acp::strict`). `main` tells them once, at its start (the root names the features and the libraries),
+//! app carries, the listening to the files of a plugin's folder, the list of what happened to the window, the file of the window's own log, the squeezing of a program on its way
+//! to another computer and the checks of strict mode that the tests and the scripted app run over the lines that are sent to an agent (`acp::strict`). `main` tells them once, at its start (the root names the features and the libraries),
 //! and a program that told nothing is the session server: its words for the log go nowhere, it knows no language of the system, it can say nothing of a
-//! pattern, it decodes only what the engine decodes itself and it looks at a plugin's folder by reading it again. A test finds what its own build has,
+//! pattern, it decodes only what the engine decodes itself, it sends a program as it is and it looks at a plugin's folder by reading it again. A test finds what its own build has,
 //! which is what the code that named the libraries found.
 
 use serde_json::Value;
@@ -25,6 +25,9 @@ pub type Languages = fn() -> Vec<String>;
 pub type Matches = fn(&str, &str) -> Option<bool>;
 /// How a picture that is not a PNG is decoded into its width, its height and its pixels (RGBA, row by row).
 pub type Decoder = fn(&[u8]) -> Option<(u32, u32, Vec<u8>)>;
+
+/// How what is read from a file is made a gzip stream, as `gzip -dc` takes it out, level and all.
+pub type Squeeze = for<'a> fn(Box<dyn std::io::Read + 'a>) -> Box<dyn std::io::Read + 'a>;
 
 /// A listening to a folder that is up: what keeps it up (it stops when that is dropped) and the wakes, one each time the files have been still.
 pub type Listening = (Box<dyn std::any::Any + Send>, std::sync::mpsc::Receiver<()>);
@@ -50,7 +53,7 @@ pub trait Strict: Sync {
     fn on_refuse(&self, id: &Value, code: i64, message: &str);
 }
 
-/// What a program has of the eight; none of them in the session server.
+/// What a program has of the nine; none of them in the session server.
 #[derive(Clone, Copy, Default)]
 pub struct Hooks {
     pub say: Option<Say>,
@@ -60,6 +63,7 @@ pub struct Hooks {
     pub plugin_watch: Option<PluginWatch>,
     pub window_note: Option<WindowNote>,
     pub window_log: Option<WindowLog>,
+    pub squeeze: Option<Squeeze>,
     pub strict: Option<&'static dyn Strict>,
 }
 
@@ -119,6 +123,19 @@ pub fn window_note(words: &str) {
 pub fn window_log(words: &str) {
     if let Some(write) = told().window_log {
         write(words);
+    }
+}
+
+/// Whether this program can send a program to another computer compressed: the library that makes the stream is the window's.
+pub fn can_squeeze() -> bool {
+    told().squeeze.is_some()
+}
+
+/// What is read from `from`, as a gzip stream where this program can make one, and as it is where it cannot.
+pub fn squeezed<'a>(from: Box<dyn std::io::Read + 'a>) -> Box<dyn std::io::Read + 'a> {
+    match told().squeeze {
+        Some(squeeze) => squeeze(from),
+        None => from,
     }
 }
 
@@ -186,7 +203,7 @@ mod tests {
     #[test]
     fn a_program_that_was_told_nothing_has_no_language_no_pattern_and_no_listening() {
         let plain = Hooks::default();
-        assert!(plain.say.is_none() && plain.languages.is_none() && plain.matches.is_none() && plain.decoder.is_none() && plain.plugin_watch.is_none() && plain.window_note.is_none() && plain.window_log.is_none() && plain.strict.is_none());
+        assert!(plain.say.is_none() && plain.languages.is_none() && plain.matches.is_none() && plain.decoder.is_none() && plain.plugin_watch.is_none() && plain.window_note.is_none() && plain.window_log.is_none() && plain.squeeze.is_none() && plain.strict.is_none());
     }
 
     #[test]
@@ -198,6 +215,7 @@ mod tests {
         assert_eq!(found.plugin_watch.is_some(), cfg!(feature = "gui"));
         assert_eq!(found.window_note.is_some(), cfg!(feature = "gui"));
         assert_eq!(found.window_log.is_some(), cfg!(feature = "gui"));
+        assert_eq!(found.squeeze.is_some(), cfg!(feature = "gui"));
         assert!(found.strict.is_some(), "every test is held to the protocol's schema");
         assert_eq!(found.decoder.is_some(), cfg!(feature = "offscreen"));
     }

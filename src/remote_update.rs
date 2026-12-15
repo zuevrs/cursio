@@ -252,8 +252,15 @@ pub fn look_script(dir: &str) -> String {
          if [ -L \"$dir/current\" ]; then printf 'current %s\\n' \"$(readlink \"$dir/current\")\"; fi; \
          if [ -L \"$dir/previous\" ]; then printf 'previous %s\\n' \"$(readlink \"$dir/previous\")\"; fi; \
          if [ -d \"$dir\" ]; then for f in $(ls -t \"$dir\" 2>/dev/null); do \
-         case \"$f\" in cursio-*) printf 'version %s\\n' \"$f\";; esac; done; fi; true"
+         case \"$f\" in cursio-*) printf 'version %s\\n' \"$f\";; esac; done; fi; \
+         if command -v gzip >/dev/null 2>&1; then printf 'gzip yes\\n'; fi; true"
     )
+}
+
+/// Whether what `look_script` printed says that the computer has `gzip`, which is what takes a program out that was sent compressed. A computer of Windows
+/// says nothing of it, and what a login says is not read.
+fn has_gzip(said: &str) -> bool {
+    said.lines().any(|line| line.trim() == "gzip yes")
 }
 
 /// Receives the program on its input, as one new file: it is kept under a name of its own while it comes, counted, run
@@ -264,11 +271,23 @@ pub fn send_script(dir: &str, build: &str, size: u64) -> String {
     if crate::remote_windows::is_dir(dir) {
         return crate::remote_windows::send_script(dir, build, size);
     }
+    send_script_taking(dir, build, size, "cat")
+}
+
+/// `send_script` for a program that is sent compressed (`remote::on_the_wire`): the far end takes it out of its gzip as it comes, and counts what that
+/// makes. A computer that has no `gzip` is not sent this (`look_script` asks), and a Windows computer is not sent it at all.
+pub fn send_script_gzip(dir: &str, build: &str, size: u64) -> String {
+    send_script_taking(dir, build, size, "gzip -dc")
+}
+
+/// The script of `send_script`, which writes what comes in with `taking`. A stream that is cut short or is not whole ends `gzip`, and the script with it, in
+/// the words of `gzip` (the upload failed, and the half that was written is not kept); the count that follows is for a stream that ended whole.
+fn send_script_taking(dir: &str, build: &str, size: u64, taking: &str) -> String {
     let (build, file) = (quote(build), quote(&format!("cursio-{build}")));
     format!(
         "set -e; dir={dir}; mkdir -p \"$dir\"; tmp=\"$dir/.cursio-new-$$\"; \
          trap 'rm -f \"$tmp\"' EXIT; trap 'exit 1' HUP INT TERM; \
-         cat > \"$tmp\"; \
+         {taking} > \"$tmp\"; \
          got=$(wc -c < \"$tmp\" | tr -d ' '); \
          if [ \"$got\" != '{size}' ]; then printf 'only %s of {size} bytes came\\n' \"$got\" >&2; exit {SHORT}; fi; \
          chmod 755 \"$tmp\"; \
@@ -424,11 +443,16 @@ pub enum Updated {
 
 /// What the other computer is, and what it keeps.
 pub fn look(job: &Job) -> Result<There, String> {
+    look_and_gzip(job).map(|(there, _)| there)
+}
+
+/// `look`, and whether the computer has `gzip` to take a program out that is sent compressed.
+fn look_and_gzip(job: &Job) -> Result<(There, bool), String> {
     let done = job.ssh.run(&look_script(job.dir))?;
     if done.code != 0 {
         return Err(failed(job.host, &done));
     }
-    Ok(There::parse(&done.stdout))
+    Ok((There::parse(&done.stdout), has_gzip(&done.stdout)))
 }
 
 /// The most letters of what the other computer printed that are said of a script that failed: its shell and ssh may say a page.
@@ -526,7 +550,7 @@ pub fn update(
     tell: &mut dyn FnMut(Step),
 ) -> Result<Outcome, String> {
     tell(Step::Asking);
-    let there = look(job)?;
+    let (there, gzip) = look_and_gzip(job)?;
     let theirs = there.platform.clone().ok_or_else(|| format!("{} did not say what kind of computer it is.", job.host))?;
     let plan = plan_update(&there, build)?;
     if plan.nothing {
@@ -538,7 +562,10 @@ pub fn update(
         let size = file.metadata().map_err(|error| crate::io_words::cannot("read", path.display(), &error))?.len();
         tell(Step::Sending { sent: 0, of: size });
         let mut body = Counting { file, sent: 0, of: size, last: 0, tell };
-        let done = job.ssh.put(&send_script(job.dir, &plan.build, size), &mut body)?;
+        // The program goes compressed to a computer that has `gzip` to take it out (a Windows computer says nothing of it, and is sent it as it is).
+        let squeeze = gzip && crate::host::can_squeeze() && !crate::remote_windows::is_dir(job.dir);
+        let script = if squeeze { send_script_gzip(job.dir, &plan.build, size) } else { send_script(job.dir, &plan.build, size) };
+        let done = job.ssh.put(&script, &mut crate::remote::on_the_wire(&mut body, squeeze))?;
         if done.code != 0 {
             return Err(match done.code {
                 NOT_THE_BUILD | SHORT => told(job.host, &done, &plan.build),
@@ -712,6 +739,8 @@ mod hostile_tests;
 mod windows_tests;
 #[cfg(test)]
 mod windows_window_tests;
+#[cfg(test)]
+mod wire_tests;
 #[cfg(test)]
 mod words_tests;
 #[cfg(test)]

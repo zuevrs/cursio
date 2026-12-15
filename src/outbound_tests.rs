@@ -11,6 +11,7 @@ mod plugins;
 mod places;
 mod programs;
 mod release;
+mod release_weight;
 mod shipping;
 mod plugin_words;
 mod what_it_keeps;

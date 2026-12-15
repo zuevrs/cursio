@@ -323,7 +323,8 @@ fn the_build_the_bundle_and_the_notices_follow_the_cpu_and_the_arm64_ones_are_as
     let code = code_of(&text);
     // One `cargo build` line with the lock, as the supply chain test wants it, and it takes the target only for Intel.
     assert_eq!(code.matches("cargo build").count(), 1, "release.yml builds with cargo once");
-    assert!(code.contains("cargo build --locked --release $target_flag"), "the build takes the flag that the CPU gives it");
+    // The build is the one that ships, the browser included (as `bundle.sh` builds it): a build without it is made again whole when the bundle asks for the other.
+    assert!(code.contains("cargo build --locked --release --features native-browser $target_flag"), "the build takes the flag that the CPU gives it");
     assert!(code.contains(r#"target_flag="--target x86_64-apple-darwin""#), "the Intel build is cargo's cross build");
     assert!(code.contains("target/x86_64-apple-darwin/release/cursio"), "the bundle step looks at the program where a build with --target puts it");
     assert!(code.contains(r#"python3 release/gen_notices.py --target "$triple" --out dist/THIRD-PARTY-LICENSES.txt"#), "the notices are made for the CPU: the two lists differ");
