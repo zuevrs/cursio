@@ -14,6 +14,7 @@ use crate::deed_voice::Call;
 use crate::facts::{cut_chars, cut_middle};
 use crate::wire::AgentState;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::time::Duration;
 
 // The shell and the folder that are put before a command, and the commands that only look (a cat, an ls, an rg): `command_words` and the rows.
@@ -47,9 +48,8 @@ pub const LINE: usize = 40;
 
 /// The most characters of what an act was done to that is kept: the rest is for a window to cut, and the wire to be spared.
 const KEPT: usize = 160;
-/// How many calls at once a tracker knows of, and how many files of one turn it tells apart.
+/// How many calls at once a tracker knows of.
 const RUNNING: usize = 8;
-const FILES: usize = 64;
 /// How many letters of the name of a file the line of a batch says (`Edited foo.rs`) before it cuts the name: the line has the other parts of the batch to say after it.
 const NAME_MOST: usize = 48;
 /// How far back a chat is read for its last turn: the items of a turn are few; a pathological one is not read to its start.
@@ -495,6 +495,16 @@ fn one() -> u32 {
     1
 }
 
+/// A path told by eight bytes, so that a file is counted once however many calls changed it, and a turn of ten thousand files costs eighty thousand bytes and not their paths
+/// (`Tally::edit`). The hash has no key of its own, so the same path is the same key in every run; two paths that came to one key would be counted as one file, which for a
+/// thousand files is a chance of about one in forty trillion.
+fn path_key(path: &str) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    path.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// What a turn did, counted, in the words the chat's fold line has always used. The sizes of the edits are those that were told: an
 /// edit that did not tell its size is counted as a file edited and has no `+ -`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -532,9 +542,12 @@ pub struct Tally {
     /// of a run); only the dump of the Thread does. What hooks tell does not say whether a call failed, so it is 0 for them.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub failed: u32,
-    /// The files that were told apart, to count each once; not sent: the count is.
+    /// The files that the edits changed, each by `path_key`, to count each once whatever their number; not sent: the count is.
     #[serde(skip)]
-    paths: Vec<String>,
+    changed: HashSet<u64>,
+    /// The path of the first file that was changed, for the line that says the one file by its name (`Edited foo.rs`); not sent: the count is.
+    #[serde(skip)]
+    first_edit: Option<String>,
     /// The path of the first file that was read, for the line that says the one file by its name (`Explored foo.rs`); not sent: the count is.
     #[serde(skip)]
     first_read: Option<String>,
@@ -589,9 +602,10 @@ impl Tally {
     pub fn edit(&mut self, paths: &[&str], size: Option<(u32, u32)>) {
         self.edited += 1;
         for path in paths.iter().filter(|path| !path.is_empty()) {
-            if self.paths.len() < FILES && !self.paths.iter().any(|known| known == path) {
-                self.paths.push((*path).to_string());
+            // Every file is told apart, so that a turn of a hundred files says a hundred and not the most that a list could hold.
+            if self.changed.insert(path_key(path)) {
                 self.files += 1;
+                self.first_edit.get_or_insert_with(|| (*path).to_string());
             }
         }
         if let Some((added, removed)) = size {
@@ -609,8 +623,8 @@ impl Tally {
 
     /// The name of the one file that the edits changed, where they changed one and told which (not where the count came over the wire without the paths).
     fn lone_edit(&self) -> Option<String> {
-        match (self.edited_files(), self.paths.as_slice()) {
-            (Some(1), [path]) => name_of_file(path),
+        match (self.edited_files(), self.first_edit.as_deref()) {
+            (Some(1), Some(path)) => name_of_file(path),
             _ => None,
         }
     }
@@ -1901,6 +1915,8 @@ mod wrap_ticks_tests;
 #[cfg(test)]
 mod script_title_tests;
 #[cfg(test)]
+mod files_told_apart_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::chat::Ask;
@@ -2258,9 +2274,10 @@ mod tests {
             tracker.hear(working(), None, false, Some(Note::End { act: act(Verb::Edit, &format!("f{n}.rs")), size }));
         }
         let doing = tracker.doing();
-        assert!(tracker.tally.paths.len() <= FILES);
+        // Mended to the new fact: a turn says every file that it changed, ten thousand as well as two, and what the tracker keeps of them is eight bytes each and not their paths.
         assert_eq!(doing.tally.edited, 10_000);
-        assert!(doing.tally.files as usize <= FILES);
+        assert_eq!(doing.tally.files, 10_000);
+        assert_eq!(tracker.tally.changed.len(), 10_000);
         // Two hundred tabs, each in its own state, come out in one order that does not depend on the order they were met in.
         let states = [Some(AgentState::Working), Some(AgentState::Waiting), Some(AgentState::Done), Some(AgentState::Error), None];
         let mut tabs: Vec<(usize, u8)> = (0..200).map(|tab| (tab, rank(states[tab % 5], tab % 3 == 0))).collect();
