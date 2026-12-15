@@ -94,7 +94,12 @@ pub(crate) fn fetch_with(program: &OsStr, address: &str, into: &Path, stop: &Ato
     if !crate::chat_offer::looks_like_url(address) || !into.is_dir() {
         return Fetched::Failed;
     }
-    run(program, address, into, stop)
+    let got = run(program, address, into, stop);
+    // Only a page that came is kept. What a fetch that did not come wrote before it ended (the part of a page, up to `MOST_BYTES`) goes now, and not when the next fetch takes the folder away.
+    if !matches!(got, Fetched::File(_)) {
+        let _ = std::fs::remove_dir_all(into);
+    }
+    got
 }
 
 fn run(program: &OsStr, address: &str, into: &Path, stop: &AtomicBool) -> Fetched {

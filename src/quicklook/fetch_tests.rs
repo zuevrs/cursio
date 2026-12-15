@@ -85,6 +85,26 @@ fn what_the_host_says_comes_to_one_of_six_answers_and_a_page_with_nothing_in_it_
 
 #[cfg(unix)]
 #[test]
+fn a_fetch_that_did_not_come_leaves_nothing_of_the_part_that_it_wrote_and_a_page_that_came_stays() {
+    // The program writes a part of the page and then ends the way each of the failures ends.
+    let table = [
+        ("printf 'half of a pa' > \"$out\"\nexit 28", Fetched::TooSlow),
+        ("printf 'half of a pa' > \"$out\"\nexit 63", Fetched::TooBig),
+        ("printf 'half of a pa' > \"$out\"\nprintf '503\\n'\nexit 22", Fetched::Refused(503)),
+        ("printf 'half of a pa' > \"$out\"\nexit 18", Fetched::Failed),
+    ];
+    for (body, want) in table {
+        let (program, into, _) = stand_in("quick-look-leftover", body);
+        assert_eq!(fetch_with(program.as_os_str(), "https://example.com/x", &into, &AtomicBool::new(false)), want, "{body}");
+        assert!(!into.exists(), "what a fetch that did not come wrote is taken away at once, and not at the next fetch: {body}");
+    }
+    let (program, into, _) = stand_in("quick-look-stays", "printf 'a page' > \"$out\"\nprintf '200\\ntext/html'");
+    let Fetched::File(file) = fetch_with(program.as_os_str(), "https://example.com/x", &into, &AtomicBool::new(false)) else { panic!("the page comes") };
+    assert!(file.is_file() && file.starts_with(&into), "the page that came is where the panel will look for it: {file:?}");
+}
+
+#[cfg(unix)]
+#[test]
 fn an_address_that_is_not_http_or_https_is_never_given_to_the_program() {
     let (program, into, calls) = stand_in("quick-look-door", "printf 'x' > \"$out\"\nprintf '200\\ntext/plain'");
     for address in ["file:///etc/passwd", "ftp://example.com/x", "https://example.com/a b", "https://example.com/\"x", "-o /tmp/x", ""] {
