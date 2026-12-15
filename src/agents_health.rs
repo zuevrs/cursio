@@ -530,7 +530,7 @@ fn sessions(card: &VendorSpec, found: &Found) -> Fact {
             let note = match n {
                 0 => "None yet".to_string(),
                 1 => "1 session file".to_string(),
-                n => format!("{n}{plus} session files"),
+                n => format!("{}{plus} session files", crate::diff::thousands_en(*n)),
             };
             Fact::new(Kind::Sessions, Grade::Ok, note)
         }

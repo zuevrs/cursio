@@ -206,7 +206,10 @@ fn sessions_are_counted_from_files_asked_for_or_not_read_and_a_folder_that_canno
     let claude = VendorId::Claude.spec();
     let counted = |n: usize, more: bool| fact_of(claude, Found { sessions: Some(Sessions::Counted { n, more }), ..fine(claude) }, Kind::Sessions).note;
     assert_eq!(counted(124, false), "124 session files");
-    assert_eq!(counted(5000, true), "5000+ session files");
+    // Mended to the new fact: the count has its thousands told apart, as every count of the window has (the lines are English, so the commas are English).
+    assert_eq!(counted(5000, true), "5,000+ session files");
+    assert_eq!(counted(1_234_567, false), "1,234,567 session files");
+    assert_eq!(counted(999, false), "999 session files");
     assert_eq!(counted(1, false), "1 session file");
     assert_eq!(counted(0, false), "None yet");
     let denied = fact_of(
