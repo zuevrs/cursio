@@ -966,6 +966,8 @@ mod tab_strip;
 mod russian_names;
 // The name of a row and the line under it, on every page drawn in Russian, are the table's words and never an English text that the table has a row for.
 mod russian_rows;
+// The table of the search and the doors of the palette, in Russian: the table gives the names and lines that the pages draw, a door finds its row by its Russian name, and a synonym finds its row.
+mod russian_search;
 // The rows of the Quick Terminal on the page of the keys: the switch alone while it is off, the seven rows under it while it is on, what each picks, the key's refusal, the search, and none on a PC.
 mod quick_terminal_rows;
 // `settingstyping` types into the field of the settings that has the keyboard: a one-line field of the kit and a text area, and into nothing where no field has it.

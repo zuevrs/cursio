@@ -228,7 +228,7 @@ impl SettingsView {
             card = card.child(if at == 0 { part } else { div().w_full().flex_none().relative().child(calm::rule(&theme)).child(part).into_any_element() });
         }
         let body = div().w_full().flex_none().child(named(card, || "agent-page-list".to_string())).into_any_element();
-        Item::Block { label: AGENT_LIST, #[cfg(test)] words: AGENT_LIST_WORDS, body }
+        Item::Block { label: tr!(AGENT_LIST), #[cfg(test)] words: AGENT_LIST_WORDS, body }
     }
 }
 

@@ -396,7 +396,7 @@ impl SettingsView {
             Item::About(tr!(WHAT_IT_IS)),
             Item::Card { label: tr!(LEVELS_LABEL), #[cfg(test)] words: LEVELS_WORDS, body: self.tools_levels(cx).into_any_element() },
             Item::Card {
-                label: page_words::AGENTS_WITH_THE_TOOLS,
+                label: tr!(page_words::AGENTS_WITH_THE_TOOLS),
                 #[cfg(test)]
                 words: agents_words(),
                 body: self.tools_list(cx).into_any_element(),
@@ -458,7 +458,7 @@ impl SettingsView {
         // The browser's status and its panel stand on the page; the rest of its rows are behind `More`.
         let mut rows = vec![
             (tr!(LEVELS_LABEL), String::new(), LEVELS_WORDS, None),
-            (page_words::AGENTS_WITH_THE_TOOLS, String::new(), agents_words(), None),
+            (tr!(page_words::AGENTS_WITH_THE_TOOLS), String::new(), agents_words(), None),
             (tr!("Browser"), self.browser_status_line().0, browser_card::BROWSER_WORDS, None),
             (
                 tr!("Open browser panel"),
@@ -472,7 +472,7 @@ impl SettingsView {
         if self.browsers_are_listed() {
             rows.push((
                 tr!("Browsers found"),
-                browser_card::FOUND_ABOUT.to_string(),
+                tr!(browser_card::FOUND_ABOUT).to_string(),
                 "browser browsers found chrome chromium brave edge arc vivaldi detected installed",
                 inside,
             ));

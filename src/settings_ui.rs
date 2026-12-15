@@ -4725,8 +4725,8 @@ impl SettingsView {
                 // The last row of the card, right after `Compact layout` (the page's order, `terminal_page.rs`).
                 (tr!("Interface font"), tr!(terminal_page::INTERFACE_FONT.0).to_string(), terminal_page::INTERFACE_FONT.1, None),
                 (tr!("Agent icons"), tr!(terminal_page::AGENT_ICONS_ABOUT).to_string(), terminal_page::AGENT_ICONS_WORDS, None),
-                (rail_page::COLOUR_ROW.0, rail_page::COLOUR_ROW.1.to_string(), rail_page::COLOUR_ROW.2, None),
-                (rail_page::SHELL_ROW.0, rail_page::SHELL_ROW.1.to_string(), rail_page::SHELL_ROW.2, None),
+                (tr!(rail_page::COLOUR_ROW.0), tr!(rail_page::COLOUR_ROW.1).to_string(), rail_page::COLOUR_ROW.2, None),
+                (tr!(rail_page::SHELL_ROW.0), tr!(rail_page::SHELL_ROW.1).to_string(), rail_page::SHELL_ROW.2, None),
                 (tr!("File icons"), tr!(terminal_page::FILE_ICONS_ABOUT).to_string(), terminal_page::FILE_ICONS_WORDS, None),
                 // The colour of the pictures on the tab icons, right after them (b3324).
                 (tr!("Tab icon tint"), tr!(terminal_page::TAB_ICON_TINT_ABOUT).to_string(), terminal_page::TAB_ICON_TINT_WORDS, None),
@@ -4769,7 +4769,7 @@ impl SettingsView {
                 (tr!("Glass amount"), terminal_page::glass_amount_about().to_string(), terminal_page::GLASS_AMOUNT_WORDS, None),
                 (tr!("Buttons"), tr!(terminal_page::BUTTONS_ABOUT).to_string(), terminal_page::BUTTONS_WORDS, None),
                 // After `Buttons`, which opens its lists over the window the same way, and before the import (the page's order, `terminal_page.rs`).
-                (tr!("Scheme editor"), scheme_editor_row::ABOUT.to_string(), scheme_editor_row::WORDS, None),
+                (tr!("Scheme editor"), tr!(scheme_editor_row::ABOUT).to_string(), scheme_editor_row::WORDS, None),
                 // After the scheme editor and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Thread background"), self.thread_background_about(), terminal_page::THREAD_BACKGROUND_WORDS, None),
                 // After the background of an empty Thread and before `Text contrast` (the page's order, `terminal_page.rs`).
@@ -4858,8 +4858,8 @@ impl SettingsView {
                 if banners {
                     entries.extend([
                         (tr!("Agent goes quiet"), tr!("Done or waiting, after this long").to_string(), "idle waiting silent", fold),
-                        (tr!("Buttons on banners"), page_words::BANNER_BUTTONS_ABOUT.to_string(), page_words::BANNER_BUTTONS_WORDS, fold),
-                        (tr!("Limit reset banner"), page_words::LIMIT_RESET_ABOUT.to_string(), page_words::LIMIT_RESET_WORDS, fold),
+                        (tr!("Buttons on banners"), tr!(page_words::BANNER_BUTTONS_ABOUT).to_string(), page_words::BANNER_BUTTONS_WORDS, fold),
+                        (tr!("Limit reset banner"), tr!(page_words::LIMIT_RESET_ABOUT).to_string(), page_words::LIMIT_RESET_WORDS, fold),
                     ]);
                 }
                 entries.push((tr!("Continue after reset"), tr!(page_words::LIMIT_GO_ON_ABOUT).to_string(), page_words::LIMIT_GO_ON_WORDS, fold));
@@ -4956,7 +4956,7 @@ impl SettingsView {
                         (tr!(dictation_page::LANGUAGE_TITLE), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None),
                         (tr!(dictation_page::MICROPHONE_TITLE), tr!(INPUT_DETAIL).to_string(), INPUT_WORDS, None),
                         (tr!(dictation_page::KEY_MODE_TITLE), String::new(), dictation_page::KEY_MODE_WORDS, Some(dictation_page::MORE_ID)),
-                        (tr!(dictation_page::SEND_TITLE), page_words::SENDS_AT_ONCE.to_string(), dictation_page::SEND_WORDS, Some(dictation_page::MORE_ID)),
+                        (tr!(dictation_page::SEND_TITLE), tr!(page_words::SENDS_AT_ONCE).to_string(), dictation_page::SEND_WORDS, Some(dictation_page::MORE_ID)),
                         (
                             tr!(dictation_page::DEVICE_TITLE),
                             tr!(dictation_page::DEVICE_ABOUT).to_string(),
@@ -4992,7 +4992,7 @@ impl SettingsView {
                     None,
                 ),
                 (tr!("Web links"), tr!("Where a click on a web link in a pane opens it").to_string(), trusted_links::WEB_LINKS_WORDS, None),
-                (tr!("App links"), trusted_links::APP_LINKS.0.to_string(), trusted_links::APP_LINKS.1, None),
+                (tr!("App links"), tr!(trusted_links::APP_LINKS.0).to_string(), trusted_links::APP_LINKS.1, None),
                 terminal_folds::group(tr!("Trusted links")),
                 (tr!("Trusted links"), String::new(), trusted_links::TRUSTED_LINKS_WORDS, None),
                 terminal_folds::group(tr!("Keyboard")),
@@ -5022,7 +5022,7 @@ impl SettingsView {
                 ),
                 terminal_folds::group(tr!("Commands")),
                 (
-                    command_row::COMMAND_LINE_TITLE,
+                    tr!(command_row::COMMAND_LINE_TITLE),
                     self.command_line.view().detail,
                     command_row::COMMAND_LINE_WORDS,
                     None,
@@ -5111,17 +5111,17 @@ impl SettingsView {
                 (tr!("Padding color"), tr!(terminal_page::PADDING_COLOUR.0).to_string(), terminal_page::PADDING_COLOUR.1, None),
                 (tr!("Use Display P3"), tr!(terminal_page::DISPLAY_P3.0).to_string(), terminal_page::DISPLAY_P3.1, None),
                 terminal_folds::group(tr!("Selection")),
-                (tr!("Round selection corners"), selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
+                (tr!("Round selection corners"), tr!(selection_rows::SELECTION_ROUND.0).to_string(), selection_rows::SELECTION_ROUND.1, None),
                 (tr!("Reversed selection"), tr!(selection_rows::SELECTION_REVERSE_ABOUT).to_string(), selection_rows::SELECTION_REVERSE_WORDS, None),
                 (tr!("Selection colors"), String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
                 terminal_folds::group(tr!("Panes")),
-                (tr!("Keep panes even"), pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),
+                (tr!("Keep panes even"), tr!(pane_rows::AUTOBALANCE.0).to_string(), pane_rows::AUTOBALANCE.1, None),
                 (tr!("Buttons at rest"), tr!(pane_rows::PANE_BUTTONS_REST_ABOUT).to_string(), pane_rows::PANE_BUTTONS_REST_WORDS, None),
-                (tr!("Fade inactive panes"), pane_rows::FADE.0.to_string(), pane_rows::FADE.1, None),
+                (tr!("Fade inactive panes"), tr!(pane_rows::FADE.0).to_string(), pane_rows::FADE.1, None),
                 (tr!("Put-away windows"), tr!(pane_rows::PUT_AWAY.0).to_string(), pane_rows::PUT_AWAY.1, None),
                 terminal_folds::group(tr!("Active pane")),
                 (tr!("Highlight active pane"), tr!(pane_rows::BORDER_ON_ABOUT).to_string(), pane_rows::BORDER_ON_WORDS, None),
-                (tr!("Focus follows mouse"), pane_rows::FOCUS_MOUSE.0.to_string(), pane_rows::FOCUS_MOUSE.1, None),
+                (tr!("Focus follows mouse"), tr!(pane_rows::FOCUS_MOUSE.0).to_string(), pane_rows::FOCUS_MOUSE.1, None),
                 terminal_folds::group(tr!("Pane surface")),
                 (tr!("Panes stand on"), tr!(sheet_rows::SURFACE.0).to_string(), sheet_rows::SURFACE.1, None),
                 (tr!("Sheet lines"), tr!(sheet_rows::LINES.0).to_string(), sheet_rows::LINES.1, None),
@@ -5149,7 +5149,7 @@ impl SettingsView {
                 let more = Some(ADVANCED_AGENTS);
                 let mut entries = vec![
                     // The row that stands for the list and the head (a search for an agent or for how it stands finds the page by it).
-                    (catalogue_page::AGENT_LIST, String::new(), catalogue_page::AGENT_LIST_WORDS, None),
+                    (tr!(catalogue_page::AGENT_LIST), String::new(), catalogue_page::AGENT_LIST_WORDS, None),
                 ];
                 entries.extend(catalogue_page::agent_page::everyone::AGENT_FRAMES.into_iter().map(|(label, words)| (tr!(label), String::new(), words, None)));
                 entries.extend([
@@ -5214,25 +5214,25 @@ impl SettingsView {
                     (tr!(catalogue_page::more::STICKY_PROMPT), tr!(catalogue_page::more::STICKY_PROMPT_ABOUT).to_string(), catalogue_page::more::STICKY_PROMPT_WORDS, more),
                     (tr!(catalogue_page::more::STICKY_TODOS), tr!(catalogue_page::more::STICKY_TODOS_ABOUT).to_string(), catalogue_page::more::STICKY_TODOS_WORDS, more),
                     (tr!(catalogue_page::more::SPELL_CHECK), tr!(catalogue_page::more::SPELL_CHECK_ABOUT).to_string(), catalogue_page::more::SPELL_CHECK_WORDS, more),
-                    (catalogue_page::more::LET_SLEEP, catalogue_page::more::LET_SLEEP_ABOUT.to_string(), catalogue_page::more::LET_SLEEP_WORDS, more),
-                    (catalogue_page::more::SWITCH_CARRIES, catalogue_page::more::SWITCH_CARRIES_ABOUT.to_string(), catalogue_page::more::SWITCH_CARRIES_WORDS, more),
+                    (tr!(catalogue_page::more::LET_SLEEP), tr!(catalogue_page::more::LET_SLEEP_ABOUT).to_string(), catalogue_page::more::LET_SLEEP_WORDS, more),
+                    (tr!(catalogue_page::more::SWITCH_CARRIES), tr!(catalogue_page::more::SWITCH_CARRIES_ABOUT).to_string(), catalogue_page::more::SWITCH_CARRIES_WORDS, more),
                     (tr!(catalogue_page::more::SCRATCH_THREADS), tr!(catalogue_page::more::SCRATCH_THREADS_ABOUT).to_string(), catalogue_page::more::SCRATCH_THREADS_WORDS, more),
                     (tr!(catalogue_page::more::OFFER_COMPACT), tr!(catalogue_page::more::OFFER_COMPACT_ABOUT).to_string(), catalogue_page::more::OFFER_COMPACT_WORDS, more),
-                    (catalogue_page::more::RESUME_AGENTS, catalogue_page::more::RESUME_AGENTS_ABOUT.to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
+                    (tr!(catalogue_page::more::RESUME_AGENTS), tr!(catalogue_page::more::RESUME_AGENTS_ABOUT).to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
                     (tr!(catalogue_page::more::AGENT_RETURN_TITLE), tr!(catalogue_page::more::AGENT_RETURN_DETAIL).to_string(), catalogue_page::more::AGENT_RETURN_WORDS, more),
                     (tr!(catalogue_page::more::FENCE_AGENTS), tr!(catalogue_page::more::FENCE_AGENTS_ABOUT).to_string(), catalogue_page::more::FENCE_AGENTS_WORDS, more),
-                    (catalogue_page::more::SEARCH_THREADS, catalogue_page::more::search_threads_about().to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
+                    (tr!(catalogue_page::more::SEARCH_THREADS), catalogue_page::more::search_threads_about().to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
                 ]);
                 // What the plans leave to Settings, for every agent: the Used card is a part of the fold, and so are the three settings where no agent has a plan part to hold them; where one has, they stand
                 // at the end of that part (`plan_settings_on_cards`) and no fold is opened for them.
                 let on_cards = self.plan_settings_on_cards();
                 entries.extend(self.plan_foot_searchable().into_iter().map(|(title, about, words, _)| (title, about, words, if on_cards && title != tr!(subscriptions_page::USED_LABEL) { None } else { more })));
                 entries.extend([
-                    (catalogue_page::more::ADD_AGENT, tr!("The command that runs an agent, as given and never in a shell").to_string(), catalogue_page::more::ADD_AGENT_WORDS, more),
-                    (catalogue_page::more::PROGRAMS, tr!("Cursio watches these like the agents it knows").to_string(), catalogue_page::more::PROGRAMS_WORDS, more),
-                    (catalogue_page::more::PALETTE_AGENTS, String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),
-                    (catalogue_page::profiles_card::PROFILES, String::new(), catalogue_page::profiles_card::PROFILES_WORDS, more),
-                    (catalogue_page::find::FIND_AGENT, String::new(), catalogue_page::find::FIND_AGENT_WORDS, more),
+                    (tr!(catalogue_page::more::ADD_AGENT), tr!("The command that runs an agent, as given and never in a shell").to_string(), catalogue_page::more::ADD_AGENT_WORDS, more),
+                    (tr!(catalogue_page::more::PROGRAMS), tr!("Cursio watches these like the agents it knows").to_string(), catalogue_page::more::PROGRAMS_WORDS, more),
+                    (tr!(catalogue_page::more::PALETTE_AGENTS), String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),
+                    (tr!(catalogue_page::profiles_card::PROFILES), String::new(), catalogue_page::profiles_card::PROFILES_WORDS, more),
+                    (tr!(catalogue_page::find::FIND_AGENT), String::new(), catalogue_page::find::FIND_AGENT_WORDS, more),
                     (tr!(leave::AGENTS_TITLE), tr!(leave::AGENTS_ABOUT).to_string(), leave::AGENTS_WORDS, more),
                 ]);
                 entries

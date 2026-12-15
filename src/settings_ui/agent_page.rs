@@ -417,7 +417,7 @@ impl SettingsView {
             if is_frame(&everyone::AGENT_FRAMES_IN_MORE) {
                 self.expanded_advanced.insert(ADVANCED_AGENT);
             }
-        } else if title != AGENT_LIST && self.catalogue.agent_page.picked.is_some() {
+        } else if title != tr!(AGENT_LIST) && self.catalogue.agent_page.picked.is_some() {
             self.agent_page_open(None, window, cx);
         }
     }
@@ -586,7 +586,7 @@ impl SettingsView {
         let Some(at) = self.agent_page_at(&lines) else {
             if lines.is_empty() {
                 // No agent of the first screen is in the catalogue at all (a catalogue that could not be read): the page says so, and the rest stands as it does with agents.
-                items.push(Item::Block { label: AGENT_LIST, #[cfg(test)] words: AGENT_LIST_WORDS, body: self.agent_page_none() });
+                items.push(Item::Block { label: tr!(AGENT_LIST), #[cfg(test)] words: AGENT_LIST_WORDS, body: self.agent_page_none() });
             } else {
                 items.push(self.agent_list(&lines, cx));
             }
@@ -679,10 +679,11 @@ impl SettingsView {
 
     /// The same for the line that stands for the row of agents and the head over the page (`AGENT_LIST`), which a search for an agent or for how one stands finds the page by.
     fn agent_page_list_mark(&self) -> Item {
-        if self.agent_page_gone_to(AGENT_LIST) {
-            Item::Block { label: AGENT_LIST, #[cfg(test)] words: AGENT_LIST_WORDS, body: div().into_any_element() }
+        let title = tr!(AGENT_LIST);
+        if self.agent_page_gone_to(title) {
+            Item::Block { label: title, #[cfg(test)] words: AGENT_LIST_WORDS, body: div().into_any_element() }
         } else {
-            Item::Within { title: AGENT_LIST, #[cfg(test)] detail: String::new(), #[cfg(test)] words: AGENT_LIST_WORDS }
+            Item::Within { title, #[cfg(test)] detail: String::new(), #[cfg(test)] words: AGENT_LIST_WORDS }
         }
     }
 

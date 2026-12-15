@@ -53,9 +53,10 @@ pub(crate) fn doors() -> &'static [Door] {
 }
 
 /// What a person may type for the row of `page` called `title` besides its name, with the commas taken out (the search reads words): none where the table has no door for it
-/// or no synonyms.
+/// or no synonyms. The title is the one that the window says (a door keeps the English one), so a window in another language asks for the row by its English.
 pub(super) fn synonyms_of(page: Page, title: &str) -> String {
-    doors().iter().find(|door| door.page == page && door.title == title).map_or_else(String::new, |door| door.synonyms.replace(',', " "))
+    let english = crate::i18n::source(title);
+    doors().iter().find(|door| door.page == page && door.title == english).map_or_else(String::new, |door| door.synonyms.replace(',', " "))
 }
 
 /// The lines of a table: `page`, `group`, `title` and the synonyms (the last may be left out), with a tab between them; a line that starts with `#` is a remark, and a line that names no page of the settings is no door.
