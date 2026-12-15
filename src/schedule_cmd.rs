@@ -125,11 +125,7 @@ pub(crate) fn next_due(schedule: &ScheduleConfig, history: &[Run], now: Unix) ->
         let at = schedule::instant_of(&spec, &zone)?;
         return (at + scheduler::CATCH_UP >= now).then_some(at);
     }
-    let last = history
-        .iter()
-        .filter(|run| run.schedule == schedule.name && (run.why == "schedule" || run.why == "catch-up"))
-        .map(|run| run.started)
-        .max();
+    let last = scheduler::last_began(history, &schedule.name, now);
     let armed = scheduler::armed_at(&schedule.name).filter(|at| *at <= now);
     let after = last.into_iter().chain(armed).max().unwrap_or(now);
     schedule::next_after(&spec, after, &zone)

@@ -321,21 +321,19 @@ fn once_due(runs: &[Run], spec: &Spec, zone: &Zone, schedule: &ScheduleConfig, n
     (remember || at > now).then_some(at)
 }
 
+/// When `name` last began on its time (`schedule`) or made one up (`catch-up`), as the history has it at `now`. A run that is dated after `now` was begun by a clock that was ahead and
+/// was put right since: it is taken as begun now, for a schedule that goes on from a date that has not come is held back until the clock reaches it.
+pub(crate) fn last_began(runs: &[Run], name: &str, now: Unix) -> Option<Unix> {
+    runs.iter().filter(|run| run.schedule == name && (run.why == "schedule" || run.why == "catch-up")).map(|run| run.started.min(now)).max()
+}
+
 /// When a schedule is next due, from when it last ran and not from now on a restart, so that what was due while the
 /// server was not running is found and made up. Nothing for an event.
 fn first_due(runs: &[Run], spec: &Spec, zone: &Zone, schedule: &ScheduleConfig, now: Unix, remember: bool) -> Option<Unix> {
     if matches!(spec, Spec::Once { .. }) {
         return once_due(runs, spec, zone, schedule, now, remember);
     }
-    let name = schedule.name.as_str();
-    let last = remember
-        .then(|| {
-            runs.iter()
-                .filter(|run| run.schedule == name && (run.why == "schedule" || run.why == "catch-up"))
-                .map(|run| run.started)
-                .max()
-        })
-        .flatten();
+    let last = remember.then(|| last_began(runs, &schedule.name, now)).flatten();
     schedule::next_after(spec, last.unwrap_or(now), zone)
 }
 
@@ -1573,6 +1571,9 @@ mod guard_tests;
 mod gate_tests;
 #[cfg(test)]
 mod rescue_tests;
+
+#[cfg(test)]
+mod future_run_tests;
 
 #[cfg(test)]
 mod tests {
