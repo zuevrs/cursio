@@ -457,16 +457,27 @@ fn run_git_with(
     let stderr = err_handle.join().unwrap_or_default();
     let code = status.map(crate::pty::exit_code).unwrap_or(1);
     if code != 0 {
-        let detail = stderr
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .or_else(|| stdout.lines().rev().find(|l| !l.trim().is_empty()))
-            .unwrap_or("git command failed")
-            .trim();
-        return Err(detail.to_string());
+        return Err(failure_line(&stderr, &stdout));
     }
     Ok(stdout)
+}
+
+/// The line of what a failed git printed that a person is told: the last one. Git ends a failure of its transport with a trailer of its own (`fatal: Could not read from remote
+/// repository.`, a blank line, `Please make sure you have the correct access rights` and `and the repository exists.`) that says nothing of the cause, and over ssh the last
+/// line would be `and the repository exists.` for a key that was refused and for a network that did not answer alike. The cause is the line before the trailer
+/// (`git@github.com: Permission denied (publickey).`, `ssh: connect to host github.com port 22: Operation timed out`).
+fn failure_line(stderr: &str, stdout: &str) -> String {
+    const TRAILER: [&str; 2] = ["please make sure you have the correct access rights", "and the repository exists."];
+    const COULD_NOT_READ: &str = "fatal: could not read from remote repository.";
+    let mut lines: Vec<&str> = stderr.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    while lines.last().is_some_and(|last| TRAILER.iter().any(|text| last.eq_ignore_ascii_case(text))) {
+        lines.pop();
+    }
+    if lines.len() > 1 && lines.last().is_some_and(|last| last.eq_ignore_ascii_case(COULD_NOT_READ)) {
+        lines.pop();
+    }
+    let said = lines.last().copied().or_else(|| stdout.lines().rev().map(str::trim).find(|line| !line.is_empty()));
+    said.unwrap_or("git command failed").to_string()
 }
 
 fn make_staging_dir(data_dir: &Path) -> Result<PathBuf, String> {
@@ -493,7 +504,7 @@ fn remove_git_hooks(repo_dir: &Path) {
 /// more than the first did, and wait as long again (a person waits for it): the failure of the first is the answer.
 fn ref_for_a_whole_clone<'a>(ref_: Option<&'a str>, first_failure: &str) -> Option<&'a str> {
     let said = first_failure.to_ascii_lowercase();
-    let the_network = ["timed out", "could not resolve host", "network is unreachable", "connection refused", "failed to connect", "couldn't connect to server", "connection reset"];
+    let the_network = ["timed out", "could not resolve host", "network is unreachable", "no route to host", "connection refused", "failed to connect", "couldn't connect to server", "connection reset"];
     ref_.filter(|_| !the_network.iter().any(|words| said.contains(words)))
 }
 
@@ -1837,6 +1848,8 @@ mod text_folding_tests;
 mod luau_tests;
 #[cfg(test)]
 mod second_clone_tests;
+#[cfg(test)]
+mod failure_line_tests;
 #[cfg(all(test, windows))]
 mod links_tests;
 #[cfg(test)]

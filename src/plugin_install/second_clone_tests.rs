@@ -20,6 +20,7 @@ fn a_ref_that_git_did_not_take_gets_a_whole_clone_and_a_network_that_did_not_ans
         "fatal: unable to access 'https://example.com/plugin.git/': Failed to connect to example.com port 443: Connection refused",
         "fatal: unable to access 'https://example.com/plugin.git/': Operation timed out after 30001 milliseconds with 0 bytes received",
         "ssh: connect to host example.com port 22: Connection timed out",
+        "ssh: connect to host example.com port 22: No route to host",
         "ssh: Could not resolve hostname example.com: nodename nor servname provided, or not known",
         "error: RPC failed; curl 56 Recv failure: Connection reset by peer",
         "fatal: unable to access 'https://example.com/plugin.git/': Failed to connect to example.com port 443: Network is unreachable",
