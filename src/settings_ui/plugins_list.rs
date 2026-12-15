@@ -1,7 +1,7 @@
 //! The two lists of the Plugins page: the plugins that are installed and the catalogue of the ones that may be. A plugin is one line: its name, one line under it (what went wrong, what to do, or
 //! what it does), the word of a state that needs a look, and its switch. A catalogue entry is one line: its name, what it does, and the one button that says what can be done with it
-//! (`Install`, `Installed`, `Update`). A press on a line anywhere but its switch or its button opens what else there is to say of it under the line: the whole of what it does, its buttons, its
-//! settings. Both lists are cards of the shell (`calm_list`), so a list that grows is one thing of the page and not a row for each plugin.
+//! (`Install`, `Update`; a plugin that is here and up to date says `Installed` in a word instead). A press on a line anywhere but its switch or its button opens what else there is to say of it
+//! under the line: the whole of what it does, its buttons, its settings. Both lists are cards of the shell (`calm_list`), so a list that grows is one thing of the page and not a row for each plugin.
 
 use super::diagnostics_page::kept;
 use super::*;
@@ -25,6 +25,32 @@ const CHANGED: &str = tr_const!("Changed since you turned it on");
 /// The key under which a catalogue line is open in `PluginsPage::open`: it never clashes with the id of an installed plugin that has the same name.
 fn catalogue_key(id: &str) -> String {
     format!("catalog:{id}")
+}
+
+/// What the line of a catalogue entry has at its right: the button of the next thing to do, or, where there is none because the plugin is here and up to date, the state as a word. A button that
+/// cannot be pressed reads as one that is broken, and a state is not a thing to press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Offer {
+    Install,
+    Update,
+    Installing,
+    Updating,
+    Here,
+}
+
+/// What an entry offers, from whether the plugin is here, whether a newer one is out and whether a job for it runs now (which says first).
+pub(super) fn offer(installed: bool, behind: bool, installing: bool, updating: bool) -> Offer {
+    if installing {
+        Offer::Installing
+    } else if updating {
+        Offer::Updating
+    } else if behind {
+        Offer::Update
+    } else if installed {
+        Offer::Here
+    } else {
+        Offer::Install
+    }
 }
 
 impl SettingsView {
@@ -271,7 +297,7 @@ impl SettingsView {
         Some(self.calm_list(tr!(CATALOGUE_TITLE), CATALOGUE_WORDS, lines))
     }
 
-    /// One entry of the catalogue: its name, what it does under it, and the one button.
+    /// One entry of the catalogue: its name, what it does under it, and the one button (or, for a plugin that is here and up to date, the word that says so).
     fn catalogue_line(&self, entry: &CatalogEntry, cx: &mut Context<Self>) -> calm::ListLine {
         let theme = self.theme;
         let id = entry.id.clone();
@@ -281,50 +307,52 @@ impl SettingsView {
         let working = |what: String| self.plugins.progress.as_ref().is_some_and(|progress| !progress.done && progress.what == what);
         let installing_this = working(format!("install:{id}")) || working(format!("install:{}", entry.source));
         let updating_this = working(format!("update:{id}"));
-        let label = if installing_this {
-            tr!("Installing\u{2026}")
-        } else if updating_this {
-            tr!("Updating\u{2026}")
-        } else if behind {
-            tr!("Update")
-        } else if installed {
-            tr!("Installed")
-        } else {
-            tr!("Install")
-        };
+        let offer = offer(installed, behind, installing_this, updating_this);
         let (source, reference, btn_id) = (entry.source.clone(), entry.reference.clone(), id.clone());
-        let button = named(
-            widgets::button(
-                SharedString::from(format!("catalog-install-btn-{id}")),
-                label,
-                if installed && !behind { Kind::Quiet } else { Kind::Secondary },
-                theme,
-            )
-            .disabled((installed && !behind) || installing_this || updating_this)
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                if behind {
-                    this.plugins.progress = Some(PluginProgressState {
-                        what: format!("update:{btn_id}"),
-                        text: tr_f!("Updating {update_id}\u{2026}", update_id = btn_id),
-                        done: false,
-                        error: false,
-                    });
-                    this.plugin_do(PluginDo::Update(btn_id.clone()), cx);
-                } else {
-                    this.plugins.progress = Some(PluginProgressState {
-                        what: format!("install:{btn_id}"),
-                        text: tr_f!("Installing {btn_id}\u{2026}", btn_id = btn_id),
-                        done: false,
-                        error: false,
-                    });
-                    this.plugin_do(PluginDo::Install { source: source.clone(), ref_: reference.clone() }, cx);
-                }
-            })),
-            {
-                let name = format!("catalog-install-{id}");
+        // A plugin that is here and up to date has its state said in a word, as the list of installed plugins says `Update available`; the button is for what can be done.
+        let act: AnyElement = if offer == Offer::Here {
+            named(div().flex_none().whitespace_nowrap().text_size(px(12.0)).text_color(theme.text_dim).child(tr!("Installed")), {
+                let name = format!("catalog-installed-{id}");
                 move || name
-            },
-        );
+            })
+            .into_any_element()
+        } else {
+            let label = match offer {
+                Offer::Installing => tr!("Installing\u{2026}"),
+                Offer::Updating => tr!("Updating\u{2026}"),
+                Offer::Update => tr!("Update"),
+                Offer::Install | Offer::Here => tr!("Install"),
+            };
+            let button = named(
+                widgets::button(SharedString::from(format!("catalog-install-btn-{id}")), label, Kind::Secondary, theme)
+                    .disabled(matches!(offer, Offer::Installing | Offer::Updating))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        if behind {
+                            this.plugins.progress = Some(PluginProgressState {
+                                what: format!("update:{btn_id}"),
+                                text: tr_f!("Updating {update_id}\u{2026}", update_id = btn_id),
+                                done: false,
+                                error: false,
+                            });
+                            this.plugin_do(PluginDo::Update(btn_id.clone()), cx);
+                        } else {
+                            this.plugins.progress = Some(PluginProgressState {
+                                what: format!("install:{btn_id}"),
+                                text: tr_f!("Installing {btn_id}\u{2026}", btn_id = btn_id),
+                                done: false,
+                                error: false,
+                            });
+                            this.plugin_do(PluginDo::Install { source: source.clone(), ref_: reference.clone() }, cx);
+                        }
+                    })),
+                {
+                    let name = format!("catalog-install-{id}");
+                    move || name
+                },
+            );
+            // The press on the button is the button's: it does not open the line.
+            div().flex_none().on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation()).child(button).into_any_element()
+        };
         let key = catalogue_key(&id);
         let open = self.plugins.open.contains(&key);
         let control = div()
@@ -332,8 +360,7 @@ impl SettingsView {
             .flex()
             .items_center()
             .gap(px(controls::MD))
-            // The press on the button is the button's: it does not open the line.
-            .child(div().flex_none().on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation()).child(button))
+            .child(act)
             .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_faint));
         let hint = (!entry.description.trim().is_empty()).then(|| (SharedString::from(plugin_words::cut(&entry.description, calm::HINT_CHARS_MOST)), theme.text_dim));
         let (this, flip_key) = (cx.entity(), key);

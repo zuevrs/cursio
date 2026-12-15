@@ -186,7 +186,12 @@ pub(super) fn hears_of(look: &Look) -> Hears {
 /// Whether the person uses this agent in a Terminal tab, which is the one place where its hooks show: they tell Cursio when the agent works, waits or asks, and a Thread has that from the
 /// agent's own protocol. An agent that can open both ways is in a Terminal where the choice says so; one that opens one way only is where its card puts it.
 fn used_in_terminal(entry: &Entry, line: &Line) -> bool {
-    line.opens.map_or(entry.kind == crate::catalogue::Kind::TerminalOnly, |thread| !thread)
+    in_terminal(entry, line.opens)
+}
+
+/// `used_in_terminal` from the choice of how the agent opens (`Line::opens`: none for an agent that opens one way only).
+fn in_terminal(entry: &Entry, opens: Option<bool>) -> bool {
+    opens.map_or(entry.kind == crate::catalogue::Kind::TerminalOnly, |thread| !thread)
 }
 
 /// How far the agent is set up as the LIST of agents tells it. The list says a step is left only where the agent is used in a Terminal tab and the hooks that show its state there are
@@ -686,6 +691,12 @@ pub(super) fn heard_word(ago: Option<Duration>) -> String {
     }
 }
 
+/// What the hooks line says of whether the agent was heard: what `heard_word` says of a pane that was, and `Not heard yet` only where the agent is used in a Terminal tab, which is the one place that hooks
+/// can be heard from. An agent that works in a Thread tells Cursio how it stands by its own protocol, so for it a word that says nothing was heard says what cannot happen, and nothing is said.
+pub(super) fn heard_said(ago: Option<Duration>, in_a_terminal: bool) -> Option<String> {
+    (ago.is_some() || in_a_terminal).then(|| heard_word(ago))
+}
+
 /// How long ago each agent was last heard, from the panes that the session server lists: a pane counts for the agent that it says it is in its
 /// own words (the program in the pane may be only the one that talks to it), or else the agent whose program runs in it, and the newest word of
 /// an agent's panes is the one that stands. A pane that has not been heard (`PaneInfo::heard_secs`) and a program that is no agent count for none.
@@ -1095,15 +1106,18 @@ impl SettingsView {
     }
 
     /// What the row of this agent says of whether Cursio has heard it: the agent is the row's by its name (as the page knows which of the first
-    /// screen's agents a row is), never one of the person's own and never one that is not here. The age is what the server said when it was
-    /// asked and the time since: a row that stays open does not say `just now` for ever.
+    /// screen's agents a row is), never one of the person's own and never one that is not here, and, where it was not heard, only one that is used in a Terminal tab (`heard_said`). The age is what the
+    /// server said when it was asked and the time since: a row that stays open does not say `just now` for ever.
     pub(super) fn agent_heard(&self, entry: &Entry, stand: Stand) -> Option<String> {
         if entry.own || stand == Stand::NotInstalled {
             return None;
         }
         let agent = VendorId::from(follows(entry)?);
         let since = self.setup.heard_at.map_or(Duration::ZERO, |at| at.elapsed());
-        Some(heard_word(self.setup.heard.get(&agent).map(|ago| *ago + since)))
+        // How the row of the list tells where the agent opens (`line_for`): an agent of one way only has no choice to ask.
+        let thread = agents::opens_in(&self.config, &entry.name) == agents::Form::Chat;
+        let opens = agents::both_ways().contains(&entry.name.as_str()).then_some(thread);
+        heard_said(self.setup.heard.get(&agent).map(|ago| *ago + since), in_terminal(entry, opens))
     }
 
     /// A test's answer of the server: who was heard and how long ago, as `heard_ask` would have set it a moment ago.

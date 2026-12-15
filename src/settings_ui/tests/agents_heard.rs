@@ -18,6 +18,17 @@ fn how_long_ago_an_agent_was_heard_is_said_in_the_windows_own_words_for_a_time()
     assert_eq!(agents_page::heard_word(None), "Not heard yet");
 }
 
+#[test]
+fn not_heard_yet_is_said_only_of_an_agent_that_is_used_in_a_terminal_tab_and_a_pane_that_was_heard_is_said_anywhere() {
+    let heard = Some(Duration::from_secs(3 * 3600));
+    // A Thread has its state from the agent's own protocol: with no pane heard it says nothing, where a Terminal tab says that none was.
+    assert_eq!(agents_page::heard_said(None, false), None);
+    assert_eq!(agents_page::heard_said(None, true), Some(agents_page::heard_word(None)));
+    for in_a_terminal in [false, true] {
+        assert_eq!(agents_page::heard_said(heard, in_a_terminal), Some(agents_page::heard_word(heard)), "a pane that spoke is said, whichever way the agent opens now");
+    }
+}
+
 /// A pane of the server's list that was heard `secs` ago and runs `process`, whose agent called itself `name` in its words.
 fn pane(id: u32, process: &str, name: Option<&str>, secs: Option<u64>) -> PaneInfo {
     let status = PaneStatus { state: AgentState::Done, message: None, serial: 1, task: None, activity: None, agent: name.map(str::to_string), subagents: Vec::new(), session: None, doing: None };
