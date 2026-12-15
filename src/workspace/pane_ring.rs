@@ -24,9 +24,9 @@ pub(super) const DRAW: Move = Move { time: ms(800), curve: glide::OUT };
 /// How long it takes to go when the pane is seen: the library's short fade.
 pub(super) const FADE: Duration = widgets::FADE;
 /// How thick the line is, in points.
-const WIDTH: f32 = 2.0;
+pub(super) const WIDTH: f32 = 2.0;
 /// How far in from the pane's edge the middle of the line lies: the line covers the pane's own border and a point inside it.
-const INSET: f32 = 1.0;
+pub(super) const INSET: f32 = 1.0;
 /// The name of what the rings keep between two frames, in the window's keyed state.
 const MEMORY: &str = "pane-ring-memory";
 
@@ -197,10 +197,26 @@ pub(super) fn last_frame() -> Vec<Shape> {
     LAST_FRAME.with(|last| last.borrow().clone())
 }
 
+/// The line of a ring that is `drawn` (0 to 1) of its way round the pane whose rectangle is `bounds`, round at the corners `radii`: the points that `paint` takes the path through,
+/// in the real points of the window.
+///
+/// `bounds` is in real points (the canvas is given the box of a div that `scale::px` made real) and `radii` are in design points, as the card's are, so the outline is traced in design points,
+/// where its sides and its corners are one unit, and each point is made real once, when it is put in the pane. That is not `scale::px`, which keeps a length of a point and a half or less as it is
+/// and rounds the rest to the half point: right for the edge of a box, and a kink in a corner that is traced a point at a time. The middle of the line lies `INSET` real points in from every
+/// edge: where the top and the left of it always were, and the right side and the foot are put as far in.
+pub(super) fn line(bounds: Bounds<Pixels>, drawn: f32, radii: Radii) -> Vec<(f32, f32)> {
+    let (left, top) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+    let (w, h) = (f32::from(bounds.size.width) - 2.0 * INSET, f32::from(bounds.size.height) - 2.0 * INSET);
+    let factor = crate::scale::factor();
+    trace_round(crate::scale::design(w), crate::scale::design(h), radii, drawn)
+        .into_iter()
+        .map(|(x, y)| (left + (INSET + x * factor), top + (INSET + y * factor)))
+        .collect()
+}
+
 /// Paints the ring of `shape` inside `bounds`, the pane's rectangle, round at the corners `radii` (those of the ring, `Workspace::ring_radii`).
 fn paint(bounds: Bounds<Pixels>, shape: Shape, colour: Hsla, radii: Radii, window: &mut Window) {
-    let (w, h) = (f32::from(bounds.size.width) - 2.0 * INSET, f32::from(bounds.size.height) - 2.0 * INSET);
-    let mut points = trace_round(w, h, radii, shape.drawn);
+    let mut points = line(bounds, shape.drawn, radii);
     let whole = shape.drawn >= 1.0;
     if whole {
         // The closed outline ends where it begins, and the path is closed by saying so, so that the line has no loose end there.
@@ -210,8 +226,8 @@ fn paint(bounds: Bounds<Pixels>, shape: Shape, colour: Hsla, radii: Radii, windo
         return;
     }
     let mut path = PathBuilder::stroke(px(WIDTH));
-    for (ix, (x, y)) in points.iter().enumerate() {
-        let at = point(bounds.origin.x + px(INSET + x), bounds.origin.y + px(INSET + y));
+    for (ix, &(x, y)) in points.iter().enumerate() {
+        let at = point(crate::scale::raw(x), crate::scale::raw(y));
         if ix == 0 {
             path.move_to(at);
         } else {

@@ -2,9 +2,10 @@
 //! line that is drawn (a rounded rectangle, and the part of it that is drawn at a moment), and what the memory of the rings does with a frame at
 //! each moment of a draw and a fade, on `Instant` sums with no window.
 
-use super::pane_ring::{DRAW, FADE, RingMemory, Shape, ring_status, trace};
+use super::pane_ring::{DRAW, FADE, INSET, RingMemory, Shape, WIDTH, line, ring_status, trace, trace_round};
 use super::*;
-use crate::design::continuous::REACH;
+use crate::config::{Density, UiScale};
+use crate::design::continuous::{REACH, Radii};
 use crate::mark::Status;
 use crate::rail::Look;
 use crate::theme::{Theme, schemes};
@@ -124,6 +125,108 @@ fn a_size_that_is_not_room_for_a_line_or_a_radius_that_does_not_fit_gives_no_pan
     assert!(tiny.iter().all(|(x, y)| x.is_finite() && y.is_finite()), "the smallest pane that can have one: {tiny:?}");
     let huge = trace(1.0e7, 1.0e7, 9.0, 0.5);
     assert!(huge.len() >= 2 && huge.iter().all(|(x, y)| x.is_finite() && y.is_finite()), "a pane of a size no screen has");
+}
+
+/// The interface size that a test draws at, put back to the whole one when the test is over: the size is kept for the thread, and a test's thread is its own.
+struct Interface;
+
+impl Interface {
+    fn at(percent: u32) -> Self {
+        crate::scale::set(UiScale(percent), Density::Comfortable);
+        Interface
+    }
+}
+
+impl Drop for Interface {
+    fn drop(&mut self) {
+        crate::scale::set(UiScale(UiScale::WHOLE), Density::Comfortable);
+    }
+}
+
+/// The corners of a ring as `Workspace::ring_radii` has them for a card: the card's, each less the line's inset. They are in design points, as every length of the chrome is.
+fn ring_corners() -> Radii {
+    Radii::all(crate::design::Form::Card.corner().points()).less(INSET)
+}
+
+/// Panes of a window, each as `(x, y, width, height)` in design points: one that is half a window, a tall column, and one that is all of a wide window.
+const PANES: [(f32, f32, f32, f32); 3] = [(0.0, 0.0, 640.0, 400.0), (211.5, 38.0, 412.0, 622.5), (0.0, 38.0, 1180.0, 700.0)];
+
+/// The box that the canvas of a pane's ring is given at the interface size now, in real points: the div that holds the canvas is made real by `scale::px` (`render_rings`).
+fn canvas_of((x, y, width, height): (f32, f32, f32, f32)) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+    let real = |design: f32| gpui_kit::px(crate::scale::lens(design));
+    gpui_kit::Bounds::new(gpui_kit::point(real(x), real(y)), gpui_kit::size(real(width), real(height)))
+}
+
+/// The left, top, right and bottom of a box, in real points.
+fn sides(canvas: gpui_kit::Bounds<gpui_kit::Pixels>) -> (f32, f32, f32, f32) {
+    let (left, top) = (f32::from(canvas.origin.x), f32::from(canvas.origin.y));
+    (left, top, left + f32::from(canvas.size.width), top + f32::from(canvas.size.height))
+}
+
+/// How far a line reaches each way: its least x and y, and its most.
+fn reach(points: &[(f32, f32)]) -> (f32, f32, f32, f32) {
+    points.iter().fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |(l, t, r, b), &(x, y)| (l.min(x), t.min(y), r.max(x), b.max(y)))
+}
+
+/// The fault seen while filming: at 130 per cent the ring ran past the right side and the foot of its pane by a third of the pane. The canvas is given the pane's box in real points, and the outline that was
+/// traced in them was made real a second time.
+#[test]
+fn a_ring_lies_inside_its_pane_at_every_interface_size_and_its_far_corner_is_by_the_far_edges() {
+    for percent in (UiScale::LEAST..=UiScale::MOST).step_by(UiScale::STEP as usize) {
+        let _size = Interface::at(percent);
+        for pane in PANES {
+            let canvas = canvas_of(pane);
+            let (left, top, right, bottom) = sides(canvas);
+            for drawn in [0.05, 0.25, 0.5, 0.75, 0.99, 1.0] {
+                let points = line(canvas, drawn, ring_corners());
+                assert!(points.len() >= 2, "{percent}%: {pane:?} has a line when it is {drawn} round");
+                for &(x, y) in &points {
+                    assert!(
+                        (left - 1e-3..=right + 1e-3).contains(&x) && (top - 1e-3..=bottom + 1e-3).contains(&y),
+                        "{percent}%: ({x}, {y}) is outside the pane {left}..{right} by {top}..{bottom}, {drawn} round"
+                    );
+                }
+            }
+            let (_, _, far_x, far_y) = reach(&line(canvas, 1.0, ring_corners()));
+            assert!(
+                right - far_x <= INSET + WIDTH && bottom - far_y <= INSET + WIDTH,
+                "{percent}%: the far corner ({far_x}, {far_y}) is far in from the pane's right {right} and foot {bottom}"
+            );
+        }
+    }
+}
+
+/// The middle of the line lies `INSET` in from the pane's edge, and that is the same on all four sides: the left and the top were right at any size, and the right side and the foot are put as far in.
+#[test]
+fn a_ring_is_the_same_way_in_from_all_four_sides_of_its_pane_at_every_interface_size() {
+    for percent in (UiScale::LEAST..=UiScale::MOST).step_by(UiScale::STEP as usize) {
+        let _size = Interface::at(percent);
+        for pane in PANES {
+            let canvas = canvas_of(pane);
+            let (left, top, right, bottom) = sides(canvas);
+            let (near_x, near_y, far_x, far_y) = reach(&line(canvas, 1.0, ring_corners()));
+            for (side, way_in) in [("left", near_x - left), ("top", near_y - top), ("right", right - far_x), ("foot", bottom - far_y)] {
+                assert!((way_in - INSET).abs() < 0.01, "{percent}%, {pane:?}: the {side} of the line is {way_in} in from the pane's edge, not {INSET}");
+            }
+        }
+    }
+}
+
+/// A whole interface was never wrong, and a ring is drawn through the very points it was: the outline of the pane less the inset on each side, each point put that far in from the pane's corner.
+#[test]
+fn at_a_whole_interface_a_ring_is_drawn_through_the_points_it_always_was() {
+    let _size = Interface::at(UiScale::WHOLE);
+    for (x, y, width, height) in [PANES[0], PANES[1], (13.25, 40.5, 412.3, 622.7)] {
+        let canvas = gpui_kit::Bounds::new(gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)), gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
+        for drawn in [0.1, 0.5, 0.9, 1.0] {
+            let before: Vec<(f32, f32)> = trace_round(width - 2.0 * INSET, height - 2.0 * INSET, ring_corners(), drawn)
+                .into_iter()
+                .map(|(a, b)| (x + (INSET + a), y + (INSET + b)))
+                .collect();
+            assert!(before.len() >= 2);
+            assert_eq!(line(canvas, drawn, ring_corners()), before, "the pane {width} by {height}, {drawn} round");
+        }
+    }
 }
 
 fn shape(shapes: &[Shape], pane: PaneId) -> Option<Shape> {
