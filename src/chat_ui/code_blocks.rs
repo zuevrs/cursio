@@ -847,6 +847,29 @@ pub(super) fn quoted(line: &str) -> Option<&str> {
     Some(after.strip_prefix(' ').unwrap_or(after))
 }
 
+/// The kinds of a GitHub alert, as the name that stands in the marker (`[!NOTE]`, written here in lower case: the case of a marker is not read)
+/// and the word that the quotation shows in its place.
+const ALERTS: [(&str, &str); 5] = [
+    ("note", tr_const!("Note")),
+    ("tip", tr_const!("Tip")),
+    ("important", tr_const!("Important")),
+    ("warning", tr_const!("Warning")),
+    ("caution", tr_const!("Caution")),
+];
+
+/// The words of a quotation with the marker of an alert at the start of its first line (`[!NOTE]`, in any case) made the bold word of its
+/// kind (`**Note**`), and none when it begins with no marker. That is all of an alert that the Thread draws: the quotation stays one, with its
+/// bar. Only a blank or the end of the line may follow the marker (`[!NOTE](link)` is a link, `[!NOTE][1]` a reference), and a marker that
+/// stands further along a line, or on a later line, is words like any others.
+pub(super) fn alert_worded(words: &str) -> Option<String> {
+    let (kind, after) = words.strip_prefix("[!")?.split_once(']')?;
+    if !(after.is_empty() || after.starts_with([' ', '\t', '\n'])) {
+        return None;
+    }
+    let (_, word) = ALERTS.into_iter().find(|(name, _)| kind.eq_ignore_ascii_case(name))?;
+    Some(format!("**{}**{after}", tr!(word)))
+}
+
 /// How many container marks (a quotation's `>`, an item's `-` `*` `+`, `3.` or `3)`) may stand in front of the words of one line
 /// and be left to the library to nest. It reads a line of them in a time that grows with the square of their number (4 KB of
 /// `- - - ...` is a third of a second, 16 KB is five seconds, on the thread that draws), and a page that a model quotes can hold
@@ -1087,6 +1110,7 @@ fn plain_words_blocks(text: &str) -> Vec<Block> {
                 lines.next();
             }
             let words = quote.join("\n");
+            let words = alert_worded(&words).unwrap_or(words);
             out.push(Block::Quote(table_rows::pipes_added(&words).unwrap_or(words)));
         } else if item_of(line).is_some() {
             flush(&mut prose, &mut out);

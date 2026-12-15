@@ -10256,3 +10256,8 @@ is not text	не является текстом
 is bigger than {} MB	больше {} МБ
 is not valid JSON	не является корректным JSON
 Discard what you typed?	Отбросить введённое?
+# The word that a quotation shows in place of the marker of a GitHub alert (chat_ui/code_blocks.rs); `Note` has its row above
+Tip	Совет
+Important	Важно
+Warning	Предупреждение
+Caution	Осторожно

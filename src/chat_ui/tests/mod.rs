@@ -392,3 +392,5 @@ mod start_door_word;
 mod stall_reason_words;
 // The card of a failed turn says `Copied` on its copy buttons for the time that every button that copied does, and for the row that was copied alone.
 mod copy_sign;
+// The marker of a GitHub alert at the start of a quotation is made the bold word of its kind, and nowhere else.
+mod alert_quotes;
