@@ -240,6 +240,9 @@ impl ChatView {
     /// stands on the axis of the `+`, the model's chip, the voice and the send: its box (`chat-words-line`, as high as the line and twice the lift) is centred on that axis and
     /// the line is in the upper part of it. The box that centres it is as high as the controls beside it (`slots::HEIGHT`) and not `h_full`: the bar lays this text out as a root, where a
     /// height in per cent has nothing to be per cent of and is the line's own, so the text stood at the TOP of the band, three quarters of a point over the axis (build305, item 7).
+    ///
+    /// The text is one line high here whatever the kit says: it sizes its area by the rows it counted at the width the area had before the frame, so in the frame of a letter that makes the chip say less
+    /// (the area is wider then) it can be a row too high for that one frame, which stood the line a row's half over the top of the card. A line that the kit does lay out in two is the stacked card in the next frame.
     pub(super) fn row_text(&self, input: Div, usable: bool, cx: &mut Context<Self>) -> AnyElement {
         div()
             .w_full()
@@ -247,7 +250,7 @@ impl ChatView {
             .min_w_0()
             .flex()
             .items_center()
-            .child(named(div().flex_1().min_w_0().pb(px(2.0 * field::x_lift(PROSE))).child(input), || "chat-words-line".to_string()))
+            .child(named(div().flex_1().min_w_0().pb(px(2.0 * field::x_lift(PROSE))).child(input.max_h(px(field::LINE)).overflow_hidden()), || "chat-words-line".to_string()))
             .when(usable, |this| {
                 this.cursor_text().on_mouse_down(
                     MouseButton::Left,

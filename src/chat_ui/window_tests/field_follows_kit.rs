@@ -241,6 +241,14 @@ fn faults_of(look: &Look, frame: Frame, attached: bool) -> Vec<String> {
     if frame != Frame::First && look.kit_rows < look.most && look.scrolls == Some(true) {
         faults.push(format!("the kit draws its scroll bar with {} rows of the {} that it may grow to", look.kit_rows, look.most));
     }
+    // In the one row the words are inside the card in the frame that a letter came in too: the kit counts the rows of its area at the width it had before the frame, so where the letter makes the chip say
+    // less the area is wider than its rows were counted for and was a row too high for that one frame, with the line standing over the card's top edge.
+    if frame == Frame::First && look.shape == Shape::OneRow {
+        let (card, input) = (look.card, look.input);
+        if input.1 < card.1 - 0.5 || input.1 + input.3 > card.1 + card.3 + 0.5 {
+            faults.push(format!("the card is one row and the words, {input:?}, are not inside it, {card:?}, in the frame that the letter came in"));
+        }
+    }
     if frame == Frame::Settled {
         let (card, input) = (look.card, look.input);
         if input.1 < card.1 - 0.5 || input.1 + input.3 > card.1 + card.3 + 0.5 {
