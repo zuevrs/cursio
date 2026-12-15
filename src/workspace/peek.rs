@@ -60,6 +60,52 @@ fn other_review_asks(count: usize) -> String {
     )
 }
 
+/// What marks the question of a quit or of the close of the window, "discard the comments that no prompt has taken?", among the questions that `closing_pinned` asks (it differs from
+/// `OTHER_REVIEW_ASKED` in the next bit down, and no key of a pane or a tab has the top bit).
+const REVIEW_ENDS_ASKED: u64 = (1_u64 << 63) | (1_u64 << 61);
+
+/// What a quit, or the close of the window, asks when `count` comments are not added to the prompt yet: they are held by the window and kept nowhere else, so the end of the window puts them away.
+fn review_ends_asks(count: usize) -> String {
+    tr_n!(
+        count,
+        "Discard {n} comment that is not added to the prompt? Do it again to confirm",
+        "Discard {n} comments that are not added to the prompt? Do it again to confirm"
+    )
+}
+
+impl Workspace {
+    /// How many review comments of this window are not added to a prompt yet (an edited one counts again): words that were written here and are in no file, so they end with the window.
+    pub fn comments_waiting(&self) -> usize {
+        self.files.card.review.as_ref().map_or(0, |review| diff::tally(&review.comments).ready())
+    }
+
+    /// Whether the end of the window may go on while `waiting` comments (of this window or of another one that the app holds) are not on a prompt: the first press says how many go and
+    /// the window stays, the same press again, after the time to read it, says yes (`confirm.rs`).
+    pub fn ask_before_dropping_comments(&mut self, waiting: usize, cx: &mut Context<Self>) -> bool {
+        if !self.closing_pinned.press(REVIEW_ENDS_ASKED, Instant::now(), false) {
+            self.put_question(review_ends_asks(waiting), cx);
+            return false;
+        }
+        self.question_over(cx);
+        true
+    }
+
+    /// A review in this window as a person left it: `waiting` comments that are not on a prompt and `sent` that are, on the lines of a change that never was.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn review_for_test(&mut self, root: PathBuf, waiting: usize, sent: usize) {
+        let shown = diff::parse("@@ -1,2 +1,2 @@\n-old line\n+new line\n context\n");
+        let mut comments = Vec::new();
+        for ix in 0..waiting + sent {
+            let mut note = diff::Comment::on("README.md", &shown.hunks[0].lines[1], &format!("words {ix}"));
+            if ix >= waiting {
+                note.hand_over("Alpha", std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+            }
+            comments.push(note);
+        }
+        self.files.card.review = Some(Review { root, comments });
+    }
+}
+
 /// What the bar of a review and the banner over the changes say of its notes (b2081, N26): how many (and in how many files, in the banner), and
 /// where they stand with the agent: `1 comment · added`, `1 comment · edited`, `3 comments · 1 added · 1 edited`. Notes that are all new say only how
 /// many there are.

@@ -22,14 +22,14 @@ fn only_a_window_that_holds_its_panes_alone_and_has_a_person_at_it_asks() {
     }
 }
 
-struct Opened {
+pub(super) struct Opened {
     _guard: crate::probe::WindowGuard,
-    handle: AnyWindowHandle,
-    shell: Entity<Shell>,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) shell: Entity<Shell>,
 }
 
 /// A window whose panes are held by itself alone, over a session that is closed (as the test platform's windows are), run by a person: it is told so after the window is made.
-fn opened(cx: &mut TestAppContext) -> Opened {
+pub(super) fn opened(cx: &mut TestAppContext) -> Opened {
     let guard = crate::probe::lock_window();
     crate::welcome_ui::stand_in_agents(Vec::new());
     let (handle, shell) = cx.update(|cx| {
@@ -60,11 +60,11 @@ fn a_session_works(cx: &mut TestAppContext, o: &Opened) {
 }
 
 /// Every note that a pane of the window says: what stands asked.
-fn notes(cx: &mut TestAppContext, o: &Opened) -> Vec<String> {
+pub(super) fn notes(cx: &mut TestAppContext, o: &Opened) -> Vec<String> {
     o.shell.read_with(cx, |shell, cx| shell.local().read(cx).notes_for_test())
 }
 
-fn close(cx: &mut TestAppContext, o: &Opened) -> bool {
+pub(super) fn close(cx: &mut TestAppContext, o: &Opened) -> bool {
     o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.closing(window, cx))).expect("the window is open")
 }
 

@@ -5719,6 +5719,7 @@ A folder that git does not know yet: what is in it is not compared with anything
 Comment on this line	Прокомментировать эту строку
 The comments written in another project were put away: a review is of one project at a time.	Комментарии, написанные в другом проекте, убраны: проверка относится к одному проекту за раз.
 {n} comment in another project is not added to the prompt. Do it again to discard it	{n} комментарий в другом проекте не добавлен в промпт. Повторите, чтобы отбросить его	{n} комментария в другом проекте не добавлены в промпт. Повторите, чтобы отбросить их	{n} комментариев в другом проекте не добавлены в промпт. Повторите, чтобы отбросить их
+Discard {n} comment that is not added to the prompt? Do it again to confirm	Отбросить {n} комментарий, не добавленный в промпт? Повторите, чтобы подтвердить	Отбросить {n} комментария, не добавленных в промпт? Повторите, чтобы подтвердить	Отбросить {n} комментариев, не добавленных в промпт? Повторите, чтобы подтвердить
 {shown} more line is not drawn.	Не нарисована ещё {shown} строка.	Не нарисованы ещё {shown} строки.	Не нарисовано ещё {shown} строк.
 Show the rest	Показать остальное
 A long change takes longer to draw and to scroll	Длинное изменение дольше рисуется и прокручивается

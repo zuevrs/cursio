@@ -210,6 +210,9 @@ mod quick_terminal_quit_tests;
 // Where no server holds the panes, closing the window and quitting ask before they end them.
 #[cfg(all(test, feature = "offscreen"))]
 mod no_server_close_tests;
+// Review comments that no prompt has taken are asked about before the window or the app ends.
+#[cfg(all(test, feature = "offscreen"))]
+mod review_quit_tests;
 // A yes that was given in a row of the settings is an answer: the window does not ask it again, and it opens the app again only where it has the way.
 #[cfg(all(test, feature = "offscreen"))]
 mod end_asked_tests;
@@ -2360,7 +2363,32 @@ impl Shell {
         true
     }
 
+    /// The end of the app, or the close of the window, puts away the review comments that no prompt has taken: they are held by the windows and kept in no file, and putting them away by hand asks
+    /// (`Workspace::ask_before_dropping_comments`). The first press says how many go and the end waits, the same press again, after the time to read it, goes on. The count is of every Computer's window and
+    /// the question is put in the one in front, where it is read. A run that is scripted has nobody to ask. True when it asked and the end waits.
+    fn comments_wait(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.scripted {
+            return false;
+        }
+        let waiting: usize = self
+            .list
+            .iter()
+            .filter_map(|machine| match &machine.slot {
+                Slot::Ready { workspace, .. } => Some(workspace.read(cx).comments_waiting()),
+                _ => None,
+            })
+            .sum();
+        if waiting == 0 {
+            return false;
+        }
+        let front = self.workspace().unwrap_or_else(|| self.local());
+        !front.update(cx, |workspace, cx| workspace.ask_before_dropping_comments(waiting, cx))
+    }
+
     fn quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.comments_wait(cx) {
+            return;
+        }
         // Where no server kept the panes they end with the app, and Quit is `Quit and End All Panes` for them: it asks as that command does, in ONE question that names the panel's program too.
         let waits = if self.ends_the_panes(cx) { self.asks_before_ending(EndAsked::ByCommand, cx) } else { self.quit_waits_for_the_panel(cx) };
         if waits {
@@ -2389,7 +2417,7 @@ impl Shell {
     /// first where the end would stop something (`asks_before_ending`), and a yes that a person has just said to a question of its own is the answer (`EndAsked::Answered`), so one yes ends the panes
     /// and the window asks nothing more.
     fn quit_and_end(&mut self, asked: EndAsked, window: &mut Window, cx: &mut Context<Self>) {
-        if self.asks_before_ending(asked, cx) {
+        if (asked.asks() && self.comments_wait(cx)) || self.asks_before_ending(asked, cx) {
             return;
         }
         self.note_window(window, cx);
@@ -2451,6 +2479,10 @@ impl Shell {
     pub fn closing(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // Where no server holds the panes of this window they end with it, and a person who closes it is asked as `Quit and End All Panes` asks: the first press says what ends and the window
         // stays, the same press again closes it. A window that is always at hand is only hidden, and nothing ends.
+        // Review comments that no prompt has taken go with a window that does not stay at hand: that is asked first, in the same way.
+        if !self.resident && self.comments_wait(cx) {
+            return false;
+        }
         if !self.resident && self.ends_the_panes(cx) && self.asks_before_ending(EndAsked::ByCommand, cx) {
             return false;
         }

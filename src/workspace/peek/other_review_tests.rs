@@ -9,18 +9,7 @@ use gpui_kit::TestAppContext;
 
 /// What the review of a project that is not the one looked at holds: `waiting` comments that are not on the prompt, and `sent` that are.
 fn put_other_review(cx: &mut TestAppContext, scene: &Scene, waiting: usize, sent: usize) {
-    let shown = diff::parse("@@ -1,2 +1,2 @@\n-old line\n+new line\n context\n");
-    scene.workspace.update(cx, |ws, _| {
-        let mut comments = Vec::new();
-        for ix in 0..waiting + sent {
-            let mut note = diff::Comment::on("README.md", &shown.hunks[0].lines[1], &format!("words {ix}"));
-            if ix >= waiting {
-                note.hand_over("Alpha", std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000));
-            }
-            comments.push(note);
-        }
-        ws.files.card.review = Some(Review { root: PathBuf::from("/elsewhere/project"), comments });
-    });
+    scene.workspace.update(cx, |ws, _| ws.review_for_test(PathBuf::from("/elsewhere/project"), waiting, sent));
 }
 
 /// Where the review stands: the folder that it is of and how many comments it holds, and whether the question of putting them away is asked.
