@@ -4043,13 +4043,17 @@ fn send_lines(output: std::process::ChildStdout, send: &std::sync::mpsc::Sender<
     }
 }
 
+/// Ends a tool server and what it started, and waits for the leader: a server that is named by `npx` is a script of npm (`npx.cmd` through `cmd` on Windows) that started it, and ending the script alone
+/// left the server running with nobody to say a word to it. The server leads a group of its own (`spawn_within`), so it is the leader's number that names every program of it.
+fn end_server(child: &mut std::process::Child) {
+    let _ = crate::os_process::kill_hard_group(child.id() as crate::os_process::Pid);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 impl Drop for StdioMcpClient {
     fn drop(&mut self) {
-        // The server and what it started go together: a server that is named by `npx` is a script of npm (`npx.cmd` through `cmd` on Windows) that started it, and ending the script alone left the
-        // server running with nobody to say a word to it. The server leads a group of its own (`spawn_within`), so it is the leader's number that names every program of it.
-        let _ = crate::os_process::kill_hard_group(self.child.id() as crate::os_process::Pid);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        end_server(&mut self.child);
     }
 }
 
@@ -4075,8 +4079,8 @@ impl StdioMcpClient {
         let stdout = child.stdout.take().ok_or_else(|| "missing MCP stdout".to_string())?;
         let (send, lines) = std::sync::mpsc::channel();
         if let Err(error) = std::thread::Builder::new().name("mcp-server-lines".to_string()).spawn(move || send_lines(stdout, &send)) {
-            let _ = child.kill();
-            let _ = child.wait();
+            // No client is made to end it in `Drop`, so it is ended here the same way: the server and what it started.
+            end_server(&mut child);
             return Err(crate::io_words::why(&error));
         }
         let mut client = StdioMcpClient {

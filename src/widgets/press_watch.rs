@@ -51,12 +51,27 @@ impl Render for PressWatch {
 
 impl RootPlugin for PressWatch {}
 
-/// Makes each window that opens from now on write down where it is pressed.
+/// Makes each window that opens from now on write down where it is pressed, and let that go when the window closes (a press that nothing has moved from since is kept until then, and the
+/// table would hold one for every window that was closed with the pointer where its last press was).
 pub(crate) fn watch(cx: &mut App) {
     Root::register_plugin::<PressWatch>(cx, |_, _| PressWatch);
+    // Every window that opens asks for this, so the table is made, and the end of a window watched, the first time only.
+    if !cx.has_global::<Pressed>() {
+        cx.set_global(Pressed::default());
+        cx.on_window_closed(|cx, window| {
+            cx.default_global::<Pressed>().0.remove(&window);
+        })
+        .detach();
+    }
 }
 
 /// Whether the pointer of this window is where it was when a button last went down in it, and has not moved since.
 pub(crate) fn unmoved_since_press(window: &Window, cx: &App) -> bool {
     cx.try_global::<Pressed>().and_then(|pressed| pressed.0.get(&window.window_handle().window_id())) == Some(&pointer(window))
+}
+
+/// Whether a press is written down for the window `window` now: what a test reads of the table, which no place of a window asks.
+#[cfg(test)]
+pub(super) fn holds(window: WindowId, cx: &App) -> bool {
+    cx.try_global::<Pressed>().is_some_and(|pressed| pressed.0.contains_key(&window))
 }

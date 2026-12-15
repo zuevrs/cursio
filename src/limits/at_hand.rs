@@ -201,40 +201,14 @@ impl Here {
 
 /// Whether the program that answers for the agent of this name is on this computer: Claude Code needs none and Codex's is known by its first answer (`Outcome::NotHere`); for the others it is read from
 /// where the window last heard its programs to be (`limits::can_ask_here`), and for Grok that includes its background service running, which the window never starts for the sake of a limit. The places that
-/// say a plan ask at every frame, so what was read is kept for `LOOK_KEPT`: a program that is installed while the window is open has its line a moment later, once the window has asked its folders again.
+/// say a plan ask at every frame, and what they ask is in memory (a look at one file besides, for Grok's service), so nothing is kept here: a program that is installed while the window is open has its line
+/// a moment later, once the window has asked its folders again.
 pub fn here(name: &str) -> bool {
     match teller(name).map(|teller| teller.product) {
         None => false,
         Some(Product::Claude | Product::Codex) => true,
-        Some(product) => looked_for(product.name()),
+        Some(product) => super::can_ask_here(product.name()),
     }
-}
-
-/// How long what was read of an agent's program is kept.
-#[cfg(not(test))]
-const LOOK_KEPT: Duration = Duration::from_secs(2);
-
-/// What was read of each agent's program, and when: one reading serves every place of a frame.
-#[cfg(not(test))]
-static LOOKS: std::sync::Mutex<Vec<(&'static str, Instant, bool)>> = std::sync::Mutex::new(Vec::new());
-
-#[cfg(not(test))]
-fn looked_for(name: &'static str) -> bool {
-    let kept = |looks: &[(&'static str, Instant, bool)]| looks.iter().find(|(known, at, _)| *known == name && at.elapsed() < LOOK_KEPT).map(|(_, _, found)| *found);
-    if let Some(found) = kept(&LOOKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())) {
-        return found;
-    }
-    let found = super::can_ask_here(name);
-    let mut looks = LOOKS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    looks.retain(|(known, ..)| *known != name);
-    looks.push((name, Instant::now(), found));
-    found
-}
-
-/// In a test the look is made each time: a test says what is here (`present_in_test`) and the next one must not meet what an earlier one found.
-#[cfg(test)]
-fn looked_for(name: &'static str) -> bool {
-    super::can_ask_here(name)
 }
 
 /// How the agent of this name stands now, from what is known of it this moment: what it told (`limits::said_for`), where asking it stands, what the last question came to, and whether the window knows it asks

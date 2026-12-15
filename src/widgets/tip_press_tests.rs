@@ -94,6 +94,23 @@ fn a_tooltip_that_was_on_its_way_when_the_control_was_pressed_is_not_drawn_after
     assert!(faults.is_empty(), "{}", faults.join("\n"));
 }
 
+/// The place of a press stays while the pointer does not move (so that a control that was used has no card), and a window that is closed with the pointer where its last press was has none left
+/// to move: the table would keep a place for it for as long as the app runs.
+#[gpui_kit::test]
+fn a_window_that_closes_takes_the_place_of_its_last_press_with_it(cx: &mut TestAppContext) {
+    let (_guard, handle) = window(cx);
+    let id = handle.window_id();
+    let at = probe::centre("tip-plain").unwrap_or_else(|| panic!("tip-plain is not drawn; seen:\n{}", probe::all()));
+    point_at(cx, handle, at);
+    press_at(cx, handle, at);
+    release_at(cx, handle, at);
+    settle(cx, handle);
+    assert!(cx.update(|cx| press_watch::holds(id, cx)), "the press is written down while the pointer rests where it was made");
+    cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
+    cx.run_until_parked();
+    assert!(!cx.update(|cx| press_watch::holds(id, cx)), "the window is closed, and the place of its press is not kept");
+}
+
 #[gpui_kit::test]
 fn a_tooltip_comes_again_for_a_pointer_that_has_moved_and_rested_after_a_press(cx: &mut TestAppContext) {
     let (_guard, handle) = window(cx);
