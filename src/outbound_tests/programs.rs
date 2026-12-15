@@ -377,6 +377,28 @@ fn every_place_that_starts_git_takes_the_inherited_repository_out_of_what_it_han
     }
 }
 
+/// The variables that git is made to forget are ONE list (`gitops::forget_repository`): a place that starts git takes it from there and has no copy of it, so that a variable that is added to the list reaches every place and
+/// not only the ones that were there when it was copied (`GIT_DIFF_OPTS` and `GIT_EXTERNAL_DIFF`, which make git write a patch that nothing here can parse, were in none of the copies). `GIT_QUARANTINE_PATH` is the name that only a list has.
+#[test]
+fn the_variables_that_every_place_that_starts_git_forgets_are_one_list_that_no_place_copies() {
+    for (rel, text) in files_that_find_git() {
+        if rel != "gitops.rs" {
+            assert!(!text.contains("GIT_QUARANTINE_PATH"), "{rel} has a list of its own of what git forgets: take it from `gitops::forget_repository`");
+        }
+    }
+}
+
+/// A program that git is started with an environment of its own (`env_clear()`) is given what keeps git from asking a person by the same list that every other call takes it from (`gitops::NO_ASKING`): the install of a plugin said
+/// `GIT_TERMINAL_PROMPT` and nothing of the credential manager of a computer, which opens a window that no setting of the terminal stops.
+#[test]
+fn every_place_that_starts_git_with_an_environment_of_its_own_takes_what_keeps_it_from_asking_from_one_list() {
+    for (rel, text) in files_that_find_git() {
+        if text.contains("env_clear()") {
+            assert!(text.contains("NO_ASKING"), "{rel} starts git with an environment of its own and does not take `gitops::NO_ASKING` into it");
+        }
+    }
+}
+
 /// Where a tag has the name of a branch, git writes the branch as `heads/NAME` when it is asked for the short name (`symbolic-ref --short`, `rev-parse --abbrev-ref`), and going to
 /// that name leaves HEAD on no branch. The name of a branch is cut from its whole name (`gitops::branch_said`, or the `refs/heads/` that `for-each-ref` writes).
 #[test]

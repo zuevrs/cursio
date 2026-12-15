@@ -575,20 +575,9 @@ impl Git {
             .stdin(if piped_in { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        for var in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_INDEX_FILE",
-            "GIT_OBJECT_DIRECTORY",
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-            "GIT_COMMON_DIR",
-            "GIT_PREFIX",
-            "GIT_NAMESPACE",
-            "GIT_QUARANTINE_PATH",
-            crate::chat::PANE_VARIABLE,
-        ] {
-            command.env_remove(var);
-        }
+        // The list that every place that starts git takes (`gitops::forget_repository`), and the key of the pane.
+        crate::gitops::forget_repository(&mut command);
+        command.env_remove(crate::chat::PANE_VARIABLE);
         if let Some(git_dir) = &self.git_dir {
             command.env("GIT_DIR", git_dir);
         }
@@ -3752,3 +3741,5 @@ mod force_spelling_tests;
 mod device_scope_tests;
 #[cfg(test)]
 mod signalled_look_tests;
+#[cfg(test)]
+mod standing_env_tests;

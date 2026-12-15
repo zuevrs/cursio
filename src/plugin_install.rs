@@ -389,14 +389,10 @@ pub(crate) fn git_command(git: &Path, env_vars: &BTreeMap<String, String>, args:
     cmd
 }
 
-/// `run_git_command` with the git that was found and the PATH of the process handed in, so that a test needs no change of the environment.
-fn run_git_with(
-    git: Option<PathBuf>,
-    path: Option<std::ffi::OsString>,
-    args: &[&str],
-    cwd: Option<&Path>,
-    timeout: Duration,
-) -> Result<String, String> {
+/// The whole environment that git is given to install a plugin: a few of the person's own that a program needs to find its way (`helper_env_names`), the PATH that is passed, and what keeps a
+/// prompt, a window of a credential manager and an editor from waiting for a person who is not there. Nothing else of the person's is handed on, so that a variable of a shell that changes how git
+/// answers (`GIT_EXTERNAL_DIFF`, `GIT_DIR`) is not one of them.
+pub(crate) fn git_environment(path: Option<std::ffi::OsString>) -> BTreeMap<String, String> {
     let mut env_vars = BTreeMap::new();
     for key in crate::os_paths::helper_env_names() {
         if let Ok(val) = std::env::var(key) {
@@ -409,9 +405,23 @@ fn run_git_with(
         let kept = std::env::join_paths(crate::agents::path_dirs(&path)).unwrap_or_default();
         env_vars.insert("PATH".to_string(), kept.to_string_lossy().into_owned());
     }
-    env_vars.insert("GIT_TERMINAL_PROMPT".to_string(), "0".to_string());
+    for (key, value) in crate::gitops::NO_ASKING {
+        env_vars.insert(key.to_string(), value.to_string());
+    }
     env_vars.insert("GIT_ASKPASS".to_string(), "echo".to_string());
     env_vars.insert("LC_ALL".to_string(), "C".to_string());
+    env_vars
+}
+
+/// `run_git_command` with the git that was found and the PATH of the process handed in, so that a test needs no change of the environment.
+fn run_git_with(
+    git: Option<PathBuf>,
+    path: Option<std::ffi::OsString>,
+    args: &[&str],
+    cwd: Option<&Path>,
+    timeout: Duration,
+) -> Result<String, String> {
+    let env_vars = git_environment(path);
 
     // A git that nobody found is not started as the bare name `git`: the system would look that up on the PATH of whatever started Cursio.
     let git_bin = git.ok_or_else(|| crate::disk::GIT_NOT_INSTALLED.to_string())?;

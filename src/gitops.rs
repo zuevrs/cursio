@@ -273,6 +273,9 @@ mod push_name_tests;
 /// A call that only looks is ended where what it says is more than a call keeps.
 #[cfg(test)]
 mod at_the_bound_tests;
+/// What every call is told whatever the shell has: the variables that change a patch are taken away, and what keeps a program from asking a person is set.
+#[cfg(test)]
+mod standing_env_tests;
 /// The top of the working tree that a project's folder is in: where the files that `status` names are found (b4014). The window alone asks it.
 mod top;
 #[allow(unused_imports)]
@@ -964,15 +967,17 @@ fn drain_by_thread(source: Option<impl Read + Send + 'static>, most: usize) -> D
 /// does not override them. Without this, `discard` and `commit` of a project would act on that other one. `gh` has two of its
 /// own: a shell of a person who works on one repository all day has `GH_REPO` in it, and every pull request that `gh` is asked
 /// for in another folder would be that repository's; `GH_HOST` sends what `gh` asks outside a repository (a clone, the check of a login)
-/// to another host than github.com, which is the one that these calls are for.
+/// to another host than github.com, which is the one that these calls are for. The last two change how git writes a patch: a person
+/// who keeps `GIT_EXTERNAL_DIFF` in a shell has a program of their own write it, and `GIT_DIFF_OPTS` sets its context, so that what a
+/// call reads of a diff is not the diff that it parses. This is the one list: a place that starts git takes it from here.
 pub(crate) fn forget_repository(command: &mut Command) {
     for variable in REPOSITORY_VARIABLES {
         command.env_remove(variable);
     }
 }
 
-/// The variables that point git, or `gh`, at another repository, other objects or another host than the folder it is run in.
-const REPOSITORY_VARIABLES: [&str; 11] = [
+/// The variables that point git, or `gh`, at another repository, other objects or another host than the folder it is run in, and the two that change how a patch is written.
+const REPOSITORY_VARIABLES: [&str; 13] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -984,6 +989,18 @@ const REPOSITORY_VARIABLES: [&str; 11] = [
     "GIT_QUARANTINE_PATH",
     "GH_REPO",
     "GH_HOST",
+    "GIT_DIFF_OPTS",
+    "GIT_EXTERNAL_DIFF",
+];
+
+/// What every call that must not wait for a person says to git, and to what git starts: no question on a terminal, no window of a credential manager (`GIT_TERMINAL_PROMPT` does not stop
+/// it), no editor, no question of `gh`. `prepared` sets them, and a program that is started with an environment of its own (the install of a plugin) takes them from here.
+pub(crate) const NO_ASKING: [(&str, &str); 5] = [
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GCM_INTERACTIVE", "never"),
+    ("GIT_EDITOR", "true"),
+    ("GIT_SEQUENCE_EDITOR", "true"),
+    ("GH_PROMPT_DISABLED", "1"),
 ];
 
 /// Runs a program in a folder and says what it said. The program gets no terminal (it is the leader of a session of
@@ -1076,11 +1093,7 @@ pub(crate) fn prepared(program: &Path, dir: &Path, args: &[&str], envs: &[(&str,
     command
         .args(args)
         .current_dir(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GCM_INTERACTIVE", "never")
-        .env("GIT_EDITOR", "true")
-        .env("GIT_SEQUENCE_EDITOR", "true")
-        .env("GH_PROMPT_DISABLED", "1")
+        .envs(NO_ASKING)
         .env("NO_COLOR", "1")
         .env("LC_ALL", "C")
         .stdin(if input { Stdio::piped() } else { Stdio::null() })
