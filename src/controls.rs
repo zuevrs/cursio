@@ -2752,7 +2752,7 @@ impl Why {
 /// The text of a program as markdown that shows it as it was said: every ASCII punctuation mark is escaped (CommonMark allows a
 /// backslash before any of them, so no `*`, `_`, `#`, `[` or `<` of the program's turns into a mark of the text), and a line that
 /// ends is a hard break.
-fn as_said(text: &str) -> String {
+pub(crate) fn as_said(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + text.len() / 4);
     for line in text.trim_matches('\n').split('\n') {
         if !out.is_empty() {

@@ -39,3 +39,22 @@ fn a_page_that_is_within_the_cap_is_the_file_as_it_is() {
     let body = "# Title\r\n\r\n- one\r\n  - two\r\n    - three\r\n\r\n> quoted\r\n> > twice\r\n\r\n1. first\r\n2. second\r\n";
     assert_eq!(page_of(Path::new("notes.md"), body, false).as_deref(), Some(body));
 }
+
+#[test]
+fn a_file_that_makes_the_library_panic_is_a_page_of_the_lines_it_is_written_in() {
+    let mut options = ParseOptions::gfm();
+    options.constructs.math_text = true;
+    options.constructs.math_flow = true;
+    let words = |text: &str| text.chars().filter(|letter| letter.is_alphanumeric()).collect::<String>();
+    // Each is a text that the library panics on (`library_safe`); a window that held one of them in a README went with it.
+    for (what, body) in [
+        ("a fence in a bullet, then a numbered item", "# Title\n\n- ~~~\n2)"),
+        ("a script tag in a bullet of steps, then a numbered item", "Steps:\n\n* <script src=\"x\">\n1. do it\n"),
+        ("a table, then a bullet of dashes", "| a | b |\n|---|---|\n| 1 | 2 |\n* --"),
+        ("dashes under dashes", "y\n-\n--\ny\n-"),
+    ] {
+        let page = page_of(Path::new("README.md"), body, false).unwrap_or_else(|| panic!("{what}: a Markdown file that was read whole is a page"));
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| to_mdast(&page, &options))).is_ok(), "{what}: the library reads the page");
+        assert_eq!(words(&page), words(body), "{what}: every word of the file is on the page");
+    }
+}

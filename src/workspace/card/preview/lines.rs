@@ -50,7 +50,8 @@ const PAGE_MOST: usize = 256 * 1024;
 /// The text of a Markdown file, as the page that the library sets, when the file can be one: it is Markdown, it was read to its end,
 /// and it is no more than `PAGE_MOST`. The rows of a table that have no pipe at the start have one given them, as in a Thread (the
 /// library drops the rows that begin with a mark): the page is only what the library reads, the raw lines of the file are not touched. A line that
-/// begins with more marks than a Thread nests (`marks_tamed`) has the rest of them set as plain text, or the library would nest them for minutes.
+/// begins with more marks than a Thread nests (`marks_tamed`) has the rest of them set as plain text, or the library would nest them for minutes. A file that makes the library panic is
+/// a page of its lines as they are written (`library_safe`).
 /// The front matter of a file (a `SKILL.md`, an `AGENTS.md` with a header) is a quiet block of code at the head of the page: the library
 /// has no front matter of its own and reads `---`, a line, `---` as a rule and a big heading (`b434`).
 pub(in crate::workspace) fn page_of(path: &Path, text: &str, cut: bool) -> Option<SharedString> {
@@ -59,7 +60,8 @@ pub(in crate::workspace) fn page_of(path: &Path, text: &str, cut: bool) -> Optio
         let (header, body) = front_matter(text).map_or((None, text), |(header, body)| (Some(header), body));
         let mut page = header.map(block_of_header).unwrap_or_default();
         page.push_str(&crate::chat_ui::marks_tamed(&crate::chat_ui::with_leading_pipes(body)));
-        SharedString::from(page)
+        // A file that the library would panic on is a page of the lines it is written in (`library_safe`), and not a window that closes.
+        SharedString::from(crate::chat_ui::library_safe::instead(&page).unwrap_or(page))
     })
 }
 

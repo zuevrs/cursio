@@ -204,6 +204,8 @@ mod near_end;
 mod code_blocks;
 pub(crate) use code_blocks::{in_pieces, marks_tamed, prose_style};
 use code_blocks::*;
+// Words that the Markdown library panics on are set as the lines they were written in, and never given to it.
+pub(crate) mod library_safe;
 // The rows of a table that have no pipe at the start, given one, before the library reads them (the preview and TSP read it too).
 mod table_rows;
 pub(crate) use table_rows::with_leading_pipes;

@@ -1641,6 +1641,8 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
     // another part after it.
     // A view that the find lights is drawn from a state of its own (`LitView`), and what is told of the view is the same either way.
     let build = move |view_id: gpui_kit::ElementId, words: SharedString, base: usize, last: bool, lights: Option<Lights>| -> AnyElement {
+        // Words that the library would panic on are set as the lines they were written in (`library_safe`), before anything below reads or measures them.
+        let words = super::library_safe::shared(words);
         let door = door.clone();
         let tables = door.clone();
         let said = words.clone();
@@ -1753,7 +1755,11 @@ pub(super) fn ends_the_words(words: &str, table_end: Option<usize>) -> bool {
 /// views are told apart by the id of the whole and the place of the piece; a selection of words goes on within a piece and stops
 /// at its end (the views know nothing of each other), which only a text of more than 16 KiB in one block can meet.
 pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
-    in_pieces_with(id, &marks_tamed(words), false, |id, piece| view(id, piece).into_any_element())
+    in_pieces_with(id, &marks_tamed(words), false, |id, piece| {
+        // A piece that the library would panic on is set as the lines it was written in (`library_safe`).
+        let piece = super::library_safe::instead(&piece).unwrap_or(piece);
+        view(id, piece).into_any_element()
+    })
 }
 
 /// `in_pieces`, for views that have the plugin of typeset math (`typeset`): the formulas that are read whole are marked for it, and the other views set every formula as code.

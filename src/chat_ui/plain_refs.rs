@@ -17,6 +17,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::panic::AssertUnwindSafe;
 
 /// The most digits of a number: the same bound as the addresses have (`issue_chip::ref_of_url`).
 const MOST_DIGITS: usize = 9;
@@ -182,12 +183,12 @@ fn too_nested(words: &str) -> bool {
     false
 }
 
-/// The places of one piece of words that are plain text, by the library's tree. The offsets are those of the piece.
+/// The places of one piece of words that are plain text, by the library's tree. The offsets are those of the piece. A piece that the library panics on (`library_safe`) has none.
 fn plain_in(markdown: &str) -> Vec<Range<usize>> {
     let mut options = ParseOptions::gfm();
     options.constructs.math_text = true;
     options.constructs.math_flow = true;
-    let Ok(tree) = to_mdast(markdown, &options) else { return Vec::new() };
+    let Ok(Ok(tree)) = crate::window_log::catch_quietly(AssertUnwindSafe(|| to_mdast(markdown, &options))) else { return Vec::new() };
     let mut places = Vec::new();
     let mut open = vec![&tree];
     while let Some(node) = open.pop() {

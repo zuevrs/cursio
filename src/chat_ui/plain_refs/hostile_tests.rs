@@ -142,3 +142,18 @@ fn marks_are_looked_for_in_one_pass_over_a_million_lines() {
     let cpu = thread_cpu_time().saturating_sub(begun);
     assert!(cpu < MOST, "{cpu:?}");
 }
+
+#[test]
+fn a_piece_that_makes_the_library_panic_is_read_for_no_place_and_the_window_goes_on() {
+    // Each is a text that the library panics on (`library_safe`), and the words with a plain reference in them are read for places when GitHub has answered for it.
+    for (what, hostile) in [
+        ("a fence in a bullet, then a numbered item", "- ~~~\n2)"),
+        ("a script tag in a bullet, then a numbered item", "* <script src=\"x\">\n1. do it\n"),
+        ("a table, then a bullet of dashes", "| a | b |\n|---|---|\n| 1 | 2 |\n* --"),
+        ("dashes under dashes", "y\n-\n--\ny\n-"),
+    ] {
+        let _ = plain_in(hostile);
+        let found = read(what, &format!("{REF} is the first.\n\n{hostile}"));
+        assert!(found.len() <= 1, "{what}: the reference is found once or not at all");
+    }
+}
