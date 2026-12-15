@@ -37,6 +37,8 @@ const LATE_WINDOW: i64 = 15 * 60;
 const LATE: i64 = 90;
 /// A clock that is found this far before where it was has been set back.
 const JUMP_BACK: i64 = 60;
+/// How often, in seconds, the zone of this computer is looked at again for the Automations that keep its time.
+const ZONE_EVERY: i64 = 30;
 /// What the seat is called in a schedule's run.
 const SEAT: &str = "run";
 /// How many times one Automation may start inside one chain of Automations that follow one another (`on agent_done`). Two of them that wait for each other's agent would otherwise start
@@ -241,6 +243,8 @@ struct Slot {
     changed: Option<Unix>,
     /// What keeps GitHub from being asked for an event that waits on it, as it was last told in the history (`LookTrouble::kind`): it is told once, and again after a look that went well.
     github_trouble: Option<&'static str>,
+    /// Its times are the clock's of this computer: it names no zone, and its time is one of a day (`at`, a calendar). The zone is looked at again as the computer's changes (`follow_zone`).
+    local: bool,
 }
 
 fn same(a: &ScheduleConfig, b: &ScheduleConfig) -> bool {
@@ -363,6 +367,8 @@ pub struct Engine {
     rescued: Vec<(String, String)>,
     /// When GitHub was last asked what the Automations that wait on it need.
     github_asked: Unix,
+    /// When the zone of this computer was last looked at.
+    zoned: Unix,
     /// The Automations that the guard switched off since the last `take_switched_off`: the thread writes `enabled = false` for each into the config.
     switched_off: Vec<String>,
 }
@@ -398,6 +404,7 @@ impl Engine {
             queued_chains: HashMap::new(),
             rescued: Vec::new(),
             github_asked: now - github::EVERY,
+            zoned: now,
             switched_off: Vec::new(),
         };
         engine.arm(config, now, true);
@@ -436,7 +443,8 @@ impl Engine {
                     (first_due(&self.runs, &spec, &zone, schedule, now, remember), None, None, None)
                 }
             };
-            slots.push(Slot { schedule: schedule.clone(), spec, zone, due, queued, changed, github_trouble });
+            let local = schedule.tz.as_deref().is_none_or(|tz| tz.trim().is_empty()) && matches!(spec, Spec::At(_) | Spec::Once { .. });
+            slots.push(Slot { schedule: schedule.clone(), spec, zone, due, queued, changed, github_trouble, local });
         }
         self.config = config;
         self.slots = slots;
@@ -454,6 +462,40 @@ impl Engine {
         self.looked = now - LOOK_EVERY;
         self.polled = now - FILES_EVERY;
         self.github_asked = now - github::EVERY;
+        self.zoned = now - ZONE_EVERY;
+    }
+
+    /// Takes up the zone of this computer when it has changed. An Automation that names no zone keeps the time of the computer's, and a person who travels moves the computer to another one: its next time is
+    /// found again from now, in that zone, where it would otherwise go on in the zone of the day the server began (a moment that is behind in the new zone is made up or told missed, as at a start).
+    fn follow_zone(&mut self, now: Unix) {
+        if now - self.zoned < ZONE_EVERY {
+            return;
+        }
+        self.zoned = now;
+        if !self.slots.iter().any(|slot| slot.local) {
+            return;
+        }
+        let here = Zone::local();
+        for slot in self.slots.iter_mut().filter(|slot| slot.local && slot.zone != here) {
+            slot.zone = here.clone();
+            slot.due = first_due(&self.runs, &slot.spec, &slot.zone, &slot.schedule, now, matches!(slot.spec, Spec::Once { .. }));
+        }
+    }
+
+    /// The clock went back by `by` seconds: what the runs that go on hold of it goes back with it (when each began, and when its panes are ended). A run would otherwise stand at a negative age
+    /// until the clock caught up, and its time-out, and the sight that a seat has ended, would be put off for that long.
+    fn put_back(&mut self, by: i64) {
+        let mut going = Vec::new();
+        for run in self.runs.iter_mut().filter(|run| !run.status.over()) {
+            run.started -= by;
+            going.push(run.id);
+        }
+        for (at, _) in &mut self.deadlines {
+            *at -= by;
+        }
+        for id in going {
+            self.touch(id);
+        }
     }
 
     /// How many things keep the server from ending when nothing else does: the schedules that are on and have a time to come (a moment that
@@ -675,6 +717,7 @@ impl Engine {
     /// Does what is due at `now`: follows the runs, starts what is due, ends what is overdue.
     pub fn step(&mut self, now: Unix, host: &mut dyn Host) {
         if now + JUMP_BACK < self.last {
+            self.put_back(self.last - now);
             self.rearm(now);
         }
         self.last = now;
@@ -700,6 +743,7 @@ impl Engine {
                 self.remember_chain(id, chain);
             }
         }
+        self.follow_zone(now);
         self.start_due(now, host);
         self.watch_files(now, host);
         self.watch_github(now, host);
@@ -1574,6 +1618,12 @@ mod rescue_tests;
 
 #[cfg(test)]
 mod future_run_tests;
+
+#[cfg(test)]
+mod put_back_tests;
+
+#[cfg(test)]
+mod zone_change_tests;
 
 #[cfg(test)]
 mod tests {

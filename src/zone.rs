@@ -261,7 +261,7 @@ const FOLDERS: [&str; 5] =
     ["/usr/share/zoneinfo", "/var/db/timezone/zoneinfo", "/usr/lib/zoneinfo", "/usr/share/lib/zoneinfo", "/etc/zoneinfo"];
 
 /// A time zone: how far its clock is from UTC, at each instant.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Zone {
     name: String,
     /// When the clock changed, ascending, and to which of `offsets`.
@@ -270,6 +270,29 @@ pub struct Zone {
     offsets: Vec<i64>,
     /// After the last change, a rule rather than a list.
     rule: Option<Posix>,
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// The zone that `Zone::local` says on this thread while a test holds one (`local_in_test`): the zone of the machine that runs a test is no fact to test by.
+    static LOCAL_IN_TEST: std::cell::RefCell<Option<Zone>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Holds the zone that `Zone::local` says on this thread, as long as it lives; the zone that was held before comes back when it is dropped.
+#[cfg(test)]
+pub(crate) struct LocalInTest(Option<Zone>);
+
+/// Makes `Zone::local` say `zone` on this thread until the guard that is returned is dropped.
+#[cfg(test)]
+pub(crate) fn local_in_test(zone: Zone) -> LocalInTest {
+    LocalInTest(LOCAL_IN_TEST.with(|held| held.replace(Some(zone))))
+}
+
+#[cfg(test)]
+impl Drop for LocalInTest {
+    fn drop(&mut self) {
+        LOCAL_IN_TEST.with(|held| *held.borrow_mut() = self.0.take());
+    }
 }
 
 impl Zone {
@@ -364,6 +387,10 @@ impl Zone {
     /// This computer's: `TZ` when it says, else the file `/etc/localtime`, else UTC; on Windows, which has neither file, what Windows says that
     /// the clock follows.
     pub fn local() -> Zone {
+        #[cfg(test)]
+        if let Some(zone) = LOCAL_IN_TEST.with(|held| held.borrow().clone()) {
+            return zone;
+        }
         if let Ok(tz) = std::env::var("TZ") {
             let tz = tz.trim().trim_start_matches(':');
             if !tz.is_empty() {
