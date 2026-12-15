@@ -15,10 +15,10 @@
 use super::*;
 use gpui_kit::{Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _, img};
 use std::fmt::Write as _;
-use std::sync::OnceLock;
 use crate::design::{Form, Shaped};
 
 pub(crate) mod fence;
+mod svg_check;
 // The live page is the Mac's: no other system has a web view to put in the Thread, and a card there is its source (`card`), so none of what draws a page is built elsewhere.
 #[cfg(target_os = "macos")]
 pub(crate) mod html;
@@ -328,12 +328,12 @@ fn safe_svg(source: &str) -> Result<(String, f32, f32), String> {
     if svg.matches('<').count() > MOST_PARTS || svg.matches("<use").count() > MOST_USES {
         return Err(tr!("It has too many parts to draw").to_string());
     }
-    // The renderer that the window draws with reads it once now, so that a picture that it cannot read is not offered.
-    static RENDERER: OnceLock<gpui_kit::SvgRenderer> = OnceLock::new();
-    let renderer = RENDERER.get_or_init(|| gpui_kit::SvgRenderer::new(Arc::new(())));
-    match renderer.parse_svg(svg.as_bytes()) {
-        Ok(_) => Ok((svg, width, height)),
-        Err(why) => Err(tr_f!("It cannot be read as a picture: {why}", why = why)),
+    // The renderer reads it and draws it once now, as the window will, so that a picture that it cannot read, or panics on, or is slow on is not offered.
+    match svg_check::draw_once(&svg) {
+        svg_check::Drawn::Fine => Ok((svg, width, height)),
+        svg_check::Drawn::Unread(why) => Err(tr_f!("It cannot be read as a picture: {why}", why = why)),
+        svg_check::Drawn::Broke => Err(tr!("The picture could not be drawn").to_string()),
+        svg_check::Drawn::Slow => Err(tr!("It takes too long to draw").to_string()),
     }
 }
 
@@ -349,6 +349,12 @@ fn normalise_svg(source: &str) -> Result<(String, f32, f32), String> {
     }
     if refers_outside(source) {
         return Err(tr!("It refers to something outside itself, which is not drawn").to_string());
+    }
+    if svg_check::has_runaway_number(source) || svg_check::has_runaway_scale(source) {
+        return Err(tr!("It has a number that is too large to draw").to_string());
+    }
+    if svg_check::has_pattern_loop(source) {
+        return Err(tr!("It strokes a pattern with a paint, which is not drawn").to_string());
     }
     let start = source.find("<svg").ok_or_else(|| tr!("There is no svg in it").to_string())?;
     let bytes = source.as_bytes();

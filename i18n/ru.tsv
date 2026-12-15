@@ -7637,6 +7637,9 @@ There is no svg in it	В нём нет svg
 The svg tag does not end	Тег svg не закрыт
 It has no size: it needs a width and a height, or a viewBox	У него нет размера: нужны ширина и высота либо viewBox
 Its size is not one that can be drawn	Его размер нельзя нарисовать
+It has a number that is too large to draw	В нём слишком большое число для рисования
+It takes too long to draw	Его слишком долго рисовать
+It strokes a pattern with a paint, which is not drawn	Он обводит узор краской, и это не рисуется
 writing…	пишем…
 Source	Исходник
 The {} as it is drawn	{}: как нарисовано

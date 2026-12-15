@@ -24,7 +24,8 @@ fn scale_for(size: (f32, f32)) -> f32 {
 /// The PNG of a drawing: its SVG drawn at twice the size that it has (`size`, in points), as far as the viewer can show it, with the colours as a PNG keeps them. None where the SVG cannot be
 /// drawn or the picture cannot be kept.
 pub(super) fn png_of(svg: &str, size: (f32, f32), renderer: &gpui_kit::SvgRenderer) -> Option<Vec<u8>> {
-    let drawn = renderer.render_single_frame(svg.as_bytes(), scale_for(size)).ok()?;
+    // The renderer panics on a few shapes that nobody draws, and this is done on a thread of GPUI's, where a panic ends the app: such a drawing is not made into a picture.
+    let drawn = crate::window_log::catch_quietly(std::panic::AssertUnwindSafe(|| renderer.render_single_frame(svg.as_bytes(), scale_for(size)))).ok()?.ok()?;
     let side = drawn.size(0);
     let (width, height) = (u32::try_from(side.width.0).ok()?, u32::try_from(side.height.0).ok()?);
     let pixels = drawn.as_bytes(0)?;
