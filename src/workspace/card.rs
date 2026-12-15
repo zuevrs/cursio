@@ -3361,3 +3361,7 @@ mod fill_escape_window_tests;
 #[cfg(test)]
 #[path = "card/of_the_whole_tests.rs"]
 mod of_the_whole_tests;
+// How many rows the filter leaves out of the list of Sessions, with its thousands told apart as every count of that list has them.
+#[cfg(test)]
+#[path = "card/hidden_count_tests.rs"]
+mod hidden_count_tests;

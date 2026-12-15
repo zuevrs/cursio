@@ -7,7 +7,7 @@ use super::session_rows::SessionsCache;
 
 /// What the word under the list says.
 pub(super) fn hidden_words(count: usize) -> String {
-    tr_f!("{count} hidden", count = count)
+    tr_f!("{count} hidden", count = crate::diff::thousands(count))
 }
 
 impl Workspace {
