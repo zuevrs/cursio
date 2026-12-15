@@ -69,7 +69,11 @@ fn a_window_command_whose_letters_stand_apart_comes_after_every_row_that_has_wha
         ranks.windows(2).all(|pair| !(pair[0] == Some(APART) && pair[1] != Some(APART))),
         "a row whose letters stand apart came before a row that has them together: {titles:?}"
     );
-    assert_eq!(titles.first().map(String::as_str), Some("/resolve"), "Enter runs the first row, and it is the one that begins as typed: {titles:?}");
+    // Mended to the new fact: `/restart` is the window's own and begins as typed, so it stands first, as the window's own commands do where they go alike with the agent's; the agent's
+    // `/resolve` is the next row, and both stand before the one whose letters stand apart.
+    assert_eq!(titles.first().map(String::as_str), Some("/restart"), "Enter runs the first row, and it is the one that begins as typed: {titles:?}");
+    let at = |title: &str| titles.iter().position(|row| row == title);
+    assert!(at("/resolve") < at("/fireworks"), "{titles:?}");
 }
 
 #[test]

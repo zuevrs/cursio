@@ -578,6 +578,9 @@ impl ChatView {
                 pill.child(div().flex_none().text_color(theme.text).child(tr!("Reconnect now")))
                     .cursor_pointer()
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ChatEvent::ReconnectNow)))
+            } else if term.lost && !term.reconnecting {
+                // A server that is gone for good does not come back by itself: the door is the one way back, a new server and the same conversation (`ChatView::restart_agent`).
+                pill.child(self.pill_restart("chat-restart-agent", cx))
             } else {
                 pill
             };

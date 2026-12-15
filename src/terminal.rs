@@ -1484,7 +1484,7 @@ impl Terminal {
         self.heard_chat
     }
 
-    /// Whether a Thread whose program ended may be started again in this pane's place (`Resume thread`), and where it may not, the words
+    /// Whether a Thread whose program ended, or whose server was lost, may be started again in this pane's place (`Resume thread`, `Restart agent`), and where it may not, the words
     /// that say why (`chat_states::NOT_RESUMED_*`). The pane is replaced by a new one, and the old shell with it, so a shell that has
     /// something else in front (a program that the person started after the agent ended) is not ended for it, and a pane that cannot be
     /// reached for the moment is no place to begin from (the same two that the Thread | Terminal switch does not work for). A pane
@@ -1493,9 +1493,10 @@ impl Terminal {
     /// program of a Thread that said it is over while it is still named in front: the engine's word comes before the shell's prompt does (the
     /// server looks at what is in front once a tick, and later on a busy machine), and the band that offers the press is already up.
     pub fn resume_refusal(&self) -> Option<&'static str> {
-        // A server that is gone for good is said so, with the one thing that brings the Thread back: `Try again when it is back` of a link that is picked up again would wait for what does not come.
+        // A server that is gone for good has nothing left in this pane to lose, and the pane that takes its place is begun on a new server (`Session::spawn`): it is the way back, and no reason to refuse. A link that
+        // is picked up again is another thing, and is refused below: the pane is still there, and the press would end it.
         if self.lost {
-            return Some(tr!(crate::chat_states::NOT_RESUMED_LOST));
+            return None;
         }
         if self.reconnecting {
             return Some(tr!(crate::chat_states::NOT_RESUMED_RECONNECTING));

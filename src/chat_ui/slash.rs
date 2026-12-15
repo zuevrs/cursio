@@ -289,6 +289,21 @@ impl ChatView {
         }
     }
 
+    /// `Restart agent`, from `/restart`, the palette and the pill of a Thread that lost its server: the one way. A Thread whose server is gone, or whose conversation is over, is begun again in the pane's place and goes back
+    /// to its session (`ChatEvent::ResumeThread`, which a new server is started for), as the press of `Resume Thread` does it; any other has the engine begin its agent again where it is
+    /// (`chat::Input::RestartAgent`), which says in words where the agent cannot go back to its conversation.
+    pub fn restart_agent(&mut self, cx: &mut Context<Self>) {
+        let (lost, over) = {
+            let terminal = self.terminal.read(cx);
+            (terminal.lost, terminal.chat().is_some_and(|log| log.over))
+        };
+        if lost || over {
+            cx.emit(ChatEvent::ResumeThread(None));
+        } else {
+            self.tell(&chat::Input::RestartAgent, cx);
+        }
+    }
+
     /// The quiet head over a part of the `/` list: its name in small words, standing where the picture of a row stands (the room that a row has at its side).
     pub(super) fn offer_head(&self, section: chat_offer::Section) -> AnyElement {
         div().flex_none().px(px(S2)).pt(px(S1)).pb(px(1.0)).text_size(px(META)).text_color(dim(self.theme)).child(section.words()).into_any_element()
@@ -309,6 +324,10 @@ impl ChatView {
             Builtin::Side => self.run_side(words, text, window, cx),
             Builtin::Shell => self.run_shell(words, text, talk, window, cx),
             Builtin::Fireworks => self.run_fireworks(words, text, window, cx),
+            Builtin::Restart => {
+                self.spent(text, window, cx);
+                self.restart_agent(cx);
+            }
             Builtin::Fast => {
                 let Some(switch) = chat_offer::fast_switch(&talk.footer()) else { return };
                 let on = match words.to_lowercase().as_str() {

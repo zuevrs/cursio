@@ -529,8 +529,9 @@ fn a_pane_whose_shell_is_at_its_prompt_may_be_ended_for_a_resume_and_one_that_is
             assert_eq!(terminal.resume_refusal(), Some(NOT_RESUMED_RECONNECTING));
             terminal.reconnecting = false;
             terminal.lost = true;
-            // Mended to the new fact: a server that is gone for good is not said as a link that comes back, which `Try again when it is back` waited for.
-            assert_eq!(terminal.resume_refusal(), Some(NOT_RESUMED_LOST));
+            // Mended to the new fact: a server that is gone for good is not refused at all, since the pane that takes its place is begun on a new server (`Restart agent`), and it is still not said as a link that comes
+            // back, which `Try again when it is back` waited for.
+            assert_eq!(terminal.resume_refusal(), None);
             assert!(terminal.ended().is_some());
         })
     });

@@ -146,14 +146,15 @@ fn a_name_on_one_agents_card_is_no_other_agents_screen_command() {
 /// Claude Code's own screen, as it spells its commands (backlog b2386): the common list has `plugins` and `memories` where its screen has `plugin` and `memory`, which were
 /// said to the model as words. The 48 names that no list of the window had, less `btw`, which is a command of the window's own and is answered before a list is read (b2426,
 /// `side_door_tests`).
-const CLAUDE_SCREEN: [&str; 96] = [
+const CLAUDE_SCREEN: [&str; 95] = [
     "artifacts", "autofix-pr", "background", "brief", "bug", "cd", "cloud-plugins", "color", "copy", "daemon", "design-login", "desktop",
     "exit", "export", "feedback", "focus", "help", "ide", "install", "install-github-app", "loops", "memory", "mobile", "passes", "plugin", "powerup",
     "privacy-settings", "pro-trial-expired", "rate-limit-options", "reload-plugins", "remote-env", "scroll-speed", "session", "setup-bedrock",
     "setup-vertex", "skills", "subtask", "teleport", "terminal-setup", "tui", "ultraplan", "upgrade", "use-case", "web-setup", "wellbeing",
     "workflows", "keybindings-help",
-    // The 49 that its documented table names and the adapter does not advertise (`documented_lists_tests`): commands, a name with a colon, bundled skills, other names of a command.
-    "access", "add-dir", "advisor", "chrome", "cost", "design", "import", "install-slack-app", "keybindings", "pr-comments", "radio", "release-notes", "restart", "review",
+    // The 48 that its documented table names and the adapter does not advertise (`documented_lists_tests`): commands, a name with a colon, bundled skills, other names of a command. Not `restart`, which is the window's own
+    // since the Thread has `Restart agent` (`Builtin::Restart`, mended to the new fact: the card no longer lists it).
+    "access", "add-dir", "advisor", "chrome", "cost", "design", "import", "install-slack-app", "keybindings", "pr-comments", "radio", "release-notes", "review",
     "rewind", "sandbox", "schedule", "ship", "skill-doctor", "stats", "statusline", "stickers", "stop", "ultrareview", "usage-credits", "ship:review",
     "artifact-capabilities", "artifact-diagramming", "claude-approvals", "claude-in-chrome", "design-sync", "motion", "slides", "steward", "whiteboard",
     "share", "reset", "app", "checkup", "quit", "proactive", "ios", "android", "allowed-tools", "rc", "continue", "checkpoint", "routines", "ship:steward",

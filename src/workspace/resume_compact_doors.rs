@@ -50,6 +50,19 @@ impl Workspace {
         }
     }
 
+    /// Whether the palette lists `Restart agent`: over the Thread with the keyboard, whether or not its agent can be begun again. The Thread says so in its own words where it cannot, and nothing is
+    /// lost (`ChatView::restart_agent`), as the word finds its row at any time.
+    pub(super) fn restart_agent_is_listed(&self) -> bool {
+        self.thread_with_the_keyboard().is_some()
+    }
+
+    /// The press of `Restart agent`: the Thread with the keyboard begins its agent again as `/restart` and the pill of a Thread that lost its server do, by the one path (`ChatView::restart_agent`).
+    pub(super) fn restart_the_agent(&mut self, cx: &mut Context<Self>) {
+        if let Some((_, chat)) = self.thread_with_the_keyboard() {
+            chat.update(cx, |chat, cx| chat.restart_agent(cx));
+        }
+    }
+
     /// The press of `Compact context`: the tray's own press for the Thread with the keyboard (the agent is told `/compact`, or `/compress`). Where the tray's button would not be answered, or there is no
     /// agent that has the command, the pane says why and nothing is sent.
     pub(super) fn compact_the_context(&mut self, cx: &mut Context<Self>) {

@@ -501,6 +501,7 @@ impl Workspace {
             Command::ChangeModel => self.open_the_model_menu(cx),
             Command::ResumeAtReset => self.resume_when_the_limit_resets(cx),
             Command::CompactContext => self.compact_the_context(cx),
+            Command::RestartAgent => self.restart_the_agent(cx),
             // The buttons of a card of the Board, each pressed as its own click presses it, for the card that the keys of the Board are on (`overview/acts_by_name.rs`).
             Command::BoardFixCi | Command::BoardMerge | Command::BoardBringBack => self.board_act_by_name(command, window, cx),
             // The keys between the person's messages are the Thread's own (with the keyboard on it); these are their doors in the palette, for the Thread in front.

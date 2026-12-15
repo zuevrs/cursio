@@ -1064,6 +1064,9 @@ pub enum Command {
     /// `Bring back` of the helpers under a Manager's card, by name: the newest helper of that card's family that is over and has a way back is started again in its own session, by the call that the row's
     /// button makes (`Workspace::board_bring_back`). Listed as `BoardFixCi` is, while such a helper is there to be asked for.
     BoardBringBack,
+    /// `Restart agent`, by name: the agent of the Thread with the keyboard is begun again in the same conversation, so that it sees the tool servers, skills, plugins and sign-in as they are now (`ChatView::restart_agent`,
+    /// the same press as `/restart` and the door of the pill of a Thread that lost its server). It is listed over a Thread, and an agent that cannot go back to its conversation says so in the Thread. It has no key of its own.
+    RestartAgent,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1425,6 +1428,7 @@ impl Command {
         Command::BoardFixCi,
         Command::BoardMerge,
         Command::BoardBringBack,
+        Command::RestartAgent,
     ];
 
     /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
@@ -1787,6 +1791,7 @@ impl Command {
             Command::BoardFixCi => tr_const!("Fix CI"),
             Command::BoardMerge => tr_const!("Merge"),
             Command::BoardBringBack => tr_const!("Bring back"),
+            Command::RestartAgent => tr_const!("Restart agent"),
         }
     }
 
@@ -2216,7 +2221,8 @@ impl Command {
             | Command::CompactContext
             | Command::BoardFixCi
             | Command::BoardMerge
-            | Command::BoardBringBack => return None,
+            | Command::BoardBringBack
+            | Command::RestartAgent => return None,
             Command::ToggleFullScreen => "toggle-full-screen",
             Command::ZenMode => "zen-mode",
             Command::CopyMode => "copy-mode",
@@ -2816,6 +2822,7 @@ impl Command {
             Command::BoardFixCi => tr_const!("fix ci failing failed checks check red broken build workflow actions pull request pr repair agent board card"),
             Command::BoardMerge => tr_const!("merge squash pull request pr land github ready passed board card task"),
             Command::BoardBringBack => tr_const!("bring back helper helpers worker workers closed over ended finished failed restart start again resume manager board card"),
+            Command::RestartAgent => tr_const!("restart reload refresh reconnect begin start again agent thread session server servers mcp tools skills plugins sign in login lost disconnected"),
         }
     }
 }
@@ -6139,6 +6146,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Command(Command::BoardFixCi) => return "palette-fix-ci".to_string(),
         Choice::Command(Command::BoardMerge) => return "palette-merge".to_string(),
         Choice::Command(Command::BoardBringBack) => return "palette-bring-back".to_string(),
+        // `ctl palette-restart-agent`: the row that begins the agent of the Thread in front again; not counted among the commands either, so that the names of the rows after it do not move.
+        Choice::Command(Command::RestartAgent) => return "palette-restart-agent".to_string(),
         Choice::Scheme(_) => "scheme",
         Choice::Style(_) => "style",
         Choice::Pick { .. } => "value",
@@ -8598,3 +8607,6 @@ mod resume_compact_rows_tests;
 // `Fix CI`, `Merge` and `Bring back`, the words for the buttons of a card of the Board: each in the list once, with no key of its own, found by its words, and a name in scripts that leaves the places of the other rows.
 #[cfg(test)]
 mod board_acts_rows_tests;
+// `Restart agent`: in the list once, with no key of its own, found by its words, and a name in scripts that leaves the places of the other rows.
+#[cfg(test)]
+mod restart_agent_row_tests;

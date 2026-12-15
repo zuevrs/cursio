@@ -4368,7 +4368,7 @@ Agents that start at set times.	Агенты, которые запускают�
 # Settings: src/settings_ui/page_words.rs
 Applies to the next Thread, with the MCP servers that are on; a running Thread keeps what it began with	Применяется к следующему Треду, вместе с включёнными MCP-серверами; уже идущий Тред сохраняет то, с чем начал
 Tools per agent	Инструменты у агентов
-Applies to the next Thread. Restart a running agent to give it the change.	Применяется со следующего Треда. Перезапустите работающего агента, чтобы он получил изменение.
+Applies to the next Thread. Use Restart agent in a running Thread to give it the change.	Применяется со следующего Треда. Чтобы работающий агент получил изменение, выберите «Перезапустить агента» в его Треде.
 user@host, or a name from your ssh config	user@host или имя из вашей конфигурации ssh
 Cursio connects when you open a tab, press Check or Try again, or turn on Watch	Cursio подключается, когда вы открываете вкладку, нажимаете «Проверить» или «Повторить» либо включаете «Следить»
 Open, and Allow or Deny for a short permission	«Открыть», а для короткого запроса разрешения — «Разрешить» или «Запретить»
@@ -7770,8 +7770,7 @@ Its folder is gone: {name}	Его папки больше нет: {name}
 Hermes starts a background service first. That can take a minute, and longer the first time.	Hermes сначала запускает фоновую службу. Это может занять минуту, а в первый раз дольше.
 Not resumed: something else is running in this pane.	Не возобновлено: в этой панели уже что-то запущено.
 Not resumed: reconnecting. Try again when it is back.	Не возобновлено: идёт переподключение. Повторите, когда связь вернётся.
-Not resumed: Cursio's background server went away. Quit Cursio and open it again.	Не возобновлено: фоновый сервер Cursio пропал. Завершите Cursio и откройте его снова.
-Disconnected: quit Cursio and open it again to bring this Thread back	Отключено: завершите Cursio и откройте его снова, чтобы вернуть этот Тред
+Disconnected: restart to bring this Thread back	Отключено: перезапустите, чтобы вернуть этот Тред
 Not resumed: Cursio does not know how to start this agent again.	Не возобновлено: Cursio не знает, как снова запустить этого агента.
 # src/chat_states/errors_form.rs
 The agent stopped with an error	Агент остановился с ошибкой
@@ -10283,3 +10282,13 @@ Caution	Осторожно
 Not sent: the connection broke first, so the Up arrow in an empty field brings it back	Не отправлено: соединение оборвалось раньше, поэтому стрелка вверх в пустом поле вернёт сообщение
 May not have arrived: the connection broke after, so the Up arrow in an empty field brings it back	Возможно, не дошло: соединение оборвалось после, поэтому стрелка вверх в пустом поле вернёт его
 Agents that keep no record of their own are counted from {day}	Агенты без собственных записей посчитаны с {day}
+# `Restart agent`: the command of a Thread (chat_offer.rs), of the palette (palette.rs) and the words of the engine that does it (acp/engine/restart.rs)
+Restart agent	Перезапустить агента
+Restart the agent in this Thread	Перезапустить агента в этом Треде
+restarting {who}…	перезапускаю {who}…
+{who} is still starting, so it was not restarted	{who} ещё запускается, поэтому перезапуск не выполнен
+{who} cannot pick this Thread up again, so it was not restarted	{who} не может вернуться к этому Треду, поэтому перезапуск не выполнен
+restart reload refresh reconnect begin start again agent thread session server servers mcp tools skills plugins sign in login lost disconnected	перезапуск перезапустить перезагрузить обновить переподключить начать заново агент тред сессия сервер серверы mcp инструменты навыки плагины вход войти потерян отключено
+# A photo that is dropped or copied as a file and cannot be made a picture that an agent reads (chat_ui/picture_files.rs)
+{who} cannot read this kind of picture	{who} не читает картинки такого вида
+it cannot be read as a picture	его не удаётся прочитать как картинку

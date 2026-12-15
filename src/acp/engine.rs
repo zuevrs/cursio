@@ -91,6 +91,10 @@ mod reconnect;
 // A list of commands or options that has nothing in it, said over a whole one, is believed when it is said twice in a row (`judge`).
 mod list_holds;
 mod mode_asks;
+// What the agent is told when the person takes a turn back, with its next message (`chat::Input::Undone`).
+mod undone;
+// `Restart agent`: the agent is begun again in the same conversation, with the tool servers that are current (`chat::Input::RestartAgent`).
+mod restart;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -578,7 +582,8 @@ struct Saying {
     files: Vec<String>,
     wake: bool,
     /// The person's own instructions, as the note that goes before the words at the FIRST turn of an agent that was not told them in its system prompt
-    /// (`Engine::with_instructions_note`, b2751). Empty for every other turn. It is no part of what the person said: no window is shown it.
+    /// (`Engine::with_instructions_note`, b2751), or what a turn that the person took back says (`Engine::with_undone_note`) for the next turn that can
+    /// carry it. Empty for every other turn. It is no part of what the person said: no window is shown it.
     note: String,
 }
 
@@ -1083,6 +1088,16 @@ pub struct Engine {
     /// The first turn of this engine has been looked at for the note of the person's instructions (`with_instructions_note`): it carried the note, or
     /// the session was gone back to or the field carried the text, so no turn after it does. A first turn that is a command of the agent leaves it unset.
     note_spent: bool,
+    /// The session that had the turn which the person took back, and the note that tells the agent which files were put back, for the next message that can carry it (`undone.rs`). None where
+    /// there is none; a note whose session is not the one that is at work now is dropped when it would be told.
+    undone: Option<(String, String)>,
+    /// `Restart agent` was pressed while a turn was at work: the turn is being stopped, and the agent is begun again when it is over (`restart.rs`, `next`).
+    restart_after_stop: bool,
+    /// The agent is being begun again at the person's word and not woken from a rest: what the Thread says of the start is a restart's (`restart.rs`).
+    begun_again: bool,
+    /// Where the tool servers are read anew when the agent is restarted, so that it is given the ones that are current and not the list the Thread began with. `cursio acp` sets it
+    /// (`reads_servers_by`); an engine that nobody set it for goes back with the list it has.
+    servers_by: Option<fn(crate::config::ChatTools) -> Vec<super::tools::McpServerSpec>>,
     /// A message of the person was told while a session that was gone back to was being told again: that session has had a turn (`with_instructions_note`).
     replay_told_person: bool,
     /// The session was gone back to by a load that told no message of the person and did not fail to tell: it was made and never spoken to, so the note of the first turn is still owed to it (`with_instructions_note`).
@@ -1435,6 +1450,10 @@ impl Engine {
             custom_by: super::system_paragraph::no_custom,
             custom: std::sync::OnceLock::new(),
             note_spent: false,
+            undone: None,
+            restart_after_stop: false,
+            begun_again: false,
+            servers_by: None,
             replay_told_person: false,
             resumed_unprompted: false,
             rows_held: super::options::take_parsed_held(),
@@ -2394,6 +2413,8 @@ impl Engine {
             chat::Input::Btw { question, topic } => self.ask_btw(question, topic, out),
             chat::Input::BtwCancel { topic } => self.cancel_btw(topic, out),
             chat::Input::ReadBtw => self.read_btw(out),
+            chat::Input::Undone { files, more } => self.told_undone(&files, more),
+            chat::Input::RestartAgent => self.restart_agent(out),
         }
     }
 

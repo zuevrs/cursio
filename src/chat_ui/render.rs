@@ -435,6 +435,7 @@ impl ChatView {
         // The words, the dot, the note and the brain of the rows of those menus (`chat-menu-mode-plan-note`): they go with the menu, as its rows do.
         forget_named("chat-menu-");
         forget_named("chat-reconnecting-line");
+        forget_named("chat-restart-agent");
         forget_named("chat-retry-line");
         // The one line after the last row of a Thread at work: its box, its verb and what it says are drawn again in each frame (`live_line`).
         forget_named("chat-live-");

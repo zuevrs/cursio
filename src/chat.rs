@@ -1465,6 +1465,19 @@ pub enum Input {
     /// `Stop waiting` on the line of a start that has gone on past ten seconds (`chat_ui::cards::STOP_WAITING_FROM`): the first start of the agent is given up now, as it is when its own time runs out,
     /// and the Thread says so (`Phase::Init` and the wait for the first session). A program that does not know this word, or whose agent is up, does nothing with it.
     StopWaiting,
+    /// The person took a turn back (`Undo`) and these files are back as they were before it: the agent is told once, with the words of its NEXT message, so that the message does not build on edits
+    /// that are gone. `files` are the first few names of the files that were put back (the ones that the turn made, and that were taken away, among them) and `more` how many others there were. A
+    /// telling with no name and no count takes the telling before it back. It is a note for the agent alone, for the session that has the Thread now: no window shows it, and it is no message of the
+    /// person's.
+    Undone {
+        files: Vec<String>,
+        #[serde(default)]
+        more: usize,
+    },
+    /// `Restart agent` (a command of the Thread, the palette, and the pill of a Thread that lost its server): the agent of this Thread is begun again in the same conversation, so that it sees what changed since it
+    /// began (its tool servers, skills, plugins, its sign-in). A turn that is at work is stopped first, as a Stop stops it; an agent that cannot go back to its conversation says so, and nothing is let go of.
+    /// A program that does not know this word does nothing with it.
+    RestartAgent,
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -5614,6 +5627,9 @@ mod tests {
             Input::OpenLater { ask: 7 },
             Input::SendNowStopping { at: 1, text: "go first".into() },
             Input::StopWaiting,
+            Input::Undone { files: vec!["a.rs".into(), "b/c.rs".into()], more: 4 },
+            Input::Undone { files: Vec::new(), more: 0 },
+            Input::RestartAgent,
         ] {
             let written = input_command(&input);
             let json = written.strip_prefix("\x1b]7701;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();

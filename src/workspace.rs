@@ -4649,6 +4649,10 @@ mod start_directory_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod steady_states_tests;
 
+// The palette's `Restart agent`: listed over a Thread and over no Terminal, found by its title, and the Thread's engine is told once (`ChatView::restart_agent`).
+#[cfg(all(test, feature = "offscreen"))]
+mod restart_agent_window_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

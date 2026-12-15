@@ -22,7 +22,7 @@ pub(super) const AGENTS_WITH_THE_TOOLS_WORDS: &str = "mcp tools claude codex cur
 
 /// The note under that card: when the tools and MCP servers apply, which is what a person who gave them and sees nothing is looking for.
 pub(super) const TOOLS_FOUND_AT_START: &str =
-    tr_const!("Applies to the next Thread. Restart a running agent to give it the change.");
+    tr_const!("Applies to the next Thread. Use Restart agent in a running Thread to give it the change.");
 
 /// What the one box of a new computer says while it is empty. It is read whole in the box at the width of a small window (640 points),
 /// where the one it had before ("me@mini.local, or a name from your ssh config", with a box for the name beside it) was cut in the middle

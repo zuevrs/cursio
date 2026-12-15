@@ -1356,7 +1356,8 @@ impl ChatView {
     /// Files that go along with the next message: only files, each once, and not so many.
     ///
     /// What the agent cannot be given is not attached, and a line says so: a file over the most that goes with a message (`chat::MOST_FILE`),
-    /// and a picture where the agent takes none, which is offered as its path instead (`path_offers`).
+    /// and a picture where the agent takes none, which is offered as its path instead (`path_offers`). A file is a picture by what is in it as well as by its ending, and one that no agent
+    /// takes as it is (a TIFF, a BMP, a HEIC, a JPEG that is called `.png`) is made one that it takes, apart from the window, and goes along in its place (`make_pictures`).
     pub fn attach(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         if !self.local {
             return;
@@ -1365,6 +1366,7 @@ impl ChatView {
         // What one drop or pick leaves out is said in a few lines and not in one for each file (b4924): the first refusals are said by name, the rest are counted, and so are the files that
         // had no room.
         let (mut said, mut more, mut no_room, mut no_room_elements) = (0, 0, 0, 0);
+        let mut to_make: Vec<(PathBuf, picture_files::Kind)> = Vec::new();
         for path in paths {
             let name = called_in_words(path);
             // A path that cannot be read goes with nothing and says why: a file that is gone since the person picked it, a name that is not text. A folder is no file and is for the words
@@ -1394,9 +1396,12 @@ impl ChatView {
                 }
                 continue;
             }
-            if let Some(words) = refusal_words(&name, meta.len(), no_images && is_picture(path), &who) {
+            // What is in the file says what it is, as its ending does: a photo that has the ending of another kind, or none, is a picture all the same.
+            let kind = picture_files::sniff(path);
+            let picture = is_picture(path) || kind.is_some();
+            if let Some(words) = refusal_words(&name, meta.len(), no_images && picture, &who) {
                 // A picture offered as its path is a pill of the tray: no more of them than a message has files.
-                if no_images && is_picture(path) && meta.len() <= chat::MOST_FILE && self.path_offers.len() < MOST_FILES && !self.path_offers.iter().any(|offered| offered == text) {
+                if no_images && picture && meta.len() <= chat::MOST_FILE && self.path_offers.len() < MOST_FILES && !self.path_offers.iter().any(|offered| offered == text) {
                     self.path_offers.push(text.to_string());
                 }
                 if said < REFUSALS_SAID {
@@ -1419,6 +1424,19 @@ impl ChatView {
                     self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
                 } else {
                     more += 1;
+                }
+                continue;
+            }
+            // A picture that no agent takes as it is goes along as what is made of it, which is told of when it is done: what is here is only kept apart for that. No more are made than a message has room
+            // for, so that a folder of photos dropped at once is not read, one after the other, for the files that would have no room in any case.
+            if let Some(kind) = kind.filter(|kind| picture_files::must_be_made(path, *kind)) {
+                if to_make.iter().any(|(held, _)| held == path) {
+                    continue;
+                }
+                if self.plain_files() + to_make.len() >= MOST_FILES {
+                    no_room += 1;
+                } else {
+                    to_make.push((path.clone(), kind));
                 }
                 continue;
             }
@@ -1450,8 +1468,47 @@ impl ChatView {
         for words in said_after {
             self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
         }
+        if !to_make.is_empty() {
+            self.make_pictures(to_make, cx);
+        }
         self.draft_save_now(cx);
         cx.notify();
+    }
+
+    /// Makes the pictures that were put aside by `attach` (`picture_files::make`), on a thread of the window's own: a HEIC is read by a program of the system, which takes time, and a large TIFF is
+    /// decoded. What is made goes along as any file does (`attach`), and what cannot be made says why in a line of the Thread, and nothing of it goes along.
+    fn make_pictures(&mut self, files: Vec<(PathBuf, picture_files::Kind)>, cx: &mut Context<Self>) {
+        let dir = pasted_dir();
+        cx.spawn(async move |this, cx| {
+            let made = cx
+                .background_executor()
+                .spawn(async move { files.into_iter().map(|(path, kind)| (picture_files::make(&path, kind, &dir), path)).collect::<Vec<_>>() })
+                .await;
+            this.update(cx, |this, cx| this.attach_made(made, cx)).ok();
+        })
+        .detach();
+    }
+
+    /// The pictures that `make_pictures` made, back on the window's thread, each with the file it was made of.
+    fn attach_made(&mut self, made: Vec<(Result<PathBuf, picture_files::Why>, PathBuf)>, cx: &mut Context<Self>) {
+        let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
+        let (mut said, mut more) = (0, 0);
+        for (result, path) in made {
+            match result {
+                Ok(file) => self.attach(std::slice::from_ref(&file), cx),
+                // As the refusals of `attach` are said: the first by name, the rest counted.
+                Err(why) if said < REFUSALS_SAID => {
+                    said += 1;
+                    let words = not_attached_words(&called_in_words(&path), &picture_files::why_words(why, &who));
+                    self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                }
+                Err(_) => more += 1,
+            }
+        }
+        if more > 0 {
+            let words = tr_n!(more, "{shown} more file was not attached", "{shown} more files were not attached", shown = crate::diff::thousands(more));
+            self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+        }
     }
 
     /// A file is not to go along after all.

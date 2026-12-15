@@ -34,10 +34,11 @@ fn shell_and_bash_are_one_command_with_a_line_of_words_that_a_ready_thread_offer
     assert!(!Builtin::Shell.is_said() && !Builtin::Shell.has_picks() && !Builtin::Shell.is_git(), "the window asks, it is told neither as it was typed nor with a list of values");
     assert!(Builtin::Shell.gives_way(), "the agent's own command of the name and a skill's are theirs");
     assert!(!Builtin::Shell.about().is_empty());
-    // Mended by b4552: `/fireworks` is the window's own too and stands after it, so the shell line is the one before the last.
-    assert_eq!(Builtin::ALL.iter().rev().nth(1), Some(&Builtin::Shell));
-    assert_eq!(Builtin::ALL.last(), Some(&Builtin::Fireworks));
-    assert_eq!(builtins(&thread(&[])).iter().rev().nth(1), Some(&Builtin::Shell));
+    // Mended by b4552: `/fireworks` is the window's own too and stands after it, so the shell line is the one before the last. Mended again: `/restart` stands after that, so the shell line is the one before the two last.
+    assert_eq!(Builtin::ALL.iter().rev().nth(2), Some(&Builtin::Shell));
+    assert_eq!(Builtin::ALL.iter().rev().nth(1), Some(&Builtin::Fireworks));
+    assert_eq!(Builtin::ALL.last(), Some(&Builtin::Restart));
+    assert_eq!(builtins(&thread(&[])).iter().rev().nth(2), Some(&Builtin::Shell));
     assert!(!builtins(&Talk { ready: false, ..thread(&[]) }).contains(&Builtin::Shell), "a Thread that is not ready has no commands");
     assert!(titles(&thread(&[]), "sh").contains(&"/shell".to_string()), "{:?}", titles(&thread(&[]), "sh"));
 }

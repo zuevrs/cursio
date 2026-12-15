@@ -96,10 +96,16 @@ fn the_row_of_the_menu_is_the_window_and_stands_with_the_commands_of_the_thread(
 }
 
 #[test]
-fn the_first_row_of_res_is_the_window_of_resume_and_never_a_command_whose_letters_only_stand_apart() {
+fn the_rows_of_res_that_begin_as_typed_stand_before_a_command_whose_letters_only_stand_apart() {
     // Enter runs the first row: `/res` ran `/fireworks` (r, e and s stand apart in it) because the window's own commands were listed before the windows of the agent's screen.
+    // Mended to the new fact: `/restart` is the window's own and begins as typed too, so it stands first as the window's own commands do where they go alike, and the window of
+    // `/resume` is the next row; `/fireworks` stands after both.
     let rows = offers(&thread_of("omp", &["compact"]), &[], "res", 80);
-    assert_eq!(rows.first().map(Offer::title).as_deref(), Some("/resume"), "{rows:?}");
+    let titles: Vec<String> = rows.iter().map(Offer::title).collect();
+    let at = |title: &str| titles.iter().position(|row| row == title);
+    assert_eq!(titles.first().map(String::as_str), Some("/restart"), "{titles:?}");
+    assert_eq!(titles.get(1).map(String::as_str), Some("/resume"), "{titles:?}");
+    assert!(at("/resume") < at("/fireworks"), "{titles:?}");
 }
 
 #[test]

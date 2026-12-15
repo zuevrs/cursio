@@ -1269,7 +1269,7 @@ mod tests {
             state_of(&refused, None, false),
             State::Failed { words: "the session file is locked".into(), details: vec!["at open (adapter.js:12:3)".into()] }
         );
-        for text in [NOT_RESUMED_BUSY, NOT_RESUMED_LOST, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN] {
+        for text in [NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN] {
             assert!(is_refusal(text), "{text}");
         }
         assert!(!is_refusal("no session: the session file is locked"));

@@ -1264,6 +1264,8 @@ impl Workspace {
                     // (`resume_compact_doors.rs`).
                     Command::ResumeAtReset => command.listed_when(crate::os_words::windows_words()) && self.resume_offer(cx).is_some(),
                     Command::CompactContext => command.listed_when(crate::os_words::windows_words()) && self.compact_door(cx) != crate::chat_ui::CompactDoor::Nothing,
+                    // Over the Thread with the keyboard, where its agent can be begun again or not: the Thread says why where it cannot, and nothing is lost (`resume_compact_doors.rs`).
+                    Command::RestartAgent => command.listed_when(crate::os_words::windows_words()) && self.restart_agent_is_listed(),
                     // What a card of the Board has a button for: listed while the Board is open and the card that its keys are on has the button, and over no other card (`overview/acts_by_name.rs`).
                     Command::BoardFixCi | Command::BoardMerge | Command::BoardBringBack => {
                         command.listed_when(crate::os_words::windows_words()) && board.get_or_init(|| self.board_doors_for_search(cx)).as_ref().is_some_and(|doors| doors.lists(**command))

@@ -15,6 +15,10 @@ impl Engine {
             self.enter(Phase::Idle);
             return;
         }
+        // `Restart agent` was pressed while the turn was at work: now that it is over the agent is begun again, and what waits goes to it when it is up (`woke`).
+        if std::mem::take(&mut self.restart_after_stop) && self.restart_now(out) {
+            return;
+        }
         // A turn that waited for the agent to be begun again on another account goes before all else: it is the first of the new session.
         if self.begin_held(out) {
             return;
@@ -128,6 +132,8 @@ impl Engine {
         self.plan_file_over(out);
         // The person's own instructions go before the words of the first turn of an agent that was not told them in its system prompt (`paragraph.rs`).
         let prompt = self.with_instructions_note(prompt);
+        // What a turn that the person took back says goes with the next message that can carry it, once (`undone.rs`).
+        let prompt = self.with_undone_note(prompt);
         let id = self.next_id();
         self.enter(Phase::Turn(id));
         self.turn_began = self.now;

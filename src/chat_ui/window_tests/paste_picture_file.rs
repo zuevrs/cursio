@@ -93,7 +93,8 @@ fn a_text_file_that_was_copied_is_its_path_in_the_words_as_it_was(cx: &mut TestA
 #[gpui_kit::test]
 fn a_list_with_a_picture_in_it_sends_the_picture_along_and_the_rest_are_their_paths_in_one_insert(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![Event::Takes { image: true }]);
-    let (notes, picture) = (file_with("list-notes.txt", b"hello"), file_with("list-shot.jpg", &PNG));
+    // The picture is named for what is in it: a file is judged by its bytes as well as by its ending, and a PNG that is called `.jpg` goes along under its own name (`photos_as_pictures.rs`).
+    let (notes, picture) = (file_with("list-notes.txt", b"hello"), file_with("list-shot.png", &PNG));
     let folder = crate::testkit::scratch::fresh("paste-picture-folder");
     cx.update_window(handle, |_, window, cx| {
         paste_item(window, cx, &view, copied(&[&notes, &picture, &folder]));

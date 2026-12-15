@@ -1401,7 +1401,8 @@ fn a_bare_slash_lists_three_parts_with_a_quiet_head_over_each_and_the_rows_keep_
         // `/skills` stands beside it, for the same reason, and so does `/help` (b2401).
         // Mended by b3392: `/shell` is the window's own too and stands after `/diff`, before the windows' own.
         // Mended by b4552: `/fireworks` is the window's own too and stands after `/shell`, before the windows' own.
-        assert_eq!(rows, ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/shell", "/fireworks", "/settings", "/copy", "/skills", "/help", "/review"]);
+        // Mended to the new fact: `/restart` is the window's own too and stands after `/fireworks`, before the windows' own.
+        assert_eq!(rows, ["/model", "/thinking", "/mode", "/plan", "/compact", "/new", "/fork", "/undo", "/diff", "/shell", "/fireworks", "/restart", "/settings", "/copy", "/skills", "/help", "/review"]);
         let mut drawn = false;
         for _ in 0..4 {
             window.render_frame(cx);

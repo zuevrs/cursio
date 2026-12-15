@@ -2031,6 +2031,8 @@ fn run(mut options: Options) -> i32 {
     engine.asks_thinking_summaries_by(super::thinking_summaries::by_config);
     // A request to go into a mode that lets the agent do no more than it may now is answered for the person while the config's `agents_may_switch_mode` is on (`mode_switch`), asked at each request.
     engine.switches_modes_by(super::mode_switch::by_config);
+    // `Restart agent` reads the tool servers anew, so that the agent that comes back is given the ones that are current and not the list this Thread began with (`engine/restart.rs`).
+    engine.reads_servers_by(servers_here);
     let mut outs = engine.on(Ev::Start, started.elapsed());
     // A Stop of a Thread of dsh on its SDK ends the process and begins another behind it: what is left to do once the engine has said `Stopped` (`dsh_sdk::Stopped`).
     let mut again: Option<Again> = None;

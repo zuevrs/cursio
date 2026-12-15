@@ -103,6 +103,18 @@ const CUSTOM_HEAD: &str = "Standing instructions from the user, set in Cursio's 
 /// with the note (`after_the_note`).
 const NOTE_END: &str = "End of Cursio's note. The user's own first message follows.";
 
+/// The line that begins the note that goes before a message that is not the first one, to tell the agent that the person took a turn back (`undone_note`). It is no message of the person either.
+const UNDONE_HEAD: &str = "Cursio, the app this Thread runs in, tells you the following before the user's next message. It is not a message from the user:";
+
+/// The last line of that note: the note of a message that is not the first ends its own way, so that a replay finds where it ends as it does for the first one (`after_the_note`).
+const NEXT_NOTE_END: &str = "End of Cursio's note. The user's own message follows.";
+
+/// What an agent is told with the next message after the person took a turn back: the `facts` of it under the line that says whose they are, in a block of their own before the person's words, and
+/// the line that ends the note.
+pub(crate) fn undone_note(facts: &str) -> String {
+    format!("{UNDONE_HEAD}\n{facts}\n\n{NEXT_NOTE_END}")
+}
+
 /// What an agent that is not told in its system prompt is told with its first message: the briefing of its Thread, when the Thread tells (`client_prompt`), and the person's instructions, when there
 /// are any, each under a line that says whose it is and in a block of its own before the person's words, and then the line that ends the note. Nothing when there is neither.
 pub(crate) fn first_turn_note_with(briefing: Option<&str>, custom: &str) -> String {
@@ -126,13 +138,13 @@ pub(super) fn first_turn_note(text: &str) -> String {
     first_turn_note_with(None, text)
 }
 
-/// Whether `text` begins with the first line of the note (`first_turn_note_with`), either of the two. The briefing and the standing instructions are no message of the person, so the replay of a session
+/// Whether `text` begins with the first line of the note (`first_turn_note_with`), any of the three (the third is the note of a turn that was taken back, `undone_note`). The briefing, the standing instructions and what an undo says are no message of the person, so the replay of a session
 /// leaves out the block that begins with that line (`transcript::Transcript::user_chunk`) and no session is titled by it (`sessions::title_of`). The lines are the ones that the note is made of and are
 /// typed nowhere else, so that a change of their words changes what is left out with them. Only a text that BEGINS with a line is the note: one that mentions standing instructions, or quotes the line later,
 /// is a message.
 pub(crate) fn begins_with_the_note(text: &str) -> bool {
     let text = text.trim_start();
-    [BRIEFING_HEAD, CUSTOM_HEAD].iter().any(|head| text.starts_with(head))
+    [BRIEFING_HEAD, CUSTOM_HEAD, UNDONE_HEAD].iter().any(|head| text.starts_with(head))
 }
 
 /// The fewest characters of a cut start of the note's first line that are taken for the note: an agent that names a session after the first words of its first prompt (Hermes Agent, Devin) names it with
@@ -155,9 +167,14 @@ pub(crate) fn after_the_note(text: &str) -> Option<&str> {
     if !begins_with_the_note(text) {
         return None;
     }
-    let at = match text.find(NOTE_END) {
-        Some(at) => at + NOTE_END.len(),
-        None => old_note_length(text)?,
+    // The note of a turn that was taken back has the last line of its own, and no older note: it is cut there or not at all.
+    let at = if text.starts_with(UNDONE_HEAD) {
+        text.find(NEXT_NOTE_END)? + NEXT_NOTE_END.len()
+    } else {
+        match text.find(NOTE_END) {
+            Some(at) => at + NOTE_END.len(),
+            None => old_note_length(text)?,
+        }
     };
     Some(text[at..].trim_start())
 }

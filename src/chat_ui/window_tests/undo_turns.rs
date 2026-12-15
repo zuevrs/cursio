@@ -1,7 +1,7 @@
 use super::*;
 use crate::chat::{Detail, How};
 
-fn temp_repo(label: &str) -> PathBuf {
+pub(super) fn temp_repo(label: &str) -> PathBuf {
     let dir = crate::testkit::scratch::fresh(&format!("undo-turns-{label}"));
     // An undo puts the files back as the git of the machine writes them, with its `core.autocrlf` (Git for Windows sets it on): the test reads its own bytes.
     for args in [&["init", "-q"][..], &["config", "core.autocrlf", "false"][..]] {
@@ -11,7 +11,7 @@ fn temp_repo(label: &str) -> PathBuf {
     dir
 }
 
-fn edit_turn_events(dir: &Path, scope: &str, files: &[(&str, &str, &str)]) -> Vec<Event> {
+pub(super) fn edit_turn_events(dir: &Path, scope: &str, files: &[(&str, &str, &str)]) -> Vec<Event> {
     let mut events = vec![Event::User { text: "update the files".into(), queued: false, files: Vec::new() }];
     for (ix, (name, before, after)) in files.iter().enumerate() {
         let id = format!("t{}", ix + 1);

@@ -105,6 +105,21 @@ fn put_back(items: &[Item], turn: u32, scope: &str) -> bool {
     items.iter().any(|item| matches!(item, Item::Undone { turn: n, scope: s, .. } if *n == turn && s == scope))
 }
 
+/// How many names of the files that an undo put back the agent is told: the engine says as many as it lists (`acp::engine::undone`), and the count of the others.
+const TOLD_NAMES: usize = 3;
+
+/// The longest name, in chars, that is sent to the agent for a file that an undo put back: the engine cuts what it says to a name again.
+const TOLD_NAME: usize = 120;
+
+/// The files that an undo put back, as the agent is told of them (`chat::Input::Undone`): what was written back and what the turn had made and was taken away, each once, in the order that the
+/// report has them; the first `TOLD_NAMES` by name, and how many others there were. What was left as it was (it was changed since, it could not be put back) is no file that is back.
+pub(super) fn files_put_back(report: &Report) -> (Vec<String>, usize) {
+    let mut seen = std::collections::HashSet::new();
+    let all: Vec<&String> = report.restored.iter().chain(report.deleted.iter()).filter(|file| seen.insert(file.as_str())).collect();
+    let names = all.iter().take(TOLD_NAMES).map(|file| crate::graphemes::middle(file, TOLD_NAME)).collect();
+    (names, all.len().saturating_sub(TOLD_NAMES))
+}
+
 /// One answer for the rows and their buttons, so that an undo that a click began is refused again at the moment it would write. The card's `Undo all` (`by_card`) is offered while the agent
 /// works, as it always was: only the conversation being on another computer, or another undo being at its writing, refuses it.
 fn may_undo(this: &ChatView, by_card: bool, cx: &App) -> bool {
@@ -496,6 +511,26 @@ impl ChatView {
         reading
     }
 
+    /// The agent of this Thread is told which files are back as they were before the turn, once, with its next message (`chat::Input::Undone`), so that the message does not build on edits that are
+    /// gone. The line under the turn says it to the person already, so nothing is shown here, and nothing is said where the agent cannot be reached now (the link is mended, or a sign-in goes on): the
+    /// agent that is there at the next message is told what it holds, and the files are what they are. Nothing is sent where nothing was put back.
+    pub(super) fn tell_what_is_back(&mut self, report: &Report, cx: &mut Context<Self>) {
+        let (files, more) = files_put_back(report);
+        if files.is_empty() && more == 0 {
+            return;
+        }
+        let input = chat::Input::Undone { files, more };
+        if chat::too_long_to_say(&input) {
+            return;
+        }
+        #[cfg(all(test, feature = "offscreen"))]
+        {
+            window_tests::told(&input);
+            window_tests::told_by(self.terminal.read(cx).chat().and_then(|log| log.session.clone()), &input);
+        }
+        self.terminal.read(cx).send_chat(&input);
+    }
+
     fn undo_failed(&mut self, id: u64, error: String) {
         if let Some(going) = self.undo.as_mut().filter(|going| going.id == id) {
             going.stage = Stage::Failed(error);
@@ -613,6 +648,7 @@ impl ChatView {
                 }
                 let said = Item::Undone { turn: turn.n, scope: turn.scope.clone(), again: false, words: kept::restored_words(&report), root: turn.root.to_string_lossy().into_owned(), around: None };
                 self.terminal.update(cx, |terminal, cx| terminal.chat_put(said, cx));
+                self.tell_what_is_back(&report, cx);
             }
             // Why, and no more: files that may be half put back are not put back again by another way (b4842).
             Err(error) => self.undo_failed(id, tr_f!("The files were not restored: {why}", why = error)),
@@ -624,6 +660,9 @@ impl ChatView {
 
 #[cfg(test)]
 mod scope_tests;
+
+#[cfg(test)]
+mod told_tests;
 
 #[cfg(test)]
 mod tests {

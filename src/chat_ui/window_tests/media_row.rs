@@ -36,7 +36,8 @@ fn is_inside(inner: (f32, f32, f32, f32), outer: (f32, f32, f32, f32)) -> bool {
 
 #[gpui_kit::test]
 fn a_picture_in_the_field_is_one_thumbnail_and_no_card_and_a_file_and_a_mention_stay_cards(cx: &mut TestAppContext) {
-    let (one, notes, two) = (a_picture("row-one.png"), a_file("row-notes.txt"), a_picture("row-two.jpg"));
+    // Both pictures are named for what is in them: a file is judged by its bytes as well as by its ending, and a PNG that is called `.jpg` goes along under its own name, a moment later.
+    let (one, notes, two) = (a_picture("row-one.png"), a_file("row-notes.txt"), a_picture("row-two.png"));
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![Event::Takes { image: true }]);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));

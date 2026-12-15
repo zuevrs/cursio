@@ -96,7 +96,8 @@ impl Engine {
         self.window(out, chat::Event::Asleep { on: false });
         let hello = chat::Event::Hello { who: self.who.clone(), cwd: tidy_home(&self.opts.cwd), ready: false, session: Some(session.clone()) };
         self.window(out, hello);
-        let note = self.look.dim(&tr_f!("waking {who}\u{2026}", who = self.who));
+        let words = if self.begun_again { tr_f!("restarting {who}\u{2026}", who = self.who) } else { tr_f!("waking {who}\u{2026}", who = self.who) };
+        let note = self.look.dim(&words);
         self.note(out, &note);
         out.push(Out::Wake { session });
         self.initialize(out);
@@ -108,6 +109,7 @@ impl Engine {
     pub(super) fn woke(&mut self, result: Value, out: &mut Vec<Out>) {
         let wanted: Vec<(String, String)> = self.settings.iter().map(|setting| (setting.id.clone(), setting.current.clone())).collect();
         self.waking = false;
+        self.begun_again = false;
         self.replaying = false;
         self.learn_settings(&result, out);
         let folder = tidy_home(&self.opts.cwd);

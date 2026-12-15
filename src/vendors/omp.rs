@@ -274,7 +274,7 @@ pub static SPEC: VendorSpec = VendorSpec {
     // sends a name with no `handle` on to the model as words (`executeAcpBuiltinSlashCommand` of 19.4.8: "matched a TUI-only entry; the caller should forward the input as a prompt").
     screen_only: &[
         "collab", "join", "leave", "copy", "open", "live", "record", "pause", "quit", "delete", "tan", "omfg", "cleanse", "debug", "exit",
-        "restart", "plan-review", "vibe", "guided-goal", "loop", "queue", "agents", "git", "local", "hub", "skills", "seance", "schedule", "secrets",
+        "plan-review", "vibe", "guided-goal", "loop", "queue", "agents", "git", "local", "hub", "skills", "seance", "schedule", "secrets",
     ],
     // omp signs in inside the Thread: its code to paste comes as the Thread's own question (`omp_rpc`'s `input` request), so there is nothing to send to a terminal.
     sign_in_route: super::SignInRoute::InThread,

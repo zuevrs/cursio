@@ -157,6 +157,8 @@ mod paste_chip;
 mod paste_files;
 // A picture that was copied as a TIFF or a BMP is kept as a PNG, which an agent can be shown and the Thread draws.
 mod picture_png;
+// A file that is dropped or copied is a picture by what is in it as well as by its ending, and one that no agent takes (a TIFF, a BMP, a HEIC) is made one that it does.
+mod picture_files;
 mod pictures;
 // Whether the server that the chip over the field names is still there: a connection to its port that a task makes (b2653).
 mod port_watch;

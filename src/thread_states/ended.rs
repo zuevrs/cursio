@@ -410,10 +410,9 @@ pub fn command_for_reason<'a>(log: Option<&ChatLog>, command: Option<&'a str>) -
 pub const NOT_RESUMED_BUSY: &str = tr_const!("Not resumed: something else is running in this pane.");
 /// The same where the pane cannot be reached for the moment (see `Terminal::send_chat`).
 pub const NOT_RESUMED_RECONNECTING: &str = tr_const!("Not resumed: reconnecting. Try again when it is back.");
-/// The same where the pane's server is gone for good (`Terminal::lost`): trying again is of no use, and what brings the Thread back is the next start of Cursio, which opens it from the session it had.
-pub const NOT_RESUMED_LOST: &str = tr_const!("Not resumed: Cursio's background server went away. Quit Cursio and open it again.");
-/// What the pill over the field of a Thread whose pane is lost says, and what a message that cannot be sent says of such a pane: the one thing that brings the Thread back.
-pub const LOST_WAY_BACK: &str = tr_const!("Disconnected: quit Cursio and open it again to bring this Thread back");
+/// What the pill over the field of a Thread whose pane is lost says, and what a message that cannot be sent says of such a pane: the one thing that brings the Thread back, which the pill has a door for
+/// (`Restart agent`: a new server is started and the agent goes back to the session it had).
+pub const LOST_WAY_BACK: &str = tr_const!("Disconnected: restart to bring this Thread back");
 /// The same for an agent that Cursio does not know how to start again.
 pub const NOT_RESUMED_UNKNOWN: &str = tr_const!("Not resumed: Cursio does not know how to start this agent again.");
 

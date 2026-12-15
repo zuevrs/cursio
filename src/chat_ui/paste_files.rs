@@ -10,16 +10,31 @@ use super::*;
 /// three times that. A paste of 20 MB is not a path, and is not read to find that out.
 const MOST_WORDS: usize = 4096;
 
-/// Whether the file at `path` is a picture that goes along with a message as a file: its ending says so (`is_picture`) and it is a plain file, found without following a
-/// link. Nothing but a plain file is opened for what a clipboard says: a pipe or a device that is called `x.png` would stop whoever reads it, and a link may lead anywhere.
+/// Whether the file at `path` is a plain file, found without following a link. Nothing but a plain file is opened for what a clipboard says: a pipe or a device that is called `x.png`
+/// would stop whoever reads it, and a link may lead anywhere.
+fn is_plain_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file())
+}
+
+/// Whether the file at `path` is a picture that goes along with a message as a file: its ending says so (`is_picture`), or its first bytes do (`picture_files::sniff`: a photo that
+/// has the ending of another kind, or none), and it is a plain file.
 pub(super) fn is_plain_picture(path: &Path) -> bool {
-    is_picture(path) && std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file())
+    is_plain_file(path) && (is_picture(path) || picture_files::sniff(path).is_some())
 }
 
 /// Copied files told apart: the pictures, which go along with the message, and the paths that are words (a file that is no picture, a folder, a picture that is not there
-/// or is no plain file). Each keeps the order that it was copied in.
+/// or is no plain file). Each keeps the order that it was copied in. What is in a file is looked at for no more of those whose ending says nothing than a message carries
+/// (`MOST_FILES`): a folder of a thousand files that were copied is not opened a thousand times (a file kept in a cloud is fetched to be read), and the pictures that came
+/// after that many would not go along in any case.
 pub(super) fn sort(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    paths.into_iter().partition(|path| is_plain_picture(path))
+    let mut looked_into = 0;
+    paths.into_iter().partition(|path| {
+        if is_picture(path) {
+            return is_plain_file(path);
+        }
+        looked_into += 1;
+        looked_into <= MOST_FILES && is_plain_picture(path)
+    })
 }
 
 /// The picture that the words on the clipboard name, when they are one text that is that and nothing else (`picture_named`). A picture's bytes beside the words change

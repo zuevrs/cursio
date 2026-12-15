@@ -117,6 +117,18 @@ impl ChatView {
         })
     }
 
+    /// The way back from the pill of a Thread whose server is gone: `Restart agent` (`ChatView::restart_agent`), a button of the same kind as the doors beside the words of a start.
+    pub(super) fn pill_restart(&self, name: &'static str, cx: &Context<Self>) -> AnyElement {
+        let view = cx.weak_entity();
+        self.pill_button(name, tr!("Restart"), move |_: &ClickEvent, _, cx| {
+            view.update(cx, |this, cx| {
+                this.restart_agent(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+    }
+
     /// A quiet button of the size of the pill that it stands in and of the words in it. The kit sets the words of a button by its size class and not by `text_size`, so the class is the small one
     /// (`pill_shape` does the same for the pills of a card): the doors of a pill were a size over its words.
     fn pill_button(&self, name: &'static str, label: &'static str, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> AnyElement {

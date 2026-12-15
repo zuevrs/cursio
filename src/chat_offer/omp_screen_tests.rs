@@ -23,6 +23,10 @@ const ANSWERED_BY_THE_BRIDGE: &str = "goal";
 /// before a list is read, so it is no longer on omp's card and no longer held.
 const ANSWERED_BY_THE_SIDE: &str = "btw";
 
+/// The one that the window answers itself since the Thread has `Restart agent` (`Builtin::Restart`): `/restart` is the window's own and is answered before a list is read, so it is no longer on omp's card and no
+/// longer held (mended to the new fact: the card lists the study's 26 and the two that came after).
+const ANSWERED_BY_RESTART: &str = "restart";
+
 fn thread_of(who: &str, commands: &[&str]) -> Talk {
     let mut log = ChatLog { who: who.into(), ready: true, ..ChatLog::default() };
     log.items = vec![Item::User { text: "hello".into(), queued: false, files: Vec::new() }].into();
@@ -38,25 +42,25 @@ fn skill(name: &str) -> Skill {
 fn every_name_of_the_studys_list_that_leaked_is_held_and_never_said_to_the_model() {
     let talk = thread_of("omp", &["compact", "mcp"]);
     let mut leaked = 0;
-    for name in STUDY_LEAK.iter().filter(|name| **name != ANSWERED_BY_THE_BRIDGE && **name != ANSWERED_BY_THE_SIDE) {
+    for name in STUDY_LEAK.iter().filter(|name| **name != ANSWERED_BY_THE_BRIDGE && **name != ANSWERED_BY_THE_SIDE && **name != ANSWERED_BY_RESTART) {
         leaked += 1;
         for text in [format!("/{name}"), format!("/{name} what is this"), format!("/{}", name.to_uppercase()), format!("  /{name}  ")] {
             assert_eq!(said(&talk, &[], &text), Said::Held(name), "{text:?} is a command of omp's screen, and the Thread has none of it");
         }
     }
-    assert_eq!(leaked, 27, "the study's 29 rows less the one that the bridge answers and the one that the side answers");
-    // Mended to the NEW fact: the card lists the study's 27 and the two names that omp added after it, so that the list is 29 and not 27.
+    assert_eq!(leaked, 26, "the study's 29 rows less the one that the bridge answers, the one that the side answers and the one that `Restart agent` answers");
+    // Mended to the NEW fact: the card lists the study's 26 and the two names that omp added after it, so that the list is 28 and not 26.
     for name in ADDED_SINCE {
         for text in [format!("/{name}"), format!("/{name} 5m run the tests"), format!("/{}", name.to_uppercase())] {
             assert_eq!(said(&talk, &[], &text), Said::Held(name), "{text:?} is a command of omp's screen, and the Thread has none of it");
         }
     }
     let listed = Product::Omp.spec().screen_only;
-    assert_eq!(listed.len(), 27 + ADDED_SINCE.len());
+    assert_eq!(listed.len(), 26 + ADDED_SINCE.len());
     for name in listed {
         assert!(STUDY_LEAK.contains(name) || ADDED_SINCE.contains(name), "{name} is not a row of the study's list, nor one that came after it");
     }
-    for name in STUDY_LEAK.iter().filter(|name| **name != ANSWERED_BY_THE_BRIDGE && **name != ANSWERED_BY_THE_SIDE).chain(ADDED_SINCE.iter()) {
+    for name in STUDY_LEAK.iter().filter(|name| **name != ANSWERED_BY_THE_BRIDGE && **name != ANSWERED_BY_THE_SIDE && **name != ANSWERED_BY_RESTART).chain(ADDED_SINCE.iter()) {
         assert!(listed.contains(name), "{name} is a row of the list and is not held");
     }
 }

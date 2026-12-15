@@ -198,6 +198,8 @@ mod undo_all_remote;
 mod revert_on_a_computer;
 mod undo_scopes;
 mod undo_turns;
+// An undo of a turn tells the agent which files are back as they were, once, and only the ones that were put back (`undo_tells_agent.rs`).
+mod undo_tells_agent;
 mod edits_card_undo;
 mod made_file_left;
 mod undo_outside_left;
@@ -1055,3 +1057,7 @@ mod field_follows_kit;
 mod big_cases_hold;
 // A long answer is drawn row by row from the entry that the Thread made, and no row reads all of its words again.
 mod long_answer_draw;
+// `Restart agent`: the `/restart` line, and the door of the pill of a Thread whose server is gone, are the one press (`restart_agent.rs`).
+mod restart_agent;
+// A photo dropped, picked or pasted as a file goes to the agent as a picture it can read: judged by what is in it, a TIFF or a BMP made a PNG once, a refusal said in one line (`photos_as_pictures.rs`).
+mod photos_as_pictures;
