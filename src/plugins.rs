@@ -145,7 +145,7 @@ pub(crate) fn edited_words(place: &str) -> String {
 }
 
 fn read(path: &Path) -> Result<Option<String>, String> {
-    match std::fs::read_to_string(path) {
+    match crate::os_fs::refuse_a_pipe_or_device(path).and_then(|()| std::fs::read_to_string(path)) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(crate::io_words::cannot("read", path.display(), &error)),

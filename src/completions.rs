@@ -967,7 +967,7 @@ pub fn put_in_place(
     };
     // Bytes, and added to rather than written over: an rc file with a letter in Latin-1 in a comment is not UTF-8, and is
     // still the person's whole shell. A file that cannot be read is said so and left alone.
-    let read_rc = || match std::fs::read(&rc.file) {
+    let read_rc = || match crate::os_fs::read_their_bytes(&rc.file) {
         Ok(bytes) => Ok(bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(error) => Err(crate::io_words::cannot_at("read", &rc.file, &error)),

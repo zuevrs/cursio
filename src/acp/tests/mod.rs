@@ -71,6 +71,7 @@ mod omp_switch;
 mod omp_resume_new;
 mod model_facts;
 mod omp_config_files;
+mod omp_config_shapes;
 mod omp_retry_line;
 mod omp_config_backup;
 mod start_prompt;

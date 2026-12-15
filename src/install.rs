@@ -638,13 +638,24 @@ fn rewrite_with(
     edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
     keep: Backup,
 ) -> Result<Wrote, String> {
+    rewrite_pausing(path, edit, keep, &mut || {})
+}
+
+/// `rewrite_with`, and `copied` is what is done once the copy beside the file is made and before the file is looked at for the last time: nothing in the program, and in a test the agent
+/// that saves its own settings at that moment.
+fn rewrite_pausing(
+    path: &Path,
+    edit: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+    keep: Backup,
+    copied: &mut dyn FnMut(),
+) -> Result<Wrote, String> {
     // A device is no file: refused before a turn is taken (a lock is made in its folder) or anything is read from it.
     if is_a_device_without_metadata(path) {
         return Err(tr_f!("{path} is not a file, so nothing is written to it", path = path.display()));
     }
     let target = target_of(path)?;
     let _held = hold(&target);
-    let before = match crate::os_fs::read_text(&target) {
+    let before = match crate::os_fs::read_their_text(&target) {
         Ok(text) => Some(text),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound && !crate::io_words::through_a_file(path) => None,
         Err(error) => return Err(crate::io_words::cannot_at("read", path, &error)),
@@ -664,7 +675,8 @@ fn rewrite_with(
     }
     refuse_read_only(path, &target)?;
     // Whatever fails below, the file that was there is still as it was: the new one is made beside it and takes its place last.
-    let io = |error: std::io::Error| format!("{}; nothing was changed", crate::io_words::cannot("write", path.display(), &error));
+    let io_at = |at: &Path, error: std::io::Error| format!("{}; nothing was changed", crate::io_words::cannot("write", at.display(), &error));
+    let io = |error: std::io::Error| io_at(path, error);
     if let Some(folder) = target.parent() {
         std::fs::create_dir_all(folder).map_err(|error| io(crate::atomic_file::folder_cause(folder, error)))?;
     }
@@ -682,18 +694,18 @@ fn rewrite_with(
     });
     // Whether this write made the copy beside the file (there was none): the step that follows it can be refused, by a program that holds the file on Windows.
     let mut made_copy = false;
+    let changed = || {
+        format!("{} was changed by something else while Cursio was working on it, so nothing was written; say it again", path.display())
+    };
     let done = written
         .map_err(io)
         // What does not wait for its turn (the agent saving its own settings) may have written the file since it was read here: that
         // is not written over, and the person says it again.
         .and_then(|()| {
-            if crate::os_fs::read_text(&target).ok() == before {
+            if crate::os_fs::read_their_text(&target).ok() == before {
                 return Ok(());
             }
-            Err(format!(
-                "{} was changed by something else while Cursio was working on it, so nothing was written; say it again",
-                path.display()
-            ))
+            Err(changed())
         })
         // The copy is of the file as it is now, which is as it was read: after the check, so that a file that was not written
         // over has no copy made of it.
@@ -702,12 +714,22 @@ fn rewrite_with(
                 let backup = backup_path(&target);
                 // `text` is what was read from the file, and the check just before found it still in the file. A copy that a crash cut
                 // short would be the one that `Backup::First` never makes again (`atomic_file::keep_copy` makes it whole and on the disk).
-                if keep == Backup::Each || !backup.exists() {
+                if keep == Backup::Each || !is_a_copy(&backup) {
+                    // A folder at the name of the copy cannot be written over, and the words that follow are of the copy and not of the settings.
+                    if backup.is_dir() {
+                        return Err(io_at(&backup, std::io::Error::from(std::io::ErrorKind::IsADirectory)));
+                    }
                     // `text` has no byte-order mark: a Windows editor's, which `os_fs::read_text` takes off, is the person's and stays in the copy.
                     let was = std::fs::read(&target).unwrap_or_else(|_| text.as_bytes().to_vec());
-                    let there = backup.exists();
+                    let there = is_a_copy(&backup);
                     crate::atomic_file::keep_copy(&target, &backup, &was).map_err(io)?;
                     made_copy = !there;
+                    copied();
+                    // The check above was made before the copy, and the copy of a big file takes a while: the agent that saved its file in that time is looked for once more, as the last
+                    // thing before the rename, so that what it wrote is not written over (the copy that this made goes with the change that was not made, below).
+                    if crate::os_fs::read_their_text(&target).ok() != before {
+                        return Err(changed());
+                    }
                 }
                 Ok(Some(backup))
             }
@@ -722,6 +744,13 @@ fn rewrite_with(
         }
     }
     done.map(|backup| Wrote::Changed { backup })
+}
+
+/// Whether the name of the copy that is kept beside a file has a file at it. A folder, a pipe or a link to a device that stands there is no copy of anything, though it is "there":
+/// the copy is made over it where one can be (a pipe is taken away), and where it cannot (a folder) the change is refused, so that "as it was, it is kept in" is never said of a name
+/// that holds nothing of the file.
+fn is_a_copy(backup: &Path) -> bool {
+    std::fs::metadata(backup).is_ok_and(|meta| meta.is_file())
 }
 
 // ---- the commands ------------------------------------------------------------------------
@@ -969,7 +998,7 @@ fn change_with(
     if dry {
         // The refusals of the real run, so that "would change" is never said of a file that the real run will not touch.
         let target = target_of(path)?;
-        let before = match crate::os_fs::read_text(&target) {
+        let before = match crate::os_fs::read_their_text(&target) {
             Ok(text) => Some(text),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound && !crate::io_words::through_a_file(path) => None,
             Err(error) => return Err(crate::io_words::cannot_at("read", path, &error)),
@@ -986,7 +1015,7 @@ fn change_with(
 }
 
 pub(crate) fn read_for_status(path: &Path) -> Result<Option<String>, String> {
-    match crate::os_fs::read_text(path) {
+    match crate::os_fs::read_their_text(path) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound && !crate::io_words::through_a_file(path) => Ok(None),
         Err(error) => Err(crate::io_words::cannot_at("read", path, &error)),
@@ -1199,7 +1228,7 @@ pub(crate) fn usage_remove(
 
 /// The status line of the user's that was set aside, if one was.
 fn kept_line(original: &Path) -> Result<Option<Value>, String> {
-    match crate::os_fs::read_text(original) {
+    match crate::os_fs::read_their_text(original) {
         Ok(text) => serde_json::from_str(&text)
             .map(Some)
             .map_err(|error| {
@@ -1456,6 +1485,9 @@ mod pane_note_tests;
 /// The files that stand for the folders whose turn is asked for on Windows, and the sweep that takes away the ones nobody uses (b2825).
 #[cfg(test)]
 mod turn_files_tests;
+/// The last look at a file before its new one takes its place: the agent that saves its settings while the copy beside it is made.
+#[cfg(test)]
+mod last_look_tests;
 
 #[cfg(test)]
 mod tests {

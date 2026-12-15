@@ -466,15 +466,17 @@ fn read_agent_file_once(path: &Path) -> Result<Option<String>, String> {
         Ok(meta) if meta.len() > MOST => return Err(format!("is bigger than {} MB: left alone", MOST >> 20)),
         Ok(_) => {}
     }
-    crate::os_fs::read_text(path).map(Some).map_err(|error| format!("cannot be read ({})", crate::io_words::why_at(path, &error)))
+    crate::os_fs::read_their_text(path).map(Some).map_err(|error| format!("cannot be read ({})", crate::io_words::why_at(path, &error)))
 }
 
 fn resolved(path: &Path) -> PathBuf {
     crate::os_fs::canonical(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Writes `bytes` over `target` whole or not at all, with `mode` from its first byte.
-fn replace_file(target: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+/// Writes `bytes` over `target` whole or not at all, with `mode` from its first byte. `as_read` is asked once more, last, with the new file on the disk and before it takes the old one's place:
+/// whether the file is still as it was read here. The agent that saves its own list while a big file is staged, and a copy and the ledger are written, is then not written over (nothing is
+/// written, and the person says it again); what is between that look and the rename is no more than the two calls.
+fn replace_file(target: &Path, bytes: &[u8], mode: u32, as_read: &dyn Fn() -> bool) -> Result<(), String> {
     let io = |error: std::io::Error| format!("cannot write {}: {}", shown(target), crate::io_words::why_at(target, &error));
     if let Some(folder) = target.parent() {
         std::fs::create_dir_all(folder).map_err(io)?;
@@ -494,6 +496,10 @@ fn replace_file(target: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
     if let Err(error) = written {
         let _ = std::fs::remove_file(&staging);
         return Err(io(error));
+    }
+    if !as_read() {
+        let _ = std::fs::remove_file(&staging);
+        return Err(format!("{} changed while it was being written: nothing was written, try again", shown(target)));
     }
     if let Err(error) = crate::os_fs::rename_over(&staging, target) {
         let _ = std::fs::remove_file(&staging);
@@ -926,11 +932,13 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
     // The ledger first: if the file then fails, the ledger is put back, and a crash in between only leaves a record
     // of something that is not there.
     save_ledger(library, &ledger)?;
+    // The file as it was read above, asked again as the very last thing before the new one takes its place (`replace_file`).
+    let as_read = || matches!(read_agent_file_once(&target), Ok(text) if text.as_deref() == now.as_deref());
     let done = match &plan.after {
         // Only the first change to a file that is there keeps a copy of it (`Plan::first`, which is what the dry run says): the text of a
         // file that Cursio made, or has changed before, is Cursio's own, and a copy of it is one that nothing names, reads or takes away.
-        After::Write(text) => put_text(&target, text, &plan.backup, as_saved.as_deref().filter(|_| plan.first)),
-        After::Restore => put_back(&target, &plan.backup, record.as_ref()),
+        After::Write(text) => put_text(&target, text, &plan.backup, as_saved.as_deref().filter(|_| plan.first), &as_read),
+        After::Restore => put_back(&target, &plan.backup, record.as_ref(), &as_read),
         After::Nothing => Ok(()),
     };
     if let Err(why) = done {
@@ -947,14 +955,14 @@ fn write_plan(library: &Library, plan: &Plan) -> Result<(), String> {
 /// (`atomic_file::keep_copy`: whole, with the mode of the file and on the disk before the file is replaced, because a copy that a
 /// crash cut short would stand for the file for good, a copy that is there not being made again), which are the bytes that the ledger's
 /// fingerprint of "the file as it was" was taken from, so that putting the file back from it finds the fingerprint right.
-fn put_text(target: &Path, text: &str, backup: &Path, before: Option<&[u8]>) -> Result<(), String> {
+fn put_text(target: &Path, text: &str, backup: &Path, before: Option<&[u8]>, as_read: &dyn Fn() -> bool) -> Result<(), String> {
     let mut made_copy = false;
     if let Some(before) = before.filter(|_| !backup.exists()) {
         crate::atomic_file::keep_copy(target, backup, before)
             .map_err(|error| format!("cannot keep {} as it is: {}", shown(target), crate::io_words::why(&error)))?;
         made_copy = true;
     }
-    let written = replace_file(target, text.as_bytes(), 0o600);
+    let written = replace_file(target, text.as_bytes(), 0o600, as_read);
     // A file that is refused its new place (it is marked read only, or a program holds it, on Windows) is as it was and the change is not made: the copy that this call made
     // is the copy of a change that did not happen, and nothing names it, reads it or takes it away, so it is not left beside the file (a copy that was there is not touched).
     if written.is_err() && made_copy {
@@ -973,7 +981,7 @@ fn bytes_as_saved(path: &Path, text: &str) -> Vec<u8> {
     }
 }
 
-fn put_back(target: &Path, backup: &Path, record: Option<&FileRec>) -> Result<(), String> {
+fn put_back(target: &Path, backup: &Path, record: Option<&FileRec>, as_read: &dyn Fn() -> bool) -> Result<(), String> {
     let Some(record) = record else { return Err("has no record of what the file was: left alone".to_string()) };
     if record.existed {
         let bytes = std::fs::read(backup).map_err(|error| crate::io_words::cannot("read", shown(backup), &error))?;
@@ -981,7 +989,7 @@ fn put_back(target: &Path, backup: &Path, record: Option<&FileRec>) -> Result<()
             return Err(format!("{} is not the file as it was: left alone", shown(backup)));
         }
         let mode = std::fs::metadata(backup).map(|meta| meta.permissions().mode() & 0o777).unwrap_or(0o600);
-        replace_file(target, &bytes, mode)?;
+        replace_file(target, &bytes, mode, as_read)?;
         if record.backup_ours {
             let _ = std::fs::remove_file(backup);
         }
@@ -1090,6 +1098,8 @@ mod ledger_tests;
 #[cfg(test)]
 mod first_copy_tests;
 #[cfg(test)]
+mod last_look_tests;
+#[cfg(test)]
 mod own_text_tests;
 #[cfg(all(test, windows))]
 mod windows_text_tests;
@@ -1134,7 +1144,7 @@ mod tests {
         let file = dir.join("file");
         std::fs::write(&file, "x").unwrap();
         let inside = file.join("sub").join("mcp.json");
-        let said = replace_file(&inside, b"{}", 0o600).unwrap_err();
+        let said = replace_file(&inside, b"{}", 0o600, &|| true).unwrap_err();
         assert_eq!(said, format!("cannot write {}: part of the path is not a folder", shown(&inside)));
         let _ = std::fs::remove_dir_all(&dir);
     }

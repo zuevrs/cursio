@@ -250,7 +250,7 @@ pub enum Listed {
 pub fn listed_in(agent: Agent, path: &Path) -> Listed {
     // Read as the writers of the list read it (`os_fs::read_text`): the mark that a Windows editor puts in front of a file is not part of its JSON, and a list
     // that the install goes into is not one that this says is not JSON.
-    let text = match crate::os_fs::read_text(path) {
+    let text = match crate::os_fs::read_their_text(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Listed::Not,
         Err(error) => return Listed::Unreadable(crate::io_words::why_at(path, &error)),

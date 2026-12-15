@@ -263,7 +263,7 @@ pub fn run(ask: &Ask, home: &Path, fpath: &[PathBuf], out: &mut dyn Write) -> Ou
 /// The block of `install` in one rc file: looked for, said and taken out. The folders that zsh was told of go into `folders`.
 fn blocks_of_file(ask: &Ask, shell: Shell, home: &Path, file: &Path, folders: &mut Vec<PathBuf>, outcome: &mut Outcome, out: &mut dyn Write) {
     let shown = under(home, &file.display().to_string());
-    let bytes = match std::fs::read(file) {
+    let bytes = match crate::os_fs::read_their_bytes(file) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
         Err(error) => {
@@ -306,7 +306,7 @@ fn blocks_of_file(ask: &Ask, shell: Shell, home: &Path, file: &Path, folders: &m
 /// this one looked) and written back whole, through a link, with the mode it has. How many blocks were cut.
 fn take_block(file: &Path, shell: Shell) -> Result<usize, String> {
     let _turn = crate::install::hold(file);
-    let bytes = std::fs::read(file).map_err(|error| crate::io_words::cannot_at("read", file, &error))?;
+    let bytes = crate::os_fs::read_their_bytes(file).map_err(|error| crate::io_words::cannot_at("read", file, &error))?;
     let blocks = blocks_in(shell, &bytes);
     if blocks.cuts.is_empty() {
         return Ok(0);

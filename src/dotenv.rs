@@ -179,7 +179,7 @@ pub fn write(folder: &Path, file: &str, pairs: &[(String, String)]) -> Result<Wr
         return Err(format!("{file} was not written: {why}"));
     }
     let path = folder.join(file);
-    let before = match crate::os_fs::read_text(&path) {
+    let before = match crate::os_fs::read_their_text(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound => String::new(),
         Err(error) => return Err(format!("{file} could not be read, so it was left as it is: {}", crate::io_words::why(&error))),

@@ -90,7 +90,8 @@ pub fn switch_server(library: &Library, spec: &VendorSpec, file: &Path, name: &s
     if changed {
         save_ledger(library, &ledger)?;
     }
-    if let Err(why) = put_text(&target, &wrote, &backup, first.then_some(as_saved.as_slice())) {
+    let as_read = || matches!(read_agent_file_once(&target), Ok(Some(now)) if now == text);
+    if let Err(why) = put_text(&target, &wrote, &backup, first.then_some(as_saved.as_slice()), &as_read) {
         if changed {
             let _ = save_ledger(library, &old);
         }

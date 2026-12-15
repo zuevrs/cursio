@@ -148,11 +148,13 @@ pub fn set_in_environment(name: &str) -> bool {
     }
 }
 
-/// What a file of the agent's settings or config holds, as JSON: none where there is no such file, it is too large to be the agent's, or it is no JSON. The one
+/// What a file of the agent's settings or config holds, as JSON: none where there is no such file, it is no plain file, it is too large to be the agent's, or it is no JSON. The one
 /// reader of these files, so that none is read twice a different way (`auto_nudge` asks the same files other questions).
 pub(super) fn json_of(path: &Path) -> Option<serde_json::Value> {
-    // A settings file is a few hundred bytes; one that is not is none of the agent's.
-    if std::fs::metadata(path).ok()?.len() > MOST_FILE {
+    // A settings file is a few hundred bytes; one that is not is none of the agent's. A pipe, or a link to a device that has no end, which a project that was cloned may hold in the place of
+    // `.claude/settings.json`, says a size of nothing and is no file: it is not opened, for the bar asks at every frame and a read that never came back would be the window.
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MOST_FILE {
         return None;
     }
     let text = std::fs::read_to_string(path).ok()?;

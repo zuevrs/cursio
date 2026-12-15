@@ -6734,9 +6734,17 @@ fn parse_inline_yaml_map(flow: &str, out: &mut std::collections::BTreeMap<String
     }
 }
 
-fn update_yaml_model_roles(existing: &str, updates: &[(&str, &str)]) -> String {
+/// What is said of a config whose model roles are not in the form that lines can be added to: the roles are not changed, and the file is left as it is.
+const ROLES_NOT_BY_LINES: &str = "has its model roles in a form that Cursio does not rewrite, so nothing was changed; set the role in omp itself";
+
+/// Puts the roles of `updates` into the YAML text of omp's config, line by line: the rest of the file is as it was. A file whose roles are not a block of lines (the whole file is one
+/// `{ ... }`, or `modelRoles` is a scalar, a list, or a `{` that is not closed on its line) is not given lines that omp could not read: that is said and nothing is written.
+fn update_yaml_model_roles(existing: &str, updates: &[(&str, &str)]) -> Result<String, String> {
     if updates.is_empty() {
-        return existing.to_string();
+        return Ok(existing.to_string());
+    }
+    if existing.lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with('#')).is_some_and(|line| line.starts_with(['{', '['])) {
+        return Err(ROLES_NOT_BY_LINES.to_string());
     }
     let mut lines: Vec<String> = existing.lines().map(str::to_string).collect();
     let mut section_idx: Option<usize> = None;
@@ -6755,9 +6763,11 @@ fn update_yaml_model_roles(existing: &str, updates: &[(&str, &str)]) -> String {
     if let Some(sec_start) = section_idx {
         // Check if `modelRoles:` has an inline flow map on the header line.
         let header_clean = strip_yaml_comment(&lines[sec_start]).trim().to_string();
-        if let Some((_, rest)) = split_yaml_key_value(&header_clean)
-            && rest.starts_with('{')
-        {
+        let rest = split_yaml_key_value(&header_clean).map(|(_, rest)| rest).unwrap_or_default();
+        if !rest.is_empty() && !(rest.starts_with('{') && rest.ends_with('}')) {
+            return Err(ROLES_NOT_BY_LINES.to_string());
+        }
+        if rest.starts_with('{') {
             let mut merged = std::collections::BTreeMap::new();
             parse_inline_yaml_map(&rest, &mut merged);
             for &(k, v) in updates {
@@ -6776,7 +6786,7 @@ fn update_yaml_model_roles(existing: &str, updates: &[(&str, &str)]) -> String {
             lines.splice(sec_start..=sec_start, replacement);
             let mut out = lines.join("\n");
             out.push('\n');
-            return out;
+            return Ok(out);
         }
 
         // Find end of the `modelRoles:` block (up to the next indent-0 key).
@@ -6826,7 +6836,7 @@ fn update_yaml_model_roles(existing: &str, updates: &[(&str, &str)]) -> String {
         }
         let mut out = lines.join("\n");
         out.push('\n');
-        out
+        Ok(out)
     } else {
         let mut out = existing.to_string();
         if !out.is_empty() && !out.ends_with('\n') {
@@ -6836,7 +6846,7 @@ fn update_yaml_model_roles(existing: &str, updates: &[(&str, &str)]) -> String {
         for &(role, model) in updates {
             out.push_str(&format!("  {role}: {model}\n"));
         }
-        out
+        Ok(out)
     }
 }
 
@@ -6976,7 +6986,8 @@ impl OmpModelConfig {
 
     pub fn load_from_dir(dir: &std::path::Path) -> Self {
         let path = dir.join("config.yml");
-        match std::fs::read_to_string(path) {
+        // A pipe or a device in the place of the file gives no roles, and is not waited for.
+        match crate::os_fs::read_their_text(&path) {
             Ok(text) => Self::parse(&text),
             Err(_) => Self::default(),
         }
@@ -7024,7 +7035,8 @@ impl OmpModelConfig {
     pub fn set_role_in_dir(dir: &std::path::Path, role: &str, model: &str) -> std::io::Result<Self> {
         let mut updated = String::new();
         crate::install::rewrite_keeping_first(&dir.join("config.yml"), |existing| {
-            updated = update_yaml_model_roles(existing.unwrap_or_default(), &[(role, model)]);
+            // The line ends of a config that has them all the Windows way stay so: the roles are put in by lines, and the rest of the file is not to change.
+            updated = crate::atomic_file::edit_keeping_line_ends(existing.unwrap_or_default(), |lf| update_yaml_model_roles(lf, &[(role, model)]))?;
             Ok(Some(updated.clone()))
         })
         .map_err(std::io::Error::other)?;
@@ -7050,7 +7062,7 @@ impl OmpModelConfig {
                     updates.push((k.as_str(), val.as_str()));
                 }
             }
-            let updated = update_yaml_model_roles(existing, &updates);
+            let updated = crate::atomic_file::edit_keeping_line_ends(existing, |lf| update_yaml_model_roles(lf, &updates))?;
             applied = Some(preset);
             Ok(Some(updated))
         })

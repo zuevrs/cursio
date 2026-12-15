@@ -1200,7 +1200,8 @@ pub(crate) fn grok_command_at(path: &Path, verb: &str, dry: bool) -> (Vec<String
         |text| grok_add(text).map(|done| done.map(|(text, _)| text)),
         |text| grok_remove(text).map(|done| done.map(|(text, _)| text)),
     );
-    let empty = std::fs::read_to_string(path).is_ok_and(|text| parse_json(Some(&text)).is_ok_and(|settings| settings.is_empty()));
+    // The file is read once more here, for every verb: a pipe or a device in its place is not waited for (`os_fs::read_their_text`), as the commands above have told.
+    let empty = crate::os_fs::read_their_text(path).is_ok_and(|text| parse_json(Some(&text)).is_ok_and(|settings| settings.is_empty()));
     if verb == "uninstall" && !dry && told.1.is_none() && empty {
         let _ = std::fs::remove_file(path);
     }

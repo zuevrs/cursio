@@ -834,6 +834,29 @@ pub fn read_text(path: &Path) -> io::Result<String> {
     }
 }
 
+/// `read_text` for a file of another program that Cursio looks at or changes (an agent's settings, the list of its servers, a shell's startup file, an extension in a project's folder). A pipe, a
+/// socket or a device at its place is turned away in words before anything is read: opened for reading, a pipe waits for ever for a program to write to it, and a link to `/dev/zero`, which a
+/// folder of an archive or of a stranger may hold under the name of a settings file, has no end, so that its text fills the memory of the computer (`read_note` and `read_plain` are the same for
+/// what has a size to be told). A folder, a file that is not there and a file that is not text are left to the read, which says each in its own words.
+pub fn read_their_text(path: &Path) -> io::Result<String> {
+    refuse_a_pipe_or_device(path)?;
+    read_text(path)
+}
+
+/// The bytes of a file of another program, as `read_their_text` reads its text: for the file that may be no text at all (a shell's startup file with a letter in Latin-1 in a comment).
+pub fn read_their_bytes(path: &Path) -> io::Result<Vec<u8>> {
+    refuse_a_pipe_or_device(path)?;
+    std::fs::read(path)
+}
+
+/// An error in words when what is at `path` (a link is followed) is neither a file nor a folder; nothing when it is one, or is not there, or cannot be looked at (the read says why).
+pub fn refuse_a_pipe_or_device(path: &Path) -> io::Result<()> {
+    match std::fs::metadata(path) {
+        Ok(meta) if !meta.is_file() && !meta.is_dir() => Err(io::Error::other(tr!("it is not a file or a folder"))),
+        _ => Ok(()),
+    }
+}
+
 /// What a person or a program saved as text, as far as `most` bytes of it, read as Cursio reads text (`read_text`): nothing when it cannot
 /// be read or is not text. For files that someone else made and that may be of any size, as the files of `~/.ssh` are, where a Windows
 /// editor puts a mark in front of the first word and the ssh of Windows reads past it.
@@ -1210,6 +1233,9 @@ mod piped_tests;
 
 #[cfg(test)]
 mod note_tests;
+
+#[cfg(test)]
+mod their_file_tests;
 
 #[cfg(test)]
 mod tests {
