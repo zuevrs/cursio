@@ -750,6 +750,21 @@ fn disk_why(error: &checkpoint::Error) -> Option<String> {
     Some(crate::io_words::why(&std::io::Error::from(kind)))
 }
 
+/// The limit that a refusal names, as `checkpoint::too_many_files` and `too_many_bytes` word it.
+enum Limit<'a> {
+    Files(usize),
+    Size(&'a str),
+}
+
+/// The limit that `what` names (`more than 50000 files`, `more than 2.0 GiB of files`), or none for words of another shape.
+fn limit_of(what: &str) -> Option<Limit<'_>> {
+    let rest = what.strip_prefix("more than ")?;
+    if let Some(size) = rest.strip_suffix(" of files") {
+        return Some(Limit::Size(size));
+    }
+    rest.strip_suffix(" files")?.parse().ok().map(Limit::Files)
+}
+
 /// What the footer of a chat says when checkpoints cannot be made, as a table: the word, why in one sentence, what a person can do, and
 /// what the program said in its own words. One row for each reason that `checkpoint::Error` has (a folder that is not a git repository is
 /// no reason since the shadow store: Cursio keeps the files itself there). `word`, `reason` and `what_to_do` are plain words that a
@@ -782,11 +797,22 @@ pub(super) fn undo_state(error: &checkpoint::Error) -> chat::Quiet {
         // `what` is the limit that was passed, as `more than 50000 files` or `more than 2.0 GiB of files`: which of the two it is says which
         // key of the config file raises it.
         Error::TooBig { what, .. } => {
-            // Two whole sentences, and never the word for how much put into one: a language that inflects it needs both whole.
-            let (key, reason) = if what.ends_with(" of files") {
-                ("checkpoints_max_mib", tr_f!("This folder has {what}, which is too much for undo to keep.", what = what))
-            } else {
-                ("checkpoints_max_files", tr_f!("This folder has {what}, which is too many for undo to keep.", what = what))
+            // Two whole sentences, and never the word for how much put into one: a language that inflects it needs both whole. The number of files or the
+            // size is read out of the words of the refusal (`limit_of`) and put into its sentence anew, so that it has its thousands told apart and the
+            // sentence is in one language; words of another shape are said as they come.
+            let (key, reason) = match limit_of(what) {
+                Some(Limit::Size(size)) => {
+                    ("checkpoints_max_mib", tr_f!("This folder has more than {size} of files, which is too much for undo to keep.", size = size))
+                }
+                Some(Limit::Files(count)) => (
+                    "checkpoints_max_files",
+                    tr_n!(
+                        count,
+                        "This folder has more than {n} file, which is too many for undo to keep.",
+                        "This folder has more than {n} files, which is too many for undo to keep."
+                    ),
+                ),
+                None => ("checkpoints_max_files", tr_f!("This folder has {what}, which is too many for undo to keep.", what = what)),
             };
             (
                 reason,
@@ -1198,7 +1224,8 @@ mod tests {
         assert_eq!(
             words(3),
             (
-                "This folder has more than 50000 files, which is too many for undo to keep.",
+                // Mended to the new fact: the number has its thousands told apart, as every count of the window has.
+                "This folder has more than 50,000 files, which is too many for undo to keep.",
                 "Open the Thread in a smaller folder.",
                 "To keep more, raise checkpoints_max_files in the settings file."
             )

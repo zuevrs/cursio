@@ -291,7 +291,8 @@ Focus pane	Фокус на панель
 No Chromium browser was found on this computer	Браузер на основе Chromium на этом компьютере не найден
 The browser you chose is used: {}	Используется выбранный вами браузер: {}
 This folder has {what}, which is too many for undo to keep.	В этой папке {what}: это слишком много файлов, чтобы отмена могла их сохранить.
-This folder has {what}, which is too much for undo to keep.	В этой папке {what}: это слишком большой объём, чтобы отмена могла его сохранить.
+This folder has more than {size} of files, which is too much for undo to keep.	В этой папке более {size} файлов: это слишком большой объём, чтобы отмена могла его сохранить.
+This folder has more than {n} file, which is too many for undo to keep.	В этой папке более {n} файла: это слишком много, чтобы отмена могла их сохранить.	В этой папке более {n} файлов: это слишком много, чтобы отмена могла их сохранить.	В этой папке более {n} файлов: это слишком много, чтобы отмена могла их сохранить.
 To keep more, raise {key} in the settings file.	Чтобы сохранять больше, увеличьте {key} в файле настроек.
 # The Thread's words that src/chat_ui/tests/language_thread_a.rs reads in Russian, one for each kind of text that had to be put behind the language by hand: a counted noun (src/chat_tools.rs), a sentence with a hole (src/chat_offer.rs) and the text of a const (src/chat_ui/agent_list.rs)
 {n} call	{n} вызов	{n} вызова	{n} вызовов
