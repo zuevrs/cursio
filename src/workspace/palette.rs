@@ -234,6 +234,8 @@ impl Workspace {
                 PaletteEvent::Back => this.palette_back(window, cx),
                 // A row that has a clock was taken out of the paths that were put into a pane before.
                 PaletteEvent::ForgetPath(path) => this.forget_inserted_path(path, palette, cx),
+                // `⇧↵` copied what a row stands for: the window says so, as every other copy does, and `Dismiss` follows.
+                PaletteEvent::Copied => cx.emit(WorkspaceEvent::Tell(tr!("Copied").to_string())),
             },
         )
     }

@@ -4243,6 +4243,8 @@ pub enum PaletteEvent {
     /// In the list of recent paths, the person asked to take the path of this row out of those that were put into a pane before (⌘⌫ on its row): the window forgets it
     /// (`workspace/recent_path_list.rs`).
     ForgetPath(PathBuf),
+    /// `⇧↵` on a row put what the row stands for on the clipboard (`Palette::copy`): the window says that it was copied, and `Dismiss` follows, as the palette goes.
+    Copied,
 }
 
 impl EventEmitter<PaletteEvent> for Palette {}
@@ -5655,11 +5657,12 @@ impl Palette {
         (self.selected, self.rows.len())
     }
 
-    /// ⇧↵: what the row stands for is copied as text, and the palette goes; a row that has no text to copy is run.
+    /// ⇧↵: what the row stands for is copied as text, the window says so (`PaletteEvent::Copied`), and the palette goes; a row that has no text to copy is run.
     fn copy(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         match self.rows.get(at).and_then(|row| row.entry.copy.clone()) {
             Some(text) => {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+                cx.emit(PaletteEvent::Copied);
                 cx.emit(PaletteEvent::Dismiss);
             }
             None => self.run(at, false, false, window, cx),
@@ -8474,6 +8477,9 @@ mod key_take_tests;
 // The character that the AltGr key of a PC types is text in a list of the palette, and no Control-N or Control-P.
 #[cfg(all(test, feature = "offscreen"))]
 mod altgr_tests;
+// `⇧↵` on a row that stands for some text copies it, and the window is told so before it is told that the palette is done.
+#[cfg(all(test, feature = "offscreen"))]
+mod copy_row_tests;
 // `Change cursor style`, the neighbour of `Change cursor blink interval`: its title, the words that find it, and that it has no key and opens the list of the five shapes.
 #[cfg(test)]
 mod cursor_style_tests;

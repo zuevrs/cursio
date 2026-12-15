@@ -159,10 +159,8 @@ impl States {
                     .text_size(px(META))
                     .text_color(dim)
                     .lit_shaped(&theme, Lit::Link)
-                    .child(SharedString::from(tr!(words::COPY_DETAILS)))
-                    .on_click(move |_: &ClickEvent, _, cx| {
-                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone()));
-                    }),
+                    .child(SharedString::from(self.copy_word()))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_details(copied.clone(), cx))),
                 || "chat-ended-copy-details".to_string(),
             );
             let words = named(

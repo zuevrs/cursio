@@ -220,6 +220,9 @@ pub struct States {
     looking: bool,
     /// Whether what the program printed is open under the failure.
     open: bool,
+    /// When `Copy details` was pressed, on the card of a start that failed or on the band of a Thread that ended: the word says `Copied` for a moment after
+    /// (`States::copy_word`).
+    copied: Option<std::time::Instant>,
     _subscriptions: Vec<Subscription>,
     /// Whether the line that installs a program that was not found is shown under the band (see `ended`).
     how: bool,
@@ -261,6 +264,11 @@ fn has_spinner(state: &State) -> bool {
     matches!(state, State::Loading { .. })
 }
 
+/// Whether the word that copies the details still says `Copied`: from the press, for as long as the buttons that copy keep their sign.
+fn says_copied(since: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    since.is_some_and(|since| now.saturating_duration_since(since) < widgets::Dur::CONFIRM)
+}
+
 /// Whether the Thread was asked to go back to a session and is in it still (`States::went_back`).
 fn went_back_in(terminal: &Terminal) -> bool {
     terminal.thread_goes_back_to().is_some_and(|asked| terminal.chat().is_none_or(|log| log.session.as_deref().is_none_or(|told| told == asked)))
@@ -281,6 +289,7 @@ impl States {
             content: None,
             looking: false,
             open: false,
+            copied: None,
             _subscriptions: subscriptions,
             how: false,
             focus: cx.focus_handle(),
@@ -309,6 +318,24 @@ impl States {
 
     pub fn set_age_source(&mut self, source: AgeSource) {
         self.age_source = Some(source);
+    }
+
+    /// `Copy details`, on the card of a start that failed and on the band of a Thread that ended: the words go on the clipboard, and the word says `Copied` for as long as
+    /// the buttons that copy do (`widgets::Dur::CONFIRM`), then goes back by itself.
+    pub(super) fn copy_details(&mut self, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        self.copied = Some(widgets::now());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(widgets::Dur::CONFIRM).await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+    }
+
+    /// What the quiet word that copies the details says now: `Copied` for a moment after the press, and `Copy details` the rest of the time.
+    pub(super) fn copy_word(&self) -> &'static str {
+        if says_copied(self.copied, widgets::now()) { tr!("Copied") } else { tr!(words::COPY_DETAILS) }
     }
 
     /// Whether the resume that is loading reads the whole session again (`cold::cold_resume`): a Claude session that has been quiet for an hour. It is decided
@@ -776,10 +803,8 @@ impl States {
                 .text_size(px(META))
                 .text_color(dim)
                 .lit_shaped(&theme, Lit::Link)
-                .child(SharedString::from(tr!(words::COPY_DETAILS)))
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copy_text.clone()));
-                }),
+                .child(SharedString::from(self.copy_word()))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_details(copy_text.clone(), cx))),
             || "chat-state-copy-details".to_string(),
         );
         let shown = (self.open && !lines.is_empty()).then(|| {
@@ -1129,6 +1154,9 @@ mod language_tests;
 // What a line of a failure's words is read as, and what the card says was being done (b2587).
 #[cfg(test)]
 mod said_plain_tests;
+// The quiet word `Copy details` of the card and of the band says `Copied` for a moment after the press.
+#[cfg(test)]
+mod copy_details_sign_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

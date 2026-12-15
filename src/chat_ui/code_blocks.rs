@@ -1436,6 +1436,7 @@ fn column_block_view(
 /// one row (`said_row`), by the answer that is cut into a row for each block (`said_part_row`) and by what stands in a fold (`fold_view`): the library has a gap for the
 /// paragraphs that it sets itself (`prose_style`) and none that a heading or a list could carry, so Cursio puts the room between its blocks, and a long answer is the same
 /// answer as a short one. (A list is always a block of its own here: `plain_words_blocks` cuts it out of the words, so the library never sets one under a paragraph.)
+/// The numbers are Cursio's own; where they came from is said at `BLOCK_GAP` and the constants beside it.
 pub(super) fn gap_between(above: &SharedBlock, below: &SharedBlock) -> f32 {
     match (above, below) {
         (SharedBlock::Heading(..), _) => HEADING_AFTER,
