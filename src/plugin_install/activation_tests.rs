@@ -285,11 +285,14 @@ fn an_update_writes_no_choice_and_the_host_asks_again_only_for_what_the_update_c
     let scratch = Scratch::new("activation-update");
     let root = scratch.create().to_path_buf();
     let opts = options(&root);
-    // `off` was never turned on; `steady`, `moved` and `bumped` are on and approved. The update writes the program of `off` and `moved` again, and the manifest of `bumped`.
-    let sources: Vec<(&str, PathBuf)> = ["off", "steady", "moved", "bumped"].iter().map(|id| (*id, program_source(&root, id, "#!/bin/sh\necho one\n"))).collect();
+    // `off` was never turned on; `declined` was turned on once and then off, so its approval is still on record; `steady`, `moved` and `bumped` are on and approved.
+    // The update writes the program of `off` and `moved` again, and the manifest of `bumped`.
+    let sources: Vec<(&str, PathBuf)> =
+        ["off", "declined", "steady", "moved", "bumped"].iter().map(|id| (*id, program_source(&root, id, "#!/bin/sh\necho one\n"))).collect();
     for (_, source) in &sources {
         install(source, &opts);
     }
+    approve(&opts, "declined");
     approve(&opts, "steady");
     approve(&opts, "moved");
     let approvals = approve(&opts, "bumped");
@@ -310,13 +313,19 @@ fn an_update_writes_no_choice_and_the_host_asks_again_only_for_what_the_update_c
             (*id, (out.manifest_changed, out.program_changed))
         })
         .collect();
-    assert_eq!(said, BTreeMap::from([("off", (false, true)), ("steady", (false, false)), ("moved", (false, true)), ("bumped", (true, false))]));
+    assert_eq!(
+        said,
+        BTreeMap::from([("off", (false, true)), ("declined", (false, false)), ("steady", (false, false)), ("moved", (false, true)), ("bumped", (true, false))])
+    );
 
     let approvals = ApprovalStore::load(&opts.data_dir);
     assert_eq!(approvals.plugins, before, "an update approves nothing and takes nothing away: the table is as the person left it");
     let (engine, effects) = host_looks(&opts, &on, &approvals);
     assert_eq!(status_of(&engine, "off"), PluginStatus::Off, "a plugin that was off is off after its update, and nothing asks about it");
     assert!(!starts(&effects, "off"));
+    // A turn-off is a choice too: the approval that is still good does not turn the plugin back on, and an update that changed nothing of it does not either.
+    assert_eq!(status_of(&engine, "declined"), PluginStatus::Off, "a plugin that the person turned off stays off through an update");
+    assert!(!starts(&effects, "declined"));
     assert_eq!((status_of(&engine, "steady"), starts(&effects, "steady")), (PluginStatus::Running, true), "an update that changed nothing leaves it as it was");
     for id in ["moved", "bumped"] {
         assert_eq!(status_of(&engine, id), PluginStatus::NeedsApproval, "{id}: what changed after the approval is not approved");

@@ -81,3 +81,16 @@ fn the_turn_on_that_the_window_and_the_command_write_is_the_one_that_holds() {
     let off = apply(&after, &[Change::SetPluginEnabled { id: "mine".to_string(), enabled: false }]).unwrap();
     assert_eq!(on(&off, &[]), ["first"], "{off}");
 }
+
+#[test]
+fn a_turn_on_or_a_turn_off_gives_a_plugin_nothing_and_takes_nothing_from_it() {
+    // What a plugin is given beyond its own folder (the names in `env`, and `watch`) is the person's own line in `[plugin.ID]`: the turn-on that the window and the command write adds none, changes none and takes none away.
+    let granted = "[plugin.mine]\nenv = [\"GITHUB_TOKEN\"]\nwatch = true\n\n[plugin.other]\nenv = [\"LINEAR_API_KEY\"]\n";
+    for text in ["", granted] {
+        let given = Config::parse(text).unwrap().plugin;
+        let turned_on = apply(text, &[Change::SetPluginEnabled { id: "mine".to_string(), enabled: true }]).unwrap();
+        assert_eq!(Config::parse(&turned_on).unwrap().plugin, given, "a turn-on gives and takes nothing: {turned_on}");
+        let turned_off = apply(&turned_on, &[Change::SetPluginEnabled { id: "mine".to_string(), enabled: false }]).unwrap();
+        assert_eq!(Config::parse(&turned_off).unwrap().plugin, given, "nor does a turn-off: {turned_off}");
+    }
+}
