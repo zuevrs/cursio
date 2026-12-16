@@ -16,7 +16,8 @@
 //! as words that stream do. Anything else is a message of its own and whole, so that a few lines alone never stand under a call that came between. What the
 //! agent just said as its own message (Codex says its plan so, and the update may repeat it) is not drawn twice, but a plan that is all that is left of the one
 //! drawn before it, once its first lines were taken out, is no message of the agent's and is drawn. A plan longer than `MOST_CHARS` is cut at the end of a
-//! line, as the plan in a card is, and the cut is said. What the agent says next is a message of its own whether or not it names the message.
+//! line, as the plan in a card is, and the cut is said, once: a plan over the cap that goes on growing is not drawn again for the count in the words that say the cut.
+//! What the agent says next is a message of its own whether or not it names the message.
 
 use super::*;
 
@@ -35,6 +36,8 @@ pub(super) struct Held {
     apart: bool,
     /// Whether what the transcript keeps as the agent's last words is the plan as it was drawn, and not a message that the agent said first.
     own: bool,
+    /// Whether the last words were cut at `MOST_CHARS`, with the cut said at their end.
+    cut: bool,
     /// The plan that a call of this turn saved as a file (`plan_written`): the call and the plan's words, until the end of the turn asks what to do with it (`take_plan_file`).
     file: Option<(String, String)>,
 }
@@ -123,6 +126,15 @@ fn same_words(said: &str, plan: &str, own: bool) -> bool {
     !said.is_empty() && !plan.is_empty() && if own { said == plan } else { said.ends_with(plan.as_str()) }
 }
 
+/// What a plan that was cut at `MOST_CHARS` shows before the words that say the cut (`ask::cut_plan`): what two cuts of one plan have in common, whatever else
+/// the plan has after it now.
+fn head_of_cut(cut: &str) -> &str {
+    match cut.rsplit_once("\n\n\u{2026} ") {
+        Some((head, note)) if note.ends_with(" more line") || note.ends_with(" more lines") => head,
+        _ => cut.strip_suffix('\u{2026}').unwrap_or(cut),
+    }
+}
+
 impl Transcript {
     /// Whether the plan with this id is the one that was drawn last as a document (a removal of it is no removal of steps).
     pub(in crate::acp) fn holds_document(&self, id: Option<&str>) -> bool {
@@ -205,9 +217,14 @@ impl Transcript {
             return Vec::new();
         }
         let id = text(plan, "planId").unwrap_or_default().to_string();
-        let words = super::super::ask::cut_plan(words, MOST_CHARS);
+        let cut_words = super::super::ask::cut_plan(words, MOST_CHARS);
+        let cut = cut_words != words;
+        let words = cut_words;
         let by_message = same_words(&self.said, &words, self.document.own);
-        let same = self.document.last.as_ref().is_some_and(|(was, before)| *was == id && *before == words);
+        // A plan over the cap that still grows shows the same head each time, and only the count in the words that say the cut changes: that is not drawn again.
+        let same = self.document.last.as_ref().is_some_and(|(was, before)| {
+            *was == id && (*before == words || (cut && self.document.cut && head_of_cut(before) == head_of_cut(&words)))
+        });
         if same || by_message {
             self.document.last = Some((id, words));
             return Vec::new();
@@ -227,7 +244,7 @@ impl Transcript {
                 Draw::Said { text: words.clone(), fresh: true }
             }
         };
-        self.document = Held { last: Some((id, words)), open: true, apart: true, own: true, file: self.document.file.take() };
+        self.document = Held { last: Some((id, words)), open: true, apart: true, own: true, cut, file: self.document.file.take() };
         vec![draw]
     }
 

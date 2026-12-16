@@ -563,3 +563,35 @@ fn a_plan_that_takes_the_card_of_its_id_away_is_told_whole() {
     });
     assert_eq!(rows, [ONE.trim_end(), TWO.trim_end()]);
 }
+
+// ---- a plan over the cap that goes on growing
+
+#[test]
+fn a_plan_over_the_cap_that_grows_is_not_drawn_again_for_the_count_in_the_words_that_say_the_cut() {
+    let line = |n: usize| format!("{n:04} {}\n", "x".repeat(94));
+    let upto = |lines: usize| (0..lines).map(line).collect::<String>();
+    let grows = |thread: &mut Thread| {
+        for lines in [590, 600, 610, 620, 630, 640, 640] {
+            thread.hears(plan("p", &upto(lines)));
+        }
+    };
+    let rows = both(grows);
+    // One message: what fits under the cap as it came, and the words that say how many lines are left out as of the first telling over it.
+    assert_eq!(rows.len(), 1, "{} messages", rows.len());
+    assert!(rows[0].starts_with("0000 x") && rows[0].ends_with("\n\n\u{2026} 10 more lines"), "{:?}", &rows[0][rows[0].len() - 40..]);
+    let mut thread = Thread::live();
+    grows(&mut thread);
+    let drawn: usize = thread.told.iter().map(|draw| if let Draw::Said { text, .. } = draw { text.len() } else { 0 }).sum();
+    assert_eq!(drawn, rows[0].len(), "nothing is told twice");
+}
+
+#[test]
+fn a_plan_over_the_cap_that_is_edited_inside_what_is_shown_is_told_whole() {
+    let line = |n: usize| format!("{n:04} {}\n", "x".repeat(94));
+    let upto = |lines: usize| (0..lines).map(line).collect::<String>();
+    let edited = upto(640).replacen("0100 ", "0100!", 1);
+    let rows = both(|thread| {
+        thread.hears(plan("p", &upto(620))).hears(plan("p", &edited));
+    });
+    assert_eq!(rows.len(), 2, "{} messages", rows.len());
+}
