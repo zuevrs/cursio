@@ -102,15 +102,31 @@ fn the_keys_walk_too_and_a_field_that_has_the_keyboard_keeps_them(cx: &mut TestA
     assert_eq!(page(cx, &view), Page::Terminal, "⌘] is Forward");
     key(cx, handle, "cmd-]");
     assert_eq!(page(cx, &view), Page::Terminal, "and at the last page it does nothing");
-    // The search field has the keyboard (⌘F): the keys are its own, and nothing walks.
+    // The search field has the keyboard (⌘F). Mended to the new fact: the walk is the one thing the search does not keep, since ⌘[ and ⌘] are no keys of a line of text and the search is
+    // where Back leaves a person who looks at results, who must be able to go Forward from there.
     key(cx, handle, "cmd-f");
     key(cx, handle, "cmd-[");
-    assert_eq!(page(cx, &view), Page::Terminal, "a field that has the keyboard keeps its keys");
+    assert_eq!(page(cx, &view), Page::General, "⌘[ walks from the search too");
+    key(cx, handle, "cmd-]");
+    assert_eq!(page(cx, &view), Page::Terminal, "and ⌘] brings it back");
     // With the other modifiers it is another key.
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| window.focus(&view.focus, cx))).expect("the window is open");
     key(cx, handle, "cmd-shift-[");
     key(cx, handle, "alt-cmd-[");
     assert_eq!(page(cx, &view), Page::Terminal, "only the bare ⌘[ and ⌘] walk");
+}
+
+#[gpui_kit::test]
+fn a_field_other_than_the_search_keeps_the_walk_keys_for_itself(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = opened(cx);
+    click(cx, handle, "page-computers");
+    assert_eq!(page(cx, &view), Page::Computers);
+    super::keyboard_page::touch(cx, handle, &view, "this-mac-name-field");
+    key(cx, handle, "cmd-[");
+    assert_eq!(page(cx, &view), Page::Computers, "a field keeps its keys: only the search lets the walk through");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| window.focus(&view.focus, cx))).expect("the window is open");
+    key(cx, handle, "cmd-[");
+    assert_eq!(page(cx, &view), Page::General, "and with the keyboard in the window the same key walks");
 }
 
 #[gpui_kit::test]

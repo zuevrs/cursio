@@ -37,11 +37,12 @@ fn a_reader_finds_the_title_and_the_words_over_a_group_as_headings_and_the_card_
     let nodes = found(cx, handle);
     let titles: Vec<&Found> = nodes.iter().filter(|node| node.0 == Role::Heading && node.2.last() == Some(&ElementId::from("settings-page-title"))).collect();
     assert_eq!(titles.len(), 1, "the page has one title to a reader: {nodes:?}");
-    let group = tr!(general_page::HEAD);
+    let group = tr!(general_page::STARTUP_HEAD);
     assert!(nodes.iter().any(|node| node.0 == Role::Heading && node.1 == group), "the words over the first group are a heading: {nodes:?}");
     let list = nodes.iter().find(|node| node.0 == Role::List && node.1 == group).unwrap_or_else(|| panic!("the card under them is a list that they name: {nodes:?}"));
     let items = nodes.iter().filter(|node| node.0 == Role::ListItem && node.2.len() > list.2.len() && node.2.starts_with(&list.2)).count();
-    assert!(items >= 3, "each row of the card is an item of that list, and the group has more than two rows: {items} in {nodes:?}");
+    // Mended to the new fact (General is cut in groups that have one thing to say each): the first group has two rows, so the card is a list of two items and not of more.
+    assert!(items >= 2, "each row of the card is an item of that list, and the group has two rows: {items} in {nodes:?}");
 }
 
 #[gpui_kit::test]

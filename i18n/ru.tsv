@@ -562,6 +562,16 @@ Menu bar only	Только меню
 Menu bar only hides the Dock icon while the window is closed	Только в строке меню: значок в Dock скрыт, пока окно закрыто
 App icon artwork	Рисунок значка приложения
 Startup	При запуске
+Language & icon	Язык и значок
+Confirmations & privacy	Подтверждения и приватность
+Changed ({n})	Изменено ({n})
+Undone: {name}	Отменено: {name}
+Not undone, the file says something else now: {name}	Не отменено: в файле уже другое значение ({name})
+Nothing to undo: {name}	Нечего отменять: {name}
+{name} was not undone: {why}	{name}: отмена не сохранилась: {why}
+{name}: {from} → {to}	{name}: {from} → {to}
+{what} (+{n} more)	{what} (ещё {n})
+The file says something else now	В файле сейчас другое значение
 Open at login	Открывать при входе
 Window on launch	Окно при запуске
 Off starts without a window; the icon or shortcut opens it	Выкл.: старт без окна; его откроет значок или сочетание клавиш
@@ -10072,7 +10082,6 @@ While working	Во время работы
 While you read an answer, a card at the top shows the message it answers.	Пока вы читаете ответ, карточка вверху показывает сообщение, на которое он отвечает.
 Your agents	Ваши агенты
 Sounds	Звуки
-App	Приложение
 # Two English names of one command stand in the window (the palette's `Point at the screen` and the row `Point at screen`): a Russian text shared by two names would be given back as itself
 # by `i18n::source`, and the row would lose the English name that a script presses it by. The row's text has the non-breaking space that Russian puts after «на» anyway.
 Point at screen	Указать на экран

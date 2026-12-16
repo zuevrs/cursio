@@ -4,28 +4,30 @@
 //! Mended to the NEW fact (b3176, his A1065a): the row of the menu bar icon is `Show app icon` on a Mac now, a choice of three words in place of the switch, so the second row is
 //! titled so and its control is the first word of the three (`app_icon_row.rs` holds the row; a PC keeps the switch).
 
+use super::mac_only_rows::PretendWindows;
 use super::welcome_settings::narrow;
 use super::*;
 
 /// The four rows, in the order General draws them.
 const THE_FOUR: [&str; 4] = ["New tab opens", "Show app icon", "Open at login", "Keep awake"];
 
-/// The rows that General draws now, in the order the page has them. Mended to the NEW fact (the page in the calm shape): six rows stand in two sections, after the line of the updates (`Open at login` and
-/// `Window on launch` first, then `New tab opens`, `Display language`, the icon and `Keep awake`) and the six that a person sets once are behind `More`: `Trackpad gestures`, `App icon artwork`, `Hide
-/// private info` and the three `Ask before` rows. MENDED again (the page is cut in two sections): the two rows of a start come before the four of the app, and the table of the search is in that order too.
+/// The rows that General draws now, in the order the page has them. Mended to the NEW fact (the page in the calm shape): six rows stand in groups, after the line of the updates, and the six that a
+/// person sets once are behind folds: the three `Ask before` rows and `Hide private info`, then `Trackpad gestures` and `App icon artwork`. MENDED again (the page is cut in four groups, `Startup`,
+/// `Window`, `New tab` and `Language & icon`): the sleep of the Mac stands with the login item, under `Startup`, the window of the launch has a group of its own, and the privacy rows have a fold of their own
+/// (the questions, then the mask for a screen share) before the one of the rows that are set once.
 const GENERAL: [&str; 12] = [
     "Open at login",
+    "Keep awake",
     "Window on launch",
     "New tab opens",
     "Display language",
     "Show app icon",
-    "Keep awake",
-    "Trackpad gestures",
-    "App icon artwork",
-    "Hide private info",
     "Ask before closing",
     "Ask before unpinning",
     "Ask before archiving",
+    "Hide private info",
+    "Trackpad gestures",
+    "App icon artwork",
 ];
 
 /// What a script presses for each of them, and none is a name that Appearance still draws.
@@ -62,17 +64,17 @@ fn the_settings_open_on_general_so_that_going_there_is_no_visit_and_going_to_app
 // MENDED to the new fact (`pack_wv_set_sound_keys_1122`, item 5): General has a second card after the four, `Ask first` (`ask_first_rows.rs`), so the four are the first four rows and no
 // longer the only ones.
 #[gpui_kit::test]
-fn general_has_six_rows_under_app_after_the_updates_line_and_what_is_set_once_behind_more(cx: &mut TestAppContext) {
+fn general_has_six_rows_in_four_groups_after_the_updates_line_and_what_is_set_once_behind_folds(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (titles, head) = rows_of(cx, handle, &view, Page::General);
-    // Mended to the new fact (the page in the calm shape): the rows that a person sets once are behind `More`, after the six. MENDED again (the page is cut in two sections): the word over the first of
-    // them is `Startup` (the second, `App`, is held by the test of the sections below).
+    // Mended to the new fact (the page in the calm shape): the rows that a person sets once are behind folds, after the six. MENDED again (the page is cut in four groups): the word over the first of
+    // them is `Startup` (the other three are held by the test of the groups below).
     assert_eq!(head, Some("Startup"), "the word over the first rows");
     // Mended to the new fact (his A1062f): the row `Display language` stands after the four, in the same group.
     // MENDED to the new fact (`hide_private`, his screen share): the switch `Hide private info` is the last row of that group, after the language.
     // MENDED to the new fact (the Updates page): the rows of the Software Update card went to the page `Updates`, and the one line that points to it is a pointer, no row, so the rows of `GENERAL`
     // are the first rows.
-    assert_eq!(titles[..GENERAL.len()], GENERAL, "the rows of General, in the order the page has them: six, and behind More the six that are set once");
+    assert_eq!(titles[..GENERAL.len()], GENERAL, "the rows of General, in the order the page has them: six, and behind the folds the six that are set once");
     // Each control is drawn and named as it was, so that a script presses what it pressed.
     let boxes = drawn(cx, handle);
     assert!(boxes.has("link-updates"), "and the line `Updates` that opens the page is on it: {:?}", boxes.0.keys().collect::<Vec<_>>());
@@ -104,17 +106,31 @@ fn sections_of_general(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &
     .expect("the window is open")
 }
 
+// MENDED to the new fact (the page is cut in four groups, `Startup`, `Window`, `New tab` and `Language & icon`): what Cursio does when it starts, whether its window shows, what a new tab is and the words
+// and the icon of the app are a group each, and each has a word of its own.
 #[gpui_kit::test]
-fn the_two_rows_of_a_start_have_a_section_of_their_own_and_the_four_that_follow_have_the_next(cx: &mut TestAppContext) {
+fn startup_the_window_the_new_tab_and_the_language_and_icon_are_groups_of_their_own(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let sections = sections_of_general(cx, handle, &view);
     let rows: Vec<&[&str]> = sections.iter().map(|(_, rows)| rows.as_slice()).collect();
     assert_eq!(
         rows,
-        [&["Open at login", "Window on launch"][..], &["New tab opens", "Display language", "Show app icon", "Keep awake"][..]],
-        "what is done when Cursio starts is one section and what the app is while it runs the next: {sections:?}"
+        [&["Open at login", "Keep awake"][..], &["Window on launch"][..], &["New tab opens"][..], &["Display language", "Show app icon"][..]],
+        "what is done when Cursio starts, whether its window shows, what a new tab is and the words and the icon are a group each: {sections:?}"
     );
-    assert!(sections[0].0 != sections[1].0, "each section has a word of its own: {sections:?}");
+    let words: Vec<&str> = sections.iter().map(|(word, _)| *word).collect();
+    assert_eq!(words, ["Startup", "Window", "New tab", "Language & icon"], "each group has a word of its own");
+}
+
+// A PC always shows its window when the program starts (`mac_only::ABSENT`), so the group of that row is not drawn at all and no word stands over nothing.
+#[gpui_kit::test]
+fn a_pc_has_no_group_for_the_window_of_a_launch(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    let _windows = PretendWindows::on();
+    let sections = sections_of_general(cx, handle, &view);
+    let words: Vec<&str> = sections.iter().map(|(word, _)| *word).collect();
+    assert_eq!(words, ["Startup", "New tab", "Language & icon"], "the window of the launch is a Mac's own: {sections:?}");
+    assert!(sections.iter().all(|(_, rows)| !rows.is_empty()), "no word stands over nothing: {sections:?}");
 }
 
 #[gpui_kit::test]

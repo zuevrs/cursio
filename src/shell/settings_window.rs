@@ -34,6 +34,35 @@ pub(crate) fn is_settings(window: WindowId, cx: &App) -> bool {
     open_handle(cx).is_some_and(|handle| handle.window_id() == window)
 }
 
+/// The text of the settings file as it is now, empty where there is none: what the list of a visit's changes is told around a save (`Shell::write_changes`).
+pub(super) fn file_text() -> String {
+    crate::os_fs::read_text(&config::config_path()).unwrap_or_default()
+}
+
+thread_local! {
+    /// The view of the settings whose event the shell is handling, while it does: a save made then is that view's own choice (or its Undo), and the view is told of it (`Shell::write_changes`).
+    static ASKING: std::cell::RefCell<Option<Entity<SettingsView>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What `asking` hands back: when it goes, the view that was asking before is the one again.
+pub(super) struct Asking(Option<Entity<SettingsView>>);
+
+/// The shell begins to handle an event of this view of the settings.
+pub(super) fn asking(view: &Entity<SettingsView>) -> Asking {
+    Asking(ASKING.with(|asking| asking.replace(Some(view.clone()))))
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        ASKING.with(|asking| *asking.borrow_mut() = self.0.take());
+    }
+}
+
+/// The view whose event is being handled, if one is.
+pub(super) fn asked() -> Option<Entity<SettingsView>> {
+    ASKING.with(|asking| asking.borrow().clone())
+}
+
 /// The settings window, while it is open.
 pub(crate) fn open_handle(cx: &App) -> Option<AnyWindowHandle> {
     cx.try_global::<Placed>().and_then(|placed| placed.0)
@@ -409,6 +438,8 @@ impl Shell {
         let Some(open) = self.settings_window.take() else { return false };
         // What was typed in a text area and not yet kept (the keyboard was still in it) is written when the window has gone: a window that is dropped says nothing of the keyboard leaving.
         let owed = open.view.read(cx).typed_picks(cx);
+        // The visit is over: the list of what it changed goes with it, and is no part of what the next opening is given (`SettingsMemory`).
+        open.view.update(cx, |view, cx| view.leave_visit(cx));
         if let Some(kept) = SettingsMemory::of(open.view.read(cx), cx) {
             self.settings_memory = Some(kept);
         }

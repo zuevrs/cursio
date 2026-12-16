@@ -132,6 +132,10 @@ mod lit_row;
 mod selection_rows;
 mod theme_pair;
 mod visits;
+// Where the keyboard is when a key took the person to a row, and what a reader is told of it (`arrival.rs`).
+mod arrival;
+// What this visit has changed, with the strip and the tray that show it and take it back (`changed.rs`).
+mod changed;
 // What a person keeps of the settings from one opening to the next: where the page was scrolled to, the words of the search, the folds that were open, `This project`.
 mod memory;
 pub use memory::SettingsMemory;
@@ -373,6 +377,9 @@ pub enum SettingsEvent {
     /// The row `Session server` of the page `Updates` asked its own question and was told yes: the same end as `QuitAndEnd`, and where the window can open Cursio again it does, once the panes ended
     /// (`Shell::reopen`; the question and the button say whether it can, `SettingsView::set_opens_again`).
     EndAndOpenAgain,
+    /// An Undo of a change that this visit made (`changed.rs`): the changes that put the setting back. The window writes them by the save that every change goes through, and tells the settings
+    /// window of them as of any other (`Shell::write_changes`).
+    Restore(Vec<crate::config_edit::Change>),
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -971,7 +978,16 @@ fn advanced_set(page: Page, config: &Config, limits_on: bool) -> Vec<&'static st
         Page::Terminal => terminal_folds::folds_set(config),
         Page::Appearance => appearance_folds::folds_set(config),
         Page::Shortcuts => keyboard_page::folds_set(config),
-        Page::General if long_pages::general_more_is_set(config) => vec![general_page::MORE_ID],
+        Page::General => {
+            let mut open = Vec::new();
+            if long_pages::general_privacy_is_set(config) {
+                open.push(general_page::PRIVACY_ID);
+            }
+            if long_pages::general_more_is_set(config) {
+                open.push(general_page::MORE_ID);
+            }
+            open
+        }
         Page::Dictation if long_pages::dictation_more_is_set(config) => vec![dictation_page::MORE_ID],
         Page::Rail if long_pages::rail_more_is_set(config) => vec![rail_page::MORE_ID],
         Page::Notifications => long_pages::notifications_folds_set(config),
@@ -1454,8 +1470,12 @@ pub struct SettingsView {
     selection: selection_rows::Fields,
     /// The fields of the blocks that stand beside the rows of a page: the prefix of the branch of a new Task (`row_fields`).
     fields: row_fields::Fields,
-    /// The pages that were visited, to walk back and forward over (`visits.rs`): the two buttons at the left of the head, ⌘[ and ⌘].
+    /// The places that were visited, to walk back and forward over (`visits.rs`): the two buttons at the left of the head, ⌘[ and ⌘].
     visits: visits::Visits,
+    /// The row that a key took the keyboard to (`arrival.rs`).
+    arrival: arrival::Arrival,
+    /// What this visit has changed, and how it is shown and taken back (`changed.rs`). Never kept for the next opening.
+    changed: changed::Visit,
     /// The field of the Terminal page's block `Terminal command` (`terminal_command_row.rs`, the key `terminal_command`).
     terminal_command: Entity<Field>,
     /// The field of the Computers page's block `Name this Mac` (`this_mac_name_row.rs`, the key `this_mac_name`).
@@ -1675,6 +1695,8 @@ impl SettingsView {
             selection,
             fields,
             visits: visits::Visits::new(initial_page),
+            arrival: arrival::Arrival::default(),
+            changed: changed::Visit::default(),
             terminal_command,
             this_mac_name,
             worktree_commands,
@@ -1755,6 +1777,7 @@ impl SettingsView {
         let agent_changed = (self.config.ssh_agent, &self.config.ssh_agent_path, &self.config.machines) != (config.ssh_agent, &config.ssh_agent_path, &config.machines);
         let before = self.groups_set(self.page);
         self.config = config.clone();
+        self.changes_seen();
         // Words that the file says now are not owed to a draft any more.
         self.typed_kept_later(cx);
         self.absent = row_reset::absent_keys(config);
@@ -1849,23 +1872,21 @@ impl SettingsView {
     /// A page open at one of its rows, which is lit for a moment where it is, as `open_result` does for a row that was picked from what a search
     /// found: the doors of the palette's commands that change one setting.
     fn show_row(&mut self, page: Page, title: &'static str, window: &mut Window, cx: &mut Context<Self>) {
-        self.go(page, window, cx);
-        // Agents is more than one page: the one that has the row is the one that stands when it is lit.
+        self.go_to_row(page, title, None, "", window, cx);
+    }
+
+    /// THE way to a row, the one that what a search found, a line of the palette and a link all take: the page opens with the row as a part of the place (Back comes to where the person was,
+    /// Forward to the row), the part of the page that holds it stands (Agents is more than one page: the one that has the row is the one that stands when it is lit; the computer whose
+    /// row has what was typed behind it is open; the group of advanced settings is open) and the row is lit where it stands. `typed` is what was typed in the search, in lower case: it says
+    /// whether the row that holds the hit is to be open.
+    fn go_to_row(&mut self, page: Page, title: &'static str, group: Option<&'static str>, typed: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_to(page, visits::Way::Row(title), window, cx);
+        self.open_the_computer_behind(page, title, typed);
         if page == Page::Agents {
             self.agent_page_for_row(title, window, cx);
         }
-        window.focus(&self.focus, cx);
-        self.flash_epoch = self.flash_epoch.wrapping_add(1);
-        let epoch = self.flash_epoch;
-        self.flash = Some(Flash::new(page, title, epoch));
-        self._flash_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(FLASH).await;
-            let _ = this.update(cx, |this, cx| {
-                this.flash = None;
-                cx.notify();
-            });
-        }));
-        cx.notify();
+        self.expanded_advanced.extend(group);
+        self.light_row(page, title, window, cx);
     }
 
     /// The page of the schedules (the bar's popover goes here for what it cannot do): with the empty form open (`NEW_FORM`), or the form
@@ -1886,8 +1907,21 @@ impl SettingsView {
 
     /// Opens a page, and puts what was searched for away.
     fn go(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.go_to(page, visits::Way::Page, window, cx);
+    }
+
+    /// `go` for a way of coming that the walk over the places knows (`visits.rs`): a row of the page that a search or a door named (it is a part of the place), or Back and Forward, which
+    /// put the place back as it was left once the page is open.
+    fn go_to(&mut self, page: Page, way: visits::Way, window: &mut Window, cx: &mut Context<Self>) {
         // The Accounts page and the Subscriptions page are parts of the cards on the page of the agents: a door that opens one of them (a palette row, the line of the `...` menu, a script) opens that page.
         let page = agent_card::landing(page);
+        // How the place stands is written down before anything of it is put away: the search, the line the keyboard is on, the scroll. A walk has written it before it moved.
+        if !matches!(way, visits::Way::Walk(_)) {
+            self.keep_place(cx);
+        }
+        // The keyboard was brought to a row of the page that is left; a jump that a key made brings it to its row again after this (`light_row`).
+        let was_on_the_row = self.arrival.has_keyboard(window);
+        self.arrival.leave();
         if self.recording.is_some() {
             self.stop_recording(cx);
         }
@@ -1898,7 +1932,15 @@ impl SettingsView {
         // A page behind the line `Advanced` is shown with its line open.
         self.pages_advanced = calm::fold_open_for(page, self.pages_advanced);
         // A page that Back or Forward walked to is the one the list stands on, so it is no new visit.
-        self.visits.visit(page);
+        match &way {
+            visits::Way::Page => {
+                self.visits.arrive(page, None);
+            }
+            visits::Way::Row(title) => {
+                self.visits.arrive(page, Some(*title));
+            }
+            visits::Way::Walk(_) => {}
+        }
         self.pages_follow.set(true);
         if page.listed() && !self.sheet {
             set_last_page_idx(Page::ALL.iter().position(|known| *known == page).unwrap_or(0));
@@ -1961,8 +2003,22 @@ impl SettingsView {
         // The page of this PC looks at it at once and again while it is open; any other page lets the timer go.
         self.sync_pc_setup_polling(cx);
         self.open_what_is_set(page);
-        self.search.update(cx, |field, cx| field.clear(window, cx));
+        // The box of that row is not drawn on the page that comes: the keyboard goes back to the window, so that its keys (⌘[ and ⌘] among them) go on reaching it. A walk to results moves it on.
+        if was_on_the_row {
+            window.focus(&self.focus, cx);
+        }
+        if matches!(way, visits::Way::Walk(_)) {
+            // A walk puts the search back as it was left (`restore_place`): the words that are put away here are no new search, so nothing is announced that would send the keyboard back to the first result.
+            self.search.update(cx, |field, cx| field.preset("", window, cx));
+            self.cursor = 0;
+        } else {
+            self.search.update(cx, |field, cx| field.clear(window, cx));
+        }
         self.scroll.set_offset(point(px(0.0), px(0.0)));
+        // A place that the walk came to is put back as it was left: its part of the page, its search, the row that was gone to, how far it was scrolled.
+        if let visits::Way::Walk(place) = &way {
+            self.restore_place(place, window, cx);
+        }
         cx.notify();
     }
 
@@ -2051,6 +2107,7 @@ impl SettingsView {
 
     /// A change could not be made; this says why.
     pub fn fail(&mut self, problem: String, cx: &mut Context<Self>) {
+        self.changed_failed(&problem, cx);
         self.problem = Some(problem);
         cx.notify();
     }
@@ -2267,6 +2324,7 @@ impl SettingsView {
             + &self.diagnostics_describe()
             + &self.accounts_page_describe()
             + &self.pc_setup_describe()
+            + &self.changed_describe()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3064,6 +3122,8 @@ impl SettingsView {
                     // open is back, and the keyboard with it.
                     self.search.update(cx, |field, cx| field.clear(window, cx));
                     window.focus(&self.focus, cx);
+                } else if self.changed_escape(cx) {
+                    // The tray of this visit's changes, or what an Undo said, was put away.
                 } else if self.customize_escape(window, cx) {
                     // Something of the Customize page was put away: the words in its search, the menu of places, the form, the open row.
                 } else if self.close_tools_panel(window, cx) {
@@ -3186,7 +3246,10 @@ impl SettingsView {
             }
             // What was found: the arrows move through it and Return goes to the row; with nothing found it has nothing to say.
             "enter" if in_search => {
+                // A jump that a key made brings the keyboard to the row it lands on (`arrival.rs`).
+                self.arrival.armed = true;
                 self.open_result(self.cursor, window, cx);
+                self.arrival.armed = false;
                 cx.stop_propagation();
             }
             "down" | "up" if in_search && !self.results_shown.is_empty() => {
@@ -3194,12 +3257,11 @@ impl SettingsView {
                 cx.stop_propagation();
             }
             // Back and Forward over the pages that were visited, as the keys of a browser's history are (`visits.rs`). Only the bare keys, and
-            // not while a field has the keyboard: a field keeps its keys. In the main window these two keys are Previous and Next pane; this
-            // window has none of those, so nothing is taken from anyone.
-            key if !in_field && visits::walk_of(crate::keymap::windows::windows_keys(), key, held).is_some() => {
-                match visits::walk_of(crate::keymap::windows::windows_keys(), key, held) {
-                    Some(visits::Walk::Back) => self.visit_back(window, cx),
-                    _ => self.visit_forward(window, cx),
+            // not while a field has the keyboard: a field keeps its keys, except the search, which is where Back leaves a person who looks at results (these are no keys of a line of
+            // text). In the main window these two keys are Previous and Next pane; this window has none of those, so nothing is taken from anyone.
+            key if (!in_field || in_search) && visits::walk_of(crate::keymap::windows::windows_keys(), key, held).is_some() => {
+                if let Some(walk) = visits::walk_of(crate::keymap::windows::windows_keys(), key, held) {
+                    self.walk_by_key(walk, window, cx);
                 }
                 cx.stop_propagation();
             }
@@ -3435,11 +3497,17 @@ impl SettingsView {
         }
         if listed {
             let this = cx.entity();
-            // A press on a row picks its word, the one that is chosen too, as a press on a word of the track always did.
+            let shown = labels.clone();
+            // A press on a row picks its word, the one that is chosen too, as a press on a word of the track always did. The words that the row shows for the two are told to the list of the
+            // changes of the visit (`pick_said`), which says them where it says the setting.
             let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
                 if let Some(value) = values.get(at) {
                     let pick = pick(value.clone());
-                    this.update(cx, |this, cx| this.pick(pick, cx));
+                    let said = (chosen.and_then(|was| shown.get(was).cloned()), shown.get(at).cloned());
+                    this.update(cx, |this, cx| match said {
+                        (was, Some(now)) => this.pick_said(pick, was, now, cx),
+                        (_, None) => this.pick(pick, cx),
+                    });
                 }
             };
             let select = controls::select(id, labels, chosen, self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop(id, cx));
@@ -3467,10 +3535,15 @@ impl SettingsView {
         // One stop of the Tab key for the whole row: the arrows choose inside it.
         let keyed = values.clone();
         let this = cx.entity();
+        let shown = labels.clone();
         let bar = controls::words_track(id, words, chosen, theme, move |at, _, cx| {
             if let Some(value) = values.get(at) {
                 let pick = pick(value.clone());
-                this.update(cx, |this, cx| this.pick(pick, cx));
+                let said = (chosen.and_then(|was| shown.get(was).cloned()), shown.get(at).cloned());
+                this.update(cx, |this, cx| match said {
+                    (was, Some(now)) => this.pick_said(pick, was, now, cx),
+                    (_, None) => this.pick(pick, cx),
+                });
             }
         });
         let track = div().flex_none().child(self.stop_of(
@@ -3481,7 +3554,11 @@ impl SettingsView {
                     return false;
                 };
                 if let Some(value) = keyed.get(to).filter(|_| Some(to) != chosen) {
-                    this.pick(pick(value.clone()), cx);
+                    let asked = pick(value.clone());
+                    match labels.get(to).cloned() {
+                        Some(now) => this.pick_said(asked, chosen.and_then(|was| labels.get(was).cloned()), now, cx),
+                        None => this.pick(asked, cx),
+                    }
                 }
                 true
             },
@@ -3824,7 +3901,9 @@ impl SettingsView {
                 Item::Row(row) => {
                     let lit = self.lit_at(row.title, lit_in);
                     let calm = row.calm;
-                    let line = self.row_line(row, lit);
+                    let title = row.title;
+                    // The row that a key took the keyboard to stands in the box that has it (`arrival.rs`); every other row is as it was.
+                    let line = self.anchored(self.page, title, self.row_line(row, lit));
                     if calm && placed > 0 {
                         div().w_full().flex_none().relative().child(calm::rule(&self.theme)).child(line).into_any_element()
                     } else {
@@ -4694,7 +4773,7 @@ impl SettingsView {
             Page::General => {
                 // The line that points to the Updates page opens the page and is no setting, so a search does not list it; the rows that follow it are the page's own.
                 let mut rows = Vec::new();
-                let more = Some(general_page::MORE_ID);
+                let (sure, more) = (Some(general_page::PRIVACY_ID), Some(general_page::MORE_ID));
                 rows.extend([
                     (
                         tr!("Open at login"),
@@ -4702,6 +4781,7 @@ impl SettingsView {
                         login_item::login_item_words(),
                         None,
                     ),
+                    (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),
                     (tr!("Window on launch"), tr!(general_page::LAUNCH_ABOUT).to_string(), general_page::LAUNCH_WORDS, None),
                     (tr!("New tab opens"), new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
                     (tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT).to_string(), page_words::LANGUAGE_WORDS, None),
@@ -4710,13 +4790,14 @@ impl SettingsView {
                         let (title, about, words) = general_page::icon_row_words();
                         (title, about.to_string(), words, None)
                     },
-                    (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),
+                ]);
+                // The three questions, behind a fold (`ask_first.rs`), and the mask for a screen share after them in the same fold, as the page has them; then the rows of `More`.
+                rows.extend(ask_first::planned().into_iter().map(|(title, about, words, _)| (title, about, words, sure)));
+                rows.push((tr!("Hide private info"), tr!(general_page::HIDE_PRIVATE_ABOUT).to_string(), general_page::HIDE_PRIVATE_WORDS, sure));
+                rows.extend([
                     (tr!("Trackpad gestures"), tr!(general_page::GESTURES_ABOUT).to_string(), general_page::GESTURES_WORDS, more),
                     (tr!("App icon artwork"), general_page::app_icon_art_about().to_string(), general_page::APP_ICON_ART_WORDS, more),
-                    (tr!("Hide private info"), tr!(general_page::HIDE_PRIVATE_ABOUT).to_string(), general_page::HIDE_PRIVATE_WORDS, more),
                 ]);
-                // The three questions that follow them, behind the same fold (`ask_first.rs`).
-                rows.extend(ask_first::planned().into_iter().map(|(title, about, words, _)| (title, about, words, more)));
                 rows
             }
             Page::Appearance => {
@@ -5529,29 +5610,35 @@ impl SettingsView {
         let Some(&(page, title, group)) = self.results_shown.get(at) else { return };
         // A family of commands that was found as one goes to the first of them.
         let title = if page == Page::Shortcuts { keyboard_page::first_of_family(title).unwrap_or(title) } else { title };
-        // What was typed, before the page puts the search away: it says whether the row that holds the hit is to be open.
+        // What was typed, before the page puts the search away: it says whether the row that holds the hit is to be open. What was found in a group of advanced settings is shown there,
+        // so the group is open.
         let typed = self.search.read(cx).text().to_lowercase();
-        self.go(page, window, cx);
-        self.open_the_computer_behind(page, title, &typed);
-        // Agents is more than one page: the one that has the row is the one that stands when it is lit.
-        if page == Page::Agents {
-            self.agent_page_for_row(title, window, cx);
-        }
-        // What was found in a group of advanced settings is shown there, so the group is open.
-        self.expanded_advanced.extend(group);
-        self.light_row(page, title, window, cx);
+        self.go_to_row(page, title, group, &typed, window, cx);
     }
 
-    /// The row called `title` of `page`, which is open, is lit for a moment where it stands (a search that was gone to and a link both end here), and the keyboard is the window's.
+    /// The row called `title` of `page`, which is open, is lit for a moment where it stands (a search that was gone to, a door of the palette and a link all end here), and the keyboard is the
+    /// window's, or the row's where a key made the jump (`arrive_by_key`).
     fn light_row(&mut self, page: Page, title: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        self.arrive_by_key(page, title, cx);
+        self.flash_row(page, title, false, cx);
+    }
+
+    /// The row is lit now, and for `FLASH` after it. A row that the walk over the places put back (`still`) is lit where the person left the page: the page is not taken to it again.
+    pub(super) fn flash_row(&mut self, page: Page, title: &'static str, still: bool, cx: &mut Context<Self>) {
         self.flash_epoch = self.flash_epoch.wrapping_add(1);
         let epoch = self.flash_epoch;
-        self.flash = Some(Flash::new(page, title, epoch));
+        let flash = Flash::new(page, title, epoch);
+        if still {
+            flash.scrolled.set(SCROLLS);
+        }
+        self.flash = Some(flash);
         self._flash_task = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(FLASH).await;
             let _ = this.update(cx, |this, cx| {
                 this.flash = None;
+                // What a reader was told of the row goes with its light, so that the same row found again is announced again.
+                this.arrival.told = None;
                 cx.notify();
             });
         }));
@@ -6041,6 +6128,7 @@ impl Render for SettingsView {
         probe::forget();
         let theme = self.theme;
         self.note_keyboard(window, cx);
+        self.arrival_ring(window);
         // What holds the panes, and how that server stands with turning into this build, as the window's session says it now (`About::read_server_again`); a wait that is on has a timer that draws it again when it ends.
         let wait_left = self.about.read_server_again();
         self.watch_the_server_wait(wait_left, cx);
@@ -6169,6 +6257,8 @@ impl Render for SettingsView {
 
         // A control that a door put the keyboard in: the page is taken to it once it is drawn, if it is not in sight.
         self.follow_bring(cx);
+        // The row that a key took the person to has the keyboard once a frame has drawn it.
+        self.arrival_follow(window, cx);
 
         let head = self.page_head(shape, HeadWords { title, about: &about, lead }, visit_buttons, extra, cx);
 
@@ -6208,7 +6298,11 @@ impl Render for SettingsView {
             })
             .child(named(widgets::scrolling(body, &self.scroll).child(head_edge::head_edge(self.scroll.clone(), &theme, true)), || "settings-body".to_string()))
             // The foot of the form of an Automation does not scroll away: Save and Cancel stay in sight under a long form (build171, f1).
-            .children(if self.page == Page::Schedules && !searching { self.schedule_foot(extra, cx) } else { None });
+            .children(if self.page == Page::Schedules && !searching { self.schedule_foot(extra, cx) } else { None })
+            // What this visit has changed, with Undo: nothing while it has changed nothing (`changed.rs`).
+            .children(self.changed_strip(extra, cx))
+            // What a reader is told when a key took the person to a row (`arrival.rs`): no box of the window, nothing for anyone who has no reader.
+            .children(self.arrival_status());
         if self.sheet {
             return self.sheet_over_the_window(column, shape, cx).into_any_element();
         }

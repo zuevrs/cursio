@@ -52,11 +52,11 @@ impl SettingsView {
     /// open. Whether `text` was a link.
     pub fn show_link(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(link) = parse(text) else { return false };
-        self.go(link.page, window, cx);
         let row = link.row.and_then(|row| self.searchable_of(link.page).into_iter().find(|(title, ..)| anchor(title) == row));
-        if let Some((title, _, _, group)) = row {
-            self.expanded_advanced.extend(group);
-            self.light_row(link.page, title, window, cx);
+        match row {
+            // The way that a search and a door of the palette take too: the page, the part of it that holds the row, the group, the light.
+            Some((title, _, _, group)) => self.go_to_row(link.page, title, group, "", window, cx),
+            None => self.go(link.page, window, cx),
         }
         cx.notify();
         true

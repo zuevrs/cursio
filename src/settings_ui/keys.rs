@@ -89,9 +89,19 @@ impl SettingsView {
         if self.search.read(cx).focus.is_focused(window) {
             return "search".to_string();
         }
-        if let Some((name, _)) = self.stops.handles.borrow().iter().find(|(_, stop)| stop.contains_focused(window, cx)) {
+        // The stop that has the keyboard itself, then one that holds what has it. The box of the row that a key found holds a whole row of stops (`arrival.rs`), so it is named only where no
+        // other stop does, and not by the luck of the order in which the stops are listed.
+        let handles = self.stops.handles.borrow();
+        if let Some((name, _)) = handles.iter().find(|(_, stop)| stop.is_focused(window)) {
             return name.clone();
         }
+        if let Some((name, _)) = handles.iter().find(|(name, stop)| name.as_str() != arrival::ANCHOR && stop.contains_focused(window, cx)) {
+            return name.clone();
+        }
+        if handles.get(arrival::ANCHOR).is_some_and(|stop| stop.contains_focused(window, cx)) {
+            return arrival::ANCHOR.to_string();
+        }
+        drop(handles);
         let name = if self.focus.is_focused(window) { "settings" } else if window.focused(cx).is_some() { "other" } else { "none" };
         name.to_string()
     }

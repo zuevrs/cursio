@@ -26,14 +26,17 @@ fn general_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Se
 }
 
 #[gpui_kit::test]
-fn the_three_rows_are_the_last_of_general_behind_more_and_their_switches_are_drawn(cx: &mut TestAppContext) {
+fn the_three_rows_follow_hide_private_info_in_a_fold_of_their_own_and_their_switches_are_drawn(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (heads, titles) = general_of(cx, handle, &view);
-    // Mended to the new fact (the page in the calm shape): the three rows are no card of their own, with a word over it, but the last three of what is behind `More`.
-    // MENDED to the new fact (the page is cut in two sections): the rows that stand over More have two words over them, `Startup` and `App`, and the three still stand behind More.
-    assert_eq!(heads, ["Startup", "App"], "a word over each of the two sections, and the three stand behind More, after the rows before them");
+    // Mended to the new fact (the page in the calm shape): the three rows are no card of their own, with a word over it, but rows behind a fold.
+    // MENDED again (the page is cut in four groups and the rows that ask first have a fold of their own, `Confirmations & privacy`): the words over the rows are `Startup`, `Window`, `New tab` and
+    // `Language & icon`, and the three stand first in the fold, with `Hide private info` after them, before the rows of `More`.
+    assert_eq!(heads, ["Startup", "Window", "New tab", "Language & icon"], "a word over each of the four groups, and the three stand behind a fold, after the rows before them");
     assert!(titles.len() >= 7, "the rows that General had, and the three: {titles:?}");
-    assert_eq!(titles[titles.len() - 3..], THE_THREE.map(|(title, _)| title), "the three, after the rows before them, in the order of the card");
+    let first = titles.iter().position(|title| *title == THE_THREE[0].0).expect("the first of the three is a row of General");
+    assert_eq!(titles[first..first + 3], THE_THREE.map(|(title, _)| title), "the three, one after the other, in the order of the card");
+    assert_eq!(titles[first + 3], "Hide private info", "and the mask for a screen share after them, in the same fold");
     let boxes = drawn_to(cx, handle, &view, THE_THREE[0].1);
     for (title, probe) in THE_THREE {
         assert!(boxes.has(probe), "the switch of `{title}` is drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());

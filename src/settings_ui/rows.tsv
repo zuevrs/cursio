@@ -10,10 +10,10 @@ general	-	Window on launch	open on start, start hidden, background start, restor
 general	-	Keep awake	sleep, caffeinate, stay awake, prevent sleep, lid
 general	general-more	Trackpad gestures
 general	-	Display language	locale, russian, english, translate, ui language
-general	general-more	Ask before archiving	don't ask again, dialogs
-general	general-more	Ask before closing	don't ask again, dialogs
-general	general-more	Ask before unpinning	don't ask again, dialogs
-general	general-more	Hide private info
+general	general-privacy	Ask before archiving	don't ask again, dialogs
+general	general-privacy	Ask before closing	don't ask again, dialogs
+general	general-privacy	Ask before unpinning	don't ask again, dialogs
+general	general-privacy	Hide private info
 appearance	-	Theme	dark mode, light mode, colors, color scheme, high contrast, automatic
 appearance	-	Tab position	tabs side, vertical tabs, top tabs, sidebar tabs, tab bar
 appearance	-	Interface size	zoom, scale, bigger, font size, ui size, text size

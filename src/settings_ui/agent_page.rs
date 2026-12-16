@@ -388,6 +388,11 @@ impl SettingsView {
         self.catalogue.agent_page.picked.is_none()
     }
 
+    /// The page of this agent (or the one for every agent) put back where Back or Forward returns to it, as a press on its mark in the row over the page: the walk sets the scroll itself.
+    pub(in crate::settings_ui) fn agent_page_stand_at(&mut self, to: Option<VendorId>, window: &mut Window, cx: &mut Context<Self>) {
+        self.agent_page_open(to, window, cx);
+    }
+
     /// The page that holds the row that a search, a pointer or a door of the palette goes to, once Agents is open: a frame of one agent's page takes the page of the agent that was shown last (the
     /// first of the list where none was), with More of that page open where the frame stands behind it; every other row of the page is for every agent, so that page stands. The row that is lit
     /// is then on the page that stands.

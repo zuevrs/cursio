@@ -36,10 +36,13 @@ fn the_general_page_has_one_row_after_the_login_item_with_the_one_line_that_says
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Keep awake").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the owner asked: {titles:?}");
-            // Mended to the NEW fact (the page in the calm shape): the icon stands between the window at launch and this row, and the rows are no longer one card under `Startup`: the row comes after the
-            // login item and the window at launch, whatever stands between them.
+            // Mended to the NEW fact (the page in the calm shape): the rows are no longer one card under `Startup`. MENDED again (the page is cut in four groups): the row is the one right after the login
+            // item, in `Startup`, and the window at launch (a Mac's own row) has a group of its own after it.
             let first = |title: &str| titles.iter().position(|row| *row == title).unwrap_or_else(|| panic!("the page has {title}: {titles:?}"));
-            assert!(first("Open at login") < at[0] && first("Window on launch") < at[0], "it comes after the rows of the login item and of the window at launch: {titles:?}");
+            assert_eq!(first("Open at login") + 1, at[0], "it comes right after the login item: {titles:?}");
+            if let Some(window) = titles.iter().position(|row| *row == "Window on launch") {
+                assert!(at[0] < window, "and the window at launch, where there is one, comes after it: {titles:?}");
+            }
             let hint = rows[at[0]].detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(
                 hint.as_ref().map(|(words, _)| words.as_str()),

@@ -987,6 +987,10 @@ mod plan_settings_on_card;
 mod leave_pc_sheets;
 mod bring_in_sheets;
 mod reader_nodes;
+// Where a search takes a person and the way back: a row that Return found has the keyboard and is told to a reader, and Back and Forward bring a place back as it was left, with no new place for a letter typed.
+mod search_arrival;
+// What this visit changed, as the strip lists it and the Undo puts it back, on a stand-in for the shell's writer.
+mod changed_visit;
 // The cards of the agents that say what they used in their own screen (Cursor Agent, Devin, Gemini CLI, Grok, OpenCode): the page names the command and the way to the screen, and asks nothing (b4767).
 mod subscriptions_own_usage;
 mod usage_door;

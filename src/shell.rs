@@ -1671,6 +1671,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let from_sheet = self.customize.as_ref() == Some(emitter);
+        let _asking = settings_window::asking(emitter);
         match event {
             SettingsEvent::Close if from_sheet => self.close_customize(window, cx),
             SettingsEvent::Close => {
@@ -1847,6 +1848,10 @@ impl Shell {
             SettingsEvent::TestNotification => self.test_notification(cx),
             // The Play button beside the sound of a state (b3507): the sound is heard at once, whatever the cells of the grid say.
             SettingsEvent::PlayTone(tone) => self.preview_tone(*tone),
+            // An Undo of a change that this visit made (`SettingsView::undo_change`): written by the save that every change goes through, so that the settings window is told of it like any other.
+            SettingsEvent::Restore(changes) => {
+                let _ = self.save_changes(changes, window, cx);
+            }
         }
     }
 
@@ -1969,6 +1974,10 @@ impl Shell {
     /// Writes the changes, and reads the file again: what it says now. What could not be written is said where it was picked, in the
     /// settings and in the welcome, and nothing is read.
     fn write_changes(&mut self, changes: &[config_edit::Change], cx: &mut Context<Self>) -> Option<Config> {
+        // The view of the settings that asked for this save (a choice of its own, or an Undo) lists what a visit changed: it is told what the file said around a save that went through, and
+        // never of one that failed (`SettingsView::saved`). A save that a pane, the palette or a script asks for is nobody's choice in the settings, and is not listed.
+        let asked = settings_window::asked();
+        let before = asked.as_ref().map(|_| settings_window::file_text());
         if let Err(problem) = config_edit::save(changes) {
             eprintln!("cursio: {problem}");
             let said = problem.clone();
@@ -1980,6 +1989,10 @@ impl Shell {
                 welcome.update(cx, |welcome, cx| welcome.fail(problem, cx));
             }
             return None;
+        }
+        if let (Some(view), Some(before)) = (asked, before) {
+            let after = settings_window::file_text();
+            view.update(cx, |settings, cx| settings.saved(&before, &after, changes, cx));
         }
         let config = crate::app::reloaded_config();
         self.config_seen = config_stamp();

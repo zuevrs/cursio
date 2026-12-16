@@ -67,17 +67,26 @@ pub(super) fn icon_row_words() -> (&'static str, &'static str, &'static str) {
     }
 }
 
-/// The name of the fold of General (`settings-advanced-general-more`): the rows that a person sets once and does not come back to.
+/// The name of the fold of General (`settings-advanced-general-more`): the rows that a person sets once and does not come back to (the trackpad and the artwork of the icon).
 pub(super) const MORE_ID: &str = "general-more";
-/// The word over the two rows that say what happens when Cursio starts, the first of the page after the line of the updates.
+/// The name of the fold of the questions that a press asks first and of the mask for a screen share (`settings-advanced-general-privacy`).
+pub(super) const PRIVACY_ID: &str = "general-privacy";
+/// What the line of that fold is called, with the number of its rows after it.
+const PRIVACY_TITLE: &str = tr_const!("Confirmations & privacy");
+/// The words over the groups, in the order the page reads them: what Cursio does when the Mac starts it (and keeps the Mac awake), whether its window shows then, what a new tab is, and the
+/// words and the icon of the app. A group has one thing to say, so a person who looks for the start does not read about the language on the way.
 pub(super) const STARTUP_HEAD: &str = tr_const!("Startup");
-/// The word over the rows that follow them.
-pub(super) const HEAD: &str = tr_const!("App");
+const WINDOW_HEAD: &str = tr_const!("Window");
+const TAB_HEAD: &str = tr_const!("New tab");
+const LOOK_HEAD: &str = tr_const!("Language & icon");
 
 impl SettingsView {
-    /// The rows of General, in the order they are read: the one line that says how Cursio stands and opens the Updates page (`updates_pointer`), then two rows under `Startup` (the login item and
-    /// whether the window is shown when Cursio starts), four under `App` (what a new tab is, the language of the words, the icon of the app and the sleep of the Mac) and behind `More` what is set
-    /// once: the trackpad, the artwork of the icon, the mask for a screen share and the three questions that a press that takes something away asks first (`ask_first.rs`).
+    /// The rows of General, in the order they are read: the one line that says how Cursio stands and opens the Updates page (`updates_pointer`), then a group for each thing that a person looks
+    /// for: `Startup` (the login item and the sleep of the Mac), `Window` (whether the window is shown when Cursio starts, a Mac's own), `New tab` and `Language & icon`. Behind folds stand
+    /// what is asked first and the mask for a screen share (`Confirmations & privacy`, `ask_first.rs`) and what is set once, the trackpad and the artwork of the icon (`More`).
+    ///
+    /// The page holds the seven rows that the calm shape allows before a fold, on a Mac; the place of the action that opens the first steps again (it belongs to the first steps, `welcome_ui.rs`)
+    /// is the end of the page, after the folds.
     pub(super) fn general_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let keep_awake = self.segments(
@@ -102,26 +111,34 @@ impl SettingsView {
         // Rex Beta's page opens with its app card; ours is one line that says how Cursio stands and opens the Updates page, where every update is (`updates_page.rs`). The rows that follow its
         // heading are the page's own.
         let mut items = vec![self.updates_pointer(cx)];
-        // What happens when Cursio starts is a section of its own, over the rows of what the app is while it runs.
-        items.push(Item::Heading(tr!(STARTUP_HEAD)));
         // The lines that say something the name cannot (what the login item waits for, what `Off` does, the key of the other kind of tab, when a language is seen) are drawn;
         // the line of the sleep of the Mac stays a tip, since its two words say it, and so does the line of the icon on a Mac: three words are as wide as the row lets them be, and a line cut
         // in the middle of a word was worse than none (on a PC the row is a switch, and its line says why the window may close while the program stays).
-        items.extend(calm::drawn(vec![self.login_item_item(cx), self.row(tr!("Window on launch"), tr!(LAUNCH_ABOUT), LAUNCH_WORDS, launch)]));
-        items.push(Item::Heading(tr!(HEAD)));
-        items.extend(calm::drawn(vec![
-            self.new_tab_item(cx),
-            self.row(tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT), page_words::LANGUAGE_WORDS, language),
-        ]));
+        items.push(Item::Heading(tr!(STARTUP_HEAD)));
+        items.extend(calm::drawn(vec![self.login_item_item(cx)]));
+        items.extend(self.keep_awake_items(keep_awake));
+        // Whether the window shows when Cursio starts is a Mac's own (`mac_only::ABSENT`: a PC always shows it), so on a PC the group is not drawn, and no word stands over nothing.
+        let windows = mac_only::hides_rows();
+        if !windows {
+            items.push(Item::Heading(tr!(WINDOW_HEAD)));
+            items.extend(calm::drawn(vec![self.row(tr!("Window on launch"), tr!(LAUNCH_ABOUT), LAUNCH_WORDS, launch)]));
+        }
+        items.push(Item::Heading(tr!(TAB_HEAD)));
+        items.extend(calm::drawn(vec![self.new_tab_item(cx)]));
+        items.push(Item::Heading(tr!(LOOK_HEAD)));
+        items.extend(calm::drawn(vec![self.row(tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT), page_words::LANGUAGE_WORDS, language)]));
         let icon = vec![self.app_icon_item(cx)];
         items.extend(if mac_only::windows_here() { calm::drawn(icon) } else { calm::calmed_all(icon) });
-        items.extend(self.keep_awake_items(keep_awake));
-        // The updates line and six rows are the seven of the page; what is set once and seldom (the trackpad too) is behind `More`.
-        let mut more = vec![self.row(tr!("Trackpad gestures"), tr!(GESTURES_ABOUT), GESTURES_WORDS, gestures), self.app_icon_art_item(cx)];
-        // For a screen share (`hide_private`): off until the file says otherwise.
-        more.push(self.row(tr!("Hide private info"), tr!(HIDE_PRIVATE_ABOUT), HIDE_PRIVATE_WORDS, self.switch("hide-private", config.hide_private, Pick::HidePrivate, cx)));
-        // What takes something away asks first, where the person wants it to (`ask_first.rs`).
-        more.extend(self.ask_first_rows(cx));
+        // What asks first (`ask_first.rs`: what takes something away asks first, where the person wants it to) and the mask for a screen share (`hide_private`, off until the file says
+        // otherwise) are behind a fold of their own: a person who looks for the start does not read them. The questions come first and the mask last, as the line of the fold names them.
+        let mut sure = self.ask_first_rows(cx);
+        sure.push(self.row(tr!("Hide private info"), tr!(HIDE_PRIVATE_ABOUT), HIDE_PRIVATE_WORDS, self.switch("hide-private", config.hide_private, Pick::HidePrivate, cx)));
+        items.push(self.calm_fold(calm::MoreFold { id: PRIVACY_ID }, PRIVACY_TITLE, calm::drawn(sure), cx));
+        // What is set once and seldom is behind `More`. The artwork of the icon is the Dock's, so a PC has no row for it, and the number on the fold counts what is there.
+        let mut more = vec![self.row(tr!("Trackpad gestures"), tr!(GESTURES_ABOUT), GESTURES_WORDS, gestures)];
+        if !windows {
+            more.push(self.app_icon_art_item(cx));
+        }
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, calm::drawn(more), cx));
         items
     }

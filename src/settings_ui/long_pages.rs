@@ -86,11 +86,16 @@ pub(super) fn terminal_more_is_set(config: &crate::config::Config) -> bool {
     rest(config) != rest(&start)
 }
 
-/// Whether the fold `More` of General holds something that was set: the artwork of the icon, the mask for a screen share, one of the three questions that a press asks first.
+/// Whether the fold `More` of General holds something that was set: the artwork of the icon, the trackpad gestures.
 pub(super) fn general_more_is_set(config: &crate::config::Config) -> bool {
     let start = crate::config::Config::default();
-    config.app_icon_art != start.app_icon_art
-        || config.hide_private != start.hide_private
+    config.app_icon_art != start.app_icon_art || config.trackpad_gestures != start.trackpad_gestures
+}
+
+/// Whether the fold `Confirmations & privacy` of General holds something that was set: the mask for a screen share, one of the three questions that a press asks first.
+pub(super) fn general_privacy_is_set(config: &crate::config::Config) -> bool {
+    let start = crate::config::Config::default();
+    config.hide_private != start.hide_private
         || config.ask_before_close_running != start.ask_before_close_running
         || config.ask_before_unpin != start.ask_before_unpin
         || config.ask_before_archive != start.ask_before_archive
