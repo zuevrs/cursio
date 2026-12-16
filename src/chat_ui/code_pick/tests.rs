@@ -166,3 +166,55 @@ fn a_drag_up_gives_what_the_same_drag_down_gives_and_the_line_of_the_press_stays
     assert!(pick.released());
     assert_eq!(pick.words(), "fn a() {}\n\tfn b() {}\n");
 }
+
+#[test]
+fn a_block_that_ends_without_a_newline_gives_the_lines_of_one_that_ends_with_it() {
+    for (bare, ended) in [("fn a() {}\nfn b() {}", "fn a() {}\nfn b() {}\n"), ("fn a() {}", "fn a() {}\n"), ("a\n\nb", "a\n\nb\n")] {
+        let (bare, ended) = (dragged(bare, 0, 99), dragged(ended, 0, 99));
+        assert_eq!((bare.lines(), bare.words()), (ended.lines(), ended.words()));
+    }
+    // The last line is the line whole, picked alone or with the press that takes all of them, and nothing comes after it.
+    assert_eq!(dragged("fn a() {}\nfn b() {}", 1, 1).words(), "fn b() {}");
+    let all = CodePick::press(7, Arc::from("fn a() {}\nfn b() {}"), 0, 3, (0.0, 0.0));
+    assert_eq!((all.lines(), all.words()), (0..=1, "fn a() {}\nfn b() {}".to_string()));
+    assert_eq!(CodePick::press(7, Arc::from("fn a() {}"), 0, 2, (0.0, 0.0)).words(), "fn a() {}");
+}
+
+#[test]
+fn a_blank_last_line_is_a_line_of_its_own_and_the_newline_that_ends_the_text_is_not() {
+    // `a` and a newline is one line; `a`, a newline and another is two, the second blank, so picking both has the newline between them.
+    assert_eq!(dragged("a\n", 0, 99).words(), "a");
+    let both = dragged("a\n\n", 0, 99);
+    assert_eq!((both.lines(), both.words()), (0..=1, "a\n".to_string()));
+    assert_eq!(dragged("a\n\n", 1, 1).words(), "");
+    // A text that is only a newline is one blank line.
+    assert_eq!(dragged("\n", 0, 99).lines(), 0..=0);
+}
+
+#[test]
+fn a_block_written_with_windows_line_ends_is_given_with_none_of_the_returns_wherever_the_pick_ends() {
+    let written_with_returns = "fn a() {}\r\n\tfn b() {}\r\n\r\nfn d() {}\r\n";
+    let last_line_without_one = "fn a() {}\r\n\tfn b() {}\r\n\r\nfn d() {}";
+    let written_with_line_feeds = "fn a() {}\n\tfn b() {}\n\nfn d() {}\n";
+    for code in [written_with_returns, last_line_without_one, written_with_line_feeds] {
+        let all = dragged(code, 0, 99);
+        assert_eq!((all.lines(), all.words()), (0..=3, "fn a() {}\n\tfn b() {}\n\nfn d() {}".to_string()), "{code:?}");
+        // Each line picked alone has none either: the blank one and the last one are among them.
+        for (at, line) in ["fn a() {}", "\tfn b() {}", "", "fn d() {}"].into_iter().enumerate() {
+            assert_eq!(dragged(code, at, at).words(), line, "line {at} of {code:?}");
+        }
+    }
+}
+
+#[test]
+fn a_return_is_an_end_of_line_only_before_a_line_feed_and_one_that_ends_the_text_makes_no_line() {
+    // Where no line feed follows it a return is a character of its line, as the row has it: the row of `a`, a return and `b` is one row.
+    let (rows, pick) = (rows_of("a\rb\nc", None), dragged("a\rb\nc", 0, 99));
+    assert_eq!((rows.len(), pick.lines()), (2, 0..=1));
+    assert_eq!(pick.words(), "a\rb\nc");
+    // A stream that stopped between the return and the line feed has the line so far, and no line after it.
+    for stopped in ["fn a() {}\r", "fn a() {}\r\nfn b() {}\r"] {
+        let rows = rows_of(stopped, None);
+        assert_eq!(dragged(stopped, 0, 99).lines(), 0..=rows.len() - 1, "{stopped:?}");
+    }
+}

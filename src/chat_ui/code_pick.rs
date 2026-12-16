@@ -69,7 +69,8 @@ impl CodePick {
         (self.moved && !self.held).then(|| self.words())
     }
 
-    /// The selected lines as they were written (tabs and all), each with its end of line but the last.
+    /// The selected lines as they were written (tabs and all), joined by a line feed and none after the last: a line that
+    /// ended in a return and a line feed has the line feed alone. They are the lines that the block is drawn in.
     pub(super) fn words(&self) -> String {
         let lines = self.lines();
         self.code.lines().skip(*lines.start()).take(lines.end() - lines.start() + 1).collect::<Vec<_>>().join("\n")
