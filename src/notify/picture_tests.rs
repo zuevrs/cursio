@@ -167,7 +167,8 @@ fn a_picture_is_written_for_the_system_to_take_and_the_request_has_the_banners_w
     let told = notification("cursio:ask-5");
     let request = request_in(&dir, &told, &look, Some(Status::Needs), &renderer()).expect("a request is made");
     assert_eq!(request.identifier, "cursio:ask-5", "the name of the banner, so that a newer one replaces it and a press brings its name back");
-    assert_eq!((request.title.as_str(), request.body.as_str()), ("Claude \u{b7} api", "Needs your answer"));
+    // Mended to the new fact: the first line `Claude \u{b7} api` ends in a tab as the first line of every banner about a pane does, so it is split into a title and a subtitle here too.
+    assert_eq!((request.title.as_str(), request.subtitle.as_deref(), request.body.as_str()), ("Claude", Some("api"), "Needs your answer"));
     assert_eq!(request.buttons, [("open".to_string(), "Open".to_string()), ("allow".to_string(), "Allow".to_string())], "the buttons in order, each with its name");
     assert_eq!(request.attachment.identifier, "cursio:ask-5");
     assert_eq!(request.attachment.type_hint, "public.png");
@@ -180,19 +181,23 @@ fn a_picture_is_written_for_the_system_to_take_and_the_request_has_the_banners_w
 }
 
 #[test]
-fn a_programs_own_words_show_the_tab_under_the_title_and_a_banner_about_an_agent_keeps_its_one_line() {
+fn the_first_line_of_a_banner_about_a_pane_shows_the_project_as_the_title_and_the_tab_under_it_whatever_the_banner_says_of_the_agent() {
+    // Mended to the new fact: the first line of every banner about a pane is `project \u{b7} tab`, so the split is made for a banner that says how an agent stands as well; before, such a banner
+    // kept its one line, because its title was the agent and the tab. The dot says how the agent stands and is no part of the words.
     let dir = crate::testkit::scratch::fresh("banner-picture-subtitle").join("pictures");
     let look = look_of(VendorId::Claude, Theme::new(Appearance::Dark));
     let mut told = notification("cursio::7#12");
-    told.title = "Build done \u{b7} api".to_string().into();
+    told.title = "api \u{b7} fix login".to_string().into();
     let second_line = |told: &SystemNotification, dot: Option<Status>| {
         let request = request_in(&dir, told, &look, dot, &renderer()).expect("a request");
         (request.title, request.subtitle)
     };
-    // A banner that says nothing of how an agent stands has the tab's name as its second line, and the words are the title.
-    assert_eq!(second_line(&told, None), ("Build done".to_string(), Some("api".to_string())));
-    // One about an agent's state keeps its one line, whatever its title holds: the tab is its title and its dot says how the agent stands.
-    assert_eq!(second_line(&told, Some(Status::Needs)), ("Build done \u{b7} api".to_string(), None));
+    let split = ("api".to_string(), Some("fix login".to_string()));
+    assert_eq!(second_line(&told, None), split);
+    assert_eq!(second_line(&told, Some(Status::Needs)), split);
+    // A computer that stands between them belongs to the project's side, and the tab is always the last.
+    told.title = "api \u{b7} devbox \u{b7} fix login".to_string().into();
+    assert_eq!(second_line(&told, None), ("api \u{b7} devbox".to_string(), Some("fix login".to_string())));
     // A title with no middle dot has no second line.
     told.title = "api".to_string().into();
     assert_eq!(second_line(&told, None), ("api".to_string(), None));

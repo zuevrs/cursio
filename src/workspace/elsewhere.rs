@@ -83,19 +83,18 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The words of a notification about an agent outside Cursio: what it asks, and where it is.
+    /// The words of a notification about an agent outside Cursio: it begins with where the agent is, as every banner of a pane does (the folder it runs in, standing for the project,
+    /// and the app that holds its terminal, standing for the tab), and says under that who it is and what it asks. It has no Thread of Cursio's to find again.
     fn elsewhere_note(&self, row: &wire::Elsewhere, kind: Kind) -> Note {
-        let title = match &self.machine {
-            Some(machine) => format!("{machine} \u{b7} {}", row.agent),
-            None => row.agent.clone(),
-        };
         let what = crate::activity::say(row.state, row.message.as_deref());
+        let project = row.cwd.as_deref().map(|cwd| self.config.project_label(Path::new(cwd)));
         Note {
             machine: self.machine.clone(),
             pane: self.elsewhere_id(&row.key),
             kind,
-            title,
-            body: format!("{what} \u{b7} {}", self.elsewhere_place(row)),
+            title: notify::address::lead(notify::address::Lead { project: project.as_deref(), place: self.machine.as_deref(), tab: Some(row.host.as_str()) }),
+            body: notify::address::said(Some(row.agent.as_str()), None, &what),
+            anchor: None,
         }
     }
 

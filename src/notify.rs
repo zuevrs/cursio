@@ -8,7 +8,7 @@
 //! the window, a dot on the tab says it.
 
 use gpui_kit::{App, Context, SharedString, SystemNotification, SystemNotificationAction};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::Write as _;
 use std::path::PathBuf;
 #[cfg(not(test))]
@@ -75,6 +75,9 @@ pub struct Note {
     pub kind: Kind,
     pub title: String,
     pub body: String,
+    /// The project and the Thread that the pane held when this was told, which a press on the banner looks for again (`address::arrive`). None for what is about
+    /// no pane, and for a pane that has no project and no Thread to name.
+    pub anchor: Option<address::Anchor>,
 }
 
 impl Note {
@@ -257,6 +260,8 @@ pub struct Response {
     /// The Thread (its session's id) that a banner of a limit's reset was told for: `Continue` is for THAT conversation, and the window
     /// checks that the pane still holds it before it says anything.
     pub thread: Option<String>,
+    /// What the banner was about (`Note::anchor`), for a click that brings its pane up: kept for the last banners that were told, whether or not they are still on show.
+    pub anchor: Option<address::Anchor>,
 }
 
 /// What a banner on show offers, kept for the press to be checked against.
@@ -562,6 +567,9 @@ const GAP: Duration = Duration::from_millis(1000);
 /// How soon after one tone another may begin, whichever pane it is for.
 const TONE_GAP: Duration = Duration::from_millis(700);
 
+/// How many banners keep what they were about for a late click (`Notifier::anchors`): more than a person leaves in the notification center.
+const ANCHORS_KEPT: usize = 64;
+
 /// The names of the notifications on show. Every one has a name of its own:
 /// the system treats a notification that takes the name of one still in the
 /// notification center as an update of it, and shows no banner. A pane has
@@ -703,6 +711,7 @@ impl Ledger {
             ask_id: offer.ask_id.clone(),
             said: offer.said.clone(),
             thread: offer.thread.clone(),
+            anchor: None,
         })
     }
 }
@@ -726,6 +735,11 @@ pub struct Notifier {
     /// script: it cannot press a banner of the system, so it presses this one through the same function (`Shell::press_banner`) and
     /// reads what it offered (`Shell::report`).
     last_banner: Option<(String, Offer)>,
+    /// Whether the words of a banner are told with every email address taken out (`hide_private`, `set_hidden`): said by the window when the file says it, as the buttons and the volume are.
+    hide: bool,
+    /// What the last banners that were told were about, by the banner's name, so that a click on one that is no longer on show (a late one, or one that the center kept) still
+    /// finds its Thread (`Note::anchor`). The oldest goes first when `ANCHORS_KEPT` are held.
+    anchors: VecDeque<(String, address::Anchor)>,
     /// What the picture of the next banner of a pane is drawn from, told by the caller just before it asks for the banner (`dress`), as it tells the buttons and the volume: the pane's name (`tag`) and the look. The banner that is
     /// told takes it, and what it did not take is let go of with it (a banner that a gap held back is no reason for the next one to wear the tile of a pane that may have changed).
     dressed: Option<(String, picture::Look)>,
@@ -775,6 +789,8 @@ impl Notifier {
             withdrawn: 0,
             buttons: true,
             last_banner: None,
+            hide: false,
+            anchors: VecDeque::new(),
             dressed: None,
             #[cfg(test)]
             last_picture: None,
@@ -808,6 +824,32 @@ impl Notifier {
     /// Whether the banners that are told from now on have buttons. What is on show keeps what it was told with.
     pub fn set_buttons(&mut self, on: bool) {
         self.buttons = on;
+    }
+
+    /// Whether the banners that are told from now on have every email address in their words taken out for a mask (`hide_private`): the window says it
+    /// before it asks for a banner, as it says the buttons. The banner is told, recorded and kept as what the person sees, so that a platform that shows
+    /// only two lines and one that shows a subtitle as well say the same.
+    pub fn set_hidden(&mut self, hide: bool) {
+        self.hide = hide;
+    }
+
+    /// The note as the system is to be told it: its title and its body without what the person keeps private.
+    fn masked(&self, mut note: Note) -> Note {
+        if self.hide {
+            note.title = address::masked(true, &note.title).into_owned();
+            note.body = address::masked(true, &note.body).into_owned();
+        }
+        note
+    }
+
+    /// Keeps what the banner of this name was about, for a click on it later; a banner about nothing keeps nothing.
+    fn keep_anchor(&mut self, name: &str, anchor: Option<&address::Anchor>) {
+        let Some(anchor) = anchor else { return };
+        self.anchors.retain(|(kept, _)| kept != name);
+        self.anchors.push_back((name.to_string(), anchor.clone()));
+        while self.anchors.len() > ANCHORS_KEPT {
+            self.anchors.pop_front();
+        }
     }
 
     /// Says whose picture the next banner of the pane named `tag` wears (b3508, `picture`): the tile of `look`, which the caller reads from the rail's own tile of the pane, or none for a pane that has no agent's tile. It holds for
@@ -863,7 +905,10 @@ impl Notifier {
             Some(id) => Action::of_id(id)?,
         };
         match action {
-            Action::Open => Some(Response { tag: name.to_string(), action, ask_id: None, said: None, thread: None }),
+            Action::Open => {
+                let anchor = self.anchors.iter().find(|(kept, _)| kept == name).map(|(_, anchor)| anchor.clone());
+                Some(Response { tag: name.to_string(), action, ask_id: None, said: None, thread: None, anchor })
+            }
             _ => self.ledger.press(name, action),
         }
     }
@@ -967,6 +1012,7 @@ impl Notifier {
     }
 
     fn deliver_with(&mut self, note: Note, actions: Actions, thread: Option<String>, cx: &mut dyn Poster) -> bool {
+        let note = self.masked(note);
         let tag = note.tag();
         let look = self.take_dress(&tag);
         let now = Instant::now();
@@ -990,6 +1036,7 @@ impl Notifier {
         let tracked = !actions.list().is_empty() || thread.is_some();
         if self.system || tracked {
             let (name, before) = self.ledger.post(&tag);
+            self.keep_anchor(&name, note.anchor.as_ref());
             if let Some(before) = before
                 && self.system
             {
@@ -1032,6 +1079,7 @@ impl Notifier {
                 kind: Kind::Message,
                 title: title.to_string(),
                 body: body.to_string(),
+                anchor: None,
             },
             cx,
         )
@@ -1048,6 +1096,7 @@ impl Notifier {
             kind: Kind::Told,
             title: tr!("This is a test").to_string(),
             body: tr!("A real one looks and sounds like this").to_string(),
+            anchor: None,
         };
         let told = banner && self.deliver(note.clone(), cx);
         // The tone asks nothing of the gaps, but a Focus keeps it quiet where the person said so, and what a Focus kept quiet is counted as that and not as played.
@@ -1075,9 +1124,11 @@ impl Notifier {
     /// time after, it is the same notice told again under its name, which the system shows as an update, with no banner and no sound. It has a place of its own, so that what the
     /// Manager's own pane is on show with (an ask) is never taken away by it. Whether anything was told.
     pub fn group(&mut self, note: Note, helpers: &[u32], cx: &mut dyn Poster) -> bool {
+        let note = self.masked(note);
         let slot = note.tag();
         let look = self.take_dress(&slot);
         let (name, fresh) = self.ledger.group(&slot);
+        self.keep_anchor(&name, note.anchor.as_ref());
         if fresh {
             for helper in helpers {
                 if let Some(before) = self.ledger.take_end(&tag(note.machine.as_deref(), *helper))
@@ -1157,7 +1208,10 @@ impl Notifier {
     /// `allows` is the one line that a yes would be given to, when the ask is one that a banner can be answered for (see `AskFacts`): the
     /// banner has `Allow` and `Deny` only when its own words say that line whole, so a banner whose body lacks it has `Open` only.
     pub fn ask(&mut self, id: &str, note: Note, fresh: bool, allows: Option<&str>, cx: &mut dyn Poster) -> bool {
+        // The words are masked before the line that a yes would allow is looked for in them: a line with an address in it is not said whole, and so it has no yes.
+        let note = self.masked(note);
         let (tag, name) = (note.tag(), format!("cursio:{id}"));
+        self.keep_anchor(&name, note.anchor.as_ref());
         let look = self.take_dress(&tag);
         let allows = allows.filter(|line| note.body.contains(*line));
         let actions = Actions::for_note(note.kind, Some(AskFacts { id, allows }), self.buttons);
@@ -1209,7 +1263,7 @@ impl Notifier {
         }
         self.withdrawn += 1;
         if let Some((machine, pane)) = untag(&name) {
-            let note = Note { machine, pane, kind: Kind::Waiting, title: id.to_string(), body: String::new() };
+            let note = Note { machine, pane, kind: Kind::Waiting, title: id.to_string(), body: String::new(), anchor: None };
             self.record_as("withdrawn", &note);
         }
         if self.system {
@@ -1676,3 +1730,7 @@ mod tone_pick_tests;
 pub mod helpers;
 #[cfg(test)]
 mod helpers_tests;
+
+pub mod address;
+#[cfg(test)]
+mod address_tests;

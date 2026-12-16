@@ -92,7 +92,7 @@ fn sync(cx: &mut TestAppContext, o: &Opened) {
 
 /// The window says that something happened in a pane, as a Thread or a shell does when it stops.
 fn notify(cx: &mut TestAppContext, o: &Opened, pane: u32, kind: notify::Kind) {
-    let note = notify::Note { machine: None, pane, kind, title: "title".into(), body: "words".into() };
+    let note = notify::Note { machine: None, pane, kind, title: "title".into(), body: "words".into(), anchor: None };
     o.shell.update(cx, |shell, cx| shell.local().update(cx, |_, cx| cx.emit(WorkspaceEvent::Notify(note))));
     cx.run_until_parked();
 }

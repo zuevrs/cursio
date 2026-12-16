@@ -76,16 +76,27 @@ fn marked(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) 
 fn a_banner_of_a_pane_of_this_window_is_said_with_the_tabs_name_and_marks_the_tab_while_the_window_is_away(cx: &mut TestAppContext) {
     let (_guard, handle, workspace, told, _away) = scene(cx, true);
     banner(cx, handle, &workspace, Some(BEHIND), None, "tests are green");
-    assert_eq!(*told.borrow(), [(BEHIND, Kind::Told, "build".to_string(), "tests are green".to_string())], "the system is told once, under the tab's name");
+    // Mended to the new fact: the banner begins with the project and then the tab's name (the stand-in pane's folder is its project), and the words are under them.
+    let told = told.borrow();
+    assert_eq!(told.len(), 1, "the system is told once: {told:?}");
+    let (pane, kind, title, body) = &told[0];
+    assert_eq!((*pane, *kind, body.as_str()), (BEHIND, Kind::Told, "tests are green"));
+    assert_eq!(title.split(" \u{b7} ").collect::<Vec<_>>().len(), 2, "the project and then the tab: {title}");
+    assert!(title.ends_with(" \u{b7} build"), "the tab ends it: {title}");
     assert!(marked(cx, &workspace, BEHIND), "the tab that asked is marked");
     assert!(!marked(cx, &workspace, FRONT), "and no other");
 }
 
 #[gpui_kit::test]
-fn the_title_that_the_caller_gave_comes_first_and_the_tab_after_it(cx: &mut TestAppContext) {
+fn the_title_that_the_caller_gave_is_the_first_of_the_words_and_the_tab_is_the_title_of_the_banner(cx: &mut TestAppContext) {
     let (_guard, handle, workspace, told, _away) = scene(cx, true);
     banner(cx, handle, &workspace, Some(BEHIND), Some("Deploy"), "staging is up");
-    assert_eq!(*told.borrow(), [(BEHIND, Kind::Told, "Deploy \u{b7} build".to_string(), "staging is up".to_string())]);
+    // Mended to the new fact: the title is where the pane is (its project and then its tab) and the caller's title is the first of the words under it.
+    let told = told.borrow();
+    assert_eq!(told.len(), 1, "{told:?}");
+    let (pane, kind, title, body) = &told[0];
+    assert_eq!((*pane, *kind, body.as_str()), (BEHIND, Kind::Told, "Deploy \u{b7} staging is up"));
+    assert!(title.ends_with(" \u{b7} build"), "{title}");
 }
 
 #[gpui_kit::test]

@@ -91,7 +91,7 @@ cursio notify --title "Tests" "3 failed, see the diff"
 ```
 
 - The text is plain text of at most 200 letters; what is more is cut and ends with an ellipsis. Nothing in it is read as markup, and control characters are taken out.
-- From a pane (`$CURSIO_PANE`) the banner names that tab (or the title you gave, then the tab), and a click on it goes to the tab. `--pane N` names another pane. A command that runs in no pane of Cursio gets a banner with no tab.
+- From a pane (`$CURSIO_PANE`) the banner begins with the project and the tab (the title you gave is the first of the words under them), and a click on it opens that Thread, or the project's tab where the Thread has gone. `--pane N` names another pane. A command that runs in no pane of Cursio gets a banner with no tab.
 - It is shown only if notifications and `programs` are on in Settings, Notifications: through the system while Cursio is not in front, and as a dot on the tab when it is in front and the pane is not in view. The command says how many windows it told, not that a person saw it.
 - A pane may ask for 5 banners in a minute. The next is dropped, and the command says so (a line that begins `refused:`, exit `5`): do not retry around it.
 - With no window open (a session server that runs alone) there is nothing to show it: the command says so on standard error and exits `3`.

@@ -28,7 +28,7 @@ fn opened(cx: &mut TestAppContext, config: Config) -> (crate::probe::WindowGuard
 }
 
 fn note(kind: Kind) -> Note {
-    Note { machine: None, pane: 1, kind, title: "Claude Code".to_string(), body: "all the tests pass".to_string() }
+    Note { machine: None, pane: 1, kind, title: "Claude Code".to_string(), body: "all the tests pass".to_string(), anchor: None }
 }
 
 #[gpui_kit::test]

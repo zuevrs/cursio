@@ -639,6 +639,9 @@ impl Shell {
         config.font.settle_for(crate::termfont::installed(cx));
         crate::start_log::once("fonts_listed");
         let config_over_fullscreen = config.hotkey.over_fullscreen;
+        // What the system is told of a banner hides what is private from the first one on, as the windows do (`apply_config` says it again when the file changes).
+        let mut notifier = Notifier::new(!scripted);
+        notifier.set_hidden(config.hide_private);
         // The rail's windows are given their Spaces as they open: they are to know what the file says by then.
         #[cfg(target_os = "macos")]
         crate::macos::set_rail_everywhere(config.rail_everywhere());
@@ -754,7 +757,7 @@ impl Shell {
             hotkey: None,
             hotkey_problem: None,
             over_fullscreen: state.fullscreen.unwrap_or(config_over_fullscreen),
-            notifier: Notifier::new(!scripted),
+            notifier,
             #[cfg(windows)]
             flash: if scripted { leave_alone } else { flash_the_button },
             #[cfg(windows)]
@@ -2080,6 +2083,7 @@ impl Shell {
         crate::limits::set_showing_left(new.limits_left);
         // A screen share: the chip of a Thread's model reads the app's word (`privacy::hidden`), and the windows, told below, read the file's (the name of a tab, the line under a Thread).
         cx.set_global(crate::privacy::Hidden(new.hide_private));
+        self.notifier.set_hidden(new.hide_private);
         // The family of the words of the window is the library's theme's, one for every window of the app: it is named here (`ui_font`), and the workspaces say it again, which does nothing.
         crate::theme::set_window_font(&new.ui_font, cx);
         // So does the size of the interface, and how roomy its lists are: every length is drawn again as it asks `scale::px`.
@@ -4523,6 +4527,12 @@ impl Shell {
 
     /// Brings a pane to the front of the window, and the window to the user (on Windows, the window of an agent that was taken out where the pane is in one).
     pub fn reveal_pane(&mut self, machine: &Option<String>, pane: u32, window: &mut Window, cx: &mut Context<Self>) {
+        self.reveal_pane_as(machine, pane, None, window, cx);
+    }
+
+    /// `reveal_pane` for a press on a banner that kept what it was about (`anchor`): the pane that holds the banner's Thread comes to the front wherever it is now, and a
+    /// banner whose Thread is gone comes to the project's tab, or says that the tab was closed (`Workspace::reveal_banner`).
+    pub fn reveal_pane_as(&mut self, machine: &Option<String>, pane: u32, anchor: Option<&notify::address::Anchor>, window: &mut Window, cx: &mut Context<Self>) {
         let ix = match machine {
             None => Some(0),
             Some(name) => self.list.iter().position(|slot| &slot.name == name),
@@ -4543,7 +4553,7 @@ impl Shell {
                 // that follows would put it in front of the window that was asked for, and would bring a window that went to the tray back for a pane that is not in it.
                 let out = cfg!(windows) && workspace.read(cx).is_out_in_a_window(pane, cx);
                 // A pane that was closed since the press was made is said so, where the press would come to a window that shows nothing of it (`pane_gone.rs`).
-                workspace.update(cx, |workspace, cx| workspace.reveal_or_say(pane, window, cx));
+                workspace.update(cx, |workspace, cx| workspace.reveal_banner(pane, anchor, window, cx));
                 if !out {
                     self.show(window, cx);
                 }

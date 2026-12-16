@@ -510,22 +510,8 @@ impl Workspace {
         if !standing {
             return;
         }
-        let name = match self.pane_name(id, cx) {
-            name if name.trim().is_empty() => wait.name.clone(),
-            name => name,
-        };
-        let title = tr_f!("Limit reset: {name}", name = name);
-        let title = match &self.machine {
-            Some(machine) => format!("{machine} \u{b7} {title}"),
-            None => title,
-        };
-        let note = Note {
-            machine: self.machine.clone(),
-            pane: id,
-            kind: Kind::Reset,
-            title,
-            body: tr!("It stopped at its limit and can go on").to_string(),
-        };
+        // Like every banner of a pane it begins with the project and the tab, and says who and what under that.
+        let note = self.note(id, Kind::Reset, None, Some(tr!("It stopped at its limit and can go on").to_string()), cx);
         let all = self.stopped_with(&wait.thread, cx).len();
         cx.emit(WorkspaceEvent::LimitReset { note, thread: wait.thread, all });
     }

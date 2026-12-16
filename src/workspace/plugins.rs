@@ -1197,6 +1197,7 @@ impl Workspace {
                         Some(sub) => format!("{title} \u{b7} {sub}"),
                         None => title.to_string(),
                     },
+                    anchor: None,
                 }));
             }
             self.mind_toasts(window, cx);

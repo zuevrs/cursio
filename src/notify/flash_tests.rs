@@ -5,7 +5,7 @@
 use super::*;
 
 fn note(pane: u32, kind: Kind) -> Note {
-    Note { machine: None, pane, kind, title: "Claude Code".to_string(), body: "it needs you".to_string() }
+    Note { machine: None, pane, kind, title: "Claude Code".to_string(), body: "it needs you".to_string(), anchor: None }
 }
 
 /// The system is not told anything: the tests read what the notifier kept.

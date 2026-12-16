@@ -7,7 +7,7 @@ use crate::notify::{Kind, Note, Notifier};
 use gpui_kit::TestAppContext;
 
 fn note(pane: u32) -> Note {
-    Note { machine: None, pane, kind: Kind::Waiting, title: "Claude".into(), body: "Permission: cargo".into() }
+    Note { machine: None, pane, kind: Kind::Waiting, title: "Claude".into(), body: "Permission: cargo".into(), anchor: None }
 }
 
 #[gpui_kit::test]

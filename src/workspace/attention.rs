@@ -7,22 +7,14 @@ pub(super) struct AgentPrograms {
     programs: HashSet<String>,
 }
 
-/// What a banner about a pane says under its title: the words that were given, or the one word for how an agent stands (`activity::say`), and the folder after it. A bell is a pane that
-/// wants the person, and says it as an ask does (the rail's `Shell · needs you`), in that word and not in one of its own.
-fn body_of(kind: Kind, text: Option<String>, folder: Option<&str>) -> String {
-    let with_folder = |text: String| match folder {
-        Some(folder) => format!("{text} \u{b7} {folder}"),
-        None => text,
-    };
+/// What a banner about a pane says of what happened: the words that were given, or the one word for how an agent stands (`activity::say`). A bell is a pane that wants
+/// the person, and says it as an ask does (the rail's `Shell · needs you`), in that word and not in one of its own. Where the pane is is the banner's first line
+/// (`banner_lead`), and who speaks goes before these words (`notify::address::said`).
+fn body_of(kind: Kind, text: Option<String>) -> String {
     match (kind, text) {
-        (Kind::Message | Kind::Told, Some(text)) => text,
-        (Kind::Bell, _) | (Kind::Waiting, None) => with_folder(crate::activity::say(AgentState::Waiting, None)),
-        (Kind::Waiting, Some(text)) => with_folder(text),
-        (Kind::Failed, Some(text)) => with_folder(text),
-        (Kind::Failed, None) => with_folder(crate::activity::say(AgentState::Error, None)),
-        (Kind::Finished, Some(text)) => with_folder(text),
-        (Kind::Working, Some(text)) => with_folder(text),
-        (Kind::Working, None) => with_folder(crate::activity::say(AgentState::Working, None)),
+        (Kind::Bell, _) | (Kind::Waiting, None) => crate::activity::say(AgentState::Waiting, None),
+        (Kind::Failed, None) => crate::activity::say(AgentState::Error, None),
+        (Kind::Working, None) => crate::activity::say(AgentState::Working, None),
         (_, text) => text.unwrap_or_default(),
     }
 }
@@ -210,31 +202,25 @@ impl Workspace {
         matches!(face, widgets::Face::Logo(_)).then_some(crate::notify::picture::Look { face, tint, theme: self.theme })
     }
 
-    /// The words of a notification about a pane.
+    /// The words of a notification about a pane: it begins with where the pane is, its project and its tab (`banner_lead`), and says under that who speaks, what a program
+    /// said first (`words`: its title, or the program that ended) and what happened. A program's own words are no agent's, so no agent is named for them. What the
+    /// pane held is kept with the note, for the press on its banner to find again (`banner_anchor`).
     pub(super) fn note(
         &self,
         id: PaneId,
         kind: Kind,
-        title: Option<String>,
+        words: Option<String>,
         text: Option<String>,
         cx: &gpui_kit::App,
     ) -> Note {
-        let title = title.unwrap_or_else(|| self.pane_name(id, cx));
-        let title = match &self.machine {
-            Some(machine) => format!("{machine} \u{b7} {title}"),
-            None => title,
-        };
-        let folder = self
-            .panes
-            .get(&id)
-            .and_then(|pane| pane.terminal.read(cx).folder());
-        let body = body_of(kind, text, folder.as_deref());
+        let agent = if matches!(kind, Kind::Message | Kind::Told) { None } else { self.banner_agent(id, cx) };
         Note {
             machine: self.machine.clone(),
             pane: id,
             kind,
-            title,
-            body,
+            title: self.banner_lead(id, cx),
+            body: notify::address::said(agent.as_deref(), words.as_deref(), &body_of(kind, text)),
+            anchor: self.banner_anchor(id, cx),
         }
     }
 
@@ -281,7 +267,7 @@ impl Workspace {
         &mut self,
         id: PaneId,
         kind: Kind,
-        title: Option<String>,
+        words: Option<String>,
         text: Option<String>,
         window: &Window,
         cx: &mut Context<Self>,
@@ -299,7 +285,7 @@ impl Workspace {
         let repeat = matches!(kind, Kind::Finished) && self.finish_told.contains(&id);
         // A muted tab keeps its dot, above, and tells the system nothing: no banner and no sound (`tab_mute.rs`).
         if (wanted || toned) && !notify::window_active(window) && !watched && !self.pane_muted(id) && !repeat {
-            let note = self.note(id, kind, title, text, cx);
+            let note = self.note(id, kind, words, text, cx);
             // The ends of a Manager's helpers that come together are ONE notice in the Manager's name (`helper_notice.rs`), told as one banner that grows and with the sound of its first
             // end only. A helper that is alone in its burst, an ask, a failure and every pane that has no Manager here are told as they always were.
             if let Some((group, helpers)) = self.helpers_together(id, kind, cx) {
@@ -323,7 +309,7 @@ impl Workspace {
 
     /// A program asked for a banner (`cursio notify`, which the server counted and cut: `notify_verb`). The window that HAS the pane says it as
     /// it says what a program asked for itself, `attend`'s way: a dot on the tab while the pane is not looked at, and the system's banner when the
-    /// window is away, with the tab's name over the words (or the title the caller gave, with the tab's name after it) and a click that goes to
+    /// window is away, with the project and the tab over the words (the title the caller gave is the first of them) and a click that goes to
     /// the tab. A window that does not have the pane has nothing to do, so with two windows the one that owns it shows it. A banner of no pane
     /// belongs to no tab: it is said by the system whether or not the window is in front, since nothing in the window would show it (a script
     /// outside Cursio asked, and its person is told), under the same switches (`notifications.enabled` and `programs`).
@@ -334,14 +320,13 @@ impl Workspace {
                 if noted {
                     self.thread_line(id, &text, cx);
                 }
-                let title = crate::notify_verb::banner_title(Some(&self.pane_name(id, cx)), title.as_deref());
-                self.attend(id, Kind::Told, Some(title), Some(text), window, cx);
+                self.attend(id, Kind::Told, title, Some(text), window, cx);
             }
             Some(_) => {}
             None => {
                 if self.config.notifications.enabled && self.config.notifications.programs {
                     let title = crate::notify_verb::banner_title(None, title.as_deref());
-                    cx.emit(WorkspaceEvent::Notify(Note { machine: self.machine.clone(), pane: 0, kind: Kind::Told, title, body: text }));
+                    cx.emit(WorkspaceEvent::Notify(Note { machine: self.machine.clone(), pane: 0, kind: Kind::Told, title, body: text, anchor: None }));
                 }
             }
         }

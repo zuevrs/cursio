@@ -22,7 +22,7 @@ impl Poster for Recorder {
 }
 
 fn reset(pane: u32) -> Note {
-    Note { machine: None, pane, kind: Kind::Reset, title: "Limit reset: api".to_string(), body: "It stopped at its limit and can go on".to_string() }
+    Note { machine: None, pane, kind: Kind::Reset, title: "Limit reset: api".to_string(), body: "It stopped at its limit and can go on".to_string(), anchor: None }
 }
 
 fn ids(actions: &[SystemNotificationAction]) -> Vec<&str> {
@@ -124,7 +124,7 @@ fn a_press_on_an_ask_never_carries_a_conversation() {
     let mut notifier = Notifier::new(true);
     let mut recorder = Recorder::default();
     let line = "Run `ls`";
-    let waiting = Note { machine: None, pane: 2, kind: Kind::Waiting, title: "Claude \u{b7} api".into(), body: format!("Permission: {line}") };
+    let waiting = Note { machine: None, pane: 2, kind: Kind::Waiting, title: "Claude \u{b7} api".into(), body: format!("Permission: {line}"), anchor: None };
     assert!(notifier.ask(":2#1", waiting, true, Some(line), &mut recorder));
     let response = notifier.respond("cursio::2#1", Some("allow")).unwrap();
     assert_eq!(response.thread, None);

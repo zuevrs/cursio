@@ -17,7 +17,7 @@ use gpui_kit::TestAppContext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// What the workspace said to the shell to be told to the user: a banner or a tone, with the kind and the title.
+/// What the workspace said to the shell to be told to the user: a banner or a tone, with the kind and the words, which are the title, a new line and the body.
 type Said = Rc<RefCell<Vec<(&'static str, Kind, String)>>>;
 
 /// The window is said to be away for as long as this lives, so that what is told of an agent is told to the user and not held back because the window is in front.
@@ -71,8 +71,8 @@ fn scene(cx: &mut TestAppContext, config: Config) -> (Opened, Said, Away) {
     let log = said.clone();
     cx.update(|cx| {
         cx.subscribe(&local, move |_, event: &WorkspaceEvent, _| match event {
-            WorkspaceEvent::Notify(note) => log.borrow_mut().push(("banner", note.kind, note.title.clone())),
-            WorkspaceEvent::Tone(note) => log.borrow_mut().push(("tone", note.kind, note.title.clone())),
+            WorkspaceEvent::Notify(note) => log.borrow_mut().push(("banner", note.kind, format!("{}\n{}", note.title, note.body))),
+            WorkspaceEvent::Tone(note) => log.borrow_mut().push(("tone", note.kind, format!("{}\n{}", note.title, note.body))),
             _ => {}
         })
         .detach();
@@ -139,7 +139,18 @@ fn with_the_switch_on_the_same_agent_is_one_tile_named_cursor_agent_with_its_cou
     assert_eq!(counts(cx, &o), (1, 1), "it asks, and the chip of the computer counts it");
     let said = said.borrow();
     assert_eq!(said.iter().filter(|(way, ..)| *way == "banner").count(), 1, "one banner while the window is away: {said:?}");
-    assert!(said.iter().all(|(_, kind, title)| *kind == Kind::Waiting && title == "Cursor Agent"), "it says who asks: {said:?}");
+    // Mended to the new fact: the title says where the agent is (the folder it runs in, then the app that holds it) and the body says who asks.
+    let (folder_first, who_asks) = (
+        |title: &str| matches!((title.find("app"), title.find("Cursor")), (Some(folder), Some(host)) if folder < host),
+        |body: &str| body.starts_with("Cursor Agent"),
+    );
+    assert!(
+        said.iter().all(|(_, kind, words)| {
+            let (title, body) = words.split_once('\n').unwrap_or_default();
+            *kind == Kind::Waiting && folder_first(title) && who_asks(body)
+        }),
+        "it says where it is and who asks: {said:?}"
+    );
 }
 
 #[gpui_kit::test]

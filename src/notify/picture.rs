@@ -191,11 +191,11 @@ pub struct Request {
 }
 
 /// How a banner's title is told to the system when the banner has a picture. The system's banner has a line for a subtitle, which GPUI's own post has no field for, so only a banner that has a
-/// picture can use it: one that says nothing of how an agent stands (`dot` none: the bell, a program's own words, a command's) and whose title reads `words · tab` (`notify_verb::banner_title`)
-/// shows the words as its title and the tab's name under them, where the one line is cut short on a narrow banner. Every other banner keeps its one line, and a plain one is GPUI's, as it was.
-fn laid_out(title: &str, dot: Option<Status>) -> (String, Option<String>) {
-    match (dot, crate::notify_verb::title_and_tab(title)) {
-        (None, (words, Some(tab))) => (words.to_string(), Some(tab.to_string())),
+/// picture can use it: the first line of a banner about a pane reads `project · tab` (`notify::address::lead`), and shows the project as its title and the tab's name under it, where the one
+/// line is cut short on a narrow banner. A title that has no such end keeps its one line, and a plain banner is GPUI's, as it was.
+fn laid_out(title: &str) -> (String, Option<String>) {
+    match crate::notify_verb::title_and_tab(title) {
+        (words, Some(tab)) => (words.to_string(), Some(tab.to_string())),
         _ => (title.to_string(), None),
     }
 }
@@ -250,7 +250,7 @@ pub fn request_in(folder: &Path, notification: &SystemNotification, look: &Look,
     sweep(folder, SystemTime::now(), STALE);
     let path = folder.join(format!("banner-{}-{}.png", std::process::id(), FILES.fetch_add(1, Ordering::Relaxed)));
     crate::atomic_file::write_quick(&path, &png, crate::atomic_file::PRIVATE).ok()?;
-    let (title, subtitle) = laid_out(&notification.title, dot);
+    let (title, subtitle) = laid_out(&notification.title);
     Some(Request {
         identifier: notification.tag.to_string(),
         title,

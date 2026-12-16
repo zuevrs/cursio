@@ -20,7 +20,7 @@ impl Poster for Recorder {
 }
 
 fn note(kind: Kind, pane: u32, body: &str) -> Note {
-    Note { machine: None, pane, kind, title: "api".to_string(), body: body.to_string() }
+    Note { machine: None, pane, kind, title: "api".to_string(), body: body.to_string(), anchor: None }
 }
 
 #[test]

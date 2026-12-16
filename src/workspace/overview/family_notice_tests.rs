@@ -77,7 +77,8 @@ fn family_of(cx: &mut TestAppContext, panes: &[(PaneId, Option<PaneId>)], active
             let said = match event {
                 WorkspaceEvent::Notify(note) => Said::Line(note.pane, note.kind),
                 WorkspaceEvent::NotifyHelpers { note, helpers } => {
-                    let words = note.body.split(" \u{b7} ").next().unwrap_or_default().to_string();
+                    // Mended to the new fact: who speaks (the Manager's agent) comes before the words of the count in the body, so the words are the last of its parts.
+                    let words = note.body.rsplit(" \u{b7} ").next().unwrap_or_default().to_string();
                     Said::Together(note.pane, words, helpers.clone())
                 }
                 WorkspaceEvent::Tone(note) => Said::Tone(note.pane),

@@ -436,19 +436,19 @@ impl Watch {
 
 // ---- the words of a notification -----------------------------------------------------------------------------------
 
-/// What the system is told of an ask: who it is from (the computer first, as for a pane that is open), and what it says.
+/// What the system is told of an ask: where it is from in the title (the place it works at on that computer, as the computer says it, for the window has no project or
+/// tab of its own to name), and who asks and what in the body, as a pane that is open says it.
 pub fn note_of(machine: &str, ask: &Ask) -> crate::notify::Note {
+    use crate::notify::address;
     let state = if ask.kind == Kind::Failed { AgentState::Error } else { AgentState::Waiting };
     let what = crate::activity::say(state, ask.message.as_deref());
     crate::notify::Note {
         machine: Some(machine.to_string()),
         pane: ask.pane,
         kind: ask.kind,
-        title: format!("{machine} \u{b7} {}", ask.agent),
-        body: match &ask.place {
-            Some(place) => format!("{what} \u{b7} {place}"),
-            None => what,
-        },
+        title: address::lead(address::Lead { project: None, place: Some(machine), tab: ask.place.as_deref() }),
+        body: address::said(Some(ask.agent.as_str()), None, &what),
+        anchor: None,
     }
 }
 
@@ -794,13 +794,15 @@ mod tests {
             message: Some("Run rm -rf build?".to_string()),
         };
         let note = note_of(DEVBOX, &ask);
-        assert_eq!(note.title, "devbox \u{b7} Claude Code");
-        assert_eq!(note.body, "Needs you: Run rm -rf build? \u{b7} api");
+        // Mended to the new fact: the first line is the computer and the place it works at (a computer that is not open has no project or tab of its own to name), and the body is
+        // who asks, then what.
+        assert_eq!(note.title, "devbox \u{b7} api");
+        assert_eq!(note.body, "Claude Code \u{b7} Needs you: Run rm -rf build?");
         assert_eq!((note.machine.as_deref(), note.pane, note.kind), (Some(DEVBOX), 4, Kind::Waiting));
         // Clicking it goes to that pane of that computer, as for a pane of an open one.
         assert_eq!(crate::notify::untag(&note.tag()), Some((Some(DEVBOX.to_string()), 4)));
         let bare = note_of(DEVBOX, &Ask { kind: Kind::Failed, message: None, place: None, ..ask });
-        assert_eq!((bare.body.as_str(), bare.kind), ("Failed", Kind::Failed));
+        assert_eq!((bare.body.as_str(), bare.kind), ("Claude Code \u{b7} Failed", Kind::Failed));
     }
 
     #[test]

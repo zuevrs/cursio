@@ -18,7 +18,7 @@ fn look() -> picture::Look {
 }
 
 fn note(pane: u32, title: &str, body: &str) -> Note {
-    Note { machine: None, pane, kind: Kind::Waiting, title: title.to_string(), body: body.to_string() }
+    Note { machine: None, pane, anchor: None, kind: Kind::Waiting, title: title.to_string(), body: body.to_string() }
 }
 
 /// The toast for a banner that the system was told: its title and body and the buttons it was given, as they were told.

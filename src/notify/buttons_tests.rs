@@ -21,7 +21,7 @@ impl Poster for Recorder {
 }
 
 fn waiting(pane: u32, body: &str) -> Note {
-    Note { machine: None, pane, kind: Kind::Waiting, title: "Claude \u{b7} api".to_string(), body: body.to_string() }
+    Note { machine: None, pane, kind: Kind::Waiting, title: "Claude \u{b7} api".to_string(), body: body.to_string(), anchor: None }
 }
 
 /// The ids that the queue gives to the asks of this Mac's panes: `:PANE#SERIAL`.

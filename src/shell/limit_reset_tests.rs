@@ -145,10 +145,11 @@ fn the_reset_is_told_once_at_its_time_with_continue_and_open_and_a_script_reads_
     assert_eq!(buttons, Some(vec!["Continue", "Open"]), "go on first, then the way to the pane");
     let (kind, title, body) = note.expect("a banner was told");
     assert_eq!(kind, "limit-reset");
-    assert!(title.starts_with("Limit reset: ") && title.len() > "Limit reset: ".len(), "it says which Thread: {title}");
-    assert_eq!(body, "It stopped at its limit and can go on");
+    // Mended to the new fact: the title is where the Thread is (its project and its tab) like the title of every banner of a pane, and the body says what happened.
+    assert!(!title.trim().is_empty(), "it says where the Thread is: {title}");
+    assert!(body.starts_with("Claude Code") && body.ends_with("It stopped at its limit and can go on"), "who it is, then what happened: {body}");
     let report = o.shell.read_with(cx, |shell, cx| shell.report(cx));
-    assert!(report.contains("notified: 1\n") && report.contains("last: limit-reset | - | Limit reset: "), "a script reads it: {report}");
+    assert!(report.contains("notified: 1\n") && report.contains(&format!("last: limit-reset | - | {title}")), "a script reads it: {report}");
     assert!(report.contains("buttons: Continue, Open\n"), "{report}");
 
     // Once: not at the next look, not a day later.

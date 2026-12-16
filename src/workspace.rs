@@ -498,6 +498,9 @@ mod side_doors_tests;
 pub(crate) mod notify_actions;
 #[cfg(all(test, feature = "offscreen"))]
 mod notify_actions_window_tests;
+mod banner_address;
+#[cfg(all(test, feature = "offscreen"))]
+mod banner_address_window_tests;
 pub(crate) mod limit_resume;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_resume_window_tests;

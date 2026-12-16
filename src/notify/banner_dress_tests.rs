@@ -30,7 +30,7 @@ fn look() -> picture::Look {
 }
 
 fn note(kind: Kind, pane: u32) -> Note {
-    Note { machine: None, pane, kind, title: "Claude \u{b7} api".to_string(), body: "words".to_string() }
+    Note { machine: None, pane, kind, title: "Claude \u{b7} api".to_string(), body: "words".to_string(), anchor: None }
 }
 
 #[test]

@@ -145,7 +145,7 @@ impl Shell {
             return;
         };
         match Command::of(&response) {
-            Some(Command::Open { machine, pane }) => self.reveal_pane(&machine, pane, window, cx),
+            Some(Command::Open { machine, pane, anchor }) => self.reveal_pane_as(&machine, pane, anchor.as_ref(), window, cx),
             Some(Command::Answer { ask_id, said, allow }) => self.answer_from_banner(&ask_id, &said, allow, window, cx),
             Some(Command::Continue { machine, pane, thread }) => {
                 // Said once: the system takes the banner away with the press, and a late press (a script's) must not say it again.
@@ -201,7 +201,9 @@ impl Shell {
     /// pressed for what the banner does not show: it is the words that were always told when they say it already, and the line under the
     /// word of the ask when they do not. Every other ask, and every ask while the buttons are off, is told as it always was.
     fn banner_of(&self, waiting: &waiting::Waiting, cx: &App) -> (notify::Note, Option<String>) {
-        let mut note = ask_note(waiting);
+        // It begins with where the pane is in the window that holds it, and keeps what the pane held, for the press to find it again.
+        let place = self.workspace_of(&waiting.key.0).and_then(|workspace| workspace.read(cx).banner_place_anywhere(waiting.key.1, cx));
+        let mut note = ask_note(waiting, place);
         if !self.config.notifications.banner_buttons || waiting.kind != waiting::Kind::Permission {
             return (note, None);
         }
@@ -212,7 +214,7 @@ impl Shell {
             return (note, None);
         };
         if !note.body.contains(&line) {
-            note.body = format!("{}: {line}", waiting.kind.word());
+            note.body = notify::address::said(Some(waiting.agent.as_str()), None, &format!("{}: {line}", waiting.kind.word()));
         }
         (note, Some(line))
     }
@@ -442,12 +444,15 @@ fn answer_reply_in_queue(
     Some(asks.answer(&id, Place::Rail, waiting::Pick::Text(text.trim().to_string()), now))
 }
 
-/// What the system is told of an ask: the agent, where it is and on which computer in the title, and what it asks in the body.
-fn ask_note(waiting: &waiting::Waiting) -> notify::Note {
-    let parts = [waiting.machine().map(str::to_string), Some(waiting.agent.clone()), waiting.place.clone()];
-    let title: Vec<String> = parts.into_iter().flatten().filter(|part| !part.is_empty()).collect();
+/// What the system is told of an ask: where the pane is in the title, the project and the tab (`place` is what the window that holds the pane says, with what the pane
+/// held; where no window holds it, as for a computer that is not open, what the queue knows of where it is), and in the body who asks and what.
+fn ask_note(waiting: &waiting::Waiting, place: Option<(String, Option<notify::address::Anchor>)>) -> notify::Note {
+    let (title, anchor) = match place {
+        Some((lead, anchor)) if !lead.is_empty() => (lead, anchor),
+        _ => (notify::address::lead(notify::address::Lead { project: None, place: waiting.machine(), tab: waiting.place.as_deref() }), None),
+    };
     let word = waiting.kind.word();
-    let body = if waiting.title.to_lowercase().starts_with(&word.to_lowercase()) {
+    let what = if waiting.title.to_lowercase().starts_with(&word.to_lowercase()) {
         waiting.title.clone()
     } else {
         format!("{word}: {}", waiting.title)
@@ -456,8 +461,9 @@ fn ask_note(waiting: &waiting::Waiting) -> notify::Note {
         machine: waiting.machine().map(str::to_string),
         pane: waiting.pane(),
         kind: notify::Kind::Waiting,
-        title: if title.is_empty() { tr!("Cursio").to_string() } else { title.join(" \u{b7} ") },
-        body,
+        title: if title.is_empty() { tr!("Cursio").to_string() } else { title },
+        body: notify::address::said(Some(waiting.agent.as_str()), None, &what),
+        anchor,
     }
 }
 
@@ -466,24 +472,35 @@ mod tests {
     use super::*;
     use crate::waiting::{Item, Kind, Queue, Source};
 
+    fn before(line: &str, first: &str, second: &str) -> bool {
+        matches!((line.find(first), line.find(second)), (Some(at), Some(later)) if at < later)
+    }
+
     #[test]
-    fn what_the_system_is_told_names_the_agent_the_pane_and_the_computer_and_says_what_is_asked() {
+    fn what_the_system_is_told_of_an_ask_says_where_the_pane_is_first_and_then_who_asks_and_what() {
+        // Mended to the new fact: the agent is no longer part of the title. The first line is where the pane is (the project and the tab that its window says, or for a computer
+        // that is not open the computer and the place that the queue knows), and who asks stands in the body with what is asked.
         let key = (Some("devbox".to_string()), 4);
         let mut item = Item::new(key.clone(), Source::Status, Kind::Permission, "Run cargo test", Route::Keys { pane: key.clone() });
         item.agent = "Claude".into();
         item.place = Some("api".into());
         let mut queue = Queue::default();
         queue.sync(vec![item], Instant::now());
-        let note = ask_note(queue.of_pane(&key).unwrap());
+        let note = ask_note(queue.of_pane(&key).unwrap(), None);
         assert_eq!((note.machine.as_deref(), note.pane, note.kind), (Some("devbox"), 4, notify::Kind::Waiting));
-        assert_eq!(note.title, "devbox \u{b7} Claude \u{b7} api");
-        assert_eq!(note.body, "Permission: Run cargo test");
+        assert!(before(&note.title, "devbox", "api") && !note.title.contains("Claude"), "{}", note.title);
+        assert!(before(&note.body, "Claude", "Permission: Run cargo test") && !note.body.contains("devbox"), "{}", note.body);
+        assert_eq!(note.anchor, None, "a computer that is not open has no project or Thread to find again");
+        // The window that holds the pane says its first line and what the pane held, and they are used as they are.
+        let held = notify::address::Anchor { project: Some("/w/api".into()), thread: Some("s-4".to_string()) };
+        let note = ask_note(queue.of_pane(&key).unwrap(), Some(("api \u{b7} fix login".to_string(), Some(held.clone()))));
+        assert_eq!((note.title.as_str(), note.anchor), ("api \u{b7} fix login", Some(held)));
         // The agent's own words that already begin with what it is are not said twice.
         let key = (None, 1);
         let item = Item::new(key.clone(), Source::Status, Kind::Question, "Question: Which mode?", Route::Keys { pane: key.clone() });
         let mut queue = Queue::default();
         queue.sync(vec![item], Instant::now());
-        let note = ask_note(queue.of_pane(&key).unwrap());
+        let note = ask_note(queue.of_pane(&key).unwrap(), None);
         assert_eq!((note.title.as_str(), note.body.as_str()), ("Cursio", "Question: Which mode?"));
         // The tag of the notification is the pane's, and its name is the ask's: a click finds the pane from either.
         assert_eq!(notify::untag(&format!("cursio:{}", queue.of_pane(&key).unwrap().id)), Some((None, 1)));

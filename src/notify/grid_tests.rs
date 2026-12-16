@@ -4,7 +4,7 @@ use super::*;
 use crate::config::grid::{STATES, State};
 
 fn note(pane: u32, kind: Kind) -> Note {
-    Note { machine: None, pane, kind, title: "Claude Code".to_string(), body: "it needs you".to_string() }
+    Note { machine: None, pane, kind, title: "Claude Code".to_string(), body: "it needs you".to_string(), anchor: None }
 }
 
 #[test]

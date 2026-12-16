@@ -161,7 +161,8 @@ fn a_short_permission_of_a_thread_is_told_with_allow_deny_and_open_and_a_body_th
     let said = said.expect("and the line a yes would allow");
     assert!(said.contains(COMMAND), "{said}");
     let body = body.expect("a banner was told");
-    assert!(body.starts_with("Permission: ") && body.contains(&said), "the body says the line whole, under the word of the ask: {body}");
+    // Mended to the new fact: the body says who asks before the word of the ask (where the pane is stands in the title now), and the line whole.
+    assert!(body.starts_with("Claude") && body.contains("Permission: ") && body.contains(&said), "the body says who asks, the word of the ask and the line whole: {body}");
     let report = o.shell.read_with(cx, |shell, cx| shell.report(cx));
     assert!(report.contains("buttons: Allow, Deny, Open\n") && report.contains(&format!("allows: {said}\n")), "a script reads it: {report}");
 }
@@ -208,7 +209,8 @@ fn a_click_on_the_banner_itself_is_open_and_works_with_the_buttons_off_too(cx: &
     let o = asking(cx, config);
     let (offer, body) = last(cx, &o);
     assert_eq!(offer, Some((Vec::new(), None)), "with the buttons off the banner is told as it was: none");
-    assert_eq!(body.as_deref(), Some("Permission: cargo"), "in the words it always had");
+    // Mended to the new fact: the ask's own words, with who asks before them.
+    assert!(body.as_deref().is_some_and(|body| body.starts_with("Claude") && body.ends_with("Permission: cargo")), "the ask's own words under who asks: {body:?}");
     assert!(press(cx, &o, "allow"));
     assert!(press(cx, &o, "deny"));
     assert!(answers(1).is_empty(), "a button the banner was not told with is never pressed");

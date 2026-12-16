@@ -5606,7 +5606,6 @@ Limit · back in {}	Лимит · вернётся через {}
 {model} limit · back in {wait}	Лимит {model} · вернётся через {wait}
 {model} limit	Лимит {model}
 # src/workspace/limit_resume.rs
-Limit reset: {name}	Лимит сброшен: {name}
 It stopped at its limit and can go on	Остановился на лимите и может продолжить
 # src/workspace/look.rs
 {}.toml: {}	{}.toml: {}

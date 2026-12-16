@@ -81,8 +81,8 @@ pub const USAGE: &str = "       cursio ps [--json]     the panes, and how the ag
                               line. A pane where an agent runs, or a Thread, is refused
        cursio notify TEXT... [--title TITLE] [--pane N] [--json]
                               show TEXT as a banner of the window, as plain text of at most 200 letters (what is more is cut):
-                              from a pane it names that tab (with --title, the title and then the tab), and a click on it goes there;
-                              --pane names another pane. It is shown, as every banner is, only while Cursio is not in front or the
+                              from a pane it begins with the project and the tab (with --title, the title is the first of the words
+                              under them), and a click on it opens that Thread; --pane names another pane. It is shown, as every banner is, only while Cursio is not in front or the
                               pane is not the one in view, and only if the person left notifications on. A pane may ask 5 times in a
                               minute: the next is dropped and says so (exit 5, a line that begins `refused:`). With no window open
                               (a session server that runs alone) it says so on standard error and exits 3. Not an MCP tool

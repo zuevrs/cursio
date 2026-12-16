@@ -18,8 +18,9 @@ use gpui_kit::App;
 /// What the window is asked to do for a press.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
-    /// The pane that the banner is about comes to the front, and the window with it: what a click on the banner does (`Shell::reveal_pane`).
-    Open { machine: Option<String>, pane: u32 },
+    /// The pane that the banner is about comes to the front, and the window with it: what a click on the banner does (`Shell::reveal_pane_as`). `anchor` is what the
+    /// banner was about, so that the Thread is found again where its pane is now (`Workspace::reveal_banner`).
+    Open { machine: Option<String>, pane: u32, anchor: Option<notify::address::Anchor> },
     /// A yes or a no for the ask that the banner was told for (`ask_id` is the queue's name for it), which said `said` of what it would allow.
     Answer { ask_id: String, said: String, allow: bool },
     /// `Continue` on the banner of a limit's reset: the word `continue` to the Thread of `pane`, if it still holds the conversation `thread`.
@@ -35,7 +36,7 @@ impl Command {
     pub(crate) fn of(response: &Response) -> Option<Command> {
         let (machine, pane) = notify::untag(&response.tag)?;
         match response.action {
-            Action::Open => Some(Command::Open { machine, pane }),
+            Action::Open => Some(Command::Open { machine, pane, anchor: response.anchor.clone() }),
             Action::Allow | Action::Deny => Some(Command::Answer {
                 ask_id: response.ask_id.clone().filter(|id| !id.is_empty())?,
                 said: response.said.clone().filter(|said| !said.is_empty())?,
@@ -198,7 +199,7 @@ mod tests {
     use super::*;
 
     fn pressed(tag: &str, action: Action) -> Response {
-        Response { tag: tag.to_string(), action, ask_id: None, said: None, thread: None }
+        Response { tag: tag.to_string(), action, ask_id: None, said: None, thread: None, anchor: None }
     }
 
     fn out(text: &str) -> Detail {
@@ -211,13 +212,23 @@ mod tests {
 
     #[test]
     fn a_press_of_open_brings_the_pane_that_the_name_of_the_banner_is_about() {
-        assert_eq!(Command::of(&pressed("cursio::7#1790000000123", Action::Open)), Some(Command::Open { machine: None, pane: 7 }));
+        assert_eq!(Command::of(&pressed("cursio::7#1790000000123", Action::Open)), Some(Command::Open { machine: None, pane: 7, anchor: None }));
         assert_eq!(
             Command::of(&pressed("cursio:devbox:12#5", Action::Open)),
-            Some(Command::Open { machine: Some("devbox".to_string()), pane: 12 })
+            Some(Command::Open { machine: Some("devbox".to_string()), pane: 12, anchor: None })
         );
         // The name of an ask is the queue's id after `cursio:`, and says the same.
-        assert_eq!(Command::of(&pressed("cursio:devbox:3#9", Action::Open)), Some(Command::Open { machine: Some("devbox".to_string()), pane: 3 }));
+        assert_eq!(
+            Command::of(&pressed("cursio:devbox:3#9", Action::Open)),
+            Some(Command::Open { machine: Some("devbox".to_string()), pane: 3, anchor: None })
+        );
+    }
+
+    #[test]
+    fn a_press_of_open_carries_what_the_banner_was_about_to_the_window() {
+        let anchor = crate::notify::address::Anchor { project: Some("/w/api".into()), thread: Some("s-1".to_string()) };
+        let response = Response { anchor: Some(anchor.clone()), ..pressed("cursio:devbox:12#5", Action::Open) };
+        assert_eq!(Command::of(&response), Some(Command::Open { machine: Some("devbox".to_string()), pane: 12, anchor: Some(anchor) }));
     }
 
     #[test]
@@ -264,7 +275,7 @@ mod tests {
     #[test]
     fn a_yes_and_a_no_are_for_the_ask_and_the_words_the_banner_had_and_never_without_them() {
         let with = |action, ask_id: Option<&str>, said: Option<&str>| {
-            Command::of(&Response { tag: "cursio::3#9".to_string(), action, ask_id: ask_id.map(str::to_string), said: said.map(str::to_string), thread: None })
+            Command::of(&Response { tag: "cursio::3#9".to_string(), action, ask_id: ask_id.map(str::to_string), said: said.map(str::to_string), thread: None, anchor: None })
         };
         let answer = |allow| Command::Answer { ask_id: ":3#7".to_string(), said: "Run `ls`".to_string(), allow };
         assert_eq!(with(Action::Allow, Some(":3#7"), Some("Run `ls`")), Some(answer(true)));
@@ -275,7 +286,7 @@ mod tests {
             assert_eq!(with(Action::Deny, ask_id, said), None, "{ask_id:?} {said:?}");
         }
         // The way to the pane needs neither.
-        assert_eq!(with(Action::Open, None, None), Some(Command::Open { machine: None, pane: 3 }));
+        assert_eq!(with(Action::Open, None, None), Some(Command::Open { machine: None, pane: 3, anchor: None }));
     }
 
     #[test]

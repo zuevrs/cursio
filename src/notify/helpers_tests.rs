@@ -143,11 +143,11 @@ impl Poster for Recorder {
 }
 
 fn finished(pane: u32, body: &str) -> Note {
-    Note { machine: None, pane, kind: Kind::Finished, title: "api".to_string(), body: body.to_string() }
+    Note { machine: None, pane, kind: Kind::Finished, title: "api".to_string(), body: body.to_string(), anchor: None }
 }
 
 fn asking(pane: u32, body: &str) -> Note {
-    Note { machine: None, pane, kind: Kind::Waiting, title: "api".to_string(), body: body.to_string() }
+    Note { machine: None, pane, kind: Kind::Waiting, title: "api".to_string(), body: body.to_string(), anchor: None }
 }
 
 #[test]

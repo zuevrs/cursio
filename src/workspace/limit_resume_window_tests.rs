@@ -141,8 +141,8 @@ fn a_thread_that_stopped_for_a_limit_is_told_of_once_at_the_reset_and_not_before
         assert_eq!(said.len(), 1, "told at the reset");
         let (kind, title, body, pane, thread) = &said[0];
         assert_eq!(*kind, crate::notify::Kind::Reset);
-        assert!(title.starts_with("Limit reset: "), "{title}");
-        assert!(!title["Limit reset: ".len()..].trim().is_empty(), "it says which Thread: {title}");
+        // Mended to the new fact: the title is where the Thread is (its project and its tab), as the title of every banner of a pane is, and the body says what happened.
+        assert!(!title.trim().is_empty(), "it says where the Thread is: {title}");
         assert!(!body.is_empty());
         assert_eq!((*pane, thread.as_str()), (91, "limit-test-91"));
     }
