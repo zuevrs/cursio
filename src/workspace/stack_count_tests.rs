@@ -177,6 +177,15 @@ fn cards_of(shape: stack::Shape, drawn: Option<&[f32; 4]>) -> usize {
         .unwrap_or_else(|| panic!("no stack of {} points is {} wide", shape.w, drawn[2]))
 }
 
+/// How many cards the fan of a list row holds at rest that is `drawn` wide (`sidebar::fan::width` the other way round), and none for a mark that was not drawn. MENDED to the new fact: the mark of
+/// the list is the fan of the row, whose box is as wide as its cards lie at rest, and no longer the old pile of `stack::LIST`.
+fn fan_cards_of(drawn: Option<&[f32; 4]>) -> usize {
+    let Some(drawn) = drawn else { return 0 };
+    (1..=stack::MOST)
+        .find(|cards| (crate::sidebar::fan::width(*cards, 0.0) - drawn[2]).abs() < 0.5)
+        .unwrap_or_else(|| panic!("no fan of cards is {} wide at rest", drawn[2]))
+}
+
 /// What the window has changed for the next frame: the layout of the tabs, whether the tab is pinned.
 pub(super) fn set(cx: &mut TestAppContext, workspace: &Entity<Workspace>, change: impl FnOnce(&mut Workspace)) {
     cx.update(|cx| workspace.update(cx, |ws, cx| {
@@ -190,7 +199,7 @@ pub(super) fn set(cx: &mut TestAppContext, workspace: &Entity<Workspace>, change
 /// stack at the corner of the overview's card (`overview-stack-0`).
 fn cards_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> [usize; 4] {
     set(cx, workspace, |ws| ws.config.tabs = TabsLayout::Vertical);
-    let list = cards_of(stack::LIST, spots(cx, handle, "side-pile-").get("side-pile-0"));
+    let list = fan_cards_of(spots(cx, handle, "side-pile-").get("side-pile-0"));
     set(cx, workspace, |ws| ws.config.tabs = TabsLayout::Horizontal);
     let strip = spots(cx, handle, "tab-disc-").keys().filter(|name| name.starts_with("tab-disc-0-")).count();
     set(cx, workspace, |ws| ws.tabs[0].pinned = true);
@@ -222,7 +231,7 @@ fn in_the_plain_look_the_same_tab_counts_three_panes_and_draws_the_same_stack(cx
     set(cx, &workspace, |ws| ws.config.tabs = TabsLayout::Vertical);
     let rows = cx.update(|cx| workspace.read(cx).sidebar_rows(cx));
     assert_eq!(rows[0].panes, 3, "the same count as in the colour look");
-    assert_eq!(crate::sidebar::cards_behind(rows[0].panes), 2, "two cards behind the front one");
+    assert_eq!(crate::sidebar::fan::cards(rows[0].panes), 3, "a card for each of the three panes");
     let list = spots(cx, handle, "side-");
     assert!(list.contains_key("side-tab-0"), "the row of the tab is drawn: {:?}", list.keys().collect::<Vec<_>>());
     assert!(list.contains_key("side-pile-0"), "the stack of cards is drawn in the plain look too: {:?}", list.keys().collect::<Vec<_>>());

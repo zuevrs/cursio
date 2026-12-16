@@ -7,7 +7,6 @@ use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{spots, window};
 use super::*;
 use crate::config::{AgentIcons, TabsLayout};
-use crate::mark::stack;
 use crate::sidebar as model;
 use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::test::TestWindowExt as _;
@@ -100,7 +99,7 @@ fn the_front_mark_of_a_pile_is_the_pane_that_has_the_keyboard_and_its_dot_is_the
     let of = |pane: PaneId| pictures.iter().find(|(id, _)| *id == pane).map(|(_, picture)| picture.clone()).expect("a picture for the pane");
     assert_ne!(of(second), of(third), "the scene is of two different agents: {pictures:?}");
     let row = cx.update(|cx| workspace.read(cx).sidebar_rows(cx).remove(0));
-    assert!(model::is_stacked(&row) && row.panes == 3, "the tab is a pile of three: {} panes", row.panes);
+    assert!(model::is_pile(row.panes) && row.panes == 3, "the tab is a pile of three: {} panes", row.panes);
     assert_eq!(picture(&row.face), of(third), "the card in front is the pane that has the keyboard, whose name the title is (the strip's card in front is the same)");
     assert_eq!(row.look, rail::Look::Waiting, "and the dot at its corner is still the pane that needs the person");
     assert_eq!(model::status_of(&row), Some(mark::Status::Needs));
@@ -111,24 +110,26 @@ fn the_front_mark_of_a_pile_is_the_pane_that_has_the_keyboard_and_its_dot_is_the
     assert_eq!(row.look, rail::Look::Waiting, "and the dot does not");
 }
 
+// MENDED to the new fact (the list's mark is the fan of the row, `sidebar/fan.rs`): the cards stand in a column of their own, as wide as they lie at rest, and the title begins after that
+// column, so the titles of rows that hold different numbers of panes no longer stand on one line (the check that they did is gone with the look it held). What stays is that a row of cards is
+// no taller than the list's own row, that the box is as wide as the fan says, and that no card stands under the title.
 #[gpui_kit::test]
-fn the_cards_behind_the_front_mark_stand_at_least_three_points_before_the_title_at_two_three_and_five_agents(cx: &mut TestAppContext) {
+fn the_cards_of_a_row_stand_in_a_column_of_their_own_before_its_title_at_one_two_three_and_five_agents(cx: &mut TestAppContext) {
     static COUNTS: [usize; 4] = [1, 2, 3, 5];
     let (_guard, handle, _workspace) = open(cx, &COUNTS);
     for _ in 0..2 {
         spots(cx, handle, "side-");
     }
     let all = spots(cx, handle, "side-");
-    let names: Vec<[f32; 4]> = (0..COUNTS.len()).map(|n| all[&format!("side-title-name-{n}")]).collect();
     for (n, panes) in COUNTS.iter().enumerate() {
         let row = all[&format!("side-tab-{n}")];
         let pitch = crate::scale::row_height(crate::scale::Row::Tab);
-        assert!((row[3] - pitch).abs() < 0.5, "the row of {panes} agents is {} high: a pile of cards does not make a row taller than the list's own {pitch}", row[3]);
-        assert!((names[n][0] - names[0][0]).abs() < 0.5, "the title of the row of {panes} agents starts at {} and the first at {}: a pile moves no title", names[n][0], names[0][0]);
-        // A tab of one agent has its one card in the same box, which stands far from the title.
+        assert!((row[3] - pitch).abs() < 0.5, "the row of {panes} agents is {} high: a row of cards does not make a row taller than the list's own {pitch}", row[3]);
         let pile = all[&format!("side-pile-{n}")];
-        assert!((pile[2] - stack::width(stack::LIST, *panes)).abs() < 0.5, "the pile of {panes} agents is as wide as the stack says: {} for {}", pile[2], stack::width(stack::LIST, *panes));
-        let clear = names[n][0] - (pile[0] + pile[2]);
-        assert!(clear >= 3.0, "{panes} agents: the last card of the pile ends {clear} points before the title, which is 3 at least (pile {pile:?}, title {:?})", names[n]);
+        let wide = crate::sidebar::fan::width(crate::sidebar::fan::cards(*panes), 0.0);
+        assert!((pile[2] - wide).abs() < 0.5, "the cards of {panes} agents lie {} wide at rest, and the fan says {wide}", pile[2]);
+        let name = all[&format!("side-title-name-{n}")];
+        let clear = name[0] - (pile[0] + pile[2]);
+        assert!(clear >= 0.0, "{panes} agents: the last card ends {} points after the title begins (cards {pile:?}, title {name:?})", -clear);
     }
 }

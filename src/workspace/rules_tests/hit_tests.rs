@@ -32,7 +32,8 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("overview-stack-*", "the stack of cards that is the mark of an overview card (A621; drawn in every look since m2 of A681): pictures, 24 high, and the card (`overview-card-*`) takes the press"),
     ("overview-more-*", "the `+N` after the stack of an overview card (`mark::stack::more_words`, b992): words to read, and the card (`overview-card-*`) takes the press"),
     ("side-far-more-*", "the `+N` at the end of the title line of a row of another computer (`mark::stack::more_words`, b1004): words to read, and the row (`side-far-tab-IX-N`) takes the press"),
-    ("side-pile-*", "the stack of cards that is the mark of a list row (b991): pictures, 20 high, and the row (`side-tab-N`) takes the press"),
+    ("side-pile-*", "the column of a list row's marks, 22 high and as wide as its cards lie (at rest, or spread while the fan is open; `sidebar/fan.rs`): pictures, and the row (`side-tab-N`) takes the press"),
+    ("side-fan-*", "the box that holds the cards of a list row's fan while the pointer is on them, 22 high: pictures, and the row (`side-tab-N`) takes the press"),
     ("tabs-title-*", "the name of a tab of the strip and the folder after it, on one line (`name_and_rest`, b42): words, and the tab (`tab-N`) takes the press"),
     ("side-title-*", "the title of a row of the sidebar and the place after it, on one line (`name_and_rest`, b42): words, and the row (`side-tab-N`) takes the press"),
     ("side-front-*", "the name of the tab in front and its folder where the bar names it (`name_and_rest`, b42): words, and a press on them drags the window"),
@@ -59,6 +60,7 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("msg-time-*", "the time of a message, as words"),
     // Pressed, and left under 24 on purpose.
     ("files-edge", "the edge that is dragged to size the Files panel: 10 wide down the whole panel, found by a drag, and a wider one would take the panes' room"),
+    ("side-mark-*", "a card of a list row's fan, 22 across (`sidebar/fan.rs`): a plain press on it brings that pane and the row (`side-tab-N`) takes every other press, so a press that misses a card of a small size still does the row's"),
     ("tab-disc-*", "the mark of a tab is 20 points high in its chip: the pane in front is a card 24 by 20 and, behind it, a strip of 5 points for each card (`mark::stack`, `build147`; every look's since m2 of A681): a bigger box would take the press from the chip round it, and a press next to a card selects the tab"),
 ];
 

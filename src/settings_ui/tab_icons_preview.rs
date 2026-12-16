@@ -152,9 +152,50 @@ fn capsule_of(theme: Theme) -> AnyElement {
     named(pill, || part("words")).into_any_element()
 }
 
+/// The cards of a sample row of the list as the fan of a real row lies at rest (`sidebar::fan`): a square for each pane, each one after the one before it with the rest overlapping it, the card
+/// in front on top, and the quiet `+N` after them for the panes that have no card. The cards of the first tab keep the names that the stack had (`tab-icons-preview-N`, N the number of cards
+/// in front of it).
+fn fan_of(look: Look, sample: &Sample, at: usize, theme: Theme) -> Div {
+    use crate::sidebar::fan;
+    let panes = drawn(look, sample);
+    let count = fan::cards(panes);
+    let status = mark_of(look, sample);
+    let place = fan::card_place();
+    let cards: Vec<AnyElement> = (0..count)
+        .rev()
+        .map(|depth| {
+            let (face, tint) = face_of(sample.cards[depth]);
+            let colour = mark::colour_shows(look.colour, sample.front, depth == 0);
+            let card = if depth == 0 {
+                // The sign is asked as the bar asks for it: a tab in front keeps its sign still, so this page does not ask for a frame after frame while it is open.
+                let in_front = sample.front;
+                mark::tile_at(place, tint, face, status, theme, colour, move |sign| {
+                    crate::work_motion::mark(crate::work_motion::Place::Tab, sign, in_front, theme.working(), crate::work_motion::Beat::Own(("tab-icons-preview-mark", at).into()))
+                })
+            } else {
+                widgets::brand_card_in(place, tint, face, None, colour, theme)
+            };
+            let card = match at {
+                0 => named(card, move || part(depth)).into_any_element(),
+                _ => card.into_any_element(),
+            };
+            div().absolute().top(px(0.0)).left(px(fan::left(depth, 0.0))).w(px(fan::MARK)).h(px(fan::MARK)).child(card).into_any_element()
+        })
+        .collect();
+    let more = sample.cards.len() - count;
+    let held = div().relative().flex_none().w(px(fan::width(count, 0.0))).h(px(fan::MARK)).children(cards);
+    div().flex_none().flex().items_center().gap(px(controls::XS)).child(held).when(more > 0, |this| {
+        let words = div().flex_none().text_size(px(MORE_SIZE)).text_color(theme.text_faint).child(SharedString::from(format!("+{more}")));
+        this.child(named(words, || part("more")))
+    })
+}
+
 /// The stack of cards of a sample, with the mark at the corner of the card in front and the quiet `+N` after it for the panes that have no card.
 fn stack_of(look: Look, sample: &Sample, at: usize, theme: Theme) -> Div {
-    let shape = if look.is_list() { stack::LIST } else { stack::STRIP };
+    if look.is_list() {
+        return fan_of(look, sample, at, theme);
+    }
+    let shape = stack::STRIP;
     let panes = drawn(look, sample);
     let status = mark_of(look, sample);
     let cards = stack::stack(shape, panes, |slot| {
@@ -220,7 +261,8 @@ fn tab_of(look: Look, sample: &Sample, at: usize, theme: Theme) -> AnyElement {
         .h(px(height))
         .pl(px(if list { controls::SM } else { (height - crate::tabs::DISC) / 2.0 }))
         .pr(px(if sample.front { CLOSE_AFTER } else { NO_CLOSE_AFTER }))
-        .gap(px(controls::SM))
+        // The cards of a row of the list stand in a column of their own, and its title begins the room of `fan::GAP` after them, as it does in the window's own list.
+        .gap(px(if list { crate::sidebar::fan::GAP } else { controls::SM }))
         .shaped(form);
     // A row of the list is as wide as the list; a chip of a strip that shares its room is one of equal parts, and one that does not is as wide as its words need, at least `tabs::MIN_WIDTH`, with
     // what is in it standing together in the middle.

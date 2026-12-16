@@ -42,6 +42,29 @@ pub(super) fn tile_at(
     mark::tile_at(place, tint, face, status, theme, colour, move |sign| at_work(sign, in_front, shown, theme, id))
 }
 
+/// `tile_at` for the card of the pane that has the keyboard in the tab that is in front (the list's fan): the same card with the plate in the colour of the text and the picture in
+/// the colour of the ground it stands on, so that the one pane the keyboard is in is the card that reads first, whatever the agent's own colour is. How the pane stands stays at the
+/// card's corner as it does on any card.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn tile_contrast_at(
+    place: widgets::Place,
+    tint: impl Into<widgets::Tint>,
+    face: widgets::Face,
+    status: Option<Status>,
+    theme: Theme,
+    id: impl Into<gpui_kit::ElementId>,
+    colour: bool,
+    in_front: bool,
+    shown: Option<Shown>,
+) -> gpui_kit::Div {
+    let status = crate::notify::marks::keep_on_tab(status);
+    let id = id.into();
+    let solid = |ink: gpui_kit::Hsla| gpui_kit::Hsla { a: 1.0, ..ink };
+    let paint = widgets::card_painted(place, tint.into(), &face, colour, theme);
+    let paint = widgets::Painted { plate: solid(theme.text), shaded: false, on: solid(theme.ground), bands: None, ..paint };
+    mark::tile_painted_at(place, paint, face, status, theme, move |sign| at_work(sign, in_front, shown, theme, id))
+}
+
 impl Workspace {
     /// Whether the icon of the pane that is (`front_pane`) or is not the one with the keyboard in the tab at `ix` shows its colour: the rule
     /// of `tab_icon_colour` (`mark::colour_shows`), asked for the strip, the list of tabs and the overview alike.

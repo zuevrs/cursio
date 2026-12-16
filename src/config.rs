@@ -9360,6 +9360,10 @@ pub struct State {
     /// or not a tab of the project is open, and a layout from before the lock has none (`workspace/project_lock.rs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty", serialize_with = "folders_as_text")]
     pub locked: Vec<std::path::PathBuf>,
+    /// The projects whose past sessions the person folded to their heading in the list at the side (their root folders). It is kept whether or not a tab of the project is open, and a layout
+    /// from before it has none. Each computer's layout keeps its own: the same folder name on two computers is two projects (`state_path_for`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty", serialize_with = "folders_as_text")]
+    pub past_folded: Vec<std::path::PathBuf>,
     /// The files of the Changes list that were marked as viewed, the oldest first (`ViewedTick`, `viewed_ticks` for how many). What is
     /// in the key that is not a tick (a hand wrote it, or a newer build did) is left out and the ticks round it stay, as does
     /// everything else in the file: a layout is never lost for a tick.
@@ -9770,6 +9774,7 @@ impl State {
             .iter()
             .chain(&self.folded)
             .chain(&self.locked)
+            .chain(&self.past_folded)
             .chain(&self.strip_scope)
             .cloned()
             .chain(self.project_colours.keys().map(std::path::PathBuf::from))
@@ -9816,6 +9821,15 @@ impl State {
             }
         }
         self.locked = locked;
+        // The fold of a project's past sessions is of the project too, and a copy's is the project's own.
+        let mut past_folded: Vec<std::path::PathBuf> = Vec::with_capacity(self.past_folded.len());
+        for path in self.past_folded.drain(..) {
+            let main = main_of(&path);
+            if !past_folded.iter().any(|known| crate::os_fs::same_place(known, &main)) {
+                past_folded.push(main);
+            }
+        }
+        self.past_folded = past_folded;
         // A colour is of the project too: one that was given in a copy of it is the project's own, and where two copies say different things
         // the first of them (in the order of the folders) stays.
         let mut project_colours = std::collections::BTreeMap::new();
@@ -11414,6 +11428,7 @@ mod tests {
                 panel: None,
             }],
             locked: vec!["/Users/me/code/app".into()],
+            past_folded: vec!["/Users/me/code/app".into()],
             viewed: vec![ViewedTick { folder: "/Users/me/code/app".into(), path: "src/main.rs".into(), print: "00ff00ff00ff00ff".into() }],
             limit_waits: vec![LimitWait { thread: "5f2c".into(), name: "build".into(), resets_at: 1_790_000_000, row: None }],
             project_colours: [("/Users/me/code/app".to_string(), "teal".to_string())].into(),
@@ -12209,6 +12224,9 @@ mod helper_words_tests;
 
 #[cfg(test)]
 mod project_lock_state_tests;
+
+#[cfg(test)]
+mod past_fold_state_tests;
 
 #[cfg(test)]
 mod new_tab_tests;

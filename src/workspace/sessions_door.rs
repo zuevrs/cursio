@@ -150,7 +150,7 @@ impl Workspace {
     }
 
     /// A door to the sessions was used where they are rows of the list: the switch `Past sessions` is on, as a hand that asks to see them means (it stays on, and is kept with the window),
-    /// and the heading of the project in front is open, for the arrow of a heading puts away the sessions with the tabs (`past_blocks`) and a hand that asks for them means to see them.
+    /// and the heading of the project in front is open, for the arrow of a heading puts away the sessions with the tabs (`past_blocks`) and a hand that asks for them means to see them. Their own line is open too.
     fn want_past_rows(&mut self, cx: &mut Context<Self>) {
         if !self.sidebar.past {
             self.sidebar.past = true;
@@ -159,6 +159,8 @@ impl Workspace {
         if let Some(root) = self.earlier_root().filter(|root| self.folded.contains(root)) {
             self.toggle_list_fold(&root, cx);
         }
+        // The line over the project's past sessions may have put them away: a hand that asks for the sessions means to see them.
+        self.unfold_history_in_front(cx);
     }
 
     /// The sessions are put away: the card goes, and a list that was asked for them is no longer. The keyboard goes back to the pane if it was in them.

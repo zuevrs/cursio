@@ -16,6 +16,7 @@
 //! own (Cursor Agent, OpenCode, dsh) said they had the last time they were asked: that is on the disk as they left it, and is read from there. Asking them is a door's, as it was the open
 //! panel's.
 
+use super::history_fold::count_words;
 use super::session_note_rows::{run_height, run_laid, visible_run};
 use super::session_rows::{Sight, SessionsCache, folds_back, list_folds_back, list_more_words, next_batch, scroll_to_show_clear, seen_of_section};
 use super::*;
@@ -106,6 +107,10 @@ pub(in crate::workspace) struct PastBlock {
     /// What stands over the first row: the sign of the border (`border_sign`), and how tall it is, which the rows stand under.
     sign: Sign,
     lead: f32,
+    /// How many past sessions the project has to list in all, as the line over them says it (`count_words`): none where that is not known.
+    pub(in crate::workspace) count: Option<String>,
+    /// Whether the person put the rows away down to their line (`history_folded`): the block is that line alone, and its rows, its foot and the lines under them are not there.
+    pub(in crate::workspace) away: bool,
     /// How tall the block is when it is whole.
     pub(in crate::workspace) height: f32,
     /// How much of it the list draws: whole, or while the heading of its project folds or unfolds the share that the move has now (`FoldMove::share`); a folded project has none.
@@ -151,9 +156,12 @@ impl PastBlock {
     }
 }
 
-/// The sign of the border as a line of the list: its words in the small faint type of the headings, and a hairline from them to the end of the row, the word standing where the headings' and the rows' marks do.
-fn sign_row(words: String, theme: Theme) -> gpui_kit::Div {
+/// The sign of the border as a line of the list: its words in the small faint type of the headings, a hairline from them to the end of the row, and at its end how many past sessions the
+/// project has (where that is known) and the chevron that says whether they are put away. The word stands where the headings' and the rows' marks do. A press on the line puts the rows away
+/// down to it or brings them back (`toggle_history_fold`), and the words step up a strength under the pointer, as a heading's name does.
+fn sign_row(words: String, count: Option<String>, chevron: gpui_kit::AnyElement, theme: Theme, id: SharedString, press: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static) -> Stateful<gpui_kit::Div> {
     div()
+        .id(id)
         .w_full()
         .flex_none()
         .h(px(SIGN_H))
@@ -164,8 +172,13 @@ fn sign_row(words: String, theme: Theme) -> gpui_kit::Div {
         .gap(px(design::SM))
         .text_size(px(11.0))
         .text_color(theme.text_faint)
+        .cursor_pointer()
+        .hover(move |style| style.text_color(theme.text_dim))
         .child(div().min_w_0().truncate().child(SharedString::from(words)))
         .child(div().flex_1().min_w(px(design::SM)).h(px(1.0)).bg(design::line(&theme, Tone::Ground)))
+        .children(count.map(|count| div().flex_none().child(SharedString::from(count))))
+        .child(div().flex_none().child(chevron))
+        .on_click(press)
 }
 
 /// What the second press at the end of `More (N)` says: it puts `count` sessions away at once, and they are kept (his A1248g).
@@ -245,11 +258,12 @@ impl Workspace {
             {
                 // A project that has no group of its own in the list has its rows after the last group's tabs: the sign says whose they are.
                 if place.is_none() {
-                    let sign = border_sign(block.rows.len(), false, &self.config.project_label(root));
+                    let sign = border_sign(block.rows.len().max(usize::from(block.away)), false, &self.config.project_label(root));
                     block = block.with_sign(sign);
                 }
                 block.share = share;
-                next_ix += block.rows.len();
+                // A block that is only its line still takes a number, for the next block's names are told by it.
+                next_ix += block.rows.len().max(usize::from(block.away));
                 blocks.push(block);
             }
         }
@@ -265,7 +279,7 @@ impl Workspace {
                     && let Some(mut block) = self.glimpse_block(root, next_ix, cx)
                 {
                     block.share = share;
-                    next_ix += block.rows.len();
+                    next_ix += block.rows.len().max(usize::from(block.away));
                     blocks.push(block);
                 }
             }
@@ -312,13 +326,17 @@ impl Workspace {
         let foot = if layout.rows.is_empty() { Foot::None } else { foot };
         // The sign over the rows: the plain one here, as the project has a group of its own; `past_blocks` says whose the rows are where it has none.
         let sign = border_sign(layout.rows.len(), true, "");
+        // What the line over the rows says of how many there are, and whether the person put them away: the block is then that line alone, and nothing under it is counted, drawn or walked to.
+        let count = count_words(layout.rows.len(), layout.hidden, cut.is_some(), !reading.is_empty());
+        let away = !layout.rows.is_empty() && self.history_folded(root, &cached);
+        let (rows, heights, foot, cut, reading) = if away { (Vec::new(), Vec::new(), Foot::None, None, Vec::new()) } else { (layout.rows, heights, foot, cut, reading) };
         let lead = sign.height();
         let height = lead
             + heights.iter().sum::<f32>()
             + if foot == Foot::None { 0.0 } else { super::FOLD_ROW_H }
             + if cut.is_some() { super::CUT_ROW_H } else { 0.0 }
             + if reading.is_empty() { 0.0 } else { super::CUT_ROW_H };
-        Some(PastBlock { root: root.to_path_buf(), front, first_ix, cached, rows: layout.rows, heights, foot, cut, reading, sign, lead, height, share: 1.0 })
+        Some(PastBlock { root: root.to_path_buf(), front, first_ix, cached, rows, heights, foot, cut, reading, sign, lead, count, away, height, share: 1.0 })
     }
 
     /// The line at the foot of a project's past rows was pressed (`More (N)` or `Show fewer`): the project lists all of its sessions, or the first three again. Only that project's
@@ -458,7 +476,10 @@ impl Workspace {
                 Sign::Plain => " | sign".to_string(),
                 Sign::Of(project) => format!(" | sign of {project}"),
             };
-            [foot, cut, sign].concat()
+            // What the line over the rows says, after the sign: how many there are, where that is known, and that they are put away.
+            let count = block.count.as_deref().map(|count| format!(" | {count} listed in all")).unwrap_or_default();
+            let away = if block.away { " | folded" } else { "" };
+            [foot, cut, sign, count, away.to_string()].concat()
         };
         let mut out = match blocks.iter().find(|block| block.front) {
             Some(block) => format!("  past: on | {} rows{}\n", block.rows.len(), tail(block)),
@@ -529,7 +550,9 @@ impl Workspace {
         // The sign of the border stands over the first row, under the last tab of the group: the block is drawn after the tabs.
         if let Some(words) = past.sign.words() {
             let name = if past.front { "side-past-sign".to_string() } else { format!("side-past-sign-{}", past.first_ix) };
-            list = list.child(fade.wrap(top, SIGN_H, probe::named(sign_row(words, self.theme), move || name.clone()).into_any_element()));
+            let (root, chevron) = (past.root.clone(), crate::workspace::fold_turn::chevron(("side-past-turn", past.first_ix), past.away, self.theme.text_faint, window, cx));
+            let line = sign_row(words, past.count.clone(), chevron, self.theme, SharedString::from(name.clone()), cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_history_fold(&root, cx)));
+            list = list.child(fade.wrap(top, SIGN_H, probe::named(line, move || name.clone()).into_any_element()));
         }
         if first > 0 {
             list = list.child(div().h(px(run_laid(&past.heights, 0, first))).flex_none());

@@ -60,6 +60,15 @@ impl Workspace {
         tabs::slot_of(&self.strip_items(), ix)?.checked_sub(pinned)
     }
 
+    /// Where the chip of the tab at `ix` stands among the strip's items, and how wide it was drawn in the last frame, in design points: what a close by the mouse holds for the tab that slides into
+    /// its place (`strip_hold::Slid`). None where the chip was not drawn.
+    pub(super) fn chip_place(&self, ix: usize) -> Option<(usize, f32)> {
+        let at = tabs::slot_of(&self.strip_items(), ix)?;
+        let bounds = self.tab_scroll.bounds_for_item(self.strip_slot(ix)?)?;
+        let width = crate::scale::design(f32::from(bounds.size.width));
+        (width > 0.0).then_some((at, width))
+    }
+
     /// The room the strip leaves free after its last chip in the frame that is made now, in the window's own points (`tabs::rest::free_end`). It is made again only when the chips and the
     /// view stand still, and kept as it was while they move. When it changes the strip is put at its place again, which is the edge of a chip at the new end.
     pub(super) fn strip_free_end(&self) -> f32 {

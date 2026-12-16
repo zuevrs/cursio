@@ -1743,8 +1743,7 @@ impl Painted {
         if self.shaded { tile(self.plate) } else { self.plate.into() }
     }
 
-    /// The quiet plate with the picture in the theme's muted ink: what a mark is where the colour is not to show (`painted_in`), and what a card is that stands for a pane
-    /// that nothing is known of (`mark::stack::blank`).
+    /// The quiet plate with the picture in the theme's muted ink: what a mark is where the colour is not to show (`painted_in`).
     pub fn muted(theme: Theme) -> Painted {
         Painted { plate: quiet_tile(theme), shaded: false, on: theme.text_dim, bands: None, card: None }
     }

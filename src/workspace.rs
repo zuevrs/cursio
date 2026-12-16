@@ -451,6 +451,8 @@ mod command_line;
 mod project_lock;
 #[cfg(all(test, feature = "offscreen"))]
 mod project_lock_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod history_fold_tests;
 #[cfg(test)]
 mod split_motion_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -761,6 +763,7 @@ mod tab_bounce;
 mod tab_bounce_tests;
 // The stack of cards that a tab of several panes is in the strip, and what a press on each card does (`build147`, t2).
 mod tab_stack;
+mod tab_fan;
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_stack_tests;
 // What the strip keeps for a carried chip's band and the plate that glides to the picked tab (b3337, b3313).
@@ -974,6 +977,8 @@ mod strip_pull_tests;
 // The widths that the strip holds after a tab is closed by its x with the mouse, and what ends the hold.
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_hold_tests;
+#[cfg(test)]
+mod strip_hold_slid_tests;
 // Where a pane that is carried to the strip or to the list puts its tab: the line in the strip, the gap in the list, and the drop that puts the tab there.
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_place_tests;
@@ -2031,6 +2036,10 @@ mod close_plan_tests;
 // The pane that has a state that wants the person comes to the front of its tab's stack in the strip (`tab_stack::promote`, b3329).
 #[cfg(all(test, feature = "offscreen"))]
 mod tab_stack_promote_tests;
+// The tray of targets that opens beside a stack of cards in the strip once the pointer has stayed on it.
+mod tab_tray;
+#[cfg(test)]
+mod tab_tray_tests;
 // What the vertical list keeps of the glides of its rows between their forms (b3336).
 mod row_morph;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3342,6 +3351,8 @@ pub struct Workspace {
     tab_scroll: ScrollHandle,
     /// The projects whose tabs are folded into one chip in the strip (their root folders).
     folded: HashSet<PathBuf>,
+    /// The projects whose past sessions are folded to their heading in the list at the side (their root folders), kept in the layout of the computer the window is of (`State::past_folded`).
+    past_folded: HashSet<PathBuf>,
     /// The projects the person locked (their root folders): a tab of one asks before it closes, as a pinned tab does (`project_lock.rs`).
     locked: HashSet<PathBuf>,
     /// What the strip of tabs was last seen to be (its room, how many tabs,
@@ -3381,6 +3392,8 @@ pub struct Workspace {
     spare: Rc<Cell<f32>>,
     /// The width that the tabs keep after one was closed by its x, until the pointer leaves the strip (`strip_hold.rs`).
     strip_hold: strip_hold::Hold,
+    /// Where the pointer rests on a stack of cards in the strip and the tray that opened from it (`tab_tray.rs`): read and changed while a frame is drawn, so it is in a cell.
+    stack_tray: std::cell::RefCell<tab_tray::Tray>,
     /// The room the strip leaves free after its last chip so that its end is a whole tab, and what it was made from in the last frame (`strip_rest.rs`). In memory only.
     strip_rest: strip_rest::StripRest,
     /// The Managers whose helpers have tabs in the strip, and which of those tabs stand behind the Manager's chip, as the last frame found them (`strip_helpers.rs`): by the numbers of the tabs, so
@@ -3393,7 +3406,7 @@ pub struct Workspace {
     strip_folded: Cell<bool>,
     /// Whether the last frame had the list of all tabs beside the strip, and how wide that list was when it was drawn (in the window's own
     /// points, 0 until it has been): it takes its room from the strip while it stands, and what the strip does with the room that it
-    /// measured has to know that (`tabs::strip_cell`).
+    /// measured has to know that (`tabs::strip_cell_for`).
     strip_listed: Cell<bool>,
     /// Whether the window filled the screen when the last frame was drawn: the palette's row for it says `Exit full screen` then, and `Enter full screen` otherwise
     /// (the rows are made where there is no window to ask), and the View menu's line follows (`note_full_screen`).
@@ -4187,6 +4200,8 @@ impl Render for Workspace {
         // under it (`chat_ui::sheet_over_cards`).
         crate::chat_ui::sheet_over_cards(crate::chat_ui::SheetOf::Window, self.viewer.is_some() || self.picture_gallery.is_some() || self.task.is_some());
 
+        // A tray of a stack in the strip that is open has to be drawn again in this frame to stay (`tab_tray.rs`).
+        self.stack_tray.borrow_mut().frame_begins();
         let mut root = div()
             .size_full()
             .relative()
@@ -4667,6 +4682,7 @@ impl Render for Workspace {
         if let Some(witness) = self.swipe_witness() {
             root = root.child(witness);
         }
+        self.stack_tray.borrow_mut().frame_ends();
         match panes {
             // The last children of the window hide the views that no card put in this frame: the Browser's page, and the visuals of the Threads.
             Some(panes) => panes.child(gpui_kit::deferred(root).with_priority(crate::layers::Layer::Window.level())).children(self.native_sentinel(cx)).child(crate::chat_ui::visual::sentinel()),

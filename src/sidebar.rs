@@ -189,6 +189,9 @@ pub struct Row {
     /// this field counted only the programs among them). A pane that one of them began and that stands in a tab of its own is not counted, it has its own row (with
     /// the branch, `started_by`); the card of the tab does list it, under its parent.
     pub panes: usize,
+    /// One mark for each of those panes, in the order of the tab: what the fan of the row draws (`fan`). Empty for a row that was made with no panes to tell of (a tab of another
+    /// window's list keeps them, since its row is this one told again).
+    pub marks: Vec<PaneMark>,
     /// How many panes of the tab besides the one that speaks for it are at work or ask for the person (`is_going`): the `+2` that the second line ends with (`others_words`).
     pub others: usize,
     /// What a tab with no agent in it has going on, as far as the list of what goes on is told (`activity_idle`, `build117` t1). The window
@@ -212,6 +215,25 @@ pub struct Row {
     /// Whether the tab sleeps (`workspace/tab_rest.rs`): the crescent after the name, the name set quieter and the word on the second line. None for an awake tab and for the rows of
     /// another window's list, which cannot be asked.
     pub sleep: Option<crate::mark::Sleep>,
+}
+
+/// One pane of a tab as the fan of its row draws it: its card, how the pane stands, and the words that say what it is. A press on the card brings that pane to the keyboard (`fan`).
+#[derive(Clone, PartialEq)]
+pub struct PaneMark {
+    /// The pane, which a press on its card asks the window for.
+    pub pane: u32,
+    pub face: Face,
+    pub tint: crate::widgets::Tint,
+    /// How this pane stands, as the one mark of its card: the dot of its own, and never the dot of another pane of the tab.
+    pub status: Option<crate::mark::Status>,
+    /// What the pane is and how it is, in a line, for the tip of its card.
+    pub said: String,
+    /// The pane has the keyboard in its tab: its card is the one that is told from the others when the row is the tab in front.
+    pub focused: bool,
+    /// The pane speaks for the tab (the most pressing of them): the row's own words and dot are its, so its card keeps what the row says.
+    pub lead: bool,
+    /// Whether the card shows its colour, by the rule for its own pane (`tab_icon_colour`).
+    pub colour: bool,
 }
 
 /// The pane that began a pane of a tab, and the tab that holds it: what the list nests the tab's row by (`Row.parent`, `sidebar_nest`).
@@ -307,22 +329,10 @@ impl Idle {
     }
 }
 
-/// Whether the mark of a row is drawn as a pile: its tab holds more than one pane (a tab with many tabs in it, the owner said), the very count that the strip's
-/// stack of cards is made from (`build201_tabs_calm` t1).
-pub fn is_stacked(row: &Row) -> bool {
-    is_pile(row.panes)
-}
-
-/// The same for a tab that holds `panes` panes, before its row is made.
+/// Whether the tab that holds `panes` panes has a fan of cards in its row: it holds more than one pane (a tab with many tabs in it, the owner said), the very count that the strip's stack of
+/// cards is made from (`build201_tabs_calm` t1). A tab of one pane is one card and nothing else of this.
 pub fn is_pile(panes: usize) -> bool {
     panes >= 2
-}
-
-/// How many cards stand behind the tile of a row that is a pile: one for a tab of two panes, two for three or more, with the count that `tab_icon_count` says (b3483): fewer where it says fewer than three.
-/// Two are the most that are drawn, as Rex draws them: a third sliver is no room that a row has above its tile (the list's shape has room for three cards), and the count is on the card that the row opens
-/// (`build133`, t1: the one square that stood behind the tile touched it and read as a smear, and a pile of one card cannot tell two panes from nine).
-pub fn cards_behind(panes: usize) -> usize {
-    crate::mark::stack::behind(crate::mark::stack::LIST, panes)
 }
 
 /// How the pane that speaks for a row stands, as the one mark of its tile: what `mark::Status::of` says, with a limit told from a failure.
@@ -872,6 +882,10 @@ mod nest_done_helper_tests;
 // A heading of a project that another heading is called as well says where its project is (`told_apart`).
 #[cfg(test)]
 mod told_apart_tests;
+// The marks of a tab as a fan: one card for each pane, overlapping at rest and spread under the pointer or the keyboard.
+pub mod fan;
+#[cfg(test)]
+mod fan_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -904,6 +918,7 @@ mod tests {
             started_by: None,
             parent: None,
             panes: 0,
+            marks: Vec::new(),
             others: 0,
             idle: Idle::Nothing,
             each: Vec::new(),
@@ -919,22 +934,10 @@ mod tests {
     /// numbers are the same; what they count is not.
     #[test]
     fn a_mark_is_a_pile_from_two_panes() {
-        let with = |panes| Row { panes, ..row(1, None, None, Look::Idle, 0) };
-        assert!(!is_stacked(&with(0)));
-        assert!(!is_stacked(&with(1)));
-        assert!(is_stacked(&with(2)));
-        assert!(is_stacked(&with(9)));
-    }
-
-    #[test]
-    fn a_pile_has_one_card_behind_its_tile_for_two_panes_and_two_for_more() {
-        let drawn: Vec<usize> = [0, 1, 2, 3, 4, 9].iter().map(|&panes| cards_behind(panes)).collect();
-        assert_eq!(drawn, [0, 0, 1, 2, 2, 2]);
-        // The same fact as `is_stacked`: a card behind the tile exactly where the mark is a pile.
-        for panes in 0..12 {
-            let row = Row { panes, ..row(1, None, None, Look::Idle, 0) };
-            assert_eq!(is_stacked(&row), cards_behind(panes) > 0, "{panes} panes");
-        }
+        assert!(!is_pile(0));
+        assert!(!is_pile(1));
+        assert!(is_pile(2));
+        assert!(is_pile(9));
     }
 
     /// Each machine's name with its groups: the name of the project and the places of its rows.

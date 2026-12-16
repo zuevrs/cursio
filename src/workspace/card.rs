@@ -61,6 +61,7 @@ mod session_tail;
 // The lines at the foot of the list of All folders that bring the rest of an agent's sessions, a page at a time (`sessions::scope`).
 mod session_rest;
 // The past sessions as plain rows of the list of tabs, and the body of the card of the strip (his A1089a).
+mod history_fold;
 mod past_rows;
 // The past sessions of the projects of the list that are not in front: what is read for them and the rows made of it (his A1234b).
 mod past_glimpse;

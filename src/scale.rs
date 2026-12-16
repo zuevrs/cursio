@@ -197,6 +197,10 @@ const COMPACT_CUT: f32 = 4.0;
 /// stood here was read from the frames of its video). The compact density takes four off a tab and six off the other, the 13 per cent that a row of another height loses (four off
 /// the 44 would be 9).
 const TAB_ROW: f32 = 30.0;
+/// The row of a tab of the list, which holds the cards of its panes (22 across, `sidebar::fan`) with air round them: 35, compact 31 (a row of a tab is 35 where a
+/// session's is 30). A session's row stays the 30 of `TAB_ROW`, and a tab with a line of facts under its name is `LIST_ROW_TWO` (6 more than a tab, as it was).
+const LIST_ROW: f32 = 35.0;
+const LIST_ROW_TWO: f32 = 41.0;
 const AGENT_ROW: f32 = 44.0;
 const AGENT_CUT: f32 = 6.0;
 
@@ -208,15 +212,15 @@ const PANEL_ROW: f32 = 28.0;
 const PANEL_CUT: f32 = 4.0;
 
 /// The comfortable height of each row and its compact one, in design points. A row of one line of a list or a menu is `controls::ROW` (32, compact 28) and a row of two lines
-/// `controls::ROW_TWO` (36, compact 32); the exceptions are the tab of the sidebar's list and the session in the same list, which are ONE row (`TAB_ROW`, 30, compact 26), the row of the list of what goes on, which has room for a
+/// `controls::ROW_TWO` (36, compact 32); the exceptions are the session of the sidebar's list (`TAB_ROW`, 30, compact 26), the tab in the same list, which holds the cards of its panes (`LIST_ROW`, 35, compact 31; with a line of facts `LIST_ROW_TWO`, 41, compact 37), the row of the list of what goes on, which has room for a
 /// name and a state at 11 points and an age (`AGENT_ROW`, 44, compact 38), and the two rows of the panel at the right (`PANEL_ROW`, 28, compact 24). A page's own rows (`Setting`,
 /// `Listed`) are as tall as their words and the room round them make them, and these are the least they are.
 const ROWS: [(Row, f32, f32); 9] = [
     (Row::Session, TAB_ROW, TAB_ROW - COMPACT_CUT),
     (Row::Change, PANEL_ROW, PANEL_ROW - PANEL_CUT),
     (Row::File, PANEL_ROW, PANEL_ROW - PANEL_CUT),
-    (Row::Tab, TAB_ROW, TAB_ROW - COMPACT_CUT),
-    (Row::Two, crate::controls::ROW_TWO, crate::controls::ROW_TWO - COMPACT_CUT),
+    (Row::Tab, LIST_ROW, LIST_ROW - COMPACT_CUT),
+    (Row::Two, LIST_ROW_TWO, LIST_ROW_TWO - COMPACT_CUT),
     (Row::Agent, AGENT_ROW, AGENT_ROW - AGENT_CUT),
     (Row::Palette, crate::controls::ROW, crate::controls::ROW - COMPACT_CUT),
     (Row::Setting, 52.0, 44.0),
@@ -354,14 +358,19 @@ mod tests {
     fn a_row_of_one_line_is_32_points_and_one_of_two_lines_36_and_compact_takes_4_off_both_in_both_densities() {
         let row = Row::Palette;
         assert_eq!((Density::Comfortable.row_height(row), Density::Compact.row_height(row)), (32.0, 28.0), "{row:?} has one line");
-        // A session's row and a tab's are one row of the list, one height (the old 32 of the session's pin is gone with the second recipe of the list).
-        assert_eq!(Density::Comfortable.row_height(Row::Session), Density::Comfortable.row_height(Row::Tab));
-        assert_eq!(Density::Compact.row_height(Row::Session), Density::Compact.row_height(Row::Tab));
+        // Mended to the new fact (the tab of the list holds a card of 22 with air round it, 35, while a session keeps its 30): a tab's row is taller than a session's, by the same five in both
+        // densities, and the compact density takes the same four off each.
+        for density in [Density::Comfortable, Density::Compact] {
+            assert_eq!(density.row_height(Row::Tab) - density.row_height(Row::Session), 5.0, "{density:?}: a tab is five taller than a session");
+        }
         // The panel at the right has one height for its two lists, the files and the changed files, in both densities.
         for density in [Density::Comfortable, Density::Compact] {
             assert_eq!(density.row_height(Row::Change), density.row_height(Row::File), "the files and the changed files are one height");
         }
-        assert_eq!((Density::Comfortable.row_height(Row::Two), Density::Compact.row_height(Row::Two)), (36.0, 32.0), "two lines");
+        // Mended to the new fact: a tab with a line of facts is six taller than a tab of one line, as it was (36 over 30), in both densities.
+        for density in [Density::Comfortable, Density::Compact] {
+            assert_eq!(density.row_height(Row::Two) - density.row_height(Row::Tab), 6.0, "{density:?}: two lines");
+        }
         // The one height is the library's pitch of a menu as well, so that no list or menu is paced by itself.
         assert_eq!(Density::Comfortable.row_height(Row::Palette), crate::controls::ROW);
         assert_eq!(crate::controls::ROW, crate::controls::MENU_PITCH);

@@ -251,7 +251,8 @@ fn an_earlier_session_has_the_line_and_the_room_only_with_the_choice(cx: &mut Te
     assert_eq!(said(cx, "Cursor Agent", None).as_deref(), Some("Cursor Agent"), "an agent that keeps no file is said by its name alone");
     assert_eq!(said(cx, "Codex", Some(&digest(Vec::new()))).as_deref(), Some("Codex"), "a file that says no model is the same");
     let room = crate::model_line::session_room();
-    assert_eq!(room, crate::scale::row_height(crate::scale::Row::Agent) - crate::scale::row_height(crate::scale::Row::Tab), "the one line costs a Session row what it costs a tab's");
+    // Mended to the new fact: the tab of the list is 35 and a session 30, so the line costs a Session row what the eye's row has over it.
+    assert_eq!(room, crate::scale::row_height(crate::scale::Row::Agent) - crate::scale::row_height(crate::scale::Row::Session), "the one line costs a Session row what the eye's row has over it");
 }
 
 // ---- the rows that were left without the line (b885) ----

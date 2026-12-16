@@ -9,10 +9,15 @@ use crate::keymap::live::{keys_or, tip_keys};
 use crate::sidebar as model;
 use model::Row;
 use model::morph::{Detail, Parts, Shape};
+use model::fan;
 use model::plate::{Plate, Spot};
 use crate::design::{Form, Shaped};
 
 // How tall a row is, with the second line and with the title alone, is `scale::row_height` (it follows the density).
+/// The folder before a project's name in its heading, and the room between it and the name.
+const HEAD_ICON: f32 = 14.0;
+const HEAD_ICON_GAP: f32 = 7.0;
+
 /// The heading of a project, and the heading of a machine: one height, 25, which is what Rex's own list gives both.
 pub(super) const HEADING: f32 = 25.0;
 /// How much of a heading is left clear over its word, which sits in the line under it.
@@ -164,40 +169,6 @@ pub(super) fn row_line_ink(row: &Row, status: Option<mark::Status>, theme: Theme
         _ if row.sleep.is_some_and(mark::Sleep::quiets_the_name) => theme.text_faint,
         _ => second_line_ink(status, theme),
     }
-}
-
-/// The mark of a row: the card of the pane that speaks for its tab, and with more than one pane in the tab a card or two behind it, which show over it as
-/// the edges of a pile do (`model::cards_behind`), in every look (m2 of A681 took the look out of the rule; the one stack of the strip in the list's shape,
-/// 20 x 20 with a peek of 3). Nothing else of the row changes: the pile is drawn in the room the card has. `in_front` is whether the work of the row's tab is told
-/// by the live line of the Thread in front (`Workspace::line_up_in_front`): then the mark of that work stands still (A829). `shown` is how far a program of the tab says it has got,
-/// where one does (b3330): the pie of it takes the place of the dots of the work.
-#[allow(clippy::too_many_arguments)]
-fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::AnyElement>, lift: f32, in_front: bool, shown: Option<crate::progress::Shown>, theme: Theme) -> gpui_kit::AnyElement {
-    // A pile is a row of two panes or more (`is_stacked`, the tab's sign); how many cards stand behind it is told from its panes (`cards_behind`).
-    let cards = if model::is_stacked(row) { model::cards_behind(row.panes) } else { 0 };
-    // The list knows how many panes the tab holds and not which, so a card behind is a card with no picture. The mark's column stays the 20 points of one
-    // card, and the cards behind spill over the gap that follows it (two of them take 6 of its 10, so the last stands four points before the title), so that
-    // the titles of the rows stand on one line whatever the tabs hold.
-    let mut number = number;
-    let pile = mark::stack::stack(mark::stack::LIST, 1 + cards, |slot| {
-        if slot.depth == 0 {
-            // While Cmd is held the number of the key that goes to the tab hangs out of the card's corner (`tab_numbers`).
-            tab_pulse::tile_at(slot.place, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.colour, in_front, shown)
-                .when_some(number.take(), |tile, number| tile.child(number))
-                .into_any_element()
-        } else {
-            mark::stack::blank(slot.place, theme).into_any_element()
-        }
-    });
-    // While the icon hops (`tab_bounce`) the whole mark is up by `lift` points.
-    div()
-        .relative()
-        .flex_none()
-        .size(px(tabs::DISC))
-        .when(lift > 0.0, |mark| mark.top(px(-lift)))
-        // The pile has a name of its own: its box is wider than the mark's column and a script reads where it ends.
-        .child(probe::named(pile.absolute().top_0().left_0(), { let place = row.place; move || format!("side-pile-{place}") }))
-        .into_any_element()
 }
 
 /// The menu of a tab, open where it was asked for; or, with no tab, the list of the tabs that were closed lately (a right click on
@@ -1009,9 +980,9 @@ fn machine_step(first: bool) -> f32 {
     laid(MACHINE) + laid(if first { 2.0 } else { 14.0 })
 }
 
-/// How high the row of a tab is: ONE line (32) whatever the tab is, `build130_tab_list_one_list`; the eye's row, a name over how its agent stands and
-/// for how long (`two`: `Row::Agent`, 46); or the two lines of a person who named `tab_facts` and so asked the list for a line of facts under the name
-/// (`with_facts`: `Row::Two`, 36). A row is never three lines, so the facts do not add a height to the eye's row.
+/// How high the row of a tab is: ONE line whatever the tab is, `build130_tab_list_one_list` (`Row::Tab`, 35: it holds the cards of the tab's panes, 22 across, with air round them); the eye's
+/// row, a name over how its agent stands and for how long (`two`: `Row::Agent`, 44); or the two lines of a person who named `tab_facts` and so asked the list for a line of facts under the
+/// name (`with_facts`: `Row::Two`, 41). A row is never three lines, so the facts do not add a height to the eye's row.
 pub(super) fn row_height(two: bool, with_facts: bool) -> f32 {
     crate::scale::row_height(match (two, with_facts) {
         (true, _) => crate::scale::Row::Agent,
@@ -1051,6 +1022,15 @@ pub(super) fn title_ink(row: &Row, lit: bool, theme: Theme) -> gpui_kit::Hsla {
 /// into it (`side_leaving` draws it with the same look, `glide::going`), none once it is gone.
 fn ghost_height(ghost: &tab_ops::Leaving) -> f32 {
     ghost.height * super::glide::going(ghost.age()).map_or(0.0, |going| going.room)
+}
+
+/// The edge of the plate under the tab in front: the hairline of a divider laid inside it, and a shade of two points under it that is a fortieth of black.
+fn plate_edge(theme: &Theme) -> Vec<gpui_kit::BoxShadow> {
+    use gpui_kit::{BoxShadow, black, point};
+    vec![
+        BoxShadow { color: design::line(theme, Tone::Ground), offset: point(px(0.0), px(0.0)), blur_radius: px(0.0), spread_radius: px(1.0), inset: true },
+        BoxShadow { color: black().opacity(0.06), offset: point(px(0.0), px(2.0)), blur_radius: px(3.0), spread_radius: px(0.0), inset: false },
+    ]
 }
 
 impl Workspace {
@@ -1107,6 +1087,8 @@ impl Workspace {
                 .h(px(spot.height))
                 .rounded_by(design::row_corner(spot.height))
                 .bg(design::selected_row(&theme, Tone::Ground))
+                // The tab in front is a plate with a line round it and a little shade under it, as the column that was chosen has it.
+                .shadow(plate_edge(&theme))
                 .when(clear < 1.0, |plate| plate.opacity(clear)),
             || "side-plate".to_string(),
         )
@@ -1677,6 +1659,27 @@ impl Workspace {
                 let held = agent.map(|agent| agent.for_secs).or(idle_held);
                 // The other panes that are going on, besides the one that speaks for the tab: the `+2` at the end of the second line.
                 let others = lead.map_or(0, |lead| badges.iter().filter(|badge| badge.pane != lead.pane && model::is_going(badge.look)).count());
+                // A card for each pane, for the fan of the row (`fan.rs`): the pane that the title names in front and the others in the order the tab has them, each with the colour rule
+                // and the words of its own pane.
+                let marks: Vec<model::PaneMark> = {
+                    let mut ordered: Vec<&Badge> = badges.iter().collect();
+                    if let Some(at) = front.and_then(|front| ordered.iter().position(|badge| badge.pane == front.pane)) {
+                        ordered[..=at].rotate_right(1);
+                    }
+                    ordered
+                        .into_iter()
+                        .map(|badge| model::PaneMark {
+                            pane: badge.pane,
+                            face: badge.face.clone(),
+                            tint: badge.tint,
+                            status: badge.status(),
+                            said: badge.said.clone(),
+                            focused: badge.pane == tab.focused,
+                            lead: lead.is_some_and(|lead| lead.pane == badge.pane),
+                            colour: self.tab_in_colour(ix, badge.pane == tab.focused),
+                        })
+                        .collect()
+                };
                 Row {
                     tab: tab.id,
                     place: ix,
@@ -1697,6 +1700,7 @@ impl Workspace {
                     started_by: self.tab_started_by(ix, cx),
                     parent: self.tab_parent_of(ix),
                     panes,
+                    marks,
                     others,
                     idle,
                     each,
@@ -1806,6 +1810,9 @@ impl Workspace {
         // Whether the pointer is on the row: the close is built for as long as it is, and not before.
         let pointed = window.use_keyed_state(("side-pointed", id), cx, |_, _| false);
         let under_pointer = *pointed.read(cx);
+        // The marks of the row, as a fan that opens under the pointer or when the keys have the row (`tab_fan.rs`); the title gives way in ink while it is open.
+        let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
+        let fan = self.fan_state(row, menu_open || renaming, window, cx);
         // What the tab says of itself goes under what the row says, as a quiet line, only for a person who asked the list for it.
         // The dot of a branch with changes is a fact and not a call for the person, so here it has the quiet colour: the one
         // coloured mark of a row is its status (a failing check keeps its colour).
@@ -1830,6 +1837,9 @@ impl Workspace {
         // A program that ended unseen has the quiet dot of what finished while nobody looked, where the agent has none to give.
         let status = model::status_of(row).or_else(|| row.idle.status());
         let tone = row_line_ink(row, status, theme);
+        // While the pointer is on the cards of the row the name has what the open fan, the chevron and the close leave it: what is said quietly after the name waits until the fan is shut,
+        // so that the name is not cut to a letter. A fan that the keys opened has neither the chevron nor the close, and keeps it.
+        let crowded = fan.is_fan() && fan.open > 0.5 && *fan.hot.read(cx);
         let title = match field {
             Some(field) => div()
                 .flex_1()
@@ -1859,7 +1869,7 @@ impl Workspace {
                         title_size,
                         controls::SM,
                         (words, ink, weight),
-                        after.filter(|_| with_rest).map(|place| (SharedString::from(place.to_string()), theme.text_faint)),
+                        after.filter(|_| with_rest && !crowded).map(|place| (SharedString::from(place.to_string()), theme.text_faint)),
                         ("side-title", ix),
                     )
                 })
@@ -1871,7 +1881,6 @@ impl Workspace {
         });
         // A tab that another pane began (an agent started it) says whose it is when its mark is rested on (`Started by`, below). It has no sign of a git
         // branch before its title: a helper is no branch, and the mark that begins the row already says which agent it is.
-        let menu_open = self.sidebar.menu.is_some() || self.mark_menu.is_some();
         let began = row.started_by.clone().filter(|_| !renaming);
         // A tab that is muted says so with a crossed bell after its title, as a pinned one does with its pin (`tab_mute.rs`).
         let mute = self.muted.is(id).then(|| {
@@ -2011,14 +2020,25 @@ impl Workspace {
         // A tab that knows something about itself has a card for that when it is rested on, which has all of it (never while a menu of the
         // tabs is open: the menu and the card are never up together; nor while a tab is carried, `card_may_show`).
         // While the list hides, an open card counts as the drawer's own: the pointer goes onto it, over the panes, and the drawer stays.
-        let card = card_may_show(renaming, menu_open, cx.has_active_drag())
+        let card = card_may_show(renaming, menu_open || fan.wanted, cx.has_active_drag())
             .then(|| self.facts_card(ix, row.title.clone(), Some(row.second.clone()), cx))
             .flatten()
             .map(|build| self.counted_card(build));
         let (card, listed) = if beside { (None, card.map(|build| Rc::new(build) as beside_card::Build)) } else { (card, None) };
         // The mark of the row. A helper, wherever its row stands, says who began it when its mark is rested on.
         let shown = self.tabs.get(ix).and_then(|tab| self.tab_progress(&self.float.panes(tab), Some(self.naming_pane(tab)), cx));
-        let mark = side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), self.tab_lift(id), self.line_up_in_front(ix, cx), shown, theme);
+        let mark = self.side_fan(
+            row,
+            &fan,
+            status,
+            number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)),
+            self.tab_lift(id),
+            self.line_up_in_front(ix, cx),
+            shown,
+            picked,
+            menu_open,
+            cx,
+        );
         let mark = match began {
             Some(who) => probe::named(
                 div()
@@ -2048,7 +2068,7 @@ impl Workspace {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(super::card::calm::ROW_GAP))
+            .gap(px(fan::GAP))
             .rounded_by(design::row_corner(height))
             .cursor_pointer()
             // The rows chosen with the one in front: one flat step of the ground. The row in front has none of its own: its fill is the plate under the rows
@@ -2359,10 +2379,17 @@ impl Workspace {
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap(px(design::XS))
-                .text_size(px(11.0))
+                .gap(px(HEAD_ICON_GAP))
+                .text_size(px(12.0))
                 .font_weight(crate::theme::medium())
-                .text_color(theme.text_faint)
+                .text_color(theme.text_dim)
+                // A project has a folder before its name, quiet, as the column that was chosen draws it.
+                .when(root.is_some() && !group.pinned, |heading| {
+                    heading.child(probe::named(
+                        div().flex_none().child(glyph(assets::FOLDER, HEAD_ICON, theme.text_faint)),
+                        move || format!("side-heading-folder-{at}"),
+                    ))
+                })
                 .child(div().min_w_0().truncate().child(SharedString::from(group.name.clone())))
                 .children(colour)
                 .when(locked, |heading| {
@@ -2371,13 +2398,14 @@ impl Workspace {
                         move || format!("side-lock-{at}"),
                     ))
                 })
+                // A hairline from the name to the end of the line (the list's own: the one that stands after `Past sessions`).
+                .child(probe::named(div().flex_1().min_w(px(design::SM)).h(px(1.0)).bg(design::line(&theme, Tone::Ground)), move || format!("side-heading-line-{at}")))
                 // What a fold says, at the end of the line: under the pointer, the chevron that a press turns. A heading carries no count (the one rule of the list's headings).
                 .when(foldable, |heading| {
                     heading
                         .cursor_pointer()
                         // The heading has no box to fill: a press on it, which folds, is answered by its name stepping up a strength while the button is down.
-                        .active(move |style| style.text_color(theme.text_dim))
-                        .child(div().flex_1().min_w_0())
+                        .active(move |style| style.text_color(theme.text))
                         .when(chevron_in > 0.0, |heading| {
                             heading.children(chevron.map(|chevron| probe::named(div().flex_none().opacity(chevron_in).child(chevron), move || format!("side-fold-chevron-{at}"))))
                         })

@@ -247,23 +247,41 @@ pub fn strip_is_folded(least: f32, was_folded: bool, lone: bool, measured: f32, 
     standing / factor < least
 }
 
+/// `cell_width_for` for tabs that are each `CROWDED_WIDTH` wide, which is what the tests of the rule ask.
+#[cfg(test)]
+pub fn cell_width(room: f32, count: usize) -> Option<f32> {
+    cell_width_for(room, count, CROWDED_WIDTH)
+}
+
 /// How wide each tab is when there are more of them than the row shows, so
 /// that the row shows whole tabs and not a piece of one at its edge: as many
-/// as fit, each of the same width, which is at least `CROWDED_WIDTH`. A row that
+/// as fit, each of the same width, which is at least `least` (`CROWDED_WIDTH`, or what `crowd_least`
+/// finds where every title in the strip is short). A row that
 /// is moved a tab at a time (by going to a tab) then stands at a place
 /// between two. The width is a whole number of points: the layout rounds each cell to one, and seven cells of
 /// 96.57 became seven of 97, which is three points more than the row, so the last tab was cut at its edge.
 /// `None` while they all fit, or when the room is not known yet.
-pub fn cell_width(room: f32, count: usize) -> Option<f32> {
-    if count < 2 || room < CROWDED_WIDTH {
+pub fn cell_width_for(room: f32, count: usize, least: f32) -> Option<f32> {
+    if count < 2 || room < least {
         return None;
     }
-    let needed = count as f32 * CROWDED_WIDTH + (count - 1) as f32 * GAP;
+    let needed = count as f32 * least + (count - 1) as f32 * GAP;
     if needed <= room {
         return None;
     }
-    let shown = ((room + GAP) / (CROWDED_WIDTH + GAP)).floor().max(1.0);
+    let shown = ((room + GAP) / (least + GAP)).floor().max(1.0);
     Some(((room + GAP) / shown - GAP).floor())
+}
+
+/// The least that a tab of a crowd is wide, from what each title of the strip needs (`needs`, in design points, the room the chip takes besides its name and the name whole). A crowd keeps
+/// `CROWDED_WIDTH`, about nine letters of a name, so that tabs can be told apart; where every title is short, each is whole in less, and the strip then shows as many whole tabs as there is room
+/// for and not as many as nine letters would allow. Never under `MIN_WIDTH`, the least a chip is, and never over `CROWDED_WIDTH`: one long title keeps the rule as it was (the chip of a long
+/// title is cut at the same width wherever it stands), and so does a strip with nothing to measure.
+pub fn crowd_least(needs: &[f32]) -> f32 {
+    if needs.is_empty() {
+        return CROWDED_WIDTH;
+    }
+    needs.iter().map(|need| need.min(CROWDED_WIDTH)).fold(MIN_WIDTH, f32::max)
 }
 
 /// The most a tab is wide when the strip stretches the tabs to fill its room (`tabs_fill`, `build117` t4): what a tab with a name and a tile has
@@ -315,7 +333,13 @@ pub fn key_numbers<T: Copy>(shown: &[T]) -> Vec<(T, u8)> {
         .collect()
 }
 
-/// `cell_width` for the room that the last frame measured for the strip (`measured`: the strip and the free space after it, in design points),
+/// `strip_cell_for` for tabs that are each `CROWDED_WIDTH` wide, which is what the tests of the rule ask.
+#[cfg(test)]
+pub fn strip_cell(measured: f32, taken: f32, chip: f32, count: usize) -> Option<f32> {
+    strip_cell_for(measured, taken, chip, count, CROWDED_WIDTH)
+}
+
+/// `cell_width_for` for the room that the last frame measured for the strip (`measured`: the strip and the free space after it, in design points),
 /// judged as the strip will stand once the list of all tabs beside it has taken its room (`chip`: what it takes while it stands, the gap
 /// before it too, as it was measured the last time it was drawn; `ALL_TABS_ROOM` before that). `taken` is what the list took of `measured`
 /// in the last frame: `chip` when it stood, and nothing when it did not.
@@ -329,27 +353,35 @@ pub fn key_numbers<T: Copy>(shown: &[T]) -> Vec<(T, u8)> {
 /// back), and where they do not fit the cells are made for what is left once the list has taken its room: the same room as before, when the
 /// last frame had it, so nothing that was steady has moved. The list's room has to be what it is, not a number kept for it: with ten tabs
 /// its words are a digit wider, and a room that is wrong by a point or two brings the loop back in a band of that width.
-pub fn strip_cell(measured: f32, taken: f32, chip: f32, count: usize) -> Option<f32> {
+///
+/// `least` is what each tab asks of the strip: `CROWDED_WIDTH`, or what `crowd_least` finds where every title in it is short.
+pub fn strip_cell_for(measured: f32, taken: f32, chip: f32, count: usize, least: f32) -> Option<f32> {
     let whole = measured + taken;
-    cell_width(whole, count)?;
-    cell_width(whole - chip, count)
+    cell_width_for(whole, count, least)?;
+    cell_width_for(whole - chip, count, least)
+}
+
+/// `shown_in_strip_for` for tabs that are each `CROWDED_WIDTH` wide, which is what the tests of the rule ask.
+#[cfg(test)]
+pub fn shown_in_strip(pinned: &[bool], front: usize, width: f32, scale: f32) -> Vec<usize> {
+    shown_in_strip_for(pinned, front, width, scale, CROWDED_WIDTH)
 }
 
 /// Which tabs in the strip are shown when `width` (in real points, at `scale`) cannot hold them all: the unpinned
 /// tabs fold away first, the last of them first, then the pinned (or kept) ones last of all, and the current tab
-/// (`front`) never. Returned in the order of the row.
-pub fn shown_in_strip(pinned: &[bool], front: usize, width: f32, scale: f32) -> Vec<usize> {
+/// (`front`) never. Returned in the order of the row. `least` is what each tab asks of the strip (`crowd_least`).
+pub fn shown_in_strip_for(pinned: &[bool], front: usize, width: f32, scale: f32, least: f32) -> Vec<usize> {
     let count = pinned.len();
     let all: Vec<usize> = (0..count).collect();
     let room = width / scale.max(0.01);
-    if count < 2 || room < CROWDED_WIDTH {
+    if count < 2 || room < least {
         return all;
     }
-    let needed = count as f32 * CROWDED_WIDTH + (count - 1) as f32 * GAP;
+    let needed = count as f32 * least + (count - 1) as f32 * GAP;
     if needed <= room {
         return all;
     }
-    let fit = (((room + GAP) / (CROWDED_WIDTH + GAP)).floor().max(1.0) as usize).min(count);
+    let fit = (((room + GAP) / (least + GAP)).floor().max(1.0) as usize).min(count);
     let mut fold_away = count - fit;
     let mut kept = vec![true; count];
     for pass_pinned in [false, true] {
@@ -1103,6 +1135,8 @@ pub mod rest;
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod crowd_least_tests;
 #[cfg(test)]
 mod strip_loop_tests;
 // What is a name and what every session of an agent says in its title (build225 item 3).

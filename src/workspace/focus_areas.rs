@@ -90,6 +90,9 @@ pub(super) struct Areas {
     /// The row of another computer that the arrow keys picked (that computer's place among the chips and the tab's number in its window), when more
     /// than one computer is open: the keys walk every row of the list as it is drawn (b900). No tab of this window is picked while one is.
     far_pick: Option<(usize, u64)>,
+    /// The pane that the arrow keys picked among the cards of the picked row (`tab_fan`): none until a key of the left or the right moves it, and then the pane that has the keyboard in its tab
+    /// is the one.
+    pick_pane: Option<u32>,
     /// The tab whose row the list was last scrolled to for a pick, so that a list the person scrolled is left where it is.
     pub(super) shown_pick: Cell<Option<u64>>,
 }
@@ -111,10 +114,21 @@ impl Areas {
         self.far_pick.map(|(computer, tab)| (1 << 62) | ((computer as u64) << 32) | (tab & 0xffff_ffff)).or(self.pick)
     }
 
+    /// The pane that an arrow key picked among the cards of the picked row, if one did.
+    pub(super) fn pick_pane(&self) -> Option<u32> {
+        self.pick_pane
+    }
+
+    /// Puts the keys on a pane among the cards of the picked row (`tab_fan`).
+    pub(super) fn set_pick_pane(&mut self, pane: Option<u32>) {
+        self.pick_pane = pane;
+    }
+
     /// Lets go of whatever the arrow keys picked in the list.
     pub(super) fn let_go(&mut self) {
         self.pick = None;
         self.far_pick = None;
+        self.pick_pane = None;
     }
 }
 
@@ -384,6 +398,12 @@ impl Workspace {
                     self.rail_pick_at(&order, next, cx);
                 }
             }
+            // The cards of the picked row, when it has a fan (`tab_fan`): the left and the right arrow move the keys from one pane to the next, and Return then brings that pane.
+            "left" | "right" if self.areas.far_pick.is_none() => {
+                if self.step_fan_pick(here_tab, key == "right", cx) {
+                    cx.stop_propagation();
+                }
+            }
             "enter" | "space" => {
                 cx.stop_propagation();
                 // A row of another computer: pressed as the pointer presses it, which brings that computer to the front and gives its pane the keyboard.
@@ -395,9 +415,13 @@ impl Workspace {
                     return;
                 }
                 self.areas.pick = None;
+                let pane = self.areas.pick_pane.take();
                 self.select_tab_at(here_tab, window, cx);
-                // The tab that is in front already is not selected again; the keyboard goes to its pane all the same.
-                self.focus_current(window, cx);
+                // The tab that is in front already is not selected again; the keyboard goes to its pane all the same: to the pane the arrows stood on among the cards of its fan, where they did.
+                match pane {
+                    Some(pane) => self.focus_pane(pane, window, cx),
+                    None => self.focus_current(window, cx),
+                }
                 // A tab chosen with a key is the drawer's work done (a hidden list).
                 self.put_the_drawer_away(cx);
                 cx.notify();
@@ -431,6 +455,9 @@ impl Workspace {
             model::Stop::Own(place) => {
                 if let Some(tab) = self.tabs.get(place) {
                     self.areas.far_pick = None;
+                    if self.areas.pick != Some(tab.id) {
+                        self.areas.pick_pane = None;
+                    }
                     self.areas.pick = Some(tab.id);
                     cx.notify();
                 }

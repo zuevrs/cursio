@@ -2181,6 +2181,10 @@ impl Workspace {
         let Some(cached) = self.cached_sessions(root, cx) else {
             return Vec::new();
         };
+        // The rows that the line over them has put away are no stops of the walk.
+        if self.history_folded(root, &cached) {
+            return Vec::new();
+        }
         let (rows, items) = (&cached.rows, &cached.items);
         self.earlier_layout(&cached).rows.iter().filter_map(|&at| Some((items.get(at)?.clone(), rows.get(at)?.clone()))).collect()
     }

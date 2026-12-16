@@ -648,7 +648,10 @@ impl Workspace {
             // The list of all tabs takes room from the strip while it stands, and what the strip does with that room must not depend on
             // whether it stood in the last frame: `strip_cell` judges by the room the strip has without the list.
             let chip = self.chip_room();
-            let cell = tabs::strip_cell(room, if self.strip_listed.get() { chip } else { 0.0 }, chip, items.len() - pinned_items - helper_chips + going);
+            // What each tab says, and from it how wide a tab of this crowd is at least: nine letters of a name where any title is long, and what the longest of them needs where all of them are short.
+            let (labels, words) = self.strip_tab_words(&agents, cx);
+            let crowd_least = self.crowd_least(window, &items, &words);
+            let cell = tabs::strip_cell_for(room, if self.strip_listed.get() { chip } else { 0.0 }, chip, items.len() - pinned_items - helper_chips + going, crowd_least);
             // With `tabs_fill` the tabs that fit stretch to share the room, all of one width (`tabs::fill_width`); a tab that is being renamed is as
             // wide as a name needs, and what it takes is not the others' to fill. Tabs that do not fit are in cells as ever.
             let fill = (self.config.tabs_fill && cell.is_none())
@@ -669,7 +672,8 @@ impl Workspace {
                 }
                 gap
             });
-            let (labels, words) = self.strip_tab_words(&agents, cx);
+            // The tab that slid into the place of one that was closed with the mouse keeps the width that one had, so that its x is where the pointer is (`strip_hold`).
+            let slid = self.strip_hold.slid(self.tabs.len(), self.tabs.get(self.active).map_or(0, |tab| tab.id), room, self.strip_order());
             // The tab that stands alone in the strip asks the strip for room for its name whole (`lone_tab.rs`), and where the strip floats in a capsule it wears no plate: the capsule that holds
             // only it says it is the open one (his A1151b and A1158a).
             let lone_tab = self.lone_tab_least(window, &items, &words);
@@ -722,6 +726,7 @@ impl Workspace {
                 // the strip fills, with its mark and name at its left, and its x comes with the pointer and is not drawn at rest (his picture of Rex's bar, b4430).
                 let held_alone = capsules && lone_tab.is_some_and(|(lone, _, _)| lone == ix);
                 let cell = cell.filter(|_| !held_alone);
+                let cell = slid.filter(|(place, _)| *place == at && !tab.pinned && !held_alone).map(|(_, width)| width).or(cell);
                 // The card and the tooltip tell the whole name and the folder; the chip says what `strip_words` chose, which may be less.
                 let (label, folder) = labels[ix].clone();
                 let (name, suffix) = words[ix].clone();
@@ -895,12 +900,13 @@ impl Workspace {
                 let title_clear = self.title_clear(tab.id);
                 // The card hangs from the chip and not from the pointer (`strip_card.rs`); a pinned chip is in the row that does not scroll, which has no slot among the chips of the strip's.
                 let slot = (!tab.pinned).then(|| at.checked_sub(pinned_items)).flatten();
-                let card = (!renaming && !menu_open)
+                // The pointer on the stack of a tab of several panes is for its tray (`tab_tray.rs`): the chip says nothing else while it rests there.
+                let card = (!renaming && !menu_open && !self.tray_wants(tab.id))
                     .then(|| self.facts_card(ix, label.clone(), folder.clone(), cx))
                     .flatten()
                     .map(|card| super::strip_card::hung(self.tab_scroll.clone(), card, slot, !self.bar_at_foot(), self.bar_card_edge(window)));
                 // A compact chip has no name to read: it says it when it is rested on, unless it has a card that says more.
-                let says = (compact && !menu_open).then(|| {
+                let says = (compact && !menu_open && !self.tray_wants(tab.id)).then(|| {
                     widgets::tip_with(label.clone(), folder.clone().unwrap_or_else(|| if muted { tr!("Pinned tab, muted") } else { tr!("Pinned tab") }.to_string()), theme)
                 });
                 let chip = chip
@@ -1178,7 +1184,7 @@ impl Workspace {
                         tabs::Item::Helpers { .. } => false,
                     })
                     .unwrap_or(0);
-                let shown = tabs::shown_in_strip(&pins, front, room, 1.0);
+                let shown = tabs::shown_in_strip_for(&pins, front, room, 1.0, crowd_least);
                 if shown.len() < strip_row.len() {
                     folded_out = true;
                     strip_row = strip_row
@@ -1229,7 +1235,7 @@ impl Workspace {
             // then is not the one the strip would have: `strip_is_folded` takes both out, so that what the strip draws never changes
             // what it is judged by (it stood and folded on every other frame, for ever, when it did).
             let lone = strip_items_vec.len() == 1;
-            let least = lone_tab.map_or(tabs::CROWDED_WIDTH, |(_, _, least)| least);
+            let least = lone_tab.map_or(crowd_least, |(_, _, least)| least);
             let no_room = tabs::strip_is_folded(least, self.strip_folded.get(), lone, self.strip_room_real(), crate::scale::factor(), crate::scale::lens(controls::SM), self.chip_room_real());
             self.strip_folded.set(no_room);
             // More tabs than the strip shows: a way to all of them, by name. A strip with tabs and no room for one says them by the chip as
@@ -2132,7 +2138,7 @@ impl Workspace {
         }
     }
 
-    /// The same in design points, which is what the cells of the strip are made in (`tabs::strip_cell`).
+    /// The same in design points, which is what the cells of the strip are made in (`tabs::strip_cell_for`).
     fn chip_room(&self) -> f32 {
         crate::scale::design(self.chip_room_real())
     }

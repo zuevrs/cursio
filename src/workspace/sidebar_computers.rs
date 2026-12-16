@@ -692,7 +692,7 @@ impl Workspace {
         // The agent and the model of the Thread, for `list_rows = "with_model"` where the eye's own second line is not there (`Far::model_line_of`).
         let model_line = far.model_line_of(at).map(str::to_string);
         // The `+N` for the agents that the pile has no card for (a tab of more than three), quiet at the end of the title's line as the rows of this computer say it (`side_row`,
-        // b992): the row draws the same pile (`side_mark`), so it says the same words by the same rule (`mark::stack::more_words`), in every look (b1004, m2).
+        // b992): the row draws the same cards (`tab_fan::resting_marks`), so it says the same words by the same rule (`mark::stack::more_words`), in every look (b1004, m2).
         let more = mark::stack::more_words(mark::stack::LIST, row.panes)
             .map(|words| probe::named(super::tab_stack::more_label(words, theme), move || format!("side-far-more-{ix}-{place}")));
         let words = div()
@@ -734,7 +734,7 @@ impl Workspace {
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(super::card::calm::ROW_GAP))
+            .gap(px(model::fan::GAP))
             .rounded_by(design::row_corner(far_height))
             .cursor_pointer();
         let body = controls::lit_on(body, ElementId::from(("side-far-tab", unique)), false, design::row_corner(far_height), Tone::Ground, &theme, window, cx);
@@ -751,7 +751,7 @@ impl Workspace {
             .when(far.veiled, |this| {
                 this.opacity(controls::DISABLED).child(probe::named(div().absolute().size(px(0.0)), move || format!("side-far-veiled-{ix}-{place}")))
             })
-            .child(side_mark(&Row { tab: unique, ..row.clone() }, status, chip, 0.0, false, None, theme))
+            .child(crate::workspace::tab_fan::resting_marks(&Row { tab: unique, ..row.clone() }, status, chip, theme))
             .child(words);
         div().mx(px(SIDE)).flex_none().child(probe::named(body, move || format!("side-far-tab-{ix}-{place}"))).into_any_element()
     }

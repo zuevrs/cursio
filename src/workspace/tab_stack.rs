@@ -92,7 +92,7 @@ impl Workspace {
         ground: Option<Hsla>,
         asleep: Option<mark::Sleep>,
         cx: &Context<Self>,
-    ) -> gpui_kit::Div {
+    ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         // The look the tiles are drawn in: the same, with the card they are mixed from being what they stand on.
         let tiles = ground.map_or(theme, |ground| Theme { card: ground, ..theme });
@@ -118,12 +118,15 @@ impl Workspace {
             });
             let bring = cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
+                this.tray_cancel();
                 this.select_tab_at(ix, window, cx);
                 this.focus_pane(pane, window, cx);
             });
             (said, bring, mark_at)
         };
         let panes = badges.len();
+        // The tips of the cards keep quiet while the pointer is on the stack of a tab of several panes: its tray is what a rest of the pointer shows (`tab_tray.rs`).
+        let quiet = menu_open || (panes > 1 && self.tray_wants(tab_id));
         // The door of the card in front: the card itself.
         let front_door = |place: widgets::Place, badge: &Badge, tile: gpui_kit::AnyElement, moon: Option<gpui_kit::Div>| {
             let (said, bring, mark_at) = focus_on(badge.pane, badge.said.clone());
@@ -136,7 +139,7 @@ impl Workspace {
                     .w(px(place.w))
                     .h(px(place.h))
                     .cursor_pointer()
-                    .when(!menu_open, |this| this.tip_beside(widgets::tip_of(said, Some(tr!("Right click marks it")), theme)))
+                    .when(!quiet, |this| this.tip_beside(widgets::tip_of(said, Some(tr!("Right click marks it")), theme)))
                     // A click on the card in front is a click on the pane that it stands for.
                     .on_click(bring)
                     .on_mouse_down(MouseButton::Right, mark_at)
@@ -180,14 +183,34 @@ impl Workspace {
                     .w(px(w))
                     .h(px(h))
                     .cursor_pointer()
-                    .when(!menu_open, |this| this.tip_beside(widgets::tip_of(said, Some(tr!("Right click marks it")), theme)))
+                    .when(!quiet, |this| this.tip_beside(widgets::tip_of(said, Some(tr!("Right click marks it")), theme)))
                     .on_click(bring)
                     .on_mouse_down(MouseButton::Right, mark_at),
                 move || format!("tab-disc-{ix}-{depth}"),
             ))
         });
         // The whole stack is up while the tab hops, so that it hops as one thing.
-        cards.when(lift > 0.0, |cards| cards.top(px(-lift))).children(slivers)
+        let stacked = cards.when(lift > 0.0, |cards| cards.top(px(-lift))).children(slivers);
+        // One card has nothing to say that its own press does not: only a stack of several panes has a tray.
+        if panes < 2 {
+            return stacked.into_any_element();
+        }
+        // The box the pointer rests in is the stack's own, which does not hop with the cards.
+        let tray = self.tray_of(ix, tab_id, badges, &colours, shape.h, cx);
+        div()
+            .id(("tab-stack", tab_id))
+            .relative()
+            .flex_none()
+            .w(px(stack::width(shape, panes)))
+            .h(px(shape.h))
+            // The pointer rests on the stack whether or not a key was pressed since it moved: the arrows that go among the targets of the tray are no leaving of it (the default of a hover listener).
+            .hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent)
+            .on_hover(cx.listener(move |this, on: &bool, _, cx| this.tray_pointer(tab_id, tab_tray::Spot::Stack, *on, cx)))
+            // A press on the stack is the quick way, and the tray that was on its way is not wanted any more.
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.tray_cancel()))
+            .child(stacked)
+            .children(tray)
+            .into_any_element()
     }
 
     /// How wide the compact chip of the pinned tab at `ix` is: its stack of cards and the pin's place.

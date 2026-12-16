@@ -9,7 +9,7 @@
 //! only show the pile). A place that stands for ONE pane (a pane's head, a Park card, the process card) is no stack and draws a card by `widgets::brand_tile_in`.
 
 use crate::scale::px;
-use crate::widgets::{self, Place};
+use crate::widgets::Place;
 use gpui_kit::{Div, Styled, div};
 
 /// How many cards are drawn for a tab until the file says otherwise (`tab_icon_count`): Rex and MonoCode both draw three, and the stack has always had three. It is also
@@ -159,17 +159,6 @@ pub fn slots(shape: Shape, panes: usize) -> Vec<Slot> {
 /// picture of a tab that is going). It is the front card of a stack, so it has the rim of one (m1).
 pub fn front(shape: Shape) -> Place {
     Place { w: shape.w, h: shape.h, corner: corner_of(shape).on(shape.h.min(shape.w)), depth: 0, lifted: true, in_stack: true }
-}
-
-/// A card behind where nothing is known of its pane but that it is there (the vertical list counts programs and keeps no faces): a card with no picture and the
-/// quiet plate of the look, flat, with the rim and the shade for its depth that every card of a stack has (m1, `stack_card::flat_card`).
-pub fn blank(place: Place, theme: crate::theme::Theme) -> Div {
-    widgets::tile_card(place, blank_paint(place.depth, theme), widgets::Face::Initials(String::new()), None)
-}
-
-/// What `blank` is painted in, for the card with `depth` cards in front of it.
-pub fn blank_paint(depth: usize, theme: crate::theme::Theme) -> widgets::Painted {
-    widgets::stack_card::flat_card(widgets::Painted::muted(theme), depth, theme)
 }
 
 /// The box that holds a stack: `width` by the front card's height, its cards laid in it where `slots` says. A card is made by `card` from its slot.

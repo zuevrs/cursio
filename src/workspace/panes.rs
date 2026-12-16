@@ -108,6 +108,14 @@ impl Workspace {
         let carrier = cx.entity().downgrade();
         let mine = window.window_handle();
         subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
+            // A tray of a stack in the strip that is open has the arrows, Enter and Escape before anything has them, a terminal's keymap and the composer's too (`tab_tray.rs`).
+            if window.window_handle() == mine {
+                let taken = carrier.update(cx, |this, cx| this.tray_heard(&event.keystroke, window, cx)).unwrap_or(false);
+                if taken {
+                    cx.stop_propagation();
+                    return;
+                }
+            }
             // A held Escape puts away one thing, as one press does: the repeats of it are nobody's (`key_repeat.rs`).
             if event.keystroke.key != "escape" || crate::key_repeat::repeats(window, &event.keystroke) {
                 return;
@@ -209,6 +217,7 @@ impl Workspace {
             drag: None,
             tab_scroll: ScrollHandle::new(),
             folded: state.folded.iter().cloned().collect(),
+            past_folded: state.past_folded.iter().cloned().collect(),
             // A lock of a folder that is not there any more (the project was removed or renamed) is not kept; a Computer's folders cannot
             // be looked at from here.
             locked: project_lock::kept(&state.locked, |root| !this_mac || still_there(root)),
@@ -229,6 +238,7 @@ impl Workspace {
             leaving: Vec::new(),
             spare: Rc::default(),
             strip_hold: Default::default(),
+            stack_tray: std::cell::RefCell::default(),
             strip_rest: Default::default(),
             strip_nests: Vec::new(),
             pane_place: Default::default(),

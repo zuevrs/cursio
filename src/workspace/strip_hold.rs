@@ -3,6 +3,10 @@
 //! strip that gave the freed room to the tabs that are left would move every x away from the pointer after each close. The room that the held widths do not fill is an empty gap after the
 //! last tab. The hold ends when the pointer goes out of the strip's row, when a tab is added or another is picked than the one that was in front, when a tab goes by another way than the
 //! x, or when the strip's room changes; then the tabs take the widths that the strip gives them, as it gives them to any change (`bar::render_bar`).
+//!
+//! Tabs that are as wide as their names are of different widths, and the next tab then slides into the place of the closed one with a width of its own, so its x would be somewhere else. There
+//! the chip that stands in the place of the closed one is held at the width of the closed one (`Slid`) and the tabs after it keep their own: the x that is under the pointer is the next tab's,
+//! and the next close is made in the same place, as long as the hold stands. A tab that is closed in the last place has no tab to slide in, and a pinned tab has a chip of its own in another row.
 
 use super::*;
 
@@ -28,10 +32,36 @@ impl Held {
     }
 }
 
+/// What is held while the tabs are as wide as their names: the place among the strip's chips that the closed tab stood in, how wide it was drawn, and what the strip was when it was taken up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Slid {
+    pub at: usize,
+    pub width: f32,
+    pub tabs: usize,
+    pub front: u64,
+    pub room: f32,
+    /// The order of the tabs once the close was done (`order_of`): a tab that is moved ends the hold, for the place would then be another tab's.
+    pub order: u64,
+}
+
+impl Slid {
+    /// Whether the hold still stands: the same tabs in the same order, the same tab in front and the same room.
+    pub(super) fn stands(&self, tabs: usize, front: u64, room: f32, order: u64) -> bool {
+        self.tabs == tabs && self.front == front && self.order == order && (self.room - room).abs() <= ROOM_SLACK
+    }
+}
+
+/// A number that is the same for the same tabs in the same order, pinned or not: a tab that is opened, closed, moved, pinned or let go of is another number.
+pub(super) fn order_of(tabs: impl Iterator<Item = (u64, bool)>) -> u64 {
+    tabs.fold(0xcbf2_9ce4_8422_2325_u64, |hash, (id, pinned)| (hash ^ id.wrapping_mul(2).wrapping_add(u64::from(pinned))).wrapping_mul(0x0100_0000_01b3))
+}
+
 /// What the window keeps of the hold, and what the strip drew last. The bar is drawn from `&self`, so what it reads and writes of this is in cells.
 #[derive(Default)]
 pub(super) struct Hold {
     held: Cell<Option<Held>>,
+    /// The width of the place that a closed tab left while the tabs are as wide as their names.
+    slid: Cell<Option<Slid>>,
     /// The width the tabs were drawn at in the last frame (none while they hug their names): what a close holds.
     shown: Cell<Option<f32>>,
     /// Where the free space after the tabs ended when it was last drawn, in the window's own points: the strip's row is from the strip's start to there, and the plus (`plus`) is in it too.
@@ -62,9 +92,34 @@ impl Hold {
         }
     }
 
+    /// A tab was closed by its x while the tabs were as wide as their names: the chip that is in its place from now on is drawn as wide as it was (`slid`). Nothing is held where the tabs
+    /// share one width (`take_up` holds that), or where the closed tab had no chip of its own drawn.
+    pub(super) fn take_up_slid(&self, closed: Option<(usize, f32)>, tabs: usize, front: u64, room: f32, order: u64) {
+        match closed {
+            Some((at, width)) if self.shown.get().is_none() => self.slid.set(Some(Slid { at, width, tabs, front, room, order })),
+            _ => self.slid.set(None),
+        }
+    }
+
+    /// The place that is held and how wide the chip in it is drawn in this frame, while the hold stands; one that no longer stands is let go of here.
+    pub(super) fn slid(&self, tabs: usize, front: u64, room: f32, order: u64) -> Option<(usize, f32)> {
+        let slid = self.slid.get().filter(|slid| slid.stands(tabs, front, room, order));
+        if slid.is_none() {
+            self.slid.set(None);
+        }
+        slid.map(|slid| (slid.at, slid.width))
+    }
+
     /// The hold is let go of. Whether there was one.
     pub(super) fn release(&self) -> bool {
-        self.held.take().is_some()
+        let slid = self.slid.take().is_some();
+        self.held.take().is_some() || slid
+    }
+
+    /// The place that is held, if any.
+    #[cfg(test)]
+    pub(super) fn slid_now(&self) -> Option<Slid> {
+        self.slid.get()
     }
 
     /// The width that is held now, if any.
@@ -78,11 +133,21 @@ impl Workspace {
     /// The x of a tab of the strip was pressed: it closes the tab (or the chosen ones, `close_by_x`), and the tabs that are left keep their width until the pointer leaves the strip.
     pub(super) fn close_by_mouse(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let before = self.tabs.len();
+        // Where the chip of the tab stands and how wide it is drawn, for the tab that slides into its place (`Slid`). A pinned tab has a chip of its own in another row.
+        let closing = self.tabs.get(ix).filter(|tab| !tab.pinned).and_then(|_| self.chip_place(ix));
         self.close_by_x(ix, window, cx);
         if self.tabs.len() < before && !self.tabs.is_empty() {
             let front = self.tabs.get(self.active).map_or(0, |tab| tab.id);
-            self.strip_hold.take_up(self.tabs.len(), front, self.strip_room());
+            let room = self.strip_room();
+            self.strip_hold.take_up(self.tabs.len(), front, room);
+            // One tab went and nothing else did (the chosen ones go together, and the places after them are not the closed one's).
+            self.strip_hold.take_up_slid(closing.filter(|_| before == self.tabs.len() + 1), self.tabs.len(), front, room, self.strip_order());
         }
+    }
+
+    /// The tabs of the window as `order_of` reads them.
+    pub(super) fn strip_order(&self) -> u64 {
+        order_of(self.tabs.iter().map(|tab| (tab.id, tab.pinned)))
     }
 
     /// Whether `at`, a point of the window, is in the row of the strip: from the strip's start to the end of the free space after its tabs, or on the plus that stands after it (the buttons between

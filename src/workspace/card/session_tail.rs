@@ -66,6 +66,10 @@ impl Workspace {
     /// The stops at the foot of the list of the project at `root`, as the list is drawn now.
     pub(super) fn sessions_tail(&self, root: &Path, cx: &mut Context<Self>) -> Vec<Tail> {
         let Some(cached) = self.cached_sessions(root, cx) else { return Vec::new() };
+        // The line at the foot goes with the rows that were put away.
+        if self.history_folded(root, &cached) {
+            return Vec::new();
+        }
         let (filter, arranged) = (&cached.filter, &cached.arranged);
         let hidden = self.hidden_rest(&cached);
         let folds = if self.sessions_are_rows() {

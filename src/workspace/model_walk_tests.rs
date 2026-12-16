@@ -663,7 +663,7 @@ struct Walk {
     /// reason: the window never came to rest (see `park`) in each of the four places where a walk found it (b382), and the Sessions panel was
     /// open in all four. The panel was not the cause. What it holds in its rows is read from the disk, the bar's other parts have widths that
     /// follow (a count, a name), and the strip of tabs came to a width where it changed its mind about itself on every frame: its tabs in
-    /// cells or not (`tabs::strip_cell`), or the strip folded or not (`tabs::strip_is_folded`, at a scale that is not 100 per cent). Both are
+    /// cells or not (`tabs::strip_cell_for`), or the strip folded or not (`tabs::strip_is_folded`, at a scale that is not 100 per cent). Both are
     /// mended (fix131 r4) and `fuzz_found_tests` pins them in every width, so a walk with the panel open passes in any home: the four seeds do
     /// (`CURSIO_WALK_SEED=28 CURSIO_WALK_STEPS=1248`, 4 at 3485, 1 at 2773, 20 at 161, in an empty home and in one with sessions). The draw is
     /// the same either way: the step that opens the panel is drawn and becomes a frame.

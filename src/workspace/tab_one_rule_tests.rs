@@ -21,6 +21,7 @@ fn the_strip_the_list_and_the_overview_ask_one_rule_for_the_colour_of_a_tab_and_
         ("the strip", code_of(include_str!("bar.rs")), None),
         ("the strip's stack", code_of(include_str!("tab_stack.rs")), Some("tab_in_colour(")),
         ("the list", code_of(include_str!("sidebar.rs")), Some("tab_in_colour(")),
+        ("the list's fan", code_of(include_str!("tab_fan.rs")), None),
         ("the overview", code_of(include_str!("overview.rs")), Some("self.stack_colours(")),
     ];
     for (place, code, asks) in &places {
@@ -33,7 +34,7 @@ fn the_strip_the_list_and_the_overview_ask_one_rule_for_the_colour_of_a_tab_and_
 }
 
 /// b1457: a stack of cards asks the rule of each card by its own pane (`stack_colours`), never by its place: the card in front is the pane that names the tab, which is not the pane
-/// with the keyboard where a page beside a Thread has it. The strip's stack and the Board's card draw a stack; the list draws one card and asks by the pane (`badge.pane == tab.focused`).
+/// with the keyboard where a page beside a Thread has it. The strip's stack and the Board's card draw a stack; the list draws a card for each pane and asks by that pane (`badge.pane == tab.focused`), and the fan that draws them takes the answer from the row.
 #[test]
 fn the_strip_and_the_boards_card_ask_the_colour_of_each_card_by_its_own_pane_and_not_by_its_place_in_the_stack() {
     for (place, code) in [("the strip's stack", code_of(include_str!("tab_stack.rs"))), ("the overview", code_of(include_str!("overview.rs")))] {

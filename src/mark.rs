@@ -424,10 +424,33 @@ pub fn tile_at(
     colour: bool,
     working: impl FnOnce(crate::work_motion::Size) -> gpui_kit::AnyElement,
 ) -> gpui_kit::Div {
+    badged(crate::widgets::brand_card_in(place, tint, face, None, colour, theme), place, status, theme, working)
+}
+
+/// A card that is drawn in the paint it is given (`widgets::tile_card`), with how the tab stands at its corner as `tile_at` has it: the card of the pane that has the keyboard in the
+/// tab in front is the one that takes another paint than the look's own, so that it is told from the others at a look.
+pub fn tile_painted_at(
+    place: crate::widgets::Place,
+    paint: crate::widgets::Painted,
+    face: crate::widgets::Face,
+    status: Option<Status>,
+    theme: crate::theme::Theme,
+    working: impl FnOnce(crate::work_motion::Size) -> gpui_kit::AnyElement,
+) -> gpui_kit::Div {
+    badged(crate::widgets::tile_card(place, paint, face, None), place, status, theme, working)
+}
+
+/// The card, and the dot or the sign of work at its corner. The card is drawn alone, and the dot or the sign stands BESIDE it in a box of the card's size, not inside it (the judge's row 9 of
+/// `pack_heads_cards_and_overlays_1201`): a card of a stack has a hairline round it, which the card paints AFTER what it holds, so a dot that was inside it was crossed by the line
+/// (`list_badges`); beside the card it is painted over the line.
+fn badged(
+    card: gpui_kit::Div,
+    place: crate::widgets::Place,
+    status: Option<Status>,
+    theme: crate::theme::Theme,
+    working: impl FnOnce(crate::work_motion::Size) -> gpui_kit::AnyElement,
+) -> gpui_kit::Div {
     use gpui_kit::{ParentElement, Styled, div};
-    // The card is drawn alone, and the dot or the sign of work stands BESIDE it in a box of the card's size, not inside it (the judge's row 9 of `pack_heads_cards_and_overlays_1201`): a card of
-    // a stack has a hairline round it, which the card paints AFTER what it holds, so a dot that was inside it was crossed by the line (`list_badges`); beside the card it is painted over the line.
-    let card = crate::widgets::brand_card_in(place, tint, face, None, colour, theme);
     let badge = match status {
         None => return card,
         Some(Status::Working) => {

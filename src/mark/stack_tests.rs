@@ -1,7 +1,7 @@
 //! The geometry of a stack of cards (`build147`, t2 and t3): how many cards a tab of N panes draws, where each stands in the stack's box, the strip of each card
 //! that is pressed, and that the one shape of the list holds a pile in the room of the mark without moving the title.
 
-use super::stack::{BOARD, LIST, MOST, SHRINK, STRIP, Shape, behind, blank, front, more, more_words, shown, slots, width};
+use super::stack::{BOARD, LIST, MOST, SHRINK, STRIP, Shape, behind, front, more, more_words, shown, slots, width};
 
 fn right_edge(slot: &super::stack::Slot) -> f32 {
     slot.x + slot.place.w
@@ -103,20 +103,6 @@ fn the_front_place_is_the_place_of_the_card_in_front_of_any_stack() {
     assert!(front(odd).corner.points() <= 6.0 + 1e-4);
 }
 
-#[test]
-fn a_card_behind_that_knows_nothing_of_its_pane_is_a_flat_card_that_deepens_with_its_place() {
-    use crate::theme::{Appearance, Theme, schemes};
-    for theme in [Theme::from_scheme(schemes::default_for(Appearance::Dark)), Theme::from_scheme(schemes::default_for(Appearance::Light))] {
-        let place = |depth| slots(LIST, 3).into_iter().find(|slot| slot.depth == depth).expect("a card").place;
-        let (one, two) = (super::stack::blank_paint(1, theme), super::stack::blank_paint(2, theme));
-        assert!(one.card.is_some() && two.card.is_some(), "a card of a stack has its rim");
-        assert!(two.plate.l < one.plate.l, "the farther card is the deeper");
-        // It draws (nothing here asks a window for a frame; the box is the card's).
-        let _ = blank(place(1), theme);
-        let _ = blank(place(2), theme);
-    }
-}
-
 /// The one card of a stack (m1, A681: «стопки везде должны быть … одинаковые»): in the look that stands when the file says nothing, a stack of three panes is three flat cards of
 /// the look's quiet plate, each with a hairline rim, and each card behind a shade deeper than the one before it. No sheen, no gradient and no lift: those were the raised tile's.
 #[test]
@@ -138,9 +124,6 @@ fn a_stack_of_three_in_plain_is_three_flat_cards_of_the_quiet_plate_each_with_a_
             assert_eq!((paint.plate.h, paint.plate.s, paint.plate.a), (quiet.h, quiet.s, 1.0), "{who}: the plate is the quiet one's colour and never see-through");
             assert!(!paint.shaded && paint.bands.is_none() && paint.on == theme.text, "{who}: the picture of Plain is the text's colour on a flat plate");
             assert_eq!(card.lift.a, 0.0, "{who}: the card casts no lift");
-            // A card behind that nothing is known of is the same card with no picture.
-            let blank = super::stack::blank_paint(depth, theme);
-            assert_eq!((blank.plate, blank.card), (paint.plate, paint.card), "{who}: the blank card of the list is the stack's card with no picture on it");
             // Mended to the new fact (his A1085c): the rim was the plate 0.28 (Dark) or 0.30 (Light) of the way to the text and read at least 1.2 : 1 on it; it is the edge of the design on the plate now, and
             // the pin of its ratio went with the line (a pin of the look: rule 8).
             assert_eq!(card.rim, crate::design::edge_on(&theme, paint.plate), "{who}: the rim is the edge of the design on the plate");

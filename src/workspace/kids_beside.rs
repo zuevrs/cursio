@@ -521,7 +521,7 @@ mod window_tests {
             assert!(rows[0].started_by.is_none() && rows[1].started_by.is_some(), "the child's tab has the branch, and the Manager's has none");
             // Mended in `build201_tabs_calm` t1 (A667): it was `0`, "an agent beside a shell at its prompt is one program", and the strip drew two cards for the same tab.
             assert_eq!(rows[2].panes, 2, "an agent beside a shell at its prompt is two panes, a pile of two, as the strip's two cards are");
-            assert!(crate::sidebar::is_stacked(&rows[2]) && !crate::sidebar::is_stacked(&rows[0]));
+            assert!(crate::sidebar::is_pile(rows[2].panes) && !crate::sidebar::is_pile(rows[0].panes));
         });
     }
 
@@ -532,7 +532,7 @@ mod window_tests {
         read(cx, &both, |ws, _, cx| {
             let row = &ws.sidebar_rows(cx)[0];
             assert_eq!(row.panes, 2, "the Manager and the child beside it");
-            assert!(crate::sidebar::is_stacked(row));
+            assert!(crate::sidebar::is_pile(row.panes));
             assert!(row.started_by.is_none(), "a child beside its parent is not what the tab was begun by");
         });
     }

@@ -17,6 +17,12 @@ fn cards_of_width(shape: stack::Shape, drawn: Option<&[f32; 4]>) -> usize {
     drawn.map_or(0, |drawn| ((drawn[2] - shape.w) / shape.peek).round() as usize + 1)
 }
 
+/// How many cards the fan of a list row holds at rest that was drawn `width` wide (the first card and the step of each card after it), and none for one that was not drawn. MENDED to the new
+/// fact: the list's mark is the fan of the row (`sidebar/fan.rs`), no longer the pile of `stack::LIST` whose cards peeked by a few points.
+fn fan_cards_at_rest(drawn: Option<&[f32; 4]>) -> usize {
+    drawn.map_or(0, |drawn| ((drawn[2] - crate::sidebar::fan::MARK) / crate::sidebar::fan::REST_STEP).round() as usize + 1)
+}
+
 /// The window is told the count as the shell tells it, whenever the file changes: the stack's own number, and the config the window holds.
 fn count_is(cx: &mut TestAppContext, workspace: &Entity<Workspace>, cards: i32) {
     stack::set_count(cards as usize);
@@ -54,7 +60,7 @@ fn the_list_draws_as_many_cards_as_the_count_says_up_to_three_which_is_all_a_row
         count_is(cx, &workspace, count);
         let all = settled(cx, handle, "side-");
         for (n, panes) in PANES.iter().enumerate().skip(1) {
-            let cards = cards_of_width(stack::LIST, all.get(&format!("side-pile-{n}")));
+            let cards = fan_cards_at_rest(all.get(&format!("side-pile-{n}")));
             let room = (count as usize).min(3);
             assert_eq!(cards, (*panes).min(room), "the pile of the list holds a card for each pane up to {room} (the count {count}, and no more than three in a row): the tab of {panes} panes");
             assert_eq!(all.contains_key(&format!("side-more-{n}")), *panes > room, "and the row says `+N` for the rest only: the tab of {panes} panes at {count}");
@@ -70,7 +76,7 @@ fn three_is_what_a_tab_shows_until_the_count_says_otherwise_in_the_strip_and_in_
     set(cx, &workspace, |ws| ws.config.tabs = TabsLayout::Horizontal);
     let strip = settled(cx, handle, "tab-");
     for (n, panes) in PANES.iter().enumerate().skip(1) {
-        assert_eq!(cards_of_width(stack::LIST, list.get(&format!("side-pile-{n}"))), (*panes).min(3), "the list: the tab of {panes} panes");
+        assert_eq!(fan_cards_at_rest(list.get(&format!("side-pile-{n}"))), (*panes).min(3), "the list: the tab of {panes} panes");
         assert_eq!((0..5).filter(|card| strip.contains_key(&format!("tab-disc-{n}-{card}"))).count(), (*panes).min(3), "the strip: the tab of {panes} panes");
     }
 }
