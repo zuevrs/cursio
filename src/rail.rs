@@ -13,6 +13,10 @@ use crate::summon::Frame;
 use crate::wire::{AgentState, Subagent};
 use unicode_segmentation::UnicodeSegmentation;
 
+// The reply a person has begun in a card and not sent, kept apart from the card's field. Built for the tests alone until a card calls it (`dead_rules` takes
+// no new `allow(dead_code)`): the card that takes it over drops this `cfg(test)`.
+#[cfg(test)]
+pub mod draft;
 pub mod hand_over;
 pub mod peek;
 pub mod plate;
