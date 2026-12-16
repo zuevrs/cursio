@@ -10540,3 +10540,99 @@ Cost	Стоимость
 The model, what it cost, what the turn did	Модель, цена и что сделал агент
 It asks you to choose: pick one of its answers, or open its Thread	Агент просит выбрать: выберите один из его ответов или откройте Тред
 Choose an answer above	Выберите ответ выше
+# src/call_panel.rs, src/shell/call.rs, src/chat_ui/voice_call.rs (the spoken conversation with an agent)
+Mic off	Микрофон выключен
+Listening soon	Скоро слушаю
+Listening	Слушаю
+Sending soon	Скоро отправлю
+Sending	Отправляю
+Speaking	Говорит
+Hold to talk	Удерживайте и говорите
+Start listening	Начать слушать
+Stop listening	Перестать слушать
+Stop speaking	Остановить голос
+Nothing was heard	Ничего не было слышно
+This is not the Thread the call is with	Это не тот Тред, с которым идёт звонок
+This Thread takes no typed words	Этот Тред не принимает набранный текст
+The connection is down	Нет соединения
+{agent} is not ready	{agent} ещё не готов
+{agent} is at work	{agent} работает
+Messages are waiting in the Thread	В Треде ждут сообщения
+{agent} is waiting for your answer on the screen	{agent} ждёт вашего ответа на экране
+The spending limit of this task is reached	Лимит расходов этой задачи достигнут
+The Thread needs a choice first: where its work goes	Сначала Треду нужен выбор: куда пойдёт его работа
+That would run a command, so it was not sent	Это запустило бы команду, поэтому не отправлено
+A voice call is held in a Thread	Голосовой звонок проходит в Треде
+This Thread has no agent yet	В этом Треде ещё нет агента
+A voice call is not available for this agent yet	Голосовой звонок с этим агентом пока недоступен
+A voice call is not available for {agent} yet	Голосовой звонок с {agent} пока недоступен
+A voice call is only on the Mac	Голосовой звонок пока только на Mac
+Voice is off in Settings	Голос выключен в настройках
+Dictation has the microphone	Микрофон занят диктовкой
+A voice call with {agent} is going on. End it first	Идёт голосовой звонок с {agent}. Сначала завершите его
+macOS is asking to allow the microphone. Hold the key again after you answer	macOS просит разрешить микрофон. Ответьте и снова удерживайте клавишу
+Allowed. Hold the key and speak	Разрешено. Удерживайте клавишу и говорите
+Hold a little longer and speak	Удерживайте чуть дольше и говорите
+The recognizer did not finish, so nothing was sent	Распознавание не завершилось, поэтому ничего не отправлено
+Nothing was said, so listening stopped	Ничего не было сказано, поэтому прослушивание остановлено
+Listening failed	Не удалось слушать
+Listening failed: {why}	Не удалось слушать: {why}
+Not sent: {why}	Не отправлено: {why}
+It may or may not have reached the agent	Могло дойти до агента, а могло и нет
+That was the voice itself, so it was dropped	Это был сам голос, поэтому его отбросили
+The reply is code or a log, so it is only on the screen	Ответ — это код или журнал, поэтому он только на экране
+Only the start of the reply is read; the rest is on the screen	Читается только начало ответа; остальное на экране
+No voice for {language} is installed, so the reply is only on the screen	Голос для {language} не установлен, поэтому ответ только на экране
+This Mac has no voice to read with, so the reply is only on the screen	На этом Mac нет голоса для чтения, поэтому ответ только на экране
+The voice failed: {why}	Голос не сработал: {why}
+{agent} was stopped, so there is no reply to read	{agent} остановили, поэтому читать нечего
+{agent} failed, so there is no reply to read	{agent} завершился с ошибкой, поэтому читать нечего
+{agent} had nothing to say	{agent} ничего не ответил
+Dictation has the microphone; finish it first	Микрофон занят диктовкой; сначала закончите её
+The window left the front, so what was said was dropped	Окно ушло на задний план, поэтому сказанное отброшено
+Hands-free is off	Режим без рук выключен
+{agent} needs your approval on the screen. What you say does not answer it	{agent} ждёт вашего одобрения на экране. Сказанное голосом на него не отвечает
+Hands-free listens after each reply and sends after a short pause	Без рук: слушаю после каждого ответа и отправляю после короткой паузы
+Hold the button and speak. Let go to send	Удерживайте кнопку и говорите. Отпустите, чтобы отправить
+Hold {key} or the button and speak. Let go to send	Удерживайте {key} или кнопку и говорите. Отпустите, чтобы отправить
+Say it, and pause to send	Говорите, а чтобы отправить, сделайте паузу
+Let go to send	Отпустите, чтобы отправить
+Getting the last words	Дослушиваю последние слова
+Sends in {time}. Cancel to drop it, or keep talking	Отправится через {time}. Отмените, чтобы сбросить, или продолжайте говорить
+Cancel to drop it, or keep talking	Отмените, чтобы сбросить, или продолжайте говорить
+Handing the words to the Thread	Передаю слова Треду
+Waiting for {agent}. Stopping the voice never stops the task	Жду {agent}. Остановка голоса не останавливает задачу
+Stopping the voice does not stop the agent's work	Остановка голоса не останавливает работу агента
+The call ended. The words stay in the Thread	Звонок завершён. Слова остаются в Треде
+The Thread was closed, so the call ended	Тред закрыли, поэтому звонок завершён
+The call ended	Звонок завершён
+Paused. Nothing is heard or sent	Пауза. Ничего не слушается и не отправляется
+Paused while the window is not in front	Пауза, пока окно не на переднем плане
+Paused while the Mac was asleep	Пауза: Mac спал
+The Thread or {agent} is not what this began with. End it and begin another	Тред или {agent} уже не те, с которых всё началось. Завершите звонок и начните другой
+{agent} cannot be reached just now	С {agent} сейчас нет связи
+Cursio may not listen. Allow it in System Settings, Privacy and Security	Cursio нельзя слушать. Разрешите это в «Системных настройках», раздел «Конфиденциальность и безопасность»
+The words may or may not have gone. Send them again or discard them	Слова могли уйти, а могли и нет. Отправьте их снова или отбросьте
+The reply can no longer be told from the rest of the Thread. It is on the screen	Ответ больше не отличить от остального Треда. Он на экране
+The microphone is gone or cannot be opened	Микрофон пропал или не открывается
+First time	Первый раз
+End	Завершить
+Send again	Отправить снова
+Stop task	Остановить задачу
+Show approval	Показать запрос
+Hands-free: on	Без рук: вкл
+Hands-free: off	Без рук: выкл
+Your voice is recognized on this Mac and does not leave it.	Ваш голос распознаётся на этом Mac и не покидает его.
+Your voice is recognized by Apple, as macOS dictation does for this language.	Ваш голос распознаёт Apple, как и диктовка macOS для этого языка.
+Speech recognition is not available for this language right now, so a call cannot begin.	Распознавание речи для этого языка сейчас недоступно, поэтому звонок начать нельзя.
+What you say becomes an ordinary message to {agent}, and its last reply is read aloud.	Сказанное становится обычным сообщением для {agent}, а его последний ответ зачитывается вслух.
+Language: {language}	Язык: {language}
+Microphone: {name}	Микрофон: {name}
+macOS asks to allow the microphone and speech recognition the first time you talk. Nothing is heard until you hold the key or the button.	При первом звонке macOS попросит разрешить микрофон и распознавание речи. Пока вы не удержите клавишу или кнопку, ничего не слушается.
+Approvals stay on the screen: what you say never answers them.	Одобрения остаются на экране: сказанное голосом на них не отвечает.
+Begin	Начать
+A call has the microphone. Use its button, or end it	Микрофон у звонка. Используйте его кнопку или завершите звонок
+The words are too long to be sent as one message	Слова слишком длинные для одного сообщения
+Talk with {agent}	Поговорить с {agent}
+Talk with {agent}, hands-free	Поговорить с {agent} без рук
+Sends in {time}. Press {key} or Cancel to drop it, or keep talking	Отправится через {time}. Нажмите {key} или «Отмена», чтобы сбросить, или продолжайте говорить

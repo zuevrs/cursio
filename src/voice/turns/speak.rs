@@ -391,6 +391,10 @@ impl Relay {
 
 /// The voice of this build: the Mac's own where this is a Mac, and none elsewhere.
 pub fn system() -> Box<dyn Speaker> {
+    // A window that is drawn for a test or a scripted run says nothing aloud.
+    if cfg!(feature = "offscreen") {
+        return Box::new(super::ports::Quiet::new(std::time::Duration::from_millis(330)));
+    }
     #[cfg(target_os = "macos")]
     {
         Box::new(mac::MacVoice::new())

@@ -49,6 +49,47 @@ pub trait Speaker {
     fn busy(&self) -> bool;
 }
 
+/// The voice of a window that is drawn for a test or a scripted run: nothing is said aloud, and the time that a voice would take is kept, so that the stage of
+/// speaking can be looked at, stopped and waited out.
+pub struct Quiet {
+    per_word: std::time::Duration,
+    saying: Option<(SpeechId, std::time::Instant, std::time::Duration)>,
+}
+
+impl Quiet {
+    pub fn new(per_word: std::time::Duration) -> Quiet {
+        Quiet { per_word, saying: None }
+    }
+}
+
+impl Speaker for Quiet {
+    fn speak(&mut self, id: SpeechId, text: &str, _: &str) -> Result<(), NoVoice> {
+        let words = u32::try_from(text.split_whitespace().count().max(1)).unwrap_or(u32::MAX);
+        self.saying = Some((id, std::time::Instant::now(), self.per_word.saturating_mul(words)));
+        Ok(())
+    }
+
+    fn stop(&mut self, id: SpeechId) {
+        if self.saying.is_some_and(|(live, ..)| live == id) {
+            self.saying = None;
+        }
+    }
+
+    fn poll(&mut self) -> Vec<(SpeechId, Spoke)> {
+        match self.saying {
+            Some((id, since, long)) if since.elapsed() >= long => {
+                self.saying = None;
+                vec![(id, Spoke::Finished)]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn busy(&self) -> bool {
+        self.saying.is_some()
+    }
+}
+
 /// A speaker for a build, or a Mac, that has none: it says nothing, and says why.
 pub struct Mute;
 
@@ -65,5 +106,39 @@ impl Speaker for Mute {
 
     fn busy(&self) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::ids::Call;
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_quiet_voice_says_nothing_and_ends_what_it_was_given_when_its_time_is_out() {
+        let call = Call::next();
+        let mut voice = Quiet::new(Duration::ZERO);
+        assert!(!voice.busy());
+        let id = SpeechId::new(call, 1);
+        assert_eq!(voice.speak(id, "The suite is green. Two files changed.", ""), Ok(()));
+        assert!(voice.busy(), "it is saying until it was asked what ended");
+        assert_eq!(voice.poll(), vec![(id, Spoke::Finished)]);
+        assert!(!voice.busy());
+        assert!(voice.poll().is_empty(), "what ended is told once");
+    }
+
+    #[test]
+    fn a_quiet_voice_that_is_stopped_tells_nothing_of_it_and_a_late_stop_of_another_changes_nothing() {
+        let call = Call::next();
+        let mut voice = Quiet::new(Duration::from_secs(3600));
+        let (first, second) = (SpeechId::new(call, 1), SpeechId::new(call, 2));
+        assert_eq!(voice.speak(first, "one two three", ""), Ok(()));
+        voice.stop(second);
+        assert!(voice.busy(), "the stop was for another");
+        assert!(voice.poll().is_empty(), "and its time is not out");
+        voice.stop(first);
+        assert!(!voice.busy());
+        assert!(voice.poll().is_empty());
     }
 }

@@ -120,6 +120,7 @@ impl Terminal {
     /// What the line says became of a message that was followed: the first time that it went wrong it is said in the Thread, as a plain note that stays where it was said (a red note
     /// is wiped by the Thread that is told again after the line is mended, and this is just the time that a person needs it).
     pub(super) fn hear_attempt(&mut self, attempt: Attempt, outcome: Outcome, cx: &mut Context<Self>) {
+        self.tap.settled(attempt, outcome);
         let Some(doubt) = self.sends.settle(attempt, outcome) else { return };
         let words = match doubt {
             Doubt::NotSent => tr!(NOT_SENT),

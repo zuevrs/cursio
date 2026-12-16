@@ -519,6 +519,10 @@ mod edit_apart;
 // The listening strip over the field while dictation is on, as Cursor's voice input has it: a live chart of the microphone, the words so far, and `Cancel recording`,
 // `Stop recording` and `Send voice input` (`b3286`).
 mod dictation_bar;
+mod voice_call;
+pub(crate) use voice_call::voice_agent_of;
+#[cfg(test)]
+pub(crate) use voice_call::{forget_spoken, spoken};
 // The quiet line of tips under the field of the empty Thread, and the cross that sends it away (b3395).
 mod tips;
 // `/shell LINE`: the line is asked of the agent in words, which runs it in its own terminal by its own leave (b3392).
@@ -1445,6 +1449,8 @@ pub enum ChatEvent {
     /// `Change for new Threads`, the last row of the list that the Tools chip opens (`tools_list`): the window opens Settings on the page Tools over this Thread, where the level is set for the
     /// Threads that are started next (`WorkspaceEvent::Tools`). This Thread keeps the tools it began with.
     ToolsSettings,
+    /// A row of the microphone's menu asked for a spoken conversation with this Thread's agent, hands-free where the person chose that row (`voice_call.rs`, `shell/call.rs`).
+    Converse { hands_free: bool },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

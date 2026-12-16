@@ -18,7 +18,7 @@ pub(crate) mod acp {
         pub(crate) use crate::acp::omp_rpc::with_test_omp_agent_dir;
     }
     pub(crate) mod capture_rows {
-        pub(crate) use crate::acp::tests::capture_rows::{Rig, Step, read, steps_of};
+        pub(crate) use crate::acp::tests::capture_rows::{Rig, Step, read, recordings_of, steps_of, steps_of_corpus};
     }
 }
 pub(crate) mod activity {

@@ -393,6 +393,8 @@ pub(crate) struct Rig {
     asks: Vec<(Value, u64, Vec<String>)>,
     /// What the replay could not do, in words.
     pub(crate) left_out: Vec<String>,
+    /// Every event that the engine told the window, in the order it told them: what a test of the window's own readers (a spoken conversation's tap) is given.
+    pub(crate) events: Vec<chat::Event>,
 }
 
 impl Rig {
@@ -405,7 +407,7 @@ impl Rig {
         opts.prompt = None;
         opts.once = false;
         opts.resume = resume;
-        let mut rig = Rig { talk: Talk::new(opts), clock: Duration::from_secs(1), log: chat::ChatLog::default(), fresh: Vec::new(), asks: Vec::new(), left_out: Vec::new() };
+        let mut rig = Rig { talk: Talk::new(opts), clock: Duration::from_secs(1), log: chat::ChatLog::default(), fresh: Vec::new(), asks: Vec::new(), left_out: Vec::new(), events: Vec::new() };
         rig.feed(Ev::Start);
         rig
     }
@@ -419,6 +421,7 @@ impl Rig {
             if let chat::Event::Ask { id, .. } = &event {
                 self.fresh.push(*id);
             }
+            self.events.push(event.clone());
             self.log.apply(event);
         }
     }
@@ -483,7 +486,7 @@ impl Rig {
     }
 
     /// One step of a recording and no waiting after it: a test that looks at the window between the lines plays them one at a time.
-    fn play(&mut self, step: &Step) {
+    pub(crate) fn play(&mut self, step: &Step) {
         match step {
             Step::Wait(secs) => self.wait(Duration::from_secs_f64(*secs)),
             Step::Say(text) => self.input(chat::Input::Say { text: text.clone(), files: Vec::new() }),
@@ -500,6 +503,23 @@ impl Rig {
             Step::Agent(line) => self.agent(line.clone()),
         }
     }
+}
+
+/// The moves of a corpus trace of omp or pi (`src/vendors/traces/NAME.jsonl`), for a test that is not about rows.
+pub(crate) fn steps_of_corpus(name: &str) -> Vec<Step> {
+    corpus::steps_of_trace(name)
+}
+
+/// The names of the recordings of one agent that begin its own turns (the `-reopen` ones are the second start of another recording), for a test that is not about rows.
+pub(crate) fn recordings_of(prefix: &str) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder())
+        .expect("the folder of the recordings")
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_string_lossy().strip_suffix(".jsonl").map(str::to_string))
+        .filter(|name| name.starts_with(prefix) && !name.ends_with("-reopen"))
+        .collect();
+    names.sort();
+    names
 }
 
 fn rows_of(log: &chat::ChatLog) -> Vec<&chat::Tool> {

@@ -28,7 +28,7 @@ const TRACE_MESSAGE: &str = "Run what was recorded.";
 
 /// The moves of a corpus trace: the agent's lines as they stand, the window's requests numbered as the README says (`initialize` is 1, `session/new` is 2, then one `session/prompt` for each message of the person),
 /// the person's moves, and the silences.
-fn steps_of_trace(name: &str) -> Vec<Step> {
+pub(super) fn steps_of_trace(name: &str) -> Vec<Step> {
     let path = traces_folder().join(format!("{name}.jsonl"));
     let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{name}: {} is not read: {error}", path.display()));
     let mut steps = Vec::new();

@@ -200,6 +200,14 @@ impl Turns {
 
     // The Thread.
 
+    /// The Thread was closed, or carried out of the window: the conversation is over, the microphone is let go of and the voice stops. What it was is kept to be shown
+    /// until `end` is called, which puts the panel away.
+    pub fn thread_closed(&mut self, now: Instant) -> Option<Submission> {
+        let out = self.run([Input::ThreadClosed], now);
+        self.tap.disarm();
+        out
+    }
+
     /// What the Thread is now. Said at every change of it, and about once a second.
     pub fn observe(&mut self, look: Look, now: Instant) -> Option<Submission> {
         self.run([Input::Look(look)], now)

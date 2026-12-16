@@ -231,6 +231,14 @@ impl Speaker for FakeVoice {
     }
 }
 
+/// The devices of a conversation as stand-ins, and the handles that say what they were asked: for a test of the window around a conversation, which begins it itself.
+pub fn devices() -> (Turns, Rc<RefCell<MicState>>, Rc<RefCell<VoiceState>>) {
+    let mic = Rc::new(RefCell::new(MicState::new()));
+    let voice = Rc::new(RefCell::new(VoiceState::default()));
+    let turns = Turns::new(Box::new(FakeMic(mic.clone())), Box::new(FakeVoice(voice.clone())));
+    (turns, mic, voice)
+}
+
 /// A conversation with stand-in devices, and a person at the window who does what the test says.
 pub struct Rig {
     pub turns: Turns,

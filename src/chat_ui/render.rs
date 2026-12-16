@@ -817,7 +817,7 @@ impl ChatView {
                 || "chat-voice".to_string(),
             )
         });
-        let voice = voice.map(IntoElement::into_any_element).or_else(|| (coming && (written || !dictation)).then(room));
+        let voice = voice.map(|mic| self.mic_with_menu(mic, theme, cx)).or_else(|| (coming && (written || !dictation)).then(room));
         let files = self.files_row(cx);
         // What the card is in this frame: one row, or the stacked card that it was before the row (`field::shape`, from what is written,
         // what is attached and what the bar measured last).
@@ -848,7 +848,7 @@ impl ChatView {
                 // button that changes into the other (the working indicator is the edge of the transcript's: no second spinner here).
                 let from = colours_of(self.morph.from_lit, false);
                 let button = self.stop_button(colours, from, epoch, ring, cx);
-                named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), || "chat-stop".to_string())
+                named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), || "chat-stop".to_string()).into_any_element()
             } else {
                 // Send is the arrow at the size of a button's picture; with nothing written and dictation on it is the microphone, at the same size and in the same place.
                 let id = if mic_here { "chat-voice" } else { "chat-send" };
@@ -924,7 +924,9 @@ impl ChatView {
                         })
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
                 };
-                named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), move || id.to_string())
+                let sent = named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), move || id.to_string());
+                // The microphone that stands in Send's place has the menu of its right button as the bare one has (`mic_with_menu`).
+                if mic_here { self.mic_with_menu(sent, theme, cx) } else { sent.into_any_element() }
             }
         };
         let spell_layer = self.spell_layer(usable, window, cx);

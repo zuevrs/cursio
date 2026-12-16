@@ -179,6 +179,7 @@ const MAC_COMPUTER_WORDS: Table = Table {
     why: "a Windows window says this PC and calls its own settings Settings; give a sentence with no hole to `os_words::system_words` (`tr!(os_words::system_words(tr_const!(\"...\")))`), or write a sentence that has a hole once for each system and give both to `os_words::by_system` on one line, and for a string that is no words for a person (a log, a note for a test, the name of a program) or that only a Mac reaches say so in the row",
     places: mac_computer_words,
     rows: &[
+        ("src/call_panel.rs", 3, "the panel of a spoken call, which only a Mac is ever given (`voice::call::may_begin` refuses it anywhere else): the words of the voice that is missing, of where the voice is recognized and of the permission in System Settings"),
         ("src/chat/closed_folder.rs", 1, "`KEPT_BY_MACOS` is the note of a folder that macOS keeps from the app: `acp::engine::folder` says it only where `macos` is true (the refusal EPERM), and no other system gives it"),
         ("src/chat_ui/notes/closed_folder.rs", 1, "`OPEN_SETTINGS` is the one button of that note, which only a Mac is ever shown"),
         ("src/empty_steps.rs", 1, "`Empty::ThreadNoAgent` holds the first screen's key of the sentence that the field of a Thread with no agent says: `welcome::plan::none_found` says it once for each system (a PC's is `this PC`), and the copy here is what the tests of the table read"),

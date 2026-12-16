@@ -60,6 +60,7 @@ const UI: &[&str] = &[
     "src/browser/standing.rs",
     "src/shell.rs",
     "src/shell/",
+    "src/call_panel.rs",
     "src/view.rs",
     "src/typeahead/words.rs",
     "src/keymap/typeahead_keys.rs",

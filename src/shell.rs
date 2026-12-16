@@ -41,6 +41,8 @@ use std::time::{Duration, Instant, SystemTime};
 mod schedules;
 mod asking;
 mod own_words;
+// A spoken conversation with the agent of a Thread, as the window holds it (`call.rs`, the panel is `call_panel`).
+mod call;
 // What ssh asks while a Computer is reached, answered in a card over the window (`ssh_ask`, b4036).
 mod ssh_questions;
 mod board_answer;
@@ -502,6 +504,8 @@ pub struct Shell {
     /// Time is being told to the dictation.
     voice_ticking: bool,
     voice_tasks: Vec<Task<()>>,
+    /// A spoken conversation with the agent of a Thread: its engine, its panel, and what is tied to it (`call.rs`). Dictation is the field above and is left as it is.
+    talk: call::Talk,
     #[cfg(target_os = "macos")]
     _registration: Option<hotkey::Registration>,
     #[cfg(target_os = "macos")]
@@ -786,6 +790,7 @@ impl Shell {
             shortcuts_paused: false,
             voice_ticking: false,
             voice_tasks: Vec::new(),
+            talk: call::Talk::default(),
             #[cfg(target_os = "macos")]
             _registration: None,
             #[cfg(target_os = "macos")]
@@ -1368,6 +1373,8 @@ impl Shell {
             WorkspaceEvent::Settings => self.open_settings(window, cx),
             // The palette's `Scene...`: the card that chooses what stands behind the Threads, tried behind it (`shell/scene.rs`).
             WorkspaceEvent::Scene => self.open_scene_card(window, cx),
+            // The microphone's menu of a Thread: a conversation with its agent (`call.rs`).
+            WorkspaceEvent::Converse { pane, hands_free } => self.begin_call(source, *pane, *hands_free, window, cx),
             WorkspaceEvent::Welcome => self.open_welcome(window, cx),
             // The palette's `Import from another terminal...`: the dialog that brings another terminal's settings and colours along, the same one that the Terminal page opens.
             WorkspaceEvent::ImportFromTerminal => self.open_import(None, window, cx),
@@ -2474,6 +2481,7 @@ impl Shell {
 
     /// The end of the app, with no question put: what `quit` does once nothing holds it back, and what the quit of an update does, whose card asked about the panel's program before it moved anything.
     fn quit_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.call_quit(cx);
         self.note_window(window, cx);
         self.note_settings_frame_for_quit(cx);
         self.local().update(cx, |workspace, cx| workspace.save_now(cx));
@@ -2877,6 +2885,9 @@ impl Shell {
             Command::VoiceUp => self.voice_key(false, window, cx),
             // From the menu: a tap, which listens until it is done or told.
             Command::Dictate => {
+                if self.call_refuses_dictation(cx) {
+                    return;
+                }
                 self.voice_key(true, window, cx);
                 self.voice_key(false, window, cx);
             }
@@ -3158,6 +3169,8 @@ impl Shell {
         // The versions of the agents are read again when the window comes back after a minute away: an update or a copy may have changed the programs meanwhile.
         let active = window.is_window_active();
         self.local().update(cx, |workspace, cx| workspace.window_front(active, cx));
+        // A spoken conversation is not heard behind the person's back: it stands still while the window is not the one in front.
+        self.call_focus(window, cx);
         if window.is_window_active() {
             // "Reduce motion" can be switched while Cursio is away, and macOS tells no one: it is read each time.
             if !self.scripted {
@@ -4950,6 +4963,11 @@ impl Shell {
 
     /// The dictation key went down, or came up.
     pub fn voice_key(&mut self, down: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // While a spoken conversation is going on the key is its: what is held is the person's turn to talk, and dictation is not begun beside it.
+        if self.call_owns_the_key() {
+            self.call_hotkey(down, window, cx);
+            return;
+        }
         let now = Instant::now();
         let typed = if down { self.voice.pressed(now) } else { self.voice.released(now) };
         self.voice_moved(typed, window, cx);
@@ -5117,6 +5135,7 @@ impl Shell {
         out.push_str(&self.describe_theme_editor(cx));
         out.push_str(&self.describe_scene_card(cx));
         out.push_str(&self.describe_remark(cx));
+        out.push_str(&self.describe_call(cx));
         out
     }
 
@@ -5319,6 +5338,11 @@ fn over_the_window(layer_deferred: bool, sheet: impl IntoElement) -> AnyElement 
     if layer_deferred { gpui_kit::deferred(sheet).with_priority(crate::layers::Layer::Sheet.level()).into_any_element() } else { sheet.into_any_element() }
 }
 
+/// A card that stands over the panes and under every sheet and menu of the window (a spoken conversation's panel): drawn after the tree where the window has the person's own pages, at the level of a card.
+fn over_the_panes(layer_deferred: bool, card: impl IntoElement) -> AnyElement {
+    if layer_deferred { gpui_kit::deferred(card).with_priority(crate::layers::Layer::Card.level()).into_any_element() } else { card.into_any_element() }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The root view: one count for each frame that draws the window (`frame_log.rs`).
@@ -5347,6 +5371,11 @@ impl Render for Shell {
             _ => false,
         };
         let theme = self.local().read(cx).theme;
+        // The panel of a spoken conversation, if one is on: a card over the panes and under every sheet and menu, which follows the look of the window.
+        let call_panel = self.call_panel_view();
+        if let Some(panel) = &call_panel {
+            panel.update(cx, |panel, cx| panel.set_theme(theme, cx));
+        }
         let content = div()
             .size_full()
             .relative()
@@ -5399,6 +5428,7 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &OpenWelcome, window, cx| this.open_welcome(window, cx)))
             .on_action(cx.listener(|this, _: &OpenRemark, window, cx| this.open_remark(crate::remarks::is_trial(), window, cx)))
             .child(body)
+            .children(call_panel.map(|panel| over_the_panes(layer_deferred, panel)))
             // Over everything else, with the keyboard.
             // The sheet of Customize is not drawn while the card that chooses the background is open (it is the Thread behind that the card is for) and is not closed either (`scene.rs`).
             .children(self.customize.clone().filter(|_| self.scene_card.is_none()).map(|sheet| over_the_window(layer_deferred, sheet)))

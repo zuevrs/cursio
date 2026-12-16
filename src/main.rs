@@ -586,6 +586,9 @@ mod picture_cache;
 mod view;
 #[cfg(feature = "gui")]
 mod voice;
+// The small panel of a spoken conversation (`voice::turns`): the Thread and agent it is with, where it stands, what was said, and mute, stop and end.
+#[cfg(feature = "gui")]
+mod call_panel;
 #[cfg(feature = "gui")]
 mod watch;
 #[cfg(feature = "gui")]

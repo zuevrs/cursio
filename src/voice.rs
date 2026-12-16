@@ -184,6 +184,11 @@ impl Voice {
         self.dictation.listening()
     }
 
+    /// Whether dictation has the microphone or is waiting for its last words: a spoken conversation (`turns`) leaves it alone then, and dictation is not begun while one has it.
+    pub fn has_the_microphone(&self) -> bool {
+        self.dictation.busy()
+    }
+
     /// Says something on the pill, which goes by itself: something done, or
     /// something that could not be. (Dictation need not be on.)
     pub fn notice(&mut self, text: String, now: Instant) {
@@ -368,10 +373,13 @@ pub fn language_for(setting: &str, keyboard: Option<&str>) -> String {
 #[cfg(test)]
 mod language_tests;
 
-/// A spoken conversation with an agent, apart from dictation: the person's turns by voice, the agent's last reply read aloud. Nothing in the window
-/// begins one yet, so the build says so for its parts; the window that takes it up removes the line.
-#[cfg_attr(not(test), expect(dead_code, unused_imports, reason = "the window has not taken the conversation up yet"))]
+/// A spoken conversation with an agent, apart from dictation: the person's turns by voice, the agent's last reply read aloud. Its surface is wider than what the window takes of it
+/// (the ways to pause, wake and name things that only its own tests and the stand-ins for its devices use), so the build says so for those parts.
+#[cfg_attr(not(test), expect(dead_code, unused_imports, reason = "the conversation's surface is wider than what the window takes of it: the rest is read by its tests"))]
 pub mod turns;
+
+/// What the window decides around a spoken conversation: which Thread can have one, what the panel's main button does at each stage, where the panel stands.
+pub mod call;
 
 /// What is left of a list of tasks when those that have ended are let go, in the order they had. The window starts a task each time dictation begins, to
 /// tell it the time for as long as it goes on, and that task ends when dictation does; its handle stayed in the window's list for good, one for every press of the

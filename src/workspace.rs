@@ -1096,6 +1096,8 @@ mod model_rows;
 mod model_rows_tests;
 // A Thread that goes on by itself when its agent's limit resets, for the person who turned that on (`limit_go_on`, build137 t3, I03).
 mod limit_go_on;
+// What a spoken conversation takes from the window of one computer: the Thread it can be held with, its look, what the agent said and the words that go to it (`voice_call`).
+mod voice_call;
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_go_on_window_tests;
 // One word to go on with every Thread that a limit stopped, once the limit has reset: `Continue all 3` on the banner and a command of the palette
@@ -2862,6 +2864,8 @@ pub enum WorkspaceEvent {
     NotifyHelpers { note: Note, helpers: Vec<PaneId> },
     /// A pane was closed: what is on show in the system for it goes with it (`Notifier::forget_pane`).
     PaneClosed { machine: Option<String>, pane: PaneId },
+    /// The microphone's menu of a Thread asked for a spoken conversation with its agent, hands-free where the person chose it (`shell/call.rs`).
+    Converse { pane: PaneId, hands_free: bool },
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

@@ -37,6 +37,7 @@ mod early;
 mod link_word;
 mod reset;
 mod sends;
+mod voice_tap;
 pub(crate) use sends::Sent;
 pub use early::PREVIEW_HOLD;
 pub use link_word::LinkWord;
@@ -485,6 +486,8 @@ pub struct Terminal {
     across: across::Across,
     /// The messages that were said to the agent and that the line has not yet told the server read, and the ones that it told went wrong (`sends`).
     sends: sends::Sends,
+    /// What a spoken conversation takes from this pane (`voice_tap`).
+    tap: voice_tap::Tap,
     /// What this window knows of who tells it the conversation: whether
     /// the program speaks, and whether what was heard is all of it (the
     /// program keeps it, and says it again when it is asked).
@@ -881,6 +884,7 @@ impl Terminal {
             picks_wait: false,
             across: across::Across::default(),
             sends: sends::Sends::default(),
+            tap: voice_tap::Tap::default(),
             chat_hearing: chat::Hearing::default(),
             status_since: None,
             status_heard: None,
@@ -1161,6 +1165,7 @@ impl Terminal {
             }
             chat::Next::Take => {}
         }
+        self.tap.hear(&event);
         // A Thread that rests and is told something that is not its beat is the one whose agent is never let go of for being quiet (`workspace::asleep_watch`): the log says what it was told, by the
         // kind of the telling and nothing of what it said.
         if log::log_enabled!(log::Level::Info) && self.chat.as_ref().is_some_and(|log| log.ready && !log.over && log.working.is_none()) && !matches!(event, chat::Event::Beat) {
