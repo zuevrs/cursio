@@ -544,6 +544,8 @@ mod sidebar_swipe_row;
 mod switch_commands;
 mod notify_grid;
 mod style_cards;
+mod miniature_follows;
+mod rail_scene;
 mod agents_find;
 mod agents_profiles;
 mod tabs_hide_row;

@@ -6,6 +6,7 @@
 //! here too until his A1163d ("the same thing twice"): they are in the card `Tab behaviour` of the Appearance page, with the rest of the rows about tabs. Their words stay here, beside
 //! the ones of the icons (`COLOUR_ROW`, `SHELL_ROW`), which the Appearance page draws as well.
 
+use super::miniature::{self, Edge, Facts, Scene};
 use super::*;
 
 // What the rows of the pack "the rail and the tabs" (`build117`) say: the title, the line under it, and the words that find it. The rows and the
@@ -124,7 +125,30 @@ impl SettingsView {
         said += &format!("  tab bounce: {}\n", word(config.tab_bounce));
         said += &format!("  tab status: {}\n", word(config.tab_status));
         said += &format!("  tab words: {}\n", word(config.tab_words()));
+        said += &format!("  rail miniature: {}\n", self.rail_miniature().said());
         said
+    }
+
+    /// The miniature of the window with the rail on it: in the look the window wears, the rail where the window says it stands now (`set_rail_place`), and where the window has not said, on the edge the file
+    /// names, half way down it.
+    fn rail_miniature(&self) -> Scene {
+        Scene::of(&self.config, &self.theme, Facts::here()).with_rail(Edge::of(&self.config, self.rail_place))
+    }
+
+    /// The miniature as a card of the page, over the rows that say where the rail is and when it shows. It is drawn from what the page already holds, and it draws the rail dimmed where it is off, so the edge
+    /// and the height that the rail would have are seen where the real one is not.
+    pub(super) fn rail_scene(&self) -> Item {
+        let body = div().w_full().child(miniature::picture(&self.rail_miniature()));
+        Item::Card { label: "", #[cfg(test)] words: "", body: body.into_any_element() }
+    }
+
+    /// The window tells the page where its rail stands now: the edge it is on and how far down it (0 at the top, 1 at the foot), which are the window's own and no setting. A place that is told again replaces the
+    /// one before, and a page that is open draws the rail there from the next frame.
+    pub fn set_rail_place(&mut self, side: RailSide, at: f64, cx: &mut Context<Self>) {
+        if self.rail_place != Some((side, at)) {
+            self.rail_place = Some((side, at));
+            cx.notify();
+        }
     }
 
     /// The rows of the rail, in the calm shape: three before the fold `Advanced`, and behind it the five that are set once. Their controls and the words that find them are what the Agents page had.
@@ -184,7 +208,9 @@ impl SettingsView {
             self.calm_row(said(SIDE_ROW), side),
             self.calm_row(calm::Row::new(tr!(OUTSIDE_TITLE)).hint(outside_about()).words(OUTSIDE_WORDS), outside),
         ];
-        let mut items = self.calm_group(calm::Group::untitled(), card);
+        // The miniature stands over the three rows: where the rail is and when it shows are seen on it as they are chosen.
+        let mut items = vec![self.rail_scene()];
+        items.extend(self.calm_group(calm::Group::untitled(), card));
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));
         items
     }

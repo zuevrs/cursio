@@ -250,6 +250,8 @@ impl Shell {
         let inside = local.read(cx).update_told();
         let config = self.config.clone();
         let trouble = self.problems();
+        // Where the rail stands, for the picture on the Rail page.
+        let (rail_side, rail_at) = (self.rail.side, self.rail.at);
         let (plugins, hosted, progress) = {
             let workspace = local.read(cx);
             (workspace.plugins().to_vec(), workspace.plugins_known(), workspace.plugin_progress().cloned())
@@ -271,6 +273,7 @@ impl Shell {
         cx.new(|cx| {
             let mut view = SettingsView::new(&config, theme, choice, window, cx);
             view.set_trouble(trouble, cx);
+            view.set_rail_place(rail_side, rail_at, cx);
             view.set_plugins(plugins, hosted, cx);
             view.set_plugin_progress(progress, cx);
             view.set_project(front, cx);

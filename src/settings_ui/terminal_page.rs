@@ -513,8 +513,9 @@ pub(super) const THREAD_BACKGROUND_WORDS: &str = "thread background empty thread
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = tr_const!("Color tints the icon of a file by its type and puts one before each name in Changes");
 pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
-/// The rows of the first card of the Appearance page, in the order it draws them: the look, the place of the tabs, the style, the size, the compact layout, what a tab says and the list's own row. The rest of
-/// the page is behind `Advanced`, in the groups it had. The page and the table of its search both read this list.
+/// The rows of the first card of the Appearance page, in the order it draws them: the look, the place of the tabs, the style, the size, the compact layout, what a tab says and the list's own row. The
+/// miniature of the window stands over the card and shows what the first six of them choose, and how much the Glass lets through (`Glass amount`, behind `Window`) as well. The rest of the page is
+/// behind `Advanced`, in the groups it had. The page and the table of its search both read this list.
 pub(super) const FIRST_CARD_ROWS: [&str; 7] = [
     tr_const!("Theme"),
     tr_const!("Tab position"),
@@ -524,10 +525,11 @@ pub(super) const FIRST_CARD_ROWS: [&str; 7] = [
     tr_const!("Tab status"),
     tr_const!("Tab list"),
 ];
-/// The rows of the Appearance page whose names cannot say what each of their states does, so that the line under the name is drawn and not left as a tip: what a word of `Tab status` shows and
+/// The rows of the Appearance page whose names cannot say what each of their states does, so that the line under the name is drawn and not left as a tip: what Glass and Classic are, what a word of `Tab status` shows and
 /// where, what `Compact layout` makes tighter, what Off leaves alone in `Tint bars`, where `Extended palette` takes its colors from, and the three rows of the tab list that name a thing and not
 /// what On adds to it. The rest keep their line as a tip on the name, which says what they do. A test holds each name to a row (`window_tests/drawn_lines.rs`).
-pub(super) const DRAWN_APPEARANCE: [&str; 7] = [
+pub(super) const DRAWN_APPEARANCE: [&str; 8] = [
+    tr_const!("Interface style"),
     tr_const!("Tab status"),
     tr_const!("Compact layout"),
     tr_const!("Tint bars"),
@@ -587,8 +589,8 @@ pub(super) const INTERFACE_SIZE_ABOUT: &str = tr_const!("Scales the whole window
 impl SettingsView {
     pub(super) fn appearance_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
-        // The two styles are two cards, a live miniature of the window in each, with one line under them (`style_cards.rs`).
-        let interface_style = self.style_cards(cx);
+        // The two styles are the two words of a track; the miniature of the window above the rows (`miniature.rs`) shows the one that is worn (`style_cards.rs`).
+        let interface_style = self.interface_style_control(cx);
         let agent_icons = self.segments("agent-icons", &AGENT_ICON_LOOKS.map(|(label, look)| (tr!(label), look)), config.agent_icons, Pick::AgentIcons, cx);
         // When an icon of a tab shows its colour, where `Agent icons` says how colourful it is.
         let tab_icon_colour = self.segments(
@@ -826,16 +828,19 @@ impl SettingsView {
         let numbers = super::rail_page::numbers_row();
         let mut items = vec![
             Item::Heading(tr!(FIRST_CARD)),
-            self.row_tall(
+            // The look is Dark, Light or Auto, the words of a track under the miniature of the window, which wears the one that is chosen (`look_track.rs`).
+            self.row(
                 tr!("Theme"),
                 page_words::auto_follows(),
                 "dark light colours colors appearance auto system mode follows when Cursio opens",
                 self.theme_presets(cx),
             ),
-            // Where the tabs stand (his A1039f, A1163d): ONE choice of four places, a strip along the top or the bottom, or the list at the left or the right edge (`TabsPlace`), drawn as a small window for each with its
-            // word under it (`tab_position_presets`: four words were a list under a chip, `controls::SELECT_FROM`, and the cards keep the names of the words, `tabs-side-top` ...). It stands where the row `Tabs`
-            // (Horizontal | Vertical) stood, under `Theme`: a place writes the layout it belongs to, so that row said the same thing again, and the rows below it are where they were.
-            self.row_tall(tr!("Tab position"), tabs_side_words(config::TabsPlace::of(config)), TABS_SIDE_WORDS, self.tab_position_presets(cx)),
+            // Where the tabs stand (his A1039f, A1163d): ONE choice of four places, a strip along the top or the bottom, or the list at the left or the right edge (`TabsPlace`), the four words of a track whose
+            // miniature above moves the tabs to the place (`tab_position_presets`: four words were a list under a chip, `controls::SELECT_FROM`, and the words keep the names they had in the old
+            // cards, `tabs-side-top` ...). It stands where the row `Tabs` (Horizontal | Vertical) stood, under `Theme`: a place writes the layout it belongs to, so that row said the same thing again, and the rows below it are where they were.
+            self.row(tr!("Tab position"), tabs_side_words(config::TabsPlace::of(config)), TABS_SIDE_WORDS, self.tab_position_presets(cx)),
+            // The style of the window, Glass or Classic: the miniature above wears the one that is chosen, so the row stands in the card of the look.
+            self.row(tr!("Interface style"), tr!(style_cards::ABOUT), INTERFACE_STYLE_WORDS, interface_style),
             Item::Heading(tr!("Size and text")),
             self.row(
                 tr!("Interface size"),
@@ -898,12 +903,8 @@ impl SettingsView {
             self.row(tr!("Button order"), tr!(LIST_BUTTONS_ABOUT), LIST_BUTTONS_WORDS, list_buttons),
             // How big the text of the rows is (`sidebar_text_size`): after the rows about what the list shows and where it stands, so no row that a script clicks without scrolling moves.
             self.row(tr!("Sidebar text size"), tr!(SIDEBAR_TEXT_ABOUT), SIDEBAR_TEXT_WORDS, sidebar_text),
-            // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
-            // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Compact layout` does.
             Item::Heading(tr!("Window style")),
-            self.row_tall(tr!("Interface style"), "", INTERFACE_STYLE_WORDS, interface_style),
-            // How much of the desktop shows through the Glass (`glass_amount`): under the two cards that say what the Glass is, before the rows that open lists (a row above the cards would push
-            // them down a page that the scripts of the suite read).
+            // How much of the desktop shows through the Glass (`glass_amount`): the first row of the window's own, where it stood; the miniature over the page wears the amount that it says.
             self.row(tr!("Glass amount"), glass_amount_about(), GLASS_AMOUNT_WORDS, glass_amount),
             // Two buttons, one for each list of Customize View; each puts the settings away and opens its list over the window.
             self.row(tr!("Buttons"), tr!(BUTTONS_ABOUT), BUTTONS_WORDS, buttons),

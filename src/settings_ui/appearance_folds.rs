@@ -236,7 +236,9 @@ impl SettingsView {
             }
             inside[at].push(item);
         }
-        let mut page = long_pages::lined(top);
+        // The miniature of the window stands over the first card: what its rows choose is drawn on it as it is chosen (`miniature.rs`).
+        let mut page = vec![self.appearance_scene()];
+        page.extend(long_pages::lined(top));
         for (fold, rows) in FOLDS.iter().zip(inside) {
             let rows = long_pages::lined(rows);
             if calm::rows_in(&rows) > 0 {

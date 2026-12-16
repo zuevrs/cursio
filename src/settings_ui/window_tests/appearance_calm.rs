@@ -1,5 +1,5 @@
 //! Settings, Appearance, calmed (`build170_settings_pages_calm` p1_appearance, rows 13, 14 and 14b of `research40`): no card of the page
-//! has more than eight rows, the pictures of Theme and Tabs end inside their card in the narrowest windows, and Compact layout says
+//! has more than eight rows, the words of Theme and Tab position end inside their card in the narrowest windows, and Compact layout says
 //! in one line what it changes. (The two controls `Light` and `Dark` that this file began with are the strips of `theme_modes_block.rs` now.)
 
 use super::kit_rules::pieces_of;
@@ -33,7 +33,7 @@ fn no_card_of_the_appearance_page_has_more_than_eight_rows_and_every_card_but_th
 }
 
 #[gpui_kit::test]
-fn the_pictures_of_theme_and_tabs_end_inside_their_card_in_the_narrowest_windows(cx: &mut TestAppContext) {
+fn the_words_of_theme_and_tabs_end_inside_their_card_in_the_narrowest_windows(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
     // 350 and 410 are windows that nobody can open (the least is 560): a row that holds there holds in every window the app has.
     for width in [350.0, 410.0, 560.0] {
@@ -45,17 +45,16 @@ fn the_pictures_of_theme_and_tabs_end_inside_their_card_in_the_narrowest_windows
             let tile = boxes.at(name);
             assert!(
                 tile.x >= card.x - 0.5 && tile.right() <= card.right() + 0.5,
-                "{width} wide: the picture {name} {tile:?} is not inside its card {card:?}"
+                "{width} wide: the word {name} {tile:?} is not inside its card {card:?}"
             );
         }
-        // They are still one size and still in the order of the words: left to right, and on to the next line where the room ends.
+        // They are still in the order of the words: left to right, and on to the next line where the room ends.
+        // DELETED (a pin of look, the two tracks of words are not pictures of one size any more): that the three themes and the four places are each as wide and as high as the one before it.
         let theme = ["theme-dark", "theme-light", "theme-auto"].map(|name| boxes.at(name));
         let places = tabs.map(|name| boxes.at(name));
         for (what, row) in [("theme", &theme[..]), ("tabs", &places[..])] {
             assert!(
-                row.windows(2).all(|pair| same(pair[0].w, pair[1].w)
-                    && same(pair[0].h, pair[1].h)
-                    && (pair[1].y >= pair[0].bottom() - 0.5 || (same(pair[0].y, pair[1].y) && pair[0].right() < pair[1].x))),
+                row.windows(2).all(|pair| pair[1].y >= pair[0].bottom() - 0.5 || (same(pair[0].y, pair[1].y) && pair[0].right() <= pair[1].x + 0.5)),
                 "{width}: {what}: {row:?}"
             );
         }

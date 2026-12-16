@@ -671,7 +671,8 @@ impl Theme {
     }
 
     /// The same look with the desktop meant to show through, at the strength this run wears (`glass_style::strength`: calm, always, but in a
-    /// picture that asks for the clear glass).
+    /// picture that asks for the clear glass). The window itself asks `glassy_with` for the strength that the setting `glass_amount` moves it to; the tests ask for the glass at no step.
+    #[cfg(test)]
     pub fn glassy(self) -> Theme {
         self.glassy_with(crate::glass_style::strength())
     }

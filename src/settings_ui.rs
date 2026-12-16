@@ -179,8 +179,12 @@ mod small_job_model;
 pub(crate) mod switches;
 // The rows of the pages as doors of the palette: a line for each row of Settings, found by the name of the row (b3180).
 pub(crate) mod rows;
-// The two cards of the row Interface style, a live miniature of the window in each (build119).
+// The row Interface style: Glass or Classic as the two words of a track, and what the system says of Glass (build119).
 mod style_cards;
+// The words of a track under the miniature: the theme, where the tabs stand and the interface style, each as a track of words with the names the picture cards had.
+mod look_track;
+// The one miniature of the window over the first card of Appearance and of Rail: the theme, the tabs, the material and the scale of the window as they are worn.
+mod miniature;
 // The picture of a tab's marks under the heading `Icons` of the Appearance page, which follows the rows under it (b3327).
 mod tab_icons_preview;
 // The agents that are here, as chips over the field of the agent of an Automation (build140, t2).
@@ -1518,6 +1522,8 @@ pub struct SettingsView {
     motion_less: bool,
     /// The look that the window the settings are in was last dressed for (`dress_the_window`), so that it is dressed once for each look.
     dressed: std::cell::Cell<Option<(crate::theme::Appearance, [u32; 4])>>,
+    /// Where the window's rail stands now, as the window last told the page (`set_rail_place`): the edge and how far down it, from 0 at the top to 1 at the foot. None until told.
+    rail_place: Option<(RailSide, f64)>,
 }
 
 impl SettingsView {
@@ -1723,6 +1729,7 @@ impl SettingsView {
             terminal_tabs: Default::default(),
             motion_less: cx.reduce_motion(),
             dressed: std::cell::Cell::new(None),
+            rail_place: None,
         };
         window.focus(&view.focus, cx);
         let mut view = view;
@@ -4835,7 +4842,7 @@ impl SettingsView {
                 (tr!("Button order"), tr!(terminal_page::LIST_BUTTONS_ABOUT).to_string(), terminal_page::LIST_BUTTONS_WORDS, None),
                 // The last row of the card (b3485; the page's order, `terminal_page.rs`): a search for what a person who wants bigger or smaller titles would type finds it.
                 (tr!("Sidebar text size"), tr!(terminal_page::SIDEBAR_TEXT_ABOUT).to_string(), terminal_page::SIDEBAR_TEXT_WORDS, None),
-                (tr!("Interface style"), String::new(), terminal_page::INTERFACE_STYLE_WORDS, None),
+                (tr!("Interface style"), tr!(style_cards::ABOUT).to_string(), terminal_page::INTERFACE_STYLE_WORDS, None),
                 // Right under `Interface style` (the page's order, `terminal_page.rs`).
                 (tr!("Glass amount"), terminal_page::glass_amount_about().to_string(), terminal_page::GLASS_AMOUNT_WORDS, None),
                 (tr!("Buttons"), tr!(terminal_page::BUTTONS_ABOUT).to_string(), terminal_page::BUTTONS_WORDS, None),

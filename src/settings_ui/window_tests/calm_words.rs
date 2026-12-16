@@ -62,8 +62,10 @@ fn judge(page: &str, items: &[Item], inside_more: bool, rows: &mut usize, found:
                     note(found, "hint", page, title, detail.chars().count());
                 }
             }
-            Item::Block { .. } | Item::Card { .. } => {
-                if !inside_more {
+            // Mended to the NEW fact: a block or a card with no label of its own is a picture that goes with the rows around it (the miniature of the window over the Appearance page), and it is no row
+            // to the person who reads the page, as `calm::rows_in` counts it; one that has a label is a row.
+            Item::Block { label, .. } | Item::Card { label, .. } => {
+                if !inside_more && !label.is_empty() {
                     *rows += 1;
                 }
             }

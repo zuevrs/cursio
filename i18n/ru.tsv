@@ -4614,6 +4614,7 @@ Same as the Thread	Как в Треде
 Star a model in a Thread's list of models to choose it here.	Отметьте модель звёздочкой в списке моделей Треда, чтобы выбрать её здесь.
 
 # Settings: src/settings_ui/style_cards.rs
+Glass lets the desktop show through; Classic is solid	«Стеклянный» пропускает рабочий стол; «Классический» — сплошной
 Glass lets the desktop show faintly through the window. Classic is solid.	«Стеклянный» слегка пропускает рабочий стол сквозь окно. «Классический» — сплошной.
 Reduce transparency is on in System Settings: Classic is used	В системных настройках включено «Уменьшить прозрачность»: используется «Классический»
 This computer cannot show the desktop through a window: Classic is used	Этот компьютер не может показывать рабочий стол сквозь окно: используется «Классический»

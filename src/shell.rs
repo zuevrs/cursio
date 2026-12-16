@@ -3441,6 +3441,9 @@ impl Shell {
         }
         let theme = self.local().read(cx).theme;
         self.rail.set_theme(theme, cx);
+        // The Rail page of the settings draws the rail where it stands: the edge and how far along it.
+        let (side, at) = (self.rail.side, self.rail.at);
+        self.in_settings_window(cx, |settings, _, cx| settings.set_rail_place(side, at, cx));
         if let Some(ask) = &self.ask {
             let mono = SharedString::from(self.config.font.family.clone());
             ask.update(cx, |ask, cx| ask.set_look(theme, mono, cx));

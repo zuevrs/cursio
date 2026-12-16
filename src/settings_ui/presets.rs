@@ -1,6 +1,5 @@
-//! The pictures on the cards of the Appearance page that choose how Cursio looks: a miniature window for each mode of the theme
-//! (dark, light, and auto, which is half of each) and one for each place the tabs can be (along the top or the bottom, down the
-//! left side or the right), and the dots of the colour scheme that is in use.
+//! The pictures on the cards of the Appearance page that are still pictures: a miniature window for each look of a strip of colour schemes (`theme_carousel.rs`), and the tiles of the artwork of
+//! the app's icon. (The theme, the place of the tabs and the interface style are the words of a track under the one miniature of `miniature.rs`.)
 //!
 //! What a miniature window is made of is plain numbers (`Block`: a part, and where it is as a fraction of the window), so that a
 //! test can read it; the divs are drawn from those numbers, in the colours of the theme that the window is shown in. The same
@@ -8,16 +7,13 @@
 //! picture cannot say what the window does not look like.
 
 use super::*;
-use crate::theme::{Appearance, mix, to_hsla};
+use crate::theme::{mix, to_hsla};
 use gpui_kit::{Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _, img, relative};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// How big a card's picture is, in design points: a window is a little wider than it is tall. It is low, so that the page has
 /// its other settings in view under the two rows of pictures.
 pub(crate) const PICTURE: (f32, f32) = (96.0, 52.0);
-
-/// How big the picture of one of the four places of the tabs is: the window of `PICTURE` made smaller so that the four cards stand in one line of their track where the page is narrowest.
-const PLACE_PICTURE: (f32, f32) = (64.0, 36.0);
 
 /// What a part of a miniature window is, which says what it is filled with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,42 +80,6 @@ pub(super) fn window(layout: config::TabsLayout) -> Vec<Block> {
     }
 }
 
-/// The window with its tabs at one of the four places a choice can put them (`TabsPlace`): the strip along the top or the bottom, the list down the left or the right edge. The top and the left
-/// are the two windows `window` draws; the other two are those turned over, the bar and its tabs at the opposite edge and the pane on the side that is left.
-pub(super) fn window_at(place: config::TabsPlace) -> Vec<Block> {
-    use Part::*;
-    match place {
-        config::TabsPlace::Top => window(config::TabsLayout::Horizontal),
-        config::TabsPlace::Left => window(config::TabsLayout::Vertical),
-        config::TabsPlace::Bottom => vec![
-            at(Window, 0.0, 0.0, 1.0, 1.0),
-            at(Bar, 0.0, 0.78, 1.0, 0.22),
-            at(TabFront, 0.05, 0.83, 0.27, 0.12),
-            at(TabBack, 0.35, 0.83, 0.22, 0.12),
-            at(TabBack, 0.60, 0.83, 0.22, 0.12),
-            at(Pane, 0.04, 0.04, 0.92, 0.68),
-            at(Prompt, 0.09, 0.14, 0.12, 0.07),
-            at(Line, 0.24, 0.14, 0.40, 0.07),
-            at(Line, 0.09, 0.28, 0.62, 0.06),
-            at(Line, 0.09, 0.40, 0.46, 0.06),
-            at(Line, 0.09, 0.52, 0.54, 0.06),
-        ],
-        config::TabsPlace::Right => vec![
-            at(Window, 0.0, 0.0, 1.0, 1.0),
-            at(Bar, 0.70, 0.0, 0.30, 1.0),
-            at(TabFront, 0.74, 0.10, 0.22, 0.14),
-            at(TabBack, 0.74, 0.29, 0.22, 0.14),
-            at(TabBack, 0.74, 0.48, 0.22, 0.14),
-            at(Pane, 0.04, 0.08, 0.62, 0.84),
-            at(Prompt, 0.10, 0.20, 0.09, 0.07),
-            at(Line, 0.22, 0.20, 0.30, 0.07),
-            at(Line, 0.10, 0.34, 0.46, 0.06),
-            at(Line, 0.10, 0.46, 0.34, 0.06),
-            at(Line, 0.10, 0.58, 0.40, 0.06),
-        ],
-    }
-}
-
 /// What a part is filled with, in the colours of a theme: the tones the real parts have. The window and what holds the tabs are
 /// the Ground, the tab in front is raised on it and a tab behind it is lit a little, the pane is the terminal's own colour, and
 /// what is written on it is that colour taken towards the text's. Nothing in it is see-through.
@@ -149,11 +109,7 @@ fn radius(part: Part) -> f32 {
 
 /// A miniature window, drawn from its blocks in the colours of a theme.
 pub(super) fn mock(blocks: &[Block], theme: &Theme) -> Div {
-    mock_in(blocks, theme, PICTURE)
-}
-
-/// The same window at a size of its own (`PLACE_PICTURE`): the blocks are fractions, so they follow it.
-fn mock_in(blocks: &[Block], theme: &Theme, (width, height): (f32, f32)) -> Div {
+    let (width, height) = PICTURE;
     div().relative().flex_none().w(px(width)).h(px(height)).overflow_hidden().children(blocks.iter().map(|block| {
         div()
             .absolute()
@@ -164,28 +120,6 @@ fn mock_in(blocks: &[Block], theme: &Theme, (width, height): (f32, f32)) -> Div 
             .rounded(px(radius(block.part)))
             .bg(fill(block.part, theme))
     }))
-}
-
-/// The same window, the left half of it in one theme and the right half in another: what "follow the system" is.
-fn mock_halves(blocks: &[Block], left: &Theme, right: &Theme) -> Div {
-    let (width, height) = PICTURE;
-    div()
-        .relative()
-        .flex_none()
-        .w(px(width))
-        .h(px(height))
-        .overflow_hidden()
-        .child(div().absolute().top_0().left_0().w(px(width / 2.0)).h(px(height)).overflow_hidden().child(mock(blocks, left)))
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .right_0()
-                .w(px(width / 2.0))
-                .h(px(height))
-                .overflow_hidden()
-                .child(mock(blocks, right).absolute().top_0().left(px(-width / 2.0))),
-        )
 }
 
 /// The sides of the icon's tile in a card: one tile alone, and each of the two that stand side by side for Automatic, in design points.
@@ -246,11 +180,6 @@ use crate::dock_icon::tile_pictures;
 #[cfg(not(target_os = "macos"))]
 fn tile_pictures(_art: config::AppIconArt) -> Vec<&'static [u8]> {
     Vec::new()
-}
-
-/// Cursio's own look of a mode: the picture of "Dark" is the dark window Cursio opens with, whatever scheme is in use.
-fn mode_theme(appearance: Appearance) -> Theme {
-    Theme::from_scheme(schemes::default_for(appearance))
 }
 
 impl SettingsView {
@@ -335,19 +264,6 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// The modes of the theme as three small windows: dark, light, and one that is half of each, which follows the system.
-    pub(super) fn theme_presets(&self, cx: &mut Context<Self>) -> Div {
-        let (dark, light) = (mode_theme(Appearance::Dark), mode_theme(Appearance::Light));
-        let blocks = window(config::TabsLayout::Horizontal);
-        let chosen = self.chosen;
-        let group = [(tr!("Dark"), Pick::Theme(ThemeChoice::Dark)), (tr!("Light"), Pick::Theme(ThemeChoice::Light)), (tr!("Auto"), Pick::Theme(ThemeChoice::Auto))];
-        controls::picture_track(&self.theme).children([
-            self.preset("theme", &group, 0, chosen == ThemeChoice::Dark, mock(&blocks, &dark), cx),
-            self.preset("theme", &group, 1, chosen == ThemeChoice::Light, mock(&blocks, &light), cx),
-            self.preset("theme", &group, 2, chosen == ThemeChoice::Auto, mock_halves(&blocks, &dark, &light), cx),
-        ])
-    }
-
     /// The artwork of the app's icon as six tiles (`app_icon_art`): Automatic, which is the light one and the dark one side by side, the light one, the dark one, and the three colourways of the
     /// creature (Ember, Moss, Slate), each with its name under it. A tile is the picture of its artwork, the one the Dock gets (`art_tile`), the same in every look of the window.
     pub(super) fn app_icon_presets(&self, cx: &mut Context<Self>) -> Div {
@@ -377,31 +293,12 @@ impl SettingsView {
             self.preset("app-icon-art", &group, 5, chosen == Slate, art_tiles(Slate), cx),
         ])
     }
-
-    /// Where the tabs stand, as four small windows of the look that is in use, a word under each: along the top, along the bottom, down the left side or down the right (`TabsPlace`). The
-    /// cards keep the names the words of the old list had (`tabs-side-top` ...), so a script that pressed a word presses the card.
-    pub(super) fn tab_position_presets(&self, cx: &mut Context<Self>) -> Div {
-        use config::TabsPlace::{Bottom, Left, Right, Top};
-        let chosen = config::TabsPlace::of(&self.config);
-        let group = [
-            (tr!("Top"), Pick::TabsPlace(Top)),
-            (tr!("Bottom"), Pick::TabsPlace(Bottom)),
-            (tr!("Left"), Pick::TabsPlace(Left)),
-            (tr!("Right"), Pick::TabsPlace(Right)),
-        ];
-        let track = controls::picture_track(&self.theme).flex_shrink_1().children([Top, Bottom, Left, Right].into_iter().enumerate().map(|(at, place)| {
-            self.preset("tabs-side", &group, at, chosen == place, mock_in(&window_at(place), &self.theme, PLACE_PICTURE), cx)
-        }));
-        // The small Reset that a row of choices has when it is not at its default (`row_reset`), at the left of the cards: it takes out every key that any place writes, so a strip at the bottom goes with its edge.
-        // The cards give up the room that the button takes, and wrap inside what is left.
-        let reset = super::row_reset::of_choice(&[Top, Bottom, Left, Right], &chosen, Pick::TabsPlace);
-        self.with_reset("tabs-side", track, reset, cx).max_w_full().min_w_0()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::Appearance;
 
     fn count(blocks: &[Block], part: Part) -> usize {
         blocks.iter().filter(|block| block.part == part).count()
@@ -475,38 +372,9 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_of_a_place_stands_at_the_edge_the_place_names_and_holds_its_tabs() {
-        let bar = |blocks: &[Block]| *blocks.iter().find(|block| block.part == Part::Bar).unwrap();
-        let edge = 1e-4;
-        for place in config::TabsPlace::ALL {
-            let blocks = window_at(place);
-            let (whole, bar) = (blocks[0], bar(&blocks));
-            assert_eq!((whole.part, whole.w, whole.h), (Part::Window, 1.0, 1.0), "{place:?}");
-            for block in &blocks {
-                assert!(block.w > 0.0 && block.h > 0.0 && inside(block, &whole), "{place:?}: {block:?}");
-            }
-            match place {
-                config::TabsPlace::Top => assert!(bar.y.abs() < edge && bar.w == 1.0, "{bar:?}"),
-                config::TabsPlace::Bottom => assert!((bar.y + bar.h - 1.0).abs() < edge && bar.w == 1.0, "{bar:?}"),
-                config::TabsPlace::Left => assert!(bar.x.abs() < edge && bar.h == 1.0, "{bar:?}"),
-                config::TabsPlace::Right => assert!((bar.x + bar.w - 1.0).abs() < edge && bar.h == 1.0, "{bar:?}"),
-            }
-            // One tab in front and two behind it, all inside the bar; the pane is clear of the bar and holds its text.
-            assert_eq!((count(&blocks, Part::TabFront), count(&blocks, Part::TabBack)), (1, 2), "{place:?}");
-            assert!(blocks.iter().filter(|block| matches!(block.part, Part::TabFront | Part::TabBack)).all(|tab| inside(tab, &bar)), "{place:?}");
-            let pane = *blocks.iter().find(|block| block.part == Part::Pane).unwrap();
-            let clear = pane.y + pane.h <= bar.y + edge || pane.y >= bar.y + bar.h - edge || pane.x + pane.w <= bar.x + edge || pane.x >= bar.x + bar.w - edge;
-            assert!(clear, "{place:?}: the pane runs under the bar");
-            assert!(blocks.iter().filter(|block| matches!(block.part, Part::Line | Part::Prompt)).all(|line| inside(line, &pane)), "{place:?}");
-        }
-        // The two places that are a strip draw the strip's window, and the two that are a list draw the list's.
-        assert_eq!(window_at(config::TabsPlace::Top), window(config::TabsLayout::Horizontal));
-        assert_eq!(window_at(config::TabsPlace::Left), window(config::TabsLayout::Vertical));
-    }
-
-    #[test]
     fn a_dark_card_is_darker_than_a_light_one_and_both_are_cursios_own_looks() {
-        let (dark, light) = (mode_theme(Appearance::Dark), mode_theme(Appearance::Light));
+        let look = |appearance| Theme::from_scheme(schemes::default_for(appearance));
+        let (dark, light) = (look(Appearance::Dark), look(Appearance::Light));
         assert_eq!((dark.scheme, light.scheme), (schemes::CURSIO_DARK, schemes::CURSIO_LIGHT));
         for part in [Part::Window, Part::Bar, Part::Pane] {
             assert!(fill(part, &dark).l < fill(part, &light).l, "{part:?}");
@@ -515,13 +383,5 @@ mod tests {
         for theme in [&dark, &light] {
             assert!((fill(Part::Line, theme).l - fill(Part::Pane, theme).l).abs() > 0.2);
         }
-    }
-
-    #[test]
-    fn the_size_of_a_picture_is_a_window_a_little_wider_than_it_is_tall() {
-        let (width, height) = PICTURE;
-        assert!(width > height && width / height < 2.0);
-        // Two halves of it are as wide as it is.
-        assert_eq!(width / 2.0 * 2.0, width);
     }
 }

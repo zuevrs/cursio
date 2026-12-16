@@ -1,6 +1,7 @@
-//! Settings, Appearance: the row `Tab position` is four cards, a small window of the look in use for each place and its word under it (Rex Beta draws where its toolbar stands the same way, a picture
-//! and a word for each side), and the card that is under the file's place is the one that is chosen. The cards keep the names the words of the old list had (`tabs-side-top` ...). It is the ONE row that says
-//! where the tabs stand (his A1163d): it stands under `Theme`, in the place of the row `Tabs` (Horizontal | Vertical), and no line under the card of the tab list says that two rows are one choice.
+//! Settings, Appearance: the row `Tab position` is four words of one track, Top, Bottom, Left and Right, and the miniature of the window over the first card puts the tabs where the word that is chosen
+//! says (it was a small window of the look in use for each place with its word under it). The word that is under the file's place is the one that is chosen, and the words keep the names the cards had
+//! (`tabs-side-top` ...). It is the ONE row that says where the tabs stand (his A1163d): it stands under `Theme`, in the place of the row `Tabs` (Horizontal | Vertical), and no line under the card of the tab
+//! list says that two rows are one choice.
 
 use super::*;
 use std::collections::BTreeSet;
@@ -22,14 +23,14 @@ fn at(place: &str) -> Config {
 }
 
 #[gpui_kit::test]
-fn each_place_is_a_card_and_only_the_place_the_file_has_says_it_is_chosen(cx: &mut TestAppContext) {
+fn each_place_is_a_word_and_only_the_place_the_file_has_says_it_is_chosen(cx: &mut TestAppContext) {
     for place in ["top", "bottom", "left", "right"] {
         let (guard, handle, _view) = settings_window(cx, Page::Appearance, &at(place));
         controls::forget_spoken();
         let boxes = drawn(cx, handle);
         let seen = heard();
         for word in ["top", "bottom", "left", "right"] {
-            assert!(boxes.has(&format!("tabs-side-{word}")), "{place}: the card {word} is on the page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("tabs-side")).collect::<Vec<_>>());
+            assert!(boxes.has(&format!("tabs-side-{word}")), "{place}: the word {word} is on the page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("tabs-side")).collect::<Vec<_>>());
             let words = format!("{}{}", word[..1].to_uppercase(), &word[1..]);
             assert!(seen.contains(&(words.clone(), word == place)), "{place}: {words} says whether it is the chosen: {seen:?}");
         }
@@ -40,18 +41,18 @@ fn each_place_is_a_card_and_only_the_place_the_file_has_says_it_is_chosen(cx: &m
 }
 
 #[gpui_kit::test]
-fn the_four_cards_are_one_row_of_the_page_and_stand_in_the_order_of_the_words(cx: &mut TestAppContext) {
+fn the_four_words_are_one_row_of_the_page_and_stand_in_the_order_of_the_words(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let boxes = drawn(cx, handle);
     let mut places: Vec<(&str, Spot)> = ["top", "bottom", "left", "right"].iter().map(|word| (*word, boxes.at(&format!("tabs-side-{word}")))).collect();
     // Where the window has the room they are on one line, and where it has not the last ones are on a second: in either case the order of reading is the order of the words.
     places.sort_by(|a, b| (a.1.y.round(), a.1.x).partial_cmp(&(b.1.y.round(), b.1.x)).unwrap());
     assert_eq!(places.iter().map(|(word, _)| *word).collect::<Vec<_>>(), ["top", "bottom", "left", "right"], "{places:?}");
-    // All four are in the one row, the row of the title `Tab position`: under the row of the theme and over the row of the interface size, whatever the height of the cards is (MENDED to the new fact, his A1163d: the
+    // All four are in the one row, the row of the title `Tab position`: under the row of the theme and over the row of the interface size, whatever the height of the words is (MENDED to the new fact, his A1163d: the
     // row stood between `Tab details` and `Tab list`, in the card of the list, and is the second row of the page now).
     let (above, below) = (boxes.at("settings-row-theme"), boxes.at("settings-row-interface-size"));
     let first = places[0].1;
-    assert!(first.y >= above.bottom() - 1.0 && first.bottom() <= below.y + 1.0, "the cards are in the row of the place, between the rows around it: {above:?} {first:?} {below:?}");
+    assert!(first.y >= above.bottom() - 1.0 && first.bottom() <= below.y + 1.0, "the words are in the row of the place, between the rows around it: {above:?} {first:?} {below:?}");
     // The searchable table lists the row once and by its title.
     let found = cx.update(|cx| view.read(cx).searchable_of(Page::Appearance).iter().filter(|(title, ..)| *title == "Tab position").count());
     assert_eq!(found, 1);
@@ -88,11 +89,11 @@ fn rows_under_the_headings(cx: &mut TestAppContext, handle: AnyWindowHandle, vie
     .expect("the window is open")
 }
 
-/// His A1163d (2026-11-29, «зачем нам несколько мест в настройках по расположению табов»): where the tabs stand is ONE choice, the row `Tab position` with a card for each of the four places, in the
+/// His A1163d (2026-11-29, «зачем нам несколько мест в настройках по расположению табов»): where the tabs stand is ONE choice, the row `Tab position` with a word for each of the four places, in the
 /// first card of the page under `Theme`. There is no row `Tabs` (Horizontal | Vertical) that says the same thing, no second pair of cards for the layout, and no line under the list's card that
 /// admits it; and a person who types what the old row was found by (`vertical`, `horizontal`, `sidebar`, `strip`, `layout`) is taken to the one row.
 #[gpui_kit::test]
-fn where_the_tabs_stand_is_one_row_of_four_cards_and_no_row_called_tabs_says_it_again(cx: &mut TestAppContext) {
+fn where_the_tabs_stand_is_one_row_of_four_words_and_no_row_called_tabs_says_it_again(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let cards = rows_under_the_headings(cx, handle, &view);
     let all_rows: Vec<&str> = cards.iter().flat_map(|(_, rows)| rows.iter().copied()).collect();
@@ -102,12 +103,12 @@ fn where_the_tabs_stand_is_one_row_of_four_cards_and_no_row_called_tabs_says_it_
     assert!(rows_of("first").is_some_and(|rows| rows.starts_with(&["Theme", "Tab position"])), "the place stands under the theme in the first card, where the layout stood: {cards:?}");
     // DELETED (rule 8, a pin of look): that the card of the list, under its head `Tab list`, begins with `Tab details`. The head is the quiet name of its rows inside `More` and no item that a test reads; that the
     // place is said once is held by the count of the rows above.
-    // The four cards are on the page under their old names, and the cards of the layout are not.
+    // The four words are on the page under their old names, and the words of the layout are not.
     let boxes = drawn(cx, handle);
     for word in ["top", "bottom", "left", "right"] {
-        assert!(boxes.has(&format!("tabs-side-{word}")), "the card {word} is on the page");
+        assert!(boxes.has(&format!("tabs-side-{word}")), "the word {word} is on the page");
     }
-    assert!(!boxes.0.keys().any(|name| name.starts_with("tabs-layout")), "no card chooses the layout beside the places: {:?}", boxes.0.keys().filter(|name| name.starts_with("tabs-")).collect::<Vec<_>>());
+    assert!(!boxes.0.keys().any(|name| name.starts_with("tabs-layout")), "nothing chooses the layout beside the places: {:?}", boxes.0.keys().filter(|name| name.starts_with("tabs-")).collect::<Vec<_>>());
     // What the old row was found by finds this one, and nothing is called `Tabs` among the hits.
     for query in ["vertical", "horizontal", "sidebar", "strip", "layout"] {
         let found = cx.update(|cx| view.read(cx).found_rows(query));

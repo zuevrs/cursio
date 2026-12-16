@@ -4,26 +4,24 @@ use super::*;
 
 
 #[gpui_kit::test]
-fn the_pictures_of_a_look_are_cards_of_one_size_side_by_side_inside_the_page(cx: &mut TestAppContext) {
+fn the_words_of_a_look_are_tracks_in_the_order_of_their_names_side_by_side_inside_the_page(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
     let boxes = drawn(cx, handle);
     let body = boxes.at("settings-body");
     let theme = ["theme-dark", "theme-light", "theme-auto"].map(|name| boxes.at(name));
-    // MENDED to the new fact (his A1163d): where the tabs stand is the ONE row `Tab position`, four cards in the order of its words, and there is no second pair of cards for the layout.
+    // MENDED to the new fact (his A1163d): where the tabs stand is the ONE row `Tab position`, four words in the order of its names, and there is no second pair of words for the layout.
     let tabs = ["tabs-side-top", "tabs-side-bottom", "tabs-side-left", "tabs-side-right"].map(|name| boxes.at(name));
     for row in [&theme[..], &tabs[..]] {
         for pair in row.windows(2) {
-            assert!(same(pair[0].w, pair[1].w) && same(pair[0].h, pair[1].h), "{pair:?}: not one size");
             assert!(same(pair[0].y, pair[1].y), "{pair:?}: not on one line");
-            assert!(pair[0].right() < pair[1].x, "{pair:?}: not apart, in the order of the words");
+            assert!(pair[0].right() <= pair[1].x + 0.5, "{pair:?}: not one after the other, in the order of the words");
         }
-        assert!(row.iter().all(|card| card.x >= body.x && card.right() <= body.right()), "{row:?}: outside of the page");
+        assert!(row.iter().all(|word| word.x >= body.x && word.right() <= body.right()), "{row:?}: outside of the page");
     }
-    // The pictures of the tabs come after those of the theme. (The pin that they are of the same size as those of the theme is DELETED, rule 8: it is a pin of look, and the four places are drawn
-    // smaller than the three modes of the theme so that all four stand in one line, `PLACE_PICTURE`.)
+    // The words of the tabs come after those of the theme.
+    // DELETED (rule 8, pins of look): that the words of a track are each as big as the one beside it and that a picture is wider than it is tall: the pictures are gone, the theme, the place of the
+    // tabs and the style are the words of tracks under the one miniature of the window (`miniature.rs`), and the words of a track are as wide as they are long.
     assert!(tabs[0].y > theme[0].bottom());
-    // A picture is a window that is wider than it is tall, with its word under it.
-    assert!(theme[0].w > theme[0].h);
 }
 
 /// A group of rows is a card that stands in the page's margin of 24, a section's name stands where a row's words do, 36 under the card
@@ -109,14 +107,13 @@ fn what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it(cx: &
     // MENDED to the new fact (design51, his A835): a window 700 high has a card of 616, and in the app its head holds a one-line lead now (96, where it was 56), so the page it
     // shows is 520 and no longer 560. The pin said 543 and kept 17 of slack under the old page; it follows the page now and keeps none (Appearance in the app: Density ends 503 down).
     const PAGE_AT_700: f32 = 520.0;
-    // `glass` (the switch of the translucent window) was a control of the first screen. Since build119 it is the two cards `style-card-glass` and
-    // `style-card-classic`, which stand at the END of the page (`Window style`): a tall row above `ui-scale-up` pushed it to 624 down a page of 543.
+    // `glass` (the switch of the translucent window) was a control of the first screen. It is the two words `style-card-glass` and `style-card-classic` of the first card now (they were two tall cards at the
+    // END of the page, `Window style`, and a tall row above `ui-scale-up` pushed it to 624 down a page of 543).
     for name in ["theme-light", "ui-scale-up"] {
         let seen = boxes.at(name).bottom() - body.y;
         assert!(seen <= PAGE_AT_700, "{name} ends {seen} down the page; a page of 520 shows no more");
     }
-    // MENDED to the new fact (the calm Appearance page): the first card holds the two cards of the style over `Compact layout`, so the switch ends 522 down a page of 520. A script presses the middle of a
-    // control (`ctl`), and the middle of this one is inside the page (510), so what is held is the middle.
+    // The first card holds the style over `Compact layout`, under the miniature of the window: a script presses the middle of a control (`ctl`), and the middle of this one is inside the page.
     let seen = boxes.at("compact-layout").middle() - body.y;
     assert!(seen <= PAGE_AT_700, "compact-layout is pressed {seen} down the page; a page of 520 shows no more");
     assert!(
