@@ -130,6 +130,9 @@ impl Snapshot {
 /// An agent and a model as they may be kept: no blank words, and a blank model is no model (the agent's own choice).
 pub(super) fn seat(raw: Seat, what: &'static str) -> Result<Seat, Fault> {
     let agent = names::line(&raw.agent, what, false)?;
+    // An agent that this build has a card for is kept by the key of its card, however it was said (`Claude Code`, `claude-code`): the one word of it that never changes. Any other word is
+    // kept as it is, for a build that has the card (`agent::resolve` says that this one has not).
+    let agent = crate::vendors::by_key(&agent).map_or(agent, |id| id.spec().key.to_string());
     let model = match raw.model {
         Some(model) => Some(names::line(&model, "model", true)?).filter(|model| !model.is_empty()),
         None => None,

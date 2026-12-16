@@ -19,10 +19,12 @@
 //! - `names`: how a name is cleaned and compared.
 //! - `naming`: finding an assistant by the name that was typed, and renaming one without giving its name to another by chance.
 //! - `boundary`: which Projects and folders an assistant may be used in, looked at on the disk when it is looked up and when it is used.
+//! - `agent`: whether the agent that was set up for it can be used now, from facts in hand (installed, signed in, what its session can do, its models); no other agent takes its place.
 //! - `record`: the data of an assistant.
 //! - `snapshot`: one read of the file in memory, with every rule of what may be changed.
 //! - `store`: reads the file, and changes it under the turn that two windows take.
 
+pub mod agent;
 pub mod boundary;
 pub mod file;
 pub mod id;
@@ -32,6 +34,8 @@ pub mod record;
 pub mod snapshot;
 pub mod store;
 
+#[cfg(test)]
+mod agent_tests;
 #[cfg(test)]
 mod boundary_tests;
 #[cfg(test)]
