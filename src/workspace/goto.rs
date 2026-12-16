@@ -71,6 +71,8 @@ pub(super) struct Goto {
     pub(super) typed: String,
     /// The Threads that a link opened at a message of the person, and have not begun yet: the number of the message to show in each, by its pane (`message_waits`).
     waiting_messages: Vec<(PaneId, usize)>,
+    /// The Threads that the chip of a quote opened (`open_quote_source`), and have not begun yet: the anchor of the passage to show in each, and the name the quote gave the Thread, by its pane.
+    waiting_passages: Vec<(PaneId, Box<crate::chat_ui::PassageAnchor>, String)>,
     /// Asks the open search to say how the agents of the tabs stand now, a few times a minute, for as long as it stays open (`keep_standings_fresh`).
     pub(super) standings: Option<Task<()>>,
     /// The pages that the page in front was opened from, the one it came from last: they stand as they were left, with what was typed on each, the row it was on and how far it was
@@ -110,6 +112,7 @@ impl Goto {
             text_hits: None,
             typed: String::new(),
             waiting_messages: Vec::new(),
+            waiting_passages: Vec::new(),
             standings: None,
             pages: Vec::new(),
             board: None,
@@ -132,6 +135,22 @@ impl Goto {
         if self.waiting_messages.len() > WAITING_HITS {
             self.waiting_messages.remove(0);
         }
+    }
+
+    /// A Thread that is about to begin in the pane `pane` is to be shown at the passage that a quote named (`open_quote_source`).
+    pub(super) fn passage_waits(&mut self, pane: PaneId, anchor: Box<crate::chat_ui::PassageAnchor>, name: String) {
+        self.waiting_passages.retain(|(waiting, ..)| *waiting != pane);
+        self.waiting_passages.push((pane, anchor, name));
+        if self.waiting_passages.len() > WAITING_HITS {
+            self.waiting_passages.remove(0);
+        }
+    }
+
+    /// Which passage the Thread that began in `pane` is to be shown at, when a quote opened it at one.
+    pub(super) fn take_passage(&mut self, pane: PaneId) -> Option<(Box<crate::chat_ui::PassageAnchor>, String)> {
+        let at = self.waiting_passages.iter().position(|(waiting, ..)| *waiting == pane)?;
+        let (_, anchor, name) = self.waiting_passages.remove(at);
+        Some((anchor, name))
     }
 
     /// Which message the Thread that began in `pane` is to be shown at, when a link opened it at one.

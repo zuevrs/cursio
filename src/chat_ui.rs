@@ -238,6 +238,7 @@ mod view_edit;
 mod view_find;
 mod view_hit;
 mod view_offers;
+mod view_passages;
 mod recent_files;
 mod shared_index;
 mod view_hunks;
@@ -323,6 +324,11 @@ mod reveal;
 mod ask_files;
 // The earlier Threads of the project that `@` offers, and the bounded block of one that goes along with a message (`build58_at_past_thread`).
 mod thread_refs;
+/// Where a passage that was quoted from an earlier Thread stands in it (`thread_refs::passages::Anchor`): what the window carries from the chip of a quote to the Thread.
+pub use thread_refs::passages::Anchor as PassageAnchor;
+/// What a test of the window needs to name a passage of a Thread by (the tests of the chip of a quote that was sent).
+#[cfg(test)]
+pub(crate) use thread_refs::passages as quoted_passages;
 // A question asked beside a Thread, in a fork of its session that only reads (`build48_side_thread`).
 pub(crate) mod side;
 // A side question of omp's own (`/btw`, b2395): omp answers it from the session as it stands, and its card is over the pane as the card of a side is.
@@ -1047,6 +1053,9 @@ fn offer_icon(offer: &Offer) -> &'static str {
         // Whose it is: the mark of its agent, as the Sessions card and the search wear it.
         Offer::Thread(earlier) => crate::mark::auto_logo(earlier.product.key()).unwrap_or(assets::BOT),
         Offer::Agent(_) => assets::BOT,
+        Offer::Quoting(_) => assets::CHEVRON_LEFT,
+        Offer::Passage(_) | Offer::PassageNote(_) => assets::QUOTE,
+        Offer::QuoteAdd(_) => assets::PLUS,
     }
 }
 
@@ -1497,6 +1506,10 @@ pub enum ChatEvent {
     ToolsSettings,
     /// A row of the microphone's menu asked for a spoken conversation with this Thread's agent, hands-free where the person chose that row (`voice_call.rs`, `shell/call.rs`).
     Converse { hands_free: bool },
+    /// The chip of a passage that was quoted from an earlier Thread was pressed (`view_passages`): the window shows the passage where it was said. It is told the agent and the session by the
+    /// record that was kept beside the quote, the Thread's name as it was then (for the words that say it is gone) and the anchor that finds the passage again; it never settles for a near one
+    /// (`Workspace::open_quote_source`).
+    QuoteSource { agent: String, session: String, name: String, anchor: Box<thread_refs::passages::Anchor> },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1659,6 +1672,10 @@ pub struct ChatView {
     this_mac: String,
     /// What is offered for the word that is being written, if there is a word to complete.
     offering: Option<Offering>,
+    /// The passages of an earlier Thread that are listed in place of the Threads while one is chosen from (`view_passages`), and how many readings of them were asked for: the answer of an earlier one
+    /// is let go.
+    passaging: Option<view_passages::Passaging>,
+    passage_reads: u64,
     /// What the last frame read of where the field drew the word that is being completed (`view_offers.rs`): none while no list is open, and `Some(None)` where the field had not drawn the word yet.
     offers_read: std::cell::Cell<Option<Option<field::offers_at::Typed>>>,
     /// The sheet of omp's settings over this thread, while it is open (see `omp_settings`).
@@ -2543,6 +2560,8 @@ impl ChatView {
             machine: None,
             this_mac: crate::sidebar::this_mac().to_string(),
             offering: None,
+            passaging: None,
+            passage_reads: 0,
             offers_read: std::cell::Cell::new(None),
             omp_sheet: None,
             picker_sheet: None,

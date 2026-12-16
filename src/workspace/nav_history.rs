@@ -159,6 +159,9 @@ pub(super) struct Nav {
     restoring: bool,
     /// What the capsule of Back and Forward keeps (`nav_buttons.rs`): the run of steps that its badge counts, and the half that is held down.
     pub(super) buttons: super::nav_buttons::Buttons,
+    /// The pane that the chip of a quote was pressed in and the pane that it took the keyboard to (`open_quote_source`): a tab holds both, and a step from one pane to another is no place
+    /// of the history, so Back goes to the first by this while the keyboard is still in the second (`quote_way_back`).
+    pub(super) quote_return: Option<(PaneId, PaneId)>,
 }
 
 impl Workspace {
@@ -178,8 +181,18 @@ impl Workspace {
         self.nav.history.note(here, opened, |id| tabs.iter().find(|tab| tab.id == id).map(|tab| tab.focused));
     }
 
+    /// The pane that Back goes to first: where the chip of a quote was pressed, while the keyboard is still where the quote took it and that pane is still held by a tab.
+    fn quote_way_back(&self) -> Option<PaneId> {
+        let (from, to) = self.nav.quote_return?;
+        let focused = self.tabs.get(self.active)?.focused;
+        (focused == to && from != to && self.tabs.iter().any(|tab| self.float.holds(tab, from))).then_some(from)
+    }
+
     /// Whether Back (`forward` false) or Forward has a place to go to, for the palette.
     pub(super) fn nav_can(&self, forward: bool) -> bool {
+        if !forward && self.quote_way_back().is_some() {
+            return true;
+        }
         let Some(now) = self.place_now() else { return false };
         let (tabs, remote) = (&self.tabs, self.machine.is_some() || self.far.is_some());
         let usable = |place: &Place| usable(tabs, remote, place);
@@ -209,6 +222,12 @@ impl Workspace {
 
     /// Back to the place before this one, or Forward to the place after (`⌥⌘[`, `⌥⌘]`). With nowhere to go the window says so.
     pub(super) fn nav_go(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // A quote that was pressed took the person to the Thread it came from: Back is the pane it was pressed in, once.
+        if !forward && let Some(from) = self.quote_way_back() {
+            self.nav.quote_return = None;
+            self.reveal(from, window, cx);
+            return;
+        }
         self.nav_walk(forward, false, window, cx);
     }
 

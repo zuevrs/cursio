@@ -63,4 +63,40 @@ impl Workspace {
             self.goto.message_waits(pane, number);
         }
     }
+
+    /// The chip of a quote of an earlier Thread was pressed in the pane `from` (`ChatEvent::QuoteSource`): the Thread is shown at the passage that was quoted, on THIS computer, by the agent and the
+    /// session that the quote's record names and never by the Thread's name (two Threads may have one, and a name is changed): the pane that holds the session is taken to, or the session is gone
+    /// back to as a row of the sessions is, and the passage is shown when the Thread has all its messages (`ChatView::show_passage`, `Goto::passage_waits`). Where the session is not here, or
+    /// the agent keeps it where it is not shown as a Thread, nothing is opened in its place and the line says so. The way back is Back (`nav_history`): to the pane that the quote was pressed in.
+    pub(super) fn open_quote_source(&mut self, from: PaneId, agent: &str, session: &str, name: &str, anchor: Box<crate::chat_ui::PassageAnchor>, window: &mut Window, cx: &mut Context<Self>) {
+        // A session of another agent that has the same number is another Thread: the pane is the one only where its agent is the one that the record names (a pane that has not told its agent yet is taken as it is).
+        let holder = self.holder_of_session(PaneId::MAX, session, cx).filter(|holder| self.product_of_pane(holder.pane, cx).is_none_or(|product| product.key() == agent));
+        if let Some(holder) = holder {
+            let chat = self.panes.get(&holder.pane).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone());
+            let Some(chat) = chat else {
+                self.say_here(tr_f!("{name} is open as the agent's own screen, which cannot show a passage", name = name), true, cx);
+                return;
+            };
+            self.reveal(holder.pane, window, cx);
+            chat.update(cx, |chat, cx| chat.show_passage(anchor, name.to_string(), cx));
+            self.nav.quote_return = Some((from, holder.pane));
+            return;
+        }
+        let Some(product) = Product::all().iter().copied().find(|product| product.key() == agent) else {
+            self.say_here(tr_f!("The agent that said {name} is not one that this version knows: nothing was opened", name = name), true, cx);
+            return;
+        };
+        let Some(past) = sessions::past_here(product, Path::new("/"), session) else {
+            self.say_here(tr_f!("{name} is not on {computer} any more, so the passage cannot be shown", name = name, computer = crate::this_computer::in_a_sentence()), true, cx);
+            return;
+        };
+        if product.resume_as_chat(&past.id).is_none() {
+            self.say_here(tr_f!("{name} can only be opened as the agent's own screen, which cannot show a passage", name = name), true, cx);
+            return;
+        }
+        if let Some(pane) = self.resume_found_pane(&past, true, false, window, cx) {
+            self.goto.passage_waits(pane, anchor, name.to_string());
+            self.nav.quote_return = Some((from, pane));
+        }
+    }
 }

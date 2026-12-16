@@ -7,6 +7,7 @@
 
 use super::*;
 use crate::session_index::Words;
+use thread_refs::passages::{self, Place};
 
 /// How long the message that was found stays lit. It is a way of saying where it is, and then the list is as the person finds it.
 const HOLD: Duration = Duration::from_millis(2_500);
@@ -24,6 +25,8 @@ pub(super) struct Seek {
     word: String,
     /// The wait that puts the light out; dropped with the light.
     hold: Option<gpui_kit::Task<()>>,
+    /// The passage that the chip of a quote named, by its anchor, and what the quote called the Thread: waiting in the same way for the Thread to have all its messages (`show_passage`).
+    passage: Option<(Box<PassageAnchor>, String)>,
 }
 
 /// The item that a hit is: the `nth` (from 0, the oldest first) of the messages of the person and of the agent that say all the words. A
@@ -45,6 +48,15 @@ pub(super) fn item_of_hit(items: &[Item], words: &Words, nth: usize) -> Option<u
         }
     }
     Some(last)
+}
+
+/// The first words of a paragraph as the Thread draws them, for the part of a long answer that holds a passage to be told by: the first line without the marks of Markdown that begin it
+/// or stand in it, and its first six words.
+fn lead_words(paragraph: &str) -> String {
+    let line = paragraph.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+    let line = line.trim_start_matches(|mark: char| matches!(mark, '#' | '>' | '-' | '*' | '+' | ' ') || mark.is_ascii_digit() || mark == '.');
+    let plain: String = line.chars().filter(|mark| !matches!(mark, '*' | '_' | '`' | '~')).collect();
+    plain.split_whitespace().take(6).collect::<Vec<_>>().join(" ")
 }
 
 /// The item that the person's `number`-th message is (from 1, the oldest first), as the keys that walk between the messages count them (`PromptIndex`). None where the Thread has fewer: a link to
@@ -74,10 +86,22 @@ impl ChatView {
         self.hit_seek(cx);
     }
 
+    /// Shows the passage that the chip of a quote named, as soon as the Thread has its messages (at once when it has them): the list goes to it and it is lit, as a hit is. Where the passage is
+    /// not in the Thread (it was said there once and is not now, or what stood before it was changed), nothing is shown in its place and a note in the Thread says so.
+    pub(crate) fn show_passage(&mut self, anchor: Box<PassageAnchor>, name: String, cx: &mut Context<Self>) {
+        self.seek.word.clear();
+        self.seek.wanted = None;
+        self.seek.message = None;
+        self.seek.passage = Some((anchor, name));
+        self.seek.lit = None;
+        self.seek.hold = None;
+        self.hit_seek(cx);
+    }
+
     /// What the Thread does for a hit that it waits to show: nothing while the session is asked for or could not be had, and when its
     /// messages are there the list goes to the message and the message is lit.
     pub(super) fn hit_seek(&mut self, cx: &mut Context<Self>) {
-        if (self.seek.wanted.is_none() && self.seek.message.is_none()) || self.states.read(cx).hides_the_list(cx) {
+        if (self.seek.wanted.is_none() && self.seek.message.is_none() && self.seek.passage.is_none()) || self.states.read(cx).hides_the_list(cx) {
             return;
         }
         // The rows of a preview (`ChatLog::preview`) are the last of the conversation, not all of it, and the count of the messages that come
@@ -85,7 +109,30 @@ impl ChatView {
         if self.terminal.read(cx).chat().is_some_and(|log| log.previewing()) {
             return;
         }
-        let ix = if let Some((words, nth)) = self.seek.wanted.take() {
+        let ix = if let Some((anchor, name)) = self.seek.passage.take() {
+            let Some(log) = self.terminal.read(cx).chat() else {
+                self.seek.passage = Some((anchor, name));
+                return;
+            };
+            match passages::place_in(&log.items, &anchor) {
+                Place::At { item, part, .. } => {
+                    // An answer that is cut into rows is shown at the row that holds the first words of the passage.
+                    self.seek.word = match log.items.get(item) {
+                        Some(Item::Said(text)) => passages::paragraphs(text).get(part).map(|words| lead_words(words)).unwrap_or_default(),
+                        _ => String::new(),
+                    };
+                    Some(item)
+                }
+                gone => {
+                    let said = match gone {
+                        Place::Moved => tr_f!("The passage quoted from {name} is not where it was in this Thread, so nothing was shown in its place", name = name),
+                        _ => tr_f!("The passage quoted from {name} is not in this Thread any more, so nothing was shown in its place", name = name),
+                    };
+                    self.terminal.update(cx, |terminal, cx| terminal.note(&said, cx));
+                    return;
+                }
+            }
+        } else if let Some((words, nth)) = self.seek.wanted.take() {
             let Some(log) = self.terminal.read(cx).chat() else { return };
             item_of_hit(&log.items, &words, nth)
         } else {
@@ -135,6 +182,12 @@ impl ChatView {
     /// The word that the part of a long answer is chosen by, for the light of a hit (see `first_matching_part`).
     pub(super) fn hit_word(&self) -> &str {
         &self.seek.word
+    }
+
+    /// The item that is lit as the place that a search, a link or a quote took the Thread to: what the tests of the window that holds the Thread ask of it.
+    #[cfg(test)]
+    pub(crate) fn lit_item(&self) -> Option<usize> {
+        self.seek.lit
     }
 }
 

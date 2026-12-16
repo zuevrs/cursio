@@ -330,6 +330,8 @@ impl Workspace {
                 ChatEvent::Checkout { branch, way } => this.git_checkout(id, branch.clone(), *way, cx),
                 // `/exit` or `/quit` in the Thread: closed as a press on its x closes it (a busy agent and a pinned tab ask first).
                 ChatEvent::CloseThread => this.request_close_pane(id, false, window, cx),
+                // The chip of a quote of an earlier Thread: that Thread is shown at the passage, or the person is told that it is not there.
+                ChatEvent::QuoteSource { agent, session, name, anchor } => this.open_quote_source(id, agent, session, name, anchor.clone(), window, cx),
                 // The pill of a link that has been picked up again for long: the window tries the link now, as the chip of its computer does.
                 ChatEvent::ReconnectNow => this.reconnect_now(cx),
             });
@@ -354,6 +356,12 @@ impl Workspace {
                 && let Some(chat) = self.panes.get(&id).and_then(|pane| pane.chat.clone())
             {
                 chat.update(cx, |chat, cx| chat.show_message(number, cx));
+            }
+            // A Thread that the chip of a quote opened (`open_quote_source`) is told which passage, and shows it when it has all its messages.
+            if let Some((anchor, name)) = self.goto.take_passage(id)
+                && let Some(chat) = self.panes.get(&id).and_then(|pane| pane.chat.clone())
+            {
+                chat.update(cx, |chat, cx| chat.show_passage(anchor, name, cx));
             }
             // The keyboard goes where it will be wanted: to say something to the agent, unless a menu that was opened meanwhile has it (the Thread of a new page comes up some seconds
             // after the tab: a menu opened in that time is closed by the next Escape).

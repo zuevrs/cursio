@@ -77,6 +77,8 @@ pub struct Builder {
     plan: Vec<Step>,
     last: Option<String>,
     last_len: usize,
+    /// Every thing that was said, whole, as it was read (`Builder::recording`): what the passages of a Thread are chosen from. None for a brief, which keeps a bounded part of it.
+    heard: Option<Vec<Spoken>>,
 }
 
 /// The things a brief says, in the order a reader wants them.
@@ -226,8 +228,17 @@ impl Builder {
         Builder::default()
     }
 
+    /// A builder that also keeps every thing it is told, whole (`read_spoken`): the words as they were written, with no bound and no secret taken out, for the one who reads them
+    /// to choose among. What it makes a brief of is bounded as ever.
+    fn recording() -> Builder {
+        Builder { heard: Some(Vec::new()), ..Builder::default() }
+    }
+
     /// The person said something.
     pub fn asked(&mut self, text: &str) {
+        if let Some(heard) = self.heard.as_mut() {
+            heard.push(Spoken { by_person: true, text: text.to_string() });
+        }
         let text = crate::report::redact(&plain(text));
         if text.is_empty() {
             return;
@@ -245,6 +256,9 @@ impl Builder {
 
     /// The agent said something: what it says last is what the brief carries.
     pub fn said(&mut self, text: &str) {
+        if let Some(heard) = self.heard.as_mut() {
+            heard.push(Spoken { by_person: false, text: text.to_string() });
+        }
         let text = plain(text);
         if text.is_empty() {
             return;
@@ -1267,13 +1281,21 @@ fn line_of(product: Product, line: &Value, into: &mut Builder) {
 /// Every line of the session whose newest file is `path` that is JSON, in order (see `for_each_line`). A thread of Codex that went on in a
 /// second file after a rewind is the first file up to where the rewind was and then the second, and that is what is read.
 fn for_each_line_of(product: Product, path: &Path, mut each: impl FnMut(&Value)) -> Option<()> {
+    for_each_line_of_while(product, path, |value| {
+        each(value);
+        true
+    })
+}
+
+/// `for_each_line_of` that stops when `each` says it has enough (false): a reader that keeps what it reads within a bound does not read what it would drop.
+fn for_each_line_of_while(product: Product, path: &Path, mut each: impl FnMut(&Value) -> bool) -> Option<()> {
     if product != Product::Codex {
-        return for_each_line(path, None, each);
+        return for_each_line_while(path, None, each);
     }
     // The newest file is the last, and the one that has to open: an earlier one was found to be there.
     let mut read = None;
     for piece in crate::sessions::codex::pieces(path) {
-        read = for_each_line(&piece.path, piece.limit, &mut each);
+        read = for_each_line_while(&piece.path, piece.limit, &mut each);
     }
     read
 }
@@ -1283,6 +1305,14 @@ fn for_each_line_of(product: Product, path: &Path, mut each: impl FnMut(&Value))
 /// of the file are read when it says. None where the file cannot be opened or read. The file is opened as a regular one only (a pipe that is named like a session
 /// file is none, and is not waited for), and one that Codex packed is read as what it unpacks to.
 pub(crate) fn for_each_line(path: &Path, limit: Option<u64>, mut each: impl FnMut(&Value)) -> Option<()> {
+    for_each_line_while(path, limit, |value| {
+        each(value);
+        true
+    })
+}
+
+/// `for_each_line` that stops at the line after which `each` says false: the lines that follow are not read.
+fn for_each_line_while(path: &Path, limit: Option<u64>, mut each: impl FnMut(&Value) -> bool) -> Option<()> {
     let most = limit.map_or(MOST_READ, |limit| limit.min(MOST_READ));
     let mut reader = std::io::BufReader::new(crate::sessions::codex::open_rollout_within(path, most)?.take(most));
     let mut line: Vec<u8> = Vec::new();
@@ -1305,8 +1335,10 @@ pub(crate) fn for_each_line(path: &Path, limit: Option<u64>, mut each: impl FnMu
         }
         crate::os_fs::drop_mark(&mut line);
         let text = String::from_utf8_lossy(&line);
-        if let Ok(value) = serde_json::from_str::<Value>(text.trim()) {
-            each(&value);
+        if let Ok(value) = serde_json::from_str::<Value>(text.trim())
+            && !each(&value)
+        {
+            break;
         }
     }
     Some(())
@@ -1373,6 +1405,61 @@ pub fn read_rows(product: Product, path: &Path, folder: &str, keep: usize) -> Op
     })?;
     rows.last = last.into();
     Some(rows)
+}
+
+/// One thing that the person or the agent said in a session, whole, as it was written: nothing cut, nothing taken out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spoken {
+    /// Whether it was the person's (the agent's otherwise).
+    pub by_person: bool,
+    pub text: String,
+}
+
+/// What a file that carries one passage of an earlier Thread says first, up to who said it (`quote_voice`): the agent is told what it is given. These words are for the agent and not for the
+/// window, so they are English in every language of the window, as the brief of a hand-off is.
+pub const QUOTE_HEAD: &str = "A passage that the user quoted from an earlier conversation, said by ";
+
+/// Who said a passage that is quoted, as `QUOTE_HEAD` goes on.
+pub fn quote_voice(by_person: bool) -> &'static str {
+    if by_person { "the user" } else { "the agent" }
+}
+
+/// What `read_spoken` read.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Told {
+    /// What was said, oldest first.
+    pub spoken: Vec<Spoken>,
+    /// The session has more than the bound allowed: what is here is its beginning, and what came after it was not read.
+    pub cut: bool,
+}
+
+/// Everything that the person and the agent said in a session that its agent kept in a file, oldest first, whole: the same lines and the same bounds on a line as
+/// `read_file` reads them, and the same judgement of what is said and what a program added (the agent's own reader of a line). No tool output and no picture is kept, and no
+/// reasoning. The words are not shortened and no secret is taken out of them: whoever chooses among them sees them as they are. At most `most` bytes of words are kept;
+/// a session that has more is read to where the bound was reached and says so (`Told::cut`), which keeps what is first the same whatever came after. None where the file cannot be opened.
+pub fn read_spoken(product: Product, path: &Path, most: usize) -> Option<Told> {
+    let mut told = Told::default();
+    let mut bytes = 0usize;
+    for_each_line_of_while(product, path, |value| {
+        if told.cut {
+            return false;
+        }
+        let mut one = Builder::recording();
+        line_of(product, value, &mut one);
+        for spoken in one.heard.take().unwrap_or_default() {
+            if spoken.text.trim().is_empty() {
+                continue;
+            }
+            bytes += spoken.text.len();
+            if bytes > most {
+                told.cut = true;
+                return false;
+            }
+            told.spoken.push(spoken);
+        }
+        true
+    })?;
+    Some(told)
 }
 
 // ---- forking -------------------------------------------------------------------------------------------------------

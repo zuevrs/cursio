@@ -67,6 +67,10 @@ const HISTORY_FRESH: Duration = Duration::from_secs(10);
 /// word is gone (it has no width left to give) before the name is cut at all.
 const AGENT_GIVES_WAY: f32 = 1.0e6;
 
+/// The same for the arrow that opens the passages of a Thread on the row that is chosen: it gives way after the agent's word and long before the name, which keeps all of its width where the
+/// arrow can be spared.
+const DOOR_GIVES_WAY: f32 = 1.0e3;
+
 /// The gap between the parts of a row of the `@` list (the mark, the name, the note); the two parts of a Thread's note take it back between
 /// themselves (`thread_tail`), so the one number is named here for both.
 const ROW_GAP: f32 = S3;
@@ -470,8 +474,13 @@ impl ChatView {
             None
         };
         let argument = if usable && word.is_none() { chat_offer::argument_in(&talk, &text, cursor) } else { None };
+        // The passages of a Thread are listed while the word that opened them is the one that is written (`view_passages`): another word, or none, ends them.
+        if self.passaging.is_some() && !word.as_ref().is_some_and(|word| word.kind == OfferKind::File && self.passaging_holds(word)) {
+            self.passaging = None;
+        }
         let mut doors = Vec::new();
         let rows = match &word {
+            Some(word) if self.passaging.is_some() => self.passage_rows(&word.typed),
             Some(word) if word.kind == OfferKind::Command => {
                 self.want_skills(root.as_deref(), &who, cx);
                 let skills = self.mentions.skills.clone().unwrap_or_default();
@@ -577,6 +586,12 @@ impl ChatView {
         // symbols, the earlier Threads, the commits, the skills) adds rows, and does not take the choice back to the first (b4844). What is typed next is another word, and begins at the first.
         let before = self.offering.take();
         self.offering = match word {
+            // The passages of a Thread: the chosen passage stays chosen when a mark is put on it or taken off (the rows change as the row that adds comes and goes), and the list is kept where it was.
+            Some(word) if !rows.is_empty() && self.passaging.is_some() => {
+                let at = self.passage_pick(before.as_ref(), &rows);
+                let top = before.as_ref().map(|was| was.top);
+                Some(Offering::new(word, rows, doors, at, top))
+            }
             Some(word) if !rows.is_empty() => {
                 let was = before.as_ref().filter(|was| was.word == word);
                 let at = was.and_then(|was| was.rows.get(was.at)).and_then(|chosen| rows.iter().position(|row| row == chosen)).unwrap_or(0);
@@ -961,7 +976,7 @@ impl ChatView {
         let at = if composer.value().is_empty() && settled {
             self.files.len().checked_sub(1)
         } else {
-            self.files.iter().rposition(|file| file.pill.as_ref().is_some_and(|pill| pill.kind == context::Kind::Thread))
+            self.files.iter().rposition(|file| file.pill.as_ref().is_some_and(|pill| matches!(pill.kind, context::Kind::Thread | context::Kind::Quote)))
         };
         let Some(at) = at else { return false };
         self.detach(at, cx);
@@ -1016,16 +1031,29 @@ impl ChatView {
     /// when it is among the files of the message afterwards (it was put there, or it was already: the same words are the one file), false
     /// when it could not be kept or the message has all the files it takes, and a line says so.
     pub(super) fn keep_context(&mut self, snapshot: context::Snapshot, cx: &mut Context<Self>) -> bool {
+        self.keep_context_as(snapshot, None, cx)
+    }
+
+    /// `keep_context` for what has a record of where it came from kept beside its file (`Beside`: a quote of an earlier Thread), which is its own file by the name the record gives it and is
+    /// called by what the record says when it is rested on.
+    pub(super) fn keep_context_as(&mut self, snapshot: context::Snapshot, beside: Option<view_passages::Beside>, cx: &mut Context<Self>) -> bool {
         let (word, lead) = (snapshot.kind.word(), snapshot.kind.lead());
-        let tip = snapshot.kind.tip(&snapshot.text);
+        let tip = beside.as_ref().map(|beside| beside.tip.clone()).or_else(|| snapshot.kind.tip(&snapshot.text));
         let bytes = snapshot.text.into_bytes();
-        let path = match keep_context_file(&bytes, word, snapshot.kind.extension(), &context_dir()) {
+        let stem = beside.as_ref().map_or(word, |beside| beside.stem.as_str());
+        let path = match keep_context_file(&bytes, stem, snapshot.kind.extension(), &context_dir()) {
             Ok(path) => path,
             Err(why) => {
                 self.terminal.update(cx, |terminal, cx| terminal.note(&tr_f!("{lead}: it could not be kept for the message: {}", crate::io_words::why(&why), lead = lead), cx));
                 return false;
             }
         };
+        if let Some(beside) = &beside
+            && let Err(why) = thread_refs::quote::keep_record(&path, &beside.record)
+        {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&tr_f!("{lead}: it could not be kept for the message: {}", crate::io_words::why(&why), lead = lead), cx));
+            return false;
+        }
         let Some(text) = path.to_str().map(str::to_string) else { return false };
         if self.files.iter().any(|file| file.path == text) {
             return true;
@@ -1078,6 +1106,10 @@ impl ChatView {
     /// stands over the field, so it is one thing and not two, and taking the chip out leaves nothing of it behind (the agent opens the file by the
     /// words). What a mention names goes along with the message as a pill, once it is read; so does a skill of another agent, as its file.
     pub(super) fn offer_accept(&mut self, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        // While the passages of a Thread are listed, Return marks, adds or goes back (`view_passages`): the word is not written over until they are added.
+        if self.passage_accept(at, window, cx) {
+            return;
+        }
         let Some(Offering { word, rows, doors, at: chosen, .. }) = self.offering.take() else {
             return;
         };
@@ -1120,6 +1152,8 @@ impl ChatView {
             Offer::Git(git) => self.read_context(context::Want::Git(git.clone()), cx),
             Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
             Offer::File(_) | Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) | Offer::Window(_) | Offer::Agent(_) | Offer::Cannot(_) => {}
+            // The rows of the passages are taken by `passage_accept` while they are listed, and are not offered otherwise.
+            Offer::Quoting(_) | Offer::Passage(_) | Offer::QuoteAdd(_) | Offer::PassageNote(_) => {}
             Offer::Settings(_) => self.open_settings(window, cx),
             Offer::Thread(earlier) => self.read_thread(earlier, cx),
         }
@@ -1128,6 +1162,11 @@ impl ChatView {
 
     /// The offers are let go, with what is written left as it is.
     pub(super) fn offer_close(&mut self, cx: &mut Context<Self>) {
+        // Escape in the passages of a Thread is one step back, to the Threads; the next one lets the list go.
+        if self.passaging.is_some() {
+            self.passages_back(cx);
+            return;
+        }
         if self.offering.take().is_some() {
             cx.notify();
         }
@@ -1262,11 +1301,13 @@ impl ChatView {
                             .map(|badge| div().flex_none().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(badge.to_string()))),
                     )
                     .children(tail)
+                    // The arrow that opens the passages of a Thread in this list: where the pointer or the arrows rest on a Thread that can be read (`passage_door`).
+                    .children(self.passage_door(offer, at, chosen, cx))
                     .when(!thread, |this| {
                         this.child(div().flex_1().min_w_0().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(note)))
                     })
-                    // What is in use now is a check at the end of the row, as it is in the menu of the model chip, and never a word beside the name.
-                    .children(matches!(offer, Offer::Pick(pick) if pick.current).then(|| div().flex_none().child(glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.text)))),
+                    // What is in use now is a check at the end of the row, as it is in the menu of the model chip, and never a word beside the name. A passage that is marked has it too.
+                    .children((matches!(offer, Offer::Pick(pick) if pick.current) || matches!(offer, Offer::Passage(row) if row.marked)).then(|| div().flex_none().child(glyph(assets::CHECK, crate::controls::ICON_SMALL, theme.text)))),
                 move || format!("offer-{at}"),
             )
             .into_any_element());
@@ -1316,6 +1357,46 @@ impl ChatView {
                 .with_priority(crate::layers::Layer::Card.level())
                 .into_any_element(),
         )
+    }
+
+    /// The arrow at the end of the row of an earlier Thread that is chosen, which opens what was said in it as a list of passages to quote (the arrow to the right does the same). A Thread that
+    /// only its name is known of has none: there is nothing in it to choose from, and the row says so when it is entered. It takes room from nobody: where the row is too narrow it is clipped
+    /// away (after the agent's word, before the name is cut at all), and the row's gap before it goes with it (`thread_tail` does the same for the word of when).
+    fn passage_door(&self, offer: &Offer, at: usize, chosen: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let Offer::Thread(earlier) = offer else { return None };
+        if !chosen || earlier.said_only || self.passaging.is_some() {
+            return None;
+        }
+        let (earlier, theme) = (earlier.clone(), self.theme);
+        let chip = named(
+            div()
+                .id(("offer-passages", at))
+                .flex_none()
+                .h(px(OFFER_ROW - 4.0))
+                .px(px(S1))
+                .flex()
+                .items_center()
+                .shaped(Form::Chip)
+                .cursor_pointer()
+                .lit_shaped(&theme, Lit::Menu)
+                // The field keeps the keyboard, as it does for a row of the list.
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
+                })
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    let typed = this.offering.as_ref().map(|offering| offering.word.typed.clone()).unwrap_or_default();
+                    this.enter_passages(&earlier, typed, cx);
+                }))
+                .tooltip(widgets::tip_with(tr!("Quote passages").to_string(), tr!("Pick passages of this Thread to quote. The \u{2192} key does the same").to_string(), theme))
+                .child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, dim(theme))),
+            move || format!("offer-{at}-passages"),
+        );
+        let mut door = div().flex().items_center().min_w_0().overflow_hidden().ml(px(-ROW_GAP)).child(div().flex_none().ml(px(ROW_GAP)).child(chip));
+        door.style().flex_shrink = Some(DOOR_GIVES_WAY);
+        Some(door.into_any_element())
     }
 
     /// Where the left and the right of the field's text are, with the room of the card round it, in the window's points: the pane that the list of offers keeps inside of where the Thread has

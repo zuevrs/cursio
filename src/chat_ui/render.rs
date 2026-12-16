@@ -963,6 +963,18 @@ impl ChatView {
                 }
             }))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &gpui_kit::MouseUpEvent, _, cx| this.format_press(false, cx)))
+            // The arrows to the right and to the left, while the list of offers is open, are the passages of an earlier Thread: the right one opens them (and marks one), the left one goes back. They are
+            // heard before the field's own and take the key only where they did something (`offer_into`), so that the caret moves as it always did everywhere else.
+            .capture_action(cx.listener(|this, _: &gpui_kit::component::input::MoveRight, _, cx| {
+                if this.offer_into(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &gpui_kit::component::input::MoveLeft, _, cx| {
+                if this.offer_out(cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(cx.listener(|this, _: &OfferUp, _, cx| this.offer_step(-1, cx)))
             .on_action(cx.listener(|this, _: &OfferDown, _, cx| this.offer_step(1, cx)))
             .on_action(cx.listener(|this, _: &OfferAccept, window, cx| this.offer_accept(None, window, cx)))

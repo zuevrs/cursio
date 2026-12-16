@@ -163,6 +163,68 @@ pub struct GitRef {
     pub current: bool,
 }
 
+/// The head of the list of an earlier Thread's passages (`Offer::Quoting`): the Thread they are of, and how many of them are marked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Quoting {
+    pub name: String,
+    pub marked: usize,
+}
+
+/// Where a passage stands in its message, as its row says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PassagePlace {
+    /// The message is one paragraph, which is the passage.
+    Only,
+    /// All the paragraphs of a message.
+    Whole,
+    /// The paragraph with this number (from 1) of the message, which has this many.
+    Part(usize, usize),
+}
+
+/// One passage of an earlier Thread, as a row of the list that chooses among them (`Offer::Passage`): what it begins with, whose it is, where it stands, and whether it is marked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PassageRow {
+    /// Its place among the passages that were read: what a press on the row takes.
+    pub at: usize,
+    pub by_person: bool,
+    /// What it begins with, in one line.
+    pub line: String,
+    pub place: PassagePlace,
+    pub marked: bool,
+    /// It is too long to be quoted whole, and is not taken.
+    pub too_long: bool,
+    /// A secret was found in it and is left out of what goes along.
+    pub hidden: bool,
+    /// What the tip of the row says: the passage itself, to a bound.
+    pub tip: String,
+}
+
+/// What stands in the place of the passages while they are read, or when there are none to choose: what it is, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PassageNote {
+    pub title: String,
+    pub why: String,
+}
+
+impl PassageRow {
+    /// What the row says after what the passage begins with: whose it is, where it stands in its message, and what is not as it was said.
+    pub fn note(&self) -> String {
+        let mut parts: Vec<String> = vec![if self.by_person { tr!("You").to_string() } else { tr!("Agent").to_string() }];
+        match self.place {
+            PassagePlace::Only => {}
+            PassagePlace::Whole => parts.push(tr!("whole message").to_string()),
+            PassagePlace::Part(number, of) => parts.push(tr_f!("paragraph {number} of {of}", number = number, of = of)),
+        }
+        if self.too_long {
+            parts.push(tr!("too long to quote whole").to_string());
+        }
+        if self.hidden {
+            parts.push(tr!("a secret is left out").to_string());
+        }
+        parts.join(" \u{b7} ")
+    }
+}
+
 /// One thing that is offered.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Offer {
@@ -198,6 +260,14 @@ pub enum Offer {
     /// A command of the window's own that was typed whole and that this Thread cannot run now (`/fork` before a message, `/ask` where the agent has no ask mode): it stands first, greyed, with
     /// its reason, and choosing it says the reason and runs no other row.
     Cannot(Cannot),
+    /// The head of the passages of an earlier Thread, which the arrow to the right on its row opens inside this list: choosing it goes back to the Threads.
+    Quoting(Quoting),
+    /// A passage of that Thread: choosing it marks it, or, where nothing is marked, takes it.
+    Passage(PassageRow),
+    /// The row that takes what is marked, with how many.
+    QuoteAdd(usize),
+    /// What stands in the place of the passages while they are read, and when there are none.
+    PassageNote(PassageNote),
 }
 
 /// A path as a mention: `@name` ends at a space, so a path that has one is put in quotes after the `@`.
@@ -227,6 +297,8 @@ impl Offer {
             Offer::Git(git) => format!("@git:{} ", git.name),
             Offer::Agent(agent) => format!("@{}{} ", AGENT_HINT.word, agent.name),
             Offer::Cannot(refusal) => format!("/{} ", refusal.name),
+            // The chips stand for them: nothing of them stays in the words.
+            Offer::Quoting(_) | Offer::Passage(_) | Offer::QuoteAdd(_) | Offer::PassageNote(_) => String::new(),
         }
     }
 
@@ -252,6 +324,10 @@ impl Offer {
             Offer::Git(git) => git.name.clone(),
             Offer::Agent(agent) => format!("@{}{}", AGENT_HINT.word, agent.name),
             Offer::Cannot(refusal) => format!("/{}", refusal.name),
+            Offer::Quoting(head) => head.name.clone(),
+            Offer::Passage(row) => row.line.clone(),
+            Offer::QuoteAdd(count) => tr_n!(*count, "Add {n} passage", "Add {n} passages"),
+            Offer::PassageNote(note) => note.title.clone(),
         }
     }
 
@@ -285,6 +361,11 @@ impl Offer {
             }
             Offer::Agent(agent) => agent.about.clone(),
             Offer::Cannot(refusal) => refusal.why.clone(),
+            Offer::Quoting(head) if head.marked == 0 => tr!("\u{2192} marks \u{b7} Return adds \u{b7} \u{2190} goes back").to_string(),
+            Offer::Quoting(head) => tr_f!("{n} marked \u{b7} Return adds \u{b7} \u{2190} goes back", n = head.marked),
+            Offer::Passage(row) => row.note(),
+            Offer::QuoteAdd(_) => String::new(),
+            Offer::PassageNote(note) => note.why.clone(),
         }
     }
 
@@ -349,6 +430,16 @@ impl Offer {
 
     /// What the tip of the row says, a line at a time: the name, the note when it has one, and last where it came from (`origin`). A row that has no source to say has no tip.
     pub fn tip_lines(&self, window: bool) -> Vec<String> {
+        // A passage says itself, as far as the tip goes, and last how it is taken.
+        if let Offer::Passage(row) = self {
+            let mut lines: Vec<String> = row.tip.lines().map(str::to_string).collect();
+            lines.push(tr!("\u{2192} marks it \u{b7} Return adds it").to_string());
+            return lines;
+        }
+        // What stands in the place of the passages says why in the whole, which the row cuts to its width.
+        if let Offer::PassageNote(note) = self {
+            return vec![note.title.clone(), note.why.clone()].into_iter().filter(|line| !line.is_empty()).collect();
+        }
         let Some(origin) = self.origin(window) else { return Vec::new() };
         let mut lines = vec![self.title()];
         lines.extend(Some(self.note()).filter(|note| !note.is_empty()));

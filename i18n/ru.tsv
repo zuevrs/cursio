@@ -7653,6 +7653,39 @@ Choose another Thread, or send the message without it	Выберите друг�
 {} is a Thread of another project: only this project's Threads go along	{} — Тред другого проекта: прилагаются только Треды этого проекта
 {} could not be opened: its agent does not keep it there any more	{} не удалось открыть: его агент больше не хранит его там
 {} has nothing in it that could be read	В {} нет ничего, что можно было бы прочитать
+# src/chat_ui/thread_refs/passages.rs, quote.rs, view_passages.rs, view_hit.rs, chat_offer.rs: the passages of an earlier Thread that are quoted, and the chip that goes back to them
+whole message	всё сообщение
+paragraph {number} of {of}	абзац {number} из {of}
+too long to quote whole	слишком длинный, чтобы процитировать целиком
+a secret is left out	секрет пропущен
+Add {n} passage	Добавить {n} фрагмент	Добавить {n} фрагмента	Добавить {n} фрагментов
+→ marks · Return adds · ← goes back	→ отмечает · Return добавляет · ← назад
+{n} marked · Return adds · ← goes back	{n} отмечено · Return добавляет · ← назад
+→ marks it · Return adds it	→ отмечает фрагмент · Return добавляет его
+The quote	Цитата
+{agent} keeps this Thread where Cursio cannot read it, so no passage of it can be quoted	{agent} хранит этот Тред там, где Cursio не может его прочитать, поэтому процитировать из него ничего нельзя
+{whose} · {name} · {by}, {day}	{whose} · {name} · {by}, {day}
+… the rest goes along as well	… остальное уйдёт вместе с сообщением
+The passage quoted from {name} is not where it was in this Thread, so nothing was shown in its place	Фрагмент, процитированный из {name}, стоит в этом Треде не там, где стоял, поэтому вместо него ничего не показано
+The passage quoted from {name} is not in this Thread any more, so nothing was shown in its place	Фрагмента, процитированного из {name}, в этом Треде больше нет, поэтому вместо него ничего не показано
+Quote passages	Цитировать фрагменты
+Pick passages of this Thread to quote. The → key does the same	Выберите фрагменты этого Треда для цитаты. То же делает клавиша →
+The passages of this Thread are being read	Фрагменты этого Треда читаются
+Nothing to quote	Цитировать нечего
+Only the beginning is listed	Показано только начало
+This Thread says more than can be listed here	В этом Треде сказано больше, чем можно показать здесь
+Earlier passages are not listed	Более ранние фрагменты не показаны
+Type words of the passage to narrow the list	Введите слова из фрагмента, чтобы сузить список
+No passage says that	Таких слов нет ни в одном фрагменте
+Delete some of the words to see more	Сотрите часть слов, чтобы увидеть больше
+{lead}: that passage is too long to quote whole: mark the parts of it	{lead}: этот фрагмент слишком длинный, чтобы процитировать его целиком: отметьте его части
+This quote has no record of where it came from, so there is nowhere to go	У этой цитаты нет записи о том, откуда она, поэтому перейти некуда
+{name} is open as the agent's own screen, which cannot show a passage	{name} открыт как собственный экран агента, на нём фрагмент показать нельзя
+The agent that said {name} is not one that this version knows: nothing was opened	Агент, который вёл {name}, этой версии неизвестен: ничего не открыто
+{name} is not on {computer} any more, so the passage cannot be shown	{name} больше нет на {computer}, поэтому фрагмент показать нельзя
+{name} can only be opened as the agent's own screen, which cannot show a passage	{name} открывается только как собственный экран агента, на нём фрагмент показать нельзя
+Press to show where it was said · {chord} comes back	Нажмите, чтобы показать, где это было сказано · {chord} возвращает
+Press to show where it was said	Нажмите, чтобы показать, где это было сказано
 # src/chat_ui/tips.rs
 Type / to see the commands of the agent	Введите / — команды агента
 {keys} opens the command palette	{keys} открывает палитру команд

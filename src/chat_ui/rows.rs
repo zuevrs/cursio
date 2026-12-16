@@ -1435,8 +1435,11 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let cards = stand.cards.iter().map(|&at| {
         let name = format!("user-file-{}", ix * 100 + at);
         let (size, lines) = kept_weight(&files[at]);
-        let card = file_card(&files[at], pastes[at].as_deref(), size, lines, ("user-file", ix * 100 + at), theme);
-        named(file_chip(card, ("user-file-chip", ix * 100 + at)), move || name)
+        let card = view_passages::sent_card(&files[at], ("user-file", ix * 100 + at), theme)
+            .unwrap_or_else(|| file_card(&files[at], pastes[at].as_deref(), size, lines, ("user-file", ix * 100 + at), theme));
+        // A quote of an earlier Thread shows that Thread at the passage when it is pressed (or taken by Tab and pressed by Return).
+        let chip = view_passages::quote_door(file_chip(card, ("user-file-chip", ix * 100 + at)), &files[at], ix * 100 + at, view, cx, theme);
+        named(chip, move || name)
     });
     // A picture that stands alone, with no words, is its row of thumbnails and no box (his A909a), in the room that the padding of a box gave, and nothing to
     // press (a message of words is pressed to be edited, and there are no words to edit).

@@ -361,6 +361,8 @@ mod thread_authors_three;
 mod hit_light;
 mod ask_attach;
 mod at_thread;
+mod at_passages;
+mod quote_source;
 mod side;
 mod banner_answer;
 mod banner_continue;
