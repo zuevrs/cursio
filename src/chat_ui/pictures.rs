@@ -169,7 +169,7 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, height: f32, theme: Them
     let (name, words) = (format!("chat-ask-{id}-pic-{at}"), format!("chat-ask-{id}-pic-{at}-unavailable"));
     let drawn = match source_of(picture) {
         Source::File(path) => Some(crate::picture_cache::source(path)),
-        Source::Data(uri) => data_parts(uri).and_then(|(format, base64)| data_image(format, base64)).map(ImageSource::Image),
+        Source::Data(uri) => data_parts(uri).and_then(|(format, base64)| data_image(format, base64)).map(|image| crate::picture_cache::source_of_bytes(&image)),
         Source::Nothing => None,
     };
     // Whether the picture turned out not to be one (the words stand in its place): such a tile has no menu.
@@ -471,7 +471,7 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme, door: &WeakEntity<ChatVie
             }
             _ => None,
         },
-        Held::Data(image) => Some((ImageSource::Image(image.clone()), pixels_of(&image.bytes), ThreadPicture::bytes(image.clone(), node.as_text()))),
+        Held::Data(image) => Some((crate::picture_cache::source_of_bytes(image), pixels_of(&image.bytes), ThreadPicture::bytes(image.clone(), node.as_text()))),
         Held::Remote(_) | Held::Refused => None,
     });
     // The name that a script knows it by comes from the words of the picture: where it stands in the Thread's text is where it stands in a

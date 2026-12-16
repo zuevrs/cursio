@@ -339,6 +339,8 @@ impl ChatView {
         let theme = self.theme;
         // Where the files that the words of the Thread name are looked for, for the chips of them (`file_chip`): the folder of an agent that works on this computer.
         file_chip::keep_root(cx.entity_id(), if self.local { self.agent_root(cx) } else { None });
+        // The pictures drawn from bytes (diagrams, pictures in an answer) that were not drawn for a while are given back, once this frame has noted the ones it draws.
+        crate::picture_cache::let_go_of_bytes_after_the_frame(window, cx);
         // This draw gives the platform the field's input handler, so a letter no longer has to be put in by hand (`letter_on_words`).
         self.letters_by_hand = false;
         // The key of the access menu is a wish for the chip of this frame only (`field_keys`).

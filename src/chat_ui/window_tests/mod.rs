@@ -1069,3 +1069,5 @@ mod photos_as_pictures;
 mod pin_scenes;
 // Option and a key that makes a letter of the layout (the `ó` of Option-O on an Irish keyboard) is the letter in the field, and the keys of the Thread that Option makes keep the signs of a US keyboard (`option_letters.rs`).
 mod option_letters;
+// A frame of a Thread gives back the pictures that were drawn from bytes a while ago and are over the room (`picture_cache/bytes.rs`).
+mod pictures_given_back;

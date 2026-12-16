@@ -12,7 +12,7 @@ use super::picture_menu::{Of, ThreadPicture};
 use super::picture_viewer::{BAR_H, bar_room};
 use super::pictures::{self, Prose};
 use super::*;
-use gpui_kit::{ImageSource, ObjectFit, ScrollStrategy, StyledImage as _, UniformListScrollHandle, img, uniform_list};
+use gpui_kit::{ObjectFit, ScrollStrategy, StyledImage as _, UniformListScrollHandle, img, uniform_list};
 use std::cell::Cell;
 use std::rc::Rc;
 use crate::design::{Form, Lit, Shaped};
@@ -267,7 +267,7 @@ fn tile(picture: &ThreadPicture, at: usize, lit: bool, theme: Theme, this: &Enti
     let faint = theme.text_faint;
     let source = match &picture.of {
         Of::File(path) => crate::picture_cache::source(path.clone()),
-        Of::Bytes(image) => ImageSource::Image(image.clone()),
+        Of::Bytes(image) => crate::picture_cache::source_of_bytes(image),
     };
     let gone = move || div().size_full().flex().items_center().justify_center().child(glyph(assets::FILE_IMAGE, crate::controls::ICON, faint)).into_any_element();
     let face = div()

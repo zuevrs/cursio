@@ -13,7 +13,7 @@
 //! the picture's bytes are the same each frame, so the window's image cache holds on to what it rasterised.
 
 use super::*;
-use gpui_kit::{Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _, img};
+use gpui_kit::{Image, ImageFormat, ObjectFit, StyledImage as _, img};
 use std::fmt::Write as _;
 use crate::design::{Form, Shaped};
 
@@ -954,7 +954,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
 fn figure_view(figure: &Figure, kind: Visual, id: usize, theme: Theme) -> AnyElement {
     let (width, height) = fit(figure.width, figure.height);
     let dim = dim(theme);
-    let picture = img(ImageSource::Image(figure.image.clone()))
+    let picture = img(crate::picture_cache::source_of_bytes(&figure.image))
         .size_full()
         .object_fit(ObjectFit::Contain)
         .with_fallback(move || div().size_full().flex().items_center().justify_center().text_size(px(THREAD_META)).text_color(dim).child(tr!("The picture could not be drawn")).into_any_element());

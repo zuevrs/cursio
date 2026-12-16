@@ -647,6 +647,11 @@ pub(crate) fn bled_bytes(pixels: &[u8], width: usize, height: usize) -> Option<V
 
 mod frames;
 
+mod bytes;
+pub use bytes::{let_go_of_bytes_after_the_frame, source_of_bytes};
+#[cfg(test)]
+pub(crate) use bytes::{ROOM_OF_BYTES, let_go_of_bytes, noted, start_over};
+
 #[cfg(test)]
 mod tests;
 
@@ -673,6 +678,12 @@ mod bleed_window_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod same_layer_tests;
+
+#[cfg(test)]
+mod bytes_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod bytes_window_tests;
 
 // The textures that a pane's pictures give back as the store lets go of them (they were asked in the tests of `term_images`).
 #[cfg(all(test, feature = "offscreen"))]
