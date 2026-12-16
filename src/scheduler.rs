@@ -258,6 +258,19 @@ struct Slot {
     github_trouble: Option<&'static str>,
     /// Its times are the clock's of this computer: it names no zone, and its time is one of a day (`at`, a calendar). The zone is looked at again as the computer's changes (`follow_zone`).
     local: bool,
+    /// A moment that this engine told done (it ran, was made up, or came too late): its time is gone for good. The history cannot always say so after a correction of the clock, for a run that
+    /// went on at the correction began before the moment by the clock that was put right (`put_back`), so a clock that is put back across it, or a zone that is taken up, asks this and not the history.
+    used: bool,
+}
+
+impl Slot {
+    /// When it is due from `now`, as `first_due` has it, except that a moment that this engine began has nothing to come.
+    fn due_again(&self, runs: &[Run], now: Unix, remember: bool) -> Option<Unix> {
+        if self.used {
+            return None;
+        }
+        first_due(runs, &self.spec, &self.zone, &self.schedule, now, remember)
+    }
 }
 
 fn same(a: &ScheduleConfig, b: &ScheduleConfig) -> bool {
@@ -454,18 +467,18 @@ impl Engine {
                 .slots
                 .iter_mut()
                 .find(|slot| same(&slot.schedule, schedule))
-                .map(|slot| (slot.due, slot.queued.take(), slot.changed.take(), slot.github_trouble.take()));
-            let (due, queued, changed, github_trouble) = match carried {
+                .map(|slot| (slot.due, slot.used, slot.queued.take(), slot.changed.take(), slot.github_trouble.take()));
+            let (due, used, queued, changed, github_trouble) = match carried {
                 Some(carried) => carried,
                 None => {
                     if !remember && schedule.enabled {
                         save_armed(&schedule.name, now);
                     }
-                    (first_due(&self.runs, &spec, &zone, schedule, now, remember), None, None, None)
+                    (first_due(&self.runs, &spec, &zone, schedule, now, remember), false, None, None, None)
                 }
             };
             let local = schedule.tz.as_deref().is_none_or(|tz| tz.trim().is_empty()) && matches!(spec, Spec::At(_) | Spec::Once { .. });
-            slots.push(Slot { schedule: schedule.clone(), spec, zone, due, queued, changed, github_trouble, local });
+            slots.push(Slot { schedule: schedule.clone(), spec, zone, due, queued, changed, github_trouble, local, used });
         }
         self.config = config;
         self.slots = slots;
@@ -473,11 +486,12 @@ impl Engine {
         chains.retain(|name, _| slots.iter().any(|slot| slot.schedule.name == *name && slot.queued.is_some()));
     }
 
-    /// Arms every schedule from `now`, as a new config arms them: a moment that has run (`once_ran`) is not armed again, for the clock that is put back
-    /// across it would otherwise find it ahead and start it a second time.
+    /// Arms every schedule from `now`, as a new config arms them: a moment that has run is not armed again, for the clock that is put back
+    /// across it would otherwise find it ahead and start it a second time. The entry's key and the history say so (`once_ran`), and so does the engine's own word (`Slot::used`)
+    /// where the history cannot: the run of the moment that went on was taken back with the clock (`put_back`), to before the moment.
     fn rearm(&mut self, now: Unix) {
         for slot in &mut self.slots {
-            slot.due = first_due(&self.runs, &slot.spec, &slot.zone, &slot.schedule, now, false);
+            slot.due = slot.due_again(&self.runs, now, false);
             slot.changed = None;
         }
         self.looked = now - LOOK_EVERY;
@@ -499,7 +513,7 @@ impl Engine {
         let here = Zone::local();
         for slot in self.slots.iter_mut().filter(|slot| slot.local && slot.zone != here) {
             slot.zone = here.clone();
-            slot.due = first_due(&self.runs, &slot.spec, &slot.zone, &slot.schedule, now, matches!(slot.spec, Spec::Once { .. }));
+            slot.due = slot.due_again(&self.runs, now, matches!(slot.spec, Spec::Once { .. }));
         }
     }
 
@@ -862,6 +876,7 @@ impl Engine {
             // A moment has only this one time: whatever comes of it (a run, a run that was made up, or one that was too late and is only told),
             // the entry is done, and no start of the server makes it again.
             if matches!(slot.spec, Spec::Once { .. }) {
+                slot.used = true;
                 self.finished.push((name.clone(), slot.schedule.when.clone()));
             }
             if late > limit {
