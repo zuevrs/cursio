@@ -288,6 +288,20 @@ impl AskField {
         cx.notify();
     }
 
+    /// A paste into the line that takes a secret: it is one line, so the breaks of the words that were copied are not part of it (`field::pasted`: the line end of a Windows file is two of them, and the
+    /// library takes out only one). Whether this key was this one's: any other paste is the library's own.
+    pub(super) fn paste_secret(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.secret {
+            return false;
+        }
+        let line = crate::field::pasted(words, true);
+        if line == words {
+            return false;
+        }
+        self.type_text(&line, window, cx);
+        true
+    }
+
     /// What the field says while it is empty: the agent's own words for the row. Nothing is redrawn when they are the same as they were.
     pub(super) fn set_placeholder(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         if words.is_empty() || self.placeholder == words {
@@ -751,7 +765,7 @@ impl ChatView {
             }))
             // A picture that is pasted in the field of a card that takes files is a file of the answer; words are the field's own, but for the hidden characters that they carry.
             .capture_action(cx.listener(|this, _: &Paste, window, cx| {
-                if this.ask_paste_picture(window, cx) || this.ask_paste_cleaned(window, cx) {
+                if this.ask_paste_picture(window, cx) || this.ask_paste_cleaned(window, cx) || this.ask_paste_secret(window, cx) {
                     cx.stop_propagation();
                 }
             }))

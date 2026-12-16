@@ -165,3 +165,33 @@ fn what_is_typed_in_one_line_is_not_carried_to_the_other_and_a_paste_keeps_no_br
         })
         .unwrap();
 }
+
+#[gpui_kit::test]
+fn a_secret_that_is_pasted_with_the_line_end_of_the_file_it_was_copied_from_is_the_secret_and_nothing_more(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), asks(31, "Enter your GitHub token", true)]);
+    handle
+        .update(cx, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                window.focus(&view.focus, cx);
+                view.ask_sync(window, cx);
+            });
+            let _ = drawn_at(window, cx, 700.0);
+            assert!(view.read(cx).ask.field.read(cx).focus.is_focused(window), "the masked line has the keyboard");
+        })
+        .unwrap();
+    for (name, pasted) in [("a Windows line end", format!("{SECRET}\r\n")), ("a line end", format!("{SECRET}\n")), ("a Mac line end of old", format!("{SECRET}\r"))] {
+        handle
+            .update(cx, |_, window, cx| {
+                view.update(cx, |view, cx| view.ask.field.update(cx, |field, cx| field.fill("", window, cx)));
+                cx.write_to_clipboard(ClipboardItem::new_string(pasted.clone()));
+                window.press(&crate::testkit::chords::secondary("v"), cx);
+            })
+            .unwrap();
+        handle
+            .update(cx, |_, window, cx| {
+                let _ = drawn_at(window, cx, 700.0);
+                assert_eq!(view.read(cx).ask.field.read(cx).text(), SECRET, "{name}: the secret that was pasted has no break after it");
+            })
+            .unwrap();
+    }
+}

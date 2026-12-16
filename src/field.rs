@@ -9,7 +9,7 @@ use crate::whole_letters::WholeLetters as _;
 use crate::theme::Theme;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Paste};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
@@ -34,6 +34,8 @@ pub struct Field {
     /// Where the keyboard is when it is in the field.
     pub focus: FocusHandle,
     input: Entity<InputState>,
+    /// Whether the line hides what it holds (`secret`): a paste of it keeps every letter and loses only its line breaks (`pasted`).
+    secret: bool,
     /// What is said, as the last change left it, so that it can be read
     /// without a window and as a string slice.
     text: String,
@@ -119,6 +121,7 @@ impl Field {
         Field {
             focus,
             input,
+            secret: masked,
             text: String::new(),
             theme,
             font_size,
@@ -212,6 +215,23 @@ impl Field {
         cx.notify();
     }
 
+    /// A paste is a line (`pasted`): the library's own paste of a line takes out the line feed and leaves the carriage return of a Windows line end in the text, and it runs the lines of a page
+    /// together into one word. Whether this key was this one's: words with no line break in them are the library's own paste, and a paste of nothing but breaks changes nothing.
+    fn paste_line(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(words) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+            return false;
+        };
+        let line = pasted(&words, self.secret);
+        if line == words {
+            return false;
+        }
+        if !line.is_empty() {
+            self.input.update(cx, |input, cx| input.replace(line, window, cx));
+            self.changed(cx);
+        }
+        true
+    }
+
     /// Selects the text, so that typing replaces it.
     pub fn select_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |input, cx| input.select_all(window, cx));
@@ -283,6 +303,16 @@ fn clean(text: &str) -> String {
         .collect()
 }
 
+/// What a paste puts into a line: each run of line breaks (`\r\n`, `\n`, `\r`) is one space, and a break at either end of the words is none, because a copied line comes with its end. A secret has
+/// none of its breaks and nothing in their place, as a space would be a letter of it. Words with no break in them come back as they were.
+pub(crate) fn pasted(text: &str, secret: bool) -> String {
+    let is_break = |ch: char| ch == '\r' || ch == '\n';
+    if secret {
+        return text.chars().filter(|ch| !is_break(*ch)).collect();
+    }
+    text.split(is_break).filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
 impl Render for Field {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
@@ -299,6 +329,12 @@ impl Render for Field {
             .text_size(size)
             .text_color(theme.text)
             .key_context("Field")
+            // The paste of a line with breaks in it is made one line before the library's own paste would keep what it leaves (`paste_line`).
+            .capture_action(cx.listener(|this, _: &Paste, window, cx| {
+                if this.paste_line(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             // Backspace, Delete, Left and Right take a whole letter where it is made of several chars (`whole_letters`).
             .whole_letters_of_line(&self.input)
             .child(
@@ -350,3 +386,6 @@ mod keys_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod composition_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod paste_tests;

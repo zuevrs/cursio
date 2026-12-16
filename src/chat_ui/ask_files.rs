@@ -126,10 +126,26 @@ impl ChatView {
             return false;
         }
         let item = cx.read_from_clipboard();
+        // Weighed before anything is made of it, as the field of a message weighs a picture (`paste_picture`): one over the most that an answer takes is refused in the card's own line, and is not copied,
+        // hashed and written to the disk to be refused after.
+        if item.as_ref().and_then(picture_size_on).is_some_and(|size| size > answer_files::MOST_BYTES) {
+            self.ask.files.said = answer_files::refusal_line(&[answer_files::Refused::TooLarge { name: tr!("Pasted image").to_string() }]);
+            cx.notify();
+            return true;
+        }
         let Some(picture) = item.as_ref().and_then(picture_on) else { return false };
         let Ok(path) = keep_picture(&picture, &pasted_dir()) else { return false };
         self.ask_attach(&[path], cx);
         true
+    }
+
+    /// ⌘V with words on the clipboard while the line for a secret has the keyboard: the line breaks of a copy are not part of the secret (`AskField::paste_secret`). Whether the key was this one's.
+    pub(super) fn ask_paste_secret(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.ask.draft.sent || self.ask_now(cx).is_none() || !self.ask.field.read(cx).focus.is_focused(window) {
+            return false;
+        }
+        let Some(words) = cx.read_from_clipboard().and_then(|item| item.text()) else { return false };
+        self.ask.field.update(cx, |field, cx| field.paste_secret(&words, window, cx))
     }
 
     /// ⌘V with words on the clipboard that carry hidden characters (`graphemes::without_tags`) while the card's field has the keyboard: the words are typed into the field without them, and ONE

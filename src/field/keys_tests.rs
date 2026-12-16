@@ -22,7 +22,7 @@ impl Render for Lines {
 }
 
 /// A window of two lines, the keyboard in the first.
-fn lines_window(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Field>, Entity<Field>) {
+pub(super) fn lines_window(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Field>, Entity<Field>) {
     let guard = crate::probe::lock_window();
     let (handle, first, second) = cx.update(|cx| {
         gpui_kit::init(cx);
@@ -61,11 +61,11 @@ fn put(cx: &mut TestAppContext, handle: AnyWindowHandle, line: &Entity<Field>, t
 }
 
 /// What the library holds in the line, tab characters and all.
-fn held(cx: &mut TestAppContext, line: &Entity<Field>) -> String {
+pub(super) fn held(cx: &mut TestAppContext, line: &Entity<Field>) -> String {
     cx.update(|cx| line.read(cx).input.read(cx).value().to_string())
 }
 
-fn caret(cx: &mut TestAppContext, line: &Entity<Field>) -> usize {
+pub(super) fn caret(cx: &mut TestAppContext, line: &Entity<Field>) -> usize {
     cx.update(|cx| line.read(cx).input.read(cx).cursor())
 }
 

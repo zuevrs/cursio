@@ -168,3 +168,28 @@ fn a_picture_that_is_pasted_in_the_field_is_a_file_of_the_answer_and_words_are_p
         assert!(drawn.contains_key("chat-ask-file-0"), "{:?}", names_with(&drawn, "chat-ask"));
     });
 }
+
+#[gpui_kit::test]
+fn a_picture_over_the_most_that_an_answer_takes_is_refused_before_a_file_is_written_for_it(cx: &mut TestAppContext) {
+    // A size that no other picture of a test has, so that a file of it in the folder of pasted pictures is this paste's.
+    let size = crate::answer_files::MOST_BYTES + 3;
+    let (_guard, handle, _terminal, view) = asked(cx, question(true, true, None));
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| view.ask_act(Act::Row(2), window, cx));
+        drawn_at(window, cx, 900.0);
+        let mut bytes = vec![0x89, b'P', b'N', b'G'];
+        bytes.resize(size as usize, 7);
+        cx.write_to_clipboard(ClipboardItem::new_image(&gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, bytes)));
+    })
+    .unwrap();
+    dispatch_then_read(cx, handle, Box::new(Paste), |_, cx| {
+        assert!(view.read(cx).ask.files.paths().is_empty(), "a picture that is too large is no file of the answer");
+        assert!(view.read(cx).ask.files.said().is_some(), "and the card says why");
+    });
+    let written = std::fs::read_dir(crate::kept_pictures::pasted_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| entry.metadata().is_ok_and(|meta| meta.len() == size));
+    assert!(!written, "nothing was written to the disk for a picture that was going to be refused");
+}
