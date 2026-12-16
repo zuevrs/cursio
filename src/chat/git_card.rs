@@ -200,13 +200,24 @@ impl ChatLog {
         let mut changed = false;
         let mut seen: Vec<String> = Vec::new();
         for at in (0..self.items.len()).rev() {
-            let did = {
-                let Item::Git(row) = &mut self.items[at] else { continue };
-                let GitRow::Turn(card) = &mut **row else { continue };
+            // A card is given to `change` as a copy and put back where it differs. The rows remember each place that they hand out to be changed, and the window asks every card for news
+            // at each frame while a turn goes on under a pull request: handing out the rows themselves would tell every reader of them (the find that is reading, the list) that the
+            // whole Thread changed, each time, though no row did.
+            let (edited, did) = {
+                let Item::Git(row) = &self.items[at] else { continue };
+                let GitRow::Turn(card) = &**row else { continue };
                 let newest = !seen.contains(&card.root);
                 seen.push(card.root.clone());
-                change(card, newest)
+                let mut edited = card.clone();
+                let did = change(&mut edited, newest);
+                ((edited != *card).then_some(edited), did)
             };
+            if let Some(edited) = edited
+                && let Item::Git(row) = &mut self.items[at]
+                && let GitRow::Turn(card) = &mut **row
+            {
+                *card = edited;
+            }
             if did {
                 self.touch(at);
                 changed = true;
@@ -262,16 +273,25 @@ impl ChatLog {
     /// Hides the lines of how checks ended, or shows them again (the setting `thread_ci_lines`): a hidden line stays where it is, as a row of no height, so that no place of
     /// the log moves. True where a line changed.
     pub fn hide_ci(&mut self, hidden: bool) -> bool {
-        let mut first = None;
-        for (at, item) in self.items.iter_mut().enumerate() {
-            let Item::Git(row) = item else { continue };
-            let GitRow::Ci(line) = &mut **row else { continue };
-            if line.hidden != hidden {
+        // The lines that are not as the setting wants them are found first, without handing the rows out to be changed: the window asks at each frame while a turn goes on under a pull
+        // request, and rows that are handed out are told to every reader of them as changed from the first one, whether a line changed or not.
+        let wrong: Vec<usize> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(at, item)| match item {
+                Item::Git(row) => matches!(&**row, GitRow::Ci(line) if line.hidden != hidden).then_some(at),
+                _ => None,
+            })
+            .collect();
+        for &at in &wrong {
+            if let Item::Git(row) = &mut self.items[at]
+                && let GitRow::Ci(line) = &mut **row
+            {
                 line.hidden = hidden;
-                first.get_or_insert(at);
             }
         }
-        let Some(at) = first else { return false };
+        let Some(&at) = wrong.first() else { return false };
         self.told += 1;
         self.touch(at);
         true

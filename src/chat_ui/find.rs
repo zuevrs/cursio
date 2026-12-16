@@ -1159,8 +1159,10 @@ fn item_sig(item: &Item) -> u64 {
             (11u8, failure.id.len(), failure.revision, failure.details.len(), failure.actions.len()).hash(&mut hasher);
             sample(&mut hasher, &failure.title);
         }
-        // What these say is nothing: a footer, a checkpoint, a line of git and a help card are no one's words.
-        Item::Footer { .. } | Item::Checkpoint { .. } | Item::Git(_) | Item::Help(_) => 8u8.hash(&mut hasher),
+        // A line of git is changed where it stands (a pull request comes, a push is refused or goes on, the line of checks is hidden or shown), and what it says is what the row is known by.
+        Item::Git(row) => (8u8, &**row).hash(&mut hasher),
+        // The others are made once and never changed where they stand.
+        Item::Footer { .. } | Item::Checkpoint { .. } | Item::Help(_) => 8u8.hash(&mut hasher),
     }
     // Never the signature of an item that was left out.
     hasher.finish() | 1
@@ -1635,3 +1637,5 @@ mod places_tests;
 mod hit_cost_tests;
 #[cfg(test)]
 mod slices_tests;
+#[cfg(test)]
+mod arrivals_tests;

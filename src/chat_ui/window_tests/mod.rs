@@ -782,6 +782,8 @@ mod calls_hidden;
 mod find_follows_rows;
 // The find of a Thread of some hundreds of rows is read in turns between the frames, and says what a find in one go says, whatever the agent said or changed in between; the words, the files and the place that is read stay (`find_go_on`).
 mod find_long_thread;
+// The find of a Thread that is read while the agent's words arrive in pieces: what it counts is what a plain search of the rows counts, whether the words are typed, taken back, told again or the bar is shut in between (`find_update`).
+mod find_arrivals;
 // A Thread's rows lie in a file while it is out of sight and unread, and come back whole where it is read: the same look, a scroll up to a filed row, the find of a word that only a filed row has (`chat::Rows`).
 mod rows_filed;
 // What the window made for the rows that are above the ones it builds (the blocks of their answers, their stops) is let go of when the built rows move on, and made again where those rows are asked for.
