@@ -560,6 +560,14 @@ pub(crate) fn save_claude_as(usage: &Path, told: &Limits, account: Option<&str>,
     write_private(&target, &saved_text(&kept, whose.as_deref()))
 }
 
+/// Keeps what Claude Code told as the reading of the login it ran on: `account` is the folder of the profile of the store that it ran on (the file says the folder's name), none for one that ran on no
+/// profile, the person's own login (it says `OWN_LOGIN`). A writer that knows where Claude Code ran (the status line, a Thread's engine with `account_folder`) comes through here; one that does not,
+/// through `save_claude`.
+pub(crate) fn save_claude_on(usage: &Path, told: &Limits, account: Option<&Path>, now: i64) -> std::io::Result<()> {
+    let whose = account.and_then(|dir| dir.file_name()).and_then(|name| name.to_str()).unwrap_or(OWN_LOGIN);
+    save_claude_as(usage, told, Some(whose), now)
+}
+
 /// The status line that the user had, when it is a command that can be run: Cursio's goes in its place (see
 /// `install`), and runs this inside its own so that the user's keeps drawing as it did. Not Cursio's own, which would
 /// be a loop.
@@ -851,9 +859,7 @@ pub fn statusline(input: &[u8], usage: &Path, account: Option<&Path>, now: i64) 
     let input = crate::os_fs::without_mark(input);
     let told = parse_claude_statusline(&String::from_utf8_lossy(input)).map(|limits| Limits { seen_at: now, ..limits });
     if let Some(told) = &told {
-        // The reading is a login's, and the file says which: a status line that ran on a profile of the store names it, and one that ran on none is the person's own login.
-        let whose = account.and_then(|dir| dir.file_name()).and_then(|name| name.to_str()).unwrap_or(OWN_LOGIN);
-        let _ = save_claude_as(usage, told, Some(whose), now);
+        let _ = save_claude_on(usage, told, account, now);
         // The page of the accounts reads the bars of an account from its own folder (`accounts::probe_profile_limits`), where a Thread puts them too.
         if let Some(account) = account {
             let _ = save_claude(account, told, now);

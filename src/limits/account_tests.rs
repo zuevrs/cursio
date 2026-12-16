@@ -94,6 +94,22 @@ fn a_writer_that_says_no_account_and_a_file_that_says_none_are_taken_for_each_ot
 }
 
 #[test]
+fn a_writer_that_knows_where_claude_code_ran_names_an_account_by_its_folder_and_the_own_login_by_none() {
+    let usage = folder("on");
+    let label = |usage: &Path| serde_json::from_str::<Value>(&fs::read_to_string(usage.join(CLAUDE_FILE)).unwrap()).unwrap().get("account").cloned();
+    let work = usage.join("claude").join("work");
+    save_claude_on(&usage, &five(30.0, NOW), Some(work.as_path()), NOW).unwrap();
+    assert_eq!(label(&usage), Some(json!("work")), "the folder of the profile is its name");
+    // The own login is no name that an account has: it takes the file whole from the account, and then puts its own readings together.
+    save_claude_on(&usage, &week(10.0, NOW + 5), None, NOW + 5).unwrap();
+    assert_eq!(chip(&usage, NOW + 5), Some((None, window(10.0, THREE_DAYS))));
+    assert_ne!(label(&usage), Some(json!("work")));
+    save_claude_on(&usage, &five(20.0, NOW + 9), None, NOW + 9).unwrap();
+    assert_eq!(chip(&usage, NOW + 9), Some((window(20.0, 2 * 3600), window(10.0, THREE_DAYS))));
+    let _ = fs::remove_dir_all(&usage);
+}
+
+#[test]
 fn what_a_file_says_of_whose_it_is_is_no_business_of_whoever_reads_the_windows() {
     let usage = folder("label");
     let told = both(23.9, 41.2, NOW);
