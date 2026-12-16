@@ -91,6 +91,13 @@ impl Watching {
     pub(super) fn wait_to_reveal(&mut self, machine: &str, pane: u32) {
         self.reveal = Some((machine.to_string(), pane));
     }
+
+    /// What waited for the Computer called `machine` to be open is given up: it could not be reached, or the person closed it first. A choice or a press that is kept for the next time it is
+    /// reached would start a tab, or take the front, long after the person moved on.
+    pub(super) fn drop_waiting(&mut self, machine: &str) {
+        let _ = self.take_start(machine);
+        let _ = self.take_reveal(machine);
+    }
 }
 
 /// Runs Cursio on a computer with `args`, for no longer than `LIMIT`: what it printed, or why it could not be run.

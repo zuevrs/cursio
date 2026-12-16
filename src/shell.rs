@@ -1024,8 +1024,8 @@ impl Shell {
                 self.tell_reconnect(name, Reconnect::Connected, cx);
             }
             Err(error) => {
-                // A choice that waited for this computer is not started in another place: the computer is shown as it is.
-                let _ = self.far.take_start(name);
+                // A choice that waited for this computer is not started in another place: the computer is shown as it is. Nor is a press on one of its agents kept for the next time it is reached.
+                self.far.drop_waiting(name);
                 let told = crate::remote::told(&error);
                 // Whether ssh has to ask a person something (a login, a host key never trusted): the menu of the computer's heading offers the line to type then (b3339).
                 let by_hand = crate::remote::needs_of(&told).is_some_and(crate::remote::Needs::asks_by_hand);
@@ -1166,6 +1166,8 @@ impl Shell {
             return;
         }
         let Some(name) = self.list.get(ix).map(|machine| machine.name.clone()) else { return };
+        // A choice or a press that waited for it to be reached is given up with it, and is not made good when it is opened for another reason.
+        self.far.drop_waiting(&name);
         self.drop_machine(ix, window, cx);
         self.tell_reconnect(&name, Reconnect::Closed, cx);
     }

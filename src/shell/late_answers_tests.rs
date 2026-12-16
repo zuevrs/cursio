@@ -107,6 +107,27 @@ fn window_of(cx: &mut TestAppContext, o: &Opened, name: &str) -> gpui_kit::Entit
     })
 }
 
+/// The choice of a cell as the window of this Mac tells it, aimed at the Computer called `name` (`Shell::start_on`).
+fn start(cx: &mut TestAppContext, o: &Opened, name: &str, id: &str) {
+    let start = PageStart { id: id.to_string(), folder: None, words: String::new() };
+    o.handle.update(cx, |_, window, cx| o.shell.update(cx, |shell, cx| shell.start_on(name, start, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// A press on an agent of the Computer called `name` on the rail, while it is not open: the pane waits for it (`Shell::reveal_when_open`).
+fn press_on_agent(cx: &mut TestAppContext, o: &Opened, name: &str, pane: u32) {
+    o.shell.update(cx, |shell, _| shell.far.wait_to_reveal(name, pane));
+}
+
+/// How many tabs the window of the Computer at `ix` has.
+fn tabs_of(cx: &mut TestAppContext, o: &Opened, ix: usize) -> usize {
+    let workspace = o.shell.read_with(cx, |shell, _| match &shell.list[ix].slot {
+        Slot::Ready { workspace, .. } => workspace.clone(),
+        _ => panic!("computer {ix} is not open"),
+    });
+    cx.update(|cx| workspace.update(cx, |workspace, cx| workspace.far_tabs(cx)).len())
+}
+
 #[gpui_kit::test]
 fn a_computer_that_answers_after_the_person_went_on_to_another_opens_behind_it_and_leaves_the_front_alone(cx: &mut TestAppContext) {
     let o = opened(cx, None);
@@ -173,4 +194,36 @@ fn a_refusal_from_one_computer_leaves_another_that_is_open_as_it_was(cx: &mut Te
     assert_eq!((state_of(cx, &o, "alpha"), state_of(cx, &o, "beta")), ("failed", "open"));
     assert_eq!(window_of(cx, &o, "beta"), before, "beta's window is the one it had");
     assert_eq!(front(cx, &o), 0, "this Mac is still in front");
+}
+
+#[gpui_kit::test]
+fn what_waited_for_a_computer_is_dropped_when_the_person_closes_it_before_it_answers(cx: &mut TestAppContext) {
+    let o = opened(cx, None);
+    asked(cx, &o, "plain-box");
+    answered(cx, &o, "plain-box", true);
+    let base = tabs_of(cx, &o, 1);
+    // A choice aimed at a Computer that is being reached waits for it, and so does the press on one of its agents on the rail.
+    asked(cx, &o, "slow-box");
+    start(cx, &o, "slow-box", "terminal");
+    press_on_agent(cx, &o, "slow-box", 7);
+    // The person lets go of it before it answers, and goes back to this Mac.
+    close(cx, &o, 2);
+    go_to(cx, &o, 0);
+    // It is opened again later, for no such reason: it opens with what it opens with, and the person is where they were.
+    asked(cx, &o, "slow-box");
+    answered(cx, &o, "slow-box", true);
+    assert_eq!(tabs_of(cx, &o, 2), base, "no tab is made for a choice that was given up with the Computer");
+    assert_eq!(front(cx, &o), 0, "and no press from before takes the front");
+}
+
+#[gpui_kit::test]
+fn a_press_on_an_agent_that_waited_for_a_computer_that_failed_is_not_kept_for_when_it_is_reached_later(cx: &mut TestAppContext) {
+    let o = opened(cx, None);
+    asked(cx, &o, "alpha");
+    press_on_agent(cx, &o, "alpha", 7);
+    answered(cx, &o, "alpha", false);
+    assert_eq!((state_of(cx, &o, "alpha"), front(cx, &o)), ("failed", 0));
+    // It is reached later, by a retry of the person's: the press of before is no word of this one.
+    answered(cx, &o, "alpha", true);
+    assert_eq!(front(cx, &o), 0, "the Computer opens behind the window that the person is in");
 }
