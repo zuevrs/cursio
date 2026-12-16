@@ -1727,7 +1727,8 @@ impl Session {
         *lock(&self.shared.reads) = words.iter().map(|word| word.to_string()).collect();
     }
 
-    /// A closed stand-in session with `server_id` and `panes` already running on it, for testing `Workspace::restore`.
+    /// A closed stand-in session with `server_id` and `panes` already running on it, for testing `Workspace::restore`. Being closed it keeps no pane that is registered with it (`register`) and
+    /// tells none of them anything, so a test that needs a pane to hear what the session says opens it first (`session_sends_wire_tests::open_stand_in`).
     #[cfg(all(test, feature = "offscreen"))]
     pub fn from_panes_for_test(server_id: u64, panes: Vec<PaneInfo>) -> Session {
         let first_free = panes
