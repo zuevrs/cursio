@@ -576,7 +576,7 @@ pub fn belongs_to(project: &Path, cwd: &Path) -> bool {
     contains(project, cwd) || copy_name_in(project, cwd).is_some()
 }
 
-/// A path as it is said to a person: the home folder is `~`.
+/// A path as it is said to a person: the home folder is `~`. A share or a device of Windows is said as it is written, and no disk is asked about it (`below_home_by_links`).
 pub fn shown(path: &Path, home: Option<&Path>) -> String {
     if let Some(home) = home {
         if let Ok(rest) = path.strip_prefix(home) {
@@ -592,11 +592,17 @@ pub fn shown(path: &Path, home: Option<&Path>) -> String {
 /// What lies below the home folder when the links of `path` and of `home` are followed, for a path that is not below it as it is spelled (`/private/var/..` for `/var/..`, a drive that is mapped). Where the path is a folder
 /// of a project that is on a disk that does not answer, the thread that draws the window must not wait for the links: the disk is asked once, on a thread of its own and for a blink (`os_fs::asked_in_time`), and what it says is
 /// kept, so that the rows of a list ask it no more at each frame. A path that the disk has not answered for is said as it is spelled, and asked about again the next time.
+///
+/// A share or a device of Windows (`os_fs::is_far`) is not asked about at all, unless the home folder is on that share itself (`os_fs::is_far_from`): to ask the disk about one is to go to the network, with the name of the person
+/// and a hash of the password, for each row of a list and, while the share did not answer in time, at each frame again. It is said as it is written, as it was whenever the share did not answer.
 fn below_home_by_links(path: &Path, home: &Path) -> Option<PathBuf> {
     type Told = std::collections::HashMap<(PathBuf, PathBuf), Option<PathBuf>>;
     /// The most answers that are kept: a list of projects is a few dozen, and when the notes are full they begin again.
     const TOLD_MOST: usize = 512;
     static TOLD: std::sync::OnceLock<std::sync::Mutex<Told>> = std::sync::OnceLock::new();
+    if crate::os_fs::is_far_from(path, Some(home)) {
+        return None;
+    }
     let told = || TOLD.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let key = (path.to_path_buf(), home.to_path_buf());
     if let Some(known) = told().get(&key) {
@@ -1564,6 +1570,10 @@ mod one_line_tests;
 // The path of a project as it is said and taken back, whatever its drive, share, letters and length (Windows).
 #[cfg(test)]
 mod path_forms_tests;
+
+// What the label of a project asks of the disk, counted: a folder of this computer once, a share or a device of Windows not at all.
+#[cfg(test)]
+mod shown_probe_tests;
 
 // What to say beside the name of a project that another project of the list is called as well.
 mod apart;

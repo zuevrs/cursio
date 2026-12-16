@@ -948,6 +948,11 @@ pub fn without_mark(line: &[u8]) -> &[u8] {
 /// file was told `access denied` for a folder that was never its own. The caller that cannot find the real path goes by the path it has.
 /// A Unix says what it always said.
 pub fn canonicalize(path: &Path) -> io::Result<PathBuf> {
+    // A test that counts what is asked of the disk (`testkit::disk_watch`) is told here, and a share it watches is not asked.
+    #[cfg(test)]
+    if let Some(answer) = crate::testkit::disk_watch::meet(path) {
+        return answer;
+    }
     let real = std::fs::canonicalize(path)?;
     #[cfg(windows)]
     if is_a_deleted_name(&real) {
