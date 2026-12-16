@@ -252,12 +252,14 @@ pub fn look_at(frame: &DraftFrame, screen: &str, columns: usize, cursor: Option<
 }
 
 /// What the field says once the words of the screen are added: the field's own stay as they were and the screen's follow on a new line. The words
-/// that the field already ends with are not added a second time (the same trip made twice).
+/// that the field already ends with are not added a second time (the same trip made twice). "Ends with" is meant in whole lines (`ends_with_lines`),
+/// never in letters: the end of a word is not the word (`metadata` ends in the letters of `data`, `импорт` in those of `порт`), so words that only
+/// end as the field's last line does are still added after it, and none are dropped for looking like the end of another word.
 pub fn joined(field: &str, screen: &str) -> String {
     if field.trim().is_empty() {
         return screen.to_string();
     }
-    if field.trim_end().ends_with(screen.trim()) {
+    if ends_with_lines(field, screen) {
         return field.to_string();
     }
     let mut text = field.to_string();
@@ -266,6 +268,14 @@ pub fn joined(field: &str, screen: &str) -> String {
     }
     text.push_str(screen);
     text
+}
+
+/// Whether the last lines of `field` are the lines of `words`, each one whole. The blank lines that end the field are not lines of it, and the spaces
+/// that end a line are not words (the text of an agent's screen has none). A line that only ends in the letters of a longer one is another line.
+/// No words at all are always there.
+fn ends_with_lines(field: &str, words: &str) -> bool {
+    let mut lines = field.trim_end().lines().rev();
+    words.trim().lines().rev().all(|line| lines.next().is_some_and(|mine| mine.trim_end() == line.trim_end()))
 }
 
 /// The marks that the first row of an agent's own box begins with, over every card that has a frame, each once (`❯` is Claude Code's and omp's). Only

@@ -64,6 +64,14 @@ fn a_computer_or_a_session_with_no_word_in_it_is_none() {
 }
 
 #[test]
+fn a_target_tells_the_session_it_is_in_and_none_where_it_is_not_known() {
+    assert_eq!(here(3).session(), None);
+    assert_eq!(thread(here(3), "s-1").session(), Some("s-1"));
+    assert_eq!(here(3).in_thread(Some("")).session(), None, "a word with nothing in it is no session");
+    assert_eq!(thread(here(3), "s-1").in_thread(None).session(), None);
+}
+
+#[test]
 fn a_card_with_no_reply_has_no_target() {
     assert!(Target::of(&agent(None, 1, "Codex"), None).is_some());
     let mut outside = agent(None, 2, "Codex");

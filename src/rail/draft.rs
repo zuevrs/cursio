@@ -9,6 +9,8 @@
 //!   called. A server that is started again counts from the start, which is why the pane alone is not trusted once the Thread is known;
 //! * the Thread: the session the agent has told (`Terminal::session`). A program that begins again says none for a moment, so an unknown session fits any, and
 //!   one that is known is not forgotten on the way; two sessions that are known and differ are two Threads, and a reply is never carried from one to the other.
+//!   A handoff to a composer reads it more strictly (`hand_over::transfer`): words for a Thread that is known go to a composer that tells that very Thread, and
+//!   not to one that tells none, which may be the next Thread of the pane.
 //!
 //! The name an agent goes by (`Agent::title`) is none of these: two agents can be called alike, and one agent is called differently as it works. It is not
 //! in a `Target` at all, so that nothing can lean on it.
@@ -57,6 +59,11 @@ impl Target {
     pub fn in_thread(mut self, session: Option<&str>) -> Target {
         self.thread = session.filter(|session| !session.is_empty()).map(str::to_string);
         self
+    }
+
+    /// The session that the Thread has told, where it is known.
+    pub fn session(&self) -> Option<&str> {
+        self.thread.as_deref()
     }
 
     /// The same pane of the same computer, whatever Thread it is in now.

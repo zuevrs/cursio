@@ -229,8 +229,10 @@ fn a_composer_that_is_not_the_one_is_turned_away_and_the_handoff_waits_for_the_r
     ] {
         assert_eq!(desk.claim(&handoff, &at, "", None), Err(Refused::Elsewhere), "{what}");
     }
-    let unsure = Target::new(Some("studio"), 3);
-    assert!(desk.claim(&handoff, &unsure, "", None).is_ok(), "a composer that does not say its session fits: the pane is the one");
+    // Mended to the new fact: a composer that tells no session used to be taken for the Thread ("the pane is the one"), and is not now, since it may be the
+    // next Thread of the pane. The composer that tells the Thread the words are for is the one that takes them (more in the tests of the next section).
+    assert_eq!(desk.claim(&handoff, &unsure(), "", None), Err(Refused::Elsewhere), "a composer that tells no session is not the Thread the words are for");
+    assert!(desk.claim(&handoff, &target(), "", None).is_ok(), "and the one that tells it is");
 }
 
 #[test]
@@ -429,6 +431,117 @@ fn the_memory_of_handoffs_that_are_over_is_short_and_an_old_ticket_is_still_refu
     }
     assert!(desk.handoffs.over.len() <= MOST_OVER);
     assert!(desk.claim(&first, &t, "", None).is_err(), "it is forgotten, and refused all the same");
+}
+
+// ---- the Thread the words are for: a pause in what the composer tells does not change it ---------------------------------------------------------------------------
+
+/// The pane of the studio as its composer says it while the program in it begins again: no session told, for a moment.
+fn unsure() -> Target {
+    Target::new(Some("studio"), 3)
+}
+
+/// The same pane in the Thread whose session is `session`.
+fn in_thread(session: &str) -> Target {
+    Target::new(Some("studio"), 3).in_thread(Some(session))
+}
+
+#[test]
+fn words_for_a_known_thread_are_not_given_to_a_composer_that_tells_no_session() {
+    let mut desk = Desk::new();
+    let handoff = desk.offer(&in_thread("a"), said("for Thread a")).unwrap();
+    assert_eq!(desk.claim(&handoff, &unsure(), "", None), Err(Refused::Elsewhere), "it may be the next Thread of the pane, which has not told yet");
+    desk.fail(&handoff);
+    assert_eq!(desk.drafts.recall(&in_thread("a")), Some(said("for Thread a")), "the reply is in the card as it was");
+    assert_eq!(desk.confirm(&handoff), Confirmed::Stale, "a word that it got there after all is not believed");
+}
+
+#[test]
+fn a_pane_that_goes_from_one_thread_through_none_to_another_is_not_given_the_reply_of_the_first() {
+    let mut desk = Desk::new();
+    let handoff = desk.offer(&in_thread("a"), said("for Thread a")).unwrap();
+    // What the composer of the pane tells, in the order the pane goes through: a, none (the program begins again), b.
+    assert_eq!(desk.claim(&handoff, &unsure(), "", None), Err(Refused::Elsewhere), "none is not Thread a");
+    assert_eq!(desk.claim(&handoff, &in_thread("b"), "", None), Err(Refused::Elsewhere), "and what speaks next is another Thread");
+    assert_eq!(desk.drafts.recall(&in_thread("b")), None, "Thread b has nothing of it");
+    let back = desk.claim(&handoff, &in_thread("a"), "", None);
+    assert_eq!(back, Ok(Landing::Fill(Words { text: "for Thread a".into(), caret: 12 })), "Thread a is still the one the words wait for");
+    assert_eq!(desk.confirm(&handoff), Confirmed::Cleared);
+}
+
+#[test]
+fn a_choice_made_after_the_thread_changed_does_not_put_the_reply_in_the_field_of_the_new_one() {
+    let mut desk = Desk::new();
+    let handoff = desk.offer(&in_thread("a"), said("for Thread a")).unwrap();
+    assert_eq!(desk.claim(&handoff, &in_thread("a"), "mine", None), Ok(Landing::Ask), "the field of Thread a has words: the person is asked");
+    // While the question is on the card the pane goes to Thread b, through a moment of none, and the person chooses: the field is b's now.
+    let mut theirs = Composer::holding("what b has", &["b.png"]);
+    let before = theirs.clone();
+    for at in [unsure(), in_thread("b")] {
+        let claimed = desk.claim(&handoff, &at, &theirs.text, Some(Choice::Append));
+        assert_eq!(claimed, Err(Refused::Elsewhere));
+        if let Ok(landing) = claimed {
+            theirs.take(&landing);
+        }
+    }
+    assert_eq!(theirs, before, "the field of the new Thread and its files are as they were, and nothing was sent");
+    desk.fail(&handoff);
+    assert_eq!(desk.drafts.recall(&in_thread("a")), Some(said("for Thread a")), "the reply is in the card as it was");
+    assert_eq!(desk.drafts.recall(&in_thread("b")), None);
+}
+
+#[test]
+fn a_reply_offered_with_no_thread_known_fills_the_first_composer_that_tells_its_session() {
+    // The first Thread of a pane has no session until it has begun: the card and the store say none, and the reply is for the Thread that tells one.
+    let mut desk = Desk::new();
+    let handoff = desk.offer(&unsure(), said("written before the first message")).unwrap();
+    let elsewhere = Target::new(Some("studio"), 4).in_thread(Some("x"));
+    assert_eq!(desk.claim(&handoff, &elsewhere, "", None), Err(Refused::Elsewhere), "another pane is not the one, whatever it tells");
+    let mut composer = Composer::default();
+    let landing = desk.claim(&handoff, &in_thread("s"), &composer.text, None).expect("a Thread that tells its session is the one");
+    assert!(composer.take(&landing));
+    assert_eq!(desk.confirm(&handoff), Confirmed::Cleared);
+    assert_eq!(composer.text, "written before the first message");
+    assert!(composer.sent.is_empty());
+}
+
+#[test]
+fn a_reply_offered_with_no_thread_known_is_for_the_first_thread_that_tells_one_and_for_no_other_after_it() {
+    let mut desk = Desk::new();
+    let handoff = desk.offer(&unsure(), said("written before the first message")).unwrap();
+    assert_eq!(desk.claim(&handoff, &unsure(), "mine", None), Ok(Landing::Ask), "a composer that tells none is the pane's: the Thread is not known yet");
+    assert_eq!(desk.claim(&handoff, &in_thread("s"), "mine", None), Ok(Landing::Ask), "the first that tells its session is the Thread");
+    for (what, at) in [("none again", unsure()), ("another Thread", in_thread("t"))] {
+        assert_eq!(desk.claim(&handoff, &at, "mine", Some(Choice::Append)), Err(Refused::Elsewhere), "{what}: from then on it is for Thread s only");
+    }
+    let Ok(Landing::Append(words)) = desk.claim(&handoff, &in_thread("s"), "mine", Some(Choice::Append)) else { panic!("Thread s takes it") };
+    assert_eq!(words.text, "mine\n\nwritten before the first message");
+    assert_eq!(desk.confirm(&handoff), Confirmed::Cleared);
+}
+
+#[test]
+fn an_offer_by_a_card_that_says_no_session_is_not_given_to_a_composer_that_says_none_either() {
+    let mut desk = Desk::new();
+    desk.drafts.keep(&in_thread("s"), said("written in s"));
+    // The card says none when the reply is offered, and the store knows the Thread the words were written in.
+    let handoff = desk.offer(&unsure(), said("written in s")).unwrap();
+    assert_eq!(desk.claim(&handoff, &unsure(), "", None), Err(Refused::Elsewhere), "the words are for Thread s, and a composer that tells none may not be it");
+    assert!(desk.claim(&handoff, &in_thread("s"), "", None).is_ok());
+}
+
+#[test]
+fn a_choice_for_a_handoff_that_a_later_offer_overtook_is_turned_away_and_leaves_the_later_one_alone() {
+    let mut desk = Desk::new();
+    let a = in_thread("a");
+    let first = desk.offer(&a, said("first")).unwrap();
+    assert_eq!(desk.claim(&first, &a, "mine", None), Ok(Landing::Ask));
+    // The arrow of the card is pressed again before the person chooses: the second offer makes the first void.
+    let second = desk.offer(&a, said("first and more")).unwrap();
+    assert_eq!(desk.claim(&first, &a, "mine", Some(Choice::Append)), Err(Refused::Closed), "the choice is for a question that is gone");
+    desk.fail(&first);
+    assert_eq!(desk.confirm(&first), Confirmed::Stale);
+    let Ok(Landing::Append(words)) = desk.claim(&second, &a, "mine", Some(Choice::Append)) else { panic!("the second goes through") };
+    assert_eq!(words.text, "mine\n\nfirst and more", "what the later offer holds is what arrives, once");
+    assert_eq!(desk.confirm(&second), Confirmed::Cleared);
 }
 
 // ---- flows with nothing real in them ------------------------------------------------------------------------------------------------------------------------------

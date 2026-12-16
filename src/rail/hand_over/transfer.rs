@@ -9,7 +9,9 @@
 //! 2. `claim`: the Thread's composer is there (its pane is shown; a computer that had to be opened is open) and says which Thread it is and what its field holds.
 //!    The answer is what to put in the field (`Landing`), or, when the field has words of its own, that the person is to be asked: adding the reply after them or
 //!    leaving it where it is are the two choices, and neither throws a word away. A handoff is claimed once: a second claim (a second click, a second event) is
-//!    turned away, so the words are never put in twice. The composer of another Thread, another pane or another computer is turned away too.
+//!    turned away, so the words are never put in twice. The composer of another Thread, another pane or another computer is turned away too, and so is one that tells
+//!    no Thread when the words are for one that is known: a program that begins again says none for a moment, and it may be a new Thread when it speaks.
+//!    Words that were offered while no Thread was known are for the first composer that tells one, and for that Thread from then on.
 //! 3. `confirm`: the composer says the words are in. Only now is the reply let go of in the store, and only if the person did not type on in the card meanwhile.
 //!    `fail` is the other end: the words did not get there (the pane went, the computer could not be reached) or the person let go of the choice. The reply is
 //!    still in the store as it was, and the card has it, so that nothing needs to be typed again; a second try is a new offer, which the person makes, never one
@@ -90,7 +92,8 @@ pub enum Refused {
     Closed,
     /// It is being taken now: the words were put in a field and the composer has not said so yet.
     Underway,
-    /// The composer is not the one the words are for: another computer, another pane, or a Thread that is not told to be the same. The handoff is as it was.
+    /// The composer is not the one the words are for: another computer, another pane, or another Thread (another session, or none told where the words are for
+    /// a Thread that is known). The handoff is as it was.
     Elsewhere,
     /// A ticket that these handoffs never gave.
     Unknown,
@@ -137,6 +140,28 @@ struct Flight {
     revision: u64,
     /// The words were handed to a field (`claim`) and the composer has not said they are in.
     taken: bool,
+    /// The Thread that the first composer to tell its session said it was, for words that were offered while none was known (`target` says none). It is kept
+    /// apart from `target`, which is the words' place in the store and does not change.
+    identified: Option<String>,
+}
+
+impl Flight {
+    /// The Thread the words are for, where it is known: the one they were written in, or else the one that the first composer to tell it said.
+    fn thread(&self) -> Option<&str> {
+        self.target.session().or(self.identified.as_deref())
+    }
+
+    /// Whether the composer at `at` is the one the words are for: the same pane of the same computer, and where the Thread is known, that very Thread. A composer
+    /// that tells no session is not taken for it then, since it may be another Thread that has not told yet. Where no Thread is known, any composer of the pane is
+    /// the one, and the first that tells its session is how the Thread is known from then on.
+    fn is_for(&self, at: &Target) -> bool {
+        self.target.same_agent(at)
+            && match (self.thread(), at.session()) {
+                (Some(mine), Some(theirs)) => mine == theirs,
+                (Some(_), None) => false,
+                (None, _) => true,
+            }
+    }
 }
 
 /// The handoffs of a window. There is at most one under way for each agent: a later offer of the same card overtakes the one before it, so that a click that
@@ -179,7 +204,7 @@ impl Handoffs {
         }
         drafts.pin(target);
         self.issued += 1;
-        self.open.push(Flight { number: self.issued, target: target.clone(), reply, revision, taken: false });
+        self.open.push(Flight { number: self.issued, target: target.clone(), reply, revision, taken: false, identified: None });
         Some(Handoff(Ticket { shelf: self.shelf, number: self.issued }))
     }
 
@@ -196,11 +221,14 @@ impl Handoffs {
     ) -> Result<Landing, Refused> {
         let ix = self.open_at(handoff)?;
         let flight = &mut self.open[ix];
-        if !flight.target.same_thread(at) {
+        if !flight.is_for(at) {
             return Err(Refused::Elsewhere);
         }
         if flight.taken {
             return Err(Refused::Underway);
+        }
+        if flight.thread().is_none() {
+            flight.identified = at.session().map(str::to_string);
         }
         let landing = land(&flight.reply, field, choice);
         match landing {

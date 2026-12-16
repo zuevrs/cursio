@@ -290,6 +290,84 @@ fn the_same_words_are_not_added_twice() {
     assert_eq!(joined("from the screen", "from the screen"), "from the screen");
 }
 
+#[test]
+fn words_that_only_end_in_the_letters_of_the_fields_last_word_are_still_added() {
+    // The end of a word is not the word: the field's last word ends in the letters of the screen's, and the screen's must not be dropped for it.
+    let import = "\u{41f}\u{440}\u{43e}\u{432}\u{435}\u{440}\u{44c} \u{438}\u{43c}\u{43f}\u{43e}\u{440}\u{442}"; // "Проверь импорт"
+    let port = "\u{43f}\u{43e}\u{440}\u{442}"; // "порт"
+    assert_eq!(joined(import, port), format!("{import}\n{port}"));
+    assert_eq!(joined("metadata", "data"), "metadata\ndata");
+    assert_eq!(joined("see the metadata", "data"), "see the metadata\ndata");
+    assert_eq!(joined("a-b", "b"), "a-b\nb", "a hyphen is no break between lines");
+    // Not even a whole last word is a repeated line: only a line is.
+    assert_eq!(joined("fix it", "it"), "fix it\nit");
+}
+
+#[test]
+fn only_whole_lines_that_the_field_ends_with_are_not_added_again() {
+    assert_eq!(joined("x\na\nb", "a\nb"), "x\na\nb", "both lines of a screen of two are there");
+    assert_eq!(joined("one\n\ntwo", "one\n\ntwo"), "one\n\ntwo", "and a blank line between them is a line of theirs");
+    assert_eq!(joined("x\na\nb\n\n", "a\nb"), "x\na\nb\n\n", "the blank lines that end the field are not its lines");
+    assert_eq!(joined("x\na  \nb ", "a\nb"), "x\na  \nb ", "the spaces that end a line are not words");
+    assert_eq!(joined("x\r\na\r\nb\r\n", "a\nb"), "x\r\na\r\nb\r\n", "a line that a Windows break ends is that line");
+    // Each of these has the screen's last line and not the whole of what comes before it, so the screen is added.
+    assert_eq!(joined("xa\nb", "a\nb"), "xa\nb\na\nb", "the first line of the screen is only the end of a longer line");
+    assert_eq!(joined("a\nxb", "a\nb"), "a\nxb\na\nb", "the last line of the screen is only the end of a longer line");
+    assert_eq!(joined("b", "a\nb"), "b\na\nb", "the field has one line where the screen has two");
+    assert_eq!(joined("a\n\nb", "a\nb"), "a\n\nb\na\nb", "a blank line stands between them in the field and not in the screen");
+}
+
+#[test]
+fn the_same_trip_made_again_changes_nothing_after_the_first() {
+    let import = "\u{41f}\u{440}\u{43e}\u{432}\u{435}\u{440}\u{44c} \u{438}\u{43c}\u{43f}\u{43e}\u{440}\u{442}"; // "Проверь импорт"
+    let port = "\u{43f}\u{43e}\u{440}\u{442}"; // "порт"
+    for (field, screen) in [
+        ("", "from the screen"),
+        ("what was here", "from the screen"),
+        ("metadata", "data"),
+        (import, port),
+        ("x\na", "a\nb"),
+        ("a", "a\na"),
+        ("see\n", "one\n\ntwo"),
+        ("\n\nlate\n", "line one\nline two"),
+    ] {
+        let once = joined(field, screen);
+        assert!(once.ends_with(screen), "what the field says ends with the screen's words: {field:?} then {screen:?}");
+        assert_eq!(joined(&once, screen), once, "a second trip with the same words is no new words: {field:?} then {screen:?}");
+        assert_eq!(joined(&joined(&once, screen), screen), once, "nor is a third: {field:?} then {screen:?}");
+    }
+}
+
+#[test]
+fn no_field_and_screen_lose_words_or_have_them_twice() {
+    // Pieces that make the end of one word the other's, whole lines, blank lines and spaces and breaks at the end of a line turn up often.
+    let pieces = ["a", "b", "ab", "\u{43f}\u{43e}\u{440}\u{442}", "\u{438}\u{43c}\u{43f}\u{43e}\u{440}\u{442}", " ", "  ", "\n", "\n\n", "\r\n"];
+    let mut state = 0x2545_f491_u32;
+    let text = |state: &mut u32, most: usize| {
+        let mut made = String::new();
+        for _ in 0..(1 + *state as usize % most) {
+            *state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            made.push_str(pieces[(*state >> 16) as usize % pieces.len()]);
+        }
+        made
+    };
+    for _ in 0..3000 {
+        let field = text(&mut state, 8);
+        // The words of a screen come trimmed (`look_at`).
+        let screen = text(&mut state, 6).trim().to_string();
+        let once = joined(&field, &screen);
+        if field.trim().is_empty() {
+            assert_eq!(once, screen, "an empty field takes the screen as it is: {field:?} then {screen:?}");
+        } else {
+            assert!(once.starts_with(&field), "what the field held is never changed: {field:?} then {screen:?} gave {once:?}");
+        }
+        let wanted: Vec<&str> = screen.lines().map(str::trim_end).collect();
+        let said: Vec<&str> = once.trim_end().lines().map(str::trim_end).collect();
+        assert!(said.ends_with(&wanted), "every line of the screen is there, whole, at the end: {field:?} then {screen:?} gave {once:?}");
+        assert_eq!(joined(&once, &screen), once, "a second trip with the same words is no new words: {field:?} then {screen:?}");
+    }
+}
+
 // ---- the cards -----------------------------------------------------------------------------------------------------------------------
 
 #[test]
