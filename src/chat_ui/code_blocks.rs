@@ -560,7 +560,15 @@ pub(super) fn hash_of<T: Hash + ?Sized>(value: &T) -> u64 {
 /// comes, and the standard hasher (SipHash, about a gigabyte and a half in a second) spent a tenth of the window's
 /// thread on one that had grown to a few hundred kilobytes. This one reads thirty-two bytes a step, in four runs
 /// that do not wait for one another, and a byte that changes anywhere in the words changes it.
+#[cfg(test)]
 pub(super) fn words_hash(text: &str, hold: bool, long: bool) -> u64 {
+    let (held, done) = words_hashes(text, long);
+    if hold { held } else { done }
+}
+
+/// `words_hash` for an answer that is being written and for one that is done, in this order. They differ in the last step only, so one read of the words makes both: the mark of an answer
+/// that stops being written is known as the mark of the same words, with no second read.
+pub(super) fn words_hashes(text: &str, long: bool) -> (u64, u64) {
     const FIRST: u64 = 0x9E37_79B9_7F4A_7C15;
     const SECOND: u64 = 0xC2B2_AE3D_27D4_EB4F;
     let fold = |run: u64, word: u64| {
@@ -584,8 +592,8 @@ pub(super) fn words_hash(text: &str, hold: bool, long: bool) -> u64 {
     }
     let mut mark = runs[0] ^ runs[1].rotate_left(13) ^ runs[2].rotate_left(29) ^ runs[3].rotate_left(43);
     mark = fold(mark, last);
-    mark = fold(mark, ((text.len() as u64) << 2) | (u64::from(hold) << 1) | u64::from(long));
-    mark
+    let with_state = |hold: bool| fold(mark, ((text.len() as u64) << 2) | (u64::from(hold) << 1) | u64::from(long));
+    (with_state(true), with_state(false))
 }
 
 /// How many rows the paragraphs of `words` are at the least: one for each, and a paragraph of more than a piece (`MOST_PIECE`) is as many as
@@ -702,6 +710,49 @@ fn finish_cached_said(
     entry
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The tools that count what a big message costs turn this on to have the cut of an answer that stops being written made again, as it was before it was spared (`cut_that_holds`), in the
+    /// same binary and the same run as the cost with the sparing. Nothing else does. A window is one thread.
+    pub(super) static NO_REUSE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the tools ask for no sparing (`NO_REUSE`).
+#[cfg(test)]
+fn spares_nothing() -> bool {
+    NO_REUSE.with(std::cell::Cell::get)
+}
+
+#[cfg(not(test))]
+fn spares_nothing() -> bool {
+    false
+}
+
+/// Whether being written or not changes nothing in the cut of these words: no mark is open at their end for `mend_stream` to close, no line of marks that would be half the end of a block of
+/// code is the last, and no last line begins with an angle bracket that may open a call (`printed_call::parts`). Then `blocks_held` is given the same words and the same answer in either state.
+fn holds_nothing_back(text: &str) -> bool {
+    let last = &text[text.rfind('\n').map_or(0, |at| at + 1)..];
+    (!text.contains('<') || !last.contains('<')) && without_half_a_fence(text).len() == text.len() && mend_stream::mend(text).is_none()
+}
+
+/// The entry of the answer of item `ix` made for these words when it was in the other state (being written, or done), as the entry for the state that it is in now: the words are the very ones
+/// (`hashes` are their marks for the two states, `held` is the state asked for) and `holds_nothing_back`, so the cut that stands is the cut that the words make now. An answer that stops being
+/// written when its turn ends or is stopped has the same words as the last time it was cut, and an answer of five megabytes took a tenth of a second to cut them again for it.
+fn cut_that_holds(cache: &RefCell<HashMap<usize, CachedSaid>>, ix: usize, text: &str, (held, long): (bool, bool), hashes: (u64, u64)) -> Option<CachedSaid> {
+    if spares_nothing() {
+        return None;
+    }
+    let before = cache.borrow().get(&ix).filter(|before| before.held != held && before.long == long && before.len == text.len()).cloned()?;
+    let then = if before.held { hashes.0 } else { hashes.1 };
+    if before.hash != then || !holds_nothing_back(text) {
+        return None;
+    }
+    let hash = if held { hashes.0 } else { hashes.1 };
+    let entry = CachedSaid { held, hash, first_cut_of: None, first_hit: Default::default(), places: Default::default(), ..before };
+    cache.borrow_mut().insert(ix, entry.clone());
+    Some(entry)
+}
+
 pub(super) fn ensure_split_said(cache: &impl SaidStore, ix: usize, text: &str) -> Option<CachedSaid> {
     // The answer that is being written is cut into blocks as far as it is in view, and no further (`reveal`). Whether it is cut into a row for each is for the whole of it: an answer that
     // is longer than a row holds is in rows from its second block on, and not from the step of the pace that takes what is in view over `SPLIT_BYTES`, which took all that the step added in
@@ -715,9 +766,13 @@ pub(super) fn ensure_split_said(cache: &impl SaidStore, ix: usize, text: &str) -
     }
     let len = text.len();
     reading(len);
-    let hash = words_hash(text, hold, long);
+    let hashes = words_hashes(text, long);
+    let hash = if hold { hashes.0 } else { hashes.1 };
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
         return found.split.then(|| found.clone());
+    }
+    if let Some(same) = cut_that_holds(cache, ix, text, (hold, long), hashes) {
+        return same.split.then_some(same);
     }
     let mended = if hold { mend_stream::mend(text) } else { None };
     let raw = blocks_held(mended.as_deref().unwrap_or(text), hold);
@@ -737,9 +792,13 @@ pub(super) fn ensure_said(cache: &impl SaidStore, ix: usize, text: &str) -> Cach
     let cache = cache.map();
     let len = text.len();
     reading(len);
-    let hash = words_hash(text, hold, long);
+    let hashes = words_hashes(text, long);
+    let hash = if hold { hashes.0 } else { hashes.1 };
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
         return found.clone();
+    }
+    if let Some(same) = cut_that_holds(cache, ix, text, (hold, long), hashes) {
+        return same;
     }
     // The answer that is still being said may stop inside a mark: the view is given the text with the marks that are open closed (b2042). The cache is keyed by
     // the text as it is, and what is stored is never this.
@@ -1075,6 +1134,12 @@ pub(super) fn blocks_held(text: &str, hold: bool) -> Vec<Block> {
 /// fence has marks short of the end, and lost the line again at the last (b4776). A last line that has an end, and one that has anything but the mark in it, stay as they are.
 fn without_half_a_fence(text: &str) -> &str {
     let (head, last) = text.split_at(text.rfind('\n').map_or(0, |at| at + 1));
+    // Only a last line of nothing but one kind of mark, or of nothing but spaces, can be half a fence: for any other the lines before it are not read (a line with an end is not one, and the
+    // text is as it was). An answer of five megabytes was read line by line for it in each cut.
+    let marks = last.trim();
+    if last.is_empty() || !(marks.is_empty() || marks.chars().all(|ch| ch == '`') || marks.chars().all(|ch| ch == '~')) {
+        return text;
+    }
     let mut open: Option<String> = None;
     for line in head.lines() {
         open = match open {
@@ -1131,15 +1196,20 @@ fn words_blocks_in(text: &str, depth: usize) -> Vec<Block> {
     out
 }
 
+/// The lines that are gathered, from the first that has anything in it to the last, as a block of words of their own; nothing when there is nothing but blank lines. The lines are put together
+/// once: the lines joined and then copied without their blank ends copied the words of a whole answer twice.
+fn flush_prose(prose: &mut Vec<std::borrow::Cow<str>>, out: &mut Vec<Block>) {
+    if prose.iter().any(|line| !line.trim().is_empty()) {
+        let first = prose.iter().position(|line| !line.is_empty()).unwrap_or(0);
+        let last = prose.iter().rposition(|line| !line.is_empty()).unwrap_or(0);
+        out.push(Block::Prose(prose[first..=last].join("\n")));
+    }
+    prose.clear();
+}
+
 /// The words of an answer with no fold in them, cut into blocks.
 fn plain_words_blocks(text: &str) -> Vec<Block> {
-    fn flush(prose: &mut Vec<std::borrow::Cow<str>>, out: &mut Vec<Block>) {
-        let joined = prose.join("\n");
-        if !joined.trim().is_empty() {
-            out.push(Block::Prose(joined.trim_matches('\n').to_string()));
-        }
-        prose.clear();
-    }
+    use self::flush_prose as flush;
     let mut out = Vec::new();
     let mut prose: Vec<std::borrow::Cow<str>> = Vec::new();
     let mended = with_leading_pipes(text);
@@ -2654,3 +2724,7 @@ fn fold_view(
 mod hostile_tests;
 #[cfg(test)]
 mod sites_tests;
+#[cfg(test)]
+pub(super) mod cut_costs_tests;
+#[cfg(test)]
+mod cut_reuse_tests;

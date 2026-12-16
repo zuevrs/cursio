@@ -34,6 +34,7 @@ use std::time::{Duration, Instant};
 
 mod across;
 mod early;
+mod kind;
 mod link_word;
 mod reset;
 mod sends;
@@ -1169,7 +1170,7 @@ impl Terminal {
         // A Thread that rests and is told something that is not its beat is the one whose agent is never let go of for being quiet (`workspace::asleep_watch`): the log says what it was told, by the
         // kind of the telling and nothing of what it said.
         if log::log_enabled!(log::Level::Info) && self.chat.as_ref().is_some_and(|log| log.ready && !log.over && log.working.is_none()) && !matches!(event, chat::Event::Beat) {
-            let kind: String = format!("{event:?}").chars().take_while(|ch| ch.is_alphanumeric()).collect();
+            let kind = kind::of(&event);
             info!("thread of {}: told {kind} while it rested", self.chat.as_ref().map_or("", |log| log.who.as_str()));
         }
         self.heard_chat = true;
@@ -1992,6 +1993,13 @@ impl Terminal {
         for event in events {
             self.hear_chat(&serde_json::to_string(event).expect("an event is JSON"), cx);
         }
+    }
+
+    /// What the pane's pump does with a batch of the conversation as the wire tells it (`handle_events`): each event is decoded and applied, and the one notice that ends the batch sets the list
+    /// and what follows (the observer of the Thread), as it does for a person's window. For the tools that count what a big message costs.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn hears_batch(&mut self, frames: Vec<String>, cx: &mut Context<Self>) {
+        self.handle_events(frames.into_iter().map(Incoming::Chat).collect(), cx);
     }
 
     /// What the server says is in the front of the pane now, for the tests of what the window does when the program of a conversation ends.

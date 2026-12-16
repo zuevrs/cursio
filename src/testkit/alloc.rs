@@ -21,13 +21,26 @@ thread_local! {
     static ASKED: Cell<u64> = const { Cell::new(0) };
     /// How many requests this thread has made, of any size (`asked_in` takes the difference).
     static REQUESTS: Cell<u64> = const { Cell::new(0) };
+    /// The sizes of the requests of half a megabyte and more that this thread made, in a ring, and how many there were (`big_asked_in`).
+    static BIG: [Cell<usize>; BIG_KEPT] = const { [const { Cell::new(0) }; BIG_KEPT] };
+    static BIG_COUNT: Cell<usize> = const { Cell::new(0) };
     /// The part of the work that this thread is in (`phase`, `switch`).
     static IN: Cell<u8> = const { Cell::new(0) };
     /// What each part has asked for, as its bytes and the number of its requests (`asked_by_phase` takes the difference).
     static BY_PHASE: [Cell<(u64, u64)>; PHASES] = const { [const { Cell::new((0, 0)) }; PHASES] };
 }
 
+/// How many sizes of big requests are kept (the last ones: a ring), and from which size a request is big: a copy of a text, or a text that grew, and not of a line.
+const BIG_KEPT: usize = 64;
+const BIG_FROM: usize = 512 * 1024;
+
 fn ask(size: usize) {
+    if size >= BIG_FROM {
+        BIG_COUNT.with(|count| {
+            BIG.with(|big| big[count.get() % BIG_KEPT].set(size));
+            count.set(count.get() + 1);
+        });
+    }
     ASKED.with(|asked| asked.set(asked.get().wrapping_add(size as u64)));
     REQUESTS.with(|requests| requests.set(requests.get().wrapping_add(1)));
     let at = IN.with(Cell::get) as usize;
@@ -111,6 +124,16 @@ pub fn asked_by<T>(work: impl FnOnce() -> T) -> (T, u64) {
     let began = ASKED.with(Cell::get);
     let out = work();
     (out, ASKED.with(Cell::get).wrapping_sub(began))
+}
+
+/// What `work` gave, and the sizes of the requests of half a megabyte and more that it made, in order (the last `BIG_KEPT` of them): the copies of a text and the growth of one, which a count
+/// of all requests hides among the small ones.
+pub fn big_asked_in<T>(work: impl FnOnce() -> T) -> (T, Vec<usize>) {
+    let began = BIG_COUNT.with(Cell::get);
+    let out = work();
+    let ended = BIG_COUNT.with(Cell::get);
+    let sizes = BIG.with(|big| (began.max(ended.saturating_sub(BIG_KEPT))..ended).map(|at| big[at % BIG_KEPT].get()).collect());
+    (out, sizes)
 }
 
 /// What a piece of work asked of the allocator: the bytes (`asked_by`) and how many requests made them, so that a thousand small strings and one large one are told apart.

@@ -1078,6 +1078,8 @@ mod open_rows_restart;
 mod field_follows_kit;
 // How long the window's thread is held by a Thread that holds a great deal: twenty thousand rows, five megabytes of one message, a table, a block of code, a tool's output (a tool for the tables).
 mod big_cases_hold;
+// How a very large message enters a Thread, stage by stage (a tool for the tables).
+mod large_message_intake;
 // A long answer is drawn row by row from the entry that the Thread made, and no row reads all of its words again.
 mod long_answer_draw;
 // `Restart agent`: the `/restart` line, and the door of the pill of a Thread whose server is gone, are the one press (`restart_agent.rs`).
