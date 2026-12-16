@@ -654,9 +654,13 @@ pub fn plain(path: &Path) -> PathBuf {
 /// The words of a real path of Windows without the `\\?\` that `canonicalize` puts in front of them: `\\?\C:\a` is `C:\a`, and
 /// `\\?\UNC\host\share\a` is `\\host\share\a`. None where the short spelling would not name the same place: a path that is of no drive and no
 /// share (a device, a volume by its number), one that has 248 letters or more, which a file cannot be made in by the short spelling, and
-/// one with a part that the short spelling reads otherwise (it ends in a dot or a space, or is a name that Windows keeps for a device).
+/// one with a part that the short spelling reads otherwise (it ends in a dot or a space, or is a name that Windows keeps for a device). The
+/// letters are counted as Windows counts them, in UTF-16 units: a letter outside the first plane of Unicode (an emoji, the rarer Chinese
+/// characters) is two, so a path of 130 of them is 260 long and not 130.
 #[cfg(any(windows, test))]
 fn plain_spelling(real: &str) -> Option<String> {
+    /// From this many UTF-16 units a folder cannot be made by its short spelling (`CreateDirectory`), and a file needs room in it besides: the path stays in the long one.
+    const LONG_FROM: usize = 248;
     let plain = match real.strip_prefix(r"\\?\UNC\") {
         Some(rest) => format!(r"\\{rest}"),
         None => {
@@ -669,7 +673,7 @@ fn plain_spelling(real: &str) -> Option<String> {
         }
     };
     // The first part is the drive (or nothing, before the name of a host), and is no name to be looked at.
-    let says_the_same = plain.chars().count() < 248 && plain.split('\\').skip(1).all(is_a_name_the_short_spelling_keeps);
+    let says_the_same = plain.encode_utf16().count() < LONG_FROM && plain.split('\\').skip(1).all(is_a_name_the_short_spelling_keeps);
     says_the_same.then_some(plain)
 }
 
@@ -1236,6 +1240,14 @@ mod note_tests;
 
 #[cfg(test)]
 mod their_file_tests;
+
+// Where the long spelling of a path is kept and where it is taken off, counted as Windows counts (`plain_spelling`).
+#[cfg(test)]
+mod long_names_tests;
+
+// Drives, shares and names told by their words alone (`place_key`, `inside_text`).
+#[cfg(test)]
+mod spelling_tests;
 
 #[cfg(test)]
 mod tests {

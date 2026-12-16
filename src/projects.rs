@@ -1561,6 +1561,10 @@ mod one_place;
 #[cfg(test)]
 mod one_line_tests;
 
+// The path of a project as it is said and taken back, whatever its drive, share, letters and length (Windows).
+#[cfg(test)]
+mod path_forms_tests;
+
 // What to say beside the name of a project that another project of the list is called as well.
 mod apart;
 // The lists of the window name projects with these; the plain build has no window, and so no one that takes them.
