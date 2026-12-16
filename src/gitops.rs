@@ -132,6 +132,8 @@ mod revert_line_ends_tests;
 #[cfg(test)]
 mod legacy_text_tests;
 #[cfg(test)]
+mod legacy_encodings_tests;
+#[cfg(test)]
 mod head_file_tests;
 #[cfg(test)]
 mod unhappy_repos2_tests;
