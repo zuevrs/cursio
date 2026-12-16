@@ -42,6 +42,11 @@ pub(super) fn spent_said(config: &crate::config::Config, kinds: &sessions::Kinds
     }
 }
 
+/// How old the figures of the block are, in the words of an age (`just now`, `5m ago`): they are counted from the files of the sessions, and a block that stays open does not count again by itself.
+pub(super) fn read_words(secs: u64) -> String {
+    tr_f!("Counted {when}", when = crate::elapsed::ago(secs))
+}
+
 /// What was used: the switch of the days, the figures, the money, the chart, the models and the folders. `place` is the computer they are of when it is not this one.
 pub(super) fn sections(subs: &Subs, spent: &Spent, config: &crate::config::Config, cx: &mut Context<super::SettingsView>, theme: Theme) -> Vec<AnyElement> {
     let spend = spent.of(subs.month);
@@ -49,6 +54,10 @@ pub(super) fn sections(subs: &Subs, spent: &Spent, config: &crate::config::Confi
     let said = |kinds: &sessions::Kinds| spent_said(config, kinds);
     let rows = super::models::model_rows_for_spend(spend);
     let mut out: Vec<AnyElement> = vec![caption(tr!("Used"), Some(period(subs.month, cx, theme)), theme).into_any_element()];
+    // When the figures were read: a person who has the page open for long, or whose computer was not reached since, is told how old they are.
+    if let Some(counted) = spent.counted {
+        out.push(note("card-usage-read-at", read_words(counted.elapsed().as_secs()), theme));
+    }
     out.push(
         div()
             .flex_none()

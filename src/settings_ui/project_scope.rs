@@ -177,10 +177,10 @@ impl SettingsView {
 
     /// Whether the page that is open shows the choice at its top: a project is there, the page has a row that may differ, and the window
     /// is not the compact card (a window of 560 x 360 keeps most of its height for the page: the choice would take 32 points of it, and a
-    /// choice that cannot be seen must not change what the page shows). On Agents it is the page for every agent that has the rows that
-    /// may differ (the agent a new Thread starts with, Undo): the page of one agent has none.
+    /// choice that cannot be seen must not change what the page shows). On Agents it is the two tabs that have the rows that may differ (the agent a new Thread starts with, on Connections, and
+    /// Undo, on Workers & access): the tab of one agent and the tab of the Thread have none.
     pub(super) fn shows_scope(&self) -> bool {
-        !self.yours.choices.is_empty() && self.page.has_project_rows() && !self.scope_hidden.get() && (self.page != Page::Agents || self.agent_page_for_all())
+        !self.yours.choices.is_empty() && self.page.has_project_rows() && !self.scope_hidden.get() && (self.page != Page::Agents || self.agent_page_scoped())
     }
 
     /// What the page reads of the settings that may differ: the project's values over the general ones where `This project` is chosen,
@@ -192,13 +192,11 @@ impl SettingsView {
         }
     }
 
-    /// The choice, if it is not the one that is made. `This project` opens the folds that hold a row that the project says otherwise than
-    /// the general settings do, as a page opened in it does (`open_what_is_set`): what the choice brings into view is not behind a line.
+    /// The choice, if it is not the one that is made.
     pub(super) fn choose_scope(&mut self, scope: Scope, cx: &mut Context<Self>) {
         if self.scope != scope && (scope == Scope::All || self.scoped().is_some()) {
             self.scope = scope;
             self.problem = None;
-            self.expanded_advanced.extend(self.project_groups(self.page));
             self.follow_on_projects();
             cx.notify();
         }
@@ -213,7 +211,6 @@ impl SettingsView {
         self.yours.scoped = Some(root);
         self.scope = Scope::This;
         self.problem = None;
-        self.expanded_advanced.extend(self.project_groups(self.page));
         self.follow_on_projects();
         cx.notify();
     }
@@ -237,28 +234,10 @@ impl SettingsView {
         self.fill_project_fields(window, cx);
     }
 
-    /// The groups of advanced settings of `page` that hold a row which the front project says otherwise than the general settings do, where
-    /// `This project` is on show: none anywhere else. The fold of a page is open when it holds something that was set (`advanced_set`, the
-    /// general settings' reason); this is the project's reason, so that a row that `This project` changed is never behind a shut fold.
-    pub(super) fn project_groups(&self, page: Page) -> Vec<&'static str> {
-        let Some(front) = self.scoped().filter(|_| self.in_project()) else { return Vec::new() };
-        let (here, general) = (self.config.for_folder(&front.root), self.config.general_view());
-        match page {
-            Page::Agents if catalogue_page::more::more_differs_here(&here, &general) => vec![ADVANCED_AGENTS],
-            _ => Vec::new(),
-        }
-    }
-
-    /// Every group of `page` that is open when the page is shown as it stands: the general settings' (`advanced_set`) and the front
-    /// project's where `This project` is on show.
+    /// Every group of `page` that is open when the page is shown as it stands: the general settings' (`advanced_set`). No fold of any page holds a row that a project says for itself (the row of the checkpoints
+    /// is on the tab Workers & access of the Agents page, drawn whenever the tab is), so `This project` has no reason of its own to open one.
     pub(super) fn groups_set(&self, page: Page) -> Vec<&'static str> {
-        let mut groups = advanced_set(page, &self.config, self.claude_limits);
-        for group in self.project_groups(page) {
-            if !groups.contains(&group) {
-                groups.push(group);
-            }
-        }
-        groups
+        advanced_set(page, &self.config, self.claude_limits)
     }
 
     /// The folder that the table of the project that `This project` is, is written under: the table that speaks for it already, as the file spells that, else its root.

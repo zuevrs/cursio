@@ -108,8 +108,12 @@ impl SettingsView {
             }
             Plan::Words => {
                 let hint = kind.map(|kind| limits_card::state_hint(who, kind)).unwrap_or_default();
+                // An agent that told windows which have all reset since is not one that was never read, and its numbers are not shown as used: the part says which it is.
+                let ever = limits::shown().of(who).is_some_and(|told| told.five_hour.is_some() || told.week.is_some() || told.month.is_some());
+                let over = (agent_card::told_of(said.is_some(), ever) == agent_card::Told::Over).then(|| tr!("Every window it told has reset since, so none is shown.").to_string());
                 // What the head says while the agent is asked, or why it could not be, is not said twice beside the line of what stands in the way.
-                let says: Vec<(String, Hsla)> = head.into_iter().filter(|words| *words != hint).chain([hint.clone()]).filter(|words| !words.is_empty()).map(|words| (words, theme.text_dim)).collect();
+                let says: Vec<(String, Hsla)> =
+                    head.into_iter().filter(|words| *words != hint).chain(over).chain([hint.clone()]).filter(|words| !words.is_empty()).map(|words| (words, theme.text_dim)).collect();
                 lines.push(self.cursio_line("agent-page-plan", tr!("Usage"), says, sign));
             }
             Plan::OwnScreen => lines.extend(self.more_usage_row(row, cx)),

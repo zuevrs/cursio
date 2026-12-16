@@ -40,6 +40,16 @@ pub(super) fn open_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: 
     drawn(cx, handle)
 }
 
+/// A tab of the Agents page pressed on the row of tabs as a person presses it, and drawn: the page is taken to its top first (the row goes up with the page). Nothing is done when the tab stands
+/// already; the agent that was selected stays selected. The rows that used to stand behind `More` are on the tabs Thread and Workers & access now, each in view.
+pub(super) fn open_tab(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, tab: crate::settings_ui::agent_card::Tab) -> Drawn {
+    if cx.update(|cx| view.read(cx).agent_page_selected().1) != tab {
+        super::agent_list::at_the_top(cx, handle);
+        click(cx, handle, &format!("agents-tab-{}", tab.word()));
+    }
+    drawn(cx, handle)
+}
+
 /// The page of this agent picked by a press on its row of the list, as a script does, and drawn: what the card that opened under a row held is on this page now. `id` is the catalogue's
 /// id of the agent. The list is drawn over the page of no agent only, so from the page of another agent the line back to it is pressed first.
 pub(super) fn open_panel(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, id: &str) -> Drawn {
@@ -76,42 +86,37 @@ fn mixed(cx: &mut TestAppContext, config: &Config, home: &std::path::Path) -> (W
     the_list(cx, config, agents.into_iter().zip(states).collect(), home)
 }
 
-/// What stands in the card of the page for every agent, by the name each control has: the note that agents are told, and whether they may start helpers. Mended to the new fact: they hold for
-/// every agent, so they are what the page says first and not behind `More`.
-const IN_CARD: [&str; 2] = ["tell-agents", "agents-may-start"];
+/// What stands on the tab Connections above `More`, by the name each control has: the agent that a new Thread starts with.
+const ON_CONNECTIONS: [&str; 1] = ["select-agents-default"];
 
-/// What is behind `More`, by the name each control has: the tab that an agent brings forward, the caps, Undo's checkpoints, the thoughts, the restart, an agent of your
-/// own, the programs that are followed and the ones the palette starts.
-const IN_MORE: [&str; 12] = [
-    "agents-may-focus",
-    "agent-levels-up",
-    "agent-each-up",
-    "keep-checkpoints",
-    "select-settings-thread-calls",
-    "resume-agents",
-    "catalogue-add",
-    "program-field",
-    "add-program",
-    "agent-name",
-    "agent-command",
-    "add-agent",
-];
+/// What is behind the fold of the tab Connections, by the name each control has: an agent of your own, the programs that are followed and the ones the palette starts.
+const IN_MORE: [&str; 6] = ["catalogue-add", "program-field", "add-program", "agent-name", "agent-command", "add-agent"];
+
+/// What stands on the tab Workers & access, in view, by the name each control has: the note that agents are told, whether they may start helpers, the tab an agent brings forward, the caps and Undo's
+/// checkpoints. Mended to the new fact: they hold for every agent, so they are on a tab of their own and not behind `More`.
+const ON_WORKERS: [&str; 6] = ["tell-agents", "agents-may-start", "agents-may-focus", "agent-levels-up", "agent-each-up", "keep-checkpoints"];
+
+/// What stands on the tab Thread, in view, by the name each control has: the thoughts and the restart.
+const ON_THREAD: [&str; 2] = ["select-settings-thread-calls", "resume-agents"];
 
 #[gpui_kit::test]
-fn more_is_shut_at_rest_holds_everything_that_is_not_about_one_agent_and_shuts_again(cx: &mut TestAppContext) {
+fn the_fold_of_the_connections_tab_is_shut_at_rest_holds_what_no_agent_owns_and_shuts_again(cx: &mut TestAppContext) {
     if !crate::testkit::links::allowed() { return; }
     let home = home_of("more");
     let (_guard, handle, view) = mixed(cx, &Config::default(), &home);
     let boxes = drawn(cx, handle);
-    // One line, named for the scripts `settings-advanced-agents` (the fold's probe was this before the page was calmed, and still is), under the card of the page for every agent.
+    // One line, named for the scripts `settings-advanced-agents` (the fold's probe was this before the page was calmed, and still is), under what stands on the tab.
     let line = boxes.at("settings-advanced-agents");
-    assert!(line.y > boxes.at("select-agents-default").y, "More is at the end of the page: {line:?}");
+    assert!(line.y > boxes.at("select-agents-default").y, "More is at the end of the tab: {line:?}");
     assert!(!said(cx, &view).contains("advanced open"), "{}", said(cx, &view));
-    for name in IN_CARD {
-        assert!(boxes.has(name) && boxes.at(name).y < line.y, "{name} is in the card above More");
+    for name in ON_CONNECTIONS {
+        assert!(boxes.has(name) && boxes.at(name).y < line.y, "{name} is above More");
     }
     for name in IN_MORE {
         assert!(!boxes.has(name), "{name} is behind More");
+    }
+    for name in ON_WORKERS.into_iter().chain(ON_THREAD) {
+        assert!(!boxes.has(name), "{name} is on another tab, not on Connections");
     }
     let boxes = open_more(cx, handle, &view);
     assert!(said(cx, &view).contains("  advanced open: agents\n"), "{}", said(cx, &view));
@@ -132,7 +137,7 @@ fn more_is_shut_at_rest_holds_everything_that_is_not_about_one_agent_and_shuts_a
 #[gpui_kit::test]
 fn the_carry_choice_is_whole_in_the_page_at_every_width(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
-    open_more(cx, handle, &view);
+    open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
     for width in [900.0, 700.0, 640.0, 600.0, 520.0] {
         super::welcome_settings::narrow(cx, handle, width, 900.0);
         let boxes = scrolled_to(cx, handle, &view, "settings-switch-carries-plan");
@@ -141,25 +146,25 @@ fn the_carry_choice_is_whole_in_the_page_at_every_width(cx: &mut TestAppContext)
     }
 }
 
-/// Each row that moved behind `More`, by what a person types and the title it is listed under.
-const SEARCHED: [(&str, &str, &str); 9] = [
-    ("bring tab", "Bring tab forward", "agents-may-focus"),
-    ("levels", "Worker depth", "agent-levels-up"),
-    ("at once", "Workers per agent", "agent-each-up"),
-    ("checkpoint", "Keep checkpoints", "keep-checkpoints"),
-    ("thinking", "Thread detail", "select-settings-thread-calls"),
-    ("carry on", "Resume agents", "resume-agents"),
-    ("own agent", "Add an agent\u{2026}", "catalogue-add"),
-    ("programs agents follow", "Extra agent programs", "program-field"),
-    ("palette", "Agents in the palette", "agent-command"),
+/// Each row that stands on a tab of its own, by what a person types, the title it is listed under, the control it is drawn with and the tab that a hit goes to.
+const SEARCHED_ON_A_TAB: [(&str, &str, &str, &str); 8] = [
+    ("session note", "Start note", "tell-agents", "workers"),
+    ("subagents", "Workers", "agents-may-start", "workers"),
+    ("bring tab", "Bring tab forward", "agents-may-focus", "workers"),
+    ("levels", "Worker depth", "agent-levels-up", "workers"),
+    ("at once", "Workers per agent", "agent-each-up", "workers"),
+    ("checkpoint", "Keep checkpoints", "keep-checkpoints", "workers"),
+    ("thinking", "Thread detail", "select-settings-thread-calls", "thread"),
+    ("carry on", "Resume agents", "resume-agents", "thread"),
 ];
 
-/// Each row of the card of the page for every agent, by what a person types and the title it is listed under.
-const SEARCHED_IN_THE_CARD: [(&str, &str, &str); 2] = [("session note", "Start note", "tell-agents"), ("subagents", "Workers", "agents-may-start")];
+/// Each row that stands behind the fold of the tab Connections, by what a person types and the title it is listed under.
+const SEARCHED: [(&str, &str, &str); 3] =
+    [("own agent", "Add an agent\u{2026}", "catalogue-add"), ("programs agents follow", "Extra agent programs", "program-field"), ("palette", "Agents in the palette", "agent-command")];
 
 #[gpui_kit::test]
-fn a_search_finds_each_row_of_the_card_for_every_agent_and_opens_no_fold_on_the_hit(cx: &mut TestAppContext) {
-    for (typed, title, probe) in SEARCHED_IN_THE_CARD {
+fn a_search_finds_each_row_of_a_tab_goes_to_that_tab_and_opens_no_fold_on_the_hit(cx: &mut TestAppContext) {
+    for (typed, title, probe, tab) in SEARCHED_ON_A_TAB {
         // Mended to the new fact (the harness opens `More` of Terminal and Appearance for a test that starts there): the search starts on General, where no fold is open, so the fold that the hit opens is the only one.
         let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
         let rows = found(cx, handle, &view, typed);
@@ -168,8 +173,8 @@ fn a_search_finds_each_row_of_the_card_for_every_agent_and_opens_no_fold_on_the_
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).unwrap();
         let boxes = drawn(cx, handle);
         let seen = said(cx, &view);
-        assert!(seen.contains("page: agents\n") && seen.contains("picked: everyone") && !seen.contains("advanced open"), "{typed:?}: {seen}");
-        assert!(boxes.has(probe), "{typed:?}: {probe} is drawn in the card of the page for every agent");
+        assert!(seen.contains("page: agents\n") && seen.contains(&format!("agent tab: {tab} |")) && !seen.contains("advanced open"), "{typed:?}: {seen}");
+        assert!(boxes.has(probe), "{typed:?}: {probe} is drawn on the tab {tab}");
     }
 }
 
@@ -185,6 +190,7 @@ fn a_search_finds_each_row_behind_more_and_opens_the_fold_on_the_hit(cx: &mut Te
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).unwrap();
         let boxes = drawn(cx, handle);
         assert!(said(cx, &view).contains("page: agents\n") && said(cx, &view).contains("  advanced open: agents\n"), "{typed:?}: {}", said(cx, &view));
+        assert!(said(cx, &view).contains("agent tab: connections |"), "{typed:?}: the fold is on the tab Connections: {}", said(cx, &view));
         assert!(boxes.has(probe), "{typed:?}: {probe} is drawn after the hit opened More");
     }
 }
@@ -224,6 +230,11 @@ fn the_door_that_adds_an_agent_and_the_door_that_teaches_agents_open_more(cx: &m
 /// The words of the lines of the frames of the page of Claude Code: a line is the row that takes the press (or none), its value at the right and the quiet line under it are named for the
 /// tests and the scripts that read them, and are not pressed.
 const PAGE_WORDS: &[(&str, &str)] = &[
+    // The tabs of the page: the line that says whom a tab is for, the line over the list and the word of a line of the card `Per agent` are words; the press is the line or the button beside them.
+    ("agents-scope-*", "the quiet line under the row of tabs that says whom the rows of the tab are for: words, not a control"),
+    ("agent-page-account-for", "the words before the choice of account in the head of the part Accounts: they say what the choice is for, not a control"),
+    ("agents-summary", "the line over the list that holds the counts and the age of the look: words, and its one button is held to the rule"),
+    ("agents-per-*-value", "the word at the right of the line of an agent in Workers & access: words, and the line takes the press"),
     ("card-usage-caption-*-words", "the name of a section of the Used card (Used, Models, Folders), in the heading that holds it: words, not a control"),
     ("agent-page-allowed-*-says", "the quiet line under the title of a line of what is allowed (the agent's own rules, what the Thread in front was told): words, not a control"),
     ("agent-page-allowed-*-value", "the count, or `Not read yet`, at the right of a line of what is allowed: words, not a control"),
@@ -281,13 +292,20 @@ fn every_control_of_the_calm_page_is_a_hit_high_or_named_as_not_pressed(cx: &mut
     assert!(named > 40, "the page is drawn whole before it is measured: {named}");
     let misses = crate::controls::under_hit(&[NOT_PRESSED, PAGE_WORDS].concat());
     assert!(misses.is_empty(), "controls of the calm Agents page that are under {} points a side:\n{}", crate::controls::HIT, misses.join("\n"));
-    // And the page for every agent as full as it gets: More open.
+    // And the tab Connections as full as it gets: More open, then the two tabs of what holds for every agent.
     back_to_the_list(cx, handle);
     open_more(cx, handle, &view);
     let named = drawn(cx, handle).0.len();
-    assert!(named > 20, "the page for every agent is drawn whole before it is measured: {named}");
+    assert!(named > 20, "the tab Connections is drawn whole before it is measured: {named}");
     let misses = crate::controls::under_hit(&[NOT_PRESSED, PAGE_WORDS].concat());
-    assert!(misses.is_empty(), "controls of the page for every agent that are under {} points a side:\n{}", crate::controls::HIT, misses.join("\n"));
+    assert!(misses.is_empty(), "controls of the tab Connections that are under {} points a side:\n{}", crate::controls::HIT, misses.join("\n"));
+    for tab in [crate::settings_ui::agent_card::Tab::Thread, crate::settings_ui::agent_card::Tab::Workers] {
+        open_tab(cx, handle, &view, tab);
+        let named = drawn(cx, handle).0.len();
+        assert!(named > 20, "the tab {} is drawn whole before it is measured: {named}", tab.word());
+        let misses = crate::controls::under_hit(&[NOT_PRESSED, PAGE_WORDS].concat());
+        assert!(misses.is_empty(), "controls of the tab {} that are under {} points a side:\n{}", tab.word(), crate::controls::HIT, misses.join("\n"));
+    }
     let _ = std::fs::remove_dir_all(&home);
 }
 

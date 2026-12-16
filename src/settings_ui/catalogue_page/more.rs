@@ -1,19 +1,13 @@
-//! The fold at the end of the page for every agent, `More`: everything that is not the card of what holds for all of them. The caps on agents that
-//! start agents, Undo's checkpoints, what a Thread shows of the agent's work, whether a message you send rises to the top of it, the restart, an agent of your own, the programs that are
-//! followed and the ones the palette starts. Nothing is gone from the page: it is behind one line that says what is in it, a search finds each row and opens the fold on the
-//! hit (the group is `ADVANCED_AGENTS`, whose line a script presses as `settings-advanced-agents`), and a fold that holds something the
+//! What the page of the agents holds besides the list and the card of one agent, in the rows that the tabs draw (`agent_page::tabs`): the Thread tab (the field of a Thread, how it reads, how a session lives), the
+//! Workers & access tab (the fence, the checkpoints and the asks, what is kept of the words said), and the fold of the Connections tab, `Advanced`, which holds the agents of the person's own and what the plans
+//! leave to Settings (the group is `ADVANCED_AGENTS`, whose line a script presses as `settings-advanced-agents`). A search finds each row and goes to the tab that has it, and a fold that holds something the
 //! person set is open when the page is (`more_is_set` says when).
 
 use super::*;
 use crate::config::{DiffView, HideCalls, QueueSendNow, SendWhileWorking, SendWith, SwitchCarries, ThreadCalls, ThreadSleep, ThreadText, ThreadWidth};
-use crate::config::project::{Key, View};
 use crate::keymap::live::chord_or;
 
-/// The titles of the parts of the fold that this file fills (the helpers are in `teach_page`).
-const UNDO_PART: &str = tr_const!("Undo");
-const THREAD_PART: &str = tr_const!("Thread");
-const MESSAGES_PART: &str = tr_const!("Messages");
-const SESSIONS_PART: &str = tr_const!("Sessions");
+/// The titles of the parts of the fold of the Connections tab that this file fills.
 const YOURS_PART: &str = tr_const!("Your agents");
 const PLAN_PART: &str = tr_const!("Usage and limits");
 
@@ -169,58 +163,12 @@ pub(in crate::settings_ui) const PROGRAMS_WORDS: &str = "programs agents follow 
 pub(in crate::settings_ui) const PALETTE_AGENTS: &str = tr_const!("Agents in the palette");
 pub(in crate::settings_ui) const PALETTE_AGENTS_WORDS: &str = "palette command start launch agents custom";
 
-/// Whether a row inside `More` is not as it starts: that is what makes the fold open when the page is (`advanced_set`, the one rule of every
-/// fold of the Settings pages), so that something a person changed is never behind a line they have to find. Each key is read the way its
-/// row reads it and set beside what an empty file says, so the rule follows a default that moves. The rows that stand above the fold, in the
-/// card for every agent (`tell_agents`, `agents_name_tabs`, `remote_control`, the agents that start helpers, the person's own instructions), are
-/// not asked: they are never behind a line. The form for an agent of your own has no state, and the limits of the checkpoints are said in the words of the switch, which is no state of its own.
+/// Whether the fold of the Connections tab holds something the person set: the programs that are followed and the agents of their own. That is what makes the fold open when the page is
+/// (`advanced_set`, the one rule of every fold of the Settings pages), so that something a person changed is never behind a line they have to find. The form for an agent of your own has no state, and
+/// the rows that used to stand in this fold with these (what a Thread shows, how a message is sent, the restart, the checkpoints, the asks) are on the tabs Thread and Workers & access now, drawn
+/// whenever their tab is, so nothing of them is asked here.
 pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
-    let start = Config::default();
-    !config.agent_programs.is_empty()
-        || !config.agents.is_empty()
-        || config.prompts.get("git_commit").is_some()
-        || config.prompts.get("git_pull_request").is_some()
-        || config.checkpoints_in_chats() != start.checkpoints_in_chats()
-        || config.search_threads() != start.search_threads()
-        || config.show_thoughts() != start.show_thoughts()
-        || config.thread_calls() != start.thread_calls()
-        || config.hide_calls() != start.hide_calls()
-        || config.switch_carries() != start.switch_carries()
-        || config.send_with() != start.send_with()
-        || config.send_while_working() != start.send_while_working()
-        || config.queue_send_now() != start.queue_send_now()
-        || config.thread_width() != start.thread_width()
-        || config.wrap_code() != start.wrap_code()
-        || config.thread_text() != start.thread_text()
-        || config.diff_view != start.diff_view
-        || config.suggest_next() != start.suggest_next()
-        || config.sticky_prompt() != start.sticky_prompt()
-        || config.sticky_todos() != start.sticky_todos()
-        || config.computer_card() != start.computer_card()
-        || config.spell_check() != start.spell_check()
-        || config.thread_sleep() != start.thread_sleep()
-        || config.resume_agents() != start.resume_agents()
-        || config.agent_update_return() != start.agent_update_return()
-        || config.offer_compact != start.offer_compact
-        || config.fence_agents != start.fence_agents
-        || config.draw_visuals != start.draw_visuals
-        || config.show_tips != start.show_tips
-        || config.scratch_threads() != start.scratch_threads()
-        || config.show_status_bar != start.show_status_bar
-        || config.agents_may_focus != start.agents_may_focus
-        || config.orchestration.helpers_open != start.orchestration.helpers_open
-        || config.orchestration.helpers_close != start.orchestration.helpers_close
-        || config.orchestration.max_depth != start.orchestration.max_depth
-        || config.orchestration.max_children != start.orchestration.max_children
-        || config.max_working_threads() != start.max_working_threads()
-}
-
-/// Whether the row of `More` that a project may say for itself (the checkpoints' switch) reads otherwise in the folder that `This project`
-/// shows than it does in the general settings: the project's own reason for the fold to be open (`SettingsView::project_groups`), as
-/// `more_is_set` is the general one. A project that says nothing, or says what the general settings say, is no reason: the row would be
-/// the one that the page shows in All projects.
-pub(in crate::settings_ui) fn more_differs_here(here: &View, general: &View) -> bool {
-    here.is_set(Key::Checkpoints) && here.checkpoints_in_chats() != general.checkpoints_in_chats()
+    !config.agent_programs.is_empty() || !config.agents.is_empty()
 }
 
 impl SettingsView {
@@ -229,19 +177,59 @@ impl SettingsView {
         self.calm_row(calm::Row::new(name).hint(about).words(words), control)
     }
 
-    /// The fold: the page's group of advanced settings, called More. It is one card of rows cut into parts by their titles: the helpers and the lines of the note (`teach_rows`), Undo, what a Thread shows,
-    /// the messages a person sends, how sessions live, what the plans leave to Settings, and the agents of the person's own. A row that hangs on a switch is not drawn while the switch is off (`calm::dependents`).
-    pub(in crate::settings_ui) fn agents_more(&self, window: &Window, teach: Vec<Item>, cx: &mut Context<Self>) -> Item {
+    /// The Composer group of the Thread tab: the keys of the field of a Thread (which key sends, what it does while the agent works, what `Send now` does to a message that waits), what goes along when a
+    /// Thread goes on with another agent, the offer to compact a Thread that went quiet, the grey guess of the next message and the spell check. They hold for every Thread, whichever agent it runs.
+    pub(in crate::settings_ui) fn thread_composer_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
-        let theme = self.theme;
-        let mut inside: Vec<Item> = teach;
-        // Undo: the checkpoints that take back a whole turn (`checkpoints_page`); the section's own heading is the part's title.
-        inside.push(calm::part_title(tr!(UNDO_PART), &theme));
-        inside.extend(self.checkpoint_items(cx));
-        // What a Thread shows of the agent's work, in ONE choice (his A1163d: `Show thinking`, `Calls in a Thread` and `Hide calls` were one fact in three rows): whether the Thread has a row for what the
-        // agent thought and for its calls. The words go from the least shown to the most. A press writes the one key and takes the two older ones out of the file; the Reset is the row's own (the weighing of a
-        // pick gives none to one that takes a key out), there while any of the three keys is not as a file that says nothing reads, and it takes the three out.
-        inside.push(calm::part_title(tr!(THREAD_PART), &theme));
+        let mut rows: Vec<Item> = Vec::new();
+        let send_with = self.segments(
+            "settings-send-with",
+            &[(chord_or(tr!("Return"), "enter"), SendWith::Return), (chord_or(tr!("Command-Return"), "ctrl-enter"), SendWith::CommandReturn)],
+            config.send_with(),
+            Pick::SendWith,
+            cx,
+        );
+        rows.push(self.calm_says(tr!(SEND_WITH), Some(SharedString::from(send_with_about())), SEND_WITH_WORDS, send_with));
+        let send_while_working = self.segments(
+            "settings-send-while-working",
+            &[(tr!("Queue"), SendWhileWorking::Queue), (tr!("Steer"), SendWhileWorking::Steer)],
+            config.send_while_working(),
+            Pick::SendWhileWorking,
+            cx,
+        );
+        rows.push(self.fold_row(tr!(SEND_WHILE_WORKING), tr!(SEND_WHILE_WORKING_ABOUT), SEND_WHILE_WORKING_WORDS, send_while_working));
+        let queue_send_now = self.segments(
+            "settings-queue-send-now",
+            &[(tr!("Stop and send"), QueueSendNow::Interrupt), (tr!("Steer"), QueueSendNow::Steer)],
+            config.queue_send_now(),
+            Pick::QueueSendNow,
+            cx,
+        );
+        rows.push(self.fold_row(tr!(QUEUE_SEND_NOW), tr!(QUEUE_SEND_NOW_ABOUT), QUEUE_SEND_NOW_WORDS, queue_send_now));
+        let switch_carries = self.segments(
+            "settings-switch-carries",
+            &[(tr!("Everything"), SwitchCarries::Everything), (tr!("Summary"), SwitchCarries::Summary), (tr!("Plan"), SwitchCarries::Plan)],
+            config.switch_carries(),
+            Pick::SwitchCarries,
+            cx,
+        );
+        rows.push(words_named(self.fold_row(tr!(SWITCH_CARRIES), tr!(SWITCH_CARRIES_ABOUT), SWITCH_CARRIES_WORDS, switch_carries), "settings-words-switch-carries"));
+        let offer_compact = self.switch("settings-offer-compact", config.offer_compact, Pick::OfferCompact, cx);
+        rows.push(self.fold_row(tr!(OFFER_COMPACT), tr!(OFFER_COMPACT_ABOUT), OFFER_COMPACT_WORDS, offer_compact));
+        let suggest_next = self.switch("settings-suggest-next", config.suggest_next(), Pick::SuggestNext, cx);
+        rows.push(self.fold_row(tr!(SUGGEST_NEXT), tr!(SUGGEST_NEXT_ABOUT), SUGGEST_NEXT_WORDS, suggest_next));
+        let spell_check = self.switch("settings-spell-check", config.spell_check(), Pick::SpellCheck, cx);
+        rows.push(self.fold_row(tr!(SPELL_CHECK), tr!(SPELL_CHECK_ABOUT), SPELL_CHECK_WORDS, spell_check));
+        rows
+    }
+
+    /// The Reading group of the Thread tab: what a Thread shows of the agent's work, in ONE choice (his A1163d: `Show thinking`, `Calls in a Thread` and `Hide calls` were one fact in three rows), how
+    /// wide its column is, whether long lines wrap, how big the agent's words are, how a change shows its two versions, the two cards that stick to the top while an answer is read, what a reply draws
+    /// of what an agent wrote as a visual, the card of the windows the agent looks at, the status bar and the tips. A press on the choice of what a Thread shows writes the one key and takes the two older
+    /// ones out of the file; the Reset is the row's own (the weighing of a pick gives none to one that takes a key out), there while any of the three keys is not as a file that says nothing reads.
+    pub(in crate::settings_ui) fn thread_reading_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let config = &self.config;
+        let mut rows: Vec<Item> = Vec::new();
         let shows = self.segments(
             "settings-thread-calls",
             &[
@@ -261,7 +249,7 @@ impl SettingsView {
         let shows_moved = config.thread_shows() != start.thread_shows() || config.show_thoughts() != start.show_thoughts() || config.hide_calls() != HideCalls::Nothing;
         let shows_reset = shows_moved.then(|| Pick::ResetRow(vec![("", "thread_calls"), ("", "show_thoughts"), ("", "hide_calls")]));
         let shows = self.with_reset("settings-thread-calls", shows, shows_reset, cx);
-        inside.push(self.calm_says(tr!(THREAD_SHOWS), Some(SharedString::from(thread_shows_says(config.thread_shows()))), THREAD_SHOWS_WORDS, shows));
+        rows.push(self.calm_says(tr!(THREAD_SHOWS), Some(SharedString::from(thread_shows_says(config.thread_shows()))), THREAD_SHOWS_WORDS, shows));
         // How the lines of a Thread are set: how wide the column is, whether the long lines of code wrap, how big the agent's words are and how a change shows its two versions (the pane of the changes has a
         // switch for the same key; a press on either is written to the file and the other follows).
         let thread_width = self.segments(
@@ -271,9 +259,9 @@ impl SettingsView {
             Pick::ThreadWidth,
             cx,
         );
-        inside.push(self.fold_row(tr!(THREAD_WIDTH), tr!(THREAD_WIDTH_ABOUT), THREAD_WIDTH_WORDS, thread_width));
+        rows.push(self.fold_row(tr!(THREAD_WIDTH), tr!(THREAD_WIDTH_ABOUT), THREAD_WIDTH_WORDS, thread_width));
         let wrap_code = self.switch("settings-wrap-code", config.wrap_code(), Pick::WrapCode, cx);
-        inside.push(self.fold_row(tr!(WRAP_CODE), tr!(WRAP_CODE_ABOUT), WRAP_CODE_WORDS, wrap_code));
+        rows.push(self.fold_row(tr!(WRAP_CODE), tr!(WRAP_CODE_ABOUT), WRAP_CODE_WORDS, wrap_code));
         let thread_text = self.segments(
             "settings-thread-text",
             &[(tr!("Small"), ThreadText::Small), (tr!("Normal"), ThreadText::Normal), (tr!("Large"), ThreadText::Large)],
@@ -281,7 +269,7 @@ impl SettingsView {
             Pick::ThreadText,
             cx,
         );
-        inside.push(self.fold_row(tr!(THREAD_TEXT), tr!(THREAD_TEXT_ABOUT), THREAD_TEXT_WORDS, thread_text));
+        rows.push(self.fold_row(tr!(THREAD_TEXT), tr!(THREAD_TEXT_ABOUT), THREAD_TEXT_WORDS, thread_text));
         let diff_view = self.segments(
             "settings-diff-view",
             &[(tr!("Unified"), DiffView::Unified), (tr!("Split"), DiffView::Split)],
@@ -289,57 +277,29 @@ impl SettingsView {
             Pick::DiffView,
             cx,
         );
-        inside.push(self.fold_row(tr!(DIFF_VIEW), tr!(DIFF_VIEW_ABOUT), DIFF_VIEW_WORDS, diff_view));
-        // The card at the top right of a Thread that shows the windows the agent looks at while it works with a computer, the status bar in the foot line under the field (where it works and where the work will
-        // run), the quiet line of tips under the field of an empty Thread, and what a reply draws of what an agent wrote as a visual (off, the block stays code).
-        let computer_card = self.switch("settings-computer-card", config.computer_card(), Pick::ComputerCard, cx);
-        inside.push(self.fold_row(tr!(COMPUTER_CARD), tr!(COMPUTER_CARD_ABOUT), COMPUTER_CARD_WORDS, computer_card));
-        let show_status_bar = self.switch("settings-show-status-bar", config.show_status_bar, Pick::ShowStatusBar, cx);
-        inside.push(self.fold_row(tr!(SHOW_STATUS_BAR), tr!(SHOW_STATUS_BAR_ABOUT), SHOW_STATUS_BAR_WORDS, show_status_bar));
-        let show_tips = self.switch("settings-show-tips", config.show_tips, Pick::ShowTips, cx);
-        inside.push(self.fold_row(tr!(SHOW_TIPS), tr!(SHOW_TIPS_ABOUT), SHOW_TIPS_WORDS, show_tips));
-        let draw_visuals = self.switch("settings-draw-visuals", config.draw_visuals, Pick::DrawVisuals, cx);
-        inside.push(self.fold_row(tr!(DRAW_VISUALS), tr!(DRAW_VISUALS_ABOUT), DRAW_VISUALS_WORDS, draw_visuals));
-        // The words of the two asks of the Changes view that are put on the agent's line (`[prompts]`), in the person's own words, the same kind of text as the instructions above the fold.
-        inside.extend(self.ask_words_items(window, cx));
-        // The keys of the field of a Thread: which key sends, what it does while the agent works, what Send now does to a message that waits, the grey guess of the next message, the two cards that stick to the top
-        // while an answer is read, and the spell check.
-        inside.push(calm::part_title(tr!(MESSAGES_PART), &theme));
-        let send_with = self.segments(
-            "settings-send-with",
-            &[(chord_or(tr!("Return"), "enter"), SendWith::Return), (chord_or(tr!("Command-Return"), "ctrl-enter"), SendWith::CommandReturn)],
-            config.send_with(),
-            Pick::SendWith,
-            cx,
-        );
-        inside.push(self.calm_says(tr!(SEND_WITH), Some(SharedString::from(send_with_about())), SEND_WITH_WORDS, send_with));
-        let send_while_working = self.segments(
-            "settings-send-while-working",
-            &[(tr!("Queue"), SendWhileWorking::Queue), (tr!("Steer"), SendWhileWorking::Steer)],
-            config.send_while_working(),
-            Pick::SendWhileWorking,
-            cx,
-        );
-        inside.push(self.fold_row(tr!(SEND_WHILE_WORKING), tr!(SEND_WHILE_WORKING_ABOUT), SEND_WHILE_WORKING_WORDS, send_while_working));
-        let queue_send_now = self.segments(
-            "settings-queue-send-now",
-            &[(tr!("Stop and send"), QueueSendNow::Interrupt), (tr!("Steer"), QueueSendNow::Steer)],
-            config.queue_send_now(),
-            Pick::QueueSendNow,
-            cx,
-        );
-        inside.push(self.fold_row(tr!(QUEUE_SEND_NOW), tr!(QUEUE_SEND_NOW_ABOUT), QUEUE_SEND_NOW_WORDS, queue_send_now));
-        let suggest_next = self.switch("settings-suggest-next", config.suggest_next(), Pick::SuggestNext, cx);
-        inside.push(self.fold_row(tr!(SUGGEST_NEXT), tr!(SUGGEST_NEXT_ABOUT), SUGGEST_NEXT_WORDS, suggest_next));
+        rows.push(self.fold_row(tr!(DIFF_VIEW), tr!(DIFF_VIEW_ABOUT), DIFF_VIEW_WORDS, diff_view));
         let sticky_prompt = self.switch("settings-sticky-prompt", config.sticky_prompt(), Pick::StickyPrompt, cx);
-        inside.push(self.fold_row(tr!(STICKY_PROMPT), tr!(STICKY_PROMPT_ABOUT), STICKY_PROMPT_WORDS, sticky_prompt));
+        rows.push(self.fold_row(tr!(STICKY_PROMPT), tr!(STICKY_PROMPT_ABOUT), STICKY_PROMPT_WORDS, sticky_prompt));
         let sticky_todos = self.switch("settings-sticky-todos", config.sticky_todos(), Pick::StickyTodos, cx);
-        inside.push(self.fold_row(tr!(STICKY_TODOS), tr!(STICKY_TODOS_ABOUT), STICKY_TODOS_WORDS, sticky_todos));
-        let spell_check = self.switch("settings-spell-check", config.spell_check(), Pick::SpellCheck, cx);
-        inside.push(self.fold_row(tr!(SPELL_CHECK), tr!(SPELL_CHECK_ABOUT), SPELL_CHECK_WORDS, spell_check));
-        // How a session lives: whether an idle one lets go of its program, what goes along when a Thread goes on with another agent, where a Thread with no project works, the
-        // offer to compact a quiet Thread, the restart, what an agent's own `Update` does after it has typed the line, the fence of the three agents that have none, and the index that the one search finds a message by.
-        inside.push(calm::part_title(tr!(SESSIONS_PART), &theme));
+        rows.push(self.fold_row(tr!(STICKY_TODOS), tr!(STICKY_TODOS_ABOUT), STICKY_TODOS_WORDS, sticky_todos));
+        // What a reply draws of what an agent wrote as a visual (off, the block stays code), the card at the top right of a Thread that shows the windows the agent looks at while it works with a
+        // computer, the status bar in the foot line under the field (where it works and where the work will run) and the quiet line of tips under the field of an empty Thread.
+        let draw_visuals = self.switch("settings-draw-visuals", config.draw_visuals, Pick::DrawVisuals, cx);
+        rows.push(self.fold_row(tr!(DRAW_VISUALS), tr!(DRAW_VISUALS_ABOUT), DRAW_VISUALS_WORDS, draw_visuals));
+        let computer_card = self.switch("settings-computer-card", config.computer_card(), Pick::ComputerCard, cx);
+        rows.push(self.fold_row(tr!(COMPUTER_CARD), tr!(COMPUTER_CARD_ABOUT), COMPUTER_CARD_WORDS, computer_card));
+        let show_status_bar = self.switch("settings-show-status-bar", config.show_status_bar, Pick::ShowStatusBar, cx);
+        rows.push(self.fold_row(tr!(SHOW_STATUS_BAR), tr!(SHOW_STATUS_BAR_ABOUT), SHOW_STATUS_BAR_WORDS, show_status_bar));
+        let show_tips = self.switch("settings-show-tips", config.show_tips, Pick::ShowTips, cx);
+        rows.push(self.fold_row(tr!(SHOW_TIPS), tr!(SHOW_TIPS_ABOUT), SHOW_TIPS_WORDS, show_tips));
+        rows
+    }
+
+    /// The Sessions group of the Thread tab: how a session lives. Whether an idle one lets go of its program, whether the agents that ran start back in their sessions when Cursio reopens, where a
+    /// Thread with no project works, and the index that the one search finds a message by (an index on the disk, kept apart from the checkpoints').
+    pub(in crate::settings_ui) fn thread_session_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let config = &self.config;
+        let mut rows: Vec<Item> = Vec::new();
         let let_sleep = self.segments(
             "settings-thread-sleep",
             &[(tr!("Off"), ThreadSleep::Off), (tr!("After 10 minutes"), ThreadSleep::After10), (tr!("After 30 minutes"), ThreadSleep::After30)],
@@ -347,28 +307,35 @@ impl SettingsView {
             Pick::ThreadSleep,
             cx,
         );
-        inside.push(self.fold_row(tr!(LET_SLEEP), tr!(LET_SLEEP_ABOUT), LET_SLEEP_WORDS, let_sleep));
-        let switch_carries = self.segments(
-            "settings-switch-carries",
-            &[(tr!("Everything"), SwitchCarries::Everything), (tr!("Summary"), SwitchCarries::Summary), (tr!("Plan"), SwitchCarries::Plan)],
-            config.switch_carries(),
-            Pick::SwitchCarries,
-            cx,
-        );
-        inside.push(words_named(self.fold_row(tr!(SWITCH_CARRIES), tr!(SWITCH_CARRIES_ABOUT), SWITCH_CARRIES_WORDS, switch_carries), "settings-words-switch-carries"));
-        let scratch_threads = self.switch("settings-scratch-threads", config.scratch_threads(), Pick::ScratchThreads, cx);
-        inside.push(self.fold_row(tr!(SCRATCH_THREADS), tr!(SCRATCH_THREADS_ABOUT), SCRATCH_THREADS_WORDS, scratch_threads));
-        let offer_compact = self.switch("settings-offer-compact", config.offer_compact, Pick::OfferCompact, cx);
-        inside.push(self.fold_row(tr!(OFFER_COMPACT), tr!(OFFER_COMPACT_ABOUT), OFFER_COMPACT_WORDS, offer_compact));
+        rows.push(self.fold_row(tr!(LET_SLEEP), tr!(LET_SLEEP_ABOUT), LET_SLEEP_WORDS, let_sleep));
         let resume_agents = self.switch("resume-agents", config.resume_agents(), Pick::ResumeAgents, cx);
-        inside.push(self.fold_row(tr!(RESUME_AGENTS), tr!(RESUME_AGENTS_ABOUT), RESUME_AGENTS_WORDS, resume_agents));
-        let press = self.switch("settings-agent-update-return", config.agent_update_return(), Pick::AgentUpdateReturn, cx);
-        inside.push(self.fold_row(tr!(AGENT_RETURN_TITLE), tr!(AGENT_RETURN_DETAIL), AGENT_RETURN_WORDS, press));
-        let fence_agents = self.switch("settings-fence-agents", config.fence_agents, Pick::FenceAgents, cx);
-        inside.push(self.fold_row(tr!(FENCE_AGENTS), tr!(FENCE_AGENTS_ABOUT), FENCE_AGENTS_WORDS, fence_agents));
-        // The words said in the Threads, which the one search finds a message by: an index on the disk, kept apart from the checkpoints'.
+        rows.push(self.fold_row(tr!(RESUME_AGENTS), tr!(RESUME_AGENTS_ABOUT), RESUME_AGENTS_WORDS, resume_agents));
+        let scratch_threads = self.switch("settings-scratch-threads", config.scratch_threads(), Pick::ScratchThreads, cx);
+        rows.push(self.fold_row(tr!(SCRATCH_THREADS), tr!(SCRATCH_THREADS_ABOUT), SCRATCH_THREADS_WORDS, scratch_threads));
         let search_threads = self.switch("search-threads", config.search_threads(), Pick::SearchThreads, cx);
-        inside.push(words_named(self.calm_says(tr!(SEARCH_THREADS), Some(SharedString::from(search_threads_about())), SEARCH_THREADS_WORDS, search_threads), "settings-words-search-threads"));
+        rows.push(words_named(self.calm_says(tr!(SEARCH_THREADS), Some(SharedString::from(search_threads_about())), SEARCH_THREADS_WORDS, search_threads), "settings-words-search-threads"));
+        rows
+    }
+
+    /// The Access group's one row that is about the fence of the three agents that have none (OpenCode, omp and Pi, on a Mac): what is let through and that the network is not touched.
+    pub(in crate::settings_ui) fn workers_fence_row(&self, cx: &mut Context<Self>) -> Item {
+        let fence_agents = self.switch("settings-fence-agents", self.config.fence_agents, Pick::FenceAgents, cx);
+        self.fold_row(tr!(FENCE_AGENTS), tr!(FENCE_AGENTS_ABOUT), FENCE_AGENTS_WORDS, fence_agents)
+    }
+
+    /// What an agent's own `Update` does after it has typed the line: the row of the Connections tab that stands under the list that offers the `Update` button.
+    pub(in crate::settings_ui) fn connections_update_return_row(&self, cx: &mut Context<Self>) -> Item {
+        let press = self.switch("settings-agent-update-return", self.config.agent_update_return(), Pick::AgentUpdateReturn, cx);
+        self.fold_row(tr!(AGENT_RETURN_TITLE), tr!(AGENT_RETURN_DETAIL), AGENT_RETURN_WORDS, press)
+    }
+
+    /// The fold of the Connections tab, `Advanced`: what the plans leave to Settings for every agent (what the agents used lately and the three settings of the plans, where no agent has a plan part to hold
+    /// them) and the agents of the person's own: the form of one, the programs that are followed, the ones the palette starts, the profiles and the finder, the line that says the agents on another computer
+    /// are set up there, and the way out of every agent at once, which stands last: it undoes what the page's Set up did (the way in to every agent at once is the first line of the list), and the question it
+    /// asks is its own sheet (`leave.rs`).
+    pub(in crate::settings_ui) fn connections_more(&self, window: &Window, cx: &mut Context<Self>) -> Item {
+        let theme = self.theme;
+        let mut inside: Vec<Item> = Vec::new();
         // What the plans leave to Settings, for every agent: what the agents used lately, and the three settings of the plans (how the bars say what is left, whether the tab list has a line for each plan,
         // what a Task may cost). The three stand at the end of the part `Usage and limits` of the card of an agent that tells a plan; only where none does they stand here, so that they can be reached.
         // Plans are read from this computer's agents only, which a window in front that is another computer says first.
@@ -385,9 +352,6 @@ impl SettingsView {
             inside.extend(plan_rows);
         }
         inside.push(self.used_item(cx));
-        // The agents of the person's own: the form of one, the programs that are followed, the ones the palette starts, the profiles and the finder (the two cards that stood under the group above the fold), the line that
-        // says the agents on another computer are set up there, and the way out of every agent at once, which stands last: it undoes what the page's Set up did (the way in to every agent at once is the first line of
-        // the list), and the question it asks is its own sheet (`leave.rs`).
         inside.push(calm::part_title(tr!(YOURS_PART), &theme));
         inside.extend(self.catalogue_form_items(window, cx));
         inside.extend(self.programs_items(window, cx));

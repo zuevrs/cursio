@@ -270,8 +270,9 @@ fn the_default_agent_of_a_project_is_said_at_the_top_of_the_agents_page_with_a_w
     click(cx, handle, "settings-scope-this");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("select-agents-default") && !boxes.has("settings-reset-default-chat-agent"), "the general agent, no way back");
-    // The pin of 160 points under the top of the body is DELETED, a pin of look (rule 8): the head of the page for every agent is over the card now. What stays is the order: it is the first row of the card.
-    assert!(boxes.at("select-agents-default").y < boxes.at("tell-agents").y, "at the top of the card of the page, over the note");
+    // The pin of 160 points under the top of the body is DELETED, a pin of look (rule 8): the head of the page for every agent is over the card now. DELETED (a pin of look): that the choice stood over the
+    // note at the start of a session, in the card of the page: the note is a row of the tab Workers & access, and the choice is the first row of the tab Connections.
+    assert!(!boxes.has("tell-agents"), "the note is not on the tab with the choice");
     let (heard, _listening) = hear(cx, &view);
     show(cx, handle, &view, &project_says(general, "default_chat_agent = \"Other\"\n"));
     let boxes = drawn(cx, handle);

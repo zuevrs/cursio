@@ -1,18 +1,17 @@
 use super::*;
 
 #[gpui_kit::test]
-fn the_switch_for_tabs_that_agents_bring_forward_is_in_the_card_over_the_caps_and_picks_its_key(cx: &mut TestAppContext) {
+fn the_switch_for_tabs_that_agents_bring_forward_is_over_the_caps_and_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    // the calm Agents page (build6_settings_agents): the caps and the switch are behind More, which is opened first.
-    super::agents_calm::open_more(cx, handle, &view);
-    // The row is under the caps and under the fold, with more of the page after it: the page is taken down to it, as a script would scroll. Mended to the new fact (the stack of the wave): opening
-    // `More` takes the page down already (the card of the agent is longer, so the fold's button is below the window), and the first look is at a page that is not at its top, so the way down is
-    // counted from where the page stands (`scrolled_to`) and not from its top.
+    // The Agents page has tabs (mended to the new fact): the caps and the switch are on the tab Workers & access, which is pressed first.
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
+    // The row is under the caps, with more of the page after it: the page is taken down to it, as a script would scroll. The way down is counted from where the page stands (`scrolled_to`) and not
+    // from its top.
     let first = drawn(cx, handle);
     let (body, caps, focus) = (first.at("settings-body"), first.at("agent-each-up"), first.at("agents-may-focus"));
-    // Mended to the new fact (the page for every agent): the switch is a row of the card at the top of the page, and the caps stand behind More, under it.
-    assert!(focus.y < caps.y, "in the card over the caps, not under them: {caps:?} {focus:?}");
+    // Mended to the new fact (the tabs): the switch is a row of the group Access at the top of the tab, and the caps stand in the group Workers, under it.
+    assert!(focus.y < caps.y, "over the caps, not under them: {caps:?} {focus:?}");
     let down = |cx: &mut TestAppContext, view: &Entity<SettingsView>| super::agent_list::scrolled_to(cx, handle, view, "agents-may-focus");
     let boxes = down(cx, &view);
     let shown = boxes.at("agents-may-focus");
@@ -32,6 +31,10 @@ fn the_switch_for_tabs_that_agents_bring_forward_is_in_the_card_over_the_caps_an
 /// The boxes of the settings that are named for the scripts and are not a control to press, or are pressed by the box round them: each
 /// with the reason. A name that ends in `*` stands for all that begin so.
 pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
+    // The line over the list of the Agents page: how many agents stand each way and how old the look at this computer is. They are words with a dot, named for the scripts that read them; the one
+    // button beside them (`agents-look-again`) is held to the rule.
+    ("agents-count-*", "how many agents stand one way, with its dot: words, not a control"),
+    ("agents-look-says", "how old the look at this computer is: words, and the button beside it is held to the rule"),
     // The library's segmented choice (`choices`): its root is the library's `Tab`, 24 points high, and the click is on that root; the name sits on the
     // pill that the root draws in its middle, 18 high. `a_press_just_over_or_under_a_choice_picks_it` presses the points that only the root has.
     ("agent-icons-*", "a segment: the pill of a tab whose root is 24 high"),

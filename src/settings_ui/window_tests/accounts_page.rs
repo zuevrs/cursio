@@ -86,6 +86,8 @@ pub(super) fn accounts_said(cx: &mut TestAppContext, view: &Entity<SettingsView>
 fn the_accounts_are_listed_in_the_order_the_rotation_tries_them_with_a_bar_for_each_window_each_was_told(cx: &mut TestAppContext) {
     let base = kit::folder("accounts-page-order");
     four_accounts(&base, crate::limits::now());
+    // Mended to the NEW fact (the review of a switch): an account is said to be next in line only where Claude Code is set to move to the next account at a limit, so the rotation is on here.
+    accounts::set_auto_rotate_in(&base, Some(Product::Claude), true).unwrap();
     let (_guard, handle, view) = the_page(cx, &base);
 
     let lines = accounts_said(cx, &view);
@@ -112,6 +114,12 @@ fn the_accounts_are_listed_in_the_order_the_rotation_tries_them_with_a_bar_for_e
     assert!(!boxes.has("accounts-place-claude-close") && !boxes.has("accounts-place-claude-spare"));
     assert!(!boxes.has("accounts-status-claude-work") && !boxes.has("accounts-status-claude-team"));
     assert!(boxes.has("accounts-status-claude-close") && boxes.has("accounts-status-claude-spare"));
+    // Where the agent is not set to move on at a limit nothing moves, so no account is next in line: the one in use is still said, and the order and the windows stay as they were.
+    accounts::set_auto_rotate_in(&base, Some(Product::Claude), false).unwrap();
+    cx.update_window(handle, |_, _, cx| view.update(cx, |_, cx| cx.notify())).expect("the window is open");
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("accounts-place-claude-work") && !boxes.has("accounts-place-claude-team"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("accounts-place")).collect::<Vec<_>>());
+    assert!(boxes.has("accounts-window-claude-team-0-meter"), "the windows of the account that is no longer next are still told");
     // The accounts are a part of the card of their agent: the card of an agent that has none has no row of an account.
     open_card(cx, handle, &view, "Codex");
     let boxes = drawn(cx, handle);

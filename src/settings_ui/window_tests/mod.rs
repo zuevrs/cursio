@@ -30,6 +30,7 @@ mod agent_page_step_head;
 mod agent_page_never;
 mod agent_page_own_screen;
 mod agent_page_starts;
+mod agent_tabs;
 mod agent_page_states;
 mod agent_page_signed_in;
 mod agents;
@@ -510,7 +511,7 @@ mod plugin_places_card;
 mod plugin_engines;
 // A plugin that comes with Cursio: its card says so, has no Remove and asks nothing when it is turned on.
 mod plugin_included;
-mod project_fold;
+mod project_workers;
 mod project_tools_card;
 mod row_in_sight;
 mod lit_rows_walk;

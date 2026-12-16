@@ -1,4 +1,4 @@
-//! Settings, Agents, the page for every agent, under its card and above the fold `More`: the block `Custom instructions` (b2751; the key `custom_instructions`): a text area, the count of how much of
+//! Settings, Agents, the tab Workers & access, in its group Instructions: the block `Custom instructions` (b2751; the key `custom_instructions`): a text area, the count of how much of
 //! the 4,000 letters is used, `Use` and `Reset`. What is typed is written trimmed when the keyboard leaves the text area or `Use` is pressed; Return is a new line there and never `Use`; an
 //! empty text takes the key out; more than the most is cut; the count under the field says the limit; and the one search finds the block. The block is in no fold, so a text that is
 //! set opens none.
@@ -22,21 +22,28 @@ fn count(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> usize {
     cx.update(|cx| view.read(cx).custom_instructions_used(cx))
 }
 
+/// The window of the Agents page with the tab Workers & access pressed, where the block stands.
+fn workers_window(cx: &mut TestAppContext, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+    let (guard, handle, view) = settings_window(cx, Page::Agents, config);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
+    (guard, handle, view)
+}
+
 fn with_text(text: &str) -> Config {
     Config { custom_instructions: text.to_string(), ..Config::default() }
 }
 
 #[gpui_kit::test]
-fn the_block_is_on_the_page_for_every_agent_after_what_agents_are_told_and_before_the_fold_and_a_text_opens_no_fold(cx: &mut TestAppContext) {
-    // Mended to the new fact: the block holds for every agent, so it is under the card of what they are told and not in the fold More. Nothing is set, and the fold is shut and the block is drawn.
+fn the_block_is_on_the_tab_workers_after_what_agents_are_told_and_before_the_checkpoints_and_a_text_opens_no_fold(cx: &mut TestAppContext) {
+    // Mended to the new fact (the tabs): the block holds for every agent, so it is on the tab Workers & access, under what agents are told, and in no fold. Nothing is set, and the block is drawn.
     {
-        let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+        let (_guard, handle, view) = workers_window(cx, &Config::default());
         let boxes = drawn(cx, handle);
-        assert!(boxes.has("settings-advanced-agents") && boxes.has("custom-instructions-field"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert!(boxes.has("custom-instructions-field") && !boxes.has("settings-advanced-agents"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
         assert!(!cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)));
     }
     // A text that is set is in no fold, so it is no reason for one to be open.
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_text(WORDS));
+    let (_guard, handle, view) = workers_window(cx, &with_text(WORDS));
     let boxes = drawn(cx, handle);
     assert!(!cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)), "a text that is set opens no fold: the block is not in one");
     for name in ["custom-instructions-field", "custom-instructions-count", "custom-instructions-use", "custom-instructions-clear", "settings-row-custom-instructions"] {
@@ -51,14 +58,14 @@ fn the_block_is_on_the_page_for_every_agent_after_what_agents_are_told_and_befor
     assert!(field.h >= 5.0 * 18.0, "five lines of room to begin with: {field:?}");
     assert!(boxes.at("agents-may-start").y < title.y, "the block comes after what agents are told");
     let reset_bottom = field.bottom().max(reset.bottom());
-    let boxes = super::agents_calm::open_more(cx, handle, &view);
-    assert!(reset_bottom < boxes.at("keep-checkpoints").y, "and before the checkpoints, which are behind the fold");
+    let boxes = drawn(cx, handle);
+    assert!(reset_bottom < boxes.at("keep-checkpoints").y, "and before the checkpoints, which are in the group after it");
 }
 
 #[gpui_kit::test]
 fn the_count_under_the_field_says_the_number_that_the_field_keeps(cx: &mut TestAppContext) {
     assert_eq!(CUSTOM_INSTRUCTIONS_MOST, 4_000);
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_text(WORDS));
+    let (_guard, handle, view) = workers_window(cx, &with_text(WORDS));
     drawn(cx, handle);
     // The count under the field names the number, while there is a text and while there is nothing.
     let counted = cx.update(|cx| view.read(cx).custom_instructions_count_words(cx));
@@ -69,7 +76,7 @@ fn the_count_under_the_field_says_the_number_that_the_field_keeps(cx: &mut TestA
 
 #[gpui_kit::test]
 fn more_than_the_most_is_cut_where_it_is_typed_and_the_count_says_the_most_and_nothing_is_written_before_the_keyboard_goes(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    let (_guard, handle, view) = workers_window(cx, &Config::default());
     let (picks, _listening) = listen(cx, &view);
     type_in(cx, handle, &view, &"x".repeat(CUSTOM_INSTRUCTIONS_MOST + 700));
     assert_eq!(count(cx, &view), CUSTOM_INSTRUCTIONS_MOST, "cut at the most");
@@ -84,7 +91,7 @@ fn more_than_the_most_is_cut_where_it_is_typed_and_the_count_says_the_most_and_n
 
 #[gpui_kit::test]
 fn use_picks_what_was_typed_trimmed_and_keeps_its_lines(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    let (_guard, handle, view) = workers_window(cx, &Config::default());
     let (picks, _listening) = listen(cx, &view);
     type_in(cx, handle, &view, &format!("  \n{WORDS}\n\n  "));
     touch(cx, handle, &view, "custom-instructions-use");
@@ -97,7 +104,7 @@ fn use_picks_what_was_typed_trimmed_and_keeps_its_lines(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 fn a_text_of_only_spaces_takes_the_key_out_where_the_file_has_one(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_text(WORDS));
+    let (_guard, handle, view) = workers_window(cx, &with_text(WORDS));
     let (picks, _listening) = listen(cx, &view);
     type_in(cx, handle, &view, "  \n  ");
     touch(cx, handle, &view, "custom-instructions-use");
@@ -106,7 +113,7 @@ fn a_text_of_only_spaces_takes_the_key_out_where_the_file_has_one(cx: &mut TestA
 
 #[gpui_kit::test]
 fn the_field_starts_with_what_the_file_says_and_reset_empties_it_and_takes_the_key_out(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_text(WORDS));
+    let (_guard, handle, view) = workers_window(cx, &with_text(WORDS));
     assert_eq!(held(cx, &view), WORDS);
     let (picks, _listening) = listen(cx, &view);
     // Mended to the NEW fact, not loosened: the first press of Reset only asks (`Sure? Reset it`), and the press after it does what Reset always did.
@@ -120,7 +127,7 @@ fn the_field_starts_with_what_the_file_says_and_reset_empties_it_and_takes_the_k
 
 #[gpui_kit::test]
 fn the_keyboard_going_out_of_the_text_area_keeps_what_was_typed(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    let (_guard, handle, view) = workers_window(cx, &Config::default());
     // The window is in front, as it is where a person types: GPUI tells a field that the keyboard left it only for a window that is the active one, and the
     // platform gives the front to the window in a task that the test lets run.
     cx.update_window(handle, |_, window, _| window.activate_window()).expect("the window is open");
@@ -145,7 +152,7 @@ fn the_keyboard_going_out_of_the_text_area_keeps_what_was_typed(cx: &mut TestApp
 
 #[gpui_kit::test]
 fn the_window_going_behind_another_program_keeps_what_was_typed(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    let (_guard, handle, view) = workers_window(cx, &Config::default());
     cx.update_window(handle, |_, window, _| window.activate_window()).expect("the window is open");
     cx.run_until_parked();
     drawn(cx, handle);
@@ -166,7 +173,7 @@ fn in_it(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setting
 
 #[gpui_kit::test]
 fn the_keys_of_the_page_are_the_text_areas_own_while_it_has_the_keyboard(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_text("a"));
+    let (_guard, handle, view) = workers_window(cx, &with_text("a"));
     let (picks, _listening) = listen(cx, &view);
     let closes = Rc::new(RefCell::new(0usize));
     let counted = closes.clone();

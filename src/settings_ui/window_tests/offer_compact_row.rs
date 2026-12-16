@@ -1,5 +1,5 @@
-//! `Offer to compact a quiet Thread` (the row under `More` of the Agents page, `offer_compact`, b2837): whether a Thread that has been quiet for a while and holds a lot offers to compact. The row is
-//! behind the fold until it is not as it starts (turned off, the fold opens by itself, as for every row in it), a press on it picks the key, and the page's
+//! `Offer to compact a quiet Thread` (the row of the tab Thread of the Agents page, `offer_compact`, b2837): whether a Thread that has been quiet for a while and holds a lot offers to compact. The row is
+//! in view on its tab whatever the file says (turned off, no fold opens for it), a press on it picks the key, and the page's
 //! search finds it. Every window here has the list of agents that the test says (`catalogue_stand_in`), whatever this Mac has: nothing is read, written or run.
 
 use super::agent_list::{entries_named, found, home_of, scrolled_to, the_list};
@@ -14,17 +14,17 @@ fn the_page(cx: &mut TestAppContext, text: &str) -> (WindowGuard, AnyWindowHandl
 }
 
 #[gpui_kit::test]
-fn the_row_is_behind_more_until_it_is_off_and_then_the_fold_opens_by_itself(cx: &mut TestAppContext) {
-    {
-        let (_guard, handle, view) = the_page(cx, "");
-        assert!(!drawn(cx, handle).has("settings-offer-compact"), "the fold is closed while every row in it is as it starts");
-        super::agents_calm::open_more(cx, handle, &view);
+fn the_row_is_on_the_tab_thread_in_view_whether_it_is_on_or_off_and_no_fold_opens_for_it(cx: &mut TestAppContext) {
+    // Mended to the NEW fact (the tabs): the row is in view on the tab Thread, whatever the file says; the tab with the list does not draw it, and turning it off opens no fold.
+    for text in ["", "offer_compact = false\n"] {
+        let (_guard, handle, view) = the_page(cx, text);
+        assert!(!drawn(cx, handle).has("settings-offer-compact"), "{text:?}: the tab with the list has no such row");
+        super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
         let boxes = scrolled_to(cx, handle, &view, "settings-offer-compact");
         // Mended to the new fact: the row it stood after, `Ask before an old Thread`, is out with the card of the cold resume. The pin of the order of the two rows is deleted with it (a pin of place).
-        assert!(boxes.has("settings-offer-compact"), "{:?}", boxes.0.keys().filter(|name| name.contains("compact")).collect::<Vec<_>>());
+        assert!(boxes.has("settings-offer-compact"), "{text:?}: {:?}", boxes.0.keys().filter(|name| name.contains("compact")).collect::<Vec<_>>());
+        assert!(!cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)), "{text:?}: no fold is open for it");
     }
-    let (_guard, handle, _view) = the_page(cx, "offer_compact = false\n");
-    assert!(drawn(cx, handle).has("settings-offer-compact"), "a row that is not as it starts is never behind a line to find");
 }
 
 #[gpui_kit::test]
@@ -32,9 +32,7 @@ fn a_press_picks_the_key_the_other_way_from_what_the_file_says(cx: &mut TestAppC
     for (text, press) in [("", false), ("offer_compact = false\n", true)] {
         let (_guard, handle, view) = the_page(cx, text);
         let (picked, _listening) = listen(cx, &view);
-        if text.is_empty() {
-            super::agents_calm::open_more(cx, handle, &view);
-        }
+        super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
         scrolled_to(cx, handle, &view, "settings-offer-compact");
         click(cx, handle, "settings-offer-compact");
         assert_eq!(*picked.borrow(), [Pick::OfferCompact(press)], "{text:?}: on as it comes, so a press turns it off; off in the file, so a press turns it on");

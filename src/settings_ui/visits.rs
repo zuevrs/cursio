@@ -21,8 +21,8 @@ pub(super) const MOST: usize = 32;
 pub(super) enum Section {
     #[default]
     Whole,
-    /// The page of Agents: the agent whose page stood, or none for the page that is for every agent.
-    Agent(Option<crate::vendors::VendorId>),
+    /// The Agents tab and its selected agent travel together through Back and Forward.
+    Agent(agent_card::Tab, Option<crate::vendors::VendorId>),
 }
 
 /// One place of the walk: a page, and how the person left it.
@@ -246,7 +246,7 @@ impl SettingsView {
     /// The part of the page that stands now, for the place to say.
     fn section_now(&self) -> Section {
         match self.page {
-            Page::Agents => Section::Agent(self.catalogue.agent_page.picked_vendor()),
+            Page::Agents => Section::Agent(self.catalogue.agent_page.tab(), self.catalogue.agent_page.selected_vendor()),
             _ => Section::Whole,
         }
     }
@@ -256,7 +256,7 @@ impl SettingsView {
     /// is on) leaves the page open and lights nothing, as a door of the palette does.
     pub(super) fn restore_place(&mut self, place: &Place, window: &mut Window, cx: &mut Context<Self>) {
         match place.section {
-            Section::Agent(vendor) if place.page == Page::Agents => self.agent_page_stand_at(vendor, window, cx),
+            Section::Agent(tab, vendor) if place.page == Page::Agents => self.agent_page_show(tab, vendor, window, cx),
             _ => {}
         }
         if place.is_results() {
@@ -458,15 +458,15 @@ mod tests {
         assert_eq!(visits.here().scroll, -40.0, "the place before the branch is as it was left");
     }
 
-    /// The part of a page that stood is kept with the place: the agent whose page was open on Agents.
+    /// A selected agent survives a visit to a tab shared by all agents.
     #[test]
     fn the_part_of_a_page_that_stood_is_kept_with_the_place() {
         let mut visits = Visits::new(Page::Agents);
         let agent = crate::vendors::VendorId::ALL.first().copied();
-        visits.keep(String::new(), 0, 0.0, Section::Agent(agent));
+        visits.keep(String::new(), 0, 0.0, Section::Agent(agent_card::Tab::Workers, agent));
         visits.arrive(Page::General, None);
         assert_eq!(visits.back(), Some(Page::Agents));
-        assert_eq!(visits.here().section, Section::Agent(agent));
+        assert_eq!(visits.here().section, Section::Agent(agent_card::Tab::Workers, agent));
     }
 
     fn held(control: bool, alt: bool, shift: bool, platform: bool) -> gpui_kit::Modifiers {

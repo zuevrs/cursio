@@ -255,7 +255,7 @@ impl SettingsView {
     }
 
     /// The row of the homepage and the command: two quiet buttons at its right. The homepage's address is the tip of its button; `Show the command` opens what runs the agent in a quiet block under
-    /// the row, with where it is from and what it needs. The line about the agents on other computers is the same for each of them and is on the page for every agent (`everyone_items`).
+    /// the row, with where it is from and what it needs. The line about the agents on other computers is the same for each of them and is behind the fold of the Connections tab, once (`agent_page_computers_line`).
     fn more_command_row(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> AnyElement {
         let (theme, entry) = (self.theme, row.entry);
         let mut buttons: Vec<AnyElement> = Vec::new();

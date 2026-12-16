@@ -38,6 +38,8 @@ fn the_text_goes_into_the_field_that_was_pressed_in_place_of_what_was_there_and_
 fn a_text_area_is_typed_in_as_a_field_is_and_what_listens_is_told(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picks, _listening) = listen(cx, &view);
+    // The area is on the tab Workers & access (the tabs of the Agents page), which is shown as a person shows it.
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     touch(cx, handle, &view, "custom-instructions-field");
     assert!(type_in_focus(cx, handle, &view, "Answer in French."));
     assert_eq!(cx.update(|cx| view.read(cx).instructions.read(cx).value().to_string()), "Answer in French.");

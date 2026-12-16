@@ -434,8 +434,8 @@ impl SettingsView {
         Some(self.more_line(format!("settings-small-job-{}", choice.key), line))
     }
 
-    /// The account menu beside the title of the part `Accounts`: a chip with the account in use, a list of the accounts with `Add account` after them. A pick of an account moves to it; `Add account`
-    /// opens the form of the part. None for an agent with no accounts and for one that is not here.
+    /// The account menu beside the title of the part `Accounts`: a chip with the account in use, a list of the accounts with `Add account` after them. A pick of an account asks first (the line under the
+    /// accounts says whom it changes); `Add account` opens the form of the part. None for an agent with no accounts and for one that is not here.
     pub(super) fn agent_page_account(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let product = account_row::product_of(row.entry).filter(|_| row.state != State::NotFound)?;
@@ -452,15 +452,19 @@ impl SettingsView {
             if at == adds {
                 this.update(cx, |this, cx| this.account_open_form(product, true, window, cx));
             } else if let Some(name) = names.get(at).filter(|_| Some(at) != lit).cloned() {
-                this.update(cx, |this, cx| this.agent_page_use_account(product, &name, cx));
+                this.update(cx, |this, cx| this.account_switch_ask(product, &name, cx));
             }
         };
         let chip = tr_f!("Account: {name}", name = active.as_deref().unwrap_or("default"));
-        Some(controls::select("agent-page-account", labels, lit, theme, on_pick).empty(SharedString::from(chip)).stop(self.stop("agent-page-account", cx)).into_any_element())
+        let chip = controls::select("agent-page-account", labels, lit, theme, on_pick).empty(SharedString::from(chip)).stop(self.stop("agent-page-account", cx));
+        // What the choice is for stands before it: the account in use is the one a new Thread of this agent starts with, and a Thread that runs keeps the one it began on.
+        let for_new = named(div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(tr!("For new Threads"))), || "agent-page-account-for".to_string());
+        Some(div().flex().items_center().gap(px(controls::SM)).child(for_new).child(chip).into_any_element())
     }
 
-    /// A pick of an account in the menu of the head: the agent is used with that one from the next start; a refusal is said under the accounts of the part `Accounts`.
-    fn agent_page_use_account(&mut self, product: crate::sessions::Product, name: &str, cx: &mut Context<Self>) {
+    /// The press that confirms a pick of an account in the menu of the head (`account_switch_ask`): the agent is used with that one from the next start; a refusal is said under the accounts of the part
+    /// `Accounts`.
+    pub(in crate::settings_ui) fn agent_page_use_account(&mut self, product: crate::sessions::Product, name: &str, cx: &mut Context<Self>) {
         let moved = accounts::use_profile_in(&self.catalogue.accounts.base, product, name, crate::limits::now());
         self.catalogue.accounts.said = moved.err().map(|why| (product, account_row::Said::Refused(tr_f!("The account was not switched: {why}", why = why))));
         // The accounts are read again at once: the one in use is another, and so is the order of the rotation.

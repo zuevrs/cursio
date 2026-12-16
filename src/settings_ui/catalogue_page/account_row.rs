@@ -34,6 +34,8 @@ pub(super) struct Accounts {
     pub(super) renaming: Option<String>,
     /// The account whose `Remove` was pressed once, and waits for the second press.
     pub(super) removing: Option<(Product, String)>,
+    /// The account that was picked in the menu of the head to be the one in use, and waits for the press that makes it so: the line under the accounts says whom that changes first (`review_words`).
+    pub(super) switching: Option<(Product, String)>,
     /// What was said last, and of which agent.
     pub(super) said: Option<(Product, Said)>,
     /// The project that the row of an agent's account for a project is about, once another was chosen in it (`account_project.rs`).
@@ -127,7 +129,7 @@ thread_local! {
 impl Accounts {
     pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Accounts {
         let said = MADE.with(|made| made.borrow_mut().take()).map(|(product, text)| (product, Said::Made(text)));
-        Accounts { open: None, renaming: None, removing: None, said, project: None, name: field(tr!("A name, like work"), theme, window, cx), base: accounts::accounts_dir() }
+        Accounts { open: None, renaming: None, removing: None, switching: None, said, project: None, name: field(tr!("A name, like work"), theme, window, cx), base: accounts::accounts_dir() }
     }
 }
 
@@ -165,6 +167,12 @@ impl SettingsView {
             named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text)), move || probe).into_any_element()
         };
         let mut lines: Vec<AnyElement> = Vec::new();
+        // The question of an account that is picked to be the one in use: only while that account is there and is not the one in use already.
+        if let Some((_, name)) = page.switching.as_ref().filter(|(of, _)| *of == product) {
+            if self.account_names(product).iter().any(|info| info.profile == *name && !info.active) {
+                lines.push(self.account_switch_review(product, name, cx));
+            }
+        }
         if page.open == Some(product) {
             let save_label = if page.renaming.is_some() { tr!(RENAME) } else { tr!("Add") };
             let live = !page.name.read(cx).text().trim().is_empty();
@@ -230,6 +238,7 @@ impl SettingsView {
         page.said = None;
         page.renaming = None;
         page.removing = None;
+        page.switching = None;
         page.open = open.then_some(product);
         page.name.update(cx, |field, cx| field.clear(window, cx));
         if open {
@@ -331,6 +340,58 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// A pick of an account in the menu of the head: the account is not the one in use yet. The line under the accounts says whom it would change and whom it would not (`review_words`), and a press on
+    /// its button makes it so. A question that is out for another account is taken back, as `Remove`'s is.
+    pub(in crate::settings_ui) fn account_switch_ask(&mut self, product: Product, profile: &str, cx: &mut Context<Self>) {
+        let page = &mut self.catalogue.accounts;
+        page.switching = Some((product, profile.to_string()));
+        page.removing = None;
+        page.said = None;
+        cx.notify();
+    }
+
+    /// The press that answers the question of `account_switch_ask`: the account becomes the one in use from the next start of the agent. Nothing that runs is moved.
+    fn account_switch_confirm(&mut self, cx: &mut Context<Self>) {
+        let Some((product, profile)) = self.catalogue.accounts.switching.take() else { return };
+        self.agent_page_use_account(product, &profile, cx);
+    }
+
+    /// The question is taken back and nothing changes.
+    pub(in crate::settings_ui) fn account_switch_cancel(&mut self, cx: &mut Context<Self>) {
+        if self.catalogue.accounts.switching.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// The question before an account is made the one in use: what it says of whom it changes, with the two buttons. Only for an account that is there and is not the one in use already.
+    fn account_switch_review(&self, product: Product, name: &str, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let (base, slug) = (&self.catalogue.accounts.base, accounts::product_slug(product));
+        let (title, notes) = review_words(product.name(), name, accounts::auto_rotate_in(base, product), accounts::projects_in(base, product).len());
+        let (confirm, cancel) = (format!("agent-account-switch-confirm-{slug}"), format!("agent-account-switch-cancel-{slug}"));
+        let said = |text: String, ink: Hsla, probe: String| named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(ink).child(SharedString::from(text)), move || probe);
+        let buttons = div()
+            .flex()
+            .items_center()
+            .gap(px(controls::SM))
+            .child(named(
+                widgets::button(SharedString::from(confirm.clone()), tr_f!("Use {name}", name = name), Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.account_switch_confirm(cx))),
+                move || confirm,
+            ))
+            .child(named(
+                widgets::button(SharedString::from(cancel.clone()), tr!("Cancel"), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.account_switch_cancel(cx))),
+                move || cancel,
+            ));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(controls::XS))
+            .child(said(title, theme.text, format!("agent-account-switch-{slug}")))
+            .children(notes.into_iter().enumerate().map(|(at, note)| said(note, theme.text_dim, format!("agent-account-switch-note-{slug}-{at}"))))
+            .child(buttons)
+            .into_any_element()
+    }
+
     /// The switch: what the agent does at a limit is written for that agent, and a write that fails is said under the switch.
     fn account_rotate(&mut self, product: Product, on: bool, cx: &mut Context<Self>) {
         let wrote = accounts::set_auto_rotate_in_a_click(&self.catalogue.accounts.base, Some(product), on);
@@ -362,6 +423,9 @@ impl SettingsView {
         let mut out = String::new();
         if let Some(product) = page.open {
             out.push_str(&format!("  accounts form: {} name {:?}\n", accounts::product_slug(product), page.name.read(cx).text()));
+        }
+        if let Some((product, name)) = &page.switching {
+            out.push_str(&format!("  accounts {} asked to use: {name}\n", accounts::product_slug(*product)));
         }
         match &page.said {
             Some((product, Said::Refused(text))) => out.push_str(&format!("  accounts {} refused: {text}\n", accounts::product_slug(*product))),
@@ -414,6 +478,22 @@ pub(in crate::settings_ui) fn sure_words(profile: &str, agent: &str, folder: &st
 /// The line that says an account was given another name.
 pub(in crate::settings_ui) fn renamed_words(from: &str, to: &str) -> String {
     tr_f!("Account {from} is now called {to}.", from = from, to = to)
+}
+
+/// What the question before an account is made the one in use says, its title first and then one line for each fact: it is for the NEW Threads of the agent, the Threads that are open keep the
+/// account they started with, a project that was given an account of its own keeps it, the rotation can still move a Thread at a limit where it is on, and nothing is signed out, moved or deleted
+/// (the change is the store's one marker, `accounts::use_profile_in`; no login is touched). Only what holds is said: a line for a project is there only where one has an account of its own.
+pub(in crate::settings_ui) fn review_words(agent: &str, to: &str, rotates: bool, projects_keeping: usize) -> (String, Vec<String>) {
+    let title = tr_f!("Use {name} for new Threads of {agent}?", name = to, agent = agent);
+    let mut notes = vec![tr!("Threads that are open keep the account they started with.").to_string()];
+    if projects_keeping > 0 {
+        notes.push(tr_n!(projects_keeping, "{n} project has an account of its own and keeps it.", "{n} projects have an account of their own and keep it.", n = projects_keeping));
+    }
+    if rotates {
+        notes.push(tr!("The switch below can still move a Thread to the next account at a limit.").to_string());
+    }
+    notes.push(tr!("Nothing is signed out, moved or deleted.").to_string());
+    (title, notes)
 }
 
 /// The line that says an account was removed, and where it was the one in use that the agent is on its own login again.

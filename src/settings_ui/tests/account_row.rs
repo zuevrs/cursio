@@ -7,7 +7,7 @@ use crate::testkit::atomic_file::kit;
 use crate::catalogue::{self, Entry};
 use crate::sessions::Product;
 use crate::os_shell::{Cmd, Posix, PowerShell};
-use catalogue_page::account_row::{has_switch, made_words, product_of, refusal, rotation_words, sign_in_for};
+use catalogue_page::account_row::{has_switch, made_words, product_of, refusal, review_words, rotation_words, sign_in_for};
 
 fn entry(name: &str) -> Entry {
     Entry {
@@ -150,4 +150,21 @@ fn a_rotation_that_cannot_be_saved_is_said_in_the_words_of_the_rotation() {
     assert!(accounts::add_in_a_click(&base, Product::Claude, "third", 101).is_err(), "an account that cannot be recorded is not made");
     assert!(!base.join("claude").join("third").exists(), "and no folder of it is left to be listed as one");
     let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn the_question_before_an_account_becomes_the_default_names_it_and_says_only_what_holds() {
+    let (title, plain) = review_words("Claude Code", "home", false, 0);
+    assert!(title.contains("home") && title.contains("Claude Code"), "the account and the agent are named: {title}");
+    // The Threads that are open keep theirs, and nothing is signed out or moved: said whatever else holds.
+    assert_eq!(plain.len(), 2, "{plain:?}");
+    // A project that has an account of its own is told apart, with its count; the rotation is mentioned only where it is on.
+    let (_, with_projects) = review_words("Claude Code", "home", false, 3);
+    assert_eq!(with_projects.len(), 3, "{with_projects:?}");
+    assert!(with_projects.iter().any(|note| note.contains('3')), "the count of the projects is in its line: {with_projects:?}");
+    let (_, with_rotation) = review_words("Claude Code", "home", true, 0);
+    assert_eq!(with_rotation.len(), 3, "{with_rotation:?}");
+    let (_, all) = review_words("Claude Code", "home", true, 1);
+    assert_eq!(all.len(), 4, "{all:?}");
+    assert_ne!(with_projects, with_rotation, "the lines are not the same fact said twice");
 }

@@ -330,6 +330,8 @@ fn the_walk_sees_rows_under_the_fold_where_the_page_goes_to_the_head_of_the_grou
         eprintln!("the old way, Agents at {size:?}: {} rows, {} in sight, {} not", walk.rows, walk.seen, walk.failed.len());
         // Mended to the new fact: More begins with the part of the helpers now, so the row of what a Thread shows is no longer the first that is under the fold; a row of the page that is, is as good a proof.
         assert!(walk.failed.iter().any(|line| line.starts_with("agents/") && line.contains(": Under(")), "{size:?}: {:?}", walk.failed);
-        assert!(walk.failed.len() >= 5, "{size:?}: the rows of More are out of sight, and not one of them alone: {:?}", walk.failed);
+        // Mended to the NEW fact (the tabs of the Agents page): the rows of the Thread and of Workers & access stand in groups that fit the window, so the rows that the old way leaves out of sight are the
+        // frames of the card of an agent (Allowed, Files, Program and models), three where five were.
+        assert!(walk.failed.len() >= 3, "{size:?}: the rows of More are out of sight, and not one of them alone: {:?}", walk.failed);
     }
 }

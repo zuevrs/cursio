@@ -39,7 +39,7 @@ impl SettingsView {
     }
 
     /// The row of an agent as the list tells it, with its stand, what it is doing, and its one step.
-    fn agent_list_facts(&self, row: &Listed<'_>) -> (Line, Stand, Option<&'static str>, Option<Step>) {
+    pub(super) fn agent_list_facts(&self, row: &Listed<'_>) -> (Line, Stand, Option<&'static str>, Option<Step>) {
         let line = agents_page::listed_line(row.entry, &row.line);
         let stand = self.row_stand(row.entry, &row.state, &line);
         let working = self.row_working(row.entry, &line);

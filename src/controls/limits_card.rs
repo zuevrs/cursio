@@ -70,7 +70,7 @@ impl Which {
     /// The window as the quiet line under the field says it.
     fn short(self) -> &'static str {
         match self {
-            Which::Five => "5h",
+            Which::Five => tr!("5h"),
             Which::Week => tr!("Week"),
             Which::Month => tr!("Month"),
         }

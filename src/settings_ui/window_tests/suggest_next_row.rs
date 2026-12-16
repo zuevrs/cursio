@@ -1,19 +1,19 @@
-//! The row `Suggest next message` of the Agents page behind More: whether the empty field of a Thread offers the grey prediction of what is written next, a switch that is on until the file
-//! says it is off. It stands right after `Diff view`, says in a line what it does and what off does, picks `Pick::SuggestNext` on a press, and opens the fold when the file turns it off. That the
+//! The row `Suggest next message` of the Agents page, on the tab Thread in view: whether the empty field of a Thread offers the grey prediction of what is written next, a switch that is on until the file
+//! says it is off. It says in a line what it does and what off does, picks `Pick::SuggestNext` on a press, and has no fold to open when the file turns it off. That the
 //! search finds the row is the lock-step test of `searchable_of`; what a Thread does with it is `chat_ui/window_tests/suggest_switch.rs`. Nothing is started and nothing is written.
 
 use super::*;
 
 #[gpui_kit::test]
-fn the_more_of_the_agents_page_has_the_row_suggest_next_message_after_diff_view_with_words_that_say_what_off_does(cx: &mut TestAppContext) {
+fn the_tab_thread_has_the_row_suggest_next_message_with_words_that_say_what_off_does(cx: &mut TestAppContext) {
+    // Mended to the NEW fact (the tabs): the row is in view on the tab Thread and no fold holds it.
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = view.items(Page::Agents, window, cx);
-            let Some(Item::Advanced(more)) = items.iter().find(|item| matches!(item, Item::Advanced(group) if group.id == ADVANCED_AGENTS)) else {
-                panic!("the page has More");
-            };
-            let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
+            assert!(!items.iter().any(|item| matches!(item, Item::Advanced(_))), "the tab Thread has no fold");
+            let rows: Vec<&Row> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             assert_eq!(titles.iter().filter(|seen| **seen == "Suggest next message").count(), 1, "one row, titled Suggest next message: {titles:?}");
             // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
@@ -28,7 +28,7 @@ fn the_more_of_the_agents_page_has_the_row_suggest_next_message_after_diff_view_
 fn the_switch_is_on_until_the_file_says_it_is_off_and_a_press_picks_the_other_end(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    super::agents_calm::open_more(cx, handle, &view);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
     let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "settings-suggest-next");
     assert!(boxes.has("settings-row-suggest-next-message"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     // The file says nothing: the prediction is on, so a press turns it off.
@@ -47,9 +47,10 @@ fn the_switch_is_on_until_the_file_says_it_is_off_and_a_press_picks_the_other_en
 }
 
 #[test]
-fn the_more_of_the_agents_page_opens_for_a_file_that_turns_the_prediction_off_and_stays_shut_for_one_that_says_what_is_so() {
+fn no_fold_of_the_agents_page_opens_for_a_file_that_turns_the_prediction_off_because_the_row_is_in_view_on_the_tab_thread() {
+    // Mended to the NEW fact (the tabs): the row is in view, so off opens no fold.
     let opens = |file: &str| advanced_set(Page::Agents, &Config::parse(file).expect("a file"), false) == [ADVANCED_AGENTS];
-    assert!(opens("suggest_next = false"), "off is not as it starts");
+    assert!(!opens("suggest_next = false"), "off is in view on its tab");
     assert!(!opens("suggest_next = true"), "a file that says what is so moves nothing");
     assert!(!opens(""), "an empty file moves nothing");
 }

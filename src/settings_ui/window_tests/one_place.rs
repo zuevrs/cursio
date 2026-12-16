@@ -268,10 +268,10 @@ fn the_terminal_page_has_no_control_for_the_two_settings_of_other_pages(cx: &mut
     // Each is on its own page, once.
     for (page, name) in [(Page::Notifications, "notify-commands"), (Page::Agents, "resume-agents")] {
         let (_guard, handle, view) = settings_window(cx, page, &nothing_hidden());
-        // the calm Agents page (build6_settings_agents): the restart's switch is behind More, which is opened first.
+        // The Agents page has tabs (mended to the new fact): the restart's switch is on the tab Thread, which is pressed first.
         if page == Page::Agents {
-            assert!(!drawn(cx, handle).has(name), "{name} is behind More until it is opened");
-            super::agents_calm::open_more(cx, handle, &view);
+            assert!(!drawn(cx, handle).has(name), "{name} is on the tab Thread, and the page opens on another");
+            super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
         }
         assert!(drawn_to(cx, handle, &view, name).has(name), "{name} is on {}", page.title());
     }

@@ -136,7 +136,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // palette's agents and the row of the programs stand as rows (and the form that adds a profile is still one block), 32 -> 38 (the row that sets every agent up is the first line of the card of the list
     // of agents, no row of this fold).
     // Mended to the new fact again (one card for each agent): the three rows of the plan's settings (what is left, the limits under the tabs, the budget of a Task) stand in this fold now, 38 -> 41.
-    ("Agents", "fold agents", 41, "the fold More holds the lines of the note, the caps of helpers, Undo, Threads, restarts, how many Threads work at once and search, the switch of the visuals, three forms, the three rows of the plan's settings, and the row that takes Cursio out of every agent: the Agents page's own item splits it"),
+    // Mended to the new fact (the tabs of the Agents page): the rows of the Thread and of Workers & access are in view on their own tabs, and the fold More of the tab Connections holds only what no agent
+    // owns (the line that adds an agent, the programs, the palette's agents, Profiles, Find an agent and the row that takes Cursio out of every agent), which is within the rule: the line that listed it at 41 is taken out.
     // Mended to the new fact (b3783): the Browser's rows (how it stands, the panel, the search engine, the zoom, the browsers found, the profile) left `More` for a card of their own under a head, six rows, and `More` keeps four
     // (the pointer to the key for the screen, `Try pointing`, Claude Code's limits and the switch of where the agent runs): both are within the rule, so the line that listed `fold tools` at ten is taken out.
     // New fact (b2780) and mended (b2837): the page had one switch of its own, `Show what's left` (key `limits_left`), alone under the cards of the plans that it turns, and so was a card of one row. The row

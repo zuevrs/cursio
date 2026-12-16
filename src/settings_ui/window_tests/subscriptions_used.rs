@@ -39,7 +39,7 @@ fn feed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settings
         view.update(cx, |view, cx| {
             let mut week = spend_fixture(7);
             edit(&mut week);
-            view.subs.spent = Some(subscriptions_page::Spent { week, month: spend_fixture(30), at: Instant::now() + Duration::from_secs(3600), trouble: None });
+            view.subs.spent = Some(subscriptions_page::Spent { week, month: spend_fixture(30), at: Instant::now() + Duration::from_secs(3600), counted: Some(Instant::now()), trouble: None });
             cx.notify();
         })
     })
@@ -148,6 +148,7 @@ fn a_computer_that_cannot_tell_says_why(cx: &mut TestAppContext) {
                 week: empty.clone(),
                 month: empty,
                 at: Instant::now() + Duration::from_secs(3600),
+                counted: None,
                 trouble: Some("Cursio on me@older is older than this one".to_string()),
             });
             cx.notify();

@@ -2818,6 +2818,7 @@ Cursio asks again by itself	Cursio сам спросит снова
 Unreachable	Недоступен
 Week	Неделя
 Month	Месяц
+5h	5 ч
 {name} is unreachable	{name} недоступен
 {name} needs you	{name} ждёт вас
 {name} is working	{name} работает
@@ -6924,6 +6925,7 @@ off for this Thread	выключено для этого Треда
 Cursio tools	Инструменты Cursio
 # src/chat_ui/tools_list.rs
 Change for new Threads	Изменить для новых Тредов
+For new Threads	Для новых Тредов
 # src/chat_ui/diagram_image.rs
 The diagram could not be drawn as a picture	Не удалось нарисовать диаграмму как картинку
 The diagram was not copied: it could not be drawn as a picture	Диаграмма не скопирована: её не удалось нарисовать как картинку
@@ -10088,7 +10090,6 @@ Idle tabs sleep	Простаивающие вкладки засыпают
 Keep checkpoints	Хранить контрольные точки
 Undo goes back to a saved copy of the folder; without one, it reverses the turn's edits	Отмена возвращает сохранённую копию папки; без неё откатывает правки хода
 Limits under tabs	Лимиты под вкладками
-Messages	Сообщения
 Cursio has not seen this version yet	Cursio ещё не видел эту версию
 Not installed: {count}	Не установлено: {count}
 Offer to compact	Предлагать сжать
@@ -10403,3 +10404,33 @@ Find a command or shortcut	Найти команду или сочетание
 macOS also keeps {keys} for {owner}	macOS также оставляет {keys} для {owner}
 Keep both	Оставить оба
 App	Приложение
+# The four tabs of the page of the agents (settings_ui/agent_page/tabs.rs, agent_card.rs)
+Agent settings	Настройки агента
+Workers & access	Воркеры и доступ
+Composer	Поле ввода
+Access	Доступ
+Instructions	Инструкции
+Per agent	По агентам
+Own settings	Свои настройки
+As all agents	Как у всех агентов
+{n} other setting of its own	ещё {n} своя настройка	ещё {n} свои настройки	ещё {n} своих настроек
+Customize agent	Персонализация агента
+Skills, MCP, rules and more, for this agent only	Навыки, MCP, правила и другое — только для этого агента
+For {agent} only. What holds for every agent is on the other tabs.	Только для {agent}. Что действует для всех агентов — на других вкладках.
+For every Thread, whichever agent runs it.	Для каждого Треда, какой бы агент его ни вёл.
+Defaults for every agent. What an agent does of its own is listed last.	Значения для каждого агента. Что агент делает по-своему — в конце списка.
+Needs repair	Требует починки
+Sign-in unknown	Вход не подтверждён
+Checking	Проверка
+Looked {when}	Проверено {when}
+Looked {when}; this may be out of date	Проверено {when}; данные могли устареть
+Not looked at yet	Ещё не проверено
+# The question before an account is made the one in use, and the Used block's age (settings_ui/catalogue_page/account_row.rs, subscriptions_page/used.rs, agent_page/plan_part.rs)
+Use {name} for new Threads of {agent}?	Использовать {name} для новых Тредов {agent}?
+Threads that are open keep the account they started with.	Открытые Треды продолжают работать с тем аккаунтом, с которым начались.
+{n} project has an account of its own and keeps it.	{n} проект со своим аккаунтом остаётся на нём.	{n} проекта со своим аккаунтом остаются на нём.	{n} проектов со своим аккаунтом остаются на нём.
+The switch below can still move a Thread to the next account at a limit.	Переключатель ниже по-прежнему может перевести Тред на следующий аккаунт при достижении лимита.
+Nothing is signed out, moved or deleted.	Ничего не разлогинивается, не переносится и не удаляется.
+Use {name}	Использовать {name}
+Counted {when}	Посчитано {when}
+Every window it told has reset since, so none is shown.	Все окна, о которых он сообщал, с тех пор сбросились, поэтому ни одно не показано.

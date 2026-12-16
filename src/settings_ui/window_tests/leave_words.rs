@@ -167,6 +167,8 @@ fn reset_of_the_custom_instructions_asks_first_and_the_second_press_takes_the_wo
     let words = "Answer in French.";
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config { custom_instructions: words.to_string(), ..Config::default() });
     let (picks, _listening) = listen(cx, &view);
+    // The row is on the tab Workers & access (the tabs of the Agents page), which is shown as a person shows it.
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     touch(cx, handle, &view, "custom-instructions-clear");
     assert!(picks.borrow().is_empty(), "the first press only asks: {:?}", picks.borrow());
     assert_eq!(cx.update(|cx| view.read(cx).instructions.read(cx).value().to_string()), words, "and nothing is gone");
@@ -179,6 +181,7 @@ fn reset_of_the_custom_instructions_asks_first_and_the_second_press_takes_the_wo
 #[gpui_kit::test]
 fn typing_or_use_answers_the_question_of_a_reset_keep(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config { custom_instructions: "Answer in French.".to_string(), ..Config::default() });
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     touch(cx, handle, &view, "custom-instructions-clear");
     assert_eq!(reset_asked(cx, &view), Some("custom-instructions-clear"));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_custom_instructions("Answer in German.", window, cx))).expect("the window is open");

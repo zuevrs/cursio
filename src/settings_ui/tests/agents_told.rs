@@ -1,6 +1,6 @@
-//! The switches of the pack "agents you can name and hear" (`build105`) and the fold that holds them (`catalogue_page::more::more_is_set`):
-//! the Agents `More` opens by itself for one that is not as it starts, as it does for every other row inside it, and stays shut for a file
-//! that says what is so already. The file is read the way a person writes it.
+//! The switches of the pack "agents you can name and hear" (`build105`) and the fold of the Agents page (`catalogue_page::more::more_is_set`):
+//! the switches stand on the tab Workers & access, never behind a fold, so a file that moves one opens no fold, and a file that says what is so
+//! already opens none either. The file is read the way a person writes it.
 
 use super::*;
 
@@ -12,8 +12,8 @@ fn opens(file: &str) -> bool {
 
 #[test]
 fn the_more_of_the_agents_page_stays_shut_for_the_switch_of_naming_tabs_because_its_row_is_in_the_card_above_the_fold() {
-    // Mended to the new fact: the row holds for every agent and stands in the card of the page for every agent, so it is never behind a fold and no fold opens for it.
-    assert!(!opens("agents_name_tabs = true"), "Agents name their tabs is in the card, and More opens for it");
+    // Mended to the new fact: the row holds for every agent and stands on the tab Workers & access, so it is never behind a fold and no fold opens for it.
+    assert!(!opens("agents_name_tabs = true"), "Agents name their tabs is in view on its tab, and the fold opens for it");
 }
 
 #[test]
@@ -32,9 +32,9 @@ fn the_more_of_the_agents_page_stays_shut_for_a_line_of_the_note_whichever_way_i
     }
 }
 
-// t6: the master switch of remote control is in the card of the page for every agent, above the fold, so it is never behind a fold that is shut (mended to the new fact: it was the first row of the fold).
+// t6: the master switch of remote control is on the tab Workers & access, in view, so it is never behind a fold that is shut (mended to the new fact: it was the first row of the fold).
 #[test]
-fn the_more_of_the_agents_page_stays_shut_for_the_master_switch_whichever_way_it_is_because_its_row_is_in_the_card() {
-    assert!(!opens("remote_control = false"), "remote control is in the card, and More opens for it");
+fn the_more_of_the_agents_page_stays_shut_for_the_master_switch_whichever_way_it_is_because_its_row_is_on_its_tab() {
+    assert!(!opens("remote_control = false"), "remote control is in view on its tab, and the fold opens for it");
     assert!(!opens("remote_control = true"), "on is how it starts");
 }

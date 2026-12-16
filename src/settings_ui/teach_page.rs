@@ -50,8 +50,6 @@ pub(super) const LEVELS_DOWN_WORDS: &str = "teach orchestration depth levels dow
 pub(super) const AGENTS_EACH: &str = tr_const!("Workers per agent");
 pub(super) const AGENTS_EACH_ABOUT: &str = tr_const!("How many workers one agent can run at once; finished ones don't count");
 pub(super) const AGENTS_EACH_WORDS: &str = "teach orchestration children agents each at once cap limit";
-/// The title of the part of the fold More that this file fills: what hangs on the workers.
-const HELPERS_PART: &str = tr_const!("Workers");
 /// How far the steppers go: the levels down, and the agents each.
 const LEVELS: (u32, u32) = (1, 3);
 const EACH: (u32, u32) = (1, 12);
@@ -217,25 +215,40 @@ pub(super) fn focus_words(on: bool) -> &'static str {
 }
 
 impl SettingsView {
-    /// The rows of the Agents page for this, in two lists. The first is the rows of the group of the page for every agent (`everyone`), what holds for all of them and is changed now and then: the
-    /// switch of the note that an agent is told at the start of a session, whether agents name their tabs, whether they may control Cursio and, under that master, whether they may start workers.
-    /// The second is the part of the fold More that is about this: the workers (where one opens and when its tab closes, how many an agent may start, the Threads that work at once, bringing a tab
-    /// forward). A row that hangs on a switch is drawn only while the switch is on (`calm::dependents`): no row is dimmed.
-    pub(super) fn teach_rows(&self, cx: &mut Context<Self>) -> (Vec<Item>, Vec<Item>) {
-        let theme = self.theme;
+    /// What agents are told, as rows of the tab Workers & access: the switch of the note that an agent is given at the start of a session, and whether agents are asked to name their tabs. The names of
+    /// these say what they are about and not what each of their two states does, so the line under each says how it stands now (it says nothing of `On` or `Off`: the switch shows which) and is read where
+    /// it stands.
+    pub(super) fn teach_told_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let name_tabs = self.config.agents_name_tabs;
+        let told = |words: &'static str| Some(SharedString::from(words));
+        calm::drawn(vec![
+            self.calm_says(tr!(TELL_AGENTS), Some(SharedString::from(tell_agents_words())), "tell agents hint session start cursio", self.switch("tell-agents", self.config.tell_agents, Pick::TellAgents, cx)),
+            self.calm_says(tr!(NAME_TABS), told(name_tabs_words(name_tabs)), NAME_TABS_WORDS, self.switch("agents-name-tabs", name_tabs, Pick::AgentsNameTabs, cx)),
+        ])
+    }
+
+    /// What agents may do in Cursio, as rows of the tab Workers & access: whether they may control Cursio at all, the master that every level of Cursio's tools and the rows under it hang on, and under
+    /// it whether they may bring a tab forward. `Bring tab forward` does not say who brings the tab (the agent, not the person) or what it does to the person's own place, so its line is drawn too.
+    pub(super) fn teach_access_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let remote = self.config.remote_control;
+        let told = |words: &'static str| Some(SharedString::from(words));
+        let mut rows = vec![self.calm_says(tr!(REMOTE_CONTROL), told(remote_control_words(remote)), REMOTE_CONTROL_WORDS, self.switch("remote-control", remote, Pick::RemoteControl, cx))];
+        rows.extend(calm::dependents(remote, || {
+            let may_focus = self.config.agents_may_focus;
+            vec![self.calm_says(tr!(BRING_FRONT), Some(SharedString::from(focus_words(may_focus))), BRING_FRONT_WORDS, self.switch("agents-may-focus", may_focus, Pick::AgentsMayFocus, cx))]
+        }));
+        calm::drawn(rows)
+    }
+
+    /// The workers, as rows of the tab Workers & access: whether agents may start workers (it hangs on the master), where a worker opens, when its tab closes and the two caps (they hang on the switch of
+    /// the workers), and the count of the Threads that work at once, which is the count of every Thread of this computer, a row of its own that no switch shuts. A row that hangs on a switch is drawn only
+    /// while the switch is on (`calm::dependents`): no row is dimmed.
+    pub(super) fn teach_worker_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let orchestration = &self.config.orchestration;
         let (enabled, levels, each) = (orchestration.enabled, orchestration.max_depth, orchestration.max_children);
         let remote = self.config.remote_control;
-        let note_on = self.config.tell_agents;
-        let name_tabs = self.config.agents_name_tabs;
         let told = |words: &'static str| Some(SharedString::from(words));
-        let mut card = vec![
-            self.calm_says(tr!(TELL_AGENTS), Some(SharedString::from(tell_agents_words())), "tell agents hint session start cursio", self.switch("tell-agents", note_on, Pick::TellAgents, cx)),
-            self.calm_says(tr!(NAME_TABS), told(name_tabs_words(name_tabs)), NAME_TABS_WORDS, self.switch("agents-name-tabs", name_tabs, Pick::AgentsNameTabs, cx)),
-            self.calm_says(tr!(REMOTE_CONTROL), told(remote_control_words(remote)), REMOTE_CONTROL_WORDS, self.switch("remote-control", remote, Pick::RemoteControl, cx)),
-        ];
-        // Under the master: whether agents may start workers. Where the master is off the row is not there (and with it what hangs on the row, in More).
-        card.extend(calm::dependents(remote, || {
+        let mut rows: Vec<Item> = calm::drawn(calm::dependents(remote, || {
             vec![self.calm_says(
                 tr!(START_AGENTS),
                 Some(SharedString::from(caps_words(enabled, levels, each))),
@@ -243,18 +256,7 @@ impl SettingsView {
                 self.switch("agents-may-start", enabled, Pick::AgentsMayStartAgents, cx),
             )]
         }));
-        // The names of these four say what they are about and not what each of their two states does (`Start note`, `Workers`), so the line under each says how it stands now (it says nothing of `On` or
-        // `Off`, the switch shows which), and is read where it stands.
-        let card = calm::drawn(card);
-        let mut more: Vec<Item> = Vec::new();
-        // The workers: bringing a tab forward hangs on the master; where a worker opens, when its tab closes and the two caps hang on the switch of the workers. The count of the Threads that work at once is
-        // the count of every Thread of this computer, a row of its own that no switch shuts.
-        // `Bring tab forward` does not say who brings the tab (the agent, not the person) or what it does to the person's own place, so its line is drawn too.
-        let mut helpers: Vec<Item> = calm::drawn(calm::dependents(remote, || {
-            let may_focus = self.config.agents_may_focus;
-            vec![self.calm_says(tr!(BRING_FRONT), Some(SharedString::from(focus_words(may_focus))), BRING_FRONT_WORDS, self.switch("agents-may-focus", may_focus, Pick::AgentsMayFocus, cx))]
-        }));
-        helpers.extend(calm::dependents(remote && enabled, || {
+        rows.extend(calm::dependents(remote && enabled, || {
             let helpers_open = orchestration.helpers_open;
             let open = self.segments(
                 "helpers-open",
@@ -310,10 +312,8 @@ impl SettingsView {
             working.map_or(Some(WORKING.0), |most| (most < WORKING.1).then(|| most + 1)).map(|most| Pick::MostWorking(Some(most))),
             cx,
         );
-        helpers.push(self.calm_says(tr!(WORK_LIMIT), told(work_limit_about()), WORK_LIMIT_WORDS, working_stepper));
-        more.push(calm::part_title(tr!(HELPERS_PART), &theme));
-        more.extend(helpers);
-        (card, more)
+        rows.push(self.calm_says(tr!(WORK_LIMIT), told(work_limit_about()), WORK_LIMIT_WORDS, working_stepper));
+        rows
     }
 
     /// What the page says of the note at the start of a session and of the tabs that agents bring forward, for tests.

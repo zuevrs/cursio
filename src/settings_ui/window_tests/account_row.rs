@@ -201,11 +201,57 @@ fn the_menu_in_the_head_shows_the_account_in_use_and_a_pick_of_another_moves_to_
     click(cx, handle, "select-agent-page-account");
     click(cx, handle, "agent-page-account-work");
     assert_eq!(std::fs::read_to_string(base.join("accounts.json")).expect("the store is still there"), store_before, "the press writes nothing");
-    // A pick of the other moves to it.
+    // Mended to the NEW fact (the review before a default changes): a pick of the other only asks. The line under the accounts says whom it would change, the store is not written, and the press on
+    // `Cancel` takes the question back with nothing moved.
     click(cx, handle, "select-agent-page-account");
     click(cx, handle, "agent-page-account-home");
+    assert_eq!(std::fs::read_to_string(base.join("accounts.json")).expect("the store is still there"), store_before, "a pick only asks");
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("agent-account-switch-claude") && boxes.has("agent-account-switch-confirm-claude") && boxes.has("agent-account-switch-cancel-claude"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(said(cx, &view).contains("accounts claude asked to use: home"), "{}", said(cx, &view));
+    press_into(cx, handle, &view, "agent-account-switch-cancel-claude");
+    assert!(!drawn(cx, handle).has("agent-account-switch-claude"), "the question is taken back");
+    assert_eq!(crate::testkit::accounts::active_profile_in(&base, Product::Claude, 1).map(|info| info.profile).as_deref(), Some("work"), "nothing moved");
+    // A pick and the press that confirms it move to the other account, and the question is gone.
+    super::agent_list::at_the_top(cx, handle);
+    drawn(cx, handle);
+    click(cx, handle, "select-agent-page-account");
+    click(cx, handle, "agent-page-account-home");
+    press_into(cx, handle, &view, "agent-account-switch-confirm-claude");
     let moved = crate::testkit::accounts::active_profile_in(&base, Product::Claude, 1).expect("an account is in use now");
-    assert_eq!(moved.profile, "home", "the pick moved to the other account");
+    assert_eq!(moved.profile, "home", "the confirmed pick moved to the other account");
+    assert!(!drawn(cx, handle).has("agent-account-switch-claude") && !said(cx, &view).contains("asked to use"), "{}", said(cx, &view));
     assert!(!said(cx, &view).contains("accounts claude refused"), "{}", said(cx, &view));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[gpui_kit::test]
+fn the_question_of_a_pick_goes_when_another_agent_or_another_tab_is_shown_and_never_moves_an_account(cx: &mut TestAppContext) {
+    let base = kit::folder("window-account-review-goes");
+    accounts::add_in(&base, Product::Claude, "work", 1).unwrap();
+    accounts::add_in(&base, Product::Claude, "home", 1).unwrap();
+    let (_guard, handle, view) = the_page(cx, &base, "claude-code");
+    super::agent_list::at_the_top(cx, handle);
+    drawn(cx, handle);
+    click(cx, handle, "select-agent-page-account");
+    click(cx, handle, "agent-page-account-home");
+    assert!(drawn(cx, handle).has("agent-account-switch-claude"), "the question is asked");
+    // Another tab and back: the card is as it was left, but the question was for the card that it was asked on.
+    click(cx, handle, "agents-tab-thread");
+    drawn(cx, handle);
+    click(cx, handle, "agents-tab-agent");
+    let boxes = drawn(cx, handle);
+    assert!(!boxes.has("agent-account-switch-claude"), "the question does not wait on a card that was left");
+    assert_eq!(crate::testkit::accounts::active_profile_in(&base, Product::Claude, 1).map(|info| info.profile).as_deref(), Some("work"), "leaving moved nothing");
+    // The same for another agent being shown.
+    super::agent_list::at_the_top(cx, handle);
+    drawn(cx, handle);
+    click(cx, handle, "select-agent-page-account");
+    click(cx, handle, "agent-page-account-home");
+    assert!(drawn(cx, handle).has("agent-account-switch-claude"));
+    open_panel(cx, handle, &view, "omp");
+    open_panel(cx, handle, &view, "claude-code");
+    assert!(!drawn(cx, handle).has("agent-account-switch-claude"), "the question does not outlive the card it was asked on");
+    assert_eq!(crate::testkit::accounts::active_profile_in(&base, Product::Claude, 1).map(|info| info.profile).as_deref(), Some("work"));
     let _ = std::fs::remove_dir_all(&base);
 }

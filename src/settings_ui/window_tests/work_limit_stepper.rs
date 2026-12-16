@@ -1,5 +1,5 @@
-//! Settings, Agents: the row `Threads working at once`, behind More, beside `Workers per agent` and not under it (`max_working_threads`): off until a person asks for a number; the
-//! plus writes one, the minus at one takes the key out; More opens by itself for a file that says a number; a search finds the row by what a person would type.
+//! Settings, Agents: the row `Threads working at once`, on the tab Workers & access in view, beside `Workers per agent` and not under it (`max_working_threads`): off until a person asks for a number; the
+//! plus writes one, the minus at one takes the key out; no fold opens for a file that says a number (the row is in view); a search finds the row by what a person would type.
 
 use super::cursor_rows::into_view;
 use super::*;
@@ -8,7 +8,7 @@ use super::*;
 fn the_row_starts_off_and_the_plus_asks_for_one_and_the_minus_has_nothing_below_off(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    super::agents_calm::open_more(cx, handle, &view);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     assert!(said(cx, &view).contains("work limit: off\n"), "nothing is limited until a person asks: {}", said(cx, &view));
     let boxes = into_view(cx, handle, &view, "work-limit-up");
     for name in ["work-limit-down", "work-limit-up", "settings-row-threads-at-once"] {
@@ -23,13 +23,13 @@ fn the_row_starts_off_and_the_plus_asks_for_one_and_the_minus_has_nothing_below_
 }
 
 #[gpui_kit::test]
-fn a_number_in_the_file_opens_more_by_itself_and_the_plus_and_the_minus_step_it_by_one(cx: &mut TestAppContext) {
+fn a_number_in_the_file_is_in_view_on_its_tab_and_the_plus_and_the_minus_step_it_by_one(cx: &mut TestAppContext) {
     let two = Config::parse("max_working_threads = 2\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &two);
     let (picked, _listening) = listen(cx, &view);
-    // The fold of More is open from the first frame for a row that is not as it starts, so a limit that was set is not behind a line to be found.
-    assert!(cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)), "More is open from the first frame");
-    super::agents_calm::open_more(cx, handle, &view);
+    // Mended to the NEW fact (the tabs): the row is in view on the tab Workers & access, so a limit that was set is not behind a line to be found, and More stays shut.
+    assert!(!cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)), "More has nothing that is set");
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     assert!(said(cx, &view).contains("work limit: 2\n"), "{}", said(cx, &view));
     into_view(cx, handle, &view, "work-limit-down");
     click(cx, handle, "work-limit-up");
@@ -42,7 +42,7 @@ fn a_zero_in_the_file_is_no_limit_and_leaves_more_shut_as_a_file_with_no_key_doe
     let zero = Config::parse("max_working_threads = 0\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &zero);
     assert!(!cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)), "no limit is what the page starts as");
-    super::agents_calm::open_more(cx, handle, &view);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     assert!(said(cx, &view).contains("work limit: off\n"), "{}", said(cx, &view));
 }
 
@@ -51,7 +51,7 @@ fn the_minus_at_one_turns_the_limit_off_and_the_plus_stops_at_sixteen(cx: &mut T
     let one = Config::parse("max_working_threads = 1\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &one);
     let (picked, _listening) = listen(cx, &view);
-    super::agents_calm::open_more(cx, handle, &view);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     into_view(cx, handle, &view, "work-limit-down");
     click(cx, handle, "work-limit-down");
     assert_eq!(*picked.borrow(), [Pick::MostWorking(None)], "one is the least: the minus below it is no limit, which takes the key out");
@@ -59,7 +59,7 @@ fn the_minus_at_one_turns_the_limit_off_and_the_plus_stops_at_sixteen(cx: &mut T
     let most = Config::parse("max_working_threads = 16\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &most);
     let (picked, _listening) = listen(cx, &view);
-    super::agents_calm::open_more(cx, handle, &view);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     into_view(cx, handle, &view, "work-limit-up");
     click(cx, handle, "work-limit-up");
     assert!(picked.borrow().is_empty(), "sixteen is the most the stepper goes to: {:?}", picked.borrow());
@@ -68,14 +68,14 @@ fn the_minus_at_one_turns_the_limit_off_and_the_plus_stops_at_sixteen(cx: &mut T
 #[gpui_kit::test]
 fn the_row_stands_right_after_the_cap_on_what_one_agent_starts_and_says_in_one_short_line_what_it_does(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    // Mended to the NEW fact (the tabs): the rows are in view on the tab Workers & access and no fold holds them.
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Agents, window, cx))).expect("the window is open");
-    let Some(Item::Advanced(more)) = items.iter().find(|item| matches!(item, Item::Advanced(group) if group.id == ADVANCED_AGENTS)) else {
-        panic!("the page has More");
-    };
-    let titles: Vec<&str> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
+    assert!(!items.iter().any(|item| matches!(item, Item::Advanced(_))), "the tab Workers & access has no fold");
+    let titles: Vec<&str> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
     let each = titles.iter().position(|title| *title == "Workers per agent").expect("the cap on what one agent starts");
     assert_eq!(titles.iter().position(|title| *title == "Threads at once"), Some(each + 1), "one row, beside the cap and not under it: {titles:?}");
-    let Some(Item::Row(row)) = more.items.iter().find(|item| matches!(item, Item::Row(row) if row.title == "Threads at once")) else { unreachable!() };
+    let Some(Item::Row(row)) = items.iter().find(|item| matches!(item, Item::Row(row) if row.title == "Threads at once")) else { unreachable!() };
     let help = row.detail.as_ref().map(|detail| detail.0.to_string()).unwrap_or_default();
     assert!(!help.is_empty() && help.chars().count() <= 90 && !help.contains('\n') && !help.ends_with('.'), "one short line of help, with no full stop, and not {help:?}");
     assert!(help.contains("Queue"), "the line says where a message past the limit waits: {help:?}");

@@ -1,10 +1,10 @@
-//! The switch `Folder for a Thread with no project` on the Agents page, behind More (b3799): whether a Thread that is started where no project is works in a folder made for it (`scratch_threads`).
+//! The switch `Folder for a Thread with no project` on the Agents page, on the tab Thread in view (b3799): whether a Thread that is started where no project is works in a folder made for it (`scratch_threads`).
 //! The key had no row, so a person could turn the folders off only by writing the file. The switch shows what the start of a Thread asks (`Config::scratch_threads`: on in a person's own window
 //! until the file says otherwise, off in a window that a script drives), a press writes the other end both ways (`Pick::ScratchThreads`), a file that moves it from the window's default opens
-//! More, and a search finds the row. What the key does to the start of a Thread is in `workspace/thread_scratch_tests.rs`. Each test holds the window it means (`OwnWindow`): a unit test is
+//! no fold (the row is in view), and a search finds the row and goes to its tab. What the key does to the start of a Thread is in `workspace/thread_scratch_tests.rs`. Each test holds the window it means (`OwnWindow`): a unit test is
 //! not a person's own window. Nothing here pins a size, a colour or a word.
 
-use super::agents_told::{page_down_to, rows_of_more};
+use super::agents_told::{page_down_to, rows_of_the_thread_tab};
 use super::*;
 use crate::testkit::config::OwnWindow;
 use crate::config_edit::apply;
@@ -20,9 +20,9 @@ fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settings
 }
 
 #[gpui_kit::test]
-fn the_row_stands_in_more_right_after_the_tips_with_a_line_under_its_title(cx: &mut TestAppContext) {
+fn the_row_stands_on_the_tab_thread_with_a_line_under_its_title(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
-    let (titles, about) = rows_of_more(cx, handle, &view, tr!(SCRATCH_THREADS));
+    let (titles, about) = rows_of_the_thread_tab(cx, handle, &view, tr!(SCRATCH_THREADS));
     let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == tr!(SCRATCH_THREADS)).map(|(at, _)| at).collect();
     assert_eq!(at.len(), 1, "one row, titled as the row is: {titles:?}");
     // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
@@ -34,7 +34,7 @@ fn in_a_persons_window_the_switch_is_on_until_the_file_says_it_is_off_and_a_pres
     let _own = OwnWindow::now();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    super::agents_calm::open_more(cx, handle, &view);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
     let body = drawn(cx, handle).at("settings-body");
     let boxes = page_down_to(cx, handle, &view, "settings-scratch-threads");
     let switch = boxes.at("settings-scratch-threads");
@@ -63,7 +63,7 @@ fn in_a_window_that_a_script_drives_the_switch_is_off_until_the_file_says_it_is_
     let _script = OwnWindow::scripted();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    super::agents_calm::open_more(cx, handle, &view);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
     page_down_to(cx, handle, &view, "settings-scratch-threads");
     assert!(!Config::default().scratch_threads(), "a window that a script drives starts where it always did");
     // The file says nothing: the switch is off, so a press turns it on.
@@ -77,34 +77,33 @@ fn in_a_window_that_a_script_drives_the_switch_is_off_until_the_file_says_it_is_
 }
 
 #[gpui_kit::test]
-fn the_more_of_agents_opens_for_a_file_that_moves_the_switch_from_the_windows_default_and_stays_shut_for_the_default_said_in_words(cx: &mut TestAppContext) {
+fn the_switch_is_in_view_on_the_tab_thread_whatever_the_file_says_and_no_fold_opens_for_folders_that_are_off(cx: &mut TestAppContext) {
+    // Mended to the NEW fact (the tabs): the switch is not behind a line that has to be found, so a file that moves it from the window's default is no reason to open More, and the tab with the list does
+    // not draw it.
     let _own = OwnWindow::now();
-    {
+    for file in ["scratch_threads = true", "scratch_threads = false"] {
         // (One window at a time: a window holds the lock of the tests until its guard goes, so the first is closed before the next is opened.)
-        let said = Config::parse("scratch_threads = true").unwrap();
-        let (_guard, handle, view) = settings_window(cx, Page::Agents, &said);
-        assert!(!drawn(cx, handle).has("settings-scratch-threads") && !is_open(cx, &view), "the default in as many words is no reason to open More");
+        let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::parse(file).unwrap());
+        assert!(!drawn(cx, handle).has("settings-scratch-threads"), "{file}: the tab with the list has no such switch");
+        let boxes = super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
+        assert!(boxes.has("settings-scratch-threads") && !is_open(cx, &view), "{file}: in view on the tab Thread, with no fold: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
-    let off = Config::parse("scratch_threads = false").unwrap();
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &off);
-    let boxes = drawn(cx, handle);
-    assert!(is_open(cx, &view), "More is open from the first frame for folders that are off");
-    assert!(boxes.has("settings-scratch-threads"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 }
 
 #[gpui_kit::test]
-fn a_search_finds_the_row_behind_more_and_opens_the_fold_on_the_hit(cx: &mut TestAppContext) {
+fn a_search_finds_the_row_and_goes_to_the_tab_thread_with_no_fold_to_open(cx: &mut TestAppContext) {
     for typed in ["scratch", "no project", "home folder", "folder for a thread"] {
         // (One window at a time: the guard of this one is let go before the next is opened.)
-        // Mended to the new fact (the harness opens `More` of Terminal and Appearance for a test that starts there): the search starts on General, where no fold is open, so the fold that the hit opens is the only one.
+        // Mended to the new fact (the harness opens `More` of Terminal and Appearance for a test that starts there): the search starts on General, where no fold is open. Mended to the NEW fact (the tabs): the hit
+        // shows the tab Thread of the Agents page, and no fold opens for it.
         let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
         let rows = super::agent_list::found(cx, handle, &view, typed);
         let wanted = format!("agents/{}", tr!(SCRATCH_THREADS));
         let at = rows.iter().position(|row| *row == wanted).unwrap_or_else(|| panic!("{typed:?} finds {wanted}: {rows:?}"));
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).unwrap();
         let boxes = drawn(cx, handle);
-        assert!(said(cx, &view).contains("  advanced open: agents\n"), "{typed:?}: {}", said(cx, &view));
-        assert!(boxes.has("settings-scratch-threads"), "{typed:?}: the switch is drawn after the hit opened More");
+        assert!(!said(cx, &view).contains("  advanced open: agents\n") && said(cx, &view).contains("  agent tab: thread |"), "{typed:?}: {}", said(cx, &view));
+        assert!(boxes.has("settings-scratch-threads"), "{typed:?}: the switch is drawn after the hit showed its tab");
     }
 }
 

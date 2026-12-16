@@ -399,8 +399,9 @@ impl SettingsView {
                 .child(words(SharedString::from(limits_card::block_words(part, left).0), format!("accounts-window-{at}-{place}-words")));
             line = line.child(window);
         }
-        if let Some(old) = &said.old {
-            line = line.child(words(SharedString::from(old.clone()), format!("accounts-old-{at}")));
+        // How long ago it was told, in the words the plan's card has for it (`Updated 2h ago`), and in the language of the window.
+        if let Some(updated) = limits_card::updated_line(said) {
+            line = line.child(words(SharedString::from(updated), format!("accounts-old-{at}")));
         }
         Some(named(line, || format!("accounts-bars-{at}")).into_any_element())
     }

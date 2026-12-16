@@ -1,35 +1,51 @@
-//! The block `Commit and pull request asks` of the Agents page behind More: the words of the two asks of the Changes view that are put on the agent's line (the table `[prompts]`, the keys
-//! `git_commit` and `git_pull_request`: what the file could say before, the Settings say now too). It stands right after `Custom instructions`, and a file that has words of its own for
-//! one of the two asks opens the fold. The other asks of the table (`git_commit_push`, `git_review`, `git_fix_comments`, `git_conflicts`) have no place here.
+//! The block `Commit and pull request asks` of the Agents page, on the tab Workers & access: the words of the two asks of the Changes view that are put on the agent's line (the table `[prompts]`, the keys
+//! `git_commit` and `git_pull_request`: what the file could say before, the Settings say now too). It stands right after `Custom instructions`, in view, behind no fold, so a file that has words of its
+//! own for one of the two asks opens nothing. The other asks of the table (`git_commit_push`, `git_review`, `git_fix_comments`, `git_conflicts`) have no place here.
 
+use super::agents_calm::open_tab;
 use super::*;
+use crate::settings_ui::agent_card::Tab;
 
 #[test]
-fn the_more_of_the_agents_page_opens_for_a_file_that_has_words_for_the_commit_or_the_pull_request_ask_and_stays_shut_for_one_that_has_none() {
+fn no_fold_of_the_agents_page_opens_for_a_file_that_has_words_for_the_asks_because_the_block_is_in_view_on_its_tab() {
+    // Mended to the NEW fact (the tabs): the block stands on the tab Workers & access in view, so words that a file has for the commit or the pull request ask are never behind a line that has to be
+    // found, and no fold opens for them. A file that has none opens none either.
     let opens = |file: &str| advanced_set(Page::Agents, &Config::parse(file).expect("a file"), false) == [ADVANCED_AGENTS];
-    assert!(opens("[prompts]\ngit_commit = \"Commit {branch} in small steps.\""), "words for the commit ask are not as it starts");
-    assert!(opens("[prompts]\ngit_pull_request = \"Open it against {base}.\""), "words for the pull request ask are not as it starts");
+    assert!(!opens("[prompts]\ngit_commit = \"Commit {branch} in small steps.\""), "the block is in view, so words for the commit ask open no fold");
+    assert!(!opens("[prompts]\ngit_pull_request = \"Open it against {base}.\""), "the block is in view, so words for the pull request ask open no fold");
     assert!(!opens(""), "an empty file moves nothing");
     assert!(!opens("[prompts]\ngit_review = \"Review {branch}.\""), "the words of an ask that has no block here move nothing");
 }
 
 #[gpui_kit::test]
-fn the_block_of_the_asks_stands_in_the_fold_more_and_the_custom_instructions_above_it_on_the_page(cx: &mut TestAppContext) {
-    // Mended to the new fact (the page for every agent): the custom instructions are on the page itself now, over the fold, and the asks are the first block that the fold holds.
-    // Mended to the new fact (the one kit of forms): the custom instructions are a row of the page (a line to type is a row), and no block.
+fn the_block_of_the_asks_stands_on_the_tab_workers_and_access_right_after_the_custom_instructions_and_in_no_fold(cx: &mut TestAppContext) {
+    // Mended to the NEW fact (the tabs): the custom instructions (a row of the page: a line to type is a row) and the asks (the one block with a name that follows) are on the tab Workers & access,
+    // in view; the tab has no fold, and the tab with the list has neither of them.
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    open_tab(cx, handle, &view, Tab::Workers);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = view.items(Page::Agents, window, cx);
-            let fold = items.iter().position(|item| matches!(item, Item::Advanced(group) if group.id == ADVANCED_AGENTS)).expect("the page has More");
-            let instructions = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Custom instructions")).expect("the custom instructions are on the page");
-            assert!(instructions < fold, "the custom instructions are over the fold");
-            let Item::Advanced(more) = &items[fold] else { unreachable!() };
-            let first_block = more.items.iter().find_map(|item| match item {
-                Item::Block { label, .. } if !label.is_empty() => Some(*label),
-                _ => None,
-            });
-            assert_eq!(first_block, Some("Commit and pull request asks"), "the block of the asks is the first block of the fold that has a name");
+            assert!(!items.iter().any(|item| matches!(item, Item::Advanced(_))), "the tab Workers & access has no fold");
+            let instructions = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Custom instructions")).expect("the custom instructions are on the tab");
+            let asks = items.iter().position(|item| matches!(item, Item::Block { label, .. } if *label == "Commit and pull request asks")).expect("the block of the asks is on the tab");
+            assert!(instructions < asks, "the custom instructions are over the asks");
+            let between = items[instructions + 1..asks].iter().filter(|item| matches!(item, Item::Block { label, .. } if !label.is_empty())).count();
+            assert_eq!(between, 0, "no other block with a name stands between them");
+        })
+    })
+    .unwrap();
+    open_tab(cx, handle, &view, Tab::Connections);
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let items = view.items(Page::Agents, window, cx);
+            let held = |item: &Item| match item {
+                Item::Block { label, .. } => *label == "Commit and pull request asks",
+                Item::Row(row) => row.title == "Custom instructions",
+                Item::Advanced(group) => group.items.iter().any(|inside| matches!(inside, Item::Block { label, .. } if *label == "Commit and pull request asks")),
+                _ => false,
+            };
+            assert!(!items.iter().any(held), "the tab with the list has neither the instructions nor the asks");
         })
     })
     .unwrap();
@@ -64,16 +80,15 @@ fn in_one(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
 
 #[gpui_kit::test]
 fn the_block_has_a_text_area_for_each_ask_with_use_and_reset_under_it_after_the_instructions(cx: &mut TestAppContext) {
-    // Nothing is set, so the fold is shut and none of the block is drawn.
+    // Mended to the NEW fact (the tabs): the block is drawn on the tab Workers & access whether or not the file has words for the asks, and no fold is behind it.
     {
-        let (_guard, handle, _view) = settings_window(cx, Page::Agents, &Config::default());
-        let boxes = drawn(cx, handle);
-        assert!(boxes.has("settings-advanced-agents") && !boxes.has("ask-commit-field"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+        let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+        let boxes = open_tab(cx, handle, &view, Tab::Workers);
+        assert!(boxes.has("ask-commit-field") && boxes.has("ask-pull-request-field") && !boxes.has("settings-advanced-agents"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     }
-    // Words that are set are a reason for the fold to be open.
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_words(Some(COMMIT), None));
-    let boxes = drawn(cx, handle);
-    assert!(cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)), "words that are set open the fold");
+    let boxes = open_tab(cx, handle, &view, Tab::Workers);
+    assert!(!cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)), "words that are set open no fold: the block is in view");
     for name in [
         "ask-commit-field",
         "ask-commit-use",
@@ -110,6 +125,7 @@ fn the_limit_is_in_the_sentence_beside_the_areas_and_more_than_it_is_cut_where_i
 #[gpui_kit::test]
 fn use_picks_what_was_typed_for_its_ask_trimmed_and_keeps_its_lines_and_a_text_of_nothing_writes_nothing_where_there_is_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    open_tab(cx, handle, &view, Tab::Workers);
     let (picks, _listening) = listen(cx, &view);
     type_in(cx, handle, &view, Ask::Commit, &format!("  \n{COMMIT}\n  "));
     touch(cx, handle, &view, "ask-commit-use");
@@ -130,6 +146,7 @@ fn use_picks_what_was_typed_for_its_ask_trimmed_and_keeps_its_lines_and_a_text_o
 #[gpui_kit::test]
 fn the_areas_start_with_what_the_file_says_and_reset_empties_one_and_takes_its_key_out(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_words(Some(COMMIT), Some(PULL)));
+    open_tab(cx, handle, &view, Tab::Workers);
     assert_eq!(held(cx, &view, Ask::Commit), COMMIT);
     assert_eq!(held(cx, &view, Ask::PullRequest), PULL);
     let (picks, _listening) = listen(cx, &view);
@@ -152,6 +169,7 @@ fn the_areas_start_with_what_the_file_says_and_reset_empties_one_and_takes_its_k
 #[gpui_kit::test]
 fn the_keyboard_going_out_of_a_text_area_keeps_what_was_typed_in_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    open_tab(cx, handle, &view, Tab::Workers);
     // The window is in front, as it is where a person types: GPUI tells a field that the keyboard left it only for a window that is the active one.
     cx.update_window(handle, |_, window, _| window.activate_window()).expect("the window is open");
     cx.run_until_parked();
@@ -176,6 +194,7 @@ fn the_keyboard_going_out_of_a_text_area_keeps_what_was_typed_in_it(cx: &mut Tes
 #[gpui_kit::test]
 fn the_keys_of_the_page_are_the_areas_own_while_one_has_the_keyboard(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &with_words(Some("a"), None));
+    open_tab(cx, handle, &view, Tab::Workers);
     let (picks, _listening) = listen(cx, &view);
     let closes = Rc::new(RefCell::new(0usize));
     let counted = closes.clone();
@@ -209,7 +228,7 @@ fn the_keys_of_the_page_are_the_areas_own_while_one_has_the_keyboard(cx: &mut Te
 }
 
 #[gpui_kit::test]
-fn the_block_can_be_found_by_the_search_and_a_hit_opens_the_fold(cx: &mut TestAppContext) {
+fn the_block_can_be_found_by_the_search_and_a_hit_goes_to_its_tab_with_no_fold_to_open(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for query in ["commit", "pull request", "wording"] {
         cx.update_window(handle, |_, window, cx| {
@@ -224,7 +243,7 @@ fn the_block_can_be_found_by_the_search_and_a_hit_opens_the_fold(cx: &mut TestAp
         let found = cx.update(|cx| view.read(cx).results_shown.clone());
         assert!(found.iter().any(|(page, title, ..)| *page == Page::Agents && *title == "Commit and pull request asks"), "{query:?}: {found:?}");
     }
-    // The hit goes to the block: the fold is open, with the text areas drawn.
+    // The hit goes to the block: the tab Workers & access is shown, with the text areas drawn, and there is no fold to open for them.
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             view.search.update(cx, |field, cx| field.clear(window, cx));
@@ -238,5 +257,6 @@ fn the_block_can_be_found_by_the_search_and_a_hit_opens_the_fold(cx: &mut TestAp
         .expect("the block is among the hits");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).expect("the window is open");
     let boxes = drawn(cx, handle);
-    assert!(cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)) && boxes.has("ask-commit-field"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS)) && boxes.has("ask-commit-field"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert_eq!(cx.update(|cx| view.read(cx).agent_page_selected().1), Tab::Workers, "the hit shows the tab that has the block");
 }

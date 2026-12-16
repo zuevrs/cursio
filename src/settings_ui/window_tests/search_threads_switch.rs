@@ -1,4 +1,4 @@
-//! The switch `Search the words of Threads` on the Agents page, behind More (find anything): one row after the checkpoints', with the words
+//! The switch `Search the words of Threads` on the Agents page, on the tab Thread in its group Sessions (find anything): one row, with the words
 //! that say that only the person can read the index, that it never leaves this Mac and what off does (not where it lies: his A1013d), and a switch that is on
 //! until the file says `search_threads_mb = 0` and writes that key (`Pick::SearchThreads`). That the search finds the row is the lock-step
 //! test of `searchable_of`; what off does to the index is in `workspace/goto_words_tests.rs`.
@@ -22,19 +22,17 @@ fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<
 }
 
 #[gpui_kit::test]
-fn the_more_of_the_agents_page_has_one_row_for_the_search_of_threads_after_the_checkpoints_with_its_privacy_in_words(cx: &mut TestAppContext) {
+fn the_tab_thread_has_one_row_for_the_search_of_threads_with_its_privacy_in_words(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
+            view.agent_page_show(crate::settings_ui::agent_card::Tab::Thread, None, window, cx);
             let items = view.items(Page::Agents, window, cx);
-            let Some(Item::Advanced(fold)) = items.iter().find(|item| matches!(item, Item::Advanced(group) if group.id == ADVANCED_AGENTS)) else {
-                panic!("the page has More");
-            };
-            let rows: Vec<&Row> = fold.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
+            let rows: Vec<&Row> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Search Threads").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the owner's task says: {titles:?}");
-            // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
+            // Mended to the NEW fact (the tabs): no fold holds the row, it stands in view on the tab Thread. DELETED (rule 8, a pin of look): where the row stood among its neighbours.
             let said = rows[at[0]].detail.as_ref().map(|(words, _)| words.to_string()).unwrap_or_default();
             // MENDED to the new fact (his A1013d, `pack_cards_text_walls_1119`): the first sentence said again what the title says and the place of the file (Cursio's data folder, which is the place of every file of Cursio's)
             // is no fact to choose by; who can read the index, that it stays on this Mac and what off does are what the row is for, and they stay.
@@ -77,7 +75,7 @@ fn the_index_never_leaves_this_mac_on_a_mac_and_never_leaves_this_computer_on_wi
 fn the_switch_is_on_until_the_file_says_zero_and_a_press_picks_the_other_end(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    super::agents_calm::open_more(cx, handle, &view);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
     let body = drawn(cx, handle).at("settings-body");
     let boxes = page_down_to(cx, handle, &view, "search-threads");
     let switch = boxes.at("search-threads");
@@ -100,9 +98,10 @@ fn the_switch_is_on_until_the_file_says_zero_and_a_press_picks_the_other_end(cx:
     assert_eq!(picked.borrow().last(), Some(&Pick::SearchThreads(false)));
 }
 
+// Mended to the NEW fact (the tabs): the row is in view on the tab Thread, so a search that is off is no reason to open a fold, as it was when the row was behind More.
 #[test]
-fn more_is_open_with_the_page_only_when_the_search_is_off() {
+fn a_search_that_is_off_opens_no_fold_because_the_row_is_in_view_on_its_tab() {
     assert!(!more::more_is_set(&Config::default()));
     assert!(!more::more_is_set(&Config { search_threads_mb: Some(200), ..Config::default() }), "a size of its own leaves the switch as it was");
-    assert!(more::more_is_set(&Config { search_threads_mb: Some(0), ..Config::default() }), "a switch that was turned off is not behind a line that has to be found");
+    assert!(!more::more_is_set(&Config { search_threads_mb: Some(0), ..Config::default() }), "a switch that was turned off is in view on its tab, behind no line");
 }

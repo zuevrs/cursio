@@ -3,7 +3,7 @@
 //! has the files of the agents in a home of the test's own (`Places::under`), and a list that the test says (`catalogue_stand_in`): nothing
 //! of this computer's agents is read, written or run.
 
-use super::agents_calm::{open_more, open_panel, press_into};
+use super::agents_calm::{open_panel, open_tab, press_into};
 use super::cursor_rows::into_view;
 use super::*;
 use crate::catalogue::{self, Entry, State};
@@ -58,6 +58,11 @@ pub(super) fn back_to_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle)
     at_the_top(cx, handle);
     if drawn(cx, handle).has("agent-page-back") {
         click(cx, handle, "agent-page-back");
+    }
+    // The list is the tab Connections: from the tabs Thread and Workers & access, which have no line back, it is one press on its word in the row of tabs.
+    let boxes = drawn(cx, handle);
+    if !boxes.has("agent-page-list") && boxes.has("agents-tab-connections") {
+        click(cx, handle, "agents-tab-connections");
     }
     drawn(cx, handle)
 }
@@ -329,19 +334,16 @@ fn the_page_has_one_list_with_a_line_for_each_agent_that_is_here_and_no_other_pl
     for name in ["settings-header-thread-agents", "settings-header-teach-my-agents-about-cursio", "settings-header-how-they-start", "settings-header-setting-up", "settings-row-set-up-your-agents"] {
         assert!(!boxes.has(name), "{name} is gone");
     }
-    // Mended to the new fact (the page for every agent, the first page of the window): the note and the helpers are rows of the card under the list, and the tab that an agent brings forward, the
-    // levels, the number of agents each and the checkpoints are behind its fold More while it is shut.
+    // Mended to the new fact (the tabs): the note, the helpers, the tab that an agent brings forward, the levels, the number of agents each and the checkpoints are rows of the tab Workers & access,
+    // in view at once, and none of them is on the tab that has the list.
     let boxes = drawn(cx, handle);
-    for name in ["tell-agents", "agents-may-start"] {
-        assert!(boxes.has(name), "{name} is in the card of the page for every agent");
+    let on_workers = ["tell-agents", "agents-may-start", "agents-may-focus", "agent-levels-up", "agent-each-up", "keep-checkpoints"];
+    for name in on_workers {
+        assert!(!boxes.has(name), "{name} is on the tab Workers & access and not on the tab with the list");
     }
-    let behind = ["agents-may-focus", "agent-levels-up", "agent-each-up", "keep-checkpoints"];
-    for name in behind {
-        assert!(!boxes.has(name), "{name} is behind More, which is shut");
-    }
-    let boxes = open_more(cx, handle, &view);
-    for name in behind {
-        assert!(boxes.has(name), "{name} is in More");
+    let boxes = open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
+    for name in on_workers {
+        assert!(boxes.has(name), "{name} is on the tab Workers & access");
     }
     // DELETED (rule 8, a pin of look): the note stood under `agent-page-head` here. The head is pinned over the body now (`agent_page_around`) and opening More has scrolled the body under it, so the
     // order of their two boxes says nothing of the page.
@@ -417,14 +419,13 @@ fn the_set_up_button_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_ta
     assert_eq!(*picked.borrow(), [Pick::TellAgents(true)], "omp takes no hint: the note is not asked for again");
     assert!(said(cx, &view).contains("agent omp: ready; opens as a thread; set up on\n"), "{}", said(cx, &view));
 
-    // The note has its own switch, behind More, which leaves the skill and the hooks where they are.
+    // The note has its own switch, on the tab Workers & access, which leaves the skill and the hooks where they are.
     let on = Config { tell_agents: true, ..Config::default() };
     open_again(cx, handle, &view, &on);
     put_in(cx, handle, &view, agents(), &home);
-    // The window keeps the agent that was picked: the note's switch is on the page for every agent, so the way back to it from the page of the agent is pressed first.
-    back_to_the_list(cx, handle);
-    open_more(cx, handle, &view);
-    // The page has one line more at its head since build172 (C6), which takes the switch under the fold: it is taken down to, as a script would scroll.
+    // The window keeps the agent that was picked: the note's switch is a row of the tab Workers & access, which is pressed first.
+    open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
+    // The page has one line more at its head since build172 (C6): the switch is taken down to, as a script would scroll.
     scrolled_to(cx, handle, &view, "tell-agents");
     click(cx, handle, "tell-agents");
     assert_eq!(picked.borrow().last(), Some(&Pick::TellAgents(false)));

@@ -187,22 +187,30 @@ fn the_more_of_agents_is_shut_for_a_file_that_says_nothing_or_what_is_so_already
 }
 
 #[gpui_kit::test]
-fn the_more_of_agents_opens_for_thoughts_that_are_off_and_for_a_compact_offer_that_is_off_and_draws_what_is_in_it(cx: &mut TestAppContext) {
+fn the_more_of_agents_opens_for_nothing_that_the_tabs_thread_and_workers_hold_and_what_is_set_there_is_in_view(cx: &mut TestAppContext) {
+    // Mended to the NEW fact (the tabs): thoughts that are off and a compact offer that is off are rows of the tab Thread, in view, so they are no reason to open More; the checkpoints are in view on
+    // the tab Workers & access.
     for (what, config) in [
         ("show_thoughts = false", Config { show_thoughts: Some(false), ..Config::default() }),
         ("offer_compact = false", Config { offer_compact: false, ..Config::default() }),
     ] {
         let (_guard, handle, view) = settings_window(cx, Page::Agents, &config);
         let boxes = drawn(cx, handle);
-        assert!(is_open(cx, &view, ADVANCED_AGENTS), "{what}: More is open from the first frame");
+        assert!(!is_open(cx, &view, ADVANCED_AGENTS), "{what}: More has nothing that is set");
         for row in ["select-settings-thread-calls", "settings-offer-compact", "resume-agents", "keep-checkpoints"] {
-            assert!(boxes.has(row), "{what}: {row} is in More, which is open: {:?}", boxes.0.keys().collect::<Vec<_>>());
+            assert!(!boxes.has(row), "{what}: {row} is on a tab that is not shown: {:?}", boxes.0.keys().collect::<Vec<_>>());
         }
+        let boxes = super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
+        for row in ["select-settings-thread-calls", "settings-offer-compact", "resume-agents"] {
+            assert!(boxes.has(row), "{what}: {row} is in view on the tab Thread: {:?}", boxes.0.keys().collect::<Vec<_>>());
+        }
+        let boxes = super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
+        assert!(boxes.has("keep-checkpoints"), "{what}: the checkpoints are in view on the tab Workers & access");
     }
 }
 
 #[gpui_kit::test]
-fn the_more_of_agents_opens_when_the_file_comes_to_say_the_compact_offer_is_off_and_not_for_a_save_that_changes_nothing_in_it(
+fn the_more_of_agents_stays_shut_when_the_file_comes_to_say_the_compact_offer_is_off_because_the_row_is_in_view_on_the_tab_thread(
     cx: &mut TestAppContext,
 ) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
@@ -212,16 +220,20 @@ fn the_more_of_agents_opens_when_the_file_comes_to_say_the_compact_offer_is_off_
     other.terminal.visual_bell = !other.terminal.visual_bell;
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&other, ThemeChoice::Auto, cx))).expect("the window is open");
     assert!(!is_open(cx, &view, ADVANCED_AGENTS) && !drawn(cx, handle).has("settings-offer-compact"), "a save of another setting opened More");
-    // The file comes to say that a quiet Thread is not offered a compact (an edit by hand, or the switch pressed in another window): More has it in view.
+    // The file comes to say that a quiet Thread is not offered a compact (an edit by hand, or the switch pressed in another window). Mended to the NEW fact (the tabs): the row is in view on the tab Thread
+    // and not behind More, so More stays shut and the row is there where the tab is shown.
     let off = Config { offer_compact: false, ..other };
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&off, ThemeChoice::Auto, cx))).expect("the window is open");
-    assert!(is_open(cx, &view, ADVANCED_AGENTS) && drawn(cx, handle).has("settings-offer-compact"), "More did not open for what was set just now");
+    assert!(!is_open(cx, &view, ADVANCED_AGENTS), "More has nothing that was set just now");
+    let boxes = super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
+    assert!(boxes.has("settings-offer-compact") && !is_open(cx, &view, ADVANCED_AGENTS), "the row is in view on the tab Thread");
 }
 
 #[gpui_kit::test]
 fn what_a_person_shuts_of_the_more_of_agents_stays_shut_through_a_redraw_and_a_save_until_the_page_is_opened_again(cx: &mut TestAppContext) {
-    // The reason that opens it is the switch of the compact offer, and the row that goes with the fold is its own.
-    let config = Config { offer_compact: false, ..Config::default() };
+    // Mended to the NEW fact (the tabs): the reason that opens it is a program that Cursio follows as an agent (the compact offer is a row in view of the tab Thread now), and the row that goes with the
+    // fold is that program's own.
+    let config = Config { agent_programs: vec!["my-agent".to_string()], ..Config::default() };
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &config);
     a_press_shuts_it_and_it_stays_shut_until_the_page_is_opened_again(
         cx,
@@ -229,6 +241,6 @@ fn what_a_person_shuts_of_the_more_of_agents_stays_shut_through_a_redraw_and_a_s
         &view,
         (Page::Agents, &config),
         (ADVANCED_AGENTS, "settings-advanced-agents"),
-        "settings-offer-compact",
+        "forget-agent-0",
     );
 }

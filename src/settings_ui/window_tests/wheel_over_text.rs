@@ -1,4 +1,4 @@
-//! A wheel over a text area that is fuller than its box, in a page that scrolls (the block `Custom instructions` of the Agents page): while the text can still move the way the wheel turns, the
+//! A wheel over a text area that is fuller than its box, in a page that scrolls (the row `Custom instructions` of the tab Workers & access of the Agents page): while the text can still move the way the wheel turns, the
 //! wheel moves the text and the page stays; where the text is at its end, the wheel goes on to the page, as it does over any other box that is at its end (`nested_scroll`). A text area
 //! that held the wheel at its ends made a page that could not be scrolled with the pointer over that area. What is read is the page's own offset, which is what a person sees move.
 
@@ -41,6 +41,8 @@ fn text_gone(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> f32 {
 fn page_taken_down(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>, (f32, f32)) {
     let config = Config { custom_instructions: long_text(), ..Config::default() };
     let (guard, handle, view) = settings_window(cx, Page::Agents, &config);
+    // The block is on the tab Workers & access (the tabs of the Agents page), which is shown as a person shows it.
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     let boxes = super::welcome_settings::narrow(cx, handle, 900.0, 700.0);
     // Where the field stands is where it is at the top of the page: the page is taken down by no more than brings its top to the top of the body.
     let (field, body) = (boxes.at("custom-instructions-field"), boxes.at("settings-body"));

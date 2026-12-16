@@ -1,4 +1,4 @@
-//! The master switch of remote control on the Agents page, in the card of the page for every agent (`build105`, t6): on to begin with, above the switch for helpers that it covers, a press
+//! The master switch of remote control on the Agents page, in the group Access of the tab Workers & access (`build105`, t6): on to begin with, above the switch for helpers that it covers, a press
 //! picks its own key; off, it says what it shuts, and what hangs on it is not drawn at all (`calm::dependents`), where it used to stand dimmed with a line that said why.
 
 use super::agents_told::page_down_to;
@@ -30,6 +30,8 @@ fn row_in_page(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<S
 fn the_master_switch_is_a_row_of_the_card_above_the_one_it_covers_and_on_to_begin_with_and_a_press_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
+    // The rows are on the tab Workers & access (the tabs of the Agents page), which is shown as a person shows it.
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     let (titles, master) = row_in_page(cx, handle, &view, REMOTE_CONTROL);
     let (words, flips) = master.expect("the master's row is there");
     let at = |title: &str| titles.iter().position(|one| *one == title).unwrap_or_else(|| panic!("no row {title:?} in {titles:?}"));
@@ -59,6 +61,7 @@ fn with_the_master_off_it_says_what_it_shuts_and_what_hangs_on_it_is_not_drawn(c
     let config = Config::parse("remote_control = false\nagents_may_focus = true\n[orchestration]\nenabled = true\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &config);
     let (picked, _listening) = listen(cx, &view);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     let (titles, master) = row_in_page(cx, handle, &view, REMOTE_CONTROL);
     let (words, flips) = master.expect("the master's row is there");
     assert!(flips && words.as_deref() == Some("No agent can start workers, bring a tab forward or use Cursio's tools"), "{words:?}");

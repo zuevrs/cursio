@@ -1,22 +1,22 @@
-//! The two choices about the keys of a Thread's field, on the Agents page behind More, after the choices that a Thread has of its own: `Send a message with`
+//! The two choices about the keys of a Thread's field, on the Agents page, on the tab Thread in view, after the choices that a Thread has of its own: `Send a message with`
 //! (`Return` or `Command-Return`, the key that sends: the other begins a new line) and `While the agent works` (`Queue` or `Steer`, what the key that sends does with a message
 //! while a turn is at work). One row each with the words that say what it does, a pill of two words, a press that picks the other word (`Pick::SendWith`,
-//! `Pick::SendWhileWorking`), the system's own words on a PC, and the fold that opens when the file is not as it starts. That the search finds them is the lock-step test
+//! `Pick::SendWhileWorking`), the system's own words on a PC, and no fold to open when the file is not as it starts. That the search finds them is the lock-step test
 //! of `searchable_of`; what a Thread does with them is `chat_ui/window_tests/send_keys.rs`. Nothing is started and nothing is written.
 
 use super::*;
 use crate::config::{SendWhileWorking, SendWith};
 
 #[gpui_kit::test]
-fn the_more_of_the_agents_page_has_the_two_rows_after_the_choices_of_a_thread_with_words_that_say_what_each_does(cx: &mut TestAppContext) {
+fn the_tab_thread_has_the_two_rows_with_words_that_say_what_each_does(cx: &mut TestAppContext) {
+    // Mended to the NEW fact (the tabs): the two rows are in view on the tab Thread and no fold holds them.
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = view.items(Page::Agents, window, cx);
-            let Some(Item::Advanced(more)) = items.iter().find(|item| matches!(item, Item::Advanced(group) if group.id == ADVANCED_AGENTS)) else {
-                panic!("the page has More");
-            };
-            let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
+            assert!(!items.iter().any(|item| matches!(item, Item::Advanced(_))), "the tab has no fold");
+            let rows: Vec<&Row> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             for title in ["Send with", "While working"] {
                 assert_eq!(titles.iter().filter(|seen| **seen == title).count(), 1, "one row, titled {title}: {titles:?}");
@@ -47,7 +47,7 @@ fn the_words_under_the_first_row_name_the_keys_of_the_system_it_runs_on() {
 fn a_press_on_the_key_that_is_not_chosen_picks_it_and_the_file_decides_which_is_chosen(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    super::agents_calm::open_more(cx, handle, &view);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
     let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "settings-send-with-return");
     assert!(boxes.has("settings-row-send-with"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     for word in ["settings-send-with-return", "settings-send-with-command-return"] {
@@ -68,7 +68,7 @@ fn a_press_on_the_key_that_is_not_chosen_picks_it_and_the_file_decides_which_is_
 fn a_press_on_the_way_that_is_not_chosen_picks_it_and_the_file_decides_which_is_chosen(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    super::agents_calm::open_more(cx, handle, &view);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Thread);
     let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "settings-send-while-working-queue");
     assert!(boxes.has("settings-row-while-working"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     for word in ["settings-send-while-working-queue", "settings-send-while-working-steer"] {
@@ -86,10 +86,11 @@ fn a_press_on_the_way_that_is_not_chosen_picks_it_and_the_file_decides_which_is_
 }
 
 #[test]
-fn the_more_of_the_agents_page_opens_for_a_file_that_moves_either_key_and_stays_shut_for_one_that_says_what_is_so() {
+fn no_fold_of_the_agents_page_opens_for_a_file_that_moves_either_key_because_the_rows_are_in_view_on_the_tab_thread() {
+    // Mended to the NEW fact (the tabs): the rows are in view, so a file that moves either key opens no fold.
     let opens = |file: &str| advanced_set(Page::Agents, &Config::parse(file).expect("a file"), false) == [ADVANCED_AGENTS];
-    assert!(opens("send_with = \"command-return\""), "the key that sends is not as it starts");
-    assert!(opens("send_while_working = \"steer\""), "what it does at work is not as it starts");
+    assert!(!opens("send_with = \"command-return\""), "the key that sends is in view");
+    assert!(!opens("send_while_working = \"steer\""), "what it does at work is in view");
     assert!(!opens("send_with = \"return\"\nsend_while_working = \"queue\""), "a file that says what is so moves nothing");
     assert!(!opens(""), "nor does an empty one");
 }

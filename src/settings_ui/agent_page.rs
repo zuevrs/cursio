@@ -1,11 +1,11 @@
-//! The pages of Settings, Agents (`agent_page`): one list of the agents, each with the one word that says how it stands, over the page for every agent (`everyone`): what holds for all of them,
-//! shown once, and the page that opens with the window. Each agent of the list opens the CARD of ONE agent, which holds what a person asks about it in the order they ask it (`agent_card::order`):
+//! The page of Settings, Agents (`agent_page`), in four tabs (`tabs`, `agent_card::Tab`): Connections, which is the page that opens with the window (one list of the agents, each with the one word that says
+//! how it stands, and what holds for all of them, shown once), the card of the selected agent, Thread, and Workers & access. One agent stays selected across the four. Each agent of the list opens the CARD of ONE agent, which holds what a person asks about it in the order they ask it (`agent_card::order`):
 //! its head (its mark, its name, its version and where it was found, how it stands in one word and, only where the agent cannot be used as it is, the ONE button that mends that) with what fixes a failed check
 //! under it; who it is signed in as (`accounts_part`: the sign-in, every account with `Sign in again` and `Sign out`, `Add account`, the rotation); what its plan has left (`plan_part`: the windows it told, as the
 //! tab list and the field of a Thread draw them); how it opens and starts (a Thread or the Terminal, the model, the effort, the mode); how Cursio stands in it (`Set up` and `Take out`); and behind a fold of its
 //! own, More, what is rarely changed. It is the one place of an agent: the Accounts page and the page of the plans are gone (a door that opened one of them opens this page), the card that opened under a row
 //! of the old list is gone, and so is the sheet that the Thread opened over itself: the doors of the Thread open this page (`show_agent`).
-//! A setting is shown once, where it applies: a row that holds for every agent is on the first page and on no other. Nothing of the page stands outside the scroller: its head, its list and its frames
+//! A setting is shown once, where it applies: a row that holds for every agent is on one of the three tabs that are not the card of an agent, and on no other. Nothing of the page stands outside the scroller: its head, its list and its frames
 //! are items of the shell's body, in the column that every page has (`calm::PAGE_MOST`), and they take no width of their own.
 //!
 //! Nothing here reads a file on the window's thread but the one that a press has just written (`starts`): what the frames say is `agent_page::Data`, put together out of the way of
@@ -25,6 +25,10 @@ use crate::agent_sheet::FileState;
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
 use crate::design::{Form, Lit, Shaped};
+
+// The four tabs: the row of them, what Connections, Thread and Workers & access draw, the door of a card to Customize, how a tab is gone to, and the table of what a search finds on each.
+#[path = "agent_page/tabs.rs"]
+pub(in crate::settings_ui) mod tabs;
 
 // The rows Model, Effort and Mode of the frame `How it starts`: what a Thread of the agent is started with, and where a pick of each is written.
 #[path = "agent_page/starts.rs"]
@@ -147,9 +151,12 @@ const WORDS_ASKED: f32 = 160.0;
 /// What the page of an agent remembers between frames.
 #[derive(Default)]
 pub(in crate::settings_ui) struct AgentPage {
-    /// The agent whose page is shown: none is the page for every agent (`everyone`), which is what opens with the window.
+    /// The tab that stands: Connections is what opens with the window. A tab that cannot be drawn (the card of an agent while none is listed) is drawn as Connections (`agent_tab_shown`).
+    tab: agent_card::Tab,
+    /// The agent that is selected: the one whose card the tab Agent settings draws, and the one that stays selected while another tab stands, so that going to Thread and back never loses it. None until one is
+    /// picked, and then the tab Agent settings takes the first that is here (`agent_to_show`).
     picked: Option<VendorId>,
-    /// The agent whose page was shown last: where a search for a setting of one agent goes while the page for every agent stands (`agent_page_for_row`), and none until one was.
+    /// The agent whose page was shown last: where a search for a setting of one agent goes while another tab stands (`agent_page_for_row`), and none until one was.
     last: Option<VendorId>,
     /// What was read for the page of this agent, out of the way of the window.
     read: Option<(VendorId, Data)>,
@@ -170,9 +177,19 @@ pub(in crate::settings_ui) struct AgentPage {
 }
 
 impl AgentPage {
-    /// The agent whose card is shown, none while the page for every agent stands.
+    /// The agent whose card is shown: the selected one while the tab Agent settings stands, none while another tab does.
     pub(in crate::settings_ui) fn picked_vendor(&self) -> Option<VendorId> {
+        self.picked.filter(|_| self.tab == agent_card::Tab::Agent)
+    }
+
+    /// The agent that is selected, whichever tab stands.
+    pub(in crate::settings_ui) fn selected_vendor(&self) -> Option<VendorId> {
         self.picked
+    }
+
+    /// The tab that was asked for.
+    pub(in crate::settings_ui) fn tab(&self) -> agent_card::Tab {
+        self.tab
     }
 }
 
@@ -185,9 +202,9 @@ struct Listed<'a> {
 }
 
 impl SettingsView {
-    /// Whether the page is what the body of the window shows now: not in a search, and not on the sheet of Customize.
+    /// Whether the card of an agent is what the body of the window shows now: the tab Agent settings, not in a search, and not on the sheet of Customize.
     pub(in crate::settings_ui) fn agent_page_shown(&self, searching: bool) -> bool {
-        self.page == Page::Agents && !self.sheet && !searching
+        self.page == Page::Agents && !self.sheet && !searching && self.catalogue.agent_page.tab == agent_card::Tab::Agent
     }
 
     /// The agents of the first screen (one for every card there is), in its order, each with the entry of the catalogue that stands for it: the ones that are not installed are listed too,
@@ -286,6 +303,12 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// A test's page that has no home of its own any more, as it is while the files of an agent are being read: what is asked for is not answered until `agent_page_in` tells it again.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(in crate::settings_ui) fn agent_page_read_pending(&mut self) {
+        self.catalogue.agent_page.source = None;
+    }
+
     /// A test's page, told where the files are and the project: the page of the picked agent is read from there at once.
     #[cfg(all(test, feature = "offscreen"))]
     pub(in crate::settings_ui) fn agent_page_in(&mut self, source: Source, cx: &mut Context<Self>) {
@@ -293,42 +316,22 @@ impl SettingsView {
         self.agent_page_ask(cx);
     }
 
-    /// A press on the mark of an agent in the row over the page: the page is the agent's, from its top.
+    /// A press on a line of the list: the card of that agent, from its top.
     fn agent_page_pick(&mut self, agent: welcome::Agent, window: &mut Window, cx: &mut Context<Self>) {
-        self.agent_page_open(Some(agent.id()), window, cx);
+        self.agent_page_show(agent_card::Tab::Agent, Some(agent.id()), window, cx);
     }
 
-    /// A press on the first mark of the row over the page: the page for every agent, from its top.
+    /// A press on the way back from the card of an agent: the list of the agents, from its top. The agent stays selected.
     pub(in crate::settings_ui) fn agent_page_pick_everyone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.agent_page_open(None, window, cx);
+        self.agent_page_show(agent_card::Tab::Connections, None, window, cx);
     }
 
-    /// A test's page of the first agent of the list: most of the tests are about the page of one agent, and the window opens on the page for every agent.
+    /// A test's page of the first agent of the list: most of the tests are about the page of one agent, and the window opens on the list.
     #[cfg(test)]
     pub(in crate::settings_ui) fn agent_page_pick_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(first) = self.agent_page_lines().first().map(|row| row.agent.id()) {
-            self.agent_page_open(Some(first), window, cx);
+            self.agent_page_show(agent_card::Tab::Agent, Some(first), window, cx);
         }
-    }
-
-    /// The page of one agent, or for every agent where none is asked for, from its top. The agent that is left is remembered (`last`) for a search that needs one.
-    fn agent_page_open(&mut self, to: Option<VendorId>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.catalogue.agent_page.picked == to {
-            return;
-        }
-        self.catalogue.agent_page.picked = to;
-        self.catalogue.agent_page.last = to.or(self.catalogue.agent_page.last);
-        self.agent_more_shows_what_is_set(to);
-        self.clear_agent_texts(window, cx);
-        self.catalogue.agent_page.said.clear();
-        self.catalogue.copied = None;
-        self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
-        // A row that a search went to is left behind: the words of this agent are no reason to take the page back to it (`lit_row_moved`).
-        self.flash = None;
-        self.agent_page_ask(cx);
-        // The accounts of the agent are read when its card opens and again while it stays open, and let go of when the card is left.
-        self.sync_accounts_polling(cx);
-        cx.notify();
     }
 
     /// The page of one agent, asked for by a door of a Thread or of the agent's own screen (`Shell::open_agent_settings`): Agents, with this agent picked and its page from the top. Unlike
@@ -336,19 +339,9 @@ impl SettingsView {
     /// keyboard comes to the settings, as it does for the doors of the other pages. The Thread that the door was pressed in is told apart (`agent_page_thread`).
     pub fn show_agent(&mut self, vendor: VendorId, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Agents, window, cx);
-        self.catalogue.agent_page.picked = Some(vendor);
-        self.catalogue.agent_page.last = Some(vendor);
-        self.agent_more_shows_what_is_set(Some(vendor));
-        self.clear_agent_texts(window, cx);
-        self.catalogue.agent_page.said.clear();
-        self.catalogue.copied = None;
-        self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
-        // The same as a press on a row of the list: what a search lit is left behind (`lit_row_moved`).
-        self.flash = None;
-        self.agent_page_ask(cx);
-        self.sync_accounts_polling(cx);
+        // The same as a press on a row of the list: what a search lit is left behind (`lit_row_moved`), and the read is asked again where the agent was the one already.
+        self.agent_page_go(agent_card::Tab::Agent, Some(vendor), true, window, cx);
         self.take_keyboard(window, cx);
-        cx.notify();
     }
 
     /// The fold of an agent's page as a page begins: shut, as a person finds it for an agent that has nothing of its own behind it, and open for one that has. What a person set is never behind a line
@@ -383,47 +376,41 @@ impl SettingsView {
             || left_out_of_menu
     }
 
-    /// Whether the page that stands is the one for every agent (`everyone`): what stands while no agent is picked.
+    /// Whether the tab that stands is Connections: the list of the agents and what holds for all of them, which is what stands while the window opens.
     pub(in crate::settings_ui) fn agent_page_for_all(&self) -> bool {
-        self.catalogue.agent_page.picked.is_none()
+        self.catalogue.agent_page.tab == agent_card::Tab::Connections
     }
 
-    /// The page of this agent (or the one for every agent) put back where Back or Forward returns to it, as a press on its mark in the row over the page: the walk sets the scroll itself.
-    pub(in crate::settings_ui) fn agent_page_stand_at(&mut self, to: Option<VendorId>, window: &mut Window, cx: &mut Context<Self>) {
-        self.agent_page_open(to, window, cx);
-    }
-
-    /// The page that holds the row that a search, a pointer or a door of the palette goes to, once Agents is open: a frame of one agent's page takes the page of the agent that was shown last (the
-    /// first of the list where none was), with More of that page open where the frame stands behind it; every other row of the page is for every agent, so that page stands. The row that is lit
-    /// is then on the page that stands.
+    /// The tab that holds the row that a search, a pointer or a door of the palette goes to, once Agents is open, and the agent whose card holds it. A frame of the card of an agent takes the card of the agent
+    /// that stays selected where it fits (else the one shown last, else the first of the list), with More of that card open where the frame stands behind it; every other row is on the tab that the table of the
+    /// search says (`agent_tab_of`), and the agent stays selected there. The row that is lit is then on the tab that stands.
     pub(in crate::settings_ui) fn agent_page_for_row(&mut self, title: &str, window: &mut Window, cx: &mut Context<Self>) {
         let is_frame = |frames: &[(&'static str, &'static str)]| frames.iter().any(|(label, _)| tr!(*label) == title);
         // One of the three settings of the plans, where they stand in the plan part of the cards: it is on the card of an agent that has that part, so a card that has none is left for one that has.
         use crate::settings_ui::subscriptions_page::{IN_LIST, SHOW_LEFT, TASK_BUDGET};
         let plan_setting = [SHOW_LEFT, IN_LIST, TASK_BUDGET].iter().any(|own| tr!(*own) == title) && self.plan_settings_on_cards();
-        if is_frame(&everyone::AGENT_FRAMES) || plan_setting {
+        let customize_door = tr!(tabs::CUSTOMIZE_AGENT) == title;
+        if is_frame(&everyone::AGENT_FRAMES) || plan_setting || customize_door {
             let fits = |this: &Self, vendor: VendorId| !plan_setting || this.agent_tells_plan(vendor);
-            if self.catalogue.agent_page.picked.is_none_or(|picked| !fits(self, picked)) {
-                let to = {
-                    let lines = self.agent_page_lines();
-                    let thread = self.catalogue.agent_page.thread.as_ref().map(|(vendor, _)| *vendor);
-                    // The Thread in front names the agent that the plans' door goes to; for a frame the agent shown last comes first.
-                    let asked = if plan_setting { thread.or(self.catalogue.agent_page.last) } else { self.catalogue.agent_page.last.or(thread) };
-                    let last = asked.filter(|last| lines.iter().any(|row| row.agent.id() == *last && (!plan_setting || self.card_tells_plan(row))));
-                    // A setting of the plans goes to the first agent that has a plan part where the one asked for has none.
-                    let with_plan = lines.iter().find(|row| plan_setting && self.card_tells_plan(row)).map(|row| row.agent.id());
-                    // Before the list of agents is in, the first of the first screen is the one: the door cannot wait for the list.
-                    last.or(with_plan).or_else(|| lines.first().map(|row| row.agent.id())).or_else(|| welcome::Agent::all().first().map(|agent| agent.id()))
-                };
-                if let Some(to) = to {
-                    self.agent_page_open(Some(to), window, cx);
-                }
-            }
+            let selected = self.catalogue.agent_page.picked.filter(|picked| fits(self, *picked));
+            let to = selected.or_else(|| {
+                let lines = self.agent_page_lines();
+                let thread = self.catalogue.agent_page.thread.as_ref().map(|(vendor, _)| *vendor);
+                // The Thread in front names the agent that the plans' door goes to; for a frame the agent shown last comes first.
+                let asked = if plan_setting { thread.or(self.catalogue.agent_page.last) } else { self.catalogue.agent_page.last.or(thread) };
+                let last = asked.filter(|last| lines.iter().any(|row| row.agent.id() == *last && (!plan_setting || self.card_tells_plan(row))));
+                // A setting of the plans goes to the first agent that has a plan part where the one asked for has none.
+                let with_plan = lines.iter().find(|row| plan_setting && self.card_tells_plan(row)).map(|row| row.agent.id());
+                // Before the list of agents is in, the first of the first screen is the one: the door cannot wait for the list.
+                last.or(with_plan).or_else(|| lines.first().map(|row| row.agent.id())).or_else(|| welcome::Agent::all().first().map(|agent| agent.id()))
+            });
+            self.agent_page_show(agent_card::Tab::Agent, to, window, cx);
             if is_frame(&everyone::AGENT_FRAMES_IN_MORE) {
                 self.expanded_advanced.insert(ADVANCED_AGENT);
             }
-        } else if title != tr!(AGENT_LIST) && self.catalogue.agent_page.picked.is_some() {
-            self.agent_page_open(None, window, cx);
+        } else {
+            let tab = self.agent_tab_of(title).unwrap_or(agent_card::Tab::Connections);
+            self.agent_page_show(tab, None, window, cx);
         }
     }
 
@@ -433,10 +420,16 @@ impl SettingsView {
         self.catalogue.agent_page.rows_own.get()
     }
 
-    /// The agent whose page is picked, and the agent of the Thread that the settings were opened from, for a test.
+    /// The agent whose card is shown (none while another tab stands), and the agent of the Thread that the settings were opened from, for a test.
     #[cfg(test)]
     pub fn agent_page_picked(&self) -> (Option<VendorId>, Option<VendorId>) {
-        (self.catalogue.agent_page.picked, self.catalogue.agent_page.thread.as_ref().map(|(vendor, _)| *vendor))
+        (self.catalogue.agent_page.picked_vendor(), self.catalogue.agent_page.thread.as_ref().map(|(vendor, _)| *vendor))
+    }
+
+    /// The agent that is selected, whichever tab stands, and the tab, for a test.
+    #[cfg(test)]
+    pub(in crate::settings_ui) fn agent_page_selected(&self) -> (Option<VendorId>, agent_card::Tab) {
+        (self.catalogue.agent_page.selected_vendor(), self.catalogue.agent_page.tab())
     }
 
     /// What was read for the page of this agent: none until the read is back, and none of another agent's.
@@ -526,7 +519,7 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// The way back from the page of an agent to the list of them: a quiet line over the head, the chevron and the page's own name. It is the one door out of the page of an agent; the
+    /// The way back from the card of an agent to the list of them, the tab Connections: a quiet line over the head, the chevron and the tab's name. The agent stays selected. The
     /// Escape key of the window goes back one page, as it does on every page.
     fn agent_page_back(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
@@ -547,7 +540,7 @@ impl SettingsView {
                 .text_size(px(calm::NAME_SIZE))
                 .text_color(theme.text_dim)
                 .child(glyph(assets::CHEVRON_LEFT, controls::ICON, theme.text_dim))
-                .child(tr!("Agents")),
+                .child(agent_card::Tab::Connections.title()),
             || "agent-page-back".to_string(),
         )
         .into_any_element()
@@ -579,27 +572,30 @@ impl SettingsView {
 
     // ---- the body -------------------------------------------------------------------------------
 
-    /// What the body holds. Where no agent is picked it is the page for every agent: the card of what holds for all of them and what stands under it (`everyone_items`), then the fold More of what
-    /// no agent owns. For an agent it is what is said first of how it stands, the frames of the rows that are its own (how it starts, how Cursio stands in it), and behind a fold of its own, More,
-    /// what is rarely changed: its file and models, its tools from Cursio and its menu and accounts, what it has and may do, its sessions, and its homepage and command.
+    /// What the body holds: what stands wrong with the catalogue and the tab that stands (the row of the four tabs is drawn over the body, `agents_tab_strip`). Connections is the list of the agents and what holds for all of them, Thread what holds
+    /// for the Threads of every agent, Workers & access what agents may start and do (`tabs`). The card of an agent (`agent_tab_items`) is what is said first of how it stands, the frames of the rows that
+    /// are its own (how it starts, how Cursio stands in it), and behind a fold of its own, More, what is rarely changed: its file and models, its tools from Cursio and its menu and accounts, what it has and
+    /// may do, its sessions, and its homepage and command.
     pub(in crate::settings_ui) fn agent_page_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let lines = self.agent_page_lines();
+        let tab = self.agent_tab_shown(&lines);
         let mut items: Vec<Item> = Vec::new();
         for problem in &self.catalogue.merged.problems {
             items.push(Item::Trouble(SharedString::from(problem.clone())));
         }
-        let lines = self.agent_page_lines();
-        let Some(at) = self.agent_page_at(&lines) else {
-            if lines.is_empty() {
-                // No agent of the first screen is in the catalogue at all (a catalogue that could not be read): the page says so, and the rest stands as it does with agents.
-                items.push(Item::Block { label: tr!(AGENT_LIST), #[cfg(test)] words: AGENT_LIST_WORDS, body: self.agent_page_none() });
-            } else {
-                items.push(self.agent_list(&lines, cx));
-            }
-            let (card, more) = self.teach_rows(cx);
-            items.extend(self.everyone_items(window, card, cx));
-            items.push(self.agents_more(window, more, cx));
-            return items;
-        };
+        match tab {
+            agent_card::Tab::Connections => items.extend(self.connections_items(&lines, window, cx)),
+            agent_card::Tab::Agent => items.extend(self.agent_tab_items(&lines, window, cx)),
+            agent_card::Tab::Thread => items.extend(self.thread_items(cx)),
+            agent_card::Tab::Workers => items.extend(self.workers_items(&lines, window, cx)),
+        }
+        items
+    }
+
+    /// The card of the selected agent, the tab Agent settings.
+    fn agent_tab_items(&self, lines: &[Listed<'_>], window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        let mut items: Vec<Item> = Vec::new();
+        let Some(at) = self.agent_page_at(lines) else { return items };
         #[cfg(test)]
         self.catalogue.agent_page.rows_own.set(0);
         let row = &lines[at];
@@ -609,8 +605,7 @@ impl SettingsView {
         let step = self.row_step(row.entry, &row.line, stand, working.is_some());
         // The head is the first thing of the page and goes up with it, as the head of every page does. It has no label: a search does not list it.
         items.push(Item::Block { label: "", #[cfg(test)] words: "", body: self.agent_page_head(row, stand, working, step, cx) });
-        // What a search for an agent, for how it stands or for what can be done with it finds is a line of no height at the top of the page.
-        items.push(self.agent_page_list_mark());
+        items.push(self.agent_tab_scope(row.agent));
         // What is behind the fold of the page: the groups of what is rarely changed, the same on every agent (`more`).
         let more: Vec<Item> = match stand {
             // Nothing of an agent that is not here is shown but how to get it, where its page is on the web and the program that runs it. That is three lines and no more, so there is no fold.
@@ -653,10 +648,14 @@ impl SettingsView {
                             }
                             None => items.push(self.agent_page_no_lines(FRAME_STARTS)),
                         },
-                        agent_card::Part::Cursio => match data {
-                            Some(_) => items.push(self.frame_cursio(row, cx).unwrap_or_else(|| self.agent_page_no_lines(FRAME_CURSIO))),
-                            None => items.push(self.agent_page_no_lines(FRAME_CURSIO)),
-                        },
+                        agent_card::Part::Cursio => {
+                            match data {
+                                Some(_) => items.push(self.frame_cursio(row, cx).unwrap_or_else(|| self.agent_page_no_lines(FRAME_CURSIO))),
+                                None => items.push(self.agent_page_no_lines(FRAME_CURSIO)),
+                            }
+                            // Skills, servers and rules of this agent are in reach from its card, not only from the list.
+                            items.extend(self.agent_customize_door(row, cx));
+                        }
                         agent_card::Part::More => kept = data.map_or_else(Self::agent_more_unread, |data| self.agent_more_items(row, data, has_model, window, cx)),
                         agent_card::Part::Get | agent_card::Part::Program => {}
                     }
@@ -678,16 +677,6 @@ impl SettingsView {
             Item::Block { label: title, #[cfg(test)] words: _words, body: div().into_any_element() }
         } else {
             Item::Within { title, #[cfg(test)] detail: String::new(), #[cfg(test)] words: _words }
-        }
-    }
-
-    /// The same for the line that stands for the row of agents and the head over the page (`AGENT_LIST`), which a search for an agent or for how one stands finds the page by.
-    fn agent_page_list_mark(&self) -> Item {
-        let title = tr!(AGENT_LIST);
-        if self.agent_page_gone_to(title) {
-            Item::Block { label: title, #[cfg(test)] words: AGENT_LIST_WORDS, body: div().into_any_element() }
-        } else {
-            Item::Within { title, #[cfg(test)] detail: String::new(), #[cfg(test)] words: AGENT_LIST_WORDS }
         }
     }
 
@@ -958,7 +947,7 @@ impl SettingsView {
 
     /// What the page of an agent that is not here shows besides how to get it: the program that runs it and its flags, and its homepage and command, in a card of their own (there is no fold: that is
     /// all there is). The same two rows are the end of the group `Program and models` of an agent that is here (`more_program_rows`). The line about the agents on other computers is the same for each
-    /// of them and is on the page for every agent (`everyone_items`).
+    /// of them and is behind the fold of the Connections tab, once (`agent_page_computers_line`).
     fn agent_page_foot(&self, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> Item {
         let card = controls::settings_card(&self.theme).max_w(px(COLUMN_MOST)).children(self.more_program_rows(row, None, window, cx));
         Item::Card { label: tr!(FRAME_PROGRAM.0), #[cfg(test)] words: FRAME_PROGRAM.1, body: card.into_any_element() }
@@ -970,8 +959,11 @@ impl SettingsView {
     pub(in crate::settings_ui) fn agent_page_describe(&self) -> String {
         let lines = self.agent_page_lines();
         let listed: Vec<String> = lines.iter().map(|row| format!("{} {}", row.agent.spec().key, self.row_stand(row.entry, &row.state, &row.line).word())).collect();
+        let tab = self.agent_tab_shown(&lines);
         let mut out = format!("  agent page: {}\n", listed.join(", "));
-        let Some(at) = self.agent_page_at(&lines) else {
+        let selected = self.catalogue.agent_page.selected_vendor().map_or("none", |vendor| vendor.spec().key);
+        out.push_str(&format!("  agent tab: {} | selected: {selected}\n", tab.word()));
+        let Some(at) = self.agent_page_at(&lines).filter(|_| tab == agent_card::Tab::Agent) else {
             out.push_str(&self.everyone_describe());
             return out;
         };

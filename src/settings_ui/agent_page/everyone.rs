@@ -1,6 +1,6 @@
-//! The page for every agent, under the list of the agents (`list`): what holds for all of them is here and shown ONCE, in one card: the agent a new Thread starts with, the note that agents are told,
-//! whether they name their tabs, whether they may control Cursio and, under that master, whether they may start helpers, and the person's own instructions under the card. What is rarely changed
-//! is behind the fold at the end of the page, More (`catalogue_page::more`); the page of one agent holds nothing of this.
+//! What holds for every agent and is shown once, not on the card of one: the agent that a new Thread starts with (the row under the list of the Connections tab), the label of the group of such rows, the
+//! line that says the agents on another computer are set up there, and the frames of the card of one agent as a search is given them. What is rarely changed is behind the fold of the Connections tab,
+//! `Advanced` (`catalogue_page::more`); the tabs Thread and Workers & access hold the rest (`tabs`).
 
 use super::*;
 
@@ -17,7 +17,7 @@ pub(in crate::settings_ui) const DEFAULT_AGENT_ABOUT: &str = tr_const!("Used whe
 /// The choice that names no agent.
 const FIRST_READY: &str = tr_const!("First ready");
 
-/// What the page of one agent is made of, as a search is given it while the page for every agent stands: the label and the words of each frame, in the order the page draws them. The
+/// What the card of one agent is made of, as a search is given it while another tab stands: the label and the words of each frame, in the order the page draws them. The
 /// frames of More come after the five that are always drawn.
 pub(in crate::settings_ui) const AGENT_FRAMES: [(&str, &str); 9] = [FRAME_ACCOUNTS, FRAME_PLAN, FRAME_STARTS, FRAME_CURSIO, FRAME_TOOLS, FRAME_HAS, FRAME_ALLOWED, FRAME_FILES, FRAME_PROGRAM];
 
@@ -30,17 +30,6 @@ pub(in crate::settings_ui) fn threads_tint() -> u32 {
 }
 
 impl SettingsView {
-    /// What the body holds while this page stands, under the list of the agents: the group of what holds for every agent (the choice of the agent that starts a Thread first, then `card`, the rows of what
-    /// they are told and may do from `teach_rows`) and the person's own words under it. The rest of the page is the fold More (`agent_page_items`).
-    pub(super) fn everyone_items(&self, window: &Window, card: Vec<Item>, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items = vec![Item::Heading(tr!(EVERYONE))];
-        items.push(self.default_agent_row(cx));
-        items.extend(card);
-        // What the person tells every agent besides, in their own words (b2751): one text, after what Cursio itself tells them.
-        items.push(self.custom_instructions_row(window, cx));
-        items
-    }
-
     /// The line that says the agents on another computer are set up there, with the button that goes to Computers. It holds for every agent, so it is drawn once, on this page (it stood at the foot
     /// of the page of each agent, the same words thirteen times).
     pub(in crate::settings_ui) fn agent_page_computers_line(&self, cx: &mut Context<Self>) -> AnyElement {

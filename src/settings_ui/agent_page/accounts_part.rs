@@ -111,6 +111,7 @@ impl SettingsView {
         let now = limits::now();
         let infos = self.account_names(product);
         let read = self.accounts_page.read.iter().flatten().find(|agent| agent.product == product);
+        let rotates = crate::accounts::auto_rotate_in(&self.catalogue.accounts.base, product);
         // In the order the rotation tries them where that was read, and the accounts the read does not have yet after them.
         let mut order: Vec<&str> =
             read.map(|agent| agent.rows.iter().map(|one| one.info.profile.as_str()).filter(|profile| infos.iter().any(|info| info.profile == *profile)).collect()).unwrap_or_default();
@@ -122,7 +123,7 @@ impl SettingsView {
                 let info = infos.iter().find(|info| info.profile == *profile)?;
                 let standing = read.and_then(|agent| agent.rows.iter().find(|one| one.info.profile == *profile));
                 let place = standing.map_or(if info.active { Place::InUse } else { Place::Later }, |one| one.place);
-                let place = crate::settings_ui::agent_card::place_shown(place, infos.len());
+                let place = crate::settings_ui::agent_card::place_shown(place, infos.len(), rotates);
                 Some(self.account_standing(product, info, place, standing.and_then(|one| one.said.as_ref()), bars, now, cx))
             })
             .collect();

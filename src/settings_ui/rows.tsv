@@ -212,38 +212,38 @@ agents	-	Agent tab names	titles, tab names, auto title, rename tabs, generated, 
 agents	-	Agents control Cursio	mcp, tools, remote control, panes access, automation, let agents control cursio
 agents	-	Workers	helpers, subagents, nested, spawn, delegate, start agents
 agents	-	Custom instructions	system prompt, rules, preamble, always tell, guidelines, user rules
-agents	agents	Bring tab forward	let agents bring a tab to the front
-agents	agents	Workers open	helper tabs, where helpers open, new tabs, subagent tabs
-agents	agents	Close finished workers
-agents	agents	Worker depth	levels down
-agents	agents	Workers per agent	agents each
-agents	agents	Threads at once	threads working at once
-agents	agents	Keep checkpoints	keep a checkpoint at each turn
-agents	agents	Commit and pull request asks
-agents	agents	Search Threads	search the words of threads
-agents	agents	Thread detail	what a thread shows, show thinking, calls in a thread, hide calls, conversation density, compact
-agents	agents	Idle tabs sleep	let idle tabs sleep
-agents	agents	Switching agents	when i switch agent, carry
-agents	agents	Send with	enter, return, cmd enter, send key, newline, submit
-agents	agents	While working	queue, interrupt, steer, follow up, new messages, while the agent works
-agents	agents	Send now	send now on a waiting message, manual send, queued messages
-agents	agents	Thread width	wide, narrow, column, reading width, max width
-agents	agents	Wrap long lines	word wrap
-agents	agents	Thread text size	font size, bigger text, zoom, chat text, reading size
-agents	agents	Diff view	unified, split, side by side, changes, patch
-agents	agents	Suggest next message
-agents	agents	Pin message	pin the message at the top
-agents	agents	Pin to-dos	pin the to-dos at the top
-agents	agents	Computer windows	show the windows the agent looks at
-agents	agents	Resume agents	carry on agents after a restart, relaunch, reload, interrupted, continue working, resume working
-agents	agents	Run update lines	press return for me when i update an agent
-agents	agents	Offer to compact	offer to compact a quiet thread
-agents	agents	Fence agents	fence opencode, omp and pi
-agents	agents	Draw visuals	draw visuals in replies
-agents	agents	Show tips	show tips in a new thread
-agents	agents	Scratch folder	folder for a thread with no project
-agents	agents	Status bar	show the status bar in a thread
-agents	agents	Check spelling	check spelling while typing
+agents	-	Bring tab forward	let agents bring a tab to the front
+agents	-	Workers open	helper tabs, where helpers open, new tabs, subagent tabs
+agents	-	Close finished workers
+agents	-	Worker depth	levels down
+agents	-	Workers per agent	agents each
+agents	-	Threads at once	threads working at once
+agents	-	Keep checkpoints	keep a checkpoint at each turn
+agents	-	Commit and pull request asks
+agents	-	Search Threads	search the words of threads
+agents	-	Thread detail	what a thread shows, show thinking, calls in a thread, hide calls, conversation density, compact
+agents	-	Idle tabs sleep	let idle tabs sleep
+agents	-	Switching agents	when i switch agent, carry
+agents	-	Send with	enter, return, cmd enter, send key, newline, submit
+agents	-	While working	queue, interrupt, steer, follow up, new messages, while the agent works
+agents	-	Send now	send now on a waiting message, manual send, queued messages
+agents	-	Thread width	wide, narrow, column, reading width, max width
+agents	-	Wrap long lines	word wrap
+agents	-	Thread text size	font size, bigger text, zoom, chat text, reading size
+agents	-	Diff view	unified, split, side by side, changes, patch
+agents	-	Suggest next message
+agents	-	Pin message	pin the message at the top
+agents	-	Pin to-dos	pin the to-dos at the top
+agents	-	Computer windows	show the windows the agent looks at
+agents	-	Resume agents	carry on agents after a restart, relaunch, reload, interrupted, continue working, resume working
+agents	-	Run update lines	press return for me when i update an agent
+agents	-	Offer to compact	offer to compact a quiet thread
+agents	-	Fence agents	fence opencode, omp and pi
+agents	-	Draw visuals	draw visuals in replies
+agents	-	Show tips	show tips in a new thread
+agents	-	Scratch folder	folder for a thread with no project
+agents	-	Status bar	show the status bar in a thread
+agents	-	Check spelling	check spelling while typing
 agents	agents	Add an agent…
 agents	agents	Extra agent programs
 agents	agents	Agents in the palette
@@ -254,6 +254,7 @@ agents	agents	Show what's left
 agents	agents	Limits under tabs
 agents	agents	Task budget
 agents	agents	Used
+agents	-	Customize agent
 rail	-	Show	auto hide, edge, always, never, rail visibility
 rail	-	Side	left, right, edge, dock, which side
 rail	-	Outside agents	external, iterm, ssh, other apps

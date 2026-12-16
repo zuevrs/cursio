@@ -6214,7 +6214,9 @@ impl Config {
             .unwrap_or(if persons_own_window() { ChromeShows::UNTIL_SAID } else { ChromeShows::Always })
     }
 
-    /// Whether a chat keeps a checkpoint of the project at each turn, within the limits: unless the config says no.
+    /// Whether a chat keeps a checkpoint of the project at each turn, within the limits: unless the config says no. What the code asks is `project::View::checkpoints_in_chats` (the folder of
+    /// the Thread); this one is the general rule, for the tests.
+    #[cfg(test)]
     pub fn checkpoints_in_chats(&self) -> bool {
         self.checkpoints != Some(false)
     }

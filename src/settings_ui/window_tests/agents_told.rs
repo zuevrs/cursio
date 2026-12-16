@@ -18,17 +18,16 @@ pub(super) fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, vie
     drawn(cx, handle)
 }
 
-/// The titles of the rows of More on the Agents page, in their order, and the words under the row with this title, which is a row of More or of the card above it.
-pub(super) fn rows_of_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, title: &str) -> (Vec<&'static str>, Option<String>) {
+/// The titles of the rows of the tab Thread of the Agents page, in their order (they stand in view, behind no fold), and the words under the row with this title. The tab is shown first, as a person
+/// shows it.
+pub(super) fn rows_of_the_thread_tab(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, title: &str) -> (Vec<&'static str>, Option<String>) {
+    super::agents_calm::open_tab(cx, handle, view, crate::settings_ui::agent_card::Tab::Thread);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = view.items(Page::Agents, window, cx);
-            let Some(Item::Advanced(more)) = items.iter().find(|item| matches!(item, Item::Advanced(group) if group.id == ADVANCED_AGENTS)) else {
-                panic!("the page has More");
-            };
-            let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
-            let card: Vec<&Row> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
-            let words = rows.iter().chain(card.iter()).find(|row| row.title == title).and_then(|row| row.detail.as_ref().map(|(words, _)| words.to_string()));
+            assert!(!items.iter().any(|item| matches!(item, Item::Advanced(_))), "the tab Thread has no fold");
+            let rows: Vec<&Row> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
+            let words = rows.iter().find(|row| row.title == title).and_then(|row| row.detail.as_ref().map(|(words, _)| words.to_string()));
             (rows.iter().map(|row| row.title).collect(), words)
         })
     })
@@ -39,7 +38,7 @@ pub(super) fn rows_of_more(cx: &mut TestAppContext, handle: AnyWindowHandle, vie
 fn the_switch_for_naming_tabs_is_off_to_begin_with_and_a_press_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    super::agents_calm::open_more(cx, handle, &view);
+    super::agents_calm::open_tab(cx, handle, &view, crate::settings_ui::agent_card::Tab::Workers);
     let body = drawn(cx, handle).at("settings-body");
     let boxes = page_down_to(cx, handle, &view, "agents-name-tabs");
     let switch = boxes.at("agents-name-tabs");

@@ -1,6 +1,6 @@
-//! A setting is shown ONCE on the Agents page of Settings, where it applies: what holds for every agent is on the page for every agent (the first entry of the list, and the page that opens), in one
-//! card, and on no agent's page; what holds for one agent is on that agent's page, which has at most six rows of its own and keeps what is rarely changed behind one closed fold, More. A search still
-//! finds each row, and takes the person to the page that has it. Each window has the files of the agents in a home of the test's own and a list that the test says (`catalogue_stand_in`): nothing of this
+//! A setting is shown ONCE on the Agents page of Settings, on the tab where it applies: what holds for every agent is on the tabs Connections, Thread and Workers & access, once, and on no agent's card; what holds for
+//! one agent is on the card of that agent (the tab Agent settings), which has at most six rows of its own and keeps what is rarely changed behind one closed fold, More. A search still finds each row, and takes the person
+//! to the tab that has it, with the agent that was selected still selected. Each window has the files of the agents in a home of the test's own and a list that the test says (`catalogue_stand_in`): nothing of this
 //! computer's agents is read, written or run.
 
 use super::agent_list::{back_to_the_list, scrolled_to};
@@ -8,13 +8,17 @@ use super::agent_page::{pick, the_page, the_page_with};
 use super::welcome_settings::narrow;
 use super::*;
 use crate::catalogue::State;
+use crate::settings_ui::agent_card::Tab;
 use crate::welcome::Agent;
 
-/// The rows of the card of the page for every agent, and the words that the person writes for them, by their titles.
-const EVERY_AGENT: [&str; 6] = ["Default agent", "Start note", "Agent tab names", "Agents control Cursio", "Workers", "Custom instructions"];
+/// What holds for every agent and stands on the tab Connections, by title: the agent that a new Thread starts with, in view.
+const ON_CONNECTIONS: [&str; 1] = ["Default agent"];
 
-/// What holds for every agent and is rarely changed: it stands in the fold More of the page for every agent (what hangs on the helpers, and the agents of the person's own), by title.
-const EVERY_AGENT_IN_MORE: [&str; 5] = ["Bring tab forward", "Workers open", "Close finished workers", "Profiles", "Find an agent"];
+/// What holds for every agent and is rarely changed, behind the one fold of the tab Connections, by title.
+const ON_CONNECTIONS_IN_MORE: [&str; 2] = ["Profiles", "Find an agent"];
+
+/// What holds for every agent and stands on the tab Workers & access, in view (the tab has no fold), by title: what agents may do in Cursio, the workers they may start, and what they are told.
+const ON_WORKERS: [&str; 8] = ["Start note", "Agent tab names", "Agents control Cursio", "Workers", "Custom instructions", "Bring tab forward", "Workers open", "Close finished workers"];
 
 /// What the items of the Agents page that stands are: the titles of the rows and blocks on the page itself, the labels of its cards, and for each fold its name and the titles inside it.
 struct Laid {
@@ -51,36 +55,61 @@ fn times(seen: &Laid, title: &str) -> usize {
     seen.on_page.iter().filter(|one| one.as_str() == title).count() + seen.folds.iter().flat_map(|(_, inside)| inside).filter(|one| one.as_str() == title).count()
 }
 
-/// The page for every agent, drawn: the line back to the list, pressed from the page of an agent (the window opens on it, and then nothing is done).
+/// The tab Connections, drawn: the line back to the list, pressed from the card of an agent (the window opens on it, and then nothing is done).
 fn everyone(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
     back_to_the_list(cx, handle)
 }
 
+/// The tab that a person presses on the row of tabs, drawn: the agent that was selected stays selected.
+fn on_tab(cx: &mut TestAppContext, handle: AnyWindowHandle, tab: Tab) -> Drawn {
+    click(cx, handle, &format!("agents-tab-{}", tab.word()));
+    drawn(cx, handle)
+}
+
 #[gpui_kit::test]
-fn what_holds_for_every_agent_is_one_card_on_the_page_for_every_agent_and_on_no_agents_page(cx: &mut TestAppContext) {
+fn what_holds_for_every_agent_stands_once_on_its_tab_and_on_no_agents_card(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agents-once-every", &[]);
     everyone(cx, handle);
-    assert!(cx.update(|cx| view.read(cx).agent_page_for_all()), "the first row of the list is the page for every agent");
+    assert!(cx.update(|cx| view.read(cx).agent_page_for_all()), "the first tab is the list of the agents");
     let seen = laid(cx, handle, &view);
-    for title in EVERY_AGENT {
-        assert_eq!(times(&seen, title), 1, "{title} is on the page for every agent, once: {seen_on:?} {folds:?}", seen_on = seen.on_page, folds = seen.folds);
-        assert!(seen.on_page.iter().any(|one| one == title), "{title} is on the page itself and not behind More: {:?}", seen.folds);
+    for title in ON_CONNECTIONS {
+        assert_eq!(times(&seen, title), 1, "{title} is on the tab Connections, once: {:?} {:?}", seen.on_page, seen.folds);
+        assert!(seen.on_page.iter().any(|one| one == title), "{title} is on the tab itself and not behind its fold: {:?}", seen.folds);
     }
-    for title in EVERY_AGENT_IN_MORE {
-        assert_eq!(times(&seen, title), 1, "{title} is on the page for every agent, once: {:?} {:?}", seen.on_page, seen.folds);
-        assert!(seen.folds.iter().any(|(id, inside)| *id == ADVANCED_AGENTS && inside.iter().any(|one| one == title)), "{title} is behind More: {:?}", seen.folds);
+    for title in ON_CONNECTIONS_IN_MORE {
+        assert_eq!(times(&seen, title), 1, "{title} is on the tab Connections, once: {:?} {:?}", seen.on_page, seen.folds);
+        assert!(seen.folds.iter().any(|(id, inside)| *id == ADVANCED_AGENTS && inside.iter().any(|one| one == title)), "{title} is behind the fold: {:?}", seen.folds);
     }
-    // The card of the rows holds eight at the most, which the kit rule allows, and what the person rarely changes is the fold at the end.
-    assert!(seen.folds.iter().any(|(id, _)| *id == ADVANCED_AGENTS), "More is the fold of what no agent owns: {:?}", seen.folds);
-    // Each agent's page has none of them, and none of its cards.
+    for title in ON_WORKERS {
+        assert_eq!(times(&seen, title), 0, "{title} is not on the tab Connections: {:?} {:?}", seen.on_page, seen.folds);
+    }
+    assert!(seen.folds.iter().any(|(id, _)| *id == ADVANCED_AGENTS), "the fold of what no agent owns is on the tab Connections: {:?}", seen.folds);
+    // The tab Workers & access has what agents may do and are told, in view, once, and no fold.
+    on_tab(cx, handle, Tab::Workers);
+    let seen = laid(cx, handle, &view);
+    for title in ON_WORKERS {
+        assert_eq!(times(&seen, title), 1, "{title} is on the tab Workers & access, once: {:?} {:?}", seen.on_page, seen.folds);
+        assert!(seen.on_page.iter().any(|one| one == title), "{title} is in view on the tab, not behind a fold: {:?}", seen.folds);
+    }
+    for title in ON_CONNECTIONS.into_iter().chain(ON_CONNECTIONS_IN_MORE) {
+        assert_eq!(times(&seen, title), 0, "{title} is not on the tab Workers & access: {:?} {:?}", seen.on_page, seen.folds);
+    }
+    assert!(seen.folds.is_empty(), "no fold holds a row of this tab: {:?}", seen.folds);
+    // The tab Thread holds none of these either.
+    on_tab(cx, handle, Tab::Thread);
+    let seen = laid(cx, handle, &view);
+    for title in ON_CONNECTIONS.into_iter().chain(ON_CONNECTIONS_IN_MORE).chain(ON_WORKERS) {
+        assert_eq!(times(&seen, title), 0, "{title} is not on the tab Thread: {:?} {:?}", seen.on_page, seen.folds);
+    }
+    // The card of each agent has none of them, and none of the cards of the tabs.
     for agent in Agent::all() {
         pick(cx, handle, agent.spec().key);
         let seen = laid(cx, handle, &view);
-        for title in EVERY_AGENT.into_iter().chain(EVERY_AGENT_IN_MORE) {
-            assert_eq!(times(&seen, title), 0, "{title} is not on the page of {}: {:?} {:?}", agent.title(), seen.on_page, seen.folds);
+        for title in ON_CONNECTIONS.into_iter().chain(ON_CONNECTIONS_IN_MORE).chain(ON_WORKERS) {
+            assert_eq!(times(&seen, title), 0, "{title} is not on the card of {}: {:?} {:?}", agent.title(), seen.on_page, seen.folds);
         }
-        assert!(seen.cards.is_empty(), "the cards of the page for every agent are not on the page of {}: {:?}", agent.title(), seen.cards);
-        assert!(!cx.update(|cx| view.read(cx).agent_page_for_all()), "{} has a page of its own", agent.title());
+        assert!(!seen.cards.iter().any(|label| label == "Per agent"), "the card of what each agent does is on the tab Workers & access, not on the card of {}: {:?}", agent.title(), seen.cards);
+        assert!(!cx.update(|cx| view.read(cx).agent_page_for_all()), "{} has a card of its own", agent.title());
     }
 }
 
@@ -120,15 +149,15 @@ fn the_fold_of_an_agent_shuts_again_when_another_agent_is_picked(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
-fn a_search_finds_a_row_that_is_for_every_agent_on_the_page_for_every_agent_from_the_page_of_one(cx: &mut TestAppContext) {
+fn a_search_finds_a_row_that_is_for_every_agent_on_its_tab_from_the_card_of_one_and_the_agent_stays_selected(cx: &mut TestAppContext) {
     let (_guard, handle, view, _home) = the_page(cx, "agents-once-search-all", &[]);
     pick(cx, handle, "codex");
     assert!(!cx.update(|cx| view.read(cx).agent_page_for_all()));
-    // The doors that name a row of the page (the search, the palette's commands that change one setting) take the person to the page that has it.
-    for title in ["Workers open", "Custom instructions", "Default agent"] {
+    // The doors that name a row of the page (the search, the palette's commands that change one setting) take the person to the tab that has it: the selection is not lost on the way.
+    for (title, tab) in [("Workers open", Tab::Workers), ("Custom instructions", Tab::Workers), ("Default agent", Tab::Connections), ("Send with", Tab::Thread)] {
         pick(cx, handle, "codex");
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.agent_page_for_row(title, window, cx))).unwrap();
-        assert!(cx.update(|cx| view.read(cx).agent_page_for_all()), "{title} is for every agent: its page stands");
+        assert_eq!(cx.update(|cx| view.read(cx).agent_page_selected()), (Some(Agent::Codex.id()), tab), "{title}: its tab stands, and Codex stays selected");
     }
 }
 

@@ -10,6 +10,9 @@ use super::*;
 use crate::{limits, sessions, spend_read};
 use std::time::Instant;
 
+#[cfg(test)]
+mod spent_tests;
+
 mod models;
 mod used;
 
@@ -39,9 +42,32 @@ pub(super) struct Spent {
     /// The last 7 days, and the last 30: one read of the files gives both.
     pub(super) week: sessions::Spend,
     pub(super) month: sessions::Spend,
+    /// When the last read was made, whatever it came to: it keeps the next read a minute away.
     pub(super) at: Instant,
+    /// When the figures were really read: it stays with the old figures where a later read failed (a failed read does not make old figures new), and is none where nothing was read yet.
+    pub(super) counted: Option<Instant>,
     /// Why what another computer's agents used is not told, when it is not: that Cursio over there is older than this one, and does not know the question.
     pub(super) trouble: Option<String>,
+}
+
+/// What the page keeps once a read of the days has come back as `read`: the figures it found and the time of the read. Where the read failed the figures that were known stay, with the time they were really
+/// read; a Cursio over there that is older does not know the question, and that is said (any other trouble, that the computer is not reached, is told by the sessions, which ask it as well).
+fn spent_after(known: Option<&Spent>, read: Result<(sessions::Spend, sessions::Spend), String>, now: Instant) -> Spent {
+    let empty = || (sessions::Spend::default(), sessions::Spend::default());
+    match read {
+        Ok((week, month)) => Spent { week, month, at: now, counted: Some(now), trouble: None },
+        Err(why) if why.contains("older than this one") => {
+            let (week, month) = empty();
+            Spent { week, month, at: now, counted: None, trouble: Some(why) }
+        }
+        Err(_) => match known {
+            Some(known) => Spent { week: known.week.clone(), month: known.month.clone(), at: now, counted: known.counted, trouble: known.trouble.clone() },
+            None => {
+                let (week, month) = empty();
+                Spent { week, month, at: now, counted: None, trouble: None }
+            }
+        },
+    }
 }
 
 impl Spent {
@@ -84,7 +110,7 @@ impl SettingsView {
         // No project was worked in here: there is nothing to read, and the days are the empty ones (the same that a read of folders with no session in them says).
         if self.subs.source.far.is_none() && self.subs.source.roots.is_empty() {
             let (week, month) = spend_read::spends(&[], sessions::wall_now());
-            self.subs.spent = Some(Spent { week, month, at: Instant::now(), trouble: None });
+            self.subs.spent = Some(Spent { week, month, at: Instant::now(), counted: Some(Instant::now()), trouble: None });
             return;
         }
         let (far, roots) = (self.subs.source.far.clone(), self.subs.source.roots.clone());
@@ -92,18 +118,10 @@ impl SettingsView {
             let read = cx.background_executor().spawn(async move { spend_read::spend_in(far.as_ref(), &roots) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.subs.reading = None;
-                let (spend, trouble) = match read {
-                    Ok(spend) => (spend, None),
-                    // A Cursio over there that is older does not know the question, and that is said. Any other trouble (it is not reached) is told by the
-                    // sessions, which ask it as well; what was known stays.
-                    Err(why) if why.contains("older than this one") => ((sessions::Spend::default(), sessions::Spend::default()), Some(why)),
-                    Err(_) => match this.subs.spent.take() {
-                        Some(known) => ((known.week, known.month), known.trouble),
-                        None => ((sessions::Spend::default(), sessions::Spend::default()), None),
-                    },
-                };
-                let changed = this.subs.spent.as_ref().map(|spent| (&spent.week, &spent.month, &spent.trouble)) != Some((&spend.0, &spend.1, &trouble));
-                this.subs.spent = Some(Spent { week: spend.0, month: spend.1, at: Instant::now(), trouble });
+                let known = this.subs.spent.take();
+                let now = spent_after(known.as_ref(), read, Instant::now());
+                let changed = known.as_ref().map(|spent| (&spent.week, &spent.month, &spent.trouble, spent.counted.is_some())) != Some((&now.week, &now.month, &now.trouble, now.counted.is_some()));
+                this.subs.spent = Some(now);
                 if changed {
                     cx.notify();
                 }

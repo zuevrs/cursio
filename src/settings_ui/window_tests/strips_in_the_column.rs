@@ -45,16 +45,19 @@ fn the_foot_of_the_form_of_an_automation_stands_under_the_boxes_it_saves_in_a_wi
 #[gpui_kit::test]
 fn the_agents_page_stands_in_the_column_of_its_title_in_a_window_wider_than_the_column(cx: &mut TestAppContext) {
     let (_guard, handle, _view, _home) = the_page(cx, "strips-in-the-column", &[]);
-    // The page of an agent (its head and its frame of Cursio's own part) and then the list of the agents: how far each stands from the left edge of the page's title.
-    let ones: Vec<[f32; 2]> = WIDTHS
+    // The page of an agent (its head and its frame of Cursio's own part, and the row of tabs over them) and then the list of the agents: how far each stands from the left edge of the page's title.
+    let ones: Vec<[f32; 3]> = WIDTHS
         .iter()
         .map(|width| {
             let boxes = narrow(cx, handle, *width, 1000.0);
             let title = boxes.at("settings-title").x;
-            [boxes.at("agent-page-head").x - title, boxes.at("agent-page-frame-cursio").x - title]
+            [boxes.at("agent-page-head").x - title, boxes.at("agent-page-frame-cursio").x - title, boxes.at("agents-tab-bar").x - title]
         })
         .collect();
-    assert!(same(ones[0][0], ones[1][0]) && same(ones[0][1], ones[1][1]), "the head and the frames of an agent keep their place under the title whatever the width: {ones:?} at {WIDTHS:?}");
+    assert!(
+        (0..3).all(|at| same(ones[0][at], ones[1][at])),
+        "the row of tabs, the head and the frames of an agent keep their place under the title whatever the width: {ones:?} at {WIDTHS:?}"
+    );
     back_to_the_list(cx, handle);
     let lists: Vec<f32> = WIDTHS
         .iter()

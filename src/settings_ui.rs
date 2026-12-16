@@ -5216,104 +5216,8 @@ impl SettingsView {
                 (tr!("History file"), tr!(terminal_page::HISTORY_FILE_ABOUT).to_string(), "history file histfile path commands where zsh bash fish", None),
                 ],
             ),
-            Page::Agents => {
-                let orchestration = &self.config.orchestration;
-                let remote = self.config.remote_control;
-                // The page that opens with the window is the list of the agents and, under it, the card for every agent (`agent_page::everyone`). What is rarely changed is behind the fold, More
-                // (`catalogue_page::more`), which a row says it is in, so that the search opens it on the hit. The frames of one agent's page are listed too (`Item::Within`, with no group: a hit
-                // on one goes to the page of an agent, which has the frame and opens its own fold where the frame is behind it). A row that hangs on a switch is listed only while the switch is on,
-                // as the page draws it (`calm::dependents`).
-                let more = Some(ADVANCED_AGENTS);
-                let mut entries = vec![
-                    // The row that stands for the list and the head (a search for an agent or for how it stands finds the page by it).
-                    (tr!(catalogue_page::AGENT_LIST), String::new(), catalogue_page::AGENT_LIST_WORDS, None),
-                ];
-                entries.extend(catalogue_page::agent_page::everyone::AGENT_FRAMES.into_iter().map(|(label, words)| (tr!(label), String::new(), words, None)));
-                entries.extend([
-                    (
-                        tr!(catalogue_page::agent_page::everyone::DEFAULT_AGENT),
-                        tr!(catalogue_page::agent_page::everyone::DEFAULT_AGENT_ABOUT).to_string(),
-                        catalogue_page::agent_page::everyone::DEFAULT_AGENT_WORDS,
-                        None,
-                    ),
-                    (tr!(teach_page::TELL_AGENTS), teach_page::tell_agents_words(), "tell agents hint session start cursio", None),
-                    (tr!(teach_page::NAME_TABS), teach_page::name_tabs_words(self.config.agents_name_tabs).to_string(), teach_page::NAME_TABS_WORDS, None),
-                    (tr!(teach_page::REMOTE_CONTROL), teach_page::remote_control_words(remote).to_string(), teach_page::REMOTE_CONTROL_WORDS, None),
-                ]);
-                if remote {
-                    entries.push((
-                        tr!(teach_page::START_AGENTS),
-                        teach_page::caps_words(orchestration.enabled, orchestration.max_depth, orchestration.max_children),
-                        teach_page::START_AGENTS_WORDS,
-                        None,
-                    ));
-                }
-                // What the person tells every agent besides, in their own words: under the card.
-                entries.push((
-                    tr!(instructions_row::CUSTOM_INSTRUCTIONS),
-                    instructions_row::count_words_of(&self.config.custom_instructions),
-                    instructions_row::CUSTOM_INSTRUCTIONS_WORDS,
-                    None,
-                ));
-                // Behind the fold, first the workers (bringing a tab forward hangs on the master; where a worker opens, when its tab closes and the two caps hang on the switch of the workers; the
-                // count of the Threads that work at once hangs on nothing), then Undo.
-                if remote {
-                    entries.push((tr!(teach_page::BRING_FRONT), teach_page::focus_words(self.config.agents_may_focus).to_string(), teach_page::BRING_FRONT_WORDS, more));
-                }
-                if remote && orchestration.enabled {
-                    entries.extend([
-                        (tr!(teach_page::HELPERS_OPEN), teach_page::helpers_open_words(orchestration.helpers_open).to_string(), teach_page::HELPERS_OPEN_WORDS, more),
-                        (tr!(teach_page::HELPERS_CLOSE), teach_page::helpers_close_words(orchestration.helpers_close).to_string(), teach_page::HELPERS_CLOSE_WORDS, more),
-                        (tr!(teach_page::LEVELS_DOWN), tr!(teach_page::LEVELS_DOWN_ABOUT).to_string(), teach_page::LEVELS_DOWN_WORDS, more),
-                        (tr!(teach_page::AGENTS_EACH), tr!(teach_page::AGENTS_EACH_ABOUT).to_string(), teach_page::AGENTS_EACH_WORDS, more),
-                    ]);
-                }
-                entries.push((teach_page::work_limit_title(), teach_page::work_limit_about().to_string(), teach_page::WORK_LIMIT_WORDS, more));
-                entries.extend([
-                    (tr!(checkpoints_page::CHECKPOINTS), tr!(checkpoints_page::CHECKPOINTS_ABOUT).to_string(), checkpoints_page::CHECKPOINTS_WORDS, more),
-                    // Mended to the new fact (the calm More): the fold is cut into parts, and the rows stand in the order the page draws them: the Thread (what it shows, its width, its text and its diff, the
-                    // computer's windows, the status bar, the tips and the visuals), the messages (the commit asks, how a message is sent, the next step, the sticky lines, the spelling), the sessions
-                    // (sleep, what a switch carries, the scratch folder, compacting, resuming, the update lines and the fence) and the search of Threads.
-                    (tr!(catalogue_page::more::THREAD_SHOWS), catalogue_page::more::thread_shows_says(self.config.thread_shows()).to_string(), catalogue_page::more::THREAD_SHOWS_WORDS, more),
-                    (tr!(catalogue_page::more::THREAD_WIDTH), tr!(catalogue_page::more::THREAD_WIDTH_ABOUT).to_string(), catalogue_page::more::THREAD_WIDTH_WORDS, more),
-                    (tr!(catalogue_page::more::WRAP_CODE), tr!(catalogue_page::more::WRAP_CODE_ABOUT).to_string(), catalogue_page::more::WRAP_CODE_WORDS, more),
-                    (tr!(catalogue_page::more::THREAD_TEXT), tr!(catalogue_page::more::THREAD_TEXT_ABOUT).to_string(), catalogue_page::more::THREAD_TEXT_WORDS, more),
-                    (tr!(catalogue_page::more::DIFF_VIEW), tr!(catalogue_page::more::DIFF_VIEW_ABOUT).to_string(), catalogue_page::more::DIFF_VIEW_WORDS, more),
-                    (tr!(catalogue_page::more::COMPUTER_CARD), tr!(catalogue_page::more::COMPUTER_CARD_ABOUT).to_string(), catalogue_page::more::COMPUTER_CARD_WORDS, more),
-                    (tr!(catalogue_page::more::SHOW_STATUS_BAR), tr!(catalogue_page::more::SHOW_STATUS_BAR_ABOUT).to_string(), catalogue_page::more::SHOW_STATUS_BAR_WORDS, more),
-                    (tr!(catalogue_page::more::SHOW_TIPS), tr!(catalogue_page::more::SHOW_TIPS_ABOUT).to_string(), catalogue_page::more::SHOW_TIPS_WORDS, more),
-                    (tr!(catalogue_page::more::DRAW_VISUALS), tr!(catalogue_page::more::DRAW_VISUALS_ABOUT).to_string(), catalogue_page::more::DRAW_VISUALS_WORDS, more),
-                    (tr!(ask_words::ASK_WORDS), String::new(), ask_words::ASK_WORDS_WORDS, more),
-                    (tr!(catalogue_page::more::SEND_WITH), catalogue_page::more::send_with_about().to_string(), catalogue_page::more::SEND_WITH_WORDS, more),
-                    (tr!(catalogue_page::more::SEND_WHILE_WORKING), tr!(catalogue_page::more::SEND_WHILE_WORKING_ABOUT).to_string(), catalogue_page::more::SEND_WHILE_WORKING_WORDS, more),
-                    (tr!(catalogue_page::more::QUEUE_SEND_NOW), tr!(catalogue_page::more::QUEUE_SEND_NOW_ABOUT).to_string(), catalogue_page::more::QUEUE_SEND_NOW_WORDS, more),
-                    (tr!(catalogue_page::more::SUGGEST_NEXT), tr!(catalogue_page::more::SUGGEST_NEXT_ABOUT).to_string(), catalogue_page::more::SUGGEST_NEXT_WORDS, more),
-                    (tr!(catalogue_page::more::STICKY_PROMPT), tr!(catalogue_page::more::STICKY_PROMPT_ABOUT).to_string(), catalogue_page::more::STICKY_PROMPT_WORDS, more),
-                    (tr!(catalogue_page::more::STICKY_TODOS), tr!(catalogue_page::more::STICKY_TODOS_ABOUT).to_string(), catalogue_page::more::STICKY_TODOS_WORDS, more),
-                    (tr!(catalogue_page::more::SPELL_CHECK), tr!(catalogue_page::more::SPELL_CHECK_ABOUT).to_string(), catalogue_page::more::SPELL_CHECK_WORDS, more),
-                    (tr!(catalogue_page::more::LET_SLEEP), tr!(catalogue_page::more::LET_SLEEP_ABOUT).to_string(), catalogue_page::more::LET_SLEEP_WORDS, more),
-                    (tr!(catalogue_page::more::SWITCH_CARRIES), tr!(catalogue_page::more::SWITCH_CARRIES_ABOUT).to_string(), catalogue_page::more::SWITCH_CARRIES_WORDS, more),
-                    (tr!(catalogue_page::more::SCRATCH_THREADS), tr!(catalogue_page::more::SCRATCH_THREADS_ABOUT).to_string(), catalogue_page::more::SCRATCH_THREADS_WORDS, more),
-                    (tr!(catalogue_page::more::OFFER_COMPACT), tr!(catalogue_page::more::OFFER_COMPACT_ABOUT).to_string(), catalogue_page::more::OFFER_COMPACT_WORDS, more),
-                    (tr!(catalogue_page::more::RESUME_AGENTS), tr!(catalogue_page::more::RESUME_AGENTS_ABOUT).to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
-                    (tr!(catalogue_page::more::AGENT_RETURN_TITLE), tr!(catalogue_page::more::AGENT_RETURN_DETAIL).to_string(), catalogue_page::more::AGENT_RETURN_WORDS, more),
-                    (tr!(catalogue_page::more::FENCE_AGENTS), tr!(catalogue_page::more::FENCE_AGENTS_ABOUT).to_string(), catalogue_page::more::FENCE_AGENTS_WORDS, more),
-                    (tr!(catalogue_page::more::SEARCH_THREADS), catalogue_page::more::search_threads_about().to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
-                ]);
-                // What the plans leave to Settings, for every agent: the Used card is a part of the fold, and so are the three settings where no agent has a plan part to hold them; where one has, they stand
-                // at the end of that part (`plan_settings_on_cards`) and no fold is opened for them.
-                let on_cards = self.plan_settings_on_cards();
-                entries.extend(self.plan_foot_searchable().into_iter().map(|(title, about, words, _)| (title, about, words, if on_cards && title != tr!(subscriptions_page::USED_LABEL) { None } else { more })));
-                entries.extend([
-                    (tr!(catalogue_page::more::ADD_AGENT), tr!("The command that runs an agent, as given and never in a shell").to_string(), catalogue_page::more::ADD_AGENT_WORDS, more),
-                    (tr!(catalogue_page::more::PROGRAMS), tr!("Cursio watches these like the agents it knows").to_string(), catalogue_page::more::PROGRAMS_WORDS, more),
-                    (tr!(catalogue_page::more::PALETTE_AGENTS), String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),
-                    (tr!(catalogue_page::profiles_card::PROFILES), String::new(), catalogue_page::profiles_card::PROFILES_WORDS, more),
-                    (tr!(catalogue_page::find::FIND_AGENT), String::new(), catalogue_page::find::FIND_AGENT_WORDS, more),
-                    (tr!(leave::AGENTS_TITLE), tr!(leave::AGENTS_ABOUT).to_string(), leave::AGENTS_WORDS, more),
-                ]);
-                entries
-            }
+            // The page of the agents is four tabs, and a search looks through all of them in the order of the tabs (`agents_entries`): a hit goes to the tab that holds it.
+            Page::Agents => self.agents_searchable(),
             Page::Rail => {
                 // The five rows behind `Advanced` are found as the rows they are, and a search that goes to one opens the fold.
                 let more = Some(rail_page::MORE_ID);
@@ -6157,6 +6061,8 @@ impl Render for SettingsView {
         let page_width = if shape.narrow { across - 2.0 * MARGIN } else { across - SIDEBAR - 3.0 * MARGIN };
         let extra = calm::side_room(page_width, self.sheet);
         let scope = (!searching && self.shows_scope()).then(|| self.scope_strip(extra, cx));
+        // The four tabs of Agents stand under the head and over the choice of project, outside the scroller, so that they are in reach from anywhere on a long tab.
+        let tabs = (!searching && self.page == Page::Agents).then(|| self.agents_tab_strip(extra, cx));
         let none_found = searching && found.is_empty();
         // The head says which page this is, and while a search runs how much it found: nothing more. (What was looked for is in
         // the field, and a search that found nothing says so below, where the results would be.)
@@ -6257,6 +6163,7 @@ impl Render for SettingsView {
             .flex_col()
             .bg(raised)
             .child(head)
+            .children(tabs)
             // The choice of `All projects` and `This project` stands under the head and does not scroll away with the rows.
             .children(scope)
             // What went wrong takes the red of a refused field and stands under the head, above the rows, where the eye is when a switch is turned: at the foot of the page it covered the

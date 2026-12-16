@@ -45,7 +45,18 @@ fn rows_of_every_page(cx: &mut TestAppContext, windows: bool, with_absent: bool)
         let _windows = windows.then(PretendWindows::on);
         let _absent = (windows && with_absent).then(WithAbsent::on);
         let mut rows = Vec::new();
-        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| searchable(&view.items(page, window, cx), None, &mut rows))).expect("the window is open");
+        // The Agents page is drawn a tab at a time: the tabs that hold rows for every agent are read each as the page draws it (the tab of one agent has a card that hangs on the agent that is picked).
+        let tabs: &[Option<crate::settings_ui::agent_card::Tab>] = if page == Page::Agents {
+            &[None, Some(crate::settings_ui::agent_card::Tab::Thread), Some(crate::settings_ui::agent_card::Tab::Workers)]
+        } else {
+            &[None]
+        };
+        for tab in tabs {
+            if let Some(tab) = tab {
+                super::agents_calm::open_tab(cx, handle, &view, *tab);
+            }
+            cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| searchable(&view.items(page, window, cx), None, &mut rows))).expect("the window is open");
+        }
         for (title, detail, _words, group) in rows {
             let group = group.map(|group| format!("[{group}] ")).unwrap_or_default();
             let (said_title, detail) = (said_as(windows, title), said_as(windows, &detail));

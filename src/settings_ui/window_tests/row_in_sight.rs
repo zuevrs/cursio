@@ -28,7 +28,8 @@ fn a_search_for_show_thinking_brings_its_row_into_the_pages_window_at_900_by_700
     super::welcome_settings::narrow(cx, handle, 900.0, 700.0);
     let boxes = gone_to(cx, handle, &view, "show thinking", "agents/Thread detail");
     let (body, title, switch) = (boxes.at("settings-body"), boxes.at("settings-row-thread-detail"), boxes.at("select-settings-thread-calls"));
-    assert!(said(cx, &view).contains("page: agents\n") && said(cx, &view).contains("  advanced open: agents\n"), "{}", said(cx, &view));
+    // Mended to the NEW fact (the tabs): the hit shows the tab Thread and there is no fold to open for the row.
+    assert!(said(cx, &view).contains("page: agents\n") && said(cx, &view).contains("  agent tab: thread |") && !said(cx, &view).contains("  advanced open: agents\n"), "{}", said(cx, &view));
     assert!(inside(title, body), "the row's title is inside the page's window: {title:?} in {body:?}");
     assert!(inside(switch, body), "so is its switch, which a person presses: {switch:?} in {body:?}");
     // The light is on the row and not on the head of the group: a box that holds the title and the switch and is no taller than a row with
@@ -54,13 +55,14 @@ fn the_same_search_in_a_narrow_window_brings_the_row_into_sight_too(cx: &mut Tes
 /// (`lit_row::old_way`), the row of `What a Thread shows` is under the fold at 900 by 700, in the group `More` that is longer than the window. When
 /// `More` is ever short enough to fit, this row is no proof any more and another long group's row takes its place. Mended to the new fact: `More` is shorter now, so the window is shorter too (520), and the row is under the fold in it.
 /// Mended to the new fact again (the one kit of forms): the lines to type are rows of one height, and `More` is shorter still, so the window is 500 and the row is under the fold in it.
+/// Mended to the NEW fact (the tabs): the long group is Reading on the tab Thread, and its last row, `Show tips`, is the one that is under the fold in that window.
 #[gpui_kit::test]
 fn where_the_page_goes_to_the_head_of_the_group_alone_the_row_is_under_the_fold(cx: &mut TestAppContext) {
     let _old = crate::settings_ui::lit_row::old_way();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     super::welcome_settings::narrow(cx, handle, 900.0, 500.0);
-    let boxes = gone_to(cx, handle, &view, "show thinking", "agents/Thread detail");
-    let (body, switch, lit) = (boxes.at("settings-body"), boxes.at("select-settings-thread-calls"), boxes.at("settings-lit"));
+    let boxes = gone_to(cx, handle, &view, "show tips", "agents/Show tips");
+    let (body, switch, lit) = (boxes.at("settings-body"), boxes.at("settings-show-tips"), boxes.at("settings-lit"));
     assert!(!inside(switch, body), "the switch is not in the page's window: {switch:?} in {body:?}");
     assert!(lit.y >= body.bottom(), "the light is under the fold: {lit:?} {body:?}");
     assert!(lit.h < 80.0, "it is the row's: {lit:?}");
@@ -85,8 +87,9 @@ fn a_row_that_a_search_went_to_is_in_sight_when_the_words_of_the_agents_page_com
     super::agent_list::put_in(cx, handle, &view, agents, &home);
     drawn(cx, handle);
     let boxes = drawn(cx, handle);
-    // Mended to the new fact: a row that is for every agent is on the page for every agent, which has no frame of an agent, so what comes in over it is the list of the agents.
-    assert!(boxes.has("agent-page-row-claude") && boxes.has("agent-page-row-codex"), "the agents are in the list now: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    // Mended to the new fact: a row that is for every agent is on the page for every agent, which has no frame of an agent. Mended to the NEW fact (the tabs): the row is on the tab Thread, which has no list of
+    // agents either, so nothing comes in over the row at all, and it stays where the search brought it.
+    assert!(!boxes.has("agent-page-row-claude") && !boxes.has("agent-page-frame-cursio"), "nothing of the agents comes in on the tab Thread: {:?}", boxes.0.keys().collect::<Vec<_>>());
     let (body, title, switch) = (boxes.at("settings-body"), boxes.at("settings-row-search-threads"), boxes.at("search-threads"));
     assert!(inside(title, body), "the row's title is inside the page's window: {title:?} in {body:?}");
     assert!(inside(switch, body), "so is its switch, which a person presses: {switch:?} in {body:?}");

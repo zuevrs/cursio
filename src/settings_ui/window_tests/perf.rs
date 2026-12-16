@@ -87,21 +87,34 @@ fn table_and_pages_drift(cx: &mut TestAppContext) -> Vec<String> {
                 let claude = crate::catalogue::merged(&Config::default()).entries.into_iter().find(|entry| entry.name == "Claude Code").expect("Claude Code is in the catalogue");
                 view.catalogue_stand_in(vec![(claude, crate::catalogue::State::Ready)]);
                 for page in Page::ALL {
-                    let items = view.items(page, window, cx);
-                    let mut from_items = Vec::new();
-                    super::searchable(&items, None, &mut from_items);
-                    let mut from_table = view.searchable_of(page);
-                    // Mended to the new fact (the calm Agents page): the frames of one agent's page (`Sign in`, `How it starts` ...) are in the table, so that a search finds them and opens the page of an agent,
-                    // but the page that opens with the window is the list of the agents, which draws none of them.
-                    if page == Page::Agents {
-                        from_table.retain(|(title, ..)| !crate::settings_ui::catalogue_page::agent_page::everyone::AGENT_FRAMES.iter().any(|(label, _)| tr!(*label) == *title));
-                    }
-                    if from_table.len() != from_items.len() {
-                        drifted.push(format!("{which}, {page:?}: the table has {} rows and the page {}", from_table.len(), from_items.len()));
-                    }
-                    for (at, (table, page_row)) in from_table.iter().zip(&from_items).enumerate() {
-                        if table != page_row {
-                            drifted.push(format!("{which}, {page:?} row {at}:\n  table {table:?}\n  page  {page_row:?}"));
+                    // The Agents page draws one tab at a time and its table holds all of them, so each tab that the page draws for every agent is compared with the rows of the table that the tab has. The tab of
+                    // an agent is left out: the frames of a card are in the table so that a search finds them and opens the card, but the page that opens with the window is the list, which draws none of them.
+                    let tabs: Vec<Option<crate::settings_ui::agent_card::Tab>> = if page == Page::Agents {
+                        use crate::settings_ui::agent_card::Tab;
+                        [Tab::Connections, Tab::Thread, Tab::Workers].into_iter().map(Some).collect()
+                    } else {
+                        vec![None]
+                    };
+                    for tab in tabs {
+                        if let Some(tab) = tab {
+                            view.agent_page_show(tab, None, window, cx);
+                        }
+                        let items = view.items(page, window, cx);
+                        let mut from_items = Vec::new();
+                        super::searchable(&items, None, &mut from_items);
+                        let mut from_table = view.searchable_of(page);
+                        if let Some(tab) = tab {
+                            let of_tab: Vec<&str> = view.agents_entries().into_iter().filter(|(of, _)| *of == tab).map(|(_, hit)| hit.0).collect();
+                            from_table.retain(|(title, ..)| of_tab.contains(title));
+                        }
+                        let named = tab.map_or(String::new(), |tab| format!(" tab {}", tab.word()));
+                        if from_table.len() != from_items.len() {
+                            drifted.push(format!("{which}, {page:?}{named}: the table has {} rows and the page {}", from_table.len(), from_items.len()));
+                        }
+                        for (at, (table, page_row)) in from_table.iter().zip(&from_items).enumerate() {
+                            if table != page_row {
+                                drifted.push(format!("{which}, {page:?}{named} row {at}:\n  table {table:?}\n  page  {page_row:?}"));
+                            }
                         }
                     }
                 }
