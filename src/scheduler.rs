@@ -386,6 +386,9 @@ pub struct Engine {
     slept: HashMap<u64, i64>,
     /// The Automations that the guard switched off since the last `take_switched_off`: the thread writes `enabled = false` for each into the config.
     switched_off: Vec<String>,
+    /// The time limit (`max_minutes`) that each Automation had when the config last named it, so that a run which goes on when its Automation is taken out of the config (removed, renamed, a line
+    /// half written) keeps the limit it was given and is not timed out at an hour. In memory only.
+    limits: HashMap<String, u32>,
 }
 
 impl Engine {
@@ -422,6 +425,7 @@ impl Engine {
             zoned: now,
             slept: HashMap::new(),
             switched_off: Vec::new(),
+            limits: HashMap::new(),
         };
         engine.arm(config, now, true);
         (engine, recovered)
@@ -442,6 +446,7 @@ impl Engine {
         }
         let mut slots = Vec::new();
         for schedule in &config.schedules.list {
+            self.limits.insert(schedule.name.clone(), schedule.max_minutes);
             let (Ok(spec), Ok(zone)) = (schedule.spec(), schedule.zone()) else {
                 continue;
             };
@@ -618,8 +623,10 @@ impl Engine {
         self.runs.iter().rev().find(|run| run.schedule == name && !run.status.over())
     }
 
+    /// How long a run of `name` may go on: what the Automation says now, or what it said when it was last in the config.
     fn max_minutes(&self, name: &str) -> u32 {
-        self.slots.iter().find(|slot| slot.schedule.name == name).map_or(60, |slot| slot.schedule.max_minutes)
+        let named = self.slots.iter().find(|slot| slot.schedule.name == name).map(|slot| slot.schedule.max_minutes);
+        named.or_else(|| self.limits.get(name).copied()).unwrap_or(60)
     }
 
     /// Starts a run of a schedule, whatever it is doing, and says what became of it. A run that comes by itself first asks the free check of its Automation, when it has one
@@ -766,6 +773,8 @@ impl Engine {
                 self.touch(id);
             }
         }
+        // What failed is counted before anything is started on its account: the start that waited for a run must not wake an agent for the failure that switches its Automation off.
+        self.guard(now);
         for i in 0..self.slots.len() {
             if self.slots[i].queued.is_some() && self.active(&self.slots[i].schedule.name).is_none() {
                 let why = self.slots[i].queued.take().unwrap_or_default();
@@ -903,6 +912,8 @@ impl Engine {
                 self.touch(id);
             }
         }
+        // A run that failed in this look is counted before a turn that the same look found starts its Automation again.
+        self.guard(now);
         if turns {
             let done = host.turns();
             // A pane that finished a turn is a worker that works again: a failure of it is a new one, and gets a rescuer of its own.
@@ -937,6 +948,9 @@ impl Engine {
             for pane in host.failures() {
                 self.rescue(&pane, now, host);
             }
+        } else {
+            // What the panes said while no Automation waited for it is let go of, not kept: an Automation that is switched on later would otherwise start for a turn or a failure from before it existed.
+            drop((host.turns(), host.failures()));
         }
     }
 
@@ -1279,7 +1293,9 @@ impl Host for Live {
     }
 
     fn look(&mut self, run: u64, seats: &[Seat], age: i64) -> Vec<Look> {
-        if lock(&self.pending).contains(&run) {
+        // A run is not over while its prompt is being said, nor while the reason it could not be said waits to be taken (`notes`): the thread that failed closes the pane before it tells why, and a
+        // pane that is gone reads as one that the person closed, which would end the run as done and drop the reason.
+        if lock(&self.pending).contains(&run) || lock(&self.told).iter().any(|(told, _)| *told == run) {
             return seats.iter().map(|_| Look::Working).collect();
         }
         seats

@@ -5,7 +5,8 @@
 
 use super::*;
 
-/// How many failures that nobody has asked for the host of the server keeps: a server with no Automation that waits for one is never asked, and must not grow.
+/// How many failures that nobody has asked for the host of the server keeps between two looks, so that a flood of them must not grow it. When no Automation waits for one, the look takes them and
+/// lets them go (`Engine::follow`), and a server with nothing going is not looked at, so it is told nothing.
 pub(super) const MOST_TOLD: usize = 64;
 
 /// How many rescuers are remembered at once, the oldest dropped first: a seat is forgotten when it finishes a turn, and one that never does stays in the list.
