@@ -21,7 +21,7 @@ pub static SESSIONS: PiSessions = PiSessions;
 pub struct PiQuirks;
 pub static QUIRKS: PiQuirks = PiQuirks;
 
-use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
+use super::effort_look::{EffortLook, Handle, Show};
 /// What pi keeps of the seven kinds of the Customize view and where (`customize.rs`): skills from its own folders and from `.agents/skills` (its
 /// document `pi_skills.md`), rules as the agent sheet names them, prompts as its commands, extensions (`pi_extensions.md`: `~/.pi/agent/extensions/*.ts`, and `.pi/extensions` of a project, which
 /// `docs/extensions.md` of pi 1.5.2 lists under "Extension Locations" as the same layouts) as its plugins, counted and never written: a script that lies directly in the folder is one, and an extension that
@@ -132,12 +132,8 @@ pub static SPEC: VendorSpec = VendorSpec {
     // pi: rose, a choice of this table (its mark is black and white, see `mark`); strokes with a pi among them, as the name says.
     effort_look: EffortLook {
         word: None,
-        rainbow: false,
         show: Show::Glyphs,
         handle: Handle::Square,
-        dark: Hue { base: 0xEE7FB4, glow: 0xFFD6EA },
-        light: Hue { base: 0xB03470, glow: 0xE066A0 },
-        ramp: Ramp::Strokes,
     },
     power: POWER,
     // The package that replaced `@mariozechner/pi-coding-agent` (the same one that `install_line` names).

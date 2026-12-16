@@ -1,6 +1,6 @@
 //! The courier, the show of Hermes Agent (b2795): a messenger flies along one row of the track, leaves a line of light behind it, and lands a letter at the handle. What is pinned here is
 //! arithmetic: the picture is a function of the seed and the time, it stays on the track at every width, two panes do not fly in step, it runs to the handle, and the still moment (where motion
-//! is off: `rhythm::beat` gives every kind `STILL_T`) is a picture of the show and not an empty track. How it looks (a colour, a size, how many cells) is for a person to judge and no test's.
+//! is off: the card's clock stands at `STILL_T`, `rhythm::ShowClock`) is a picture of the show and not an empty track. How it looks (a colour, a size, how many cells) is for a person to judge and no test's.
 
 use crate::chat_ui::effort_card::engine::{LEAST_COLS, MOST_COLS, ROWS, STILL_T, frame};
 use crate::vendors::effort_look::Show;

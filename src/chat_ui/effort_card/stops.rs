@@ -96,6 +96,8 @@ pub struct Stops {
     /// The stop that is `Recommended`: the level that the agent recommends where it says one (AIR `recommendedValue`), else the agent's own default, where its list has one. An agent
     /// that names none shows none.
     pub default: Option<usize>,
+    /// The stop that turns thinking off (`Stop::is_off`), where the list has one: the one stop where the track has no cells and nothing moves.
+    pub off: Option<usize>,
 }
 
 impl Stops {
@@ -121,7 +123,8 @@ impl Stops {
         // The stop that is `Recommended`: the level that the agent itself recommends (`ModelControl::recommended`) where it says one, else its own choice, where its list has one.
         let said = control.recommended.iter().find(|(setting, _)| *setting == id).and_then(|(_, value)| stops.iter().position(|stop| stop.value == *value));
         let default = said.or_else(|| stops.iter().position(|stop| stop.own));
-        Some(Stops { id, stops, current, default })
+        let off = stops.iter().position(Stop::is_off);
+        Some(Stops { id, stops, current, default, off })
     }
 
     /// How many stops there are.
@@ -134,6 +137,17 @@ impl Stops {
         self.stops.len() - 1
     }
 
+    /// What makes this list of levels the one it is: the setting's id and the words of its levels in order, and not the level that is current. A card keeps what it knows of a
+    /// list (where the handle was, its glide, the name that was drawn) only while this stays the same.
+    pub fn signature(&self) -> String {
+        let mut said = self.id.clone();
+        for stop in &self.stops {
+            said.push('\u{1f}');
+            said.push_str(&stop.value);
+        }
+        said
+    }
+
     /// Where stop `index` stands along the way from the first stop to the last, 0 to 1.
     pub fn place(&self, index: usize) -> f32 {
         index as f32 / self.top() as f32
@@ -142,6 +156,36 @@ impl Stops {
     /// The stop one step from `index` towards more (`+1`) or less (`-1`), or the same one at an end of the track.
     pub fn step(&self, index: usize, by: isize) -> usize {
         (index as isize + by).clamp(0, self.top() as isize) as usize
+    }
+
+    /// How much the agent works at stop `index`, 0 to 1, over the range this list really has: nothing at the stop that turns thinking off, and for the stops that are on
+    /// an even step each by their order, so that the first of five is a fifth and the last is all of it, as the first of three is a third. The first `Low` or `Minimal` is on
+    /// (it is the first step, not the floor), and so are `Auto`, `Default` and `Provider default`: only `Stop::is_off` says a stop is off, never its place or its word.
+    pub fn strength(&self, index: usize) -> f32 {
+        if self.off == Some(index) {
+            return 0.0;
+        }
+        let behind_off = usize::from(self.off.is_some_and(|off| off < index));
+        let on = self.stops.len() - usize::from(self.off.is_some());
+        (index.min(self.top()) - behind_off + 1) as f32 / on as f32
+    }
+
+    /// The same for a handle at `place` (0 to 1 along the track): straight between the strengths of the two stops it is between, so that a handle that glides or is dragged
+    /// changes the strength smoothly, and one that rests on a stop has the strength of that stop.
+    pub fn strength_at(&self, place: f32) -> f32 {
+        let at = place.clamp(0.0, 1.0) * self.top() as f32;
+        let (low, along) = (at.floor() as usize, at.fract());
+        let high = (low + 1).min(self.top());
+        let from = self.strength(low);
+        from + (self.strength(high) - from) * along
+    }
+
+    /// How much of the cells there is with the handle at `place`: none on the stop that turns thinking off, all of it from the next stop on, and in between by how far the
+    /// handle is from the off stop, so that cells come in and go out as the handle leaves and comes to it and never switch. A list with no off stop has all of it everywhere.
+    pub fn presence_at(&self, place: f32) -> f32 {
+        let Some(off) = self.off else { return 1.0 };
+        let at = place.clamp(0.0, 1.0) * self.top() as f32;
+        (at - off as f32).abs().min(1.0)
     }
 }
 

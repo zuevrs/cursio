@@ -20,7 +20,6 @@
 
 use super::{Motion, shimmer::SHIMMER_FPS};
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 /// When a call asks for its frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,8 +41,6 @@ enum Rate {
     Refresh,
     /// By a timer (`with_max_fps`) at this many a second, whatever the display does.
     Timer(f32),
-    /// At the first refresh that comes at least this long after the one that asked last (`on_next_frame`).
-    Gap(Duration),
     /// One frame.
     Once,
 }
@@ -61,16 +58,16 @@ struct Row {
 /// What a loop (`When::Seen`) may ask for at the most: the pace of film is 24; far under a display's 60.
 const MOST_FOR_A_LOOP: f32 = 30.0;
 
-/// The files whose loops are at the rate of the display (60 or 120 a second where the display has them): the table only gets shorter. The one that is
-/// in it is the show of the effort slider, which is his and which is LISTED, not mended: slowing it would change what he sees.
-const LOOPS_AT_THE_DISPLAY_RATE: &[&str] = &["src/chat_ui/effort_card/rhythm.rs"];
+/// The files whose loops are at the rate of the display (60 or 120 a second where the display has them): the table only gets shorter. None is in it now: the
+/// cells of the effort slider, the last one, wait by a timer and are drawn at 30 a second at the most.
+const LOOPS_AT_THE_DISPLAY_RATE: &[&str] = &[];
 
 /// The patterns that ask for a frame, as they are written in code.
 const PATTERNS: &[&str] = &["request_animation_frame(", ".with_max_fps(", ".repeat()", ".repeat_synced()", ".on_next_frame("];
 
 /// The rows: one for each group of calls that asks for the same thing in the same way. The three marks of a row are WHEN it asks (`Moving`: only
 /// while something is on its way; `Seen`: for as long as it is on the screen; `Change`: once for a change), HOW OFTEN (`Refresh`: at every
-/// refresh of the display; `Timer`: by a timer at so many a second; `Gap`: at the first refresh that is so long after the last; `Once`) and why.
+/// refresh of the display; `Timer`: by a timer at so many a second; `Once`) and why.
 const ROWS: &[Row] = &[
     // The loops: they ask for as long as they are seen, and they are all by a timer.
     Row {
@@ -111,11 +108,13 @@ const ROWS: &[Row] = &[
     Row {
         file: "src/chat_ui/effort_card/rhythm.rs",
         calls: 1,
-        what: "the show of the effort slider at its top stop (Ultrathink and the like)",
+        what: "the cells of the effort slider at every level that is on (the one stop that turns thinking off has none and asks for nothing)",
         when: When::Seen,
-        rate: Rate::Gap(Duration::from_millis(12)),
-        reason: "LISTED, not mended: his show, at 60 a second on 60 and on 120 hertz (`rhythm::GAP`, 12 ms); only while the menu is open, the handle is \
-                 at the top stop, motion is wanted and the window is in front. Slowing it changes what he sees, and that is his word",
+        rate: Rate::Timer(30.0),
+        reason: "a timer sleeps the wait (`rhythm::gap_at`: a whole number of refreshes of 60 hertz, two at the least, so 30 a second at the top level and 12 at the lowest that is on, less on \
+                 the battery) and one frame of the window, asked for ten milliseconds before the wait ends, lands the draw on a refresh; one chain at a time, and only while the menu is open, \
+                 the handle is at a level that is on, motion is wanted and the window is in front. The short moves of a choice (the handle's glide, the name coming out of its blur, \
+                 the press settling) go through the same call at every refresh for half a second at most",
     },
     // What asks while something moves: at every refresh, and it ends by itself.
     Row {

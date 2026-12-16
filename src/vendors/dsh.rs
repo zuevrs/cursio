@@ -24,7 +24,7 @@ pub static QUIRKS: DshQuirks = DshQuirks;
 /// The line that gets dsh from the npm registry: the card's `npm` way of getting it, and the line of the button that takes a version that is behind to the newest (the package is the one that `update_feed` reads).
 const NPM_LINE: &str = "npm install -g @deepseek-ai/dsh";
 
-use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
+use super::effort_look::{EffortLook, Handle, Show};
 /// What dsh keeps of the seven kinds of the Customize view (`customize.rs`): its hooks, its skills and, since 2026-12-01, its rules are read. Its skills are the folders of `<its home>/skills` (the
 /// card's `skills_subdir`: `p3_11_dsh_skills` found it, rank 400 in its own docs; mended in r206, `build172` had written `Unknown` before that fact was in the card and
 /// the two met in the merge). Its rules are the instruction files of the package that loads them (`rules` below). It has no MCP file on its card; its plugins are named in its `--help`
@@ -97,12 +97,8 @@ pub static SPEC: VendorSpec = VendorSpec {
     // dsh: DeepSeek's blue of its mark (see `mark`), darker on a light ground; a comet.
     effort_look: EffortLook {
         word: None,
-        rainbow: false,
         show: Show::Comet,
         handle: Handle::Disc,
-        dark: Hue { base: 0x4D6BFE, glow: 0xA8B9FF },
-        light: Hue { base: 0x2144D0, glow: 0x5B7CF8 },
-        ramp: Ramp::Dots,
     },
     // `unknown`: it stops for an approval (its `waiting` event) and its `agent` mode is worded "Default coding agent" and no more
     // (its own `--help`, read on 2026-10-28 for fix120 d2, names no flag of power: `--profile` and `--patch`

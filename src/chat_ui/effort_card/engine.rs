@@ -27,11 +27,6 @@ pub const LEAST_COLS: usize = 10;
 /// is a track with nothing on it yet.
 pub const STILL_T: f32 = 2.0;
 
-/// How many columns a track `width` points wide has when each cell takes `pitch` points.
-pub fn columns_for(width: f32, pitch: f32) -> usize {
-    ((width / pitch).floor() as usize).clamp(LEAST_COLS, MOST_COLS)
-}
-
 /// One picture of the show.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cells {
@@ -583,13 +578,6 @@ mod tests {
         far.spot(-9.0, 1.0, 0.6, 0.6, 1.0);
         far.spot(40.0, 1.0, 0.6, 0.6, 1.0);
         assert!(far.light.iter().all(|&light| light == 0.0), "a spot that is off the grid lights nothing");
-    }
-
-    #[test]
-    fn the_columns_follow_the_width_between_the_least_and_the_most() {
-        assert_eq!(columns_for(264.0, 6.0), 44);
-        assert_eq!(columns_for(10.0, 6.0), LEAST_COLS);
-        assert_eq!(columns_for(5000.0, 6.0), MOST_COLS);
     }
 
     #[test]

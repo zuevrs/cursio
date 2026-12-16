@@ -16,7 +16,7 @@
 //! `None` or empty, with the reason over the line, and is never a guess.
 
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
-use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
+use super::effort_look::{EffortLook, Handle, Show};
 use super::reword::{Earlier, HelperFrame};
 use super::settings_sheet::{FileFormat, KeyKind, Rule, SettingKey, SettingsFile, folder_file, project_file};
 use super::{CallWords, Reworded, SettingsSheet, StoppedCall, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
@@ -551,12 +551,8 @@ pub static SPEC: VendorSpec = VendorSpec {
     // from every other card's, and not the red of a fault.
     effort_look: EffortLook {
         word: None,
-        rainbow: false,
         show: Show::Comet,
         handle: Handle::Disc,
-        dark: Hue { base: 0xCA3DF5, glow: 0xF0BFFF },
-        light: Hue { base: 0x7E0DA0, glow: 0xB44AD6 },
-        ramp: Ramp::Dots,
     },
     // The values of `--permission-mode` and the sandbox. Four values are in the REAL `--help` (SEEN, 2026-11-21, 3000.14.30821): `"auto" auto-approves read-only tools, "accept-edits" also
     // auto-approves workspace edits, "smart" additionally auto-runs actions a fast model judges safe, "dangerous" auto-approves all tools. Defaults to `permission_mode` from the config

@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 pub struct GeminiHooks;
 pub static HOOKS: GeminiHooks = GeminiHooks;
 
-use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
+use super::effort_look::{EffortLook, Handle, Show};
 /// What Gemini CLI keeps of the seven kinds of the Customize view and where (`customize.rs`): rules as the agent sheet names them, commands as TOML
 /// files. Its skills are folders that each hold a `SKILL.md`, in `skills/` of its own folder (`~/.gemini/skills`), in `.gemini/skills` of a project and in `.agents/skills` of the home and of a project (the study of the
 /// agents' skill folders, 2026-12-05; the real help of 0.68.0 lists `gemini skills <command>` "Manage agent skills" and names no folder). They are READ and not given: the card has no `skills_subdir`, since no page says whether the
@@ -226,12 +226,8 @@ pub static SPEC: VendorSpec = VendorSpec {
     // (2026-11-21) lists `modes` and `models` and no `configOptions`, and its help has no flag for a level: the row waits for the day it has.
     effort_look: EffortLook {
         word: None,
-        rainbow: false,
         show: Show::Starfall,
         handle: Handle::Disc,
-        dark: Hue { base: 0x45C4D8, glow: 0xD2F7FF },
-        light: Hue { base: 0x07788C, glow: 0x2FA9C0 },
-        ramp: Ramp::Dots,
     },
     power: POWER,
     // The npm package that `install_line` names.

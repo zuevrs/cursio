@@ -1,5 +1,5 @@
 //! The model's menu, the strip of the effort in it and the card of the field stay where they are while the handle walks from the first stop to the top one and back, with the
-//! show of the top stop playing (the owner's A933i: «когда ползунок до конца двигаешь эффорта - вся форма сдвигается»). The window is in front and wants motion, a frame is drawn at
+//! cells of the track playing (the owner's A933i: «когда ползунок до конца двигаешь эффорта - вся форма сдвигается»). The window is in front and wants motion, a frame is drawn at
 //! each refresh of a display of 120 Hz, and the boxes are read in EVERY frame of the walk and not only when it has settled, so a shift that comes and goes between two settled
 //! readings is seen too. No agent runs: the agent's answer to a choice is told by hand, as an engine tells it a moment after.
 

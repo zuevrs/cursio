@@ -1,6 +1,5 @@
-//! The name of the lit level in the head of the block, as the post's video draws it (`build64_effort_show_details`, s3): when the name changes the old
-//! word goes out into a blur and the new one comes out of one, in about a fifth of a second, and Claude Code's top word, `Ultrathink`, is a rainbow whose
-//! colours run along its letters and turn.
+//! The name of the lit level in the head of the block: when the name changes the old word goes out into a blur and the new one comes out of one, in about a
+//! fifth of a second. The word is one colour, the accent of the card, whatever the level and the agent, the highest included.
 //!
 //! THE BLUR. The window has no blur for text (a shadow is blurred, a glyph is not), so a blur here is the word drawn again at a few offsets round its
 //! place, each copy faint: where the copies overlap, in the body of a stroke, the word is whole, and where they do not, at its edges, it is soft. The
@@ -8,13 +7,8 @@
 //! of six): that is what `copies` gives, and `coming` and `going` say how wide and how faint. The numbers are the video's (`measure.md`: its words blur
 //! from a sigma of 2.5 points to none in 0.15 s while they rise from 0.6 to 0.97 of their strength).
 //!
-//! THE RAINBOW. The hue of a letter is its place in the word times a step, plus the time times a speed, so that the colours run along the word and
-//! turn through it (43 degrees a letter and 105 a second in the video, which is a turn in 3.4 s); the colour of a letter is taken by `theme::readable`
-//! to 4.5 : 1 on the card, so that the word is read on every scheme as any word of the card is.
 
-use super::colours::WORDS;
-use crate::theme;
-use gpui_kit::{Div, HighlightStyle, Hsla, ParentElement, SharedString, Styled, StyledText, div, hsla, px};
+use gpui_kit::{Div, HighlightStyle, Hsla, ParentElement, SharedString, Styled, StyledText, div, px};
 use std::f32::consts::TAU;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -105,64 +99,18 @@ pub fn copy_alpha(alpha: f32, share: f32) -> f32 {
     1.0 - (1.0 - 0.97 * alpha.clamp(0.0, 1.0)).powf(share)
 }
 
-/// The degrees of hue from one letter of the rainbow to the next and how many the whole word turns in a second (the video's: 43 and 105).
-pub const HUE_PER_LETTER: f32 = 43.0;
-pub const HUE_PER_SECOND: f32 = 105.0;
-/// Where the first letter starts, in degrees, at the moment the show begins: a warm one, as the video's U.
-const HUE_START: f32 = 28.0;
-
-/// The hue of the `letter`th letter at `t` seconds, 0 to 1.
-pub fn rainbow_hue(letter: usize, t: f32) -> f32 {
-    ((HUE_START + HUE_PER_LETTER * letter as f32 + HUE_PER_SECOND * t) / 360.0).rem_euclid(1.0)
-}
-
-/// The degrees of hue from one column of the rainbow grid to the next and how many it drifts in a second (the video's: 15.3 and -68).
-pub const GRID_HUE_PER_COLUMN: f32 = 15.3;
-pub const GRID_HUE_PER_SECOND: f32 = -68.0;
-
-/// The hue of the `column`th column of the rainbow grid at `t` seconds, 0 to 1.
-pub fn grid_hue(column: usize, t: f32) -> f32 {
-    ((HUE_START + GRID_HUE_PER_COLUMN * column as f32 + GRID_HUE_PER_SECOND * t) / 360.0).rem_euclid(1.0)
-}
-
-/// How a name is coloured: one colour, or the rainbow of a top word.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Ink {
-    Flat(Hsla),
-    /// `t` seconds of the show's clock, on a dark scheme or a light one, over `card` (the colour the word is read on).
-    Rainbow { t: f32, dark: bool, card: Hsla },
-}
-
-impl Ink {
-    /// The colour of the `letter`th letter.
-    pub fn of(self, letter: usize) -> Hsla {
-        match self {
-            Ink::Flat(ink) => ink,
-            Ink::Rainbow { t, dark, card } => {
-                // Soft colours, as the video's: about 0.4 of the saturation of the full hue at 0.83 of the value on a dark ground; the deeper ones on a light one.
-                let (saturation, lightness) = if dark { (0.50, 0.66) } else { (0.62, 0.34) };
-                theme::readable(hsla(rainbow_hue(letter, t), saturation, lightness, 1.0), card, WORDS)
-            }
-        }
-    }
-}
-
-/// One copy of the word with each of its letters (a whole grapheme cluster) in its own colour, at `alpha` of its strength.
-fn word(label: &str, ink: Ink, alpha: f32) -> StyledText {
+/// One copy of the word in `ink` (each letter, a whole grapheme cluster, a run of its own, so that a cluster is never cut), at `alpha` of its strength.
+fn word(label: &str, ink: Hsla, alpha: f32) -> StyledText {
     let runs = label
         .grapheme_indices(true)
-        .enumerate()
-        .map(|(letter, (at, cluster))| {
-            let colour = ink.of(letter);
-            (at..at + cluster.len(), HighlightStyle { color: Some(Hsla { a: colour.a * alpha, ..colour }), ..Default::default() })
-        })
+        .map(|(at, cluster)| (at..at + cluster.len(), HighlightStyle { color: Some(Hsla { a: ink.a * alpha, ..ink }), ..Default::default() }))
         .collect::<Vec<_>>();
     StyledText::new(SharedString::from(label.to_string())).with_highlights(runs)
 }
 
 /// The word `label` blurred by `blur`: the copy at the middle is in the layout (so that the name has the room that the word has), the others stand over it
 /// at their offsets and take none.
-pub fn blurred(label: &str, ink: Ink, blur: Blur) -> Div {
+pub fn blurred(label: &str, ink: Hsla, blur: Blur) -> Div {
     let mut holder = div().relative().flex_none().whitespace_nowrap();
     for (index, (dx, dy, share)) in copies(blur.sigma).into_iter().enumerate() {
         let text = word(label, ink, if blur.sigma < 0.1 { blur.alpha } else { copy_alpha(blur.alpha, share) });
@@ -172,7 +120,7 @@ pub fn blurred(label: &str, ink: Ink, blur: Blur) -> Div {
 }
 
 /// The old word, laid over the place of the new one: it takes no room.
-pub fn gone(label: &str, ink: Ink, blur: Blur) -> Div {
+pub fn gone(label: &str, ink: Hsla, blur: Blur) -> Div {
     let mut holder = div().absolute().top_0().left_0().whitespace_nowrap();
     for (dx, dy, share) in copies(blur.sigma) {
         let text = word(label, ink, if blur.sigma < 0.1 { blur.alpha } else { copy_alpha(blur.alpha, share) });
@@ -248,19 +196,6 @@ mod tests {
             let left: f32 = all.iter().map(|&(_, _, share)| 1.0 - copy_alpha(alpha, share)).product();
             let whole = 1.0 - left;
             assert!(whole <= 0.97 * alpha + 1e-4 && whole >= 0.97 * alpha - 1e-4, "alpha {alpha}: {whole}");
-        }
-    }
-
-    #[test]
-    fn every_letter_of_the_rainbow_reads_on_the_card_in_both_looks() {
-        for (dark, card) in [(true, hsla(0.62, 0.10, 0.12, 1.0)), (false, hsla(0.62, 0.10, 0.97, 1.0))] {
-            for letter in 0..10 {
-                for k in 0..36 {
-                    let ink = Ink::Rainbow { t: k as f32 * 0.1, dark, card }.of(letter);
-                    let seen = theme::contrast(ink, card);
-                    assert!(seen >= WORDS - 0.05, "dark {dark}: letter {letter} at {} s reads {seen:.2} : 1", k as f32 * 0.1);
-                }
-            }
         }
     }
 }

@@ -39,7 +39,7 @@ pub const APPROVAL_MODE_KEY: &str = "tools.approvalMode";
 /// a person has looked away from it.
 pub const CHANGE_UPDATE_WITHIN: Duration = Duration::from_millis(1500);
 
-use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
+use super::effort_look::{EffortLook, Handle, Show};
 /// What omp keeps of the seven kinds of the Customize view and where (`customize.rs`), from its own document (`omp_cfg.md`, lines 284 to 300): skills
 /// from `<ancestor>/.omp/skills` and `~/.omp/agent/skills` (and the managed ones the agent learns), slash commands from `commands/*.md`, rules from
 /// `rules/*.{md,mdc}` and a top-level `RULES.md`; after its own it reads the project folders of Claude Code and Codex (`.claude/skills`, `.codex/skills`). omp 19.3.0 took out its
@@ -138,12 +138,8 @@ pub static SPEC: VendorSpec = VendorSpec {
     // omp: gold, a choice of this table (omp's mark is black and white here, see `mark`); an orbit, as its pi goes round.
     effort_look: EffortLook {
         word: None,
-        rainbow: false,
         show: Show::Orbit,
         handle: Handle::Disc,
-        dark: Hue { base: 0xE0A526, glow: 0xFFE39A },
-        light: Hue { base: 0xA67200, glow: 0xDDA21A },
-        ramp: Ramp::Dots,
     },
     // The words of a start line that raise it, and what it is at least: `POWER` below (b191).
     power: POWER,

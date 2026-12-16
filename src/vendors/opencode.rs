@@ -31,7 +31,7 @@ pub static SESSIONS: OpenCodeSessions = OpenCodeSessions;
 pub struct OpenCodeQuirks;
 pub static QUIRKS: OpenCodeQuirks = OpenCodeQuirks;
 
-use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
+use super::effort_look::{EffortLook, Handle, Show};
 /// What OpenCode keeps of the seven kinds of the Customize view and where (`customize.rs`): skills from its own folders (`opencode_skills.txt`, with
 /// the older singular `skill`), `.agents/skills` and Claude Code's; rules as the agent sheet names them; commands in `command` and `commands`;
 /// plugins as `plugins/*.{ts,js}` (`opencode_plugins.txt`). It has agents (`opencode agent`), with no folder that was read.
@@ -144,12 +144,8 @@ pub static SPEC: VendorSpec = VendorSpec {
     // OpenCode: terminal green, a choice of this table (its mark has no hue, see `mark`); a block that sweeps the track, as a cursor does.
     effort_look: EffortLook {
         word: None,
-        rainbow: false,
         show: Show::Scan,
         handle: Handle::Square,
-        dark: Hue { base: 0x3FCF8E, glow: 0xC6FFE3 },
-        light: Hue { base: 0x0B7448, glow: 0x2BAA70 },
-        ramp: Ramp::Blocks,
     },
     // The words of a start line that raise it, and what it is at least: `POWER` below (b191).
     power: POWER,

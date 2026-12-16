@@ -33,8 +33,11 @@ fn no_stretch_is_the_unit_matrix_which_the_window_has_nothing_to_apply_for() {
 
 #[test]
 fn what_the_handle_grows_by_is_a_stretch_of_a_few_in_a_hundred_so_the_picture_made_once_stays_sharp() {
-    // The breath is 3 in 100 and a press is a few more: the stretch of a picture of 14 points is about half a point, which a 2x picture of the mark has pixels for.
-    let widest = (0..200).map(|k| drag::breath_scale(k as f32 * 0.0125)).fold((f32::MAX, f32::MIN), |(lo, hi), by| (lo.min(by), hi.max(by)));
-    assert!(widest.0 > 0.96 && widest.1 < 1.04, "the breath stays within 4 in 100: {widest:?}");
+    // MENDED to the new fact, over its lines: the handle breathed at the top stop, 3 in 100 either way, and that was the widest stretch of the mark; it does not breathe now, and
+    // what is left is the press (down to 0.94 under a hand, and past 1 by 3 in 100 as it comes back): the stretch of a picture of 13 points is about half a point, which a 2x
+    // picture of the mark has pixels for.
+    let sizes = (0..200).map(|k| drag::press_scale(None, Some(k as f32 * drag::SETTLES / 200.0))).chain((0..20).map(|k| drag::press_scale(Some(k as f32 * drag::HELD_FOR / 20.0), None)));
+    let widest = sizes.fold((f32::MAX, f32::MIN), |(lo, hi), by| (lo.min(by), hi.max(by)));
+    assert!(widest.0 > 0.93 && widest.1 < 1.04, "the press stays within 7 in 100 of the size at rest: {widest:?}");
     assert!(MARK * (widest.1 - 1.0) < 1.0, "the stretch of the mark is under a point: {}", MARK * (widest.1 - 1.0));
 }

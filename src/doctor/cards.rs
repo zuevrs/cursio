@@ -371,7 +371,6 @@ fn card(spec: &VendorSpec, adapters: &[crate::adapters::Adapter]) -> Value {
         "route": route_of(spec),
         "effort": {
             "top_word": look.word,
-            "rainbow": look.rainbow,
             "show": show_word(look.show),
             "handle": handle_word(look.handle),
         },

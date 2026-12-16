@@ -1,18 +1,19 @@
 //! The strip that stands under the rows of the model's menu, in the same panel (it stood in a card beside the lit `Effort` row until
 //! `build43_effort_in_menu`, and was a tall block of `Faster` and `Smarter` over the ends of the track, the lit name, `Recommended` under the default, until the owner's
 //! A868 to A874, as Zeron's and Synara's): ONE line for the head, the title and the lit level's name, with the arrow that puts the level back at its right where the agent has a
-//! default of its own, and under it the thin track with a stop for each level the agent has and the handle, and at the top stop the show of the agent's look
-//! (`vendors::effort_look`, drawn by `paint`). It draws no panel of its own: the menu's is the one it stands in.
+//! default of its own, and under it the thin track with a stop for each level the agent has and the handle, and at every level that is on the cells of the agent's
+//! look (`vendors::effort_look`, drawn by `paint`), brighter and faster the higher the level; at the stop that turns thinking off the track is a still rail. It draws no
+//! panel of its own: the menu's is the one it stands in.
 //!
 //! The kit's slider is only the behaviour here, as it was for the pill that this card replaces (`git log -- src/chat_ui/level_slider.rs`): its
 //! track is what is pressed, its indicator the length the handle runs over, and what it says is the stop under the hand. Everything that is
-//! seen is the canvas of `paint`, from colours that `colours` makes of the theme and the look. The card reads the LIVE settings of the agent
+//! seen is the canvas of `paint`, from the one accent that `colours` makes of the theme. The card reads the LIVE settings of the agent
 //! each frame, so what is drawn is what the engine believes: a choice is optimistic at once, and a level that the agent refuses goes back with
 //! the agent's own words under the track.
 //!
 //! A choice goes the way a row's press does, `ChatView::set`: a press on the track or a stop, a drag that is let go, and the arrow keys each ask
 //! the agent once for the stop they end on. A drag asks nothing until it lets go; the handle follows the hand between the stops and goes to the
-//! nearest one. The menu stays open after the pointer has chosen, so that the choice is seen (and the show of the top stop with it); Return is
+//! nearest one. The menu stays open after the pointer has chosen, so that the choice is seen (and the cells of the level with it); Return is
 //! the end of the whole menu, as it is on a row, and Escape shuts the menu.
 //!
 //! Names for scripts: the block `chat-effort-card`, the track `chat-effort-track`, each stop's zone `chat-effort-stop-N` and also the name that
@@ -21,18 +22,14 @@
 //! the track, and there only where some level has words) and its refusal `chat-effort-refusal` (under the track, only while there is one); the menu names the hairline
 //! over the strip `chat-effort-rule`.
 
-use super::arrival;
-use super::colours::{self, Colours};
+use super::colours;
 use super::drag;
-use super::engine;
-use super::glyph_fill;
-use super::name::{self, Ink};
-use super::paint::{self, CARD_PAD, CARD_W, Field, PAD, ShowFrame, TRACK_H, Track, Wave};
-use super::rhythm::{self, Pace};
+use super::name;
+use super::paint::{self, CARD_PAD, CARD_W, CellsFrame, PAD, TRACK_H, Track};
+use super::rhythm::{self, Pace, ShowClock};
 use super::stops::Stops;
 use crate::chat::setting_notes::{Called, WHAT_THINKING};
 use crate::chat_ui::*;
-use crate::theme::Appearance;
 use crate::vendors::{DEFAULT_EFFORT_LOOK, EffortLook};
 use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::base::{Slider as Behaviour, SliderIndicator, SliderTrack};
@@ -84,7 +81,7 @@ pub fn look_of(who: &str) -> EffortLook {
     crate::vendors::acp_vendor(&[], who, false).map_or(DEFAULT_EFFORT_LOOK, |spec| spec.effort_look)
 }
 
-/// The asset of the agent's mark, which stands on the handle at the top stop; none where no card is the agent's own.
+/// The asset of the agent's mark, which stands on the plate of the handle; none where no card is the agent's own.
 fn logo_of(who: &str) -> Option<&'static str> {
     crate::vendors::acp_vendor(&[], who, false).map(|spec| spec.logo).filter(|logo| !logo.is_empty())
 }
@@ -147,23 +144,6 @@ struct Glide {
     since: Instant,
 }
 
-/// The change of level that the characters of the fill are playing: the places the handle was sent from and to, and when (`glyph_fill::frame` says what the field
-/// is at each moment of it, and `paint` draws that).
-#[derive(Clone, Copy)]
-struct Waving {
-    from: f32,
-    to: f32,
-    since: Instant,
-}
-
-/// The sweep that brings the grid of the show in (`inwards`) or takes it out, how much of the track the grid covered when it began, and when.
-#[derive(Clone, Copy)]
-struct Sweep {
-    inwards: bool,
-    from: f32,
-    since: Instant,
-}
-
 /// The card, a small view of its own so that it keeps the hand, the keys and the clock it is given between frames.
 pub struct EffortCard {
     view: WeakEntity<ChatView>,
@@ -182,28 +162,17 @@ pub struct EffortCard {
     /// shows no glide from the left end), and the glide it is on.
     at: Option<f32>,
     glide: Option<Glide>,
-    /// The wave of characters that the last change of level plays over the field of the fill, while it lasts (`glyph_fill::DURATION`).
-    wave: Option<Waving>,
-    /// The place of the fill that the characters were last made for, 0 to 1. A change of it is a change of level, however the handle came to it (a key, a click
-    /// that puts the handle under the pointer at once, the hand, the agent), and it is what starts a wave.
-    field_to: Option<f32>,
     /// The stop whose name is drawn, and when it came, while it is still coming out of its blur.
     name_stop: Option<usize>,
     name_since: Option<Instant>,
     /// The name and the ink that were drawn at the last frame, and the ones that a change of name replaced while the old word goes into its blur.
     name_was: Option<Named>,
     name_gone: Option<Named>,
-    /// When the handle came to the top stop, which is time 0 of the show.
-    top_since: Option<Instant>,
-    /// Whether the handle was at the top stop at the last frame (none before the first one), how much of the track the grid of the show covers from
-    /// the handle's end, and the sweep that is changing it: the grid is brought in and taken out, never switched.
-    was_top: Option<bool>,
-    cover: f32,
-    sweep: Option<Sweep>,
-    /// Whether the handle came to the top stop by a move that was seen, and not with the card as it opened: the burst, the ring and the sparks are for that.
-    arrived: bool,
-    /// The moment of the show that was drawn last while it ran, at which the grid that is being taken out stands still.
-    frozen: f32,
+    /// The moment of the show that the cells are drawn at: it runs at the pace of the level while the cells run and holds where it is while they do not.
+    clock: ShowClock,
+    /// Which list of levels the card was last drawn for (`Stops::signature`): another list (the model was switched under the open card) drops what the card knew of the old
+    /// one.
+    listing: Option<String>,
     /// The handle's place and the time at the last frame, and the speed that the trail is drawn from (places a second: `drag::remembered` keeps a fast
     /// move and lets it thin out after a stop).
     last: Option<(Instant, f32)>,
@@ -253,18 +222,12 @@ impl EffortCard {
             sent: None,
             at: None,
             glide: None,
-            wave: None,
-            field_to: None,
             name_stop: None,
             name_since: None,
             name_was: None,
             name_gone: None,
-            top_since: None,
-            was_top: None,
-            cover: 0.0,
-            sweep: None,
-            arrived: false,
-            frozen: engine::STILL_T,
+            clock: ShowClock::default(),
+            listing: None,
             last: None,
             speed: 0.0,
             moved_at: None,
@@ -422,36 +385,14 @@ impl EffortCard {
         here
     }
 
-    /// How much of the track the grid of the show covers this frame, 0 to 1 from the handle's end. The grid is brought in by a sweep as the handle
-    /// comes to the top stop and taken out by one as it leaves, and a sweep that is turned round goes on from where it was. The first frame of a
-    /// card, a window where motion is not wanted and one that is not in front have the grid there or not at once (`wanted` is false): a card never
-    /// opens with a show that sweeps in.
-    fn covered(&mut self, top: bool, wanted: bool, now: Instant) -> f32 {
-        let first = self.was_top.replace(top).is_none();
-        let goal = if top { 1.0 } else { 0.0 };
-        if first || !wanted {
-            (self.cover, self.sweep, self.arrived) = (goal, None, false);
-            return goal;
-        }
-        match self.sweep {
-            Some(sweep) if sweep.inwards == top => {}
-            _ if (self.cover - goal).abs() < 1e-4 => self.sweep = None,
-            _ => {
-                self.sweep = Some(Sweep { inwards: top, from: self.cover, since: now });
-                self.arrived = top;
-            }
-        }
-        if let Some(sweep) = self.sweep {
-            let since = now.saturating_duration_since(sweep.since).as_secs_f32();
-            self.cover = if sweep.inwards { arrival::cover_in(sweep.from, since) } else { arrival::cover_out(sweep.from, since) };
-            if (self.cover - goal).abs() < 1e-4 {
-                (self.cover, self.sweep) = (goal, None);
-            }
-        }
-        if !top {
-            self.arrived = false;
-        }
-        self.cover
+    /// The list of levels is another one (the model was switched under the open card, or the card is now another agent's): where the handle was, its glide and speed, the
+    /// name that was drawn, the hand and what was asked of the agent belong to the old list and are dropped, so that the card shows the new list at its own level at
+    /// once and never a level of the old one.
+    fn forget_the_levels(&mut self) {
+        (self.hand, self.sent, self.at, self.glide) = (None, None, None, None);
+        (self.name_stop, self.name_since, self.name_was, self.name_gone) = (None, None, None, None);
+        (self.last, self.speed, self.moved_at) = (None, 0.0, None);
+        (self.was_held, self.held_at, self.let_go_at) = (false, None, None);
     }
 }
 
@@ -465,29 +406,20 @@ pub fn shown_name(name: &str) -> String {
     format!("{}\u{2026}", crate::graphemes::head(name, NAME_MOST - 1).trim_end())
 }
 
-/// A name as it was drawn: its words, whether it is the rainbow of a top word, and the colour it is when it is not.
+/// A name as it was drawn: its words and its colour.
 #[derive(Clone)]
 struct Named {
     label: String,
-    rainbow: bool,
-    flat: Hsla,
+    ink: Hsla,
 }
 
 impl EffortCard {
-    /// The name of the lit level: one sharp word, or, for the moments after a change, the new word coming out of its blur over the old one going into
-    /// it. `t` is the show's clock, which turns the rainbow of a top word that has one.
-    fn name_div(&self, now: &Named, age: Option<f32>, t: f32, theme: &Theme) -> Div {
-        let ink = |named: &Named| {
-            if named.rainbow {
-                Ink::Rainbow { t, dark: theme.appearance == Appearance::Dark, card: theme.overlay }
-            } else {
-                Ink::Flat(named.flat)
-            }
-        };
+    /// The name of the lit level: one sharp word, or, for the moments after a change, the new word coming out of its blur over the old one going into it.
+    fn name_div(&self, now: &Named, age: Option<f32>) -> Div {
         let sharp = name::Blur { sigma: 0.0, alpha: 1.0 };
-        let Some(age) = age else { return div().flex().items_center().child(name::blurred(&now.label, ink(now), sharp)) };
-        let old = self.name_gone.as_ref().zip(name::going(age)).map(|(old, blur)| name::gone(&old.label, ink(old), blur));
-        div().relative().flex().items_center().child(name::blurred(&now.label, ink(now), name::coming(age))).children(old)
+        let Some(age) = age else { return div().flex().items_center().child(name::blurred(&now.label, now.ink, sharp)) };
+        let old = self.name_gone.as_ref().zip(name::going(age)).map(|(old, blur)| name::gone(&old.label, old.ink, blur));
+        div().relative().flex().items_center().child(name::blurred(&now.label, now.ink, name::coming(age))).children(old)
     }
 }
 
@@ -503,6 +435,12 @@ impl Render for EffortCard {
                 cx.notify();
             }
         });
+        // Another list of levels under the open card (the model was switched): nothing of the old list is carried over.
+        let listing = stops.signature();
+        if self.listing.as_deref() != Some(listing.as_str()) {
+            self.forget_the_levels();
+            self.listing = Some(listing);
+        }
         let look = look_of(&who);
         let now = rhythm::clock(cx);
         let motion = widgets::moves();
@@ -532,7 +470,6 @@ impl Render for EffortCard {
         let lately = self.moved_at.is_some_and(|at| now.saturating_duration_since(at) < drag::AFTER_MOVE);
         let since_of = |at: Option<Instant>| at.map(|at| now.saturating_duration_since(at).as_secs_f32());
         let (held_for, let_go_ago) = (since_of(self.held_at), since_of(self.let_go_at));
-        let top = place >= paint::TOP_FROM;
         // The name is the one of the stop that the handle has COME TO, not of the one it was sent to: a press starts a glide of a seventh of a second and
         // the word changes where the glide ends, at the moment the show begins (`build73_effort_signatures`, t3: in the video the new word is blurred
         // 17 ms after the handle lands, it does not change at the press). Under the hand the name follows the stop under it, as before.
@@ -550,7 +487,8 @@ impl Render for EffortCard {
         };
         // What is drawn is the cut name, and what is said to a screen reader (and to a script) is the whole one.
         let label = shown_name(&said);
-        let named_now = Named { label: label.clone(), rainbow: look.rainbow && name_at == stops.top() && look.word.is_some(), flat: colours::colours(&theme, &look, stops.place(name_at)).name };
+        let palette = colours::colours(&theme);
+        let named_now = Named { label: label.clone(), ink: palette.name };
         if self.name_stop != Some(name_at) {
             self.name_gone = if motion { self.name_was.take() } else { None };
             self.name_since = (motion && self.name_stop.is_some()).then_some(now);
@@ -564,49 +502,15 @@ impl Render for EffortCard {
             self.name_gone = None;
         }
 
-        // ---- the clock of the show, and the one chain of callbacks that asks for the next frame
+        // ---- the cells: how strong the level under the handle is (the cells are the brighter and the faster for it), how much of them there is (none at the stop that
+        // turns thinking off, which is a still rail), the one clock of the show, and the one chain of callbacks that asks for the next frame
         // `notify::window_active` is the window's own answer, or what a script said with `active yes|no` (an offscreen window never gets the keyboard).
         let in_front = crate::notify::window_active(window);
-        let running = motion && top && in_front;
-        if top {
-            self.top_since.get_or_insert(now);
-        } else {
-            self.top_since = None;
-        }
-        let since = self.top_since.map_or(Duration::ZERO, |began| now.saturating_duration_since(began));
-        // A sweep is a motion too: a window that is not in front has its grid there or gone at once, as one that wants no motion does, and a sweep
-        // that is under way when the window is left is carried to its end at once.
-        let cover = self.covered(top, motion && in_front, now);
-        // A change of level starts a wave of characters, however the handle came to the new stop: a key or the agent (the handle glides), a click or the hand
-        // (the handle is under the pointer at once and glides nowhere). The wave runs from the place the characters were last made for to the new one. A card
-        // that is first drawn has no wave (its characters never come in), and one that is hit while it waves starts again from the last place.
-        let field_from = self.field_to.replace(target).unwrap_or(target);
-        if motion && in_front && (target - field_from).abs() > 1e-4 {
-            self.wave = Some(Waving { from: field_from, to: target, since: now });
-        }
-        // The wave is a motion too, for `glyph_fill::DURATION` and only while it is seen: a window that wants no motion or is not in front has the settled
-        // field at once, and a field that is not changing asks for no frame.
-        let waving = self.wave.filter(|_| motion && in_front).map(|wave| (wave, now.saturating_duration_since(wave.since).as_secs_f32())).filter(|&(_, t)| t < glyph_fill::DURATION);
-        if waving.is_none() {
-            self.wave = None;
-        }
-        let moving = motion && (self.glide.is_some() || name_for.is_some() || self.sweep.is_some() || lately || waving.is_some());
-        let beat = rhythm::beat(running, since, moving);
-        self.pace.ask(beat.frames, window, cx);
-        if running {
-            self.frozen = beat.t;
-        }
-        // What an arrival throws (the burst, the ring and the sparks) is drawn for its first moments after the handle came by a move that was seen.
-        let came = since.as_secs_f32();
-        let arrival = (self.arrived && top && motion && came < arrival::LONGEST).then_some(came);
-
-        // ---- the colours
-        // The name is coloured by the stop it names and the fill by where the handle is, which is between two stops while it glides or is held.
-        let palette = {
-            let (named_by, filled_by) = (colours::colours(&theme, &look, stops.place(shown)), colours::colours(&theme, &look, place));
-            // The characters stand on the strip that the fill is, so their heaviest ink is the one that was picked against the strip where the handle IS.
-            Colours { fill_from: filled_by.fill_from, fill_to: filled_by.fill_to, glyph_lit: filled_by.glyph_lit, ..named_by }
-        };
+        let (strength, presence) = (stops.strength_at(place), stops.presence_at(place));
+        let running = motion && in_front && presence > 0.0;
+        let t = self.clock.tick(running, strength, now);
+        let moving = motion && (self.glide.is_some() || name_for.is_some() || lately);
+        self.pace.ask(running || moving, if moving { rhythm::GAP } else { rhythm::gap_at(strength) }, window, cx);
 
         // ---- the head: the title and the name of the lit level at the left, and at the right the arrow that puts the level back on the agent's own
         // default: only where the agent has one (Claude's Default, Provider default, Auto) and the level is not that.
@@ -616,7 +520,7 @@ impl Render for EffortCard {
             .gap(px(S2))
             .min_w_0()
             .child(named(div().flex_none().text_size(px(MENU_WORDS)).text_color(theme.text_dim).child(tr!("Effort")), || "chat-effort-title".to_string()))
-            .child(named(self.name_div(&named_now, name_for, beat.t, &theme).text_size(px(15.0)).font_weight(FontWeight::MEDIUM).min_w_0(), || "chat-effort-name".to_string()));
+            .child(named(self.name_div(&named_now, name_for).text_size(px(15.0)).font_weight(FontWeight::MEDIUM).min_w_0(), || "chat-effort-name".to_string()));
         let reset = stops.default.filter(|&default| default != shown).map(|default| {
             named(
                 div()
@@ -663,26 +567,17 @@ impl Render for EffortCard {
             || "chat-effort-handle".to_string(),
         );
         let way = SliderIndicator::new(&self.slider).absolute().left(px(PAD)).right(px(PAD)).top_0().h_full().child(handle).children(zones);
-        // How much of the track is the dark ground of the show and not the fill: the fill fades as the handle lands and the ground is all there from then
-        // on; as the grid folds back (the handle has left) the ground stays until half of it is gone and the fill is back with the last of it.
-        let ground = if top { arrival.map_or(1.0, |came| arrival::ground_in(came).max(arrival::ground_out(cover))) } else { arrival::ground_out(cover) };
         let drawn = Track {
             colours: palette,
             stops: count,
             default: stops.default,
             place,
-            show: (top || cover > 0.0).then_some(ShowFrame { kind: look.show, seed: seed_of(&who), t: if top { beat.t } else { self.frozen }, cover, arrival, ground, alive: running, landed: self.arrived && top && motion, rainbow: look.rainbow }),
+            cells: (presence > 0.0).then_some(CellsFrame { kind: look.show, seed: seed_of(&who), t, strength, presence }),
             shape: look.handle,
             logo: logo_of(&who),
             speed: if motion { self.speed } else { 0.0 },
             press: if motion { drag::press_scale(held_for, let_go_ago) } else { 1.0 },
             halo: if motion { drag::halo(held_for, let_go_ago) } else { f32::from(u8::from(held)) },
-            field: Field {
-                ramp: look.ramp,
-                seed: seed_of(&who),
-                family: self.view.upgrade().map(|view| view.read(cx).mono.clone()).unwrap_or_default(),
-                wave: waving.map(|(wave, t)| Wave { from: wave.from, to: wave.to, t }),
-            },
         };
         let body = Behaviour::new(&self.slider).w_full().h(px(TRACK_H)).child(named(
             SliderTrack::new(&self.slider).relative().w_full().h(px(TRACK_H)).cursor_pointer().child(paint::track(drawn)).child(way),

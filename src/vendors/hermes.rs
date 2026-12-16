@@ -56,7 +56,7 @@
 //! The hooks, the servers and the sessions that the screen began are built (2026-11-22) and are told at `hooks`, at `mcp_config_rel` and at `session` and `asked_sessions`, each with what no run has seen yet.
 
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
-use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
+use super::effort_look::{EffortLook, Handle, Show};
 use super::hermes_command;
 use super::reword::{Earlier, HelperFrame};
 use super::settings_sheet::{folder_file, project_file};
@@ -999,12 +999,8 @@ pub static SPEC: VendorSpec = VendorSpec {
     // stop has a word of its own and the row waits for the day they are.
     effort_look: EffortLook {
         word: None,
-        rainbow: false,
         show: Show::Courier,
         handle: Handle::Disc,
-        dark: Hue { base: 0xF43F5E, glow: 0xFFC1CC },
-        light: Hue { base: 0xBE123C, glow: 0xE04468 },
-        ramp: Ramp::Strokes,
     },
     // ONE word of its start line, SEEN on 2026-11-21 in `hermes --help` of 0.23.2 at 250 columns (the help text only, nothing was run): `--yolo` "Bypass all dangerous command approval prompts
     // (use at your own risk)". A start that has it asks for nothing first, so it is `Full`, and a helper that is started with it holds more than a Manager that asks may give it: the card is refused

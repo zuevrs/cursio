@@ -1,12 +1,11 @@
 //! The handle's own motion, as curves of time and speed (`build64_effort_show_details`, s4 and s5): the trail it leaves when it is carried fast, the
-//! speed lines behind it, how it is held (smaller under the hand, back with a small overshoot) and how it breathes at rest. Nothing here knows a
+//! speed lines behind it and how it is held (smaller under the hand, back with a small overshoot). Nothing here knows a
 //! window or a clock: a speed or a time goes in and a number comes out, so that each curve is pinned by a test, and the painter (`paint`) only
 //! draws what these say.
 //!
 //! The numbers are the post's video measured frame by frame (`measure.md`): in a drag of 1,167 pixels a second (580 points) the handle is smeared
 //! over about 13 ms of its way, and the lines trail about 40 points behind it at that speed.
 
-use std::f32::consts::TAU;
 use std::time::Duration;
 
 /// How long after the last move the card still asks for frames: the trail and the lines fade, the held handle comes back, the name finishes
@@ -96,11 +95,6 @@ pub fn press_scale(held: Option<f32>, let_go: Option<f32>) -> f32 {
     let u = ((after - 0.7 * SETTLES) / (0.3 * SETTLES)).clamp(0.0, 1.0);
     let fade = 1.0 - u * u * (3.0 - 2.0 * u);
     1.0 - (1.0 - PRESSED) * spring * fade
-}
-
-/// How much the handle breathes at rest at the top stop, as a share of its size: 3% either way, once in 1.25 s (0.8 Hz, the head glow's pace).
-pub fn breath_scale(t: f32) -> f32 {
-    1.0 + 0.03 * (TAU * 0.8 * t).sin()
 }
 
 /// How strong the halo of a held handle is, 0 to 1: it comes in over `HELD_FOR` after the press and is gone `SETTLES` after the letting go.

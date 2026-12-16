@@ -515,7 +515,7 @@ fn without_arrows(text: &str) -> Option<String> {
     Some(kept)
 }
 
-use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
+use super::effort_look::{EffortLook, Handle, Show};
 /// What Grok keeps of the seven kinds of the Customize view (`customize.rs`), as the pages of its own user guide say it (`docs/user-guide/`, which the program ships into its home; each line names
 /// its page). No place of these was tried on a real run: only its hooks were SEEN (above), and `grok inspect --json` named `skills`, `agents` and `hooks` among what it discovers. Rules, commands and
 /// subagents are read from the folders the guide names, its hooks from the card (the hooks slice) and its MCP servers from the file that the card's MCP group names (`mcp_config_rel`, SEEN in a private
@@ -811,12 +811,8 @@ pub static SPEC: VendorSpec = VendorSpec {
     // `acp/tests/grok_real_wire.rs` the newer).
     effort_look: EffortLook {
         word: None,
-        rainbow: false,
         show: Show::Bars,
         handle: Handle::Disc,
-        dark: Hue { base: 0xB8E04A, glow: 0xF1FFB8 },
-        light: Hue { base: 0x5C8A12, glow: 0x8DBE2A },
-        ramp: Ramp::Blocks,
     },
     // The words of its help (1.0.89, SEEN) and of the guide's pages of permissions and sandbox: `POWER` above.
     power: POWER,

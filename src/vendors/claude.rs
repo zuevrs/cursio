@@ -31,7 +31,7 @@ pub static ACP_QUIRKS: ClaudeQuirks = ClaudeQuirks;
 /// The levels of effort that Claude Code has, in its own words and from less to more: what `--effort` and `CLAUDE_CODE_EFFORT_LEVEL` take, and what `effort.level` of the input of its hooks says.
 const LEVELS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
 
-use super::effort_look::{CREATURE, EffortLook, Handle, Hue, Ramp, Show};
+use super::effort_look::{CREATURE, EffortLook, Handle, Show};
 /// What Claude Code keeps of the seven kinds of the Customize view and where (`customize.rs`). The places are the ones its own documents name
 /// (copied for the study of Rex's video) and its `--help` (`--agents`, `--plugin-dir`); `plugins/installed_plugins.json` is what
 /// its own installer writes on this Mac. A project's AGENTS.md is not listed: it is read only where there is no CLAUDE.md (the agent sheet says so).
@@ -125,12 +125,8 @@ pub static SPEC: VendorSpec = VendorSpec {
     // show are the same figure smaller, and `ultrathink` is Claude Code's own word for its deepest thinking.
     effort_look: EffortLook {
         word: Some("Ultrathink"),
-        rainbow: true,
         show: Show::Critters,
         handle: Handle::Sprite(&CREATURE),
-        dark: Hue { base: 0xD77757, glow: 0xFFC9A8 },
-        light: Hue { base: 0xB84A2A, glow: 0xE5835C },
-        ramp: Ramp::Blocks,
     },
     power: POWER,
     // The body of this file of Claude Code's own download place is the number of its newest version, as plain text (asked for on 2026-10-25;
