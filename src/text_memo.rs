@@ -99,6 +99,9 @@ struct Kept {
     recent: HashMap<u64, Answer>,
     older: HashMap<u64, Answer>,
     weight: usize,
+    /// How many times fonts were added. A line that the engine was laying out while fonts were added was laid out with the fonts it had before, and is not kept: it would
+    /// outlive the addition that forgot everything else.
+    fonts: u64,
 }
 
 impl Kept {
@@ -135,11 +138,21 @@ pub struct Remembering {
     /// Whether an answer from memory is also asked of the engine and compared with it, and the engine's own is what is given. The meters of the offscreen build and the tests
     /// use it to see that what memory says is what the engine says.
     checking: bool,
+    /// What a question comes to as one number (`hash_of`). The tests put in one that makes different questions come to the same, to see that a question is told from another
+    /// by what it says and not by its number.
+    #[cfg(test)]
+    key_of: fn(&str, u32, &[FontRun]) -> u64,
 }
 
 impl Remembering {
     pub fn new(engine: Arc<dyn PlatformTextSystem>) -> Self {
-        Self { engine, kept: Mutex::new(Kept::default()), checking: false }
+        Self {
+            engine,
+            kept: Mutex::new(Kept::default()),
+            checking: false,
+            #[cfg(test)]
+            key_of: hash_of,
+        }
     }
 
     /// The same, with every answer from memory asked of the engine too (see `faults`).
@@ -156,7 +169,8 @@ impl Remembering {
 impl PlatformTextSystem for Remembering {
     fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> gpui_kit::Result<()> {
         let added = self.engine.add_fonts(fonts);
-        *self.lock() = Kept::default();
+        let mut kept = self.lock();
+        *kept = Kept { fonts: kept.fonts.wrapping_add(1), ..Kept::default() };
         added
     }
 
@@ -205,8 +219,15 @@ impl PlatformTextSystem for Remembering {
             return self.engine.layout_line(text, font_size, runs);
         }
         let size = f32::from(font_size).to_bits();
+        #[cfg(test)]
+        let key = (self.key_of)(text, size, runs);
+        #[cfg(not(test))]
         let key = hash_of(text, size, runs);
-        let remembered = self.lock().answer(key, text, size, runs);
+        // The count of font additions is read before the engine is asked, and the answer is kept only if it is still the same when the engine has answered.
+        let (remembered, fonts) = {
+            let mut kept = self.lock();
+            (kept.answer(key, text, size, runs), kept.fonts)
+        };
         if let Some(answer) = remembered {
             HITS.fetch_add(1, Ordering::Relaxed);
             if !self.checking {
@@ -220,7 +241,10 @@ impl PlatformTextSystem for Remembering {
         }
         let laid = self.engine.layout_line(text, font_size, runs);
         let answer = Answer { text: text.into(), size, runs: runs.iter().map(|run| (run.len, run.font_id.0)).collect(), layout: copy_of(&laid) };
-        self.lock().keep(key, answer);
+        let mut kept = self.lock();
+        if kept.fonts == fonts {
+            kept.keep(key, answer);
+        }
         laid
     }
 
@@ -234,4 +258,10 @@ impl PlatformTextSystem for Remembering {
 }
 
 #[cfg(test)]
+mod kept_tests;
+#[cfg(test)]
+mod synthetic_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod uncached_tests;
