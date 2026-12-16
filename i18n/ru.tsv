@@ -2854,8 +2854,6 @@ in {place}	в {place}
 Open in Thread	Открыть в Треде
 Open in Cursio	Открыть в Cursio
 Drop it in its reply	Перетащите в его ответ
-# src/rail_ui/chips.rs
-Session cost	Стоимость сессии
 # src/rail_ui/runs.rs
 Mark read	Отметить прочитанным
 Mark all read	Отметить все прочитанными
@@ -10456,3 +10454,12 @@ Your first Thread is with {name}.	Ваш первый Тред будет с {na
 # src/welcome/folders.rs (clean machine)
 No folders yet. Choose one, or start without.	Папок пока нет. Выберите папку или начните без неё.
 Choose a folder…	Выбрать папку…
+Add the reply from the card?	Добавить ответ из карточки?
+Keep it in the card	Оставить в карточке
+Add after what is written	Добавить после написанного
+The reply is still in the card	Ответ остался в карточке
+Doing	Делает
+Cost	Стоимость
+The model, what it cost, what the turn did	Модель, цена и что сделал агент
+It asks you to choose: pick one of its answers, or open its Thread	Агент просит выбрать: выберите один из его ответов или откройте Тред
+Choose an answer above	Выберите ответ выше

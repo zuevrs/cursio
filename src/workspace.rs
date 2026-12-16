@@ -62,6 +62,8 @@ mod recent_path_list;
 mod tab_facts;
 mod rail_agents;
 mod rail_menus;
+mod rail_reply;
+mod rail_words;
 mod roster_frame;
 mod send;
 // `Stop the agent` by name: the palette's row and the Edit menu's line press the button's own Stop for the Thread in front.

@@ -1,0 +1,251 @@
+//! What the card lets a person do about a question, a failure and a half-written reply, from the card's side: an answer that is pressed is an answer to the question that was drawn, and to none
+//! that came since; words are the answer to the question that stood when they were begun; words that the shell did not take come back to their field; `Open Thread` offers the reply to the Thread
+//! and sends nothing; and a card that failed offers its Thread and no retry of its own. The window is the card over a state that the test changes, as the shell changes it.
+
+use super::card_words::drawn_card;
+use super::scene::{Scene, held, said, scene, show, type_in};
+use super::*;
+use crate::menu::{Kind as MenuKind, Menu};
+use gpui_kit::TestAppContext;
+use std::{cell::RefCell, rc::Rc};
+
+type Heard = Rc<RefCell<Vec<RailEvent>>>;
+
+fn fresh() {
+    rail::clear_slot_controls();
+    replies::forget_all();
+    offered::forget_all();
+}
+
+/// What the card said, each event in order.
+fn listen(cx: &mut TestAppContext, scene: &Scene) -> Heard {
+    let heard: Heard = Rc::default();
+    cx.update(|cx| {
+        let told = heard.clone();
+        cx.subscribe(&scene.state, move |_, event: &RailEvent, _| told.borrow_mut().push(event.clone())).detach();
+    });
+    heard
+}
+
+/// The answers that were pressed, by the agent and the place of the answer in its list.
+fn answers(heard: &Heard) -> Vec<(Key, usize)> {
+    heard
+        .borrow()
+        .iter()
+        .filter_map(|event| match event {
+            RailEvent::Answer(key, at) => Some((key.clone(), *at)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The words that were sent, by the agent.
+fn replies_sent(heard: &Heard) -> Vec<(Key, String)> {
+    heard
+        .borrow()
+        .iter()
+        .filter_map(|event| match event {
+            RailEvent::Reply(key, text) => Some((key.clone(), text.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A card of an agent that asks `question` and offers `options`, as a list that is read off the screen or told by the Thread.
+fn asking(pane: u32, question: &str, options: &[&str]) -> Card {
+    let mut card = plain_card(Agent { message: Some(question.into()), ..agent(pane, Look::Waiting) });
+    card.menu = Some(Menu {
+        kind: MenuKind::List,
+        question: Some(question.into()),
+        options: options.iter().map(|option| option.to_string()).collect(),
+        cursor: None,
+        more: false,
+    });
+    card
+}
+
+/// A card of an agent that asks `question` and takes the person's own words for the answer.
+fn wanting_words(pane: u32, question: &str) -> Card {
+    let mut card = plain_card(Agent { message: Some(question.into()), ..agent(pane, Look::Waiting) });
+    card.menu = Some(Menu { kind: MenuKind::Text, question: Some(question.into()), options: vec!["Back".into()], cursor: None, more: false });
+    card
+}
+
+/// A press on the middle of what was drawn under `name`, with no pointer movement and no frame before it: what a click is that comes before the card has been drawn again.
+fn press_at(window: &mut Window, cx: &mut App, name: &str) {
+    use gpui_kit::InputEvent as _;
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} was not drawn"));
+    let position = gpui_kit::point(px(x), px(y));
+    window.dispatch_event(
+        gpui_kit::MouseDownEvent { button: MouseButton::Left, position, modifiers: Default::default(), click_count: 1, first_mouse: false }.to_platform_input(),
+        cx,
+    );
+    window.dispatch_event(gpui_kit::MouseUpEvent { button: MouseButton::Left, position, modifiers: Default::default(), click_count: 1 }.to_platform_input(), cx);
+}
+
+/// The send of the card, as the key and the arrow of its field do it.
+fn send(cx: &mut TestAppContext, scene: &Scene) {
+    cx.update_window(scene.handle, |_, window, cx| scene.card.update(cx, |card, cx| card.send(window, cx))).unwrap();
+}
+
+#[test]
+fn an_answer_is_for_the_question_that_was_seen_and_for_the_same_answers_in_the_same_order() {
+    let menu = |question: &str, options: &[&str]| Menu {
+        kind: MenuKind::List,
+        question: Some(question.into()),
+        options: options.iter().map(|option| option.to_string()).collect(),
+        cursor: None,
+        more: false,
+    };
+    let asked = menu("Allow it?", &["Yes", "No"]);
+    assert!(same_ask(&asked, Some(&asked)));
+    assert!(same_ask(&asked, Some(&Menu { cursor: Some(1), ..asked.clone() })), "where the cursor stands is no part of the question");
+    assert!(!same_ask(&asked, Some(&menu("Delete it?", &["Yes", "No"]))), "another question");
+    assert!(!same_ask(&asked, Some(&menu("Allow it?", &["No", "Yes"]))), "the same answers in another order");
+    assert!(!same_ask(&asked, Some(&menu("Allow it?", &["Yes", "No", "Always"]))), "more answers");
+    assert!(!same_ask(&asked, None), "no question at all");
+    // A list that ticks things is the same list whichever boxes are ticked.
+    let ticking = |first: &str| menu("Which parts?", &[first, "[ ] Docs"]);
+    assert!(same_ask(&ticking("[ ] Tests"), Some(&ticking("[x] Tests"))));
+    // None is the same as none, and a question that has come where none stood is another.
+    assert!(same_question(None, None) && !same_question(None, Some(&asked)));
+    assert!(same_question(Some(&asked), Some(&asked)) && !same_question(Some(&asked), None));
+}
+
+#[test]
+fn the_field_is_for_a_reply_or_for_an_own_answer_and_is_for_nothing_while_the_agent_asks_to_choose() {
+    assert_eq!(field_for(&plain_card(agent(1, Look::Done))), FieldFor::Reply);
+    assert_eq!(field_for(&asking(1, "Allow it?", &["Yes", "No"])), FieldFor::Choice);
+    assert_eq!(field_for(&wanting_words(1, "Which name?")), FieldFor::Own);
+    // A list with nothing in it asks nothing of the person: the field is for a reply, as it is where no list stands.
+    assert_eq!(field_for(&asking(1, "Allow it?", &[])), FieldFor::Reply);
+}
+
+#[gpui_kit::test]
+fn a_press_on_an_answer_of_a_question_that_has_since_changed_is_let_go_of(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let (first, second) = (asking(1, "Allow it?", &["Yes", "No"]), asking(1, "Delete it?", &["Yes", "No"]));
+    let scene = scene(cx, &first.agent, vec![first.agent.clone()]);
+    let heard = listen(cx, &scene);
+    show(cx, &scene, Some(first));
+    // The agent goes on to its next question, and the press comes before the card has been drawn for it: it is an answer to what was seen, which is not asked any more.
+    cx.update(|cx| scene.state.update(cx, |state, _| state.card = Some(second.clone())));
+    cx.update_window(scene.handle, |_, window, cx| press_at(window, cx, "rail-ask-1")).unwrap();
+    assert!(answers(&heard).is_empty(), "an answer to the question before was given to this one: {:?}", heard.borrow());
+
+    // Drawn for the question that is asked now, a press on its first answer is that answer, for that agent.
+    show(cx, &scene, Some(second));
+    cx.update_window(scene.handle, |_, window, cx| press_at(window, cx, "rail-ask-1")).unwrap();
+    assert_eq!(answers(&heard), vec![((None, 1), 0)]);
+}
+
+#[gpui_kit::test]
+fn words_written_for_one_question_are_not_sent_as_the_answer_to_the_next(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let (first, second) = (wanting_words(1, "Which name?"), wanting_words(1, "Which colour?"));
+    let scene = scene(cx, &first.agent, vec![first.agent.clone()]);
+    let heard = listen(cx, &scene);
+    show(cx, &scene, Some(first));
+    type_in(cx, &scene, "Ada");
+
+    // The agent asks the next question while the words are being written: the first press is let go of, the words stay, and the card shows what is asked now.
+    show(cx, &scene, Some(second));
+    send(cx, &scene);
+    assert!(replies_sent(&heard).is_empty(), "the words were for the question before: {:?}", heard.borrow());
+    assert_eq!(said(cx, &scene), "Ada", "and they are still in the field");
+
+    // The next press is the person's, who has seen the question that is asked now.
+    send(cx, &scene);
+    assert_eq!(replies_sent(&heard), vec![((None, 1), "Ada".to_string())]);
+    assert_eq!(said(cx, &scene), "", "the field is emptied as it sends");
+}
+
+#[gpui_kit::test]
+fn words_for_the_question_that_still_stands_are_sent_by_the_first_press(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let asked = wanting_words(1, "Which name?");
+    let scene = scene(cx, &asked.agent, vec![asked.agent.clone()]);
+    let heard = listen(cx, &scene);
+    show(cx, &scene, Some(asked.clone()));
+    type_in(cx, &scene, "Ada");
+    // The card is drawn again for the same question (the answer was refreshed, the cursor moved): nothing has changed that the words depend on.
+    show(cx, &scene, Some(asked));
+    send(cx, &scene);
+    assert_eq!(replies_sent(&heard), vec![((None, 1), "Ada".to_string())]);
+}
+
+#[gpui_kit::test]
+fn words_that_were_not_taken_come_back_to_the_field_of_their_agent_or_wait_for_its_card(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let (first, second) = (agent(1, Look::Done), agent(2, Look::Done));
+    let scene = scene(cx, &first, vec![first.clone(), second.clone()]);
+    let put_back = |cx: &mut TestAppContext, key: &Key, words: &str| {
+        cx.update_window(scene.handle, |_, window, cx| scene.card.update(cx, |card, cx| card.put_back(key, words, window, cx))).unwrap();
+    };
+
+    // On the card of the agent they were written for: back in the field with the caret at their end, and what was written since stays after them.
+    type_in(cx, &scene, "and since then");
+    put_back(cx, &first.key, "my words");
+    assert_eq!(held(cx, &scene), ("my words and since then".to_string(), "my words".len()));
+
+    // Where the card has gone on to another agent they are for the first one still: they wait for its card, and the other's field has none of them.
+    show(cx, &scene, Some(plain_card(second.clone())));
+    assert_eq!(said(cx, &scene), "");
+    put_back(cx, &first.key, "lost words");
+    assert_eq!(said(cx, &scene), "", "the card of the other agent is not the place for them");
+    show(cx, &scene, Some(plain_card(first)));
+    assert_eq!(held(cx, &scene), ("lost words my words and since then".to_string(), "lost words".len()));
+}
+
+#[gpui_kit::test]
+fn open_thread_offers_the_reply_to_the_thread_and_empties_and_sends_nothing(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let thread = Agent { how: Some("omp".into()), ..agent(1, Look::Done) };
+    let scene = scene(cx, &thread, vec![thread.clone()]);
+    let heard = listen(cx, &scene);
+    show(cx, &scene, Some(plain_card(thread.clone())));
+    type_in(cx, &scene, "half a thought");
+    cx.update_window(scene.handle, |_, window, cx| click(window, cx, "rail-open")).unwrap();
+
+    // The pane is asked for and nothing is sent: no reply, no answer.
+    assert_eq!(heard.borrow().as_slice(), &[RailEvent::Reveal(thread.key.clone())]);
+    // What was written is on offer to that Thread, as a draft, and is still in the field: the Thread says when it has it.
+    let (_handoff, offer) = offered::take_offer(&thread.key).expect("the reply is on offer");
+    assert_eq!(offer.text(), "half a thought");
+    assert_eq!(said(cx, &scene), "half a thought");
+}
+
+#[gpui_kit::test]
+fn open_terminal_offers_nothing_and_keeps_what_was_written_in_the_card(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let terminal = agent(1, Look::Done);
+    let scene = scene(cx, &terminal, vec![terminal.clone()]);
+    let heard = listen(cx, &scene);
+    show(cx, &scene, Some(plain_card(terminal.clone())));
+    type_in(cx, &scene, "half a thought");
+    cx.update_window(scene.handle, |_, window, cx| click(window, cx, "rail-open")).unwrap();
+    assert_eq!(heard.borrow().as_slice(), &[RailEvent::Reveal(terminal.key.clone())]);
+    assert!(offered::take_offer(&terminal.key).is_none(), "a Terminal has no composer to take a draft");
+    assert_eq!(said(cx, &scene), "half a thought");
+}
+
+#[gpui_kit::test]
+fn a_card_that_failed_offers_its_thread_in_the_text_ink_and_no_retry_or_stop_of_its_own(cx: &mut TestAppContext) {
+    let _turn = one_at_a_time();
+    fresh();
+    let theme = Theme::new(crate::theme::Appearance::Dark);
+    let failed = Agent { message: Some("the model is overloaded (try later)".into()), how: Some("omp".into()), ..agent(1, Look::Error) };
+    // What a failed card has is the way to its Thread, the mark that it was seen, and the field; the work is not begun again from here.
+    assert_eq!(rail::tools_of(&failed), [rail::Tool::Open, rail::Tool::Seen, rail::Tool::Send]);
+    let seen = drawn_card(cx, &plain_card(failed), &["rail-card", "rail-open", "rail-seen"]);
+    assert!(seen.has("rail-open") && seen.has("rail-seen"), "{:?}", seen.0.keys().collect::<Vec<_>>());
+    assert!(!seen.has("rail-retry") && !seen.has("rail-stop"), "nothing on a failed card runs the work again: {:?}", seen.0.keys().collect::<Vec<_>>());
+    assert_eq!(crate::agent_row::inks_drawn().get("rail-open").copied(), Some((theme.text, None)), "the one way on is in the ink of the text");
+    rail::clear_slot_controls();
+}

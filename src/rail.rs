@@ -13,14 +13,16 @@ use crate::summon::Frame;
 use crate::wire::{AgentState, Subagent};
 use unicode_segmentation::UnicodeSegmentation;
 
-// The reply a person has begun in a card and not sent, kept apart from the card's field. Built for the tests alone until a card calls it (`dead_rules` takes
-// no new `allow(dead_code)`): the card that takes it over drops this `cfg(test)`.
-#[cfg(test)]
+// What stands behind the row of details of a card: the model, what the session cost and what the turn did.
+pub mod details;
+// The reply a person has begun in a card and not sent, kept apart from the card's field (`rail_ui::replies` holds the store).
 pub mod draft;
 pub mod hand_over;
 pub mod peek;
 pub mod plate;
 pub mod pull;
+// What words typed on a card are to the agent: a message, the answer it asks in words, or no answer at all to a choice.
+pub mod words;
 
 /// How an agent is, as the rail shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -459,6 +461,11 @@ struct SlotControls {
     reason: std::collections::HashMap<Key, crate::reason::Reason>,
     /// Which panes sleep or are being brought back (`tab_rest.rs`, `set_sleep`): the tile wears a crescent and the head of the card says it. A change counts in `doings` as well.
     sleep: std::collections::HashMap<Key, crate::mark::Sleep>,
+    /// The Thread each pane is in, as the session its agent has told (`Terminal::session`), where it has told one: what a reply that is written in the card is kept for, besides the
+    /// pane (`draft::Target`). It is in no `Agent`, as the cost is not.
+    thread: std::collections::HashMap<Key, String>,
+    /// The slots whose card has its details open (`toggle_details`): the model, what the session cost and what the turn did, which the card keeps behind a row of their own.
+    details: std::collections::HashSet<Key>,
 }
 
 thread_local! {
@@ -684,6 +691,8 @@ pub fn reset_slot(key: &Key) {
         slots.sleep.remove(key);
         slots.parents.remove(key);
         slots.open.remove(key);
+        slots.thread.remove(key);
+        slots.details.remove(key);
     });
 }
 
@@ -700,6 +709,8 @@ pub fn retain_machine_slots(machine: Option<&str>, live: &std::collections::Hash
         slots.progress.retain(|key, _| keep(key));
         slots.reason.retain(|key, _| keep(key));
         slots.sleep.retain(|key, _| keep(key));
+        slots.thread.retain(|key, _| keep(key));
+        slots.details.retain(keep);
         // A pane that began another and is closed leaves the other without a parent: it is a slot of its own again.
         slots.parents.retain(|child, parent| keep(child) && keep(parent));
         slots.open.retain(keep);
@@ -1230,6 +1241,46 @@ pub fn toggle_expanded(head: &Key) -> bool {
             true
         }
     })
+}
+
+/// Whether the card of the slot at `key` shows its details: what it runs on, what the session cost and what the turn did. They are folded until they are asked for.
+pub fn details_open(key: &Key) -> bool {
+    SLOTS.with(|slots| slots.borrow().details.contains(key))
+}
+
+/// Opens or folds the details of the card of the slot at `key`, and says whether they are open now.
+pub fn toggle_details(key: &Key) -> bool {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        if slots.details.remove(key) {
+            false
+        } else {
+            slots.details.insert(key.clone());
+            true
+        }
+    })
+}
+
+/// The Thread the pane at `key` is in, as its agent has told the session; none until it has (a session begins with the first thing the person asks).
+pub fn thread_of(key: &Key) -> Option<String> {
+    SLOTS.with(|slots| slots.borrow().thread.get(key).cloned())
+}
+
+/// Sets the Thread the pane at `key` is in; none (or an empty word) forgets it.
+pub fn set_thread(key: &Key, session: Option<&str>) {
+    SLOTS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        match session.filter(|session| !session.is_empty()) {
+            Some(session) => {
+                if slots.thread.get(key).map(String::as_str) != Some(session) {
+                    slots.thread.insert(key.clone(), session.to_string());
+                }
+            }
+            None => {
+                slots.thread.remove(key);
+            }
+        }
+    });
 }
 
 /// Where in `agents` the slot is that the pane at `at` stands in: its own, unless the pane that began it is on the rail
@@ -2083,8 +2134,8 @@ pub fn about_of(agent: &Agent) -> Vec<(Fact, String)> {
     parts
 }
 
-/// What a part of the line of facts is. It says how the part gives way when the card is narrow: the effort of the model first, then the guess, the seat, the
-/// computer and the folder, then the model; the age and the cost never.
+/// What a part of the line of facts is. It says how the part gives way when the card is narrow: the guess first, then the seat and the computer; the age never, and
+/// the folder is cut by the line and never dropped. The model and the cost are parts of `facts_line` only: the card's own line (`place_line`) has neither.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fact {
     /// The computer the agent is on, when that is not this one.
@@ -2110,13 +2161,13 @@ pub struct FactsLine {
     pub parts: Vec<String>,
     /// What each of the `parts` is, one for one.
     pub facts: Vec<Fact>,
-    /// What the session cost: the last of the line, told apart because it has a word of its own, `Session cost`, as its tip.
+    /// What the session cost, when it is known: the last of the line. The card's own line under the head (`place_line`) has no cost: the details of the card show it (`details`).
     pub cost: Option<String>,
 }
 
 impl FactsLine {
     /// The line as one text: the parts, then the cost, a middle dot between each (`~ \u{b7} 39s \u{b7} deepseek-official \u{b7} $0.22`). The card draws the
-    /// parts one by one (the cost has a tip of its own), so only the tests read the line whole.
+    /// parts one by one (`place_line` has no model and no cost), so only the tests read the line whole.
     #[cfg(test)]
     pub fn text(&self) -> String {
         self.parts.iter().chain(self.cost.iter()).map(String::as_str).collect::<Vec<_>>().join(" \u{b7} ")
@@ -2133,9 +2184,17 @@ pub fn facts_line(agent: &Agent) -> Option<FactsLine> {
     (!parts.is_empty() || cost.is_some()).then_some(FactsLine { parts, facts, cost })
 }
 
-/// How tall the head of an agent's card is: its line, the line of facts under it when it has facts, and the rule that closes it.
+/// The ONE quiet line under the head's own line: where the agent is and for how long, as `facts_line` has it without what the Thread runs on and without what the session
+/// cost. A card is about the project and the agent's answer; the model and the money are for the person who asks, and stand in the details of the card (`details::rows_of`).
+pub fn place_line(agent: &Agent) -> Option<FactsLine> {
+    let line = facts_line(agent)?;
+    let (facts, parts): (Vec<Fact>, Vec<String>) = line.facts.into_iter().zip(line.parts).filter(|(fact, _)| *fact != Fact::Model).unzip();
+    (!parts.is_empty()).then_some(FactsLine { parts, facts, cost: None })
+}
+
+/// How tall the head of an agent's card is: its line, the line of the place under it when it has one, and the rule that closes it.
 pub fn head_height(agent: &Agent) -> f64 {
-    HEAD_ROW + facts_line(agent).map_or(0.0, |_| HEAD_GAP + FACTS) + RULE_GAP + RULE
+    HEAD_ROW + place_line(agent).map_or(0.0, |_| HEAD_GAP + FACTS) + RULE_GAP + RULE
 }
 
 /// One thing the body of a card says. The card is drawn from these and is as tall as they add up to, so that what is
@@ -2166,6 +2225,9 @@ pub enum Block {
     /// The command an agent asks leave to run, in the lines of a box of its own under the words that lead to it (`command_of`). Last in the
     /// list: it is drawn after the lead (`blocks_of` puts it there), not at the end of the body.
     Command(Vec<String>),
+    /// The row that opens what stands behind the card: the model, what the session cost and what the turn did (`details`), and whether it is open. Last in the body, as what the
+    /// card has to say comes first.
+    Details(Vec<(details::Detail, String)>, bool),
 }
 
 impl Block {
@@ -2183,6 +2245,7 @@ impl Block {
             Block::Stack => "stack",
             Block::Kids => "kids",
             Block::Command(_) => "command",
+            Block::Details(..) => "details",
         }
     }
 
@@ -2201,6 +2264,7 @@ impl Block {
             Block::Kids => kids_height(&card.agent),
             // The box of the screen's lines, which is the one that draws it too (`screen_view`): one count for both.
             Block::Command(lines) => TAIL_PAD + TAIL_LINE * lines.len() as f64,
+            Block::Details(rows, open) => details::height(rows.len(), *open),
         }
     }
 }
@@ -2385,12 +2449,19 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     } else {
         agent.activity.as_deref().map(str::trim).filter(|activity| !activity.is_empty()).map(str::to_string)
     };
-    if let Some(activity) = activity {
-        blocks.push(Block::Activity(activity));
-    }
     let menu = card.menu.as_ref().filter(|menu| {
         !menu.options.is_empty() || menu.question.as_deref().map(str::trim).is_some_and(|question| !question.is_empty())
     });
+    // It is the card's own line while the agent works (it has no answer yet, and this is what it is at) and where it is all the card has to say. Beside an answer or a question it is
+    // a detail of them, and stands behind the row that opens the details (`Block::Details`).
+    let mut doing = None;
+    if let Some(activity) = activity {
+        if agent.look == Look::Working || (said.is_none() && menu.is_none()) {
+            blocks.push(Block::Activity(activity));
+        } else {
+            doing = Some(activity);
+        }
+    }
     match menu {
         Some(menu) => {
             if let Some(question) = menu.question.as_deref().map(str::trim).filter(|question| !question.is_empty()) {
@@ -2410,6 +2481,10 @@ pub fn blocks_of(card: &Card, limits: bool) -> Vec<Block> {
     }
     if kin > 0 {
         blocks.push(Block::Kids);
+    }
+    let rows = details::rows_of(agent, doing);
+    if !rows.is_empty() {
+        blocks.push(Block::Details(rows, details_open(&agent.key)));
     }
     blocks
 }
@@ -3040,17 +3115,20 @@ mod tests {
         // An agent in a terminal says no model: its screen says what it says, and nothing is made up.
         let without = chat.clone();
         assert_eq!(names(&blocks_of(&card(&without), false)), ["task"]);
-        // A Thread that knows what it runs on says it in the ONE quiet line under the head, after the place and the time, and it is no block of the body.
-        // MENDED to the new fact (design21_rail_card_calm): the model was the first part of a line of facts that closed the body (`Block::Facts`, named
-        // `facts`, counted in the body); the line stands under the head now and the head counts it (`head_height`), so the body has only what was asked.
+        // A Thread that knows what it runs on says it in the details of the card, the row that opens them last in the body; the line under the head is where the agent is and for how long.
+        // MENDED to the new fact (design21_rail_card_calm, then the card that is about the answer): the model was the last part of the ONE quiet line under the head and no block of
+        // the body; it is a line of the details now, and the body counts the row that opens them (`facts_line` still has the whole line, for the places that want it).
         chat.how = Some("Sonnet 5.5 \u{b7} high".to_string());
         let (with, bare) = (card(&chat), card(&without));
-        assert_eq!(names(&blocks_of(&with, false)), ["task"]);
-        assert_eq!(body_height(&blocks_of(&with, false), &with), body_height(&blocks_of(&bare, false), &bare));
+        assert_eq!(names(&blocks_of(&with, false)), ["task", "details"]);
+        assert_eq!(body_height(&blocks_of(&with, false), &with), body_height(&blocks_of(&bare, false), &bare) + BLOCK + ACTIVITY);
         assert_eq!(facts_line(&chat).unwrap().parts.last().map(String::as_str), Some("Sonnet 5.5 \u{b7} high"));
+        assert!(!place_line(&chat).is_some_and(|line| line.text().contains("Sonnet")), "the head's line says no model");
+        assert_eq!(details::rows_of(&chat, None), [(details::Detail::Model, "Sonnet 5.5 \u{b7} high".to_string())]);
         // A line of blanks is no fact.
         chat.how = Some("   ".to_string());
         assert!(!facts_line(&chat).unwrap().text().contains("Sonnet"));
+        assert!(details::rows_of(&chat, None).is_empty());
     }
 
     #[test]
@@ -3078,12 +3156,18 @@ mod tests {
         let mut nobody = agent(3, Look::Idle);
         nobody.place = None;
         assert_eq!(facts_line(&nobody), None);
-        // It is no limit: an agent with only a cost has no strip of limits. The line is counted by the head, with the gap that goes with it.
+        // It is no limit: an agent with only a cost has no strip of limits.
         assert!(!limits_told(&terminal));
-        // MENDED to the new fact (build_rail_card_inside_one_look, his A992a): the facts are ONE line of `FACTS` (16, the second line of a card), not a row of chips of 20, and the
-        // head ends in a rule, `RULE_GAP` (the one gap of the card) under the last of its rows.
-        assert_eq!(head_height(&terminal), HEAD_ROW + HEAD_GAP + FACTS + RULE_GAP + RULE);
+        // MENDED to the new fact (build_rail_card_inside_one_look, his A992a, then the card that is about the answer): the facts are ONE line of `FACTS` (16, the second line of a card)
+        // and the head counts it with its gap, and ends in a rule, `RULE_GAP` (the one gap of the card) under the last of its rows. The line under the head is `place_line`: where the
+        // agent is and for how long. The model and the cost stand in the details of the card, so an agent that has only a cost has no line under its head.
+        assert_eq!(place_line(&done).unwrap().text(), "Home \u{b7} 39s");
+        assert_eq!(place_line(&priced), None);
+        assert_eq!(place_line(&terminal), None);
+        assert_eq!(head_height(&done), HEAD_ROW + HEAD_GAP + FACTS + RULE_GAP + RULE);
+        assert_eq!(head_height(&terminal), HEAD_ROW + RULE_GAP + RULE, "the cost is a detail, and has no line under the head");
         assert_eq!(head_height(&nobody), HEAD_ROW + RULE_GAP + RULE, "no line of facts, no room for one, and the rule under the line");
+        assert_eq!(details::rows_of(&terminal, None), [(details::Detail::Cost, "$0.04".to_string())]);
         assert_eq!(FACTS, crate::design::card::SUB_LINE as f64, "the line of facts is the second line of a card");
     }
 
@@ -5313,8 +5397,15 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!(done.say(|view| view.sentence()), format!("Done \u{b7} {words}"));
         assert_eq!(done.say(|view| view.card().text()), format!("Done \u{b7} {words}\nFixed."));
         let card = Card { agent: done.clone(), menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Default::default() };
-        let activity: Vec<Block> = blocks_of(&card, false).into_iter().filter(|block| matches!(block, Block::Activity(_))).collect();
-        assert_eq!(activity, vec![Block::Activity("Edited 2 files, explored 2 files, 1 search, ran 1 command +18 -3".into())]);
+        // MENDED to the new fact (the card that is about the answer): beside the answer that it said (`Fixed.`) what the turn did is a detail of it, a line of the row that opens the
+        // details of the card, in the same words; as the card's own line it stays for an agent that works or has said nothing (below, and `helpers_row_tests`).
+        let blocks = blocks_of(&card, false);
+        assert!(!blocks.iter().any(|block| matches!(block, Block::Activity(_))), "{:?}", names(&blocks));
+        let behind = blocks.into_iter().find_map(|block| if let Block::Details(rows, _) = block { Some(rows) } else { None });
+        assert_eq!(
+            behind,
+            Some(vec![(details::Detail::Doing, "Edited 2 files, explored 2 files, 1 search, ran 1 command +18 -3".to_string())])
+        );
 
         // The same agent at work says what it does, in all of them, and the rest of the turn in the card.
         let mut doing = crate::activity::of_items(&a_turn_of_work()[..6], true);
@@ -5428,3 +5519,6 @@ mod language_tests;
 // The head of a pane for an agent whose card is silent, which the tests of `vendors` used to ask.
 #[cfg(test)]
 mod vendor_heads_tests;
+// What the details of a card hold, and where what the agent did stands beside what it said.
+#[cfg(test)]
+mod details_tests;

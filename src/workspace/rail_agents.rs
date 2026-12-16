@@ -152,6 +152,8 @@ impl Workspace {
                     .and_then(|usage| usage.cost.as_ref())
                     .and_then(rail::dollars_of);
                 rail::set_cost_usd(&key, cost_usd);
+                // Which Thread the pane is in, as its agent knows it: a reply written in the card is kept for that Thread and not only for the pane (`rail::draft`).
+                rail::set_thread(&key, terminal.session());
                 // Asked of the rows in a way that does not read back the rows of a Thread that lies in a file (`Rows::last_said`): this is asked at every look at the rail.
                 let last_reply = terminal
                     .chat()
@@ -731,12 +733,21 @@ impl Workspace {
                 return;
             }
         }
+        self.type_reply(id, &text, cx);
+    }
+
+    /// Types `text` into the program of the pane as a paste, and sends it a moment later: it is words for the program and nothing else, never read for the option of a menu on its screen
+    /// (`reply_to` does that first, for the words that may be one; a card that knows that its words are an answer in words, `rail::words`, comes here).
+    pub fn type_reply(&mut self, id: PaneId, text: &str, cx: &mut Context<Self>) {
+        let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
+            return;
+        };
         if let Some(pane) = self.panes.get_mut(&id) {
             pane.attention = false;
         }
         self.report_attention(cx);
         terminal.update(cx, |terminal, cx| {
-            terminal.paste(&text);
+            terminal.paste(text);
             // A thread's own answer event clears its waiting state when the ask is really settled; a terminal has none.
             if terminal.chat().is_none() {
                 terminal.acknowledge(cx);

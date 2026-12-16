@@ -25,11 +25,11 @@ fn the_buttons_of_the_foot_are_the_quiet_family_of_a_row_by_their_names(cx: &mut
     let inks = agent_row::inks_drawn();
     assert_eq!(inks.get("rail-stop").copied(), Some((theme.text_dim, Some(theme.danger))), "Stop is quiet at rest and takes danger only while the pointer is on it");
     assert!(!seen.has("rail-seen") && !seen.has("rail-seen-key"), "a card that works has no Seen and no cap for it: {:?}", seen.0.keys().collect::<Vec<_>>());
-    // They stand against each other and none is a box with words: a picture of one size each.
+    // They stand against each other and none is a box: Stop is a picture of one size, and Open says where it goes in words (`Open Thread`), so it is as high as the picture and as wide as
+    // its words need. MENDED to the new fact (the card that is about the answer): Open was a picture of one size as well.
     let (open, stop) = (seen.of("rail-open"), seen.of("rail-stop"));
     assert!(is(right(open) - stop[0], 0.0), "Stop stands against Open: {open:?} then {stop:?}");
-    for part in [open, stop] {
-        assert!(is(part[2], f64::from(agent_row::BUTTON)) && is(part[3], f64::from(agent_row::BUTTON)), "{part:?}");
-    }
+    assert!(is(stop[2], f64::from(agent_row::BUTTON)) && is(stop[3], f64::from(agent_row::BUTTON)), "{stop:?}");
+    assert!(is(open[3], f64::from(agent_row::BUTTON)) && open[2] > agent_row::BUTTON, "{open:?}");
     rail::clear_slot_controls();
 }

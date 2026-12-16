@@ -50,10 +50,12 @@ fn the_card_reads_head_then_one_line_of_facts_then_the_words_then_the_reply_and_
             .expect("a window");
         handle
     });
-    // What the body is made of: what it was asked and what it said; no strip of limits, which is where the cost sat, and no facts, which the head has.
+    // What the body is made of: what it was asked and what it said, and the row of the details, which holds the model and the cost; no strip of limits, which is where the cost sat, and
+    // no facts, which the head has. MENDED to the new fact (the card that is about the answer): the body ended at what it said, and the model and the cost were in the head's line.
     let blocks = rail::blocks_of(&card, rail::limits_told(&card.agent));
-    assert_eq!(blocks.iter().map(Block::name).collect::<Vec<_>>(), ["task", "said"]);
+    assert_eq!(blocks.iter().map(Block::name).collect::<Vec<_>>(), ["task", "said", "details"]);
     assert_eq!(rail::facts_line(&card.agent).unwrap().text(), "Home \u{b7} 2m \u{b7} deepseek-official \u{b7} high \u{b7} $0.20");
+    assert_eq!(rail::place_line(&card.agent).unwrap().text(), "Home \u{b7} 2m");
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(CARD_WIDTH as f32), px(rail::card_height(&card) as f32)));
         window.bounds_changed(cx);
@@ -61,12 +63,13 @@ fn the_card_reads_head_then_one_line_of_facts_then_the_words_then_the_reply_and_
         let seen = drawn(
             window,
             cx,
-            &["rail-card", "rail-card-title", "rail-card-last-reply", "rail-card-facts", "rail-card-cost", "rail-card-facts-cost", "rail-reply", "rail-open"],
+            &["rail-card", "rail-card-title", "rail-card-last-reply", "rail-card-facts", "rail-card-cost", "rail-card-facts-cost", "rail-card-details", "rail-reply", "rail-open"],
         );
         // The chip is gone, and so is the old line of the model that stood over what it was asked.
         assert!(!seen.has("rail-card-cost") && !seen.has("rail-card-how"), "drawn: {:?}", seen.0.keys().collect::<Vec<_>>());
-        // The cost is the fact that ends the line (MENDED to the new fact, build_rail_card_inside_one_look: it was the last of four chips, and before them the text that ended the line).
-        assert!(f64::from(seen.of("rail-card-facts-cost")[3]) <= rail::FACTS, "{:?}", seen.of("rail-card-facts-cost"));
+        // The cost is not in the line under the head: it is a line of the details, behind the row that opens them. MENDED to the new fact (the card that is about the answer): it was the
+        // fact that ended that line (before it, the last of four chips).
+        assert!(!seen.has("rail-card-facts-cost") && seen.has("rail-card-details"), "drawn: {:?}", seen.0.keys().collect::<Vec<_>>());
         // The order from the top: the head, the facts, the words, the reply field.
         assert_eq!(
             y_order(&seen, &["rail-reply", "rail-card-facts", "rail-card-title", "rail-card-last-reply"]),

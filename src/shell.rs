@@ -92,6 +92,11 @@ mod place_tests;
 mod keys_agent;
 mod tile_keys;
 mod rail_drop;
+mod rail_reply;
+mod rail_words;
+// What the shell does with the words typed on a card of the rail, over stand-in Threads.
+#[cfg(all(test, feature = "offscreen"))]
+mod rail_words_tests;
 // The folder of the looks that a person writes by hand is listened to while the window is open (build101 t3).
 mod schemes_heard;
 // The windows that follow the system between two looks of the person's own (`build104` t1).
@@ -3452,6 +3457,8 @@ impl Shell {
             open.view().update(cx, |view, cx| view.set_look(theme, cx));
         }
         let agents = self.rail_entries(cx);
+        // Who is on the rail now: a reply begun for an agent that is not is kept for a while, in case it comes back, and then let go of.
+        crate::rail_ui::replies::sweep(&agents);
         self.wake_watching(window, cx);
         self.read_far_menu(&agents, window, cx);
         self.sync_asks(window, cx);
@@ -4328,28 +4335,21 @@ impl Shell {
                 }
                 self.rail_card = None;
                 self.reveal_pane(&key.0, key.1, window, cx);
+                // What the card offered with it (a reply that was begun there) goes to the Thread that is in front now.
+                self.carry_card_reply(key, window, cx);
             }
             // What would be set up is on the other computer, and is not something to do from here.
             RailEvent::SetUp(key) if self.is_far(key, cx) => {}
             RailEvent::Reply(key, text) if self.is_far(key, cx) => {
+                // Words at a choice are no answer to it, here as on this computer: the person has them back and is told so.
+                if !self.typed_on_card(key, cx).go() {
+                    self.give_words_back(key, text, tr!("It asks you to choose: pick one of its answers, or open its Thread").to_string(), window, cx);
+                    return;
+                }
                 // Over ssh, with the card saying so while it is on its way: the card stays until it is there.
                 self.reply_far(key, text, window, cx);
             }
-            RailEvent::Reply(key, text) => {
-                let Some(workspace) = self.workspace_of(&key.0) else {
-                    self.refresh_rail(window, cx);
-                    return;
-                };
-                if !self.take_reply(key, text, cx) {
-                    self.refresh_rail(window, cx);
-                    return;
-                }
-                workspace.update(cx, |workspace, cx| workspace.reply_to(key.1, text, cx));
-                // Said and done with: the user goes back to what they were doing,
-                // or on to the next that asks, from the inbox.
-                self.rail_card = None;
-                self.move_on(key, cx);
-            }
+            RailEvent::Reply(key, text) => self.rail_reply(key, text, window, cx),
             RailEvent::Choose(key, option) if self.is_far(key, cx) => {
                 let card = self.rail.state.read(cx).card.as_ref().filter(|card| &card.agent.key == key).cloned();
                 if let Some((card, menu)) = card.and_then(|card| card.menu.clone().map(|menu| (card, menu)))

@@ -7,8 +7,6 @@
 
 use std::time::Duration;
 
-// Built for the tests alone until a card calls it, as `rail::draft` is: both lose the `cfg(test)` together.
-#[cfg(test)]
 pub mod transfer;
 
 /// How long the pointer has to stay on a tile before the card that is open goes to it, in milliseconds. A hand that goes along the column crosses a tile (about 30

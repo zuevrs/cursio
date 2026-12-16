@@ -465,6 +465,7 @@ mod window_chip;
 // `Attach <app>` and `Choose another window` of the `+`: the capture of a window by hand, for the Thread whose field it is (b2604). A PC has no such capture.
 #[cfg(not(all(windows, not(test))))]
 mod attach_window;
+pub(crate) mod card_reply;
 // A message typed in a Thread whose agent ended resumes the Thread and goes with it, from the field that stands under the band (b2415).
 mod resume_by_message;
 // `Move to background` on the row of a command that is at work, where the agent's steer moves it (b1699).
@@ -1560,6 +1561,8 @@ pub struct ChatView {
     model_watch: model_change::Watch,
     /// The switch of agent that waits for the person's word while the card of `leaving.rs` stands (none the rest of the time).
     leaving: Option<leaving::Leaving>,
+    /// The reply that a card of the rail handed over, and that waits for the person to say whether it is added after the words that are in the field (`card_reply.rs`; none the rest of the time).
+    card_reply: Option<card_reply::Waiting>,
     /// The offer to compact a quiet Thread (`compact_offer.rs`): where the window says whether it offers, and the quiet that was answered.
     compact: compact_offer::Memory,
     /// What a Task may cost and what this Thread's Task has cost (`budget_guard.rs`): the window pushes the number, and the Thread looks at the cost at each program news.
@@ -2460,6 +2463,7 @@ impl ChatView {
             stamps: HashMap::new(),
             model_watch: model_change::Watch::default(),
             leaving: None,
+            card_reply: None,
             compact: compact_offer::Memory::default(),
             budget: budget_guard::Memory::of(config_of_the_thread().task_budget()),
             resume_source: None,

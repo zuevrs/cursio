@@ -111,6 +111,13 @@ fn a_rail_card_of_a_thread_whose_usage_says_cny_has_no_dollar_figure_and_one_tha
         "USD cost is the last fact of the rail card's line"
     );
     assert!(!usd_blocks.contains(&rail::Block::Limits), "and it makes no strip of limits: {usd_blocks:?}");
+    // MENDED to the new fact (the card that is about the answer): the `$0.42` is no word of the line under the head any more, it is a line of the details of the card (`rail::details`),
+    // behind the row that opens them; the line under the head is where the agent is and for how long.
+    assert!(
+        rail::details::rows_of(&usd_card.agent, None).contains(&(rail::details::Detail::Cost, "$0.42".to_string())),
+        "the `$0.42` is a line of the details of the card: {:?}",
+        rail::details::rows_of(&usd_card.agent, None)
+    );
 
     cx.update_window(card_handle, |_, window, cx| {
         state.update(cx, |state, cx| {
@@ -120,10 +127,9 @@ fn a_rail_card_of_a_thread_whose_usage_says_cny_has_no_dollar_figure_and_one_tha
         });
         crate::probe::forget_named("rail-");
         window.render_frame(cx);
-        assert!(crate::probe::centre("rail-card-facts").is_some(), "a USD Thread draws the `$0.42` in the line of facts of the rail card");
+        assert!(crate::probe::centre("rail-card-details").is_some(), "a USD Thread has the row that opens its details, and the `$0.42` is behind it");
         assert_eq!(crate::probe::centre("rail-card-cost"), None, "and no chip");
-        // The cost's own text in that line has its own name (its tip is `Session cost`): it is words, never the black chip that was here.
-        assert!(crate::probe::centre("rail-card-facts-cost").is_some(), "and the `$0.42` is the text that is named for it");
+        assert_eq!(crate::probe::centre("rail-card-facts-cost"), None, "and the `$0.42` is no word of the line under the head");
     })
     .unwrap();
 

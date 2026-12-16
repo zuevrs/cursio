@@ -735,6 +735,7 @@ mod window_chip;
 // The `+` of the field offers the windows of other apps where the capture is on (b2604).
 #[cfg(not(all(windows, not(test))))]
 mod attach_window;
+mod card_reply;
 // How long a finished turn took is the title of the stamp under its answer (b2499).
 mod turn_time_title;
 // A message typed in a Thread whose agent ended resumes the Thread and goes with it; the band keeps its button for the press without one (b2415).

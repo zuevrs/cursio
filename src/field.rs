@@ -232,6 +232,23 @@ impl Field {
         true
     }
 
+    /// Where the caret stands, as a byte place in `text()` (the end of what is selected, when something is): what a reply that is put aside is brought back with (`restore`).
+    pub fn caret(&self, cx: &gpui_kit::App) -> usize {
+        self.input.read(cx).cursor().min(self.text.len())
+    }
+
+    /// Puts `text` back with the caret at the byte place `caret`, as it stood when the words were put aside: a place inside a letter is the edge before it. The change is told as any is, and
+    /// what could be undone is forgotten with the words that were there, as `clear` has it. The keyboard is not taken: whoever holds the line decides where it is.
+    pub fn restore(&mut self, text: &str, caret: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let text = clean(text);
+        let caret = crate::graphemes::head_bytes(&text, caret.min(text.len())).len();
+        self.input.update(cx, |input, cx| {
+            input.set_value(text, window, cx);
+            input.set_selected_range(caret..caret, cx);
+        });
+        self.changed(cx);
+    }
+
     /// Selects the text, so that typing replaces it.
     pub fn select_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.input.update(cx, |input, cx| input.select_all(window, cx));
@@ -389,3 +406,5 @@ mod composition_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod paste_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod restore_tests;

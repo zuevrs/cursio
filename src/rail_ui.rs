@@ -13,8 +13,8 @@ use crate::design::card as anatomy;
 use crate::design::springs;
 use crate::design::{self, Lit, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
-use crate::menu::Kind as MenuKind;
 use crate::panel::{self, Look as PanelLook, Native, Shape};
+use crate::rail::draft::{Reply, Target, Turn};
 use crate::rail::hand_over::{self, Phase};
 use crate::rail::{
     self, ACTIVITY, Agent, Block, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOT_GAP, FOOTER,
@@ -43,8 +43,12 @@ use crate::design::{Form, Shaped};
 
 mod chips;
 mod corner;
+mod details;
 mod head;
 mod keycaps;
+pub(crate) mod offered;
+mod open_button;
+pub(crate) mod replies;
 mod runs;
 #[cfg(test)]
 mod word_tests;
@@ -1159,8 +1163,14 @@ pub struct CardView {
     /// Where the keyboard is while the reply is not being typed: the keys
     /// that answer, and go from one agent to the next, are heard here.
     focus: FocusHandle,
-    /// The agent the field was made ready for, and whether it is asked for words of the user's own.
-    prepared: Option<(Key, bool)>,
+    /// The agent the field was made ready for, and what its field is for on that card.
+    prepared: Option<(Key, FieldFor)>,
+    /// Whose reply the field holds now (`replies::field_target`): none while it is for an answer of the user's own, or while the card shows no field. What the field holds is
+    /// read before it is changed (`turn_field`), and kept for this agent, so that a card that goes to another agent's, or shuts, takes nothing with it.
+    field_of: Option<Target>,
+    /// What the card asked when the words in its field were begun: none while the field is empty, and `Some(None)` where no question stood on the card. Words that were written for one
+    /// question are not sent as the answer to another (`send`): the agent may have gone on to its next while they were being written.
+    written_against: Option<Option<crate::menu::Menu>>,
     /// Whether the keyboard is in the card: a key opened it (`take_keyboard`) or one was pressed in it. The line of keys says `esc` only then.
     keyed: bool,
     /// The card that was drawn last, and how much of it showed: what a hand-over fades out when the card goes to another agent's (`rail::hand_over`). Kept only where cards are handed over.
@@ -1185,10 +1195,25 @@ impl CardView {
         let field = cx.new(|cx| Field::new(tr!("Reply"), theme, SAID_SIZE, window, cx));
         let subscriptions = vec![
             cx.observe_in(&state, window, |this, _, window, cx| this.prepare(window, cx)),
-            cx.subscribe(&field, |_, _, _: &FieldEvent, cx| cx.notify()),
+            cx.subscribe(&field, |this, _, _: &FieldEvent, cx| {
+                this.keep_reply(cx);
+                cx.notify();
+            }),
         ];
         let focus = cx.focus_handle();
-        let mut this = CardView { state, field, focus, prepared: None, keyed: false, shown: None, hand: None, hands_over: false, _subscriptions: subscriptions };
+        let mut this = CardView {
+            state,
+            field,
+            focus,
+            prepared: None,
+            field_of: None,
+            written_against: None,
+            keyed: false,
+            shown: None,
+            hand: None,
+            hands_over: false,
+            _subscriptions: subscriptions,
+        };
         this.prepare(window, cx);
         cx.defer_in(window, |this, window, cx| {
             let focus = this.focus.clone();
@@ -1205,6 +1230,8 @@ impl CardView {
             (state.theme, state.card.clone())
         };
         let Some(card) = &card else {
+            // The card shuts: what was typed in it is kept for its agent before the field is emptied, and is there when the card opens again.
+            self.turn_field(None, window, cx);
             self.prepared = None;
             self.keyed = false;
             self.shown = None;
@@ -1225,20 +1252,82 @@ impl CardView {
         cx.notify();
     }
 
-    /// Readies the reply for the agent of `card`: what was typed for another is not for this one.
+    /// Readies the reply for the agent of `card`: what was typed for another is not for this one, and what was typed for this one is back.
     fn ready_for(&mut self, card: &Card, theme: Theme, window: &mut Window, cx: &mut Context<Self>) {
         let key = card.agent.key.clone();
-        // An agent that asks for words of the user's own (omp's `Other (type your own)`) is answered in the field.
-        let own = card.menu.as_ref().is_some_and(|menu| menu.kind == MenuKind::Text);
-        let placeholder = if own { tr!("Your own answer").to_string() } else { tr_f!("Reply to {}", card.agent.title()) };
-        if self.prepared.as_ref() != Some(&(key.clone(), own)) {
-            self.prepared = Some((key, own));
-            self.field.update(cx, |field, cx| {
-                field.clear(window, cx);
-                field.set_placeholder(placeholder, window, cx);
-            });
+        // An agent that asks for words of the user's own (omp's `Other (type your own)`) is answered in the field; one that asks the person to choose is not, and the field says so.
+        let used = field_for(card);
+        let placeholder = match used {
+            FieldFor::Own => tr!("Your own answer").to_string(),
+            FieldFor::Choice => tr!("Choose an answer above").to_string(),
+            FieldFor::Reply => tr_f!("Reply to {}", card.agent.title()),
+        };
+        self.turn_field(Some(card), window, cx);
+        if self.prepared.as_ref() != Some(&(key.clone(), used)) {
+            self.prepared = Some((key, used));
+            self.field.update(cx, |field, cx| field.set_placeholder(placeholder, window, cx));
         }
         self.field.update(cx, |field, cx| field.set_theme(theme, cx));
+    }
+
+    /// The field is made ready for `card` (none: it shut). What it holds is read before it is changed and kept for the agent it was written for (`replies`); what was kept for the agent of
+    /// `card` comes back with its caret; and where nothing was, the field is empty, as it was for every card before. The field of an answer of the user's own, and a card with no field, are
+    /// nobody's reply: the words in them are let go of, and never kept. A card that is only drawn again (the answer was refreshed, the Thread came to name its session) takes nothing out of it.
+    fn turn_field(&mut self, card: Option<&Card>, window: &mut Window, cx: &mut Context<Self>) {
+        let to = card.and_then(replies::field_target);
+        let now = card.map(|card| (card.agent.key.clone(), field_for(card)));
+        if self.prepared == now {
+            match (&self.field_of, &to) {
+                (None, None) => return,
+                (Some(was), Some(is)) if was.same_thread(is) => {
+                    self.field_of = to;
+                    return;
+                }
+                _ => {}
+            }
+        }
+        let held = self.field.read(cx);
+        let reply = Reply::new(held.text(), held.caret(cx));
+        let turn = replies::turn(self.field_of.as_ref().map(|target| (target, reply)), to.as_ref());
+        // Whose the field is comes before what it holds changes: the change is heard as a change of the reply of `to`.
+        self.field_of = to;
+        match turn {
+            Turn::Stay => {}
+            Turn::Set(reply) => self.field.update(cx, |field, cx| field.restore(reply.text(), reply.caret(), window, cx)),
+            Turn::Clear => self.field.update(cx, |field, cx| field.clear(window, cx)),
+        }
+    }
+
+    /// `Open in Thread` is pressed: the pane of the agent is brought in front, and what was written in the card goes with it, as a draft of that Thread (`offered`, `chat_ui::card_reply`). The reply is
+    /// not sent and not emptied from here: it is the store's now, and the Thread says when it has it. The card lets go of it, so that the words are not kept a second time as the card shuts after
+    /// the Thread has taken them. A card of an agent that has no Thread (a Terminal) hands nothing over, and keeps what was written.
+    fn open_thread(&mut self, agent: &Agent, cx: &mut Context<Self>) {
+        if agent.how.is_some() && self.field_of.is_some() {
+            let held = self.field.read(cx);
+            if offered::offer(agent, Reply::new(held.text(), held.caret(cx))) {
+                self.field_of = None;
+            }
+        }
+        emit(&self.state, RailEvent::Reveal(agent.key.clone()), cx);
+    }
+
+    /// What the field holds is kept for the agent it is for, at every change: a card that is let go of in a way that asks nothing of the field (its window shut under it) loses no word.
+    /// It also notes the question that stood on the card when the words were begun (`written_against`), and lets go of it when the field is empty again.
+    fn keep_reply(&mut self, cx: &App) {
+        if let Some(target) = &self.field_of {
+            let held = self.field.read(cx);
+            replies::keep(target, Reply::new(held.text(), held.caret(cx)));
+        }
+        if self.field.read(cx).text().trim().is_empty() {
+            self.written_against = None;
+        } else if self.written_against.is_none() {
+            self.written_against = Some(self.question_now(cx));
+        }
+    }
+
+    /// What the card of the agent asks now, as it stands in the state.
+    fn question_now(&self, cx: &App) -> Option<crate::menu::Menu> {
+        self.state.read(cx).card.as_ref().and_then(|card| card.menu.clone())
     }
 
     /// The card of the agent with `key` is to be shown. Where cards are handed over (a window that the system moves, and motion wanted) the card that is drawn goes first and this one comes after,
@@ -1391,6 +1480,7 @@ impl CardView {
         let can_reply = card_can_reply(&card);
         let has_text = !self.field.read(cx).text().trim().is_empty();
         let can_reveal = card_enter_reveals(&key, has_text);
+        let has_details = rail::blocks_of(&card, rail::limits_told(&card.agent)).iter().any(|block| matches!(block, Block::Details(..)));
         let event = if let Some(choice) = card.menu.as_ref().and_then(|menu| rail::choice_of(menu, said)) {
             Some(RailEvent::Answer(key, choice))
         } else {
@@ -1403,6 +1493,12 @@ impl CardView {
                 "r" if can_reply => {
                     cx.stop_propagation();
                     self.take_keyboard(true, window, cx);
+                    return;
+                }
+                // The details open and shut under the key that their row says.
+                "d" if has_details => {
+                    cx.stop_propagation();
+                    details::toggle(&self.state, &key, cx);
                     return;
                 }
                 _ => None,
@@ -1422,8 +1518,42 @@ impl CardView {
         if text.is_empty() {
             return;
         }
+        // The agent went on to another question while the words were being written: they are for the one that stood then, and are not sent as the answer to this. They stay in the
+        // field, and the card shows what it asks now; the next press sends them to it, as the person has seen it.
+        let now = self.question_now(cx);
+        let stale = self.written_against.as_ref().is_some_and(|then| !same_question(then.as_ref(), now.as_ref()));
+        if stale {
+            self.written_against = Some(now);
+            cx.notify();
+            return;
+        }
         self.field.update(cx, |field, cx| field.clear(window, cx));
         emit(&self.state, RailEvent::Reply(key, text), cx);
+    }
+
+    /// Words that were sent from the card of the agent at `key` and were not taken (the Thread does not take words at a choice, the ask was answered a moment before, the pane is gone) come
+    /// back, so that what was written is not lost with a send that did not go. They are in the field again with the caret at their end when the card is still that agent's; words that were
+    /// written since stay after them. Where the card has gone on to another agent, they are kept for the one they were written for (`replies`), and are there when its card is open again.
+    pub fn put_back(&mut self, key: &Key, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let (here, agent) = {
+            let state = self.state.read(cx);
+            (state.card.as_ref().is_some_and(|card| &card.agent.key == key), state.agents.iter().find(|agent| &agent.key == key).cloned())
+        };
+        if here {
+            let held = self.field.read(cx).text().trim().to_string();
+            let words = if held.is_empty() { text.to_string() } else { format!("{text} {held}") };
+            self.field.update(cx, |field, cx| field.restore(&words, text.len(), window, cx));
+            self.keep_reply(cx);
+            return;
+        }
+        let Some(target) = agent.as_ref().and_then(replies::target_of) else {
+            return;
+        };
+        let words = match replies::with(|drafts| drafts.recall(&target)) {
+            Some(kept) if !kept.text().trim().is_empty() => format!("{text} {}", kept.text().trim()),
+            _ => text.to_string(),
+        };
+        replies::keep(&target, Reply::new(words, text.len()));
     }
 }
 
@@ -1733,6 +1863,25 @@ fn question_of(text: String, theme: Theme) -> gpui_kit::Div {
         .child(SharedString::from(text))
 }
 
+/// Whether what a card asked then and what it asks now is the same question (`same_ask`): none is the same as none, and a question that has come where none stood is another.
+fn same_question(then: Option<&crate::menu::Menu>, now: Option<&crate::menu::Menu>) -> bool {
+    match then {
+        Some(then) => same_ask(then, now),
+        None => now.is_none(),
+    }
+}
+
+/// Whether the question that stands on the card now is the one that was drawn when an answer was pressed: the same words and the same answers, in the same order. A box of a list
+/// that ticks things (`menu::tick`) that was ticked since is the same answer, and where the cursor stands is no part of the question.
+fn same_ask(drawn: &crate::menu::Menu, now: Option<&crate::menu::Menu>) -> bool {
+    let words = |label: &String| crate::menu::tick(label).map_or(label.as_str(), |(_, rest)| rest).to_string();
+    now.is_some_and(|now| {
+        drawn.question == now.question
+            && drawn.options.len() == now.options.len()
+            && drawn.options.iter().zip(&now.options).all(|(one, other)| words(one) == words(other))
+    })
+}
+
 /// The answers the agent offers, a row for each. What is being held for this agent is shown made, and the others step
 /// back.
 fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
@@ -1751,6 +1900,7 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
         let (quiet, primary) = (design::quiet(&theme), design::primary(&theme));
         let pill = pill.clone();
         let key = key.clone();
+        let drawn = menu.clone();
         crate::probe::named(
             div()
                 .id(("option", ix))
@@ -1766,7 +1916,16 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
                 .bg(if chosen { primary.fill } else if cursor { quiet.hover } else { quiet.fill })
                 .cursor_pointer()
                 .when(!chosen, |this| crate::controls::fade_fill_with_press(this, quiet.hover).active(move |style| style.bg(quiet.pressed)))
-                .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Answer(key.clone(), ix), cx))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    // A press is an answer to the question that was drawn. Where the card holds another one now (the agent asked again, or went on to its next) the press is let go of and
+                    // the card is drawn as it stands (`same_ask`): an answer is never given to a question that its giver did not see.
+                    let now = pill.read(cx).card.as_ref().filter(|card| card.agent.key == key).and_then(|card| card.menu.clone());
+                    if same_ask(&drawn, now.as_ref()) {
+                        emit(&pill, RailEvent::Answer(key.clone(), ix), cx);
+                    } else {
+                        pill.update(cx, |_, cx| cx.notify());
+                    }
+                })
                 // The key of the answer is a cap, as it is in the Thread's ask card: on the row's own ground, and on the primary's where the answer is held.
                 .child(match keycaps::answer_key(answers, ix) {
                     Some(text) => {
@@ -1961,6 +2120,8 @@ fn block_view(
         }
         Block::Stack => stack_view(&card.stack, pill, theme).into_any_element(),
         Block::Kids => kids_view(agent, pill, theme).into_any_element(),
+        // The model, what the session cost and what the turn did, behind the one row that opens them.
+        Block::Details(rows, open) => details::view(rows, *open, &agent.key, pill, theme).into_any_element(),
         // The command an ask wants to run: the box of the screen's lines (mono 11, sunken), its lines already cut by `rail::command_lines` (the box
         // never wraps a line) and counted as the screen's box is (`Block::height`).
         Block::Command(lines) => {
@@ -2410,8 +2571,8 @@ impl CardView {
                     .child(div().flex_none().w(px(design::SM)).h_full().bg(veil))
                     .child(div().flex_none().h_full().flex().items_center().bg(card).child(tools))
             }));
-        // Under it ONE line of facts: where it is, for how long, what its Thread runs on and, last, what the session cost, in the quiet ink with a dot between them
-        // (`chips::plan` says which of them stand in the card's inside). The head ends in the quiet rule, which is counted with it (`rail::head_height`).
+        // Under it ONE line of the place: where it is and for how long, in the quiet ink with a dot between them (`chips::plan` says which of them stand in the card's inside). What its
+        // Thread runs on and what the session cost are not here: they stand behind the row of the details. The head ends in the quiet rule, which is counted with it (`rail::head_height`).
         let inside = (CARD_WIDTH - 2.0 * (PAD + INSET)) as f32;
         div()
             .w_full()
@@ -2420,7 +2581,7 @@ impl CardView {
             .flex_col()
             .gap(px(rail::HEAD_GAP as f32))
             .child(line)
-            .children(rail::facts_line(agent).map(|facts| chips::line(&chips::plan(&facts, inside), theme)))
+            .children(rail::place_line(agent).map(|facts| chips::line(&chips::plan(&facts, inside), theme)))
             .child(head::rule(&theme).mt(px((rail::RULE_GAP - rail::HEAD_GAP) as f32)))
     }
 
@@ -2476,16 +2637,14 @@ impl CardView {
 
         let tools = rail::tools_of(agent);
         let caps = keycaps::caps_of(card, self.keyed);
-        // The button that shows the pane is the arrow out of a box, and its tip says what it shows: `Open in Thread` for a Thread's, `Open in Cursio` for a Terminal's. It has a
-        // second name for scripts, `rail-open-thread`. It is the quiet button of every row (`agent_row::action_button`, as the card over the Thread's field has it), written once.
+        // The button that shows the pane says what it shows, in words: `Open Thread` for a Thread that says what it runs on, and `Open` for a pane that does not, with the arrow out of a box before them
+        // (`open_button`), and its tip says where (`Open in Thread`, `Open in Cursio`). It has a second name for scripts, `rail-open-thread`. It is the one way from the card to the agent
+        // where the card cannot answer it (an answer that is long, a failure, a question that has no choice to click here), and so it is a word and not a picture.
         let open = {
-            let (pill, key) = (pill.clone(), key.clone());
-            let open = crate::probe::named(
-                agent_row::action_button("rail-open", agent_row::open_mark, rail::open_words(agent), None, theme),
-                || "rail-open".into(),
-            );
+            let open = crate::probe::named(open_button::open_button(agent, theme), || "rail-open".into());
             let open = if agent.how.is_some() { crate::probe::named(open, || "rail-open-thread".into()) } else { open };
-            open.on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Reveal(key.clone()), cx))
+            let agent = agent.clone();
+            open.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_thread(&agent, cx)))
         };
         let inside = match &card.pending {
             // An answer said to another computer is on its way, and cannot be taken back: it says so, and when it did
@@ -3904,6 +4063,25 @@ pub(super) fn card_can_clear(card: &Card) -> bool {
     }
 }
 
+/// What the field of a card is for, which is what its placeholder says: a reply to the agent, the person's own answer to a question that asks for words, or nothing yet because the
+/// agent asks the person to choose (words are no answer to a choice, `rail::words`, and the card says so before they are written and not after they are sent).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FieldFor {
+    Reply,
+    Own,
+    Choice,
+}
+
+fn field_for(card: &Card) -> FieldFor {
+    if replies::is_own_answer(card) {
+        FieldFor::Own
+    } else if !rail::words::typed_for(card.menu.as_ref(), None).go() {
+        FieldFor::Choice
+    } else {
+        FieldFor::Reply
+    }
+}
+
 fn card_can_reply(card: &Card) -> bool {
     card.agent.key.1 != crate::runs_inbox::ENTRY && !rail::tools_of(&card.agent).is_empty() && card.pending.is_none()
 }
@@ -3963,6 +4141,16 @@ mod tests {
     mod helpers_one_row;
     #[cfg(feature = "offscreen")]
     mod inside_look;
+    #[cfg(feature = "offscreen")]
+    mod scene;
+    #[cfg(feature = "offscreen")]
+    mod reply_kept;
+    #[cfg(feature = "offscreen")]
+    mod details_view;
+    #[cfg(feature = "offscreen")]
+    mod answers_view;
+    #[cfg(feature = "offscreen")]
+    mod card_matrix;
     mod plate_tone;
 
     fn agent(pane: u32, look: Look) -> Agent {
@@ -4376,9 +4564,11 @@ mod tests {
             window.render_frame(cx);
             assert!(crate::probe::centre("rail-card-pin").is_some(), "expected rail-card-pin control");
             assert!(crate::probe::centre("rail-card-mute").is_some(), "expected rail-card-mute control");
-            // MENDED to the new fact (build167_surfaces_strip_and_rail_card, s5): the session cost was a black chip named `rail-card-cost` in the
-            // strip of the limits; it is a word of the one quiet line of facts now (`rail-card-facts`), and the chip is gone.
-            assert!(crate::probe::centre("rail-card-facts").is_some(), "expected rail-card-facts control");
+            // MENDED to the new fact (build167_surfaces_strip_and_rail_card, s5, then the card that is about the answer): the session cost was a black chip named `rail-card-cost` in the
+            // strip of the limits, then a word of the one quiet line under the head (`rail-card-facts`); it is a line of the details now, behind the row that opens them, and this agent
+            // has no place to say, so it has no line under its head.
+            assert!(crate::probe::centre("rail-card-details").is_some(), "expected the row of the details");
+            assert!(crate::probe::centre("rail-card-facts").is_none(), "no place and no time: no line under the head");
             assert!(crate::probe::centre("rail-card-cost").is_none(), "the cost chip is gone");
             assert!(crate::probe::centre("rail-card-last-reply").is_some(), "expected rail-card-last-reply control");
 
@@ -4528,8 +4718,13 @@ mod tests {
                             "{name}: {tool:?} {at:?} in the foot under {reply:?}"
                         );
                         // MENDED to the new fact (build_rail_card_inside_one_look): a button of the foot is the quiet picture of a row's button (`agent_row::BUTTON`), in the middle of the
-                        // foot's height, where it was a box `FOOTER` high.
-                        assert!(is(at[3], f64::from(crate::agent_row::BUTTON)) && is(at[2], f64::from(crate::agent_row::BUTTON)), "{name}: {tool:?} is a picture of the row's button size: {at:?}");
+                        // foot's height, where it was a box `FOOTER` high. Then the card that is about the answer: Open has its words (`Open Thread`), so it is as high as the others and as
+                        // wide as its words need.
+                        assert!(is(at[3], f64::from(crate::agent_row::BUTTON)), "{name}: {tool:?} is as high as the row's button: {at:?}");
+                        assert!(
+                            if *tool == Tool::Open { at[2] >= crate::agent_row::BUTTON } else { is(at[2], f64::from(crate::agent_row::BUTTON)) },
+                            "{name}: {tool:?} is a picture of the row's button size, and Open has its words as well: {at:?}"
+                        );
                         assert!(is(at[1] + at[3] / 2.0 - (bottom(reply) + FOOT_GAP as f32 + FOOTER as f32 / 2.0), 0.0), "{name}: {tool:?} is in the middle of the foot: {at:?}");
                         edge = right(at);
                     }
@@ -4551,9 +4746,9 @@ mod tests {
                 assert_eq!(seen.has("rail-card-screen"), *name == "shell", "{name}");
                 assert_eq!(seen.has("rail-card-said"), *name == "said", "{name}");
                 assert_eq!(seen.has("rail-card-last-reply"), *name == "busy", "{name}");
-                // MENDED to the new fact (build167, s5; design21_rail_card_calm): the cost is a word of the facts line, and the chip it was is gone from every card; the
-                // line is under the head of every card that has a place, a time or a model to say (it was the one card that ran on a model).
-                assert_eq!(seen.has("rail-card-facts"), rail::facts_line(&card.agent).is_some(), "{name}");
+                // MENDED to the new fact (build167, s5; design21_rail_card_calm; then the card that is about the answer): the line under the head is where the agent is and for how long,
+                // on every card that has a place or a time to say; the model and the cost are no part of it (`rail::place_line`), and the chip the cost was is gone from every card.
+                assert_eq!(seen.has("rail-card-facts"), rail::place_line(&card.agent).is_some(), "{name}");
                 assert!(!seen.has("rail-card-cost"), "{name}");
             })
             .unwrap();

@@ -84,15 +84,16 @@ fn the_head_is_one_line_a_bare_mark_the_title_and_the_state_in_one_word(cx: &mut
 }
 
 #[gpui_kit::test]
-fn the_facts_are_one_quiet_line_with_the_cost_last_and_no_label(cx: &mut gpui_kit::TestAppContext) {
+fn the_line_under_the_head_is_the_place_and_the_model_and_the_cost_are_details(cx: &mut gpui_kit::TestAppContext) {
+    // REPLACES `the_facts_are_one_quiet_line_with_the_cost_last_and_no_label` (the card that is about the answer): the model and the cost chips stood in the line under the head, the cost
+    // last, and a window test said where each of them was. They are lines of the details now, behind the row that opens them, so that pin of how that line was laid out is gone.
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let card = plain_card(done_thread());
-    // The words: where, for how long, what it runs on, and the cost LAST, in the order of the line; a label (`Model`, `Cost`) is not part of it. A place in the line says each part.
+    // The words: the whole line still says where, for how long, what it runs on and the cost last, with no label; the head's line is the first two of them.
     let line = rail::facts_line(&card.agent).expect("a line of facts");
     assert_eq!(line.text(), "alpha \u{b7} 39s \u{b7} deepseek-official \u{b7} high \u{b7} $0.22");
-    assert_eq!(line.cost.as_deref(), Some("$0.22"));
-    assert!(!line.text().contains("Cost") && !line.text().contains("Model") && !line.text().contains("Folder"), "{}", line.text());
+    assert_eq!(rail::place_line(&card.agent).expect("a place").text(), "alpha \u{b7} 39s");
     let (handle, _view) = open_card(cx, &card);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(CARD_WIDTH as f32), px(rail::card_height(&card) as f32)));
@@ -101,20 +102,11 @@ fn the_facts_are_one_quiet_line_with_the_cost_last_and_no_label(cx: &mut gpui_ki
         let seen = drawn(
             window,
             cx,
-            &["rail-card", "rail-card-title", "rail-card-facts", "rail-card-fact-0", "rail-card-fact-1", "rail-card-fact-2", "rail-card-facts-cost"],
+            &["rail-card", "rail-card-facts", "rail-card-fact-0", "rail-card-fact-1", "rail-card-fact-2", "rail-card-facts-cost", "rail-card-details", "rail-card-detail-model"],
         );
-        let (title, facts, cost) = (seen.of("rail-card-title"), seen.of("rail-card-facts"), seen.of("rail-card-facts-cost"));
-        // MENDED to the new fact (build_rail_card_inside_one_look): ONE line of `FACTS` under the head with a place for each part (the model with its effort is ONE place), and the
-        // cost is the last of them, in the same line (it was a row of four chips, `CHIPS` high, each in a box of its own).
-        assert!(is(facts[3], rail::FACTS), "one line: {facts:?}");
-        assert!(facts[1] >= bottom(title) - 1.0, "under the head: {title:?} then {facts:?}");
-        assert!(f64::from(cost[3]) <= rail::FACTS + 0.5, "the cost is no taller than the line: {cost:?}");
-        let parts: Vec<[f32; 4]> = (0..3).map(|ix| seen.of(&format!("rail-card-fact-{ix}"))).collect();
-        assert!(!seen.has("rail-card-fact-3"), "the cost is its own name and not a fourth of the others: {:?}", seen.0.keys().collect::<Vec<_>>());
-        for pair in parts.windows(2) {
-            assert!(pair[0][0] < pair[1][0] && right(pair[0]) <= pair[1][0] + 0.5, "the facts are in the order of the line: {parts:?}");
-        }
-        assert!(right(parts[2]) <= cost[0] + 0.5 && right(cost) <= right(facts) + 0.5, "the cost is last: {parts:?} then {cost:?} in {facts:?}");
+        assert!(seen.has("rail-card-facts") && seen.has("rail-card-fact-0") && seen.has("rail-card-fact-1"), "the place and the time: {:?}", seen.0.keys().collect::<Vec<_>>());
+        assert!(!seen.has("rail-card-fact-2") && !seen.has("rail-card-facts-cost"), "no model and no cost under the head: {:?}", seen.0.keys().collect::<Vec<_>>());
+        assert!(seen.has("rail-card-details") && !seen.has("rail-card-detail-model"), "the details are a row that is shut: {:?}", seen.0.keys().collect::<Vec<_>>());
     })
     .unwrap();
     rail::clear_slot_controls();
@@ -182,9 +174,9 @@ fn the_send_is_a_round_disc_in_the_field_and_open_and_seen_are_quiet_pictures_in
         // key of `Seen` is a cap beside its picture, not a box round both.
         assert!(open[1] >= bottom(reply) + FOOT_GAP as f32 - 1.0 && check[1] >= bottom(reply) + FOOT_GAP as f32 - 1.0, "under the field: {reply:?} {open:?} {check:?}");
         assert!(check[0] >= right(open) - 0.5, "Open, then Seen: {open:?} {check:?}");
-        for (name, part) in [("open", open), ("seen", check)] {
-            assert!(is(part[2], f64::from(crate::agent_row::BUTTON)) && is(part[3], f64::from(crate::agent_row::BUTTON)), "{name} is a picture of the row's button size: {part:?}");
-        }
+        // MENDED to the new fact (the card that is about the answer): `Open` says where it goes in words, so it is as high as a picture of the row's button and as wide as its words need.
+        assert!(is(open[3], f64::from(crate::agent_row::BUTTON)) && open[2] > crate::agent_row::BUTTON, "open is the row's button height, with its words: {open:?}");
+        assert!(is(check[2], f64::from(crate::agent_row::BUTTON)) && is(check[3], f64::from(crate::agent_row::BUTTON)), "seen is a picture of the row's button size: {check:?}");
         assert!(key[0] >= right(check) - 0.5, "the cap of Seen is beside it, after it: {check:?} {key:?}");
     })
     .unwrap();
