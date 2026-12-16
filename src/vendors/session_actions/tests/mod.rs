@@ -1,6 +1,7 @@
 //! What a session can do (`vendors::session_actions`), by topic: the resolver from fixtures of agents that spoke in full, in part and not at all; the guard of the target; the way a
 //! message travels; the three things that are called voice. No test here reads a card's wording or a look: they hold what is concluded from what.
 
+mod native_record;
 mod resolve;
 mod target;
 mod voice;

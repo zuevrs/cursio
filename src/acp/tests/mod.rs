@@ -992,6 +992,7 @@ mod omp_bun_version;
 mod omp_redirect;
 mod omp_replay_failed;
 mod omp_secret_input;
+mod omp_live;
 mod omp_surface;
 mod omp_lease;
 mod hostile_results;

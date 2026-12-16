@@ -74,6 +74,9 @@ const MOST_IN_A_LINE: usize = 16 << 20;
 /// How long a client of the steering socket is given to send its line: `cursio acp` sends it the moment it connects.
 const STEER_LINE_WITHIN: Duration = Duration::from_secs(2);
 
+/// The voice call of Codex itself: the requests that begin or feed one are refused at both doors of the relay, and what a call would need is built only against a synthetic server in tests.
+mod live;
+
 // ---- WebSocket, the client's half --------------------------------------------------------------
 
 mod ws {
@@ -1248,6 +1251,13 @@ fn pump_with_steer(
             if trimmed.is_empty() {
                 continue;
             }
+            // A request for a voice call goes no further and is answered, so that the adapter does not wait for it (`live::shut`).
+            if let Some(answer) = live::shut(trimmed) {
+                if let Some(answer) = answer {
+                    let _ = knock.send(Incoming::Message(answer));
+                }
+                continue;
+            }
             let forwarded = note_client_line(&reader_active, trimmed, None);
             if out.send(&forwarded).is_err() {
                 break;
@@ -1284,6 +1294,14 @@ fn pump_with_steer(
                     let mut buf = io::BufReader::new((&stream).take(MOST_IN_A_LINE as u64 + 1));
                     let mut line = String::new();
                     if buf.read_line(&mut line).is_ok() && !line.trim().is_empty() && line.len() <= MOST_IN_A_LINE {
+                        // This door is for a steer: a request for a voice call that comes through it is answered and goes no further (`live::shut`).
+                        if let Some(answer) = live::shut(line.trim()) {
+                            if let Some(answer) = answer {
+                                let mut reply = reply_copy;
+                                let _ = reply.write_all(answer.as_bytes()).and_then(|()| reply.write_all(b"\n")).and_then(|()| reply.flush());
+                            }
+                            continue;
+                        }
                         let forwarded = note_client_line(&steer_active, line.trim(), Some(reply_copy));
                         let _ = steer_out.send(&forwarded);
                     }

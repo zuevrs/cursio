@@ -8,7 +8,7 @@
 //! on a confirmed answer places none.
 
 use super::{Ability, Block, Evidence};
-use crate::vendors::VendorId;
+use crate::vendors::{native_live, VendorId};
 
 /// Whether a spoken conversation can be held with this agent: its last visible reply of a turn is told apart from what it says on the way (`voice::turns::Agent`). The others are refused at the
 /// start and not pretended to be supported. The lookup of the conversation (`chat_ui::voice_agent_of`) is held to this by a test.
@@ -19,10 +19,25 @@ pub fn tells_its_reply_apart(card: VendorId) -> bool {
 /// The standing of the native call of this session. What was recorded of the three agents that were looked at: Claude Code's adapter ignores an audio block, Codex's adapter ignores the
 /// realtime methods of its server (2.13.0 and 2.16.0), and omp's `live_*` commands are not spoken by its bridge. A recorded refusal is not a word of the agent in this run, so it is `Recorded`.
 /// For any other agent nothing is known, and an unknown call is no call.
+///
+/// The answer is read from the one record of what was shown (`native_live`) and is `Confirmed` only where that record allows the call on this system: nothing stops the agent's surface for good and
+/// all six things are shown (what the vendor says of a client like ours and of the cost, the versions that were run, a component for the audio, a real microphone and speaker, a real account).
+/// Nothing is shown for any agent yet, so no agent is confirmed.
 pub(super) fn native_call(card: Option<VendorId>) -> Ability {
-    match card {
-        Some(VendorId::Claude | VendorId::Codex | VendorId::Omp) => Ability::Unsupported(Evidence::Recorded),
-        _ => Ability::Unknown,
+    native_call_on(card, std::env::consts::OS)
+}
+
+/// The same, for a named system: what the tests ask, so that each of them need not be run on three computers.
+pub(super) fn native_call_on(card: Option<VendorId>, os: &str) -> Ability {
+    native_call_from(card.and_then(|card| native_live::allowed(card, os)))
+}
+
+/// What the answer of the record is in the view of a session: a call that was looked at and is not allowed is a recorded refusal, one that is allowed is a recorded yes, and what nobody looked at is unknown.
+pub(super) fn native_call_from(allowed: Option<bool>) -> Ability {
+    match allowed {
+        Some(true) => Ability::Confirmed(Evidence::Recorded),
+        Some(false) => Ability::Unsupported(Evidence::Recorded),
+        None => Ability::Unknown,
     }
 }
 

@@ -1,0 +1,81 @@
+{
+  "_facts": {
+    "what": "what was read, in the open source of each agent, of the voice call that it has (a native call: the agent itself listens and speaks)",
+    "read": "2026-12-17, in source only: no account, key, microphone or server of a vendor was used, and no agent was started",
+    "keeps": "names and counts that a test compares with the code; nothing of the vendors' code or text, and no recording",
+    "moves": "a card that pins another adapter version, a bridge that audits another count of omp's commands, or a record that gains a showing, fails a test of vendors::native_live until what is read here is read again at the new version"
+  },
+  "codex": {
+    "read_at": "openai/codex main 23c81d22fd, 2026-12-16",
+    "adapter": {"package": "@agentclientprotocol/codex-acp", "pinned": "2.13.0", "read": "2.16.1 at its head; 2.13.0 and 2.16.0 earlier: it speaks none of the realtime methods"},
+    "interface": "experimental: a connection that did not say `experimentalApi` in `initialize` is refused every request of the family",
+    "requests": [
+      {"method": "thread/realtime/start", "spends": true},
+      {"method": "thread/realtime/appendAudio", "spends": true},
+      {"method": "thread/realtime/appendText", "spends": true},
+      {"method": "thread/realtime/appendSpeech", "spends": true},
+      {"method": "thread/realtime/stop", "spends": false},
+      {"method": "thread/realtime/list", "spends": false},
+      {"method": "thread/realtime/listVoices", "spends": false}
+    ],
+    "notifications": [
+      "thread/realtime/started",
+      "thread/realtime/itemAdded",
+      "thread/realtime/item/started",
+      "thread/realtime/item/transcript/delta",
+      "thread/realtime/item/completed",
+      "thread/realtime/transcript/delta",
+      "thread/realtime/transcript/done",
+      "thread/realtime/outputAudio/delta",
+      "thread/realtime/sdp",
+      "thread/realtime/error",
+      "thread/realtime/closed"
+    ],
+    "closed_reasons": ["requested", "transport_closed", "error", "history_recovery_required"],
+    "start_keys": [
+      "threadId",
+      "clientManagedHandoffs",
+      "delegationAckFiller",
+      "flushTranscriptTailOnSessionEnd",
+      "codexResponsesAsItems",
+      "codexResponseItemPrefix",
+      "codexResponseHandoffMode",
+      "backendReasoningStatus",
+      "codexResponseHandoffChannelPrefixes",
+      "model",
+      "outputModality",
+      "includeStartupContext",
+      "initialItems",
+      "realtimeStartInstructions",
+      "realtimeEndInstructions",
+      "prompt",
+      "realtimeSessionId",
+      "voiceSessionId",
+      "transport",
+      "version"
+    ],
+    "transports": {
+      "websocket": "the default when none is named; the server signs in with an API key, so it is billed by the token and not by the plan",
+      "webrtc": "the server makes the call with the sign-in that the Thread has and answers the offer in `thread/realtime/sdp`; the audio is carried by a component that only the vendor publishes",
+      "existingCall": "a call that a client made and negotiated itself"
+    },
+    "same_thread": "the start makes the connection that asked a listener of the Thread, and a request that the server makes (a permission) goes to every listener, so a call is put on a Thread only through the connection that owns it, on a server that is private to it",
+    "refusal": null,
+    "versions_run": []
+  },
+  "omp": {
+    "read_at": "omp 19.7.0 (the table that the bridge audits is of 19.4.8, and 19.7.0 has the same 78 commands)",
+    "commands": 78,
+    "live_commands": ["live_start", "live_connect", "live_mute", "live_stop"],
+    "live_frames": ["live_phase", "live_levels", "live_transcript", "live_end"],
+    "dictation_commands": ["dictation_start", "dictation_stop"],
+    "originator": "Codex Desktop",
+    "refusal": "presents_as_another_client"
+  },
+  "claude": {
+    "adapter": {"package": "@agentclientprotocol/claude-agent-acp", "pinned": "0.115.1", "read": "0.118.1 at its head: it advertises no audio and drops an audio block"},
+    "program_voice": "dictation into the prompt",
+    "vendor_call": "in the vendor's own apps; no interface that a client may use",
+    "refusal": "no_public_surface"
+  }
+}

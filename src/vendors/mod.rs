@@ -83,6 +83,8 @@ pub mod briefing_flag;
 pub mod windows;
 // What each agent can do in a Thread (plan, go back, model, effort, the ways to answer a permission, …) in one table keyed by the agent, with what shows each cell.
 pub mod thread_caps;
+// Whether the voice call of an agent itself may be offered: what stops it for good and the six things that must all be shown first (nothing is shown yet).
+pub mod native_live;
 #[cfg(test)]
 mod delivery_tests;
 #[cfg(test)]
