@@ -218,3 +218,85 @@ fn a_return_is_an_end_of_line_only_before_a_line_feed_and_one_that_ends_the_text
         assert_eq!(dragged(stopped, 0, 99).lines(), 0..=rows.len() - 1, "{stopped:?}");
     }
 }
+
+#[test]
+fn tabs_are_given_as_written_and_not_as_the_four_spaces_that_the_row_shows() {
+    let code = "fn a() {\n\tif b {\n\t\tc();\n\t}\n}\n";
+    assert_eq!(dragged(code, 0, 99).words(), "fn a() {\n\tif b {\n\t\tc();\n\t}\n}");
+    // A pick that begins inside the nest has the way in of its first line, and a tab inside a line and one at its end stay as they are.
+    assert_eq!(dragged(code, 2, 3).words(), "\t\tc();\n\t}");
+    assert_eq!(dragged("a\tb\t\nc", 0, 0).words(), "a\tb\t");
+}
+
+#[test]
+fn blank_lines_are_lines_of_the_pick_at_its_ends_as_well_as_inside_it() {
+    // Six lines: a blank one first and last, and one between the others.
+    let code = "\n\tif x {\n\n\t\ty();\n\t}\n\n";
+    assert_eq!(dragged(code, 0, 99).words(), "\n\tif x {\n\n\t\ty();\n\t}\n");
+    // A pick that begins on a blank line begins with its end of line, and one that ends on a blank line ends with it.
+    assert_eq!(dragged(code, 2, 3).words(), "\n\t\ty();");
+    assert_eq!(dragged(code, 4, 5).words(), "\t}\n");
+    // Blank lines in a row are one line each, and a line of blanks is not an empty one: what it holds is given.
+    assert_eq!(dragged("a\n\n\nb", 1, 2).words(), "\n");
+    assert_eq!(dragged("a\n\n\nb", 0, 3).words(), "a\n\n\nb");
+    assert_eq!(dragged("a\n \t \nb", 1, 1).words(), " \t ");
+}
+
+#[test]
+fn the_lines_that_are_written_stay_where_they_are_and_as_they_are_while_the_block_goes_on() {
+    let full = "fn a() {}\r\n\tfn b() {}\r\n\r\nfn d() {}\nfn e() {}\n";
+    let ended = rows_of(full, None);
+    // One `Growing` for the block, and a byte more of its text each time, as the block is drawn while an agent writes it.
+    let mut growing = Growing::unlit();
+    for end in 1..=full.len() {
+        let so_far = &full[..end];
+        growing.update(so_far);
+        let rows: Vec<String> = (0..growing.len()).filter_map(|at| growing.line(at)).map(|(text, _)| text.to_string()).collect();
+        let last = rows.len() - 1;
+        // The pick counts the rows that are drawn at this moment, and the rows that were finished are what they will be.
+        assert_eq!(dragged(so_far, 0, 99).lines(), 0..=last, "the lines after {so_far:?}");
+        assert_eq!(rows[..last], ended[..last], "the finished rows after {so_far:?}");
+        // So a pick of finished lines has the words that it has in the whole block, wherever its ends are.
+        for first in 0..last {
+            for to in first..last {
+                assert_eq!(dragged(so_far, first, to).words(), dragged(full, first, to).words(), "lines {first} to {to} after {so_far:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn ends_past_the_last_line_of_a_block_that_was_cut_back_are_its_last_line_and_the_lines_left_are_as_they_were() {
+    let long = "one\ntwo\nthree\nfour\nfive\n";
+    // The block is cut back to each number of its lines: the picks inside what is left say what they said, and no line of what is gone comes with them.
+    for kept in 1..=5 {
+        let cut: String = long.split_inclusive('\n').take(kept).collect();
+        for from in 0..kept {
+            for to in 0..kept {
+                assert_eq!(dragged(&cut, from, to).words(), dragged(long, from, to).words(), "lines {from} to {to} of {cut:?}");
+            }
+        }
+    }
+    // An end that was on a line that is gone is the last line that is left, whichever end it is, and the last line of nothing has no words.
+    let cut = "one\ntwo\nthree\n";
+    for (from, to) in [(4, 1), (1, 4), (3, 99)] {
+        let pick = dragged(cut, from, to);
+        assert_eq!(pick.lines().end(), &2, "from {from} to {to}");
+    }
+    assert_eq!((dragged(cut, 4, 1).lines(), dragged(cut, 4, 1).words()), (1..=2, "two\nthree".to_string()));
+    assert_eq!((dragged(cut, 4, 3).lines(), dragged(cut, 4, 3).words()), (2..=2, "three".to_string()));
+    assert_eq!(dragged("", 4, 1).words(), "");
+    // The rows of a block that was cut back are the lines that are left, and nothing of the longer text stays in them.
+    let mut growing = Growing::unlit();
+    growing.update(long);
+    growing.update(cut);
+    assert_eq!(growing.len(), 3);
+    assert_eq!(growing.len(), dragged(cut, 0, 99).lines().count());
+    // The same `Growing` given the text a byte shorter each time (a closing fence that was half written and is not part of the block any more) has the rows that the pick counts at every step.
+    let mut growing = Growing::unlit();
+    growing.update(long);
+    for end in (1..long.len()).rev() {
+        growing.update(&long[..end]);
+        assert_eq!(growing.len(), dragged(&long[..end], 0, 99).lines().count(), "after cutting back to {:?}", &long[..end]);
+    }
+}
