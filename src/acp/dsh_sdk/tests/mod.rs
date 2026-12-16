@@ -19,6 +19,7 @@ mod stop;
 mod turn;
 mod words;
 mod command_readers;
+mod late_attribution;
 mod late_state;
 mod modes_and_commands;
 mod own_turns;

@@ -279,6 +279,12 @@ pub(super) fn ended(data: &Value) -> Ended {
     Ended::Done(words_of(data))
 }
 
+/// The id that the server gave to a command: `execution.commandId` in the answer to its query, and `commandId` in the notice that its activity is over (`session.query.completed`), which the pages say correlates the two.
+/// A payload that has none says nothing, and the order of the queries is what tells which one an end is of.
+pub(super) fn command_id(data: &Value) -> Option<String> {
+    data.pointer("/execution/commandId").or_else(|| data.get("commandId")).and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_string)
+}
+
 /// The words that a command printed, where the payload has them: the payload itself where it is words, or a `message`, an `output`, a `text` or a `finalResponse`.
 pub(super) fn words_of(data: &Value) -> Option<String> {
     let words = data.as_str().or_else(|| ["message", "output", "text", "finalResponse"].iter().find_map(|key| text(data, key)))?.trim();

@@ -86,6 +86,9 @@ const INVALID_PARAMS: i64 = -32602;
 /// The most messages that wait for the server to open: past it a message is refused, so that a server that never opens does not fill the memory.
 const MOST_HELD: usize = 64;
 
+/// The most ids of answered commands that are kept (`DshSdkBridge::answered`): a bound, so that a Thread that runs for weeks does not grow without end.
+const MOST_ANSWERED: usize = 64;
+
 /// Whether this start line is the one of an agent whose card has an SDK route and says that it is on it (`dsh --profile sdk`).
 pub(crate) fn is_sdk_command(command: &[String]) -> bool {
     crate::vendors::acp_vendor(command, "", false).and_then(|card| card.acp_quirks.sdk_route()).is_some_and(|route| route.is_on(command))
@@ -202,6 +205,8 @@ struct Last {
     was_plan: Option<bool>,
     /// For a change of the permission preset, the preset that the Thread showed before it (none where it showed none), to put it back.
     was_preset: Option<Option<String>>,
+    /// The id that the server gave to the command (`commands::command_id`), where its answer or the notice of its end said it: what the server says later of another command is not news about this one (`query_over`).
+    command: Option<String>,
 }
 
 /// How a query ended, as the failure that the engine is answered with where it failed.
@@ -370,6 +375,9 @@ pub(crate) struct DshSdkBridge {
     jobs: HashSet<String>,
     /// The last query that was answered as done (`Last`).
     last_query: Option<Last>,
+    /// The ids that the server gave to the commands that are over, the newest last (`MOST_ANSWERED`). A command may end its activity long after its answer (a goal ends after its rounds): the notice that says so names the
+    /// command, and is not the end of a query that waits now.
+    answered: VecDeque<String>,
     /// This bridge was begun again after a Stop and has not told the engine that its server is open, or given up on (`OPEN`).
     restarted: bool,
 }
@@ -391,6 +399,7 @@ impl DshSdkBridge {
             asks: ask::Asks::default(),
             jobs: HashSet::new(),
             last_query: None,
+            answered: VecDeque::new(),
             restarted: false,
         }
     }
@@ -576,12 +585,13 @@ impl DshSdkBridge {
                 said.engine(Message::Response { id: engine_id, result: Err(failure) });
             }
             (Pending::Query(query), result) => {
+                let command = result.as_ref().ok().and_then(commands::command_id);
                 let outcome = match result {
                     Ok(answer) => outcome_of(commands::ended(&answer), &query),
                     // A server that has no such method (an older dsh) or that refuses it says so in its own words, after the command's name.
                     Err(failure) => Err(Failure { message: failure_words(&query, &failure.said()), ..failure }),
                 };
-                self.finish_query(query, outcome, said);
+                self.finish_query(query, outcome, command, said);
             }
             (Pending::Shutdown, _) => {}
         }
@@ -672,9 +682,11 @@ impl DshSdkBridge {
     }
 
     /// A query is over, with how it ended. A command that ended well answers the prompt that carried it (and says what it printed where that has no row of its own, `commands::says_words`); one that failed gives the
-    /// engine the failure, which the Thread shows. A change of the mode that went through is the mode now, and one that failed leaves it as it was. The words of a refusal that the server gave are its own.
-    fn finish_query(&mut self, query: Query, outcome: Result<Option<String>, Failure>, said: &mut Said) {
+    /// engine the failure, which the Thread shows. A change of the mode that went through is the mode now, and one that failed leaves it as it was. The words of a refusal that the server gave are its own. `command` is the
+    /// id that the server gave to the command, where what ended the query said it.
+    fn finish_query(&mut self, query: Query, outcome: Result<Option<String>, Failure>, command: Option<String>, said: &mut Said) {
         let session = self.session.clone().unwrap_or_default();
+        self.remember_command(command.as_deref());
         match (query, outcome) {
             (Query::Command { engine_id, name }, Ok(words)) => {
                 let words = words.filter(|_| commands::says_words(name));
@@ -682,7 +694,7 @@ impl DshSdkBridge {
                 if let Some(words) = words {
                     said.note(&session, words);
                 }
-                self.last_query = Some(Last { name, was_plan: None, was_preset: None });
+                self.last_query = Some(Last { name, was_plan: None, was_preset: None, command });
                 let mut answer = json!({"stopReason": "end_turn"});
                 // A command that ended with no word of its own is not yet one that was answered with nothing where its effect is an event, which may come after this answer: the engine is told which updates it waits for.
                 if !spoke && let Some(kinds) = commands::effect_updates(name) {
@@ -692,17 +704,17 @@ impl DshSdkBridge {
             }
             (Query::Command { engine_id, .. } | Query::Mode { engine_id, .. } | Query::Preset { engine_id, .. } | Query::Goal { engine_id }, Err(failure)) => said.engine(Message::Response { id: engine_id, result: Err(failure) }),
             (Query::Mode { engine_id, plan, was, options }, Ok(_)) => {
-                self.last_query = Some(Last { name: "plan", was_plan: Some(was), was_preset: None });
+                self.last_query = Some(Last { name: "plan", was_plan: Some(was), was_preset: None, command });
                 self.tracker.plan = plan;
                 said.engine(Message::Response { id: engine_id, result: Ok(if options { commands::options_answer(plan, self.tracker.preset.as_deref()) } else { json!({}) }) });
             }
             (Query::Preset { engine_id, preset }, Ok(_)) => {
                 let was = self.tracker.preset.replace(preset);
-                self.last_query = Some(Last { name: "permission", was_plan: None, was_preset: Some(was) });
+                self.last_query = Some(Last { name: "permission", was_plan: None, was_preset: Some(was), command });
                 said.engine(Message::Response { id: engine_id, result: Ok(commands::options_answer(self.tracker.plan, self.tracker.preset.as_deref())) });
             }
             (Query::Goal { engine_id }, Ok(_)) => {
-                self.last_query = Some(Last { name: "goal", was_plan: None, was_preset: None });
+                self.last_query = Some(Last { name: "goal", was_plan: None, was_preset: None, command });
                 said.engine(Message::Response { id: engine_id, result: Ok(json!({})) });
             }
             (Query::Again, Err(failure)) => {
@@ -716,14 +728,21 @@ impl DshSdkBridge {
     }
 
     /// A command is over by what the server says of it (`session.query.completed`, the event `command/done`): the oldest query that waits is the one. Where none waits, its answer came already, and what is said now is news
-    /// only when it is a failure: the command did not take after all, which the Thread says, and a change of the mode is put back.
-    fn query_over(&mut self, session: &str, ended: commands::Ended, said: &mut Said) {
-        let oldest = self.pending.iter().filter(|(_, what)| matches!(what, Pending::Query(_))).map(|(id, _)| *id).min();
+    /// only when it is a failure: the command did not take after all, which the Thread says, and a change of the mode is put back. `command` is the id that the server gave to the command, where it says one: the end of a
+    /// command whose answer came already (a goal ends after its rounds, long after it was set) is no end of a query that waits now, and the end of one command is no news of the query that was answered last, where that is another.
+    fn query_over(&mut self, session: &str, ended: commands::Ended, command: Option<&str>, said: &mut Said) {
+        let answered = command.is_some_and(|command| self.answered.iter().any(|known| known == command));
+        let oldest = if answered { None } else { self.pending.iter().filter(|(_, what)| matches!(what, Pending::Query(_))).map(|(id, _)| *id).min() };
         if let Some(id) = oldest {
             if let Some(Pending::Query(query)) = self.pending.remove(&id) {
                 let outcome = outcome_of(ended, &query);
-                self.finish_query(query, outcome, said);
+                self.finish_query(query, outcome, command.map(str::to_string), said);
             }
+            return;
+        }
+        if let (Some(command), Some(last)) = (command, self.last_query.as_ref())
+            && last.command.as_deref().is_some_and(|own| own != command)
+        {
             return;
         }
         let Some(last) = self.last_query.take() else { return };
@@ -738,6 +757,18 @@ impl DshSdkBridge {
                 said.update(session, commands::options_update(self.tracker.plan, self.tracker.preset.as_deref()));
             }
         }
+    }
+
+    /// A command that the server gave this id is over for the query that waited for it: what is said of the id later is the end of a command that was answered (`query_over`). Kept up to `MOST_ANSWERED`, the oldest let go.
+    fn remember_command(&mut self, command: Option<&str>) {
+        let Some(command) = command else { return };
+        if self.answered.iter().any(|known| known == command) {
+            return;
+        }
+        if self.answered.len() >= MOST_ANSWERED {
+            self.answered.pop_front();
+        }
+        self.answered.push_back(command.to_string());
     }
 
     /// What waited for the server to open is answered with the failure, each request that was held, and dropped. How many were answered.
@@ -969,7 +1000,8 @@ impl DshSdkBridge {
         let Some(session) = self.session.clone() else { return };
         match method {
             wire::EVENT => self.event(&session, params, said),
-            wire::STATUS => {
+            // The server says the status of every agent of the runtime, a helper's too: a helper that goes idle is no end of the Thread's turn. A status that names no session is the Thread's, as a notice of the end of a command is.
+            wire::STATUS if text(params, "sessionId").is_none_or(|who| who == session) => {
                 // The agent is quiet while a message that a step read is still waiting to be answered: the turn is over, though no `turn/end` came to say so.
                 if text(params, "status") == Some("idle") && self.prompts.front().is_some_and(|prompt| prompt.read) {
                     self.turn_over(&session, Over::Done, said);
@@ -992,7 +1024,7 @@ impl DshSdkBridge {
             }
             // The end of a query of the Thread's own session (a notice of another's is not what waits here, and falls to the arm below).
             wire::QUERY_COMPLETED if text(params, "sessionId").is_none_or(|who| who == session) => {
-                self.query_over(&session, commands::ended(params), said);
+                self.query_over(&session, commands::ended(params), commands::command_id(params).as_deref(), said);
             }
             // A notice that this build does not know is left alone.
             _ => {}
@@ -1028,7 +1060,7 @@ impl DshSdkBridge {
     fn marked(&mut self, session: &str, mark: Mark, said: &mut Said) {
         match mark {
             Mark::TurnOver(over) => self.turn_over(session, over, said),
-            Mark::CommandDone(ended) => self.query_over(session, ended, said),
+            Mark::CommandDone(ended) => self.query_over(session, ended, None, said),
             Mark::Read { id, said: words, person } => self.read(session, id.as_deref(), words.as_deref(), person, said),
             Mark::JobOpened(id) => {
                 if let Some(id) = id {
