@@ -51,6 +51,10 @@ const RESUME: &str = "_cursio/dsh_sdk_resume";
 pub(super) const RESTARTING: &str = "_cursio/dsh_sdk_restarting";
 pub(super) const OPEN: &str = "_cursio/dsh_sdk_open";
 
+/// The key of the answer to a prompt that a command ended well with no word of its own, by which the bridge says that the effect of the command comes as updates and may come after this answer, and which kinds of update
+/// they are (`commands::effect_updates`). The engine does not say that the agent answered nothing to the command until they have had a moment to come (`engine/late_state.rs`); an answer without the key is read as it always was.
+pub(super) const STATE_FOLLOWS: &str = "stateFollows";
+
 /// The notice that carries one line for the server through the channel that the engine's lines go by. What the reader of the bridge has to say to the server (the request that opens a session, the
 /// answer to a decision, a refusal) is said to the writer, which is the thread that holds the server's input, and every line that the writer is given is first read as one of the engine's: a request
 /// that the bridge makes of the server (`initialize`, `session/resume`) would be read as the engine's own, so each is carried in this notice and the writer sends what is in it as it is.
@@ -673,11 +677,18 @@ impl DshSdkBridge {
         let session = self.session.clone().unwrap_or_default();
         match (query, outcome) {
             (Query::Command { engine_id, name }, Ok(words)) => {
-                if let Some(words) = words.filter(|_| commands::says_words(name)) {
+                let words = words.filter(|_| commands::says_words(name));
+                let spoke = words.is_some();
+                if let Some(words) = words {
                     said.note(&session, words);
                 }
                 self.last_query = Some(Last { name, was_plan: None, was_preset: None });
-                said.engine(Message::Response { id: engine_id, result: Ok(json!({"stopReason": "end_turn"})) });
+                let mut answer = json!({"stopReason": "end_turn"});
+                // A command that ended with no word of its own is not yet one that was answered with nothing where its effect is an event, which may come after this answer: the engine is told which updates it waits for.
+                if !spoke && let Some(kinds) = commands::effect_updates(name) {
+                    answer[STATE_FOLLOWS] = json!(kinds);
+                }
+                said.engine(Message::Response { id: engine_id, result: Ok(answer) });
             }
             (Query::Command { engine_id, .. } | Query::Mode { engine_id, .. } | Query::Preset { engine_id, .. } | Query::Goal { engine_id }, Err(failure)) => said.engine(Message::Response { id: engine_id, result: Err(failure) }),
             (Query::Mode { engine_id, plan, was, options }, Ok(_)) => {

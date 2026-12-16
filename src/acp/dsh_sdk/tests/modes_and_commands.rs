@@ -293,7 +293,8 @@ fn a_command_that_the_server_answers_and_then_says_failed_ends_well_and_is_then_
     let (mut rig, session) = open_rig(Server::new());
     rig.forget();
     rig.engine(&prompt_request(3, &session, "/permission strict"));
-    assert_eq!(rig.response_to(3), Some(Ok(end_turn())), "the answer ended the command: {:?}", rig.told);
+    // Mended to the new fact: a `/permission` that ended with no words of its own names the update that is its effect (`stateFollows`), for dsh may say it after the answer (`late_state.rs`).
+    assert_eq!(rig.response_to(3), Some(Ok(json!({"stopReason": "end_turn", "stateFollows": ["config_option_update"]}))), "the answer ended the command: {:?}", rig.told);
     // The notice of the end comes after the answer, with no session named: it is this Thread's, as a notice that names no other is.
     let late = server_notice("session.query.completed", json!({"error": "no such preset"}));
     rig.server_says(&late);

@@ -126,6 +126,7 @@ impl Engine {
             || !self.helper_stops.is_empty()
             || self.spinner
             || self.restarting.is_some()
+            || self.late_state.is_some()
     }
 }
 

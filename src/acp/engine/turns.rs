@@ -128,6 +128,8 @@ impl Engine {
             return self.hold_for_room(prompt, announce, full, out);
         }
         self.room_over(out);
+        // A command that the agent answered with nothing and whose effect was waited for is let go of by a message that goes on from it (`late_state.rs`).
+        self.late_over();
         // A card that asks to go on with a plan is of the Thread at rest: a turn that begins, whatever began it, puts it away (`plan_file`).
         self.plan_file_over(out);
         // The person's own instructions go before the words of the first turn of an agent that was not told them in its system prompt (`paragraph.rs`).
@@ -274,7 +276,7 @@ impl Engine {
             return;
         };
         if answered_nothing && let Some(command) = self.turn_command.clone() {
-            self.said_nothing_to(&command, out);
+            self.answered_nothing_to(&command, &result, out);
         }
         self.turn_ended(result, out);
     }
@@ -282,7 +284,7 @@ impl Engine {
     /// The agent ended a turn that began with its command, `/context`, and sent no word, thought or call: the Thread has the person's line and the end of the turn and would say nothing of the line itself, so one quiet
     /// note says it, in the agent's name and with the command as it was typed (Grok answers `/context` in a few milliseconds with an end and no frame). A turn that is not a command ends as it always did, and a
     /// `/compact` says its own end (`shut_compaction`).
-    fn said_nothing_to(&mut self, command: &str, out: &mut Vec<Out>) {
+    pub(super) fn said_nothing_to(&mut self, command: &str, out: &mut Vec<Out>) {
         let who = if self.who.trim().is_empty() { "The agent" } else { self.who.trim() };
         let words = format!("{who} answered nothing to /{command}");
         self.window(out, chat::Event::Note { text: words.clone(), bad: false });
@@ -1457,6 +1459,7 @@ impl Engine {
         self.preparing_tick(out);
         self.printing_tick(out);
         self.restart_tick(out);
+        self.late_tick(out);
         match self.phase {
             // An agent whose card says that its first start is long, and whose program is there and shows signs of life, is not given up on at the card's number (`start_goes_on`).
             Phase::Init(_) if self.start_given_up() => {

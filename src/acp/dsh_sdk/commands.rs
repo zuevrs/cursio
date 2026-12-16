@@ -290,3 +290,14 @@ pub(super) fn words_of(data: &Value) -> Option<String> {
 pub(super) fn says_words(name: &str) -> bool {
     matches!(name, "permission" | "goal")
 }
+
+/// The kinds of update by which the Thread is told what a typed command did, for the commands whose effect dsh says as an event of its own (`goal/change`, `permission/preset`) and not in the words of its answer: the goal's
+/// line, and the options that hold the preset. The event may come after the answer to the command, so the answer names these kinds (`finish_query`) and the engine does not call it empty until they have had a moment to come
+/// (`engine/late_state.rs`). A kind is named only where no other command's event makes it: a note is not (a change of any state has one), nor is the mode, which `plan/mode` tells as `current_mode_update`.
+pub(super) fn effect_updates(name: &str) -> Option<&'static [&'static str]> {
+    match name {
+        "goal" => Some(&["goal_updated"]),
+        "permission" => Some(&["config_option_update"]),
+        _ => None,
+    }
+}

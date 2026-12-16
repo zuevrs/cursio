@@ -19,6 +19,8 @@ mod helper_card;
 mod plan_card;
 // The permission presets and the buttons of the goal's line: the control that the engine builds, and what a pick or a press asks of dsh.
 mod permissions_and_goal;
+// A command whose effect dsh tells as an event, before its answer or after it: the Thread says that dsh answered nothing only where nothing came.
+mod late_state;
 // What woke the agent (a helper that settled, a job that ended), and the words of the calls about helpers.
 mod signals;
 // The second start after a Stop: said when it begins, and said again when the new server does not open within what a first start is given.

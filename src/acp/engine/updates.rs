@@ -243,6 +243,8 @@ impl Engine {
         if self.swallows(update) {
             return;
         }
+        // What the agent says of the effect of a command that it answered with nothing ends the wait for it (`late_state.rs`).
+        self.late_heard(params, update);
         if self.is_replaying()
             && let Some(total) = params
                 .get("total")

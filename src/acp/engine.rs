@@ -97,6 +97,8 @@ mod mode_asks;
 mod undone;
 // `Restart agent`: the agent is begun again in the same conversation, with the tool servers that are current (`chat::Input::RestartAgent`).
 mod restart;
+// A command that dsh answered with nothing and whose effect it tells a moment later (`/goal`, `/permission`): the note that it answered nothing waits for the effect.
+mod late_state;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -108,6 +110,8 @@ pub(super) use self::asks::MOST_WAITING_ASKS;
 pub(super) use self::retry::Pace;
 #[cfg(test)]
 pub(super) use self::keep::{END_WITHIN, gate};
+#[cfg(test)]
+pub(super) use self::late_state::GRACE;
 #[cfg(test)]
 pub(super) use self::instructions::{Watch, instruction_words};
 #[cfg(test)]
@@ -1356,6 +1360,8 @@ pub struct Engine {
     reconnect: reconnect::Reconnect,
     /// Whether the last list of commands, and the last list of options, that the agent said had nothing in it and was held (`list_holds.rs`).
     list_doubts: list_holds::Doubts,
+    /// A command that the agent answered with nothing and whose effect it tells after its answer, and the wait for it (`late_state.rs`).
+    late_state: Option<late_state::Late>,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -1566,6 +1572,7 @@ impl Engine {
             guard: waits::Guard::default(),
             reconnect: reconnect::Reconnect::default(),
             list_doubts: list_holds::Doubts::default(),
+            late_state: None,
         };
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());
