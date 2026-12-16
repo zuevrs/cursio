@@ -10,6 +10,7 @@
 //! the Thread tells the window of) and the drawing (`given`) take that one decision.
 
 use super::issue_chip::{self, Ref};
+use crate::graphemes;
 use gpui_kit::SharedString;
 use markdown::mdast::Node;
 use markdown::{ParseOptions, to_mdast};
@@ -44,20 +45,31 @@ fn is_repo_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
 }
 
-/// Whether a reference may begin right after `before`: at the start, after a blank, or after a mark that opens (a bracket, a quote, emphasis).
-/// Anything else is the end of a longer word, a path, an address or an e-mail's name.
+/// The marks that open and close emphasis. Inside a word (`snake_case_owner/repo#1`, `owner/repo#1*x`) they are no emphasis, but the link that a reference is written as has a bracket
+/// where a letter or a digit stood, and a mark that touches a bracket may pair with the marks round it: so a reference does not begin or end next to a mark that a letter or a digit
+/// is on the other side of.
+const EMPHASIS: [char; 3] = ['*', '_', '~'];
+
+/// Whether a reference may begin right after `before`: at the start, after a blank, or after a mark that opens (a bracket, a quote, emphasis, but not a mark of emphasis that
+/// stands inside a word). Anything else is the end of a longer word, a path, an address or an e-mail's name.
 fn starts_here(before: &str) -> bool {
-    before.chars().next_back().is_none_or(|last| last.is_whitespace() || matches!(last, '(' | '[' | '{' | '"' | '\'' | '*' | '_' | '~' | '\u{201c}' | '\u{2018}' | '\u{ab}'))
+    match before.chars().next_back() {
+        None => true,
+        Some(last) if last.is_whitespace() => true,
+        Some('*' | '_' | '~') => !before.trim_end_matches(EMPHASIS).ends_with(char::is_alphanumeric),
+        Some(last) => matches!(last, '(' | '[' | '{' | '"' | '\'' | '\u{201c}' | '\u{2018}' | '\u{ab}'),
+    }
 }
 
 /// Whether a reference may end right before `after`: at the end, before a blank or a mark that closes or a stop that ends a sentence. Not before a
-/// letter or a digit (the number goes on), a mark that goes on in an address or a path (`/`, `-`, `_`, `#`, `@`), or a stop that a word goes on after
-/// (`#12.5`, `#12.rs`).
+/// letter or a digit (the number goes on), a mark that goes on in an address or a path (`/`, `-`, `_`, `#`, `@`), a stop that a word goes on after
+/// (`#12.5`, `#12.rs`), or a mark of emphasis that a letter or a digit follows (`#12*x`).
 fn ends_here(after: &str) -> bool {
     let mut chars = after.chars();
     match chars.next() {
         None => true,
         Some('.') => chars.next().is_none_or(|next| !next.is_alphanumeric() && next != '_'),
+        Some('*' | '~') => !after.trim_start_matches(EMPHASIS).starts_with(char::is_alphanumeric),
         Some(next) => !(next.is_alphanumeric() || matches!(next, '/' | '-' | '_' | '#' | '@' | '\\')),
     }
 }
@@ -73,7 +85,8 @@ fn candidates(text: &str) -> Vec<(Range<usize>, Ref)> {
         from = hash + 1;
         let digits = bytes[hash + 1..].iter().take_while(|byte| byte.is_ascii_digit()).count();
         let end = hash + 1 + digits;
-        if digits == 0 || digits > MOST_DIGITS || !ends_here(&text[end..]) {
+        // A mark that joins the last digit (an accent, a joiner, a keycap) is a part of it: the link would tear the cluster in two.
+        if digits == 0 || digits > MOST_DIGITS || !ends_here(&text[end..]) || !graphemes::is_edge(text, end) {
             continue;
         }
         let mut repo_at = hash;
@@ -493,3 +506,5 @@ mod tests {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod boundary_tests;
