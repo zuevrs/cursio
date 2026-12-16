@@ -203,6 +203,7 @@ impl Workspace {
             in_front: true,
             extras,
             reported_attention: 0,
+            next_walk: Default::default(),
             layout: Layout::default(),
             surface: std::cell::Cell::new(one_surface::Surface::GROUND),
             drag: None,

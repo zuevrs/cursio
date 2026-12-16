@@ -193,6 +193,37 @@ fn come_in(rows: &mut [Row], now: Vec<Row>) {
     }
 }
 
+/// What the quick look waits for before it begins: nothing, and a test that holds it (`hold_the_look`) presses a key in the moment between the window's coming back and the Mac's answer, which
+/// is otherwise a few thousandths of a second that nothing can be done in on purpose.
+#[cfg(not(all(test, feature = "offscreen")))]
+fn the_look_may_begin() -> std::future::Ready<()> {
+    std::future::ready(())
+}
+
+// The barrier that the next look of this test's thread waits at, until the test lets go of it (`hold_the_look`).
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    static LOOK_HELD: std::cell::RefCell<Option<futures::channel::oneshot::Receiver<()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The next quick look of this thread waits until the sender that is given has sent, or has been dropped. The look takes the barrier when it begins, so it is set before the window comes back.
+#[cfg(all(test, feature = "offscreen"))]
+fn hold_the_look() -> futures::channel::oneshot::Sender<()> {
+    let (let_go, held) = futures::channel::oneshot::channel();
+    LOOK_HELD.with(|barrier| *barrier.borrow_mut() = Some(held));
+    let_go
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+fn the_look_may_begin() -> impl std::future::Future<Output = ()> {
+    let held = LOOK_HELD.with(|barrier| barrier.borrow_mut().take());
+    async move {
+        if let Some(held) = held {
+            let _ = held.await;
+        }
+    }
+}
+
 /// The quick look at the programs of this Mac (`firstrun::rows`), or the agents that a test said it has.
 fn quick_look() -> Vec<Row> {
     #[cfg(all(test, feature = "offscreen"))]
@@ -469,13 +500,6 @@ impl WelcomeView {
         }
         let mut view = Self::with(theme, Facts::here(), window, cx);
         view.ask(cx);
-        // Back from a terminal or a browser, where an agent may have been put in from the link of its row, the Mac is looked at again.
-        cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() {
-                this.back_in_front(cx);
-            }
-        })
-        .detach();
         view
     }
 
@@ -510,6 +534,14 @@ impl WelcomeView {
             folders: Folders::new(),
         };
         window.focus(&view.focus, cx);
+        // Back from a terminal or a browser, where an agent may have been put in from the link of its row, the Mac is looked at again. A card is given its facts and looks at nothing until then
+        // (`worth_another_look`), so a test that opens one over its own rows is moved by the window's coming back as a person's card is.
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.back_in_front(cx);
+            }
+        })
+        .detach();
         view
     }
 
@@ -585,9 +617,15 @@ impl WelcomeView {
         if !worth_another_look(&self.rows, self.asking, self.asked_at.elapsed()) {
             return;
         }
-        // The look begins now: a window that is switched to again while it goes on does not begin another.
+        // The look begins now, and from now the card is asking (`ask` says so again when it asks the programs). A Continue that is pressed before the Mac has answered waits for the answer
+        // (`press_continue`) and does not set up the agents by the rows of the look before it, which are the ones that did not have the agent that was just put in; and a window that is switched to
+        // again while the look goes on does not begin another.
+        self.asking = true;
         self.asked_at = Instant::now();
+        cx.notify();
+        let may_begin = the_look_may_begin();
         self._again = Some(cx.spawn(async move |this, cx| {
+            may_begin.await;
             let now = cx.background_executor().spawn(async { quick_look() }).await;
             let _ = this.update(cx, |this, cx| {
                 come_in(&mut this.rows, now);

@@ -871,8 +871,12 @@ impl Workspace {
     /// Goes to the next pane that wants a look: the most pressing first, of two alike the one that has waited longest, and of two that have waited alike the nearest after the tab in
     /// front: the one place where the order of agents (`activity::rank`) gives way to where the person is, since a key that goes round has a front and a list has none. The pane it
     /// goes to keeps its ring until the person has had it in front for a second (`settle_seen`), so that a key pressed again at once goes on to the next and leaves this one to be looked at.
+    /// Pressed again and again, of what is as pressing it goes to each pane before it goes to one twice (`next_walk`).
     pub fn next_attention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(id) = self.next_wanted(cx) {
+        let front = self.tabs.get(self.active).map(|tab| tab.focused);
+        let wants = self.wanting(cx);
+        let chosen = self.next_walk.goes_to(front, &wants, Instant::now());
+        if let Some(id) = chosen {
             let rang = self.panes.get(&id).is_some_and(|pane| pane.attention);
             self.reveal(id, window, cx);
             if rang && let Some(pane) = self.panes.get_mut(&id) {
@@ -883,36 +887,36 @@ impl Workspace {
         }
     }
 
-    /// The pane that `next_attention` goes to, or None where no pane wants a look (and in a window with no tab): the palette lists the row only where there is one.
-    pub(super) fn next_wanted(&self, cx: &gpui_kit::App) -> Option<PaneId> {
+    /// Every pane that wants a look and what it wants, in the order that the key meets them: the tabs after the one in front, round to it, which comes last, and then the parked panes. The pane
+    /// in front, which the person is looking at, is among them where it wants one: it is never the answer, and the walk of the key reads it to know what is still asked. Nothing in a window with no tab.
+    fn wanting(&self, cx: &gpui_kit::App) -> Vec<(PaneId, needs_order::Want)> {
         let count = self.tabs.len();
+        let mut found = Vec::new();
         if count == 0 {
-            return None;
+            return found;
         }
-        let mut best: Option<(needs_order::Want, PaneId)> = None;
-        // Starting after this tab, round to this one, which comes last.
         for step in 1..=count {
             let ix = (self.active + step) % count;
             for id in self.float.panes(&self.tabs[ix]) {
-                // The pane in front, which the user is looking at, is not
-                // what is wanted; another pane of its tab may be.
-                if ix == self.active && id == self.tabs[ix].focused {
-                    continue;
+                if let Some(want) = self.wants(id, step, cx) {
+                    found.push((id, want));
                 }
-                if let Some(want) = self.wants(id, step, cx)
-                    && best.is_none_or(|(most, _)| want.order() < most.order()) {
-                        best = Some((want, id));
-                    }
             }
         }
         // The parked panes come after every tab: a card that asks is as pressing as a pane that does, and is dealt into the tab in front.
-        for id in self.parked_panes.clone() {
-            if let Some(want) = self.wants(id, count + 1, cx)
-                && best.is_none_or(|(most, _)| want.order() < most.order()) {
-                    best = Some((want, id));
-                }
+        for id in self.parked_panes.iter().copied() {
+            if let Some(want) = self.wants(id, count + 1, cx) {
+                found.push((id, want));
+            }
         }
-        best.map(|(_, id)| id)
+        found
+    }
+
+    /// The pane that `next_attention` goes to when it has no memory of where it went (its first press), or None where no pane wants a look (and in a window with no tab): the palette lists the row
+    /// only where there is one. The pane in front, which the user is looking at, is not what is wanted; another pane of its tab may be.
+    pub(super) fn next_wanted(&self, cx: &gpui_kit::App) -> Option<PaneId> {
+        let front = self.tabs.get(self.active).map(|tab| tab.focused);
+        self.wanting(cx).into_iter().filter(|(id, _)| Some(*id) != front).min_by_key(|(_, want)| want.order()).map(|(id, _)| id)
     }
 
     /// What the person looks at counts as seen once the pane has been in front, in a window that is in front, for as long as `needs_order::seen_after` says: a pane that is only passed

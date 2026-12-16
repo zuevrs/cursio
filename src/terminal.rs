@@ -2270,6 +2270,12 @@ impl Terminal {
         self.running_since = Instant::now().checked_sub(ago);
     }
 
+    /// A test makes an agent that has been as its status says it is for `ago`, as one is that asked a while back (the time is a real one, and no window test waits for it).
+    #[cfg(test)]
+    pub(crate) fn status_began_ago(&mut self, ago: Duration) {
+        self.status_since = Instant::now().checked_sub(ago);
+    }
+
     fn apply_process(&mut self, process: String, cwd: Option<String>, cx: &mut Context<Self>) {
         // An agent that moves its own process has said where its session is filed, and nothing of where the pane is (`across::folder_while_agent`).
         let cwd = self.folder_while_agent(&process, cwd.map(PathBuf::from));

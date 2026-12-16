@@ -2095,6 +2095,8 @@ mod float_next_corner_tests;
 mod lead_pane;
 // What wants the person, in the order it is taken: the longest wait first; a finish nobody looked at is news for a day; a pane looked at for a second is seen.
 mod needs_order;
+// The key to the next pane that wants a look, pressed again and again: each of what is as pressing is gone to before one is gone to twice.
+mod next_walk;
 // A Thread that was opened a moment ago is saved by its start line before its program says a word, and a restart begins it again as a Thread (`saved_agent_for`).
 #[cfg(all(test, feature = "offscreen"))]
 mod saved_at_once_tests;
@@ -3279,6 +3281,8 @@ pub struct Workspace {
     extras: Extras,
     /// How many panes here were last said to be asking for attention.
     reported_attention: usize,
+    /// Where the last run of presses of the key to the next pane that wants a look has been (`next_walk.rs`).
+    next_walk: next_walk::Walk,
     /// The panes whose finish was told to the system and has not been looked at since: the next finish of one of them is marked but not told again (`attend`).
     finish_told: HashSet<PaneId>,
     /// What was told of the ends of each Manager's helpers since the person last looked: the notice of the ends that came together is made from it (`helper_notice.rs`).
