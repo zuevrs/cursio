@@ -247,6 +247,8 @@ mod not_open;
 mod footer_card_theme;
 mod reading_place;
 mod reading_place_told_again;
+// Where a Thread was read is gone back to by the next window from the file that the first one left (a restart), by message, by call and by turn, and never over a reader's own move.
+mod reading_restart;
 mod omp_settings;
 mod omp_settings_ends;
 mod thoughts_off;

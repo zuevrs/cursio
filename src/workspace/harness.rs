@@ -205,8 +205,16 @@ impl Workspace {
             return out;
         };
         let mut out = chat_head(pane.shows_chat(), &log.who, &log.cwd, log.ready);
+        // Whether the program took the session up again (`loaded`) and how many rows it told, for a script that has to know a Thread was resumed and not begun anew.
+        if let Some((loaded, told)) = log.resumed {
+            out.push_str(&format!("resumed: loaded={loaded} told={told}\n"));
+        }
         if let Some(chat) = &pane.chat {
             out.push_str(&format!("draft: {:?}\n", chat.read(cx).draft(cx)));
+            // Where the Thread is read: the item at the top of the list, and whether a place waits or is filed for the next window (`chat_ui::reading_place`).
+            if let Some(line) = chat.read(cx).reading_describe(cx) {
+                out.push_str(&line);
+            }
             if let Some(line) = chat.read(cx).find_line() {
                 out.push_str(&line);
                 if let Some(took) = chat.read(cx).find_took_line() {

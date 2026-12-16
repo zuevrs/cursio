@@ -273,6 +273,8 @@ mod prompt_walk;
 mod page_keys;
 pub(crate) use prompt_walk::Toward;
 pub(crate) mod reading_place;
+// Where a Thread was read, in a file for the next window: the place that `reading_place` keeps in memory does not outlast a restart.
+pub(crate) mod reading_file;
 // The rows that the person opened in a Thread, kept in a file of its session so that the Thread opened again after a restart has them open as he left it (his study of eleven apps).
 pub(crate) mod open_rows;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
@@ -2016,6 +2018,8 @@ pub struct ChatView {
     taken_paste: Option<(paste_chip::Pasted, Attached)>,
     /// The files that are open in the window, as the window last said (`set_open_files`): the `@` list names them first.
     open_files: Vec<PathBuf>,
+    /// What the Thread knows of the file that keeps where it is read for the next window (`reading_place::Filing`).
+    filing: reading_place::Filing,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -2438,8 +2442,11 @@ impl ChatView {
             }),
             cx.on_app_quit(|this, cx| {
                 this.draft_save_now(cx);
+                this.keep_place_now(cx);
                 async {}
             }),
+            // Where the Thread is read is kept for the next window once the list has said that it moved and been still (`place_moved`); the quit above keeps it too.
+            cx.observe(&list, |this, _, cx| this.place_moved(cx)),
             // Tab takes what the agent predicts that the person writes next (`suggest.rs`). It is asked for before the key bindings are, as the menu of the model asks for its Tab: the
             // window binds Tab to walk the keyboard on, a binding is used before a key-down listener, and no listener of ours would hear the key. A modifier makes it another key.
             {
@@ -2700,6 +2707,7 @@ impl ChatView {
             pasted: None,
             taken_paste: None,
             open_files: Vec::new(),
+            filing: Default::default(),
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {
