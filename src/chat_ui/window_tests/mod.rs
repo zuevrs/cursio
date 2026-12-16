@@ -1084,3 +1084,5 @@ mod pin_scenes;
 mod option_letters;
 // A frame of a Thread gives back the pictures that were drawn from bytes a while ago and are over the room (`picture_cache/bytes.rs`).
 mod pictures_given_back;
+// What the draft of a Thread is on the disk after quick edits, a clear, a draft put aside and a close before the pause in the typing is over (`draft_order.rs`).
+mod draft_order;

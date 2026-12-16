@@ -278,6 +278,12 @@ impl PromptBar {
             InputEvent::Blur => this.draft_save_now(cx),
             _ => {}
         });
+        // The end of the app waits for neither the pause in the typing nor the thread of the drafts: what was typed in the last moments is written, and what was asked of the thread is on the disk, before it ends.
+        let quit = cx.on_app_quit(|this: &mut PromptBar, cx| {
+            this.keep_words(cx);
+            crate::scrollsave::settle_drafts();
+            async {}
+        });
         // The bar goes with its pane, and the keyboard may be in its editor then: the window is not left holding the editor as the place of it (`keyboard_let_go`).
         crate::keyboard_let_go::forget_when_let_go(window, cx, |bar: &PromptBar, window, cx| gpui_kit::Focusable::focus_handle(&bar.editor, cx).is_focused(window));
         let mut bar = PromptBar {
@@ -295,7 +301,7 @@ impl PromptBar {
             completions: Vec::new(),
             selected_completion: 0,
             draft_task: None,
-            _subscriptions: vec![sub],
+            _subscriptions: vec![sub, quit],
         };
         bar.refresh_project_files(cx);
         bar.draft_restore(window, cx);
@@ -371,6 +377,21 @@ impl PromptBar {
         let keys = self.draft_keys(cx);
         let value = self.editor.read(cx).value().to_string();
         crate::scrollsave::write_draft_later(state_dir, keys, value);
+    }
+
+    /// Writes the words now where the pause in the typing has not written them yet. The bar is let go of (Escape, its window) or the app ends before the pause is over, and the pause goes with
+    /// the bar: what was typed in the last moments would else be gone. Where no pause is waiting nothing is written, and the words are as the last pause or the last save left them.
+    pub fn keep_words(&mut self, cx: &App) {
+        if self.draft_task.take().is_some() {
+            self.draft_save_now(cx);
+        }
+    }
+
+    /// A keystroke as the editor takes it, for tests: the words are in the editor, it says it changed, and the pause in the typing begins. Nothing is written until the pause is over.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn typed_apart(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.editor.update(cx, |editor, cx| editor.set_value(text, window, cx));
+        self.on_editor_changed(cx);
     }
 
     fn draft_touch(&mut self, cx: &mut Context<Self>) {
@@ -894,3 +915,6 @@ mod mention_files_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod computer_bar_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod draft_end_tests;

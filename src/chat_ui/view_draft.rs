@@ -672,6 +672,21 @@ impl ChatView {
         }));
     }
 
+    /// Writes the draft now where the pause in the typing has not written it yet: the window goes before the pause is over (`Workspace::keep_drafts`), and the pause goes with the view. Where no pause
+    /// is waiting nothing is written: a Thread that has not read its draft back yet must not let go of it for a field that is empty, and what the last pause asked of the thread of the drafts is on its way.
+    pub(crate) fn keep_draft(&mut self, cx: &App) {
+        if self.draft_task.take().is_some() {
+            self.draft_save_now(cx);
+        }
+    }
+
+    /// A keystroke as the field takes it, for tests: the words are in the field, the field says it changed, and the pause in the typing begins. Nothing is written until the pause is over.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn typed_apart(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.composer.update(cx, |input, cx| input.set_value(text, window, cx));
+        self.composer_changed(window, cx);
+    }
+
     /// The keys that `draft_save_now` writes the draft by: the ones this Thread has now, and every one it has looked under before.
     pub(crate) fn draft_keys_all(&self, cx: &App) -> Vec<String> {
         let mut keys = self.current_draft_keys(cx);

@@ -232,6 +232,9 @@ mod end_asked_tests;
 // How many more looks have a mistake: the count says its verb and its noun in English and in Russian.
 #[cfg(all(test, feature = "offscreen"))]
 mod schemes_count_tests;
+// What the fields of the window's Threads and prompt bars have not written when the window is closed is written before it goes.
+#[cfg(all(test, feature = "offscreen"))]
+mod draft_close_tests;
 
 /// How often the config file is looked at, to take up what was changed in it
 /// by hand.
@@ -2558,6 +2561,16 @@ impl Shell {
         self.put_the_settings_away(window, cx);
         self.note_window(window, cx);
         self.local().update(cx, |workspace, cx| workspace.save_now(cx));
+        // What the fields of the Threads and prompt bars have not written yet is not left for a pause that the window does not wait for: it goes with the views, and the end of the app that may follow
+        // finds none to ask (`Workspace::keep_drafts`). The panes of a Computer are in the workspace of that Computer.
+        let mut every = vec![self.local()];
+        every.extend(self.list.iter().filter_map(|machine| match &machine.slot {
+            Slot::Ready { workspace, .. } => Some(workspace.clone()),
+            _ => None,
+        }));
+        for workspace in every {
+            workspace.update(cx, |workspace, cx| workspace.keep_drafts(cx));
+        }
         if self.resident {
             self.hide(window, cx);
             return false;

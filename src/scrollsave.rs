@@ -385,6 +385,13 @@ pub use later::write_where_asked;
 #[allow(unused_imports)]
 pub use later::{write_chat_draft_later, write_draft_later};
 
+/// Waits until every draft that was asked of the thread of the drafts is on the disk. The end of the app does not wait for that thread, so a field that has no save of its own to make at the end
+/// (the prompt bar's, whose pause is over) asks it here. Nothing is waited for when no draft was ever asked for.
+#[allow(dead_code)]
+pub fn settle_drafts() {
+    later::settle();
+}
+
 /// Where the composer drafts are kept, under the state folder.
 pub fn drafts_folder(state: &Path) -> PathBuf {
     state.join("drafts")
@@ -1079,3 +1086,5 @@ mod draft_whole_tests;
 mod draft_prune_tests;
 #[cfg(test)]
 mod later_tests;
+#[cfg(test)]
+mod later_order_tests;

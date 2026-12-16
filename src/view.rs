@@ -750,14 +750,23 @@ impl TerminalView {
     }
 
     pub fn close_prompt_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.prompt_bar.take().is_none() {
+        let Some(bar) = self.prompt_bar.take() else {
             return;
-        }
+        };
+        // The pause in the typing goes with the bar: the words that it has not written yet are written now.
+        bar.update(cx, |bar, cx| bar.keep_words(cx));
         self.prompt_bar_events = None;
         probe::forget_named("term-prompt-bar");
         probe::forget_named("term-prompt-mode");
         window.focus(&self.focus, cx);
         cx.notify();
+    }
+
+    /// The words that the prompt bar has not written yet are written now: the window that holds this pane is closed before the pause in the typing is over (`Workspace::keep_drafts`).
+    pub fn keep_prompt_words(&mut self, cx: &mut Context<Self>) {
+        if let Some(bar) = &self.prompt_bar {
+            bar.update(cx, |bar, cx| bar.keep_words(cx));
+        }
     }
 
     /// Types into the hybrid prompt bar when it has the keyboard.
@@ -4387,3 +4396,6 @@ mod block_controls_window_tests;
 // What the pane does with the letters an input method is composing: shown at the cursor, typed once when committed, nothing when cancelled.
 #[cfg(all(test, feature = "offscreen"))]
 mod composition_window_tests;
+// The words in the prompt bar that its pause in the typing has not written are written when the bar is closed, and a bar that is opened again has them.
+#[cfg(all(test, feature = "offscreen"))]
+mod prompt_bar_close_tests;

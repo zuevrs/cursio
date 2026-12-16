@@ -2177,6 +2177,8 @@ mod bounded_presses_tests;
 mod helper_notice;
 // A pane that is closed takes its banners and its notices with it, and a press on a banner of a tab that is closed says so.
 mod pane_gone;
+// What the fields of the window's Threads and prompt bars have not written when the window is closed is written before it goes (`Shell::closing`).
+mod drafts_keep;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
