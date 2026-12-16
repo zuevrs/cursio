@@ -1864,6 +1864,9 @@ mod typed_keep_tests;
 // The words that were being typed for a line and not put down are back under it in the window that follows a kill (`typed_keep`).
 #[cfg(all(test, feature = "offscreen"))]
 mod unsaid_kept_tests;
+// What was typed in the panel in the last moments is written when its window is closed, and what was taken away is not brought back (`Workspace::keep_drafts`).
+#[cfg(all(test, feature = "offscreen"))]
+mod typed_close_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod review_chip_tests;
 #[cfg(all(test, feature = "offscreen"))]

@@ -9,28 +9,28 @@ use crate::scrollsave;
 use crate::workspace::typed_keep::{commit_key, read_review, review_key};
 use gpui_kit::TestAppContext;
 
-fn root_of(cx: &mut TestAppContext, scene: &Scene) -> PathBuf {
+pub(super) fn root_of(cx: &mut TestAppContext, scene: &Scene) -> PathBuf {
     scene.workspace.read_with(cx, |ws, _| ws.files.tree.as_ref().expect("a project is shown").root().to_path_buf())
 }
 
 /// The pause of the typing goes by, with frames of the window that see it go: what a window is to write by itself is written.
-fn rest(cx: &mut TestAppContext, scene: &Scene) {
+pub(super) fn rest(cx: &mut TestAppContext, scene: &Scene) {
     for _ in 0..3 {
         cx.executor().advance_clock(Duration::from_millis(400));
         frame(cx, scene);
     }
 }
 
-fn comments_file(state: &Path, root: &Path) -> PathBuf {
+pub(super) fn comments_file(state: &Path, root: &Path) -> PathBuf {
     scrollsave::draft_path(state, &review_key("", root))
 }
 
-fn message_file(state: &Path, root: &Path) -> PathBuf {
+pub(super) fn message_file(state: &Path, root: &Path) -> PathBuf {
     scrollsave::draft_path(state, &commit_key("", root))
 }
 
 /// The words of the commit box are what a person typed: a field takes them as it takes a paste.
-fn type_message(cx: &mut TestAppContext, scene: &Scene, words: &str) {
+pub(super) fn type_message(cx: &mut TestAppContext, scene: &Scene, words: &str) {
     cx.update_window(scene.handle, |_, window, cx| {
         scene.workspace.update(cx, |ws, cx| {
             let field = ws.files.card.ship.message.clone().expect("the box is there");
@@ -41,11 +41,11 @@ fn type_message(cx: &mut TestAppContext, scene: &Scene, words: &str) {
     frame(cx, scene);
 }
 
-fn message_in_the_box(cx: &mut TestAppContext, scene: &Scene) -> String {
+pub(super) fn message_in_the_box(cx: &mut TestAppContext, scene: &Scene) -> String {
     scene.workspace.read_with(cx, |ws, cx| ws.ship_text(cx))
 }
 
-fn said(notes: &[diff::Comment]) -> Vec<&str> {
+pub(super) fn said(notes: &[diff::Comment]) -> Vec<&str> {
     notes.iter().map(|note| note.said.as_str()).collect()
 }
 

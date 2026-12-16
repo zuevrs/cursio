@@ -1006,6 +1006,7 @@ impl AgentWindow {
             WorkspaceEvent::Emptied => {
                 // The agent is gone (its program ended or it was closed): the window it came from forgets its place, and there is nothing to give back.
                 self.settled = true;
+                self.keep_words(cx);
                 let (id, home) = (self.pane, self.workspace.read(cx).agent.as_ref().map(|home| home.workspace.clone()));
                 if let Some(home) = home {
                     let _ = home.update(cx, |home, cx| home.forget_seat(id, cx));
@@ -1030,12 +1031,19 @@ impl AgentWindow {
         waiting == 0 || self.workspace.update(cx, |workspace, cx| workspace.ask_before_dropping_comments(waiting, cx))
     }
 
+    /// What was typed in the Changes panel of this window and no pause has written yet goes to its files before the window does: the pause is a task of the window's workspace, which is
+    /// let go of with the window (`Workspace::typed_write`). The words of the agent's Thread are not asked here, they go with the agent (`give_back`).
+    fn keep_words(&mut self, cx: &mut Context<Self>) {
+        self.workspace.update(cx, |workspace, cx| workspace.typed_write(cx));
+    }
+
     /// The window is closing: the agent goes back to the window it came from as a tab, at the place its tab stood, with the words in its field and the place it is read at; the
     /// tabs that the person made in this window go with it, after the others. Asked by the red button, by the key of the window and by `Move back to window`; said once.
     fn give_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if std::mem::replace(&mut self.settled, true) {
             return;
         }
+        self.keep_words(cx);
         let id = self.pane;
         let Some((home, home_window)) = self.workspace.read(cx).agent.as_ref().map(|home| (home.workspace.clone(), home.window)) else {
             return;

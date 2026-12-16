@@ -19,6 +19,8 @@ use std::collections::{HashMap, HashSet};
 mod files_tests;
 #[cfg(test)]
 mod unsaid_tests;
+#[cfg(test)]
+mod isolation_tests;
 
 /// How long the typing rests before the words are written: the pause of a Thread's draft (`ChatView::draft_touch`).
 const PAUSE: Duration = Duration::from_millis(300);
@@ -454,7 +456,8 @@ impl Workspace {
             || self.files.tree.as_ref().is_some_and(|tree| typed.unsaid_stale(tree.root(), &self.typed_unsaid(tree.root(), cx)))
     }
 
-    /// Writes what is not written yet. Also at the end of the app: what was typed in the last pause is written before it ends.
+    /// Writes what is not written yet. It is also asked where the pause cannot be waited for: at the end of the app, and when a window closes (`Workspace::keep_drafts`, and the window of an
+    /// agent), which takes the pause away with the workspace. It writes what the boxes hold now and never what they held when the pause began, so a late ask cannot bring older words back.
     pub(super) fn typed_write(&mut self, cx: &gpui_kit::App) {
         let Some(state) = scrollsave::draft_state_dir() else { return };
         let machine = self.machine.clone().unwrap_or_default();
@@ -501,5 +504,27 @@ impl Workspace {
         for window in self.agent_window_workspaces() {
             window.update(cx, |window, cx| window.comments_given_up(cx));
         }
+    }
+}
+
+/// What the tests of a window's close need of the Changes panel (`shell/changes_close_tests.rs`, `peek/typed_close_tests.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+impl Workspace {
+    /// The panel shows the Changes of the project in `root`, and the box for the message of a commit holds `words` as a keystroke leaves them: the frame that sees them has run, so the pause in
+    /// the typing is running and nothing is written until it is over.
+    pub(crate) fn changes_words_for_test(&mut self, root: PathBuf, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.files.tree = Some(files::Tree::far(root));
+        self.files.open = true;
+        self.files.card.view = card::View::Changes;
+        self.ship_keep(window, cx);
+        let message = self.files.card.ship.message.clone().expect("the first frame makes the box");
+        message.update(cx, |message, cx| message.set_value(words.to_string(), window, cx));
+        self.ship_keep(window, cx);
+    }
+
+    /// The file that this window keeps the message of the commit being written for `root` in.
+    pub(crate) fn commit_file_for_test(&self, root: &Path) -> Option<PathBuf> {
+        let state = scrollsave::draft_state_dir()?;
+        Some(scrollsave::draft_path(&state, &commit_key(self.machine.as_deref().unwrap_or(""), root)))
     }
 }

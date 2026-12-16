@@ -2,12 +2,15 @@
 //!
 //! The field of a Thread and the prompt bar write their words at a pause in the typing (`ChatView::draft_touch`), and a pause that is not over when the window is closed goes with its view: the
 //! red button and Close Window take the window away with its panes, and the end of the app that may follow finds no view to ask. `Shell::closing` writes down what the window keeps before it goes,
-//! and this is the part of that which is the fields' own.
+//! and this is the part of that which is the fields' own. The Changes panel is the same: the message of a commit and the words typed for a line of a change are written after a pause in the
+//! typing too (`typed_keep.rs`), and the pause is a task of the window's workspace that goes with it.
 
 use super::*;
 
 impl Workspace {
-    /// Writes the words of every Thread and prompt bar of this window that a pause in the typing has not written yet. A field whose pause is over is left as it is.
+    /// Writes the words of every Thread and prompt bar of this window that a pause in the typing has not written yet, and those of the Changes panel (the message of a commit, the words typed for a
+    /// line, the review's comments). A field whose pause is over is left as it is. A box that was emptied is written as empty: the file of the older words goes, so that a window that is closed
+    /// right after the box was cleared does not bring them back.
     pub(crate) fn keep_drafts(&mut self, cx: &mut Context<Self>) {
         for pane in self.panes.values() {
             if let Some(chat) = &pane.chat {
@@ -15,6 +18,7 @@ impl Workspace {
             }
             pane.view.update(cx, |view, cx| view.keep_prompt_words(cx));
         }
+        self.typed_write(cx);
     }
 
     /// Writes the words of the prompt bar of the pane `id` that its pause in the typing has not written yet, for a pane that the window lets go of without closing it: its shell started

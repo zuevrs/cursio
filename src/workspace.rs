@@ -2139,6 +2139,9 @@ mod agent_window_script_tests;
 // An agent in a window of its own is counted by what the first window asks before it ends something, and the window of an agent asks about its own review comments.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_window_loss_tests;
+// What was typed in the Changes panel of the window of an agent is written before that window goes, by its red button and by the end of the agent's program.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_window_words_tests;
 // A window judges what it can start and offer by the programs of its own place: this Mac's, or what the Computer of its window said it has.
 #[cfg(all(test, feature = "offscreen"))]
 mod place_judges_tests;

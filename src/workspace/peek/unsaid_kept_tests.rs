@@ -21,7 +21,7 @@ fn rest(cx: &mut TestAppContext, scene: &Scene) {
 }
 
 /// The place of the comment is opened under the line that has `needle` in it, and what stands in it afterwards is told: `words` are typed there first where there are some, and not put down.
-fn typed_in_the_place(cx: &mut TestAppContext, scene: &Scene, needle: &str, words: Option<&str>) -> String {
+pub(super) fn typed_in_the_place(cx: &mut TestAppContext, scene: &Scene, needle: &str, words: Option<&str>) -> String {
     let at = cx
         .update_window(scene.handle, |_, window, cx| {
             scene.workspace.update(cx, |ws, cx| {
