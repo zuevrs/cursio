@@ -169,6 +169,7 @@ impl Handoffs {
             return None;
         }
         drafts.keep(target, reply.clone());
+        let target = &drafts.known(target);
         let revision = drafts.revision(target)?;
         if let Some(ix) = self.open.iter().position(|flight| flight.target.same_agent(target)) {
             let old = self.open.remove(ix);

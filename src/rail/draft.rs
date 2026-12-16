@@ -145,12 +145,16 @@ impl Drafts {
     /// when it shut). What was in the field is kept for the one it was for, and the answer says what the field is to hold for the one that comes. `from` is
     /// left out only when the field showed nothing of anyone's; a field that is not read before it is changed is how a reply is lost.
     pub fn turn(&mut self, from: Option<(&Target, Reply)>, to: Option<&Target>) -> Turn {
-        let was = from.as_ref().map(|(target, _)| *target);
-        if let Some((target, reply)) = from {
+        let was = from.map(|(target, reply)| {
+            let blank = reply.is_blank();
             self.keep(target, reply);
-        }
+            // The words are for the Thread that the store has them under, which it can know better than the card says now: a program that begins again says
+            // none for a moment, and a field that stayed through that moment must not stay on into another Thread.
+            let held = if blank { None } else { self.here(target).map(|ix| self.entries[ix].target.clone()) };
+            held.unwrap_or_else(|| target.clone())
+        });
         let Some(to) = to else { return Turn::Clear };
-        if was.is_some_and(|was| was.same_thread(to)) {
+        if was.as_ref().is_some_and(|was| was.same_thread(to)) {
             if let Some(ix) = self.here(to) {
                 adopt(&mut self.entries[ix], to);
             }
@@ -221,6 +225,15 @@ impl Drafts {
             loose.sort_unstable();
             let oldest_kept = loose[loose.len() - MOST_APART];
             self.entries.retain(|entry| !(entry.apart && !entry.pinned && entry.touched < oldest_kept));
+        }
+    }
+
+    /// `target` with the Thread that the words kept for it were written in, where the card says none now. A handoff of those words is for that Thread, whatever
+    /// the card says when the composer comes.
+    pub fn known(&self, target: &Target) -> Target {
+        match self.here(target) {
+            Some(ix) if target.thread.is_none() => target.clone().in_thread(self.entries[ix].target.thread.as_deref()),
+            _ => target.clone(),
         }
     }
 

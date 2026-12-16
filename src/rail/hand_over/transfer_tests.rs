@@ -259,6 +259,18 @@ fn an_offer_for_another_thread_of_the_pane_lets_go_of_the_hold_on_the_reply_of_t
 }
 
 #[test]
+fn an_offer_by_a_card_that_says_no_session_is_for_the_thread_the_words_were_written_in() {
+    let mut desk = Desk::new();
+    let written_in = Target::new(Some("studio"), 3).in_thread(Some("s"));
+    desk.drafts.keep(&written_in, said("written in s"));
+    // The card says no session for a moment when the reply is offered.
+    let handoff = desk.offer(&Target::new(Some("studio"), 3), said("written in s")).unwrap();
+    let other = Target::new(Some("studio"), 3).in_thread(Some("t"));
+    assert_eq!(desk.claim(&handoff, &other, "", None), Err(Refused::Elsewhere), "the composer of another Thread is turned away");
+    assert!(desk.claim(&handoff, &written_in, "", None).is_ok());
+}
+
+#[test]
 fn two_cards_hand_over_at_the_same_time_without_meeting() {
     let mut desk = Desk::new();
     let (one, two) = (target(), Target::new(Some("studio"), 4).in_thread(Some("s")));

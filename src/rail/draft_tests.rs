@@ -180,6 +180,16 @@ fn a_session_that_flickers_to_none_does_not_lose_the_reply() {
 }
 
 #[test]
+fn a_session_that_goes_through_none_to_another_does_not_take_the_reply_with_it() {
+    let mut drafts = Drafts::default();
+    let (s, t) = (thread(here(1), "s"), thread(here(1), "t"));
+    // The reply is written in Thread s; the program begins again and says no session for a moment; then the pane runs Thread t.
+    assert_eq!(drafts.turn(Some((&s, said("for s"))), Some(&here(1))), Turn::Stay);
+    assert_eq!(drafts.turn(Some((&here(1), said("for s"))), Some(&t)), Turn::Clear, "the field does not stay on into the next Thread");
+    assert_eq!(drafts.turn(Some((&t, Reply::default())), Some(&s)), Turn::Set(said("for s")), "and Thread s has its reply back");
+}
+
+#[test]
 fn a_card_shut_for_a_moment_gives_the_reply_back_when_it_opens_again() {
     let mut drafts = Drafts::default();
     let a = here(1);
