@@ -89,6 +89,9 @@ mod briefing_flag_tests;
 mod auto_nudge_tests;
 #[cfg(test)]
 mod effort_look_tests;
+// What the recorded starts of dsh and Devin say of levels of effort, and what the footer makes of each (`effort_support_tests.rs`).
+#[cfg(test)]
+mod effort_support_tests;
 #[cfg(test)]
 mod terminal_stop_tests;
 #[cfg(test)]

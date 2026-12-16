@@ -387,8 +387,8 @@ fn droids_effort_is_owed_for_the_reason_that_was_seen_and_the_card_writes_no_wor
 }
 
 /// The effort cell is empty for the cards that have no show of their own and for no other. dsh and Devin name the calm comet themselves, which is the default look too since the agents' colours
-/// are one accent: that made their two cells empty with no reason, and neither card says that it has no effort, so no reason is written for them. What the test does not say is what a look is:
-/// only whether the cell is empty.
+/// are one accent: that made their two cells empty with no reason. Neither agent lacks effort (the levels of each come with the model that a session is on, `effort_support_tests`), so no reason
+/// is written for them and their cells say the look that they name. What the test does not say is what a look is: only whether the cell is empty.
 #[test]
 fn the_effort_cell_is_empty_only_for_the_cards_that_have_no_show_of_their_own_and_says_why_for_each() {
     let at = COLUMNS.iter().position(|column| *column == "effort").expect("the table has an effort column");

@@ -363,6 +363,24 @@ mod tests {
         assert_eq!(to_repeat(&[made("model", "claude-sonnet-4-5")], &fork, &[]), None, "the fork is at that choice already: nothing to ask");
     }
 
+    /// dsh and Devin: the level that a person picked for one is asked of a Thread of the other only where that Thread lists the very word, and the word that each has for no thinking
+    /// (`off`, `none`) is never taken for the other's.
+    #[test]
+    fn a_level_of_dsh_is_asked_of_a_thread_of_devin_only_where_it_lists_the_word_and_never_as_another() {
+        let devin_without = vec![setting("mode", "mode", "accept-edits", &["accept-edits", "plan"]), setting("model", "model", "swe-2", &["swe-2"])];
+        let mut devin_with = devin_without.clone();
+        devin_with.push(setting("thought_level", "thought_level", "high", &["none", "high", "max"]));
+        let dsh = vec![setting("model", "model", "m", &["m"]), setting("reasoning_effort", "thought_level", "high", &["off", "low", "high", "max"])];
+        let asks = |picked: &str, thread: &[Setting]| to_repeat(&[made("thought_level", picked)], thread, &[]);
+        let words = |id: &str, value: &str| Some((id.to_string(), value.to_string()));
+        assert_eq!(asks("max", &devin_without), None, "a Thread of Devin that lists no levels is asked for none");
+        assert_eq!(asks("off", &devin_with), None, "`off` is dsh's word for no thinking, and Devin's is `none`");
+        assert_eq!(asks("max", &devin_with), words("thought_level", "max"), "a word that both list is asked, under the id that the Thread has");
+        assert_eq!(asks("none", &dsh), None, "`none` is Devin's word, and dsh's is `off`");
+        assert_eq!(asks("medium", &dsh), None, "a level that dsh does not list is not asked of it");
+        assert_eq!(asks("low", &dsh), words("reasoning_effort", "low"));
+    }
+
     #[test]
     fn an_option_the_pane_held_is_matched_by_its_exact_value_as_it_always_was() {
         let fork = vec![setting("model", "model", "sonnet", &["sonnet", "opus"])];

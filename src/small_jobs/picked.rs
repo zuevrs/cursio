@@ -80,6 +80,20 @@ mod tests {
         assert_eq!(level_picked_for("claude"), Some("high".to_string()));
     }
 
+    /// dsh and Devin both have levels that depend on the model, and say them in different words (`off` and `none`): what a person picked for one is no word for the next Thread of the other,
+    /// whichever of the names that a Thread of each goes by is looked up.
+    #[test]
+    fn a_level_picked_for_dsh_is_not_asked_of_devin_and_the_other_way_round() {
+        let _disk = keep_in(&crate::testkit::scratch::dir("small-jobs-picked-dsh-devin"));
+        let key = |name: &str| crate::vendors::by_name(name).map(|card| card.spec().key).unwrap_or_else(|| panic!("{name} is the name of a card"));
+        assert_eq!((key("dsh"), key("Devin"), key("devin-cli")), ("dsh", "devin", "devin"));
+        level_picked(key("dsh"), "max");
+        assert_eq!(asked_of_a_new_thread(key("Devin"), LINE), None, "what was picked for dsh is no word for Devin");
+        level_picked(key("Devin"), "none");
+        assert_eq!(asked_of_a_new_thread(key("dsh"), LINE).map(|asked| asked.current), Some("max".to_string()), "and Devin's pick does not take dsh's place");
+        assert_eq!(asked_of_a_new_thread(key("devin-cli"), LINE).map(|asked| asked.current), Some("none".to_string()));
+    }
+
     /// The pick is on disk, so a window that is opened later (and a server that was begun again) asks for it too.
     #[test]
     fn the_pick_is_kept_in_a_file_for_the_next_run() {
