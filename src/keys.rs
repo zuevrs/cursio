@@ -19,6 +19,35 @@ pub enum Event {
     Release,
 }
 
+/// The keys whose press went to the text and not to the program as a key, for a program that hears of releases. What a pane leaves to the input method (an accent that waits for its letter, the
+/// letter that it made, the space that ended one, what AltGr types, a letter of another alphabet) tells the program of no key, so the release of such a key is told of none either. The release says
+/// what the key says once the layout is done with the press (an `a` for the `â`, a Space for the `^`, the `q` of an AltGr that was let go before the key), and told, it would be the release of a key
+/// that the program never heard was pressed.
+#[derive(Default)]
+pub struct TextKeys(Vec<String>);
+
+impl TextKeys {
+    /// A press of `key`, or a repeat of it: it went to the text (`left_to_text`) or the program was told of it. What the last press said is what its release does, so a key that the program was told
+    /// of is no longer one that was left to the text.
+    pub fn pressed(&mut self, key: &str, left_to_text: bool) {
+        let at = self.0.iter().position(|left| left == key);
+        match (left_to_text, at) {
+            (true, None) => self.0.push(key.to_string()),
+            (false, Some(at)) => {
+                self.0.swap_remove(at);
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the release of `key` is that of a press that went to the text, and is left to it too. A release ends what the press began: the next press of the key says again what it is.
+    pub fn released(&mut self, key: &str) -> bool {
+        let Some(at) = self.0.iter().position(|left| left == key) else { return false };
+        self.0.swap_remove(at);
+        true
+    }
+}
+
 /// The bytes for a key that was pressed, held or let go of, or `None` when it is plain text (or means nothing to a
 /// terminal) and should take the input-method path. Which of the two ways a program is told is what it asked for: it
 /// asks for the kitty protocol with `CSI > flags u`, and the screen knows (`mode`).
@@ -282,8 +311,10 @@ fn kitty(ks: &Keystroke, mode: TermMode, option_as_meta: bool, event: Event) -> 
 /// Option-N and Option-` on the US layout). The system names the accent as what the key makes. Such a key goes to the
 /// input method to wait for its letter, also where Option is meant to be Meta: taking it for Meta would send `ESC e`
 /// and no accented letter could ever be typed. The keys that make a character of their own (Option-B is "∫") stay Meta.
+/// On a PC the grave is no accent of Alt's: it is what a key types (the US layout has no dead grave, and Alt does not change what a key types there), so Alt with it is Alt. A layout that
+/// makes it a dead key says so with the press, which the pane has left to the text before it asks what the press is.
 fn is_dead(ks: &Keystroke) -> bool {
-    ks.key_char.as_deref().and_then(single).is_some_and(|accent| DEAD_ACCENTS.contains(accent))
+    ks.key_char.as_deref().and_then(single).is_some_and(|accent| DEAD_ACCENTS.contains(accent) && !(accent == '`' && crate::os_words::windows_keys()))
 }
 
 /// Whether a press types a character that its key is not named by, as a Mac names the keys: by the layout of Command (`parse_keystroke` in GPUI's platform for the Mac), with what the layout
@@ -652,7 +683,9 @@ pub fn option_is_alt_with(key: OptionKey, held: Option<OptionsHeld>, ks: &Keystr
             }
             _ => true,
         },
-        OptionKey::Auto => !types_a_sign(ks),
+        // A PC has no Option that types signs: what a layout makes under AltGr is Control and Alt together, which the pane leaves to the text before it asks, and Alt alone types what the key types
+        // plain (the `;` of the key of `q` of a Greek keyboard, a slash on the same key of a Hebrew one), so it is Alt on every key.
+        OptionKey::Auto => crate::os_words::windows_keys() || !types_a_sign(ks),
     }
 }
 
@@ -896,6 +929,10 @@ mod layout_tests;
 
 #[cfg(test)]
 mod windows_text_tests;
+
+// What the layouts of Windows make of the keys, told to a program that asked for every key: the rows of the fixtures as GPUI makes them presses, and the chords on them.
+#[cfg(test)]
+mod windows_layout_tests;
 
 // What a Control-C is told as after a program that died with its keyboard flags on: the emulator of `osc` and the encoding of a key here, read together.
 #[cfg(all(test, feature = "gui"))]

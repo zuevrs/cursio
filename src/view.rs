@@ -367,6 +367,8 @@ pub struct TerminalView {
     pub bar: HistoryBar,
     /// Text an input method is composing and has not committed yet.
     pub marked_text: Option<String>,
+    /// The keys whose press went to the text on a PC, for the release of each (`keys::TextKeys`).
+    text_keys: keys::TextKeys,
     /// Where the input method's caret is inside what it composes, in UTF-16 units (the end, when it said nothing).
     marked_caret: usize,
     /// The bar for finding text in this pane, while it is open.
@@ -545,6 +547,7 @@ impl TerminalView {
             geometry: Geometry::default(),
             bar,
             marked_text: None,
+            text_keys: keys::TextKeys::default(),
             marked_caret: 0,
             find: None,
             find_events: None,
@@ -1231,10 +1234,13 @@ impl TerminalView {
 
         // What the system means for the text goes to the pane as text: the character that AltGr makes (`types_with_altgr`) and an accent that waits for its letter (`is_a_dead_key`).
         if types_with_altgr(keystroke) || is_a_dead_key(event) {
+            self.remember_press(keystroke, true, mode);
             return;
         }
         let kind = if event.is_held { keys::Event::Repeat } else { keys::Event::Press };
-        if let Some(bytes) = keys::encode_event(keystroke, mode, self.option_is_alt(keystroke), kind) {
+        let told = keys::encode_event(keystroke, mode, self.option_is_alt(keystroke), kind);
+        self.remember_press(keystroke, told.is_none(), mode);
+        if let Some(bytes) = told {
             self.note_key(keystroke, cx);
             let typed = echo::Typed::of(&keystroke.key, &bytes);
             let sent = self.terminal.read(cx).input_typed(bytes);
@@ -1254,6 +1260,14 @@ impl TerminalView {
         keys::option_is_alt(key, keystroke)
     }
 
+    /// What became of a press, for its release (`text_keys`): on a PC, a program that hears of releases is told of none for a key whose press went to the text, and a key that it was told of is
+    /// no longer one that went there.
+    fn remember_press(&mut self, keystroke: &gpui_kit::Keystroke, left_to_text: bool, mode: TermMode) {
+        if crate::os_words::windows_keys() && mode.contains(TermMode::REPORT_EVENT_TYPES) {
+            self.text_keys.pressed(&keystroke.key, left_to_text);
+        }
+    }
+
     /// A key is let go. Only a program that asked, with the kitty keyboard protocol, is told.
     fn key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
         // The keys of copy mode are not the program's, a release of one included.
@@ -1261,8 +1275,10 @@ impl TerminalView {
             return;
         }
         let mode = self.mode(cx);
-        // What AltGr types was text, and told the program of no key: its release is no key's either.
-        if !mode.contains(TermMode::REPORT_EVENT_TYPES) || types_with_altgr(&event.keystroke) {
+        // What went to the text (what AltGr types, an accent, the letter that it made, the space that ended it, a letter of another alphabet) told the program of no key: its release is no key's either,
+        // whatever the key says once the layout is done with the press (`text_keys`).
+        let left_to_text = self.text_keys.released(&event.keystroke.key);
+        if !mode.contains(TermMode::REPORT_EVENT_TYPES) || left_to_text || types_with_altgr(&event.keystroke) {
             return;
         }
         let keystroke = if swap_keys::on() { swap_keys::keystroke(&event.keystroke) } else { event.keystroke.clone() };
@@ -4355,6 +4371,9 @@ mod copy_flash_off_window_tests;
 mod file_drop_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod altgr_window_tests;
+// What a program that asked for the release of each key is told of the presses that went to the text (an accent, the letter it made, a space that ended one, what AltGr types).
+#[cfg(all(test, feature = "offscreen"))]
+mod windows_release_tests;
 // The card that asks before a link opens another program (build186, l1).
 #[cfg(all(test, feature = "offscreen"))]
 mod app_link_window_tests;
