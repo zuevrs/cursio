@@ -161,8 +161,10 @@ mod mentions_and_drafts;
 mod draft_carry;
 // Escape twice on the empty field of a Thread of an agent that is not omp: the edit of the last message.
 mod escape_edit;
-// The draft that Control-S puts aside in the field of a Thread of Claude Code: the key, the field and the next message.
+// The draft that Control-S puts aside in the field of a Thread: the key, the field and the next message.
 mod draft_stash;
+// What a draft that is aside carries in the Thread of every agent (its caret, its files, its pictures), and what a message written meanwhile does when it fails, when a queued message is changed, at a restart.
+mod draft_aside;
 // Control-G in the field of a Thread: the words go to the window for the person's editor, and what it leaves comes back.
 mod draft_editor;
 mod edit_and_revert;

@@ -1,14 +1,29 @@
-//! The draft that Control-S puts aside in the field of a Thread of Claude Code (`chat_ui::draft_stash`): it goes into one slot and the field is empty, the next message that is sent brings it
-//! back, so does Control-S on an empty field, a second draft joins the first, and the Thread of another agent leaves the key alone. No agent runs: what the window says to it is read with
-//! `said_so`.
+//! The draft that Control-S puts aside in the field of a Thread (`chat_ui::draft_stash`): it goes into one slot and the field is empty, the next message that is sent brings it back, so does
+//! Control-S on an empty field, a second draft joins the first, and the Thread of any agent has the key. No agent runs: what the window says to it is read with `said_so`. What a draft carries
+//! (a caret, files, a file that is gone, a message that failed, a queued message that is changed) is in `draft_aside.rs`.
 
-use super::menus_and_slash::{claude_settings, slash_window, write_and_send};
+use super::menus_and_slash::{claude_settings, write_and_send};
 use super::*;
 
 /// A window of the app's own keys with the agent `who` told and drawn, and the keyboard in the field to write in.
 pub(super) fn in_the_field(cx: &mut TestAppContext, who: &str) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>) {
+    let (guard, handle, _terminal, view) = on_a_link(cx, who, true);
+    (guard, handle, view)
+}
+
+/// The same, with the Terminal that the Thread stands on as well, and the line to the agent up (`up`) or cut: what a message does when the line does not take it is read in a window of the second kind.
+pub(super) fn on_a_link(cx: &mut TestAppContext, who: &str, up: bool) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let hello = Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
-    let (guard, handle, _terminal, view) = slash_window(cx, vec![hello, claude_settings("default")]);
+    thread_of(cx, vec![hello, claude_settings("default")], up)
+}
+
+/// A window of the app's own keys with a Thread that has been told `said`, its line up or cut, no list of skills to wait for, and the keyboard in the field.
+pub(super) fn thread_of(cx: &mut TestAppContext, said: Vec<Event>, up: bool) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let (guard, handle, terminal, view) = chat_window(cx, up, said);
+    view.update(cx, |view, _| {
+        view.mentions.skilling = false;
+        view.mentions.skills = Some(Arc::new(Vec::new()));
+    });
     cx.update(crate::app::bind_keys);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(700.0)));
@@ -19,7 +34,7 @@ pub(super) fn in_the_field(cx: &mut TestAppContext, who: &str) -> (WindowGuard, 
     })
     .unwrap();
     forget_told();
-    (guard, handle, view)
+    (guard, handle, terminal, view)
 }
 
 /// A key, through the window's own input path, and what it began run before this returns.
@@ -89,13 +104,15 @@ fn a_second_draft_joins_the_first_in_the_one_slot_and_the_slot_is_part_of_the_sa
     assert_eq!(field(cx, &view), "one\n\ntwo");
 }
 
+// The key began as Claude Code's own and is every Thread's now: this test said that a Thread of omp leaves Control-S alone, and it is mended to the new fact (an omp Thread puts the draft aside and brings it back).
 #[gpui_kit::test]
-fn the_thread_of_another_agent_leaves_control_s_alone(cx: &mut TestAppContext) {
+fn the_thread_of_another_agent_has_the_key_too(cx: &mut TestAppContext) {
     let (_guard, handle, view) = in_the_field(cx, "omp");
     write(cx, handle, &view, "some words");
-    let taken = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.stash_key(window, cx))).unwrap();
-    assert!(!taken, "the key is Claude Code's");
     key(cx, handle, "ctrl-s");
-    assert_eq!(field(cx, &view), "some words");
+    assert_eq!(field(cx, &view), "", "the key is taken in the Thread of any agent");
+    assert_eq!(aside(cx, &view).as_deref(), Some("some words"));
+    key(cx, handle, "ctrl-s");
+    assert_eq!(field(cx, &view), "some words", "and Control-S on the empty field brings the draft back");
     assert_eq!(aside(cx, &view), None);
 }

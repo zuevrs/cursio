@@ -1247,6 +1247,10 @@ mod droid_pill_window_tests;
 // that asks) makes that pane the one that has the keyboard (`Workspace::sync_focus`).
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_focus_field_tests;
+// A draft that Control-S puts aside in the Thread of one pane stays aside while the keyboard is in the shell beside, where the key is the shell's, and comes back
+// with the key in the Thread.
+#[cfg(all(test, feature = "offscreen"))]
+mod draft_aside_panes_tests;
 // The `Set up Antigravity` pill of a pane's head puts Cursio's own named hook into Antigravity's `config` folder as it does for every other agent, and the pane then reads its state like theirs.
 #[cfg(all(test, feature = "offscreen"))]
 mod antigravity_pill_window_tests;

@@ -991,7 +991,7 @@ impl ChatView {
                     cx.propagate();
                 }
             }))
-            // Control-S puts the draft of a Thread of Claude Code aside, or brings it back into an empty field (`draft_stash`); elsewhere, and where there is nothing to do, the key goes on.
+            // Control-S puts the draft of a Thread aside, or brings it back into an empty field (`draft_stash`); where there is nothing to do, or the key is another command's, it goes on.
             .on_action(cx.listener(|this, _: &crate::actions::StashDraft, window, cx| {
                 if !this.stash_key(window, cx) {
                     cx.propagate();

@@ -228,7 +228,7 @@ mod still;
 // The beat of a second that counts the seconds of a turn, of a program left running and of a port that is old: it runs only while one of them is there.
 mod time_keeping;
 mod view_draft;
-// A draft put aside in one slot with Control-S in a Thread of Claude Code, and brought back once the next message is sent.
+// A draft put aside in one slot with Control-S in any Thread, and brought back once the next message is sent.
 mod draft_stash;
 // Control-G in the field: the words go to the person's own editor and come back (`draft_editor.rs`, `workspace/draft_edit.rs`).
 mod view_editor;

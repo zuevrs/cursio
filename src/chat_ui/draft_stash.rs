@@ -1,22 +1,34 @@
-//! A draft put aside with Control-S in the field of a Thread of Claude Code (the stash key of its own screen): the words, the chips in them and the files that stand with them go into ONE
-//! slot and the field is empty, so that what has to be said first can be said. The draft comes back into the field once that message is sent, or at Control-S on an empty field. The slot
-//! has no control of its own and draws nothing: a person who put a draft aside knows it.
+//! A draft put aside with Control-S in the field of a Thread, whatever agent the Thread is of (the key began as Claude Code's own, `chat:stash`): the words, the chips in them, where the caret or
+//! the selection stood, the files that stand with them and the pictures that were offered as their paths go into ONE slot and the field is empty, so that what has to be said first can be said.
+//! The draft comes back into the field once that message is sent, or at Control-S on an empty field, as it was put aside. The slot has no control of its own and draws nothing: a person who put a
+//! draft aside knows it.
+//!
+//! Three things wait for words in a Thread and none of them is another's. The slot is the person's own draft. A message that the line lost after the field had let go of it waits in the pane's book
+//! and comes back by the Up arrow in an empty field (`send_recovery`). A queued message or a goal that is being changed has the field to itself while it is (`edit_session`, `edit_apart`):
+//! the key is not taken then and the slot stays as it is. What the field holds while the draft is aside is a message of its own: it goes with its own files and no file of the draft, and the draft
+//! comes back after it, whole. A message that the line did not take stays in the field and the draft stays in the slot.
 //!
 //! The words in the slot are part of the Thread's saved draft too, in front of the words of the field, as what waits for the agent is (`with_held`): a window that closes finds them in the
 //! field again, and the slot is not a place where words are lost.
 
+use std::ops::Range;
+
 use super::*;
 use crate::scrollsave::SavedChip;
-use crate::vendors::VendorId;
 
-/// What is put aside: the words as they were in the field, the chips that stood in them (`prompt_chips::kept`) and the files that went along.
+/// What is put aside: the words as they were in the field, the chips that stood in them (`prompt_chips::kept`), where the caret stood or what was selected, the files that went along and the
+/// pictures that were offered as their paths (`path_offers`).
+#[derive(Default)]
 pub(super) struct Stash {
     pub(super) text: String,
     pub(super) chips: Vec<SavedChip>,
     pub(super) files: Vec<Attached>,
+    /// Where the caret stood, or what was selected, as bytes of `text`.
+    pub(super) selected: Range<usize>,
+    pub(super) offers: Vec<String>,
 }
 
-/// What Control-S does in the field of a Thread of Claude Code, from what the field and the slot hold.
+/// What Control-S does in the field of a Thread, from what the field and the slot hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Step {
     /// What is in the field goes to the slot, after what is there already, and the field is emptied.
@@ -37,36 +49,53 @@ pub(super) fn step(drafted: bool, stashed: bool) -> Step {
 }
 
 impl Stash {
-    /// `more` goes in after what the slot holds, in a paragraph of its own: the older words come first, the chips of `more` stand as far on as those words went, and a file that is there is
-    /// not there twice.
+    /// `more` goes in after what the slot holds, in a paragraph of its own: the older words come first, the chips of `more` stand as far on as those words went, a file or a picture that is
+    /// there is not there twice, and the caret stands where the newer draft's did (as far on as the older words went), or where the older one's did when the newer has no words.
     pub(super) fn then(self, more: Stash) -> Stash {
-        let Stash { mut text, mut chips, mut files } = self;
+        let Stash { mut text, mut chips, mut files, mut selected, mut offers } = self;
         if !text.trim().is_empty() && !more.text.trim().is_empty() {
             text.push_str("\n\n");
         }
         let shift = text.len();
         text.push_str(&more.text);
         chips.extend(more.chips.into_iter().map(|chip| SavedChip { start: chip.start + shift, end: chip.end + shift, ..chip }));
+        if !more.text.trim().is_empty() {
+            selected = more.selected.start + shift..more.selected.end + shift;
+        }
         for file in more.files {
             if !files.iter().any(|kept| kept.path == file.path) {
                 files.push(file);
             }
         }
-        Stash { text, chips, files }
+        for path in more.offers {
+            if !offers.contains(&path) {
+                offers.push(path);
+            }
+        }
+        Stash { text, chips, files, selected, offers }
     }
 }
 
-impl ChatView {
-    /// Whether the agent of this Thread is Claude Code: the key is its own, and the Thread of another agent leaves Control-S to the window.
-    fn is_claude_thread(&self, cx: &App) -> bool {
-        let term = self.terminal.read(cx);
-        term.chat().and_then(|log| live_line::card_of(log, term.chat_command())).is_some_and(|card| card.id == VendorId::Claude)
-    }
+/// Whether the keymap has a command of someone else on the key of the stash where the keyboard is. `bind_keys_with` binds the key of the field after the keys of the table and of the person, and
+/// in a place that is deeper than theirs, so it would win over a key that a person gave to a command of their own: they keep it, and the draft is not put aside by it. The keymap is asked as the
+/// dispatch asks it, with the keys that the stash is bound to in the field (the ones that a swap of Control and Command made are those: the field's own handle is asked, as the window's
+/// own list is of the place that was drawn last) and the places that the keyboard stands in.
+fn another_holds_the_key(window: &Window, field: &FocusHandle, cx: &App) -> bool {
+    let places = window.context_stack();
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    window.bindings_for_action_in(&crate::actions::StashDraft, field).iter().any(|ours| {
+        let (found, _) = keymap.bindings_for_input(ours.keystrokes(), &places);
+        found.iter().any(|other| !other.action().partial_eq(&crate::actions::StashDraft))
+    })
+}
 
-    /// Control-S in the field: the draft is put aside, or, where the field is empty, brought back. Whether the key was taken: it is not in the Thread of another agent, where there is nothing
-    /// in the field and nothing aside, while a queued message or a goal is being changed in the field (the words are not a draft then), and while a message is being edited where it stands.
+impl ChatView {
+    /// Control-S in the field: the draft is put aside, or, where the field is empty, brought back. Whether the key was taken. It is in the field of any Thread; it is not where there is nothing in
+    /// the field and nothing aside, while a queued message or a goal is being changed in the field (the words are not a draft then), while a message is being edited where it stands, and where a
+    /// person gave the key to a command of their own.
     pub(super) fn stash_key(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.is_claude_thread(cx) || self.edit_session.is_some() || self.editing.is_some() {
+        if self.terminal.read(cx).chat().is_none() || self.edit_session.is_some() || self.editing.is_some() || another_holds_the_key(window, &self.focus, cx) {
             return false;
         }
         let drafted = !self.composer.read(cx).value().trim().is_empty() || !self.files.is_empty();
@@ -80,14 +109,24 @@ impl ChatView {
         true
     }
 
-    /// What is in the field, with its chips and its files, goes into the slot after what is there, and the field is empty.
+    /// What Undo and Redo of the field's chips keep (`detached`, `pasted`, `taken_paste`) belongs to the words that stood in the field, and is let go of when they leave it (`take_apart` does
+    /// the same): a draft that goes aside takes its marks with it, and one that comes back is not given the marks of what was written meanwhile, so that no chip of one message is put back
+    /// into the other.
+    fn let_go_of_chip_marks(&mut self) {
+        self.detached.clear();
+        self.pasted = None;
+        self.taken_paste = None;
+    }
+
+    /// What is in the field, with its chips, its files, its pictures and its caret, goes into the slot after what is there, and the field is empty. The keyboard stays in the field.
     fn stash_put(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (text, chips) = {
+        let (text, chips, selected) = {
             let field = self.composer.read(cx);
-            (field.value().to_string(), prompt_chips::kept(field.tokens(), 0))
+            (field.value().to_string(), prompt_chips::kept(field.tokens(), 0), field.selected_range())
         };
-        let aside = Stash { text, chips, files: std::mem::take(&mut self.files) };
-        self.path_offers.clear();
+        let aside = Stash { text, chips, files: std::mem::take(&mut self.files), selected, offers: std::mem::take(&mut self.path_offers) };
+        self.let_go_of_chip_marks();
+        self.offering = None;
         self.stash = Some(match self.stash.take() {
             Some(older) => older.then(aside),
             None => aside,
@@ -96,16 +135,78 @@ impl ChatView {
         cx.notify();
     }
 
-    /// What is in the slot comes back into the field, with its chips and its files, the caret at the end of the words. Where the keyboard is it stays. Whether there was something to bring.
+    /// What is in the slot comes back into the field, with its chips, its files, its pictures and its caret or selection as they stood. Where the keyboard is it stays. A file that is gone since is
+    /// not put back as a chip of no size (the agent could not read it): it is told in the words that attaching a file that is gone has. Whether there was something to bring.
     pub(super) fn stash_bring(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(Stash { text, chips, files }) = self.stash.take() else { return false };
-        self.composer.update(cx, |input, cx| input.set_value(prompt_chips::restored(&text, &chips), window, cx));
-        self.caret_to_end_quietly(&text, window, cx);
+        let Some(Stash { text, chips, files, selected, offers }) = self.stash.take() else { return false };
+        self.let_go_of_chip_marks();
+        self.offering = None;
+        self.composer.update(cx, |input, cx| {
+            input.set_value(prompt_chips::restored(&text, &chips), window, cx);
+            input.set_selected_range(selected, cx);
+        });
         self.empty = text.trim().is_empty();
-        self.files.extend(files);
+        self.stash_files_back(files, cx);
+        for path in offers {
+            if self.path_offers.len() < MOST_FILES && !self.path_offers.contains(&path) {
+                self.path_offers.push(path);
+            }
+        }
         self.draft_save_now(cx);
         cx.notify();
         true
+    }
+
+    /// The files that were put aside join the files of the field in their order, each as it was (a chip of an `@` mention keeps its pill). What is gone since, or cannot be opened, is not put
+    /// back and is told as attaching it would tell it (the first few by name, the rest counted), and the files past what a message carries are told as attaching them would tell it.
+    fn stash_files_back(&mut self, files: Vec<Attached>, cx: &mut Context<Self>) {
+        let (mut said, mut more, mut no_room, mut no_room_elements) = (0, 0, 0, 0);
+        for file in files {
+            if self.files.iter().any(|kept| kept.path == file.path) {
+                continue;
+            }
+            let path = Path::new(&file.path);
+            let gone = match std::fs::metadata(path) {
+                Ok(meta) if !meta.is_file() => continue,
+                Ok(_) => std::fs::File::open(path).err(),
+                Err(error) => Some(error),
+            };
+            if let Some(error) = gone {
+                if said < view_offers::REFUSALS_SAID {
+                    said += 1;
+                    let words = not_attached_words(&called_in_words(path), &crate::io_words::why_at(path, &error));
+                    self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                } else {
+                    more += 1;
+                }
+                continue;
+            }
+            if self.room_for(&file.path) {
+                self.files.push(file);
+            } else if crate::browser::annotate::is_file(&file.path, &crate::chat::context_dir()) {
+                no_room_elements += 1;
+            } else {
+                no_room += 1;
+            }
+        }
+        if more > 0 {
+            let words = tr_n!(more, "{shown} more file was not attached", "{shown} more files were not attached", shown = crate::diff::thousands(more));
+            self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+        }
+        if no_room > 0 {
+            let words = tr_n!(
+                no_room,
+                "{shown} file was not attached: a message can carry up to {most} files",
+                "{shown} files were not attached: a message can carry up to {most} files",
+                shown = crate::diff::thousands(no_room),
+                most = MOST_FILES
+            );
+            self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+        }
+        if no_room_elements > 0 {
+            let words = crate::browser::annotate::full_words();
+            self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+        }
     }
 
     /// The words that the draft of this Thread is saved with while a draft is put aside: what is in the slot comes first, in a paragraph of its own, then what is in the field, and the files

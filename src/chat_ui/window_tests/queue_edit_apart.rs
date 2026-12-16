@@ -503,7 +503,7 @@ fn a_draft_that_was_put_aside_stays_aside_and_the_draft_of_the_field_is_what_com
     let (a, b) = (a_file("apart-aside-a.txt"), a_file("apart-aside-b.txt"));
     let (_guard, handle, _terminal, view) = changing_two(cx, true, &[&b], "half a thought", 4, &[&a]);
     cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, _| view.stash = Some(crate::chat_ui::draft_stash::Stash { text: "put aside".into(), chips: Vec::new(), files: Vec::new() }));
+        view.update(cx, |view, _| view.stash = Some(crate::chat_ui::draft_stash::Stash { text: "put aside".into(), chips: Vec::new(), files: Vec::new(), ..Default::default() }));
         rewrite(window, cx, &view, "two, changed");
     })
     .unwrap();
@@ -521,7 +521,7 @@ fn a_draft_that_was_put_aside_comes_back_after_the_send_where_the_field_had_noth
     let b = a_file("apart-aside-empty-b.txt");
     let (_guard, handle, _terminal, view) = changing_two(cx, true, &[&b], "", 0, &[]);
     cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, _| view.stash = Some(crate::chat_ui::draft_stash::Stash { text: "put aside".into(), chips: Vec::new(), files: Vec::new() }));
+        view.update(cx, |view, _| view.stash = Some(crate::chat_ui::draft_stash::Stash { text: "put aside".into(), chips: Vec::new(), files: Vec::new(), ..Default::default() }));
         rewrite(window, cx, &view, "two, changed");
     })
     .unwrap();
