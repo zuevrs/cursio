@@ -747,7 +747,7 @@ impl Workspace {
             // The last of what was said in it goes with the session too, for the Thread that comes back to take where the agent has no file to
             // read (`thread_at_once`): it shows these rows until the agent's own replay.
             let words = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat().map(|log| super::thread_at_once::words_of(&log.items)));
-            super::thread_at_once::keep_words(session, words.unwrap_or_default());
+            super::thread_at_once::keep_words(self.machine.as_deref().unwrap_or(""), session, id, words.unwrap_or_default());
         }
         let decided = Instant::now();
         // The note of a switch of agent is not in the agent's session, so the pane that takes this one's place is given it, and gives it on when
@@ -775,7 +775,7 @@ impl Workspace {
             && let Some(session) = session.as_deref()
             && self.screen_sent_nothing(id, cx)
         {
-            super::thread_at_once::words_are_whole(session);
+            super::thread_at_once::words_are_whole(self.machine.as_deref().unwrap_or(""), session, id);
         }
         // The messages that were sent while the agent was busy wait in ITS queue, which ends with the pane: a turn that was confirmed to be broken off gives them back in the field of
         // the Thread that comes back, as a stop does (`dropped_queue`), where the words that were typed and not sent are.
@@ -1212,6 +1212,8 @@ impl Workspace {
         let machine = self.machine.as_deref().unwrap_or("");
         // A pane that a restart made again has its words under its own number already: `Workspace::restore` moved them from the number the pane had before (`carry_drafts_of_a_restart`).
         ChatView::carry_draft(machine, id, new);
+        // The words that the Thread left for its way back (`thread_at_once::keep_words`) go on with the pane in the same way.
+        super::thread_at_once::hand_on(machine, id, new);
         if let Some(picks) = picks {
             self.keep_picks(new, picks, to_thread, window, cx);
         }
@@ -1948,6 +1950,10 @@ mod restart_drafts_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "thread_at_once_whole_tests.rs"]
 mod thread_at_once_whole_tests;
+// The words that a Thread leaves for its way back from the agent's own screen are its own: by computer, session and pane, two Threads in one session and one id on two computers included.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "thread_at_once_panes_tests.rs"]
+mod thread_at_once_panes_tests;
 // A Thread of Droid that comes back from Droid's own screen says that Cursio's tools are back, where a line was sent on that screen (`switch_tools::given_back`).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_tools_back_window_tests.rs"]

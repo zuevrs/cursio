@@ -10,9 +10,13 @@
 //!
 //! An agent whose record is not read (Cursor Agent says what it has only when asked, OpenCode's database is read only where it has made one and `sqlite3` is, and a Thread on
 //! another computer has no file here) has no rows to show before its own replay, which is as long as the agent takes to load the session. The Thread
-//! that went to the agent's own screen leaves the last of what was said in it with its session (`keep_words`), and the Thread that comes back to the
-//! session takes it (`take_words`) and shows it as the rows of its preview, which the agent's replay takes the place of as it does for the rows of a file.
+//! that went to the agent's own screen leaves the last of what was said in it (`keep_words`), and the Thread that comes back takes it (`take_words`) and shows it as the
+//! rows of its preview, which the agent's replay takes the place of as it does for the rows of a file.
 //! Where the record is read and says nothing (a database of a shape that was not seen, a session that is not in it) the same words are shown after the read.
+//!
+//! Whose words they are: the Thread's own, found by the computer, the session and the pane that the Thread has been in since it left (`hand_on` moves the number with each switch of form,
+//! as `ChatView::carry_draft` does for the field), so that two Threads in one session, or one id on two computers, each get their own tail back and never the other's. A Thread that
+//! left nothing of its own (one opened from the list of sessions) takes the latest that its session was left with on its computer: that is history that the session really has.
 //!
 //! Where nothing was sent into the agent while its screen was up (`words_are_whole`, b2528) those words are the whole of the session, so they are its rows and not old words: the
 //! Thread does not say, after a few seconds, that the agent is reading what was done on its screen, when nothing was done there. Where a line was sent, the words are older than the
@@ -24,52 +28,88 @@ use crate::sessions::{self, Product};
 use crate::switch_timeline::Stage;
 
 thread_local! {
-    /// What was said last in the Thread of each session whose pane went to the agent's own screen, for the Thread that comes back to take, and whether those words are the whole of
-    /// the session (`words_are_whole`). A window is one thread, so this is one list for each app; an entry goes when it is taken, and only the last few are kept.
-    static LEFT: std::cell::RefCell<Vec<(String, Vec<PreviewRow>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// What was said last in each Thread whose pane went to the agent's own screen, for the Thread that comes back to take, and whether those words are the whole of the session
+    /// (`words_are_whole`). A window is one thread, so this is one list for each app, with every window and every computer in it (`Left` says whose each entry is); an entry goes when it
+    /// is taken, and only the last few are kept.
+    static LEFT: std::cell::RefCell<Vec<Left>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// How many Threads leave their words at the most: one for each that went to its agent's own screen and has not come back.
 const LEFT_AT_MOST: usize = 8;
 
-/// Keeps what was said last in the Thread of `session` (or lets go of what an earlier trip kept, when there is none).
-pub(super) fn keep_words(session: &str, words: Vec<PreviewRow>) {
+/// What one Thread left when its pane went to the agent's own screen.
+struct Left {
+    /// The computer whose Thread it was (`""` for this Mac): a session's id means nothing on another computer, and a pane's number is only the one that its own computer gave it.
+    machine: String,
+    session: String,
+    /// The pane that the Thread has been in since it left: the screen that took its place, and the Thread that takes the place of that screen (`hand_on`). Two Threads in one session
+    /// (two windows, or a stand-in that hands out one id twice) each have words of their own, and the tail of one is not the other's.
+    pane: PaneId,
+    words: Vec<PreviewRow>,
+    whole: bool,
+}
+
+impl Left {
+    fn is_of(&self, machine: &str, session: &str, pane: PaneId) -> bool {
+        self.machine == machine && self.session == session && self.pane == pane
+    }
+}
+
+/// Keeps what was said last in the Thread that is in `pane`, in `session` (or lets go of what an earlier trip of that Thread kept, when there is none). What another Thread of the same
+/// session left is that Thread's own, and is not touched.
+pub(super) fn keep_words(machine: &str, session: &str, pane: PaneId, words: Vec<PreviewRow>) {
     LEFT.with(|left| {
         let mut left = left.borrow_mut();
-        left.retain(|(of, _, _)| of != session);
+        left.retain(|kept| !(kept.machine == machine && kept.pane == pane));
         if !words.is_empty() {
             if left.len() == LEFT_AT_MOST {
                 left.remove(0);
             }
-            left.push((session.to_string(), words, false));
+            left.push(Left { machine: machine.to_string(), session: session.to_string(), pane, words, whole: false });
         }
     });
 }
 
-/// The words kept for `session` are the whole of what it holds: nothing was sent into the agent while its screen was up, so what the Thread said is all that was said, and the agent's
-/// replay adds only what the agent did by itself. A session that kept nothing is left as it is.
-pub(super) fn words_are_whole(session: &str) {
+/// The pane `from` was let go of for `to` (the agent was switched to its other form, or back): what its Thread left goes on with the pane, as the words in its field do
+/// (`ChatView::carry_draft`). The pane that takes the place has a number of its own, and what the Thread comes back to look for is under the number that it has.
+pub(super) fn hand_on(machine: &str, from: PaneId, to: PaneId) {
     LEFT.with(|left| {
-        if let Some(entry) = left.borrow_mut().iter_mut().find(|(of, _, _)| of == session) {
-            entry.2 = true;
+        for kept in left.borrow_mut().iter_mut().filter(|kept| kept.machine == machine && kept.pane == from) {
+            kept.pane = to;
         }
     });
 }
 
-/// What was kept for `session`, once: it is gone after it is taken. With it, whether the words are the whole of the session (`words_are_whole`).
-fn take_kept(session: &str) -> Option<(Vec<PreviewRow>, bool)> {
+/// The words that the Thread in `pane` left are the whole of what its session holds: nothing was sent into the agent while its screen was up, so what the Thread said is all that was
+/// said, and the agent's replay adds only what the agent did by itself. A Thread that kept nothing is left as it is. So are words that another Thread (or an earlier trip whose screen
+/// was closed) left in the same session: that nothing was sent on THIS screen says nothing of them.
+pub(super) fn words_are_whole(machine: &str, session: &str, pane: PaneId) {
+    LEFT.with(|left| {
+        if let Some(entry) = left.borrow_mut().iter_mut().find(|kept| kept.is_of(machine, session, pane)) {
+            entry.whole = true;
+        }
+    });
+}
+
+/// What was kept for the Thread in `pane`, in `session`, once: it is gone after it is taken. A Thread that kept nothing of its own (one that was opened from the list of sessions, or after a
+/// window was made again) takes the latest of what its session was left with on that computer, which is as much its history as any Thread's of that session. With the words, whether they are the
+/// whole of the session (`words_are_whole`).
+pub(super) fn take_kept(machine: &str, session: &str, pane: PaneId) -> Option<(Vec<PreviewRow>, bool)> {
     LEFT.with(|left| {
         let mut left = left.borrow_mut();
-        let at = left.iter().position(|(of, _, _)| of == session)?;
-        let (_, words, whole) = left.remove(at);
-        Some((words, whole))
+        let at = left
+            .iter()
+            .position(|kept| kept.is_of(machine, session, pane))
+            .or_else(|| left.iter().rposition(|kept| kept.machine == machine && kept.session == session))?;
+        let kept = left.remove(at);
+        Some((kept.words, kept.whole))
     })
 }
 
-/// What was kept for `session`, once, as the tests of the list ask for it: the words alone.
+/// What was kept for the Thread in `pane`, in `session`, once, as the tests of the list ask for it: the words alone.
 #[cfg(all(test, feature = "offscreen"))]
-pub(super) fn take_words(session: &str) -> Option<Vec<PreviewRow>> {
-    take_kept(session).map(|(words, _)| words)
+pub(super) fn take_words(machine: &str, session: &str, pane: PaneId) -> Option<Vec<PreviewRow>> {
+    take_kept(machine, session, pane).map(|(words, _)| words)
 }
 
 /// Shows the words that a Thread left as the rows of the preview: as they are where they are the whole session, and as old words where the screen has moved the session on.
@@ -108,13 +148,14 @@ impl Workspace {
             return;
         };
         let local = self.machine.is_none();
+        let machine = self.machine.clone().unwrap_or_default();
         let (made, preview, kept) = pane.terminal.update(cx, |terminal, cx| {
             let made = terminal.begin_thread_view(cx);
             let preview = if made && local { preview_source(terminal) } else { None };
-            // What the Thread of this session left when its pane went to the agent's own screen: taken in any case, so that none is left to be
-            // taken by a Thread that is not this one. It is shown now where there is no record to read, and where there is one it waits for the
+            // What this Thread left when its pane went to the agent's own screen (else what its session was left with on this computer): taken in any case, so that
+            // none is left to be taken by a Thread that is not this one. It is shown now where there is no record to read, and where there is one it waits for the
             // read, to be shown if the read finds nothing.
-            let left = if made { terminal.thread_goes_back_to().and_then(|session| take_kept(&session)) } else { None };
+            let left = if made { terminal.thread_goes_back_to().and_then(|session| take_kept(&machine, &session, id)) } else { None };
             let kept = match (&preview, left) {
                 (Some((product, _, _)), left) => {
                     terminal.expect_preview();

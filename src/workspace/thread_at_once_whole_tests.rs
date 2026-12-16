@@ -9,7 +9,7 @@
 
 use super::switch_unwritten_tests::{folder, let_card_in, scene, screen_is_up, session_of, with};
 use super::thread_at_once::{keep_words, words_are_whole};
-use super::thread_at_once_tests::{empty_window, new_tab};
+use super::thread_at_once_tests::{HERE, empty_window, new_tab};
 use super::*;
 use crate::chat;
 use crate::sessions::Product;
@@ -91,17 +91,17 @@ fn words_that_are_the_whole_session_are_shown_as_its_rows_and_taken_once(cx: &mu
     let root = folder("whole-taken");
     let blank = empty_window(cx);
     let rows = |text: &str, user: bool| chat::PreviewRow { user, text: text.into(), at: None };
-    keep_words("cur-whole-1", vec![rows("What changed?", true), rows("Two files.", false)]);
-    words_are_whole("cur-whole-1");
+    keep_words(HERE, "cur-whole-1", PaneId::MAX, vec![rows("What changed?", true), rows("Two files.", false)]);
+    words_are_whole(HERE, "cur-whole-1", PaneId::MAX);
     // A session that kept nothing is not made one by being called whole.
-    words_are_whole("cur-whole-none");
+    words_are_whole(HERE, "cur-whole-none", PaneId::MAX);
     let line = |session: &str| format!("\"$CURSIO_BIN\" acp --name \"{}\" --resume {session} -- /bin/sh\r", Product::Cursor.name());
     let pane = new_tab(cx, &blank, &root, &line("cur-whole-1"));
     let other = new_tab(cx, &blank, &root, &line("cur-whole-none"));
     let (first, none, again) = with(cx, blank.1, &blank.2, |ws, _, cx| {
         let first = shown_of(ws.panes[&pane].terminal.read(cx).chat().expect("the Thread is there"));
         let none = shown_of(ws.panes[&other].terminal.read(cx).chat().expect("the Thread is there"));
-        (first, none, super::thread_at_once::take_words("cur-whole-1"))
+        (first, none, super::thread_at_once::take_words(HERE, "cur-whole-1", PaneId::MAX))
     });
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(first, (true, false, vec!["user: What changed?".to_string(), "agent: Two files.".to_string()]), "whole words are rows, not old words");

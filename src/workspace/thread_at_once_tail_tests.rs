@@ -6,7 +6,7 @@
 
 use super::switch_timeline::clock_has;
 use super::thread_at_once::{keep_words, take_words};
-use super::thread_at_once_tests::{Scene, empty_window, folder, new_tab, with};
+use super::thread_at_once_tests::{HERE, Scene, empty_window, folder, new_tab, with};
 use super::*;
 use crate::chat;
 use crate::testkit::sessions::opencode_fixture::{Db, can_run};
@@ -58,7 +58,7 @@ fn a_thread_that_goes_back_to_an_opencode_session_shows_the_rows_of_its_database
     let home = home_with_session("tail-window-home", "oc-win-1").expect("the database is made");
     let _pin = crate::testkit::procinfo::pin_home_in_test(home.path().to_path_buf());
     // What the Thread said before the screen is not what the screen did, and is not shown where the record has rows.
-    keep_words("oc-win-1", vec![left(true, "stale question"), left(false, "stale answer")]);
+    keep_words(HERE, "oc-win-1", PaneId::MAX, vec![left(true, "stale question"), left(false, "stale answer")]);
     let root = folder("tail-window-rows");
     let scene = empty_window(cx);
     let pane = new_tab(cx, &scene, &root, &line("oc-win-1"));
@@ -66,7 +66,7 @@ fn a_thread_that_goes_back_to_an_opencode_session_shows_the_rows_of_its_database
     cx.run_until_parked();
     let read = shown(cx, &scene, pane);
     let marked = clock_has(pane, Stage::TailShown);
-    let leftover = take_words("oc-win-1");
+    let leftover = take_words(HERE, "oc-win-1", PaneId::MAX);
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!((first.0, first.3), (false, true), "at the first frame the rows are being read and the old words are not shown in their place: {first:?}");
     assert_eq!(read.1, ["user: question 1", "agent: answer 1", "user: question 2", "agent: answer 2"], "the rows of the database, and not the words that were left: {read:?}");
@@ -85,7 +85,7 @@ fn a_session_that_the_database_does_not_hold_shows_the_words_that_the_thread_lef
     let _clock = crate::widgets::step_clock_in_test();
     let home = home_with_session("tail-window-other", "oc-other").expect("the database is made");
     let _pin = crate::testkit::procinfo::pin_home_in_test(home.path().to_path_buf());
-    keep_words("oc-win-2", vec![left(true, "What changed?"), left(false, "Two files.")]);
+    keep_words(HERE, "oc-win-2", PaneId::MAX, vec![left(true, "What changed?"), left(false, "Two files.")]);
     let root = folder("tail-window-old");
     let scene = empty_window(cx);
     let pane = new_tab(cx, &scene, &root, &line("oc-win-2"));
@@ -106,7 +106,7 @@ fn where_the_agent_has_made_no_database_the_words_that_the_thread_left_are_shown
     // No database, so nothing to wait for: the card reads nothing and the Thread is as it was before the card read a database at all (the stand-in agents of the scripted runs are here).
     let home = Scratch::new("tail-window-nodb");
     let _pin = crate::testkit::procinfo::pin_home_in_test(home.create().to_path_buf());
-    keep_words("oc-win-4", vec![left(true, "What changed?"), left(false, "Two files.")]);
+    keep_words(HERE, "oc-win-4", PaneId::MAX, vec![left(true, "What changed?"), left(false, "Two files.")]);
     let root = folder("tail-window-nodb-root");
     let scene = empty_window(cx);
     let pane = new_tab(cx, &scene, &root, &line("oc-win-4"));

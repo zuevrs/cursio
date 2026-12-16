@@ -14,6 +14,9 @@ pub(super) use crate::testkit::steps::with;
 
 const PRODUCT: Product = Product::Omp;
 
+/// This Mac, as the words that a Thread leaves name a computer (`Workspace::machine` is none for it).
+pub(super) const HERE: &str = "";
+
 pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// The line that starts the Thread of the agent in a tab: a stand-in program, never the agent's own adapter.
@@ -372,20 +375,21 @@ fn the_words_of_a_thread_are_what_the_person_asked_and_the_agent_said_and_nothin
 fn the_words_that_a_thread_left_are_taken_once_and_the_last_few_are_kept() {
     use super::thread_at_once::{keep_words, take_words};
     let rows = |text: &str| vec![chat::PreviewRow { user: true, text: text.into(), at: None }];
-    keep_words("left-a", rows("first"));
-    keep_words("left-a", rows("second"));
-    assert_eq!(take_words("left-a").map(|rows| rows[0].text.clone()).as_deref(), Some("second"), "a Thread that comes back to the session takes the latest");
-    assert!(take_words("left-a").is_none(), "and it is gone once taken");
-    keep_words("left-b", rows("kept"));
-    keep_words("left-b", Vec::new());
-    assert!(take_words("left-b").is_none(), "a Thread that left nothing lets go of what an earlier trip kept");
+    // Mended to the new key (a computer, a session and the pane that the Thread is in): each Thread below is one pane, and every claim of the test is as it was.
+    keep_words(HERE, "left-a", 1, rows("first"));
+    keep_words(HERE, "left-a", 1, rows("second"));
+    assert_eq!(take_words(HERE, "left-a", 1).map(|rows| rows[0].text.clone()).as_deref(), Some("second"), "a Thread that comes back to the session takes the latest");
+    assert!(take_words(HERE, "left-a", 1).is_none(), "and it is gone once taken");
+    keep_words(HERE, "left-b", 2, rows("kept"));
+    keep_words(HERE, "left-b", 2, Vec::new());
+    assert!(take_words(HERE, "left-b", 2).is_none(), "a Thread that left nothing lets go of what an earlier trip kept");
     for ix in 0..10 {
-        keep_words(&format!("left-many-{ix}"), rows("x"));
+        keep_words(HERE, &format!("left-many-{ix}"), 100 + ix, rows("x"));
     }
-    assert!(take_words("left-many-0").is_none() && take_words("left-many-1").is_none(), "only the last eight are kept");
-    assert!(take_words("left-many-2").is_some() && take_words("left-many-9").is_some());
+    assert!(take_words(HERE, "left-many-0", 100).is_none() && take_words(HERE, "left-many-1", 101).is_none(), "only the last eight are kept");
+    assert!(take_words(HERE, "left-many-2", 102).is_some() && take_words(HERE, "left-many-9", 109).is_some());
     for ix in 3..9 {
-        let _ = take_words(&format!("left-many-{ix}"));
+        let _ = take_words(HERE, &format!("left-many-{ix}"), 100 + ix);
     }
 }
 
@@ -401,8 +405,10 @@ fn a_thread_of_an_agent_whose_files_are_not_read_shows_what_was_said_in_the_thre
     // MENDED to the new fact (fix471, his A986b): OpenCode's card reads its database now, where there is one and a `sqlite3`, so on such a computer it is no longer the agent "whose files
     // are not read" and its Thread is held back for the read (`thread_at_once_tail_tests`); Cursor Agent, whose record Cursio does not read, is that agent on every one. The point of the test stands.
     let kept = Product::Cursor;
-    keep_words("cur-session-9", rows.clone());
-    keep_words("omp-session-9", rows);
+    // Left by Threads that no pane of this window is (the numbers are none that it hands out): the Threads that go back to their sessions take them as what the session was left with.
+    let (cursor_left, omp_left) = (PaneId::MAX, PaneId::MAX - 1);
+    keep_words(HERE, "cur-session-9", cursor_left, rows.clone());
+    keep_words(HERE, "omp-session-9", omp_left, rows);
     let line = |name: &str, session: &str| format!("\"$CURSIO_BIN\" acp --name \"{name}\" --resume {session} -- /bin/sh\r");
     let cursor = new_tab(cx, &scene, &root, &line(kept.name(), "cur-session-9"));
     let omp = new_tab(cx, &scene, &root, &line("omp", "omp-session-9"));
@@ -411,7 +417,7 @@ fn a_thread_of_an_agent_whose_files_are_not_read_shows_what_was_said_in_the_thre
             let log = ws.panes[&pane].terminal.read(cx).chat().expect("the Thread is there");
             (log.previewing(), log.items.len(), log.preview_is_old())
         };
-        (says(cursor), says(omp), (super::thread_at_once::take_words("cur-session-9"), super::thread_at_once::take_words("omp-session-9")))
+        (says(cursor), says(omp), (super::thread_at_once::take_words(HERE, "cur-session-9", cursor_left), super::thread_at_once::take_words(HERE, "omp-session-9", omp_left)))
     });
     let _ = std::fs::remove_dir_all(&root);
     assert_eq!(said, (true, 2, true), "the Thread of an agent whose files are not read has the rows that were left, as the rows of its preview, and they are old words");
@@ -445,8 +451,11 @@ fn a_switch_from_a_thread_to_the_agents_screen_keeps_what_was_said_in_it_for_the
             ws
         }
     });
-    with(cx, scene.1, &scene.2, |ws, window, cx| ws.switch_form_with(pane, None, false, window, cx));
-    let kept = super::thread_at_once::take_words(&session);
+    let screen = with(cx, scene.1, &scene.2, |ws, window, cx| {
+        ws.switch_form_with(pane, None, false, window, cx);
+        ws.tabs[0].focused
+    });
+    let kept = super::thread_at_once::take_words(HERE, &session, screen);
     let _ = std::fs::remove_dir_all(&root);
     let kept = kept.expect("what was said in the Thread is kept with its session");
     let said: Vec<(bool, &str)> = kept.iter().map(|row| (row.user, row.text.as_str())).collect();
