@@ -826,6 +826,10 @@ mod user_open_box;
 mod compact_offer;
 // The row of the ring's tray that compacts presses the name that the agent compacts by: `/compact`, or `/compress` for an agent that has only that.
 mod compact_word_door;
+// Where an agent said that it compacts by itself, in the ring's tray: two rows and a hairline where it said so, and nothing where it did not.
+mod auto_compact_tray;
+// What stands in the way of the tray's buttons, said in the tray and in the Thread, and a press that is asked of the Thread again when it is made and not sent twice.
+mod compact_blockers;
 mod foot_cards;
 // The keyboard among the lines that wait: Up from the field, the arrows, Escape, Right, Command-Backspace and Enter, through the window's own keymap.
 mod queue_walk_keys;

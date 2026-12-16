@@ -496,7 +496,7 @@ impl ChatView {
         self.address(window, cx);
         let restarting = self.restarting;
         // `agent_up`: the agent can be asked for what it has (the chips of the bar). `usable`: the field takes words, which are held for the agent where it
-        // is still on its way (`held`). The bar's own question of whether the tray's buttons are answered is `tray_answers`, which the palette's `Compact context` asks as well.
+        // is still on its way (`held`). What stands in the way of the tray's buttons is `compact_blocker`, which the palette's `Compact context` asks as well and which the bar writes down at every frame (`tray_buttons`).
         let (who, cwd, (_, usable), nothing, starting, working, hints) = terminal
             .read(cx)
             .chat()
@@ -1176,8 +1176,7 @@ impl ChatView {
         let one_row = shape == field::Shape::OneRow;
         let (inside, stacked_text) = if one_row { (Some(self.row_text(input, usable, cx)), None) } else { (None, Some(input)) };
         let frame = self.footer_frame(cx);
-        let tray_answers = self.tray_answers(cx);
-        let bar = self.bar(clip, voice, action.into_any_element(), inside, tray_answers, &frame, cx);
+        let bar = self.bar(clip, voice, action.into_any_element(), inside, &frame, cx);
         let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).when(!one_row, |this| this.pb(px(field::BOTTOM))).child(bar);
         // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
         // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos

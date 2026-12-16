@@ -9,7 +9,7 @@
 //! The window and the engine run the SAME `Readout` over the SAME events, so what the engine keeps for a window that comes later is what the windows that were there show. A count that was never
 //! said is not made up: before the first report the ring says nothing, and a window said with no count is no ring until a count is said (`Usage::ring_words`).
 
-use super::{Event, Setting, Usage, compaction_words};
+use super::{Event, Limit, Setting, Usage, compaction_words};
 
 /// What the last reports that disagreed with the reading said, each waiting for a second to say the same: a count under the one held, and a window other than the one held.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -103,6 +103,14 @@ fn window_settings(items: &[Setting]) -> Vec<(String, String)> {
     items.iter().filter(|setting| says_window(&setting.id) || says_window(&setting.category)).map(|setting| (setting.id.clone(), setting.current.clone())).collect()
 }
 
+/// Where the agent said that it compacts the context by itself (`Event::AutoCompact`), with the settings of the model and the window that it was said under: it is the point of that model and
+/// that window, and goes with them.
+#[derive(Clone, Debug, PartialEq)]
+struct Point {
+    limit: Limit,
+    under: Option<Vec<(String, String)>>,
+}
+
 /// What a Thread keeps of what the agent said of its context: the reading, and what lets the rule know the moment.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Readout {
@@ -114,8 +122,12 @@ pub struct Readout {
     moved: bool,
     /// The session the conversation is of, so that another one is known when it is told.
     session: Option<String>,
+    /// The agent the conversation is with, so that another one is known when it comes up.
+    who: Option<String>,
     /// The settings that a window depends on, as they were told last.
     settings: Option<Vec<(String, String)>>,
+    /// Where the agent says that it compacts by itself, while it holds (`auto_compact`).
+    point: Option<Point>,
 }
 
 impl Readout {
@@ -129,12 +141,23 @@ impl Readout {
         self.held.as_ref().map(|held| Event::Usage { used: held.used, size: held.size, cost: held.cost.clone() })
     }
 
+    /// Where the agent says that it compacts the context by itself, as long as what it said it for stands: none where it said nothing or no longer.
+    pub fn limit(&self) -> Option<Limit> {
+        self.point.as_ref().map(|point| point.limit)
+    }
+
+    /// What is told to a window that comes later of where the agent compacts by itself, in the place of what was said.
+    pub fn told_limit(&self) -> Option<Event> {
+        self.limit().map(|limit| Event::AutoCompact { limit: Some(limit) })
+    }
+
     /// The reading is not known any more: what the agent said of a conversation that is over says nothing of the one that begins.
     fn forget(&mut self) {
         self.held = None;
         self.doubt = Doubt::default();
         self.cut = false;
         self.moved = false;
+        self.point = None;
     }
 
     /// Takes in what a Thread is told, in the order it is told. For a report: whether it changed anything that the reading or the rule keeps, which is what a window is told it for; a report
@@ -156,12 +179,25 @@ impl Readout {
                 changed
             }
             // Another session is another context. The same one told again (the agent was reached for again) is the same.
-            Event::Hello { session: Some(session), .. } => {
-                if self.session.as_ref().is_some_and(|known| known != session) {
-                    self.forget();
+            Event::Hello { who, session, .. } => {
+                if let Some(session) = session {
+                    if self.session.as_ref().is_some_and(|known| known != session) {
+                        self.forget();
+                    }
+                    self.session = Some(session.clone());
                 }
-                self.session = Some(session.clone());
+                // The point was said by an agent: the one that comes up in its place has said none.
+                if self.who.as_ref().is_some_and(|known| known != who) {
+                    self.point = None;
+                }
+                self.who = Some(who.clone());
                 false
+            }
+            Event::AutoCompact { limit } => {
+                let point = limit.map(|limit| Point { limit, under: self.settings.clone() });
+                let changed = point != self.point;
+                self.point = point;
+                changed
             }
             Event::User { text, queued: false, .. } => match asked_by(text) {
                 Some(Asked::Compact) => {
@@ -188,6 +224,10 @@ impl Readout {
                 if self.settings.as_ref().is_some_and(|known| *known != now) {
                     self.moved = true;
                 }
+                // A point that was said under another model or another window is not this one's.
+                if self.point.as_ref().and_then(|point| point.under.as_ref()).is_some_and(|under| *under != now) {
+                    self.point = None;
+                }
                 self.settings = Some(now);
                 false
             }
@@ -198,3 +238,5 @@ impl Readout {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod limit_tests;

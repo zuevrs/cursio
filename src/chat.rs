@@ -805,6 +805,13 @@ pub enum Event {
     /// call's `whole`, so that the way to all of the lines opens to them (`ChatLog::apply`); one that does not (it is on another computer) keeps what `Output` told, and one that does
     /// not know this event lets it go.
     Filed { id: String, name: String, lines: usize },
+    /// Where the agent says that it compacts the context by itself, for the model and the window it works with now, or none: it says there is no such point (it is off), or what it said
+    /// could not be read. The `Readout` keeps it with the settings it was said under and takes it away with the reading (`auto_compact`); a window that comes later is told it again while it
+    /// stands. A window that does not know it lets it go (an event it cannot read is dropped), and the tray says nothing of the point.
+    AutoCompact {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<Limit>,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -3058,6 +3065,8 @@ impl ChatLog {
                 }
             }
             Event::Usage { .. } => self.usage = self.readout.shown().cloned(),
+            // Where the agent compacts by itself is kept with the reading (`readout`) and read against the usage (`compacts_at`): it is no row of the Thread.
+            Event::AutoCompact { .. } => {}
             Event::Stats { served, refused } => {
                 self.served = served;
                 self.refused = refused;
@@ -4965,6 +4974,10 @@ pub mod reconnect;
 /// What the ring of the context says: the last good reading of what the agent said, held still against the reports that are no reading.
 pub mod readout;
 pub use readout::Readout;
+
+/// Where an agent says that it compacts the context by itself, and the room that is left before that: said by the agent, kept with the reading, and never made up.
+pub mod auto_compact;
+pub use auto_compact::Limit;
 
 #[cfg(test)]
 mod tests {

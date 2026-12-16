@@ -45,7 +45,7 @@ impl Workspace {
     /// The row of `Compact context` as the palette lists it: as it is while the tray's button would be answered, quiet with its reason while that button waits.
     pub(super) fn compact_entry(&self, entry: Entry, cx: &gpui_kit::App) -> Entry {
         match self.compact_door(cx) {
-            CompactDoor::Waits => Entry::off(entry, Reason::CompactNeedsIdleAgent.at(Spot::Notice)),
+            CompactDoor::Waits(blocker) => Entry::off(entry, blocker.reason().at(Spot::Notice)),
             CompactDoor::Ready(_) | CompactDoor::Nothing => entry,
         }
     }
@@ -72,7 +72,7 @@ impl Workspace {
         };
         let why = match door {
             CompactDoor::Ready(_) => return,
-            CompactDoor::Waits => Reason::CompactNeedsIdleAgent,
+            CompactDoor::Waits(blocker) => blocker.reason(),
             CompactDoor::Nothing => Reason::NoAgentToCompact,
         };
         self.say_plain_here(why.at(Spot::Notice).to_string(), cx);

@@ -537,7 +537,7 @@ mod stop_by_name;
 pub(crate) use stop_by_name::StopDoor;
 // `Compact context` by name: the palette asks the ring's tray's own question and makes the tray's own press.
 mod compact_by_name;
-pub(crate) use compact_by_name::CompactDoor;
+pub(crate) use compact_by_name::{Blocker, CompactDoor};
 // What the ring of the context shows while a turn runs: the reading of the log, taken in no oftener than once a second and not for a change under one in a hundred of the window.
 mod ring_calm;
 

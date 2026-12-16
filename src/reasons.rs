@@ -24,6 +24,8 @@ pub(crate) enum Spot {
     Card,
     /// The second line of a quiet row of the palette (`Entry::off`), which the press of that row says as well.
     Row,
+    /// The line under the buttons at the foot of the tray that the context ring opens, which waits as long as the reason does.
+    Tray,
 }
 
 /// The rows of the table: the name of the state, the spots that say it, and its sentence in English (the key of its Russian row). The
@@ -86,10 +88,18 @@ table! {
     /// The palette's `Resume when the limit resets` pressed (by a key that was given to the row) where the limit line of the Thread offers no `Resume at`: the Thread is not at a stop whose reset the
     /// agent said, the page's switch has every Thread go on already, the agent may do everything without asking, or the Thread was asked already. The line offers nothing, and so does the row.
     NoResumeOffered: [Notice] tr_const!("The limit line of this Thread offers no Resume at now");
-    /// The palette's `Compact context`, quiet in the list and pressed all the same, over a Thread whose agent can compact but is not up or has something at work: the ring's tray says it is waiting too.
-    CompactNeedsIdleAgent: [Notice] tr_const!("The agent is at work or not ready: compact once it is done");
-    /// The palette's `Compact context` pressed (by a key that was given to the row) where there is no agent to tell `/compact` or `/compress`: a pane that is no Thread, or an agent that has neither command.
-    NoAgentToCompact: [Notice] tr_const!("There is no agent here with a command to compact its context");
+    /// The palette's `Compact context`, quiet in the list and pressed all the same, and the tray's `Compact context` and `Context breakdown` (off, with this under them, and in a Thread's note where one was
+    /// pressed from a tray that was drawn before it went off), over a Thread whose agent has the command but has a turn at work: it takes the command once it is done.
+    CompactNeedsIdleAgent: [Notice, Note, Tray] tr_const!("The agent is at work: try again once it is done");
+    /// The same where the agent is not connected: its program is not up yet, its sign-in goes on, or the link to its Computer is being mended.
+    CompactNeedsConnection: [Notice, Note, Tray] tr_const!("The agent is not connected yet: try again once it is ready");
+    /// The same where the session has ended: nothing more can be asked of it.
+    CompactAgentEnded: [Notice, Note, Tray] tr_const!("This session has ended, so there is no agent to ask");
+    /// The same while the agent is compacting its context, as it says or as the press that this window sent a moment ago is still waiting for: a second one is not sent.
+    CompactUnderWay: [Notice, Note, Tray] tr_const!("The agent is already compacting its context");
+    /// The palette's `Compact context` pressed (by a key that was given to the row) where there is no agent to tell `/compact` or `/compress`: a pane that is no Thread, or an agent that has neither command. Also
+    /// the tray's button pressed after the Thread was given to another agent than the one it was drawn for.
+    NoAgentToCompact: [Notice, Note] tr_const!("There is no agent here with a command to compact its context");
     /// The palette's `Fix CI`, `Merge` or `Bring back` pressed (by a key that was given to the row) where no card of the Board has the button: the Board is shut, or the card that its keys are on does not
     /// offer it (its checks do not fail, its pull request is not ready, no helper of its family is over). Said on the card when the Board is open, and in the pane in front when it is not.
     NoBoardCardForThis: [Notice] tr_const!("No card of the Board offers this now");

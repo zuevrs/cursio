@@ -6,7 +6,7 @@ use super::super::cards::{choice_row_element, quiet_label_element};
 // Mended for design39: the mode row is the kit's row now (`mode_rows`), and it takes the agent's `mode_look`; a card that names no kind is the row of a dot.
 use super::super::mode_rows::mode_row_element;
 use super::super::calm::RingTone;
-use super::super::cursor::tray::{Doors, body as usage_tray, tray_of};
+use super::super::cursor::tray::{Buttons, Doors, body as usage_tray, tray_of};
 use super::super::cursor::{Compact, Parts};
 use super::super::tools_list::{tool_rows, tools_row};
 use super::super::view_strips::quiet_row;
@@ -116,7 +116,9 @@ fn the_model_menu_mode_menu_and_context_ring_rows_follow_the_look_when_it_change
         );
         // Mended to the new fact: the tray is one body with the compact button inside it (the button of the product's own, drawn from the look of each frame), so the one body is held to the look; the
         // compact row that was a line of its own is gone with its function.
-        let doors = Doors { compact: Compact::Row { ready: true, word: "compact" }, parts: Parts::No, view: view.downgrade(), menu: WeakEntity::new_invalid() };
+        // And the doors carry the buttons as the Thread has them now (`Buttons`, in the cell that the Thread writes at every frame), and not a copy of them.
+        let buttons = std::rc::Rc::new(std::cell::Cell::new(Buttons { compact: Compact::Row { wait: None, word: "compact" }, parts: Parts::No }));
+        let doors = Doors { buttons, view: view.downgrade(), menu: WeakEntity::new_invalid() };
         let used_row = usage_tray(tray_of(&chat::Usage { used: 24_000, size: 200_000, cost: None }, None), RingTone::Calm, live, doors);
 
         assert_eq!(model_row(window, cx).style().text.color, Some(dark.text), "model choice row in Dark");

@@ -972,7 +972,7 @@ impl ChatView {
     /// The bar of the card: the `+` (`clip`), how freely the agent acts, the model's chip, the ring of the context, the voice and the send (`action`) and, in the one row, the words of
     /// the field (`text`), in the places that `Bar` gives them (the owner's A910, way C: the model is in the card's row, as Cursor's field has it; his A1395: so are the mode and the ring, and
     /// the line that stood under the card is gone). What is not the usual (another setting, the plan nearly gone), what the Thread was given and the buttons of plugins stand in the row of
-    /// the stacked card, which the card is where one of them is. `can_compact` says that the agent can be asked to compact (the ring's tray offers it).
+    /// the stacked card, which the card is where one of them is.
 // Each part of the bar is a control that the caller has already built; a struct to carry them would be made for this one call.
 #[allow(clippy::too_many_arguments)]
     pub(super) fn bar(
@@ -981,7 +981,6 @@ impl ChatView {
         voice: Option<AnyElement>,
         action: AnyElement,
         text: Option<AnyElement>,
-        can_compact: bool,
         frame: &Frame,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1014,7 +1013,7 @@ impl ChatView {
         entries.extend(self.settings_entries(cx, setup, calm).unwrap_or_default());
         entries.extend(self.given_entries(cx));
         entries.extend(self.plugin_entries(calm, cx));
-        entries.extend(self.ring_entry(setup, calm, can_compact, cx));
+        entries.extend(self.ring_entry(setup, calm, cx));
         if let Some(voice) = voice {
             entries.push(Entry::new(Slot::Voice, voice).listed(move |menu, _, _| menu.item(voice_row())));
         }
@@ -1055,28 +1054,26 @@ impl ChatView {
     /// The ring of the context as a control of the bar, with its menu for the list of the overflow: what the session has used of its
     /// window, and the one thing to do about a window that fills up. None while the rule has it out of the bar (`calm::RING_FROM`: the
     /// row of the model's menu says it then) and where the agent says nothing of its context.
-    fn ring_entry(&mut self, setup: &calm_rows::Setup, calm: &calm::Calm, can_compact: bool, cx: &mut Context<Self>) -> Option<Entry> {
+    fn ring_entry(&mut self, setup: &calm_rows::Setup, calm: &calm::Calm, cx: &mut Context<Self>) -> Option<Entry> {
         if !calm.has(Slot::Ring) {
             return None;
         }
         let view = cx.entity().downgrade();
         let live = self.card_theme.clone();
-        // What the tray offers about compacting is for the agent of this Thread: it has the command or does not, and it is at work on it or not. What Claude said of its last turn's cache is
+        // What the tray offers about compacting is for the agent of this Thread: it has the command or does not, and what stands in the way of a press (`compact_blocker`, which the palette's `Compact context`
+        // asks too). It is written into the cell that the tray reads at every frame that it is open, so that a tray that stays open follows the Thread. What Claude said of its last turn's cache is
         // in the tray as rows, under the words of its tip.
         // And, for an agent that says what its context is made of when it is asked (`/context`), the row that asks.
-        let (compact, parts) = match self.terminal.read(cx).chat() {
-            Some(log) => {
-                let talk = crate::chat_offer::Talk::of(log, true);
-                (cursor::compact_of(talk.compact_word(), can_compact, cursor::is_compacting(log)), cursor::parts_of(talk.shows_context(), can_compact))
-            }
-            None => (cursor::Compact::No, cursor::Parts::No),
-        };
+        let buttons = self.compact.kept.buttons.clone();
+        buttons.set(self.tray_buttons(cx));
         let turn = setup.cache.as_ref().map(|_| self.cache_observation(cx).last_request);
         // The ring stands in the card, and its tray opens over the card's top edge, as the first menu of the model does (`newroom::model_menu_gap`).
         let gap = self.above_card_gap();
-        let ring = cursor::usage_ring(setup.usage.as_ref(), turn, compact, parts, live.clone(), &view, setup.cache.as_ref(), gap, cx)?;
+        // Where the agent said that it compacts by itself, for this model and this window, and only if it said (`ChatLog::compacts_at`).
+        let point = self.terminal.read(cx).chat().and_then(|log| log.compacts_at());
+        let ring = cursor::usage_ring(setup.usage.as_ref(), turn, point, buttons.clone(), live.clone(), &view, setup.cache.as_ref(), gap, cx)?;
         let usage = setup.usage.clone()?;
-        Some(Entry::new(Slot::Ring, ring).listed(cursor::usage_menu(usage, turn, compact, parts, live, view)))
+        Some(Entry::new(Slot::Ring, ring).listed(cursor::usage_menu(usage, turn, point, buttons, live, view)))
     }
 }
 

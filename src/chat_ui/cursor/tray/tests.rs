@@ -136,31 +136,37 @@ fn the_tip_says_the_readout_and_what_it_cost_and_nothing_where_nothing_was_said(
 }
 
 #[test]
-fn compacting_is_offered_where_the_agent_has_it_and_pressed_only_when_the_thread_is_at_rest() {
-    // Mended to the new fact: the row carries the name that the agent compacts by (`chat_offer::Talk::compact_word`), `compact` or `compress`, so the table says it with the rest; it was a flag that the agent
-    // compacts, and its row was always `/compact`.
-    for (word, ready, compacting, wanted) in [
-        (Some("compact"), true, false, Compact::Row { ready: true, word: "compact" }),
-        (Some("compact"), false, false, Compact::Row { ready: false, word: "compact" }),
-        (None, true, false, Compact::No),
-        (None, false, false, Compact::No),
+fn compacting_is_offered_where_the_agent_has_it_and_pressed_only_when_nothing_stands_in_the_way() {
+    // Mended to the new fact: the row carries what stands in the way of a press (`Blocker`), and not a flag that says only that something does, so that the tray can say which; it carries the name that
+    // the agent compacts by (`chat_offer::Talk::compact_word`), `compact` or `compress`, with the rest. A compaction that is under way is the row `Compacting…`, with the command or without it.
+    let waits = [Blocker::Responding, Blocker::NotConnected, Blocker::Ended];
+    for (word, wait, wanted) in [
+        (Some("compact"), None, Compact::Row { wait: None, word: "compact" }),
+        (None, None, Compact::No),
         // An agent that has only `/compress` has the row too, by that name.
-        (Some("compress"), true, false, Compact::Row { ready: true, word: "compress" }),
-        (Some("compress"), false, false, Compact::Row { ready: false, word: "compress" }),
+        (Some("compress"), None, Compact::Row { wait: None, word: "compress" }),
         // An agent that says it is compacting is compacting, with the command or without it.
-        (Some("compact"), false, true, Compact::Busy),
-        (None, false, true, Compact::Busy),
-        (Some("compact"), true, true, Compact::Busy),
-        (Some("compress"), true, true, Compact::Busy),
+        (Some("compact"), Some(Blocker::Compacting), Compact::Busy),
+        (None, Some(Blocker::Compacting), Compact::Busy),
+        (Some("compress"), Some(Blocker::Compacting), Compact::Busy),
     ] {
-        assert_eq!(compact_of(word, ready, compacting), wanted, "word {word:?}, ready {ready}, compacting {compacting}");
+        assert_eq!(compact_of(word, wait), wanted, "word {word:?}, in the way {wait:?}");
+    }
+    for blocker in waits {
+        assert_eq!(compact_of(Some("compact"), Some(blocker)), Compact::Row { wait: Some(blocker), word: "compact" }, "{blocker:?}");
+        assert_eq!(compact_of(Some("compress"), Some(blocker)), Compact::Row { wait: Some(blocker), word: "compress" }, "{blocker:?}");
+        assert_eq!(compact_of(None, Some(blocker)), Compact::No, "{blocker:?}: an agent with no such command has no row, whatever it waits for");
     }
 }
 
 #[test]
-fn the_breakdown_is_a_row_where_the_agent_says_it_and_is_pressed_only_when_the_thread_is_at_rest() {
-    for (says, ready, wanted) in [(true, true, Parts::Row { ready: true }), (true, false, Parts::Row { ready: false }), (false, true, Parts::No), (false, false, Parts::No)] {
-        assert_eq!(parts_of(says, ready), wanted, "says {says}, ready {ready}");
+fn the_breakdown_is_a_row_where_the_agent_says_it_and_waits_for_what_the_compact_row_waits_for() {
+    // Mended to the new fact: the row says what stands in the way (`Blocker`), as the row that compacts does, and not only that something does.
+    for says in [true, false] {
+        for wait in [None, Some(Blocker::Responding), Some(Blocker::NotConnected), Some(Blocker::Ended), Some(Blocker::Compacting)] {
+            let wanted = if says { Parts::Row { wait } } else { Parts::No };
+            assert_eq!(parts_of(says, wait), wanted, "says {says}, in the way {wait:?}");
+        }
     }
 }
 

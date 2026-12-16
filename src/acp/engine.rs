@@ -2193,6 +2193,10 @@ impl Engine {
         if let Some(usage) = self.chat.usage.clone() {
             out.push(Out::Chat(usage));
         }
+        // Where the agent said that it compacts by itself goes with the reading, for the model it was said under (`chat::auto_compact`).
+        if let Some(limit) = self.chat.readout.told_limit() {
+            out.push(Out::Chat(limit));
+        }
         // A sign-in that the agent runs itself and that goes on: the `Reset` above took it from every window, the one that asked and those that were there.
         if let Some(signing) = self.sign_in_by_agent_told() {
             out.push(Out::Chat(signing));

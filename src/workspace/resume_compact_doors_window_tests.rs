@@ -154,6 +154,34 @@ fn compact_is_listed_over_a_thread_of_an_agent_that_has_the_command_and_quiet_wh
 }
 
 #[gpui_kit::test]
+fn the_quiet_row_says_what_stands_in_the_way_in_each_case_and_waits_after_a_press_that_was_sent(cx: &mut TestAppContext) {
+    let _link = crate::terminal::pretend_link_up();
+    let (_guard, handle, view) = window_of(cx, 1000.0, &[8321, 8322, 8323], None, None);
+    for pane in [8321, 8322, 8323] {
+        hear(cx, handle, &view, pane, &a_thread_of(pane, "Claude Code"));
+    }
+    hear(cx, handle, &view, 8322, &[Event::Hello { who: "Claude Code".into(), cwd: "/w/8322".into(), ready: false, session: Some("doors-8322".into()) }]);
+    hear(cx, handle, &view, 8323, &[Event::Started, Event::Working { doing: Some("Compacting context\u{2026}".into()), secs: 2 }]);
+    for (pane, reason) in [(8322, Reason::CompactNeedsConnection), (8323, Reason::CompactUnderWay)] {
+        run(cx, handle, &view, |ws, window, cx| ws.focus_pane(pane, window, cx));
+        let (show, why) = row(cx, &view, Command::CompactContext).unwrap_or_else(|| panic!("pane {pane}: the row is listed"));
+        assert_eq!(show, Show::Off, "pane {pane}: the row is quiet");
+        assert_eq!(why.as_deref(), Some(reason.at(Spot::Notice)), "pane {pane}: and says what stands in the way, in the words of the table");
+    }
+
+    // A press that was sent and has not been answered: the row waits with its reason, and a second press tells the agent nothing.
+    run(cx, handle, &view, |ws, window, cx| ws.focus_pane(8321, window, cx));
+    ChatView::forget_told();
+    take_the_row(cx, handle, Command::CompactContext);
+    assert_eq!(compacts_told(), 1, "{:?}", ChatView::said_so());
+    let (show, why) = row(cx, &view, Command::CompactContext).expect("listed while the press waits");
+    assert_eq!((show, why.as_deref()), (Show::Off, Some(Reason::CompactUnderWay.at(Spot::Notice))), "the agent was told, and the row waits for it");
+    run(cx, handle, &view, |ws, window, cx| ws.run_command(Command::CompactContext, window, cx));
+    assert_eq!(note_of(cx, &view, 8321).as_deref(), Some(Reason::CompactUnderWay.at(Spot::Notice)), "a second press says so");
+    assert_eq!(compacts_told(), 1, "and tells the agent nothing");
+}
+
+#[gpui_kit::test]
 fn a_press_tells_the_agent_what_the_tray_tells_it_and_says_why_where_it_cannot(cx: &mut TestAppContext) {
     let _link = crate::terminal::pretend_link_up();
     let (_guard, handle, view) = window_of(cx, 1000.0, &[8311, 8312], None, None);

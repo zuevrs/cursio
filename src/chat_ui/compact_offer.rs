@@ -33,6 +33,8 @@ const LEAVE: &str = tr_const!("Not now");
 pub(super) struct Memory {
     source: Option<Source>,
     answered: Option<SystemTime>,
+    /// What the tray's `Compact context` keeps: the press that went to the agent and has no answer yet, and what the tray's buttons are now (`compact_by_name.rs`).
+    pub(super) kept: super::compact_by_name::Kept,
 }
 
 /// The facts that decide whether to offer, as the Thread has them at a look.
@@ -92,12 +94,12 @@ impl ChatView {
         self.compact.source = Some(source);
     }
 
-    /// `Compact`: the agent is told `/compact` (`/compress` where that is the name it compacts by: Hermes Agent's) as the menu of the ring tells it, and this quiet is answered. Where it could not be sent (the link is down:
-    /// the Thread says so in a note) the card stays, for the person to press again.
+    /// `Compact`: the agent is told `/compact` (`/compress` where that is the name it compacts by: Hermes Agent's) as the menu of the ring tells it, asked of the Thread as it is at the press, and this quiet is
+    /// answered. Where it could not be sent (the link is down, or the agent has gone busy since the card was drawn: the Thread says so in a note) the card stays, for the person to press again.
     fn compact_now(&mut self, cx: &mut Context<Self>) {
         let last = self.memory.cache.last_response();
         let word = self.terminal.read(cx).chat().and_then(|log| crate::chat_offer::Talk::of(log, true).compact_word()).unwrap_or("compact");
-        if self.tell_to_compact(word, cx) {
+        if self.press_compact(word, cx) {
             self.compact.answered = last;
         }
         cx.notify();
