@@ -1470,6 +1470,14 @@ Info	Сведения
 Open log	Открыть журнал
 Looking…	Смотрим…
 Check again	Проверить снова
+Needs attention	Нужно внимание
+Checks	Проверки
+Logs & storage	Журналы и хранилище
+Report	Отчёт
+No agent or plugin needs a look	Агенты и плагины в порядке
+No agent needs a look	Агенты в порядке
+{n} needs a look	{n} требует внимания	{n} требуют внимания	{n} требуют внимания
+Exactly this text is copied	Будет скопирован ровно этот текст
 # Settings, Diagnostics: the live views, the connections and the console of the session server (src/settings_ui/diagnostics_live.rs, src/diag_live/)
 Kept in memory only.	Только в памяти.
 Events	События
@@ -4962,6 +4970,16 @@ Reset filter	Сбросить фильтр
 No changes on {name}	Нет изменений в {name}
 Not in a git repository: run git init in this folder	Не в репозитории git: выполните git init в этой папке
 Retry	Повторить
+Needs a restart; nothing ends without asking	Нужен перезапуск; без вашего согласия ничего не завершится
+Open sessions keep the old build until restarted	Открытые сессии остаются на старой сборке до перезапуска
+Update it with the agent itself	Обновите его средствами самого агента
+The check for a newer one did not finish	Проверка новой версии не завершилась
+Sessions in other windows are not counted.	Сессии в других окнах не учтены.
+Sessions in other windows end too, and are not counted.	Сессии в других окнах тоже завершатся, но здесь они не учтены.
+Sessions could not be counted here.	Посчитать сессии здесь не удалось.
+Restart ends the panes of this window.	Перезапуск завершит панели этого окна.
+Restart ends no session here.	В этом окне перезапуск не завершит ни одной сессии.
+Restart ends {n} session here, {working} working.	Перезапуск завершит {n} сессию в этом окне, в работе: {working}.	Перезапуск завершит {n} сессии в этом окне, в работе: {working}.	Перезапуск завершит {n} сессий в этом окне, в работе: {working}.
 Load	Загрузить
 Couldn’t load {names} sessions	Не удалось загрузить сессии: {names}
 {name} did not list its sessions	{name} не вернул список своих сессий
@@ -10043,7 +10061,7 @@ Ready to restart	Готово к перезапуску
 Downloading {version}	Скачиваем {version}
 Installing {version}	Устанавливаем {version}
 Restart	Перезапустить
-Restart to use the new build	Перезапустите, чтобы перейти на новую сборку
+Restart to use the new build; sessions keep running	Перезапустите, чтобы перейти на новую сборку; сессии продолжат работать
 Restart ends your panes, so it asks first	«Перезапустить» завершит ваши панели, поэтому сначала спросит
 Starting the new build	Запускаем новую сборку
 The newest, {newest}, is known not to work yet	Новейшая, {newest}, пока заведомо не работает
@@ -10384,3 +10402,4 @@ Find a command or shortcut	Найти команду или сочетание
 {keys} goes on from the key of {other}, which would then wait for it	{keys} продолжает клавишу команды «{other}», и та начнёт ждать продолжения
 macOS also keeps {keys} for {owner}	macOS также оставляет {keys} для {owner}
 Keep both	Оставить оба
+App	Приложение

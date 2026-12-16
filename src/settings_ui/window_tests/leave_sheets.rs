@@ -329,7 +329,7 @@ fn the_sheet_of_this_mac_runs_every_step_in_order_ticks_each_and_ends_with_one_b
     for agent in [VendorId::Claude, VendorId::Codex] {
         assert_eq!(standing(&room, agent), (false, false), "{agent:?}");
     }
-    // What stays is read after the steps, and the one button says what it does with the app.
+    // What stays is read when the sheet opens and again after the steps, and the one button says what it does with the app.
     assert!(seen.contains("stays: ") && !seen.contains("stays: 0 places"), "{seen}");
     let app = room.home.join("Applications").join("Cursio.app");
     assert!(seen.contains(&format!("last: move {} to the Trash", app.display())), "{seen}");

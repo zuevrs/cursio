@@ -1,7 +1,8 @@
-//! The Diagnostics page of the settings (b2609): what `cursio doctor` and `cursio plugin doctor` say, in the window. Its card is six rows, each with one line: the session server, the logs (with the
-//! buttons that open the log and show its folder), the config file the settings are kept in, what Cursio keeps on the disk, the report for an issue (`Copy diagnostics`) and `Agents and plugins`, which holds the button `Check again`. Behind `More`
-//! stand the rest of what the doctor knows: the agents that are on this computer with their version and how their hooks stand, the plugins as the plugin doctor tells them, the kinds of data that
-//! Cursio keeps, the level of the window's log and the live cards.
+//! The Diagnostics page of the settings (b2609): what `cursio doctor` and `cursio plugin doctor` say, in the window. It reads in the order a person needs it. `Needs attention` comes first and is there only
+//! while something is not as it should be: each fault has its one line and one button (`diagnostics_attention.rs`). Then `Checks` (the session server, and `Agents and plugins` with the button `Check again`),
+//! `Logs & storage` (the logs with the buttons that open the log and show its folder, the config file the settings are kept in, what Cursio keeps on the disk) and `Report`, the card that shows the
+//! report for an issue before it is copied (`diagnostics_report.rs`). Behind `More` stand the rest of what the doctor knows: the agents that are on this computer with their version and how their hooks stand,
+//! the plugins as the plugin doctor tells them, the kinds of data that Cursio keeps, the level of the window's log and the live cards.
 //!
 //! The facts are the doctor's (`doctor::standing`, which reads what `cursio doctor --agents` reads, the doctor's own lines for the server and the log, and the diagnosis of
 //! `cursio plugin doctor`): this file only puts sentences around them. A look at the computer asks the session server, which may take a few seconds, so it is made in the
@@ -10,22 +11,30 @@
 //! `calm.rs`); what the doctor says in more is in the report that the button copies.
 
 use super::*;
-use crate::doctor::standing::{self, Hooks, Look, PluginLine};
-use crate::doctor::{self, Mark};
+use super::diagnostics_attention::{self, Fault, Way};
 use super::diagnostics_live::LiveView;
-use gpui_kit::ClipboardItem;
+use super::diagnostics_report::{Preview, REPORT_TITLE, REPORT_WORDS};
+use crate::doctor::standing::{Hooks, Look, PluginLine};
+use crate::doctor::{self, Mark};
 
 const LOOKING: &str = tr_const!("Looking at this computer\u{2026}");
 const LEVEL_ABOUT: &str = tr_const!("The libraries under the window write to the log from this level on");
-const REPORT_ABOUT: &str = tr_const!("Home folder as ~; no keys, tokens or environment.");
+
+/// The four cards of the page, each under a small title of its own. `Needs attention` is there only while there is a fault.
+const ATTENTION_GROUP: &str = tr_const!("Needs attention");
+const CHECKS_GROUP: &str = tr_const!("Checks");
+const STORED_GROUP: &str = tr_const!("Logs & storage");
+const REPORT_GROUP: &str = tr_const!("Report");
+/// What `Agents and plugins` says while nothing is wrong with them, and when the plugins could not be looked at (a session server that does not host them).
+pub(super) const ALL_WELL: &str = tr_const!("No agent or plugin needs a look");
+pub(super) const AGENTS_WELL: &str = tr_const!("No agent needs a look");
 
 const ON_TITLE: &str = tr_const!("On this computer");
-const SERVER_TITLE: &str = tr_const!("Session server");
+pub(super) const SERVER_TITLE: &str = tr_const!("Session server");
 const LOGS_TITLE: &str = tr_const!("Logs");
 const LEVEL_TITLE: &str = tr_const!("Log level");
 const PLUGINS_TITLE: &str = tr_const!("Plugin check");
 const AGAIN_TITLE: &str = tr_const!("Agents and plugins");
-const REPORT_TITLE: &str = tr_const!("Issue report");
 const FILE_TITLE: &str = tr_const!("Settings file");
 const FILE_ABOUT: &str = tr_const!("Where these settings are kept; paste the path into an editor");
 const FOLDER_TITLE: &str = tr_const!("Server folder");
@@ -59,8 +68,7 @@ const LOGS_WORDS: &str =
     "logs log folder window server file show finder explorer size diagnostics doctor window log open output channel text editor started ended panic";
 const LEVEL_WORDS: &str = "log logs level verbosity verbose debug warn warning warnings error errors info libraries diagnostics";
 const PLUGIN_WORDS: &str = "plugins plugin doctor status running off needs approval build failed diagnosis diagnostics";
-const AGAIN_WORDS: &str = "agents plugins look again check refresh reload rescan scan diagnostics doctor";
-const REPORT_WORDS: &str = "report issue bug problem copy clipboard paste support diagnostics doctor";
+const AGAIN_WORDS: &str = "agents plugins look again check refresh reload rescan scan retry diagnostics doctor";
 // `is` stays in the words: a search wants every typed word somewhere, and `where is the config` has lost the one that the longer line under the row used to give.
 const FILE_WORDS: &str = "settings file config file path copy config toml location where is folder cursio editor open find paste clipboard diagnostics";
 const FOLDER_WORDS: &str = "session server folder address path connection where diagnostics";
@@ -74,7 +82,7 @@ const OTHER_WORDS: &str = "storage disk space everything else state logs library
 const RESET_SIZES_WORDS: &str = "reset window sizes size width panel panels sidebar list settings window default first original restore diagnostics";
 const FORGET_WORDS: &str = "forget saved answers answer trusted links always open kind key keys run program ask again remembered allowed reset diagnostics";
 
-/// What the page keeps: the last look, the plugins as the plugin doctor tells them, and whether the report was copied since the page was opened.
+/// What the page keeps: the last look, the plugins as the plugin doctor tells them, the report that was opened for a preview and whether it was copied.
 #[derive(Default)]
 pub(super) struct Diagnostics {
     /// What the last look at this computer found: none until the first one is in.
@@ -83,8 +91,13 @@ pub(super) struct Diagnostics {
     reading: Option<Task<()>>,
     /// The plugins of the window's list (`SettingsView::plugins`) as `cursio plugin doctor` tells them, said again when that list changes (a diagnosis may look for the log of a build).
     pub(super) plugins: Vec<PluginLine>,
-    /// Whether the button copied the report since the page was opened: it says `Copied` then.
+    /// The report as it was when `Preview` was pressed, the one text that the card shows and `Copy diagnostics` copies (`diagnostics_report.rs`). None while the card is shut, and again as
+    /// soon as a look is made again.
+    pub(super) preview: Option<Preview>,
+    /// Whether the button copied the report that the card shows: it says `Copied` then. It goes with the report that was copied.
     pub(super) copied: bool,
+    /// The fault whose line was copied (`Copy command`): its button says `Copied` until the page is looked at again.
+    pub(super) fix_copied: Option<String>,
     /// What the count of the folder that Cursio keeps says (`storage`): none until the page asked for it.
     pub(super) storage: Option<Kept>,
     /// The count that is out now, which the page keeps so that a count that is not wanted any more is dropped.
@@ -154,8 +167,6 @@ enum Control {
     Adapters { text: String, probe: String, remove: bool, removing: bool },
     /// `Check again`: the computer is looked at again.
     Again,
-    /// `Copy diagnostics`, once there is a look to copy.
-    Copy { ready: bool },
     /// The button of one of the two resets: it asks first and does what it says when it is pressed again (`diagnostics_reset`).
     Reset(Reset),
 }
@@ -168,9 +179,15 @@ struct Planned {
     control: Control,
 }
 
-/// The page as planned: the rows of its card, and what stands behind `More`.
+/// One card of the page under its small title.
+struct Section {
+    title: &'static str,
+    parts: Vec<Part>,
+}
+
+/// The page as planned: its cards in their order, and what stands behind `More`.
 struct Plan {
-    card: Vec<Part>,
+    sections: Vec<Section>,
     more: Vec<Part>,
 }
 
@@ -180,6 +197,10 @@ enum Part {
     About(&'static str),
     Trouble(String),
     Row(Planned),
+    /// A thing that is not as it should be, with its one button (`diagnostics_attention.rs`).
+    Fault(Fault),
+    /// The card of the report for an issue, with its preview (`diagnostics_report.rs`).
+    Report,
     /// One of the live cards (`diagnostics_live`).
     Live(LiveView),
     /// The card `Server log` (`about_server_log.rs`): the end of what the session server wrote.
@@ -296,7 +317,9 @@ impl SettingsView {
     /// The page was opened, or `Check again` was pressed: the plugins are told again from the window's list, and the computer is looked at in the background. What the
     /// page knew stays until the new look is in. A test is not given a look (it would ask the real session server): it says what the look found (`diagnostics_found`).
     pub(super) fn diagnostics_look(&mut self, cx: &mut Context<Self>) {
-        self.diagnostics.copied = false;
+        // The report that was opened, and what was copied, were of the page as it was: a new look has to be asked to be read again before it can be copied.
+        self.report_let_go();
+        self.diagnostics.fix_copied = None;
         // A question that was left open, and what was done, belong to the page as it was: the page begins again.
         self.diagnostics.asked = None;
         self.diagnostics.done.clear();
@@ -310,6 +333,8 @@ impl SettingsView {
             let look = cx.background_executor().spawn(async move { Look::read() }).await;
             let _ = this.update(cx, |this, cx| {
                 this.diagnostics.reading = None;
+                // A report that was opened while the look was out stands for the look before it.
+                this.report_let_go();
                 this.diagnostics.seen = Some(look);
                 cx.notify();
             });
@@ -329,14 +354,21 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The window's list of plugins is another (`set_plugins`): what the plugin doctor says of each is said again.
+    /// The window's list of plugins is another (`set_plugins`): what the plugin doctor says of each is said again. A report that was opened for a preview stands for the plugins as they were; it is
+    /// let go of by itself where they are told another way (`report_shown`).
     pub(super) fn diagnostics_plugins_changed(&mut self) {
         self.diagnostics.plugins = self.plugins.list.iter().map(PluginLine::of).collect();
+    }
+
+    /// Whether a look at this computer is out: `Check again` says so on its button, and the report waits for it.
+    pub(super) fn diagnostics_is_reading(&self) -> bool {
+        self.diagnostics.reading.is_some()
     }
 
     /// The test says what the look found.
     #[cfg(test)]
     pub(super) fn diagnostics_found(&mut self, look: Look, cx: &mut Context<Self>) {
+        self.report_let_go();
         self.diagnostics.seen = Some(look);
         cx.notify();
     }
@@ -345,16 +377,6 @@ impl SettingsView {
     #[cfg(test)]
     pub(super) fn diagnostics_counted(&mut self, kept: Kept, cx: &mut Context<Self>) {
         self.diagnostics.storage = Some(kept);
-        cx.notify();
-    }
-
-    /// `Copy report`: the text of the page for an issue goes on the clipboard. The home folder is written `~` in it, and a key or a token that a program said is taken out.
-    fn diagnostics_copy(&mut self, cx: &mut Context<Self>) {
-        let Some(look) = &self.diagnostics.seen else { return };
-        let home = crate::os_paths::home_dir().to_string_lossy().into_owned();
-        let text = standing::report_text(look, &self.diagnostics.plugins, self.plugins.known, &home);
-        cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.diagnostics.copied = true;
         cx.notify();
     }
 
@@ -463,58 +485,82 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The page as planned from what the last look found (or the line that says it is looking): the rows of its card, and what stands behind `More`.
+    /// The page as planned from what the last look found (or the line that says it is looking): its cards in their order, and what stands behind `More`.
     fn diagnostics_plan(&self) -> Plan {
         let seen = self.diagnostics.seen.as_ref();
         let row = |title, detail: Option<(String, Ink)>, words, control| Part::Row(Planned { title, detail, words, control });
         let looking = || Some((tr!(LOOKING).to_string(), Ink::Quiet));
-        let (mut card, mut more) = (Vec::new(), Vec::new());
-        // The session server: how it stands in a word, and under the name what the doctor says of it in one line; where the doctor has a command that puts it right, that is said in its own line under the
-        // row. While panes run in a server that outlives the window, a server that is as it should be says what the two Quits do with them instead (b2275).
-        let mut fix = None;
-        let server = match seen {
-            None => (looking(), Control::Nothing),
-            Some(look) => {
-                let line = doctor::server_line(&look.server);
-                let quits = match self.about.server {
-                    Some(crate::session::Holder::Server(_)) => about_page::quit_line(self.about.panes, crate::keymap::live::shown("quit"), crate::keymap::live::shown("quit-and-end-sessions")),
-                    _ => None,
-                };
-                let said = match quits {
-                    Some(quits) if matches!(line.mark, Mark::Ok) => quits,
-                    _ => line.says.clone(),
-                };
-                if let Some(command) = &line.fix {
-                    fix = Some(tr_f!("To put it right, run `{fix}` in a terminal", fix = command));
+        let (mut sections, mut more) = (Vec::new(), Vec::new());
+        // What is not as it should be, first and only while there is something: each with its one line and its one button. The line that mends the session server stands under its row, where the button copies it.
+        let faults = seen.map(|look| diagnostics_attention::faults(look, &self.diagnostics.plugins, self.plugins.known)).unwrap_or_default();
+        if !faults.is_empty() {
+            let mut parts = Vec::new();
+            for fault in &faults {
+                parts.push(Part::Fault(fault.clone()));
+                if let Way::Copy(command) = &fault.way {
+                    parts.push(Part::Trouble(tr_f!("To put it right, run `{fix}` in a terminal", fix = command)));
                 }
-                let word = match line.mark {
-                    Mark::Ok => tr!("Running"),
-                    Mark::Off => tr!("Not running"),
-                    Mark::Fix => tr!("Needs a look"),
-                };
-                // The word at the right carries the colour of how the server stands; the line under the name is quiet while it is as it should be, and takes the colour only for a fault.
-                let under = if matches!(line.mark, Mark::Ok) { Ink::Quiet } else { mark_ink(line.mark) };
-                (Some((said, under)), Control::Word { text: word.to_string(), ink: mark_ink(line.mark), probe: "diagnostics-server".to_string() })
             }
-        };
-        card.push(row(tr!(SERVER_TITLE), server.0, SERVER_WORDS, server.1));
-        card.extend(fix.map(Part::Trouble));
+            sections.push(Section { title: ATTENTION_GROUP, parts });
+        }
+        // The checks. The session server: how it stands in a word, and under the name what the doctor says of it in one line (a server that answers wrongly is a fault and stands above, not here). While panes
+        // run in a server that outlives the window, a server that is as it should be says what the two Quits do with them instead (b2275).
+        let mut checks = Vec::new();
+        if !faults.iter().any(|fault| fault.key == "server") {
+            let server = match seen {
+                None => (looking(), Control::Nothing),
+                Some(look) => {
+                    let line = doctor::server_line(&look.server);
+                    let quits = match self.about.server {
+                        Some(crate::session::Holder::Server(_)) => about_page::quit_line(self.about.panes, crate::keymap::live::shown("quit"), crate::keymap::live::shown("quit-and-end-sessions")),
+                        _ => None,
+                    };
+                    let said = match quits {
+                        Some(quits) if matches!(line.mark, Mark::Ok) => quits,
+                        _ => line.says.clone(),
+                    };
+                    let word = match line.mark {
+                        Mark::Ok => tr!("Running"),
+                        Mark::Off => tr!("Not running"),
+                        Mark::Fix => tr!("Needs a look"),
+                    };
+                    // The word at the right carries the colour of how the server stands; the line under the name is quiet while it is as it should be.
+                    let under = if matches!(line.mark, Mark::Ok) { Ink::Quiet } else { mark_ink(line.mark) };
+                    (Some((said, under)), Control::Word { text: word.to_string(), ink: mark_ink(line.mark), probe: "diagnostics-server".to_string() })
+                }
+            };
+            checks.push(row(tr!(SERVER_TITLE), server.0, SERVER_WORDS, server.1));
+        }
+        // The agents and the plugins, as one verdict and the button that looks again. A session server that does not host the plugins leaves them unsaid: they were not looked at.
+        let verdict = seen.map(|_| {
+            let bad = faults.iter().filter(|fault| fault.key != "server").count();
+            match (bad, self.plugins.known) {
+                (0, true) => (tr!(ALL_WELL).to_string(), Ink::Good),
+                (0, false) => (tr!(AGENTS_WELL).to_string(), Ink::Quiet),
+                (bad, _) => (tr_n!(bad, "{n} needs a look", "{n} need a look"), Ink::Care),
+            }
+        });
+        checks.push(row(tr!(AGAIN_TITLE), verdict.or_else(looking), AGAIN_WORDS, Control::Again));
+        sections.push(Section { title: CHECKS_GROUP, parts: checks });
+        // The logs, the file of the settings, and what Cursio keeps on the disk once the count was asked for (the page asks when it is opened): the whole is in the card and each kind that a person may
+        // want to clear is behind `More`.
         let logs = match seen {
             None => (looking(), Control::Logs { folder: false }),
             Some(look) => (Some((doctor::window_log_line(&look.log).says, Ink::Quiet)), Control::Logs { folder: true }),
         };
-        card.push(row(tr!(LOGS_TITLE), logs.0, LOGS_WORDS, logs.1));
-        card.push(row(tr!(FILE_TITLE), Some((tr!(FILE_ABOUT).to_string(), Ink::Quiet)), FILE_WORDS, Control::SettingsFile));
-        // What Cursio keeps on the disk, once the count was asked for (the page asks when it is opened): the whole is in the card and each kind that a person may want to clear is behind `More`.
+        let mut stored = vec![
+            row(tr!(LOGS_TITLE), logs.0, LOGS_WORDS, logs.1),
+            row(tr!(FILE_TITLE), Some((tr!(FILE_ABOUT).to_string(), Ink::Quiet)), FILE_WORDS, Control::SettingsFile),
+        ];
         let mut kinds = Vec::new();
         if let Some(kept) = self.diagnostics.storage {
             let (rows, parts) = storage_parts(kept, self.diagnostics.removal_failed.as_deref());
-            card.extend(rows);
+            stored.extend(rows);
             kinds = parts;
         }
-        // The report: the text for an issue (which waits for the first look: there is nothing to copy before it), and the look again.
-        card.push(row(tr!(REPORT_TITLE), Some((tr!(REPORT_ABOUT).to_string(), Ink::Quiet)), REPORT_WORDS, Control::Copy { ready: seen.is_some() }));
-        card.push(row(tr!(AGAIN_TITLE), None, AGAIN_WORDS, Control::Again));
+        sections.push(Section { title: STORED_GROUP, parts: stored });
+        // The report for an issue: read before it is copied.
+        sections.push(Section { title: REPORT_GROUP, parts: vec![Part::Report] });
         // Behind `More`: how many of the agents are here, the folder of the server, the plugins, each agent that is here, the level of the log, the kinds of stored data and the live cards.
         let on = match seen {
             None => looking(),
@@ -559,9 +605,8 @@ impl SettingsView {
                 };
                 let probe = format!("diagnostics-plugin-{}", probe::slug(&line.id, || "plugin".to_string()));
                 // The word at the right is the state; the line under the name says what to do, and is left out where it would only say the state again.
-                let state = line.status.split(':').next().unwrap_or(&line.status).trim().to_string();
-                let advice = line.diagnosis.strip_prefix(&format!("{state}: ")).unwrap_or(&line.diagnosis);
-                let said = (advice != state).then(|| (advice.to_string(), if line.ok { Ink::Quiet } else { Ink::Care }));
+                let (state, advice) = diagnostics_attention::plugin_words(line);
+                let said = advice.map(|advice| (advice, if line.ok { Ink::Quiet } else { Ink::Care }));
                 more.push(row(kept(line.title()), said, PLUGIN_WORDS, Control::Word { text: state, ink, probe }));
             }
         }
@@ -591,7 +636,7 @@ impl SettingsView {
         more.push(Part::Heading(live_heading));
         more.push(Part::About(live_about));
         more.extend(LiveView::ALL.map(Part::Live));
-        Plan { card, more }
+        Plan { sections, more }
     }
 
     /// The control of a row, from its plan.
@@ -663,13 +708,6 @@ impl SettingsView {
                 || "diagnostics-check-again".to_string(),
             )
             .into_any_element(),
-            Control::Copy { ready: false } => div().into_any_element(),
-            Control::Copy { ready: true } => named(
-                widgets::button_of("diagnostics-copy-report", &[tr!("Copy diagnostics"), tr!("Copied")], usize::from(self.diagnostics.copied), Kind::Secondary, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.diagnostics_copy(cx))),
-                || "diagnostics-copy-report".to_string(),
-            )
-            .into_any_element(),
             Control::Reset(which) => {
                 let (id, first, second) = match which {
                     Reset::Sizes => ("diagnostics-reset-sizes", tr!("Reset"), tr!("Sure? Reset them")),
@@ -708,16 +746,29 @@ impl SettingsView {
                 let control = self.diagnostics_control(planned.control, cx);
                 calm::drawn_if(self.calm_told(planned.title, detail, planned.words, control), drawn)
             }
+            // A fault is what the page found and not a setting: it is drawn with the page and the search does not list it (the rows that stand for what it is about are behind `More`). The session server is
+            // the one row that is found where it stands, whether it is a fault or not.
+            Part::Fault(fault) => {
+                let detail = fault.says.as_ref().map(|words| (one_line(words), self.diagnostics_ink(Ink::Care)));
+                let control = self.fault_control(&fault, cx);
+                let server = fault.key == "server";
+                let row = self.calm_told(fault.title, detail, if server { SERVER_WORDS } else { "" }, control);
+                calm::drawn_if(if server { row } else { form::of_form(row) }, true)
+            }
+            Part::Report => self.report_item(cx),
             Part::Live(view) => Item::Card { label: view.title(), #[cfg(test)] words: view.words(), body: self.live_card(view, window, cx).into_any_element() },
             Part::ServerLog => self.server_log_item(cx),
         }
     }
 
-    /// The items of the page: the card, and `More` with the rest.
+    /// The items of the page: its cards under their titles, and `More` with the rest.
     pub(super) fn diagnostics_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        let Plan { card, more } = self.diagnostics_plan();
-        let rows = card.into_iter().map(|part| self.diagnostics_item(part, window, cx)).collect();
-        let mut items = self.calm_group(calm::Group::untitled(), rows);
+        let Plan { sections, more } = self.diagnostics_plan();
+        let mut items = Vec::new();
+        for Section { title, parts } in sections {
+            let rows = parts.into_iter().map(|part| self.diagnostics_item(part, window, cx)).collect();
+            items.extend(self.calm_group(calm::Group { title }, rows));
+        }
         let behind = more.into_iter().map(|part| self.diagnostics_item(part, window, cx)).collect();
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, behind, cx));
         items
@@ -725,19 +776,23 @@ impl SettingsView {
 
     /// What a search looks through on the page: the rows of the plan, without building a control; what stands behind `More` names the fold, so that a search opens it.
     pub(super) fn diagnostics_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        let Plan { card, more } = self.diagnostics_plan();
+        let Plan { sections, more } = self.diagnostics_plan();
         let found = |parts: Vec<Part>, fold: Option<&'static str>| -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
             parts
                 .into_iter()
                 .filter_map(|part| match part {
                     Part::Row(planned) => Some((planned.title, planned.detail.map(|(words, _)| calm::cut_hint(&one_line(&words))).unwrap_or_default(), planned.words, fold)),
+                    Part::Fault(fault) if fault.key == "server" => {
+                        Some((fault.title, fault.says.as_deref().map(|says| calm::cut_hint(&one_line(says))).unwrap_or_default(), SERVER_WORDS, fold))
+                    }
+                    Part::Report => Some((tr!(REPORT_TITLE), String::new(), REPORT_WORDS, fold)),
                     Part::Live(view) => Some((view.title(), String::new(), view.words(), fold)),
                     Part::ServerLog => Some((tr!(about_server_log::SERVER_LOG_TITLE), String::new(), about_server_log::SERVER_LOG_WORDS, fold)),
                     _ => None,
                 })
                 .collect()
         };
-        let mut entries = found(card, None);
+        let mut entries: Vec<_> = sections.into_iter().flat_map(|section| found(section.parts, None)).collect();
         entries.extend(found(more, Some(MORE_ID)));
         entries
     }
@@ -777,6 +832,13 @@ impl SettingsView {
             doctor::server_line(&look.server).says,
             if self.plugins.known { "known" } else { "unknown" }
         );
+        let faults = diagnostics_attention::faults(look, &self.diagnostics.plugins, self.plugins.known);
+        if faults.is_empty() {
+            out.push_str("  diagnostics attention: none\n");
+        }
+        for fault in &faults {
+            out.push_str(&format!("  diagnostics attention {}: {}; {}; button {}\n", fault.key, fault.word, fault.says.as_deref().unwrap_or("-"), fault.way_word()));
+        }
         for agent in look.agents.iter().filter(|agent| agent.here()) {
             let hooks = agent.hooks.map_or("unread", Hooks::word);
             out.push_str(&format!("  diagnostics agent {}: hooks {hooks}; {}\n", agent.spec().key, agent.lines_under_word().join(" | ")));
@@ -787,7 +849,12 @@ impl SettingsView {
         }
         out.push_str(&stored);
         out.push_str(&self.live_describe());
-        out.push_str(&format!("  diagnostics report: {}\n", if self.diagnostics.copied { "copied" } else { "ready" }));
+        let report = match self.report_shown() {
+            Some(_) if self.diagnostics.copied => "copied",
+            Some(_) => "previewed",
+            None => "ready",
+        };
+        out.push_str(&format!("  diagnostics report: {report}\n"));
         out
     }
 }

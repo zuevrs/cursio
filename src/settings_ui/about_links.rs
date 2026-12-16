@@ -1,5 +1,5 @@
-//! The doors of the About page: the guide, the page where a fault, a request or a question is told, and the licenses of the software that Cursio is made of stand in its card, and the list of the
-//! settings behind `More`. A row has one button, `Open`, and it opens one thing: the app's own file where the app carries it (the docs of a bundle's `Resources`, or beside the program: `guide`),
+//! The doors of the About page: the guide, the page where a fault, a request or a question is told, the licenses of the software that Cursio is made of and the list of the settings, the four rows of
+//! its card of help. A row has one button, `Open`, and it opens one thing: the app's own file where the app carries it (the docs of a bundle's `Resources`, or beside the program: `guide`),
 //! and else the page of the repository on GitHub that says the same.
 
 use super::*;
@@ -24,11 +24,8 @@ pub(super) enum Door {
 }
 
 impl Door {
-    /// The doors that the search knows, in the order they stand in on the page.
+    /// The doors, in the order they stand in on the page: all of them are rows of its card of help.
     pub(super) const ALL: [Door; 4] = [Door::Guide, Door::Feedback, Door::Licenses, Door::Reference];
-
-    /// The doors that are rows of the card itself; the list of the settings is behind `More`.
-    pub(super) const PAGE: [Door; 3] = [Door::Guide, Door::Feedback, Door::Licenses];
 
     /// The name of its button, which the tests and the scripts press it by.
     pub(super) fn probe(self) -> &'static str {
@@ -121,12 +118,9 @@ impl SettingsView {
             .collect()
     }
 
-    /// What a search looks through on the page: the same rows, without building a control, each with the line the row shows (`hint`, which is none for most). The list of the settings is behind `More`, and the entry says so.
+    /// What a search looks through on the page: the same rows, without building a control, each with the line the row shows (`hint`, which is none for most).
     pub(super) fn about_links_searchable() -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        Door::ALL
-            .iter()
-            .map(|door| (tr!(door.title()), tr!(door.hint()).to_string(), door.words(), (*door == Door::Reference).then_some(super::about_page::MORE_ID)))
-            .collect()
+        Door::ALL.iter().map(|door| (tr!(door.title()), tr!(door.hint()).to_string(), door.words(), None)).collect()
     }
 }
 

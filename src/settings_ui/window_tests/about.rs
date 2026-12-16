@@ -67,9 +67,13 @@ fn the_page_has_the_version_that_runs_and_the_build_with_a_button_that_copies_th
 #[gpui_kit::test]
 fn the_version_has_one_quiet_line_that_says_how_to_update_by_hand_whether_a_newer_version_is_listed_or_not(cx: &mut TestAppContext) {
     #[cfg(not(windows))]
-    let line = "Update by hand: drag the new Cursio onto the old";
+    let by_hand = "Update by hand: drag the new Cursio onto the old";
     #[cfg(windows)]
-    let line = "Update by hand: unpack the new zip over the old";
+    let by_hand = "Update by hand: unpack the new zip over the old";
+    // MENDED to the new fact: the words under `Version` begin with the system and the chip, which `Copy version` copies as well, so that nothing that is copied is not on the page; the line that says how
+    // to update by hand follows them, and the row still holds ONE such line.
+    let line = format!("{} \u{b7} {by_hand}", crate::version_info::platform_line());
+    let line = line.as_str();
     // What the page's rows say of updating by hand, read from the items that it draws: the row `Version` has it under its title and no other row has any like it.
     let said = |cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>| -> Vec<(&'static str, String)> {
         cx.update_window(handle, |_, _, cx| {
@@ -80,7 +84,7 @@ fn the_version_has_one_quiet_line_that_says_how_to_update_by_hand_whether_a_newe
                         Item::Row(row) => row.detail.map(|(text, _)| (row.title, text.to_string())),
                         _ => None,
                     })
-                    .filter(|(_, text)| text.starts_with("Update by hand"))
+                    .filter(|(_, text)| text.contains("Update by hand"))
                     .collect()
             })
         })

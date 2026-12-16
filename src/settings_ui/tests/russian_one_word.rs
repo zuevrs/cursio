@@ -18,7 +18,11 @@ const RU: &str = include_str!("../../../i18n/ru.tsv");
 const LISTED: &[(&[&str], &str)] = &[
     (&["None", "No"], "Russian has one word for no and none; None is the value of a row or a choice and No the answer to the one question of ending the server"),
     (&["Keep", "Keep it"], "Keep is the button of an Automation and Keep it the answer to taking a project out: two pages that never meet"),
-    (&["Redo", "Try again"], "Redo is a command of the palette and of the Edit menu that has no row on any page (its row of keys is Redo the last archive); Try again is a button"),
+    // MENDED to the new fact: Retry, the button of Updates, is read with the two that share its Russian word, and the reason says where each stands.
+    (
+        &["Redo", "Retry", "Try again"],
+        "Redo is a command of the palette and of the Edit menu that has no row on any page (its row of keys is Redo the last archive); Retry is the button of an update that did not take, on Updates alone, and Try again the one of a connection or a set-up that failed, on other pages",
+    ),
     (&["Apply", "Use"], "Apply is the button of a preset on Keyboard and of a change on Customize; Use is the one beside a typed value on the other pages"),
     (&["Running", "Working"], "one state to a Russian reader: Running is the word of About and Diagnostics, Working the word of the preview of a tab's icon on Appearance"),
     (&["Dismiss", "Hide"], "Hide is the other half of Show, and Dismiss answers a notice of the Plugins page: no page has both"),

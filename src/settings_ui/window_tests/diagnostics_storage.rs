@@ -57,10 +57,10 @@ fn once_counted_the_whole_and_each_kind_have_a_row_and_a_size_and_the_rest_is_wh
     let rows = rows(cx, &view);
     let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
     let at = |title: &str| titles.iter().position(|own| *own == title).unwrap_or_else(|| panic!("no row {title:?} in {titles:?}"));
-    // MENDED to the new fact (the calm Diagnostics page): the whole is a row of the card, and so are the adapters while some of their versions are old (his A1374); the other kinds follow one another
-    // behind `More`, and `Everything else` is what is left of them.
+    // MENDED to the new fact (the calm Diagnostics page): the whole is a row of the card of logs and storage, and so are the adapters while some of their versions are old (his A1374), after the checks that now
+    // stand first; the other kinds follow one another behind `More`, and `Everything else` is what is left of them.
     assert!(at("Checkpoints") + 1 == at("Pictures") && at("Pictures") + 1 == at("Web pages") && at("Web pages") + 1 == at("Downloaded updates") && at("Downloaded updates") + 1 == at("Everything else"), "{titles:?}");
-    assert!(at("Kept by Cursio") + 1 == at("Agent adapters") && at("Agent adapters") < at("Agents and plugins") && at("Agents and plugins") < at("Checkpoints"), "the whole and the old adapters are in the card, the kinds behind `More`: {titles:?}");
+    assert!(at("Agents and plugins") < at("Kept by Cursio") && at("Kept by Cursio") + 1 == at("Agent adapters") && at("Agent adapters") < at("Checkpoints"), "the checks come first, then the whole and the old adapters in the card of logs and storage, and the kinds behind `More`: {titles:?}");
     assert!(detail_of(&rows, "Kept by Cursio").starts_with("3.5 GB in "), "{rows:?}");
     assert!(detail_of(&rows, "Kept by Cursio").contains(&crate::os_paths::shown(&crate::config::data_dir())), "the folder is named: {rows:?}");
     let seen = said(cx, &view);

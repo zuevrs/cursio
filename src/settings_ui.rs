@@ -207,6 +207,10 @@ mod computer_rename;
 mod computer_rename_tests;
 // The page of what `cursio doctor` and `cursio plugin doctor` say, in the window, with the button that copies it for an issue (b2609).
 mod diagnostics_page;
+// What on that page is not as it should be, first and with one button each: the faults, and where each button goes.
+mod diagnostics_attention;
+// The report for an issue, read in the page before it is copied.
+mod diagnostics_report;
 // The live cards of that page: the events of the window, the GPU share of each program, the connections to the session servers and a console that asks the session server one question (b1708).
 mod diagnostics_live;
 // The page `macOS permissions`: what Cursio asks macOS for, whether it has it, and the button that opens the pane where it is switched on (b2608).

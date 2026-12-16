@@ -1,6 +1,6 @@
-//! About, the doors (`about_links.rs`): a row for each of the guide, the way to tell what is wrong and the licenses, and the list of the settings behind `More`, each with
-//! one button that opens one thing, after the version, the build and the official build, and found by the words a person looks for them by. Nothing is opened: GPUI's test platform keeps the
-//! address that a press asked for.
+//! About, the doors (`about_links.rs`): a row for each of the guide, the way to tell what is wrong, the licenses and the list of the settings, the card `Help`, each with one button that opens one
+//! thing, after the version, the build and the official build, and found by the words a person looks for them by. The way out of the app is apart from them, in a fold of its own. Nothing is opened:
+//! GPUI's test platform keeps the address that a press asked for.
 
 use super::keyboard_page::touch;
 use super::*;
@@ -13,23 +13,24 @@ const OPENS: [(about_links::Door, &str); 4] = [
     (about_links::Door::Licenses, "NOTICES.md"),
 ];
 
-/// The fold `More` of the page opened, as a script presses `settings-advanced-about-more`: the page is taken down to its line first, as a script would scroll.
+/// The fold of the way out of the app opened, as a script presses `settings-advanced-about-more`: the page is taken down to its line first, as a script would scroll.
 fn open_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
     super::agent_list::scrolled_to(cx, handle, view, "settings-advanced-about-more");
     click(cx, handle, "settings-advanced-about-more");
     drawn(cx, handle);
 }
 
+// MENDED to the new fact: the list of the settings is a row of the card of help and not behind the fold, which holds the way out of the app and nothing else.
 #[gpui_kit::test]
-fn each_door_has_its_row_and_its_button_and_the_list_of_the_settings_is_behind_more(cx: &mut TestAppContext) {
+fn each_door_has_its_row_and_its_button_and_the_way_out_of_the_app_is_apart_in_a_fold_of_its_own(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
     let boxes = drawn(cx, handle);
-    for door in about_links::Door::PAGE {
+    for door in about_links::Door::ALL {
         assert!(boxes.has(door.probe()), "{door:?} has its button: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
-    assert!(!boxes.has(about_links::Door::Reference.probe()), "the list of the settings is behind `More`, shut at rest");
+    assert!(!boxes.has("leave-mac-open"), "the way out of the app is behind its own fold, shut at rest");
     open_more(cx, handle, &view);
-    assert!(drawn(cx, handle).has(about_links::Door::Reference.probe()), "and drawn once `More` is open");
+    assert!(drawn(cx, handle).has("leave-mac-open"), "and drawn once the fold is open");
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::About));
     let at = |title: &str| rows.iter().position(|row| row.0 == title).unwrap_or_else(|| panic!("the page has {title}: {rows:?}"));
     let doors: Vec<usize> = about_links::Door::ALL.iter().map(|door| at(door.title())).collect();
@@ -40,7 +41,6 @@ fn each_door_has_its_row_and_its_button_and_the_list_of_the_settings_is_behind_m
 fn a_press_opens_what_the_door_is_for_and_picks_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    open_more(cx, handle, &view);
     for (door, tail) in OPENS {
         touch(cx, handle, &view, door.probe());
         let opened = cx.opened_url().unwrap_or_default();

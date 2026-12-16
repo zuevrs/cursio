@@ -421,7 +421,7 @@ pub(super) struct Sheet {
     ticks: Vec<Ran>,
     /// How each agent that had something stands after the steps.
     verdicts: Vec<Verdict>,
-    /// What stays on this Mac, read after the steps (the sheet of the Mac).
+    /// What stays on this Mac (the sheet of the Mac): read when the sheet opens, so that it says what remains before the press, and read again after the steps.
     stays: Option<Vec<Stays>>,
     /// What the last button of the Mac's sheet does, once the steps are done.
     last: Option<Last>,
@@ -523,7 +523,8 @@ impl SettingsView {
         self.leave.machine = Some(machine);
     }
 
-    /// Opens a sheet and reads, off this thread, what each agent has of Cursio's. A window that keeps its data apart gets the sheet that says it does nothing.
+    /// Opens a sheet and reads, off this thread, what each agent has of Cursio's and, for the Mac, what will stay (none of it depends on the steps). A window that keeps its data apart gets the
+    /// sheet that says it does nothing.
     fn leave_open(&mut self, which: Which, window: &mut Window, cx: &mut Context<Self>) {
         if self.leave.sheet.is_some() || self.bring_in.is_open() {
             return;
@@ -539,8 +540,15 @@ impl SettingsView {
         } else {
             let machine = self.leave.machine();
             sheet.task = Some(cx.spawn(async move |this, cx| {
-                let have = cx.background_executor().spawn(async move { machine.outside(places).agents_have() }).await;
-                let _ = this.update(cx, |this, cx| this.leave_read(have, cx));
+                let (have, stays) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let have = machine.outside(places).agents_have();
+                        let stays = (which == Which::Mac).then(|| uninstall::stays(&machine.host()));
+                        (have, stays)
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| this.leave_read(have, stays, cx));
             }));
         }
         self.leave.sheet = Some(sheet);
@@ -548,12 +556,13 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// What each agent has was read: the sheet says it and waits.
-    fn leave_read(&mut self, have: Vec<Has>, cx: &mut Context<Self>) {
+    /// What each agent has, and what stays, was read: the sheet says it and waits.
+    fn leave_read(&mut self, have: Vec<Has>, stays: Option<Vec<Stays>>, cx: &mut Context<Self>) {
         let places = self.setup_places();
         let Some(sheet) = self.leave.sheet.as_mut().filter(|sheet| sheet.stage == Stage::Reading) else { return };
         sheet.lines = have.iter().map(|has| (has.agent, lines_of(&places, has))).collect();
         sheet.plan = have;
+        sheet.stays = stays;
         sheet.stage = Stage::Asking;
         sheet.task = None;
         cx.notify();
@@ -1083,6 +1092,10 @@ impl SettingsView {
                     middle.push(if nothing { say(theme.text_dim, tr!("None of your agents has anything of Cursio's.")) } else { say(theme.text_dim, tr!("These agents change:")) }.into_any_element());
                 }
                 middle.extend(self.leave_facts(sheet));
+                // What remains is said before the press, from the places as they are now: the places that the steps leave alone, with what each holds.
+                if let Some(stays) = &sheet.stays {
+                    middle.push(self.leave_stays(stays).into_any_element());
+                }
                 if agents && nothing {
                     buttons.push(close(self, tr!("Close"), cx));
                 } else {

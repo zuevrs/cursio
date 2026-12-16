@@ -89,7 +89,14 @@ const TABLE: &[Press] = &[
     press("about-copy-", Nothing, Over(CLIPBOARD), Cannot(NO_WAY)),
     press("about-update-show", Nothing, Over("Finder opens in the frame of the press"), Fails::Open("a file that is gone is shown to nobody and said nowhere")),
     // ---- Diagnostics
+    press("diagnostics-report-preview", Nothing, Over("the report is read once and its card opens in the frame of the press"), Cannot("it only shows what the last look found, with nothing in it that is the person's own")),
     press("diagnostics-copy-report", Nothing, Over(CLIPBOARD), Cannot(NO_WAY)),
+    press(
+        "diagnostics-fix-",
+        Nothing,
+        Over("a line is copied, a page opens or a folder is shown in the frame of the press"),
+        Opened("the sheet that sets agents up asks before it writes and says in its own lines what came of it"),
+    ),
     press("diagnostics-storage-remove-old", Nothing, Words("Removing\u{2026}"), Why("Old versions were not removed: {why}")),
     press("diagnostics-check-again", Nothing, Words("Looking\u{2026}"), Cannot("it only reads what is on this Mac and shows what it found")),
     press("diagnostics-reset-sizes", InRow("diagnostics.asked"), Over("the sizes go back in the frame of the second press"), Cannot("nothing is written but the layout of the window")),

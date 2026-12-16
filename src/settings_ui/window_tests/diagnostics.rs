@@ -10,30 +10,30 @@ use crate::plugin_proto::{PluginStatus, PluginSummary};
 use crate::settings_ui::diagnostics_live::LiveView;
 use gpui_kit::ClipboardItem;
 
-fn home() -> String {
+pub(super) fn home() -> String {
     crate::os_paths::home_dir().to_string_lossy().into_owned()
 }
 
-fn clipboard(cx: &mut TestAppContext) -> Option<String> {
+pub(super) fn clipboard(cx: &mut TestAppContext) -> Option<String> {
     cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()))
 }
 
 /// The page is told what its look found.
-fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, look: Look) {
+pub(super) fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, look: Look) {
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.diagnostics_found(look, cx))).expect("the window is open");
 }
 
 /// The window says what its plugins are, as the workspace does.
-fn plugins_are(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, list: Vec<PluginSummary>, known: bool) {
+pub(super) fn plugins_are(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, list: Vec<PluginSummary>, known: bool) {
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_plugins(list, known, cx))).expect("the window is open");
 }
 
-fn plugin(id: &str, name: &str, status: PluginStatus) -> PluginSummary {
+pub(super) fn plugin(id: &str, name: &str, status: PluginStatus) -> PluginSummary {
     PluginSummary { id: id.to_string(), name: name.to_string(), version: "0.1.0".to_string(), status, ..PluginSummary::default() }
 }
 
 /// What the one search is given of the page, as (title, words under it).
-fn rows(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<(&'static str, String)> {
+pub(super) fn rows(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<(&'static str, String)> {
     cx.update(|cx| view.read(cx).searchable_of(Page::Diagnostics).into_iter().map(|(title, detail, ..)| (title, detail)).collect())
 }
 
@@ -64,14 +64,14 @@ fn the_page_has_a_row_in_the_list_between_plugins_and_about_and_says_it_is_looki
     let live = LiveView::ALL.map(LiveView::title);
     assert_eq!(
         looking.iter().map(|(title, _)| *title).collect::<Vec<_>>(),
-        // Mended to the NEW fact (the calm Diagnostics page): the card is the session server, the logs, the settings file, the report and the look again; the rest stands behind `More`
-        // (what is on this computer, the plugin check, the level of the log, the two resets that come after it, the server log and the four live cards).
+        // Mended to the NEW fact (the page in four cards): the checks (the session server, then the agents and plugins with the look again), the logs and the settings file, and the report; the rest
+        // stands behind `More` (what is on this computer, the plugin check, the level of the log, the two resets that come after it, the server log and the four live cards).
         [
             "Session server",
+            "Agents and plugins",
             "Logs",
             "Settings file",
             "Issue report",
-            "Agents and plugins",
             "On this computer",
             "Plugin check",
             "Log level",
@@ -93,23 +93,25 @@ fn once_the_look_is_in_each_agent_that_is_here_has_a_row_with_its_version_and_it
     let look = sample_look_at(&home());
     found(cx, handle, &view, look.clone());
     let boxes = open_more(cx, handle, &view);
-    for name in ["diagnostics-hooks-claude", "diagnostics-hooks-codex", "diagnostics-server", "diagnostics-show-logs", "diagnostics-check-again", "diagnostics-copy-report"] {
+    // MENDED to the new fact: the report is read before it is copied, so the page has `Preview`, and the button that copies is drawn only under the text that it copies.
+    for name in ["diagnostics-hooks-claude", "diagnostics-hooks-codex", "diagnostics-server", "diagnostics-show-logs", "diagnostics-check-again", "diagnostics-report-preview"] {
         assert!(boxes.has(name), "{name} is not drawn: {:?}", boxes.0.keys().filter(|key| key.starts_with("diagnostics-")).collect::<Vec<_>>());
     }
+    assert!(!boxes.has("diagnostics-copy-report"), "nothing is copied before the report is on the page");
     assert!(!boxes.has("diagnostics-hooks-omp"), "an agent that is not on this computer has no row");
     let table = rows(cx, &view);
     let titles: Vec<&str> = table.iter().map(|(title, _)| *title).collect();
-    // Mended to the NEW fact (the calm Diagnostics page): the card is the server, the logs, the settings file, the report and the look again; behind `More` stand what is on this computer, the folder of the server,
-    // the plugin check, the agents that are here, the level of the log, the two resets that come after it, the server log and the four live cards.
+    // Mended to the NEW fact (the page in four cards): the checks, the logs and the settings file, and the report; behind `More` stand what is on this computer, the folder of the server, the plugin check,
+    // the agents that are here, the level of the log, the two resets that come after it, the server log and the four live cards.
     let live = LiveView::ALL.map(LiveView::title);
     assert_eq!(
         titles,
         [
             "Session server",
+            "Agents and plugins",
             "Logs",
             "Settings file",
             "Issue report",
-            "Agents and plugins",
             "On this computer",
             "Server folder",
             "Plugin check",
@@ -163,7 +165,12 @@ fn copy_report_puts_the_report_and_only_the_report_on_the_clipboard_and_says_cop
     cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_string("what I copied".to_string())));
     drawn(cx, handle);
     assert_eq!(clipboard(cx).as_deref(), Some("what I copied"), "a page that is only drawn copies nothing");
-    // The button is at the foot of a long page: it is taken into the window of the body first, as a script would scroll, or the press lands on what lies there.
+    // MENDED to the new fact: the report is read first (`Preview`), and the button that copies stands under the text that it copies. The buttons are low on a long page: they are taken into the window
+    // of the body first, as a script would scroll, or the press lands on what lies there.
+    super::cursor_rows::into_view(cx, handle, &view, "diagnostics-report-preview");
+    click(cx, handle, "diagnostics-report-preview");
+    drawn(cx, handle);
+    assert_eq!(clipboard(cx).as_deref(), Some("what I copied"), "reading the report copies nothing");
     super::cursor_rows::into_view(cx, handle, &view, "diagnostics-copy-report");
     click(cx, handle, "diagnostics-copy-report");
     drawn(cx, handle);

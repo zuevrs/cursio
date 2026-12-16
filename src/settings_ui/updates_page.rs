@@ -13,7 +13,7 @@
 //! (never dimmed).
 
 use super::about_page::{
-    AgentNewer, Apart, CHANNEL_WORDS, CHECKING_LABEL, CHECK_LABEL, DOWNLOAD_WORDS, End, INSTALL_DETAIL, INSTALL_WORDS, LOOK_DETAIL, LOOK_WORDS, SERVER_END, SERVER_END_QUIT, SERVER_ENDING,
+    AgentNewer, Apart, AtStake, CHANNEL_WORDS, CHECKING_LABEL, CHECK_LABEL, DOWNLOAD_WORDS, End, INSTALL_DETAIL, INSTALL_WORDS, LOOK_DETAIL, LOOK_WORDS, SERVER_END, SERVER_END_QUIT, SERVER_ENDING,
     SERVER_NO, SERVER_WORDS, SERVER_YES, UPDATE_WORDS, channel_detail, download_detail, end_question, installs_itself, server_line, server_row, server_turn_line, version_word,
 };
 use super::*;
@@ -31,6 +31,12 @@ pub(super) const MORE_ID: &str = "updates-more";
 pub(super) const QUIET_ID: &str = "updates-quiet";
 const QUIET_TITLE: &str = tr_const!("Up to date");
 
+/// The three cards of the page, each under a small title of its own: Cursio, the agents that run on this computer, and the session server that holds the panes. What each one updates, and what has to
+/// start again after it, is its own, so the page does not list them as one.
+pub(super) const APP_GROUP: &str = tr_const!("App");
+pub(super) const AGENTS_GROUP: &str = tr_const!("Agents");
+pub(super) const SERVER_GROUP: &str = tr_const!("Server");
+
 /// What the first row of the page says: when the look was last made, with `Check now` at its end.
 const CHECKED_NAME: &str = tr_const!("Last checked");
 const CHECKED_NOT_YET: &str = tr_const!("Not yet");
@@ -46,12 +52,23 @@ const LOOK_OFF: &str = tr_const!("Nothing is checked, so nothing is listed");
 const AUTOMATIC_WORDS: &str = "update updates automatically automatic auto step level";
 const CHANNEL_NAME: &str = tr_const!("Update channel");
 /// What the row of Cursio says under its name while the update from the window is at a stage that has no version to say (the stages of the window's own card, `workspace/update_told.rs`).
-const READY_HINT: &str = tr_const!("Restart to use the new build");
+const READY_HINT: &str = tr_const!("Restart to use the new build; sessions keep running");
 const ASKS_HINT: &str = tr_const!("Restart ends your panes, so it asks first");
 const STARTING_HINT: &str = tr_const!("Starting the new build");
+const NEEDS_RESTART_HINT: &str = tr_const!("Needs a restart; nothing ends without asking");
+/// What is said of a restart or an end of the panes besides what the window counted: the windows it does not count, and the count that could not be made.
+const OTHERS_NOT_COUNTED: &str = tr_const!("Sessions in other windows are not counted.");
+const OTHERS_END_TOO: &str = tr_const!("Sessions in other windows end too, and are not counted.");
+const NOT_COUNTED_HERE: &str = tr_const!("Sessions could not be counted here.");
+const RESTART_ENDS_PANES: &str = tr_const!("Restart ends the panes of this window.");
 
 /// What a row says under its name while its thing is at a stage that has no version to show.
 const WAITING_HINT: &str = tr_const!("Waits until no agent is at work");
+/// What an agent's row says besides its versions where an update would not reach what is open or cannot be run from here, or where the last look could not be made.
+const SESSIONS_KEEP_HINT: &str = tr_const!("Open sessions keep the old build until restarted");
+const NO_LINE_HINT: &str = tr_const!("Update it with the agent itself");
+const NOT_LOOKED_HINT: &str = tr_const!("The check for a newer one did not finish");
+const VERSION_NOT_KNOWN: &str = tr_const!("Version not known");
 const NOT_CHECKED_HINT: &str = tr_const!("Press Check now");
 
 /// Whether a row stays in the card: the first rows always do, and past them only a thing that has something to say (a newer version, a line that changed nothing, an update that goes, or one that took
@@ -130,10 +147,34 @@ pub(super) fn newer_hint(newer: &AgentNewer) -> String {
     if newer.major().is_some() {
         return newer.sentence();
     }
-    let versions = format!("{} \u{2192} {}", version_word(&newer.installed), version_word(&newer.newest));
+    let versions = versions_said(&newer.installed, &newer.newest);
     match newer.give.words().filter(|_| newer.line.is_some()) {
         Some(why) => format!("{versions} \u{b7} {why}"),
         None => versions,
+    }
+}
+
+/// What this page says under an agent's name where a newer version is out: what the page of the agent says, and what a person who is about to press needs to know. A copy that no line of its card reaches
+/// is updated by the agent itself, and an update that runs under sessions that are open does not reach them: they keep the build they began with until they are started again. Where the line already says
+/// what to do (a jump to a newer major line, a copy that the card's line does not simply update) it says no more.
+fn available_hint(newer: &AgentNewer) -> String {
+    let said = newer_hint(newer);
+    if newer.major().is_some() || (newer.give.words().is_some() && newer.line.is_some()) {
+        return said;
+    }
+    match newer.line {
+        None => format!("{said} \u{b7} {}", tr!(NO_LINE_HINT)),
+        Some(_) => format!("{said} \u{b7} {}", tr!(SESSIONS_KEEP_HINT)),
+    }
+}
+
+/// The version that runs and the one that is offered, as ONE line that never has a hole in it: both with an arrow between them, or the one that is known, said as what it is.
+pub(super) fn versions_said(installed: &str, offered: &str) -> String {
+    match (version_word(installed.trim()), version_word(offered.trim())) {
+        ("", "") => tr!(VERSION_NOT_KNOWN).to_string(),
+        ("", offered) => tr_f!("{version} is out", version = offered),
+        (installed, "") => installed.to_string(),
+        (installed, offered) => format!("{installed} \u{2192} {offered}"),
     }
 }
 
@@ -177,6 +218,29 @@ pub(super) fn server_says(apart: Apart, turn: &Turn, turns: bool) -> Says {
         (_, Turn::Rest | Turn::Turning) if turns => Says::Updating,
         _ => Says::Ready,
     }
+}
+
+/// What a restart that ends the panes says it ends, before the window asks: the sessions that the window counted as the page was drawn, and what it does not count. A count that is not there is said
+/// to be missing, and is never given as none.
+pub(super) fn restart_facts(known: Option<AtStake>) -> String {
+    let others = tr!(OTHERS_NOT_COUNTED);
+    match known {
+        None => format!("{} {}", tr!(RESTART_ENDS_PANES), tr!(NOT_COUNTED_HERE)),
+        Some(AtStake { sessions, working, panel_program }) => {
+            let ends = if sessions == 0 {
+                tr!("Restart ends no session here.").to_string()
+            } else {
+                tr_n!(sessions, "Restart ends {n} session here, {working} working.", "Restart ends {n} sessions here, {working} working.", working = working)
+            };
+            let panel = panel_program.then(|| tr!("A program in the quick terminal ends too."));
+            [Some(ends.as_str()), panel, Some(others)].into_iter().flatten().collect::<Vec<_>>().join(" ")
+        }
+    }
+}
+
+/// What the question that ends the panes does not say: that the sessions of the windows that are not this one end as well and are not counted, or that none could be counted at all.
+pub(super) fn end_facts(counted: bool) -> String {
+    if counted { tr!(OTHERS_END_TOO).to_string() } else { tr!(NOT_COUNTED_HERE).to_string() }
 }
 
 /// What `Update` on the row of Cursio goes to.
@@ -326,7 +390,7 @@ impl SettingsView {
                 let standing = self.about.download().clone();
                 let said = standing.said(self.about.trust, &newest).unwrap_or_default();
                 match &standing {
-                    Standing::Nothing => (Says::Available, format!("{installed} \u{2192} {newest}")),
+                    Standing::Nothing => (Says::Available, self.cursio_available_hint(&installed, &newest)),
                     Standing::Waiting => (Says::Waiting, tr!(WAITING_HINT).to_string()),
                     Standing::Going => (Says::Updating, said),
                     Standing::Whole(_) => (Says::Downloaded, said),
@@ -343,6 +407,13 @@ impl SettingsView {
                 _ => (Says::UpToDate, installed),
             },
         }
+    }
+
+    /// What the row of Cursio says under its name while a newer version is out and nothing was begun: the two versions and, where this build brings the new one in beside itself, that it needs a
+    /// restart and that nothing is ended without asking. Where the page of the release is the way, the person installs it, and the row says no more than the versions.
+    fn cursio_available_hint(&self, installed: &str, newest: &str) -> String {
+        let versions = versions_said(installed, newest);
+        if installs_itself() { format!("{versions} \u{b7} {}", tr!(NEEDS_RESTART_HINT)) } else { versions }
     }
 
     /// Cursio's own row: what runs, the newest where it is another, how the download of it stands and the one act that goes with that: `Update`, which does what the button of the card does where
@@ -460,7 +531,7 @@ impl SettingsView {
             }
             (None, Some(newer)) => {
                 let press = newer.line.is_some().then_some(if newer.major().is_some() || newer.give.is_terminal() { Press::Terminal } else { Press::Update });
-                AgentRow { says: Says::Available, hint: newer_hint(newer), press, going: false, copy: None }
+                AgentRow { says: Says::Available, hint: available_hint(newer), press, going: false, copy: None }
             }
             (None, None) => {
                 if let Some((_, still)) = self.about.stuck.iter().find(|(one, _)| *one == vendor) {
@@ -474,7 +545,20 @@ impl SettingsView {
                     Some((_, newest)) => AgentRow { says: Says::Waiting, hint: tr_f!("The newest, {newest}, is known not to work yet", newest = version_word(newest)), press: None, going: false, copy: None },
                     None => {
                         let installed = self.about.looks.iter().find(|look| look.key == key).map(|look| look.installed.clone()).unwrap_or_default();
-                        AgentRow { says: Says::UpToDate, hint: version_word(&installed).to_string(), press: None, going: false, copy: None }
+                        let version = match version_word(&installed) {
+                            "" => tr!(VERSION_NOT_KNOWN).to_string(),
+                            known => known.to_string(),
+                        };
+                        // What an agent is said to be on is only as true as the look that read it: while a look is out the row says that it looks, and after one that could not be made it says that, with the
+                        // version that runs; it never says `Up to date` for a look that did not happen.
+                        let (says, hint) = if self.about.checking {
+                            (Says::Checking, version)
+                        } else if self.about.checked.as_deref().is_some_and(crate::update_check::now::is_offline) {
+                            (Says::Offline, format!("{version} \u{b7} {}", tr!(NOT_LOOKED_HINT)))
+                        } else {
+                            (Says::UpToDate, version)
+                        };
+                        AgentRow { says, hint, press: None, going: false, copy: None }
                     }
                 }
             }
@@ -492,7 +576,12 @@ impl SettingsView {
             // The press that goes stays where the hand put it, held and named for what it is now, so that it cannot be asked twice and the word beside it does not slide into its place.
             buttons.push(self.updates_held_button(format!("updates-going-{key}"), tr!("Update")));
         } else if let Some(press) = row.press {
-            let label = if press == Press::Terminal { tr!("Open in Terminal") } else { tr!("Update") };
+            // The same press, said for what it is: after a line that failed it is a second try.
+            let label = match (press, row.says) {
+                (Press::Terminal, _) => tr!("Open in Terminal"),
+                (Press::Update, Says::Failed) => tr!("Retry"),
+                (Press::Update, _) => tr!("Update"),
+            };
             buttons.push(self.updates_button(format!("updates-update-{key}"), label, Kind::Secondary, cx, move |_, _, cx| cx.emit(SettingsEvent::UpdateAgent(key))));
         }
         if let Some(words) = row.copy {
@@ -645,6 +734,28 @@ impl SettingsView {
         self.calm_told(CHANNEL_NAME, Some((channel_detail(self.config.update_channel()).to_string(), self.theme.text_dim)), CHANNEL_WORDS, channel)
     }
 
+    /// A quiet line under a card, in the size and ink of the lines that say what a section is for, with words that are made when the page is drawn. A search does not list it.
+    fn updates_note(&self, words: String) -> Item {
+        let body = div().flex_none().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(SharedString::from(words));
+        Item::Block { label: "", #[cfg(test)] words: "", body: body.into_any_element() }
+    }
+
+    /// What the restart of Cursio ends, as the card of the app says it while the new build is in place and speaks another language than the panes that run (`Stage::Asks`), before the window asks:
+    /// what the window counts now (it is read each time the page is drawn, never kept), and what it does not count. Nowhere else does a restart end anything, so there are no words.
+    pub(super) fn restart_words(&self, cx: &gpui_kit::App) -> Option<String> {
+        let (newest, _) = self.about_newer()?;
+        if !matches!(self.inside_stage(newest), Some(Stage::Asks)) {
+            return None;
+        }
+        let known = self.about.counts.clone().map(|read| read(cx));
+        Some(restart_facts(known))
+    }
+
+    /// What the question of the session server leaves out, while it asks: the window counts its own sessions, and a server holds those of every window.
+    pub(super) fn end_words(&self) -> Option<String> {
+        matches!(self.about.end, End::Asking(_)).then(|| end_facts(self.about.counts.is_some()))
+    }
+
     /// The items of the page. While the look is on: when it last ran with `Check now`, then each thing that can be updated, and behind `More` the choice of how far Cursio goes by itself and the channel.
     /// While the look is off: the choice alone, which is the one thing there is to do. A card shows seven rows at most (`calm::ROWS_BEFORE_MORE`): a thing that has something to say always stays in it,
     /// and an agent that is up to date, where there are more than fit (the list puts the ones with something to say first), stands under the fold `Up to date (n)`, before `More`, which is the settings.
@@ -652,20 +763,46 @@ impl SettingsView {
         if !self.config.check_updates() {
             return self.calm_group(calm::Group::untitled(), vec![self.updates_automation_row(cx)]);
         }
-        let mut rows = vec![self.updates_checked_row(cx)];
-        let mut quiet = Vec::new();
+        // The first card is the look itself. The things that can be updated follow, each kind in a card of its own; the budget of rows that a page shows before its folds is for all of them together.
+        let (mut shown, mut app, mut agents, mut server, mut quiet) = (1, Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for thing in self.updates_things(cx) {
             let said = self.about.said.iter().any(|said| said.key == thing.key);
-            let stays = stays_in_the_card(rows.len(), thing.says, said);
+            let stays = stays_in_the_card(shown, thing.says, said);
+            let key = thing.key;
             let row = self.updates_thing_row(thing);
-            if stays { rows.push(row) } else { quiet.push(row) }
+            if !stays {
+                quiet.push(row);
+                continue;
+            }
+            shown += 1;
+            match key {
+                "cursio" => app.push(row),
+                "server" => server.push(row),
+                _ => agents.push(row),
+            }
         }
-        let mut items = self.calm_group(calm::Group::untitled(), rows);
+        // A note stands right under its card, before the gap that ends it.
+        let titled = |title: &'static str, rows: Vec<Item>, note: Option<Item>| {
+            if rows.is_empty() {
+                return Vec::new();
+            }
+            let mut group = self.calm_group(calm::Group { title }, rows);
+            if let Some(note) = note {
+                group.insert(group.len() - 1, note);
+            }
+            group
+        };
+        let mut items = self.calm_group(calm::Group::untitled(), vec![self.updates_checked_row(cx)]);
+        let restart_note = self.restart_words(cx).map(|words| self.updates_note(words));
+        items.extend(titled(APP_GROUP, app, restart_note));
+        items.extend(titled(AGENTS_GROUP, agents, None));
         // The agents that are on the newest and did not fit the card stand under a fold of their own, so that `More` holds the settings and nothing else, and a person who opens it for a setting
         // is not looking through agents.
         if !quiet.is_empty() {
             items.push(self.calm_fold(calm::MoreFold { id: QUIET_ID }, QUIET_TITLE, quiet, cx));
         }
+        let end_note = self.end_words().map(|words| self.updates_note(words));
+        items.extend(titled(SERVER_GROUP, server, end_note));
         let more = vec![self.updates_automation_row(cx), self.updates_channel_row(cx)];
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));
         items

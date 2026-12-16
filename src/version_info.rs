@@ -26,6 +26,11 @@ pub fn copy_line() -> String {
     line_of(env!("CARGO_PKG_VERSION"), build_line(), &system_name(), arch_name())
 }
 
+/// The system and the chip, as the line to copy says them (`macOS 15.6, arm64`): the About page shows them beside the version, so that what Copy Version Info puts on the clipboard is what the page says.
+pub fn platform_line() -> String {
+    format!("{}, {}", plain(&system_name()), plain(arch_name()))
+}
+
 /// The line from its four facts. A word that is empty or that has a character a line should not carry (a new line, a control character)
 /// is said as `unknown`, so the line is one line and has no hole in it, whatever a pipeline put into the build's id.
 fn line_of(version: &str, build: &str, system: &str, arch: &str) -> String {
@@ -117,6 +122,7 @@ mod tests {
     #[test]
     fn the_line_to_copy_is_one_line_with_no_path_no_name_and_no_secret() {
         let line = copy_line();
+        assert!(line.ends_with(&platform_line()), "the system and the chip that the page shows are the end of the line that is copied: {line}");
         assert!(!line.contains('\n') && !line.contains('\r') && !line.chars().any(char::is_control), "{line:?}");
         assert!(!line.contains('/') && !line.contains('~') && !line.contains('@') && !line.contains('='), "no path, no home, no address, no assignment: {line}");
         assert_eq!(line.split(", ").count(), 3, "three parts: the program and its build, the system, the chip: {line}");

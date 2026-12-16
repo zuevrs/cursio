@@ -553,6 +553,8 @@ mod rex_words_page;
 // What stands under the address box of the Computers page, in one line at the width of a small window (`build134_rex_small_words`).
 mod computers_words;
 mod updates_restart_later;
+// What the Updates page keeps apart, and what it says a restart or an end of the panes would end.
+mod updates_scopes;
 mod updates_row_room;
 mod updates_rows;
 mod small_job_model;
@@ -748,6 +750,8 @@ mod browser_zoom_row;
 mod merge_line_row;
 // The card `Help and feedback` of About: the guide, the list of settings, the way to tell what is wrong and the licenses, one button each.
 mod about_doors;
+// The two cards of About, the build and the help, and the way out apart; what Copy version copies is on the page.
+mod about_build_facts;
 // The row `Test notification` of Notifications: one button that asks the window for a banner and a tone of its own.
 mod notify_test_row;
 // The row `Filter` of Keyboard: a box that narrows the commands under it to those that have the words typed in it.
@@ -990,6 +994,8 @@ mod type_in_focus;
 mod older_titles_found;
 // The two sheets that take Cursio out (b4685): `Take Cursio out of all my agents` at the foot of More and `Remove Cursio from this Mac…` in About: what each says before it begins, the order of the steps, what it says of each agent after, and the one button at the end of the second.
 mod leave_sheets;
+// What the sheet that takes Cursio off this Mac says it leaves before the press, and where its keyboard stands.
+mod leave_stays;
 // The three settings of the plans stand at the end of the plan part of the card of an agent that tells a plan, and a door to one lands on the card of that agent.
 mod plan_settings_on_card;
 // The sheet that takes Cursio off a PC, as a PC speaks it: the row, each state of the sheet, and the one button that starts the uninstaller of Setup, has a zip's folder moved to the Recycle Bin, or only shows the folder.
@@ -1025,6 +1031,9 @@ mod updates_look_again;
 mod updates_read_again;
 // The two resets behind `More` on the Diagnostics page ask once before they act, and a look at the computer drops a question that is open.
 mod diagnostics_resets;
+// The first card of the Diagnostics page lists what is not as it should be, above the checks, with one button for each fault that changes nothing by itself; the report is read before it is copied.
+mod diagnostics_attention;
+mod diagnostics_report;
 // The lines that a search found take the chords of the ends and the pages from the field above them, and the field keeps its caret.
 mod list_ends;
 // The line under a row whose name cannot say its states is drawn, for each row that the tables of the pages name.

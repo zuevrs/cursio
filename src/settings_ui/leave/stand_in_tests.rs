@@ -209,6 +209,8 @@ impl Stand {
     pub(in crate::settings_ui) fn new(home: &Path) -> Stand {
         let app = home.join("Applications").join("Cursio.app");
         std::fs::create_dir_all(app.join("Contents")).unwrap();
+        // The folder that Cursio keeps its data in is there before a sheet opens, as it is on a Mac that has run Cursio: reading what stays (`host`) makes nothing.
+        std::fs::create_dir_all(home.join("data")).unwrap();
         Stand {
             home: home.to_path_buf(),
             app: Some(app),

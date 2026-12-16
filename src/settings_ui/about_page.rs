@@ -132,6 +132,10 @@ pub(super) const UPDATE_WORDS: &str = "check for updates update updates now last
 
 /// The fold of the page, and the names and words of its first rows. `Official build` is the name of the row that says whether the program is the release's (`OFFICIAL_WORDS`).
 pub(super) const MORE_ID: &str = "about-more";
+/// The two cards of the page, each under a small title, and the title of the fold that holds the way out of the app.
+const BUILD_GROUP: &str = tr_const!("Build");
+const HELP_GROUP: &str = tr_const!("Help");
+const REMOVE_FOLD: &str = tr_const!("Remove Cursio");
 const VERSION_NAME: &str = tr_const!("Version");
 const VERSION_WORDS: &str = "about version number cursio release which copy build id commit revision hash which exact";
 const OFFICIAL_NAME: &str = tr_const!("Official build");
@@ -193,6 +197,10 @@ impl AgentNewer {
 
     /// The quiet line after the name: `2.1.9 is out, you have 2.1.2`.
     pub(super) fn sentence(&self) -> String {
+        // A copy whose version could not be read has no `you have` to say.
+        if version_word(&self.installed).is_empty() {
+            return self.and_the_jump(tr_f!("{version} is out", version = self.newest));
+        }
         self.and_the_jump(tr_f!("{} is out, you have {}", self.newest, self.installed))
     }
 
@@ -662,8 +670,9 @@ impl SettingsView {
         self.about.newest_bad.iter().find(|(one, _)| *one == vendor).map(|(_, newest)| newest.as_str())
     }
 
-    /// The rows of the page, in one card of five: the version that runs, with its build (and `Copy version`), whether it is the one that the release published, and the guide, the feedback page and the
-    /// licenses, each with one `Open`; a sixth, the server, once the window has told what holds its panes. Behind `Advanced` stand the list of the settings and, on a Mac, the way to take Cursio off it.
+    /// The rows of the page, in two cards: the build (the version that runs with its build, the system and the chip that `Copy version` copies too, whether it is the one that the release published,
+    /// and the server once the window has told what holds its panes), then the help (the guide, the feedback page, the licenses and the list of the settings, each with one `Open`). Apart from both,
+    /// in a fold of its own, stands the way to take Cursio off this computer.
     pub(super) fn about_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let said = |text: String, probe: &'static str| {
@@ -685,7 +694,9 @@ impl SettingsView {
             .child(said(self.about.installed.clone(), "about-version"))
             .child(said(crate::BUILD.to_string(), "about-build"))
             .child(copy);
-        let mut rows = vec![match self.calm_told(tr!(VERSION_NAME), Some((tr!(UPDATE_BY_HAND).to_string(), theme.text_dim)), VERSION_WORDS, version) {
+        // Under the name: the system and the chip, which the copy has as well (so that nothing is copied that is not on the page), and how to update by hand.
+        let facts = format!("{} \u{b7} {}", crate::version_info::platform_line(), tr!(UPDATE_BY_HAND));
+        let mut rows = vec![match self.calm_told(tr!(VERSION_NAME), Some((facts, theme.text_dim)), VERSION_WORDS, version) {
             Item::Row(row) => Item::Row(Row { detail_name: Some("about-update-by-hand"), ..row }),
             other => other,
         }];
@@ -700,12 +711,10 @@ impl SettingsView {
         // `Not checked` is six different things (off, waiting, not the newest, no key, no signature, a list that did not come) and `Not verified` two: the line says which, so it is drawn; `Verified` says it whole.
         rows.push(calm::drawn_if(self.calm_told(tr!(OFFICIAL_NAME), Some((detail.to_string(), theme.text_dim)), OFFICIAL_WORDS, official), tone != Tone::Good));
         rows.extend(self.about_server_row(cx));
-        rows.extend(self.about_door_rows(&about_links::Door::PAGE, cx));
-        let mut items = self.calm_group(calm::Group::untitled(), rows);
-        // Behind `Advanced`: the list of the settings, and the way out of the app, which is what is done with all of the above.
-        let mut more = self.about_door_rows(&[about_links::Door::Reference], cx);
-        more.push(self.leave_mac_row(cx));
-        items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));
+        // The build, then the help and the licenses; the way out of the app is apart from both, in a fold of its own that is shut at rest.
+        let mut items = self.calm_group(calm::Group { title: BUILD_GROUP }, rows);
+        items.extend(self.calm_group(calm::Group { title: HELP_GROUP }, self.about_door_rows(&about_links::Door::ALL, cx)));
+        items.push(self.calm_fold(calm::MoreFold { id: MORE_ID }, REMOVE_FOLD, vec![self.leave_mac_row(cx)], cx));
         items
     }
 
@@ -947,7 +956,7 @@ impl SettingsView {
     /// What a search looks through on the page: the same rows, without building a control; what stands behind `More` names the fold, so that a search opens it.
     pub(super) fn about_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let mut entries = vec![
-            (tr!(VERSION_NAME), tr!(UPDATE_BY_HAND).to_string(), VERSION_WORDS, None),
+            (tr!(VERSION_NAME), format!("{} \u{b7} {}", crate::version_info::platform_line(), tr!(UPDATE_BY_HAND)), VERSION_WORDS, None),
             (tr!(OFFICIAL_NAME), official_says(self.about.official).0.to_string(), OFFICIAL_WORDS, None),
         ];
         // The row of the server is found where it is drawn: once the window has told what holds its panes.
