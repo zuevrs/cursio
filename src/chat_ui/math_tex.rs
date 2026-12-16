@@ -4,9 +4,9 @@
 //! The subset is what a model writes in an answer: letters, digits and the symbols of `math_symbols`, scripts (`^` and `_`, nested), fractions, roots,
 //! `\text` and the fonts (`\mathrm`, `\mathbf`, `\mathbb`, `\mathcal`), `\left` ... `\right`, `\overline`, `\hat`, `\vec` and their likes, the styles
 //! (`\displaystyle` and its likes), `\limits`, `\boxed`, `\pmod`, and the grids (`pmatrix`, `bmatrix`, `cases`, `aligned` ...). A formula is typeset only
-//! when all of it is understood: anything else (a name that is not in the table,
-//! a brace that is not closed, more than `MOST_CHARS` characters, a nesting deeper than `MOST_DEPTH`) is `Refused`, and the one who asked shows the
-//! source as it always did. A guess at part of a formula would be a wrong formula that looks right.
+//! when all of it is understood: anything else (a name that is not in the table, a brace that is not closed, an option of TeX that is not read such as `\\[2pt]`,
+//! more than `MOST_CHARS` characters, a nesting deeper than `MOST_DEPTH`) is `Refused`, and the one who asked shows the source as it always did. A guess at
+//! part of a formula would be a wrong formula that looks right.
 
 use super::math_symbols::{self as symbols, Entry, Kind, Shape};
 use std::fmt;
@@ -15,9 +15,10 @@ use std::fmt;
 pub(super) const MOST_CHARS: usize = 4_000;
 /// How deep things may be put in things (a group in a script in a fraction ...). Reading is by recursion, so this also bounds the stack it takes.
 pub(super) const MOST_DEPTH: usize = 8;
-const MOST_ROWS: usize = 24;
-const MOST_COLUMNS: usize = 12;
-const MOST_CELLS: usize = 120;
+/// How big a grid may be: its rows, the cells of one row, and all of its cells.
+pub(super) const MOST_ROWS: usize = 24;
+pub(super) const MOST_COLUMNS: usize = 12;
+pub(super) const MOST_CELLS: usize = 120;
 
 // ---- why not -------------------------------------------------------------------------------------------------------------
 
@@ -346,6 +347,15 @@ impl Parser {
         }
     }
 
+    /// An option that TeX reads after `command` and this subset has no use for: `\\[2pt]`, `\\*`, `\begin{aligned}[t]`, `\cfrac[l]{a}{b}`. `marks` are what opens one.
+    /// Taken for the text of the next cell or argument it would put a `[2pt]` into the formula, so the formula is refused at it instead.
+    fn refuse_option(&mut self, command: &str, marks: &[char]) -> Result<(), Refused> {
+        match self.peek() {
+            Some(Tok::Char(mark)) if marks.contains(mark) => Err(Refused::Unknown(format!("{command}{mark}"))),
+            _ => Ok(()),
+        }
+    }
+
     /// Things one after the other, up to what `stop` says ends them (which is left to the caller).
     fn row(&mut self, stop: Stop) -> Result<Tex, Refused> {
         let mut items = Vec::new();
@@ -564,6 +574,9 @@ impl Parser {
     fn command(&mut self, name: &str) -> Result<Tex, Refused> {
         match name {
             "frac" | "dfrac" | "tfrac" | "cfrac" => {
+                if name == "cfrac" {
+                    self.refuse_option(&format!("\\{name}"), &['['])?;
+                }
                 let size = match name {
                     "dfrac" | "cfrac" => Some(Style::Display),
                     "tfrac" => Some(Style::Text),
@@ -688,6 +701,7 @@ impl Parser {
     /// `\begin{name}` up to `\end{name}`: the rows are split by `\\` and the cells by `&`.
     fn environment(&mut self) -> Result<Tex, Refused> {
         let name = self.raw_group()?;
+        let called = format!("\\begin{{{name}}}");
         let (pattern, open, close) = match name.as_str() {
             "matrix" | "gathered" | "gather" | "gather*" | "equation" | "equation*" => (Pattern::Centred, None, None),
             "pmatrix" => (Pattern::Centred, Some(Shape::Paren), Some(Shape::Paren)),
@@ -697,18 +711,29 @@ impl Parser {
             "Vmatrix" => (Pattern::Centred, Some(Shape::DoubleBar), Some(Shape::DoubleBar)),
             "cases" => (Pattern::Left, Some(Shape::Brace), None),
             "aligned" | "align" | "align*" | "split" => (Pattern::Pairs, None, None),
-            _ => return Err(Refused::Unknown(format!("\\begin{{{name}}}"))),
+            _ => return Err(Refused::Unknown(called)),
         };
+        // These two take an option for how they stand against their line (`[t]`, `[b]`, `[c]`); the others have none, and a bracket after them is a sign.
+        if matches!(name.as_str(), "aligned" | "gathered") {
+            self.refuse_option(&called, &['['])?;
+        }
         self.enter()?;
         let mut rows: Vec<Vec<Tex>> = vec![Vec::new()];
         loop {
             let cell = self.row(Stop::Cell)?;
             if let Some(row) = rows.last_mut() {
                 row.push(cell);
+                // The cell that goes over is the one that is refused, whatever follows it: `&`, `\\` or `\end`.
+                if row.len() > MOST_COLUMNS {
+                    return Err(Refused::Grid);
+                }
             }
             match self.next() {
                 Some(Tok::Amp) => {}
-                Some(Tok::Cmd(command)) if command == "\\" => rows.push(Vec::new()),
+                Some(Tok::Cmd(command)) if command == "\\" => {
+                    self.refuse_option("\\\\", &['[', '*'])?;
+                    rows.push(Vec::new());
+                }
                 Some(Tok::Cmd(command)) if command == "end" => {
                     if self.raw_group()? != name {
                         return Err(Refused::Unbalanced);
@@ -717,7 +742,7 @@ impl Parser {
                 }
                 _ => return Err(Refused::Unbalanced),
             }
-            if rows.len() > MOST_ROWS || rows.last().is_some_and(|row| row.len() > MOST_COLUMNS) {
+            if rows.len() > MOST_ROWS {
                 return Err(Refused::Grid);
             }
         }

@@ -139,6 +139,7 @@ mod folds;
 mod isolation;
 mod math_layout;
 mod math_typeset;
+mod math_unsupported;
 mod plan_door;
 mod run_block;
 mod git_mention;
