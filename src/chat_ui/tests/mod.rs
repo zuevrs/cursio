@@ -405,3 +405,5 @@ mod alert_quotes;
 mod said_hash;
 // The record of what stands over the Thread coming and going (`pin-flips.jsonl`): the watch, the number it blames, and the bound of the file.
 mod pin_record;
+// The cut of an answer into folds and words keeps every word of it, asks little of the allocator however long the answer is, and shuts a fold at the tag that took its opener.
+mod folds_streaming;

@@ -7,7 +7,7 @@
 //! before the library sees any of them. `parts` says which bytes of the answer are a fold and which are words; what is left of an answer that has no fold
 //! is cut as it always was.
 
-use super::code_blocks::{fence_close, fence_open};
+use crate::code_fence;
 use std::ops::Range;
 
 /// How many folds may stand in one another before the inner ones are left as the words that they were said in.
@@ -33,20 +33,21 @@ pub(super) enum Part {
 }
 
 /// A line of the answer: where it begins and its words, without its line break.
+#[derive(Clone, Copy)]
 struct Line<'a> {
     start: usize,
     text: &'a str,
 }
 
-fn lines_of(text: &str) -> Vec<Line<'_>> {
+/// The lines of the answer one after the other. Not a list of them: the Thread cuts all the words it has again for each piece of an answer that comes, and a record for each line
+/// of one that is long was most of what that held (three times the words themselves, where the lines are short). A fold keeps the line that opens it and nothing else.
+fn lines_of(text: &str) -> impl Iterator<Item = Line<'_>> {
     let mut at = 0;
-    text.split_inclusive('\n')
-        .map(|raw| {
-            let line = Line { start: at, text: raw.trim_end_matches(['\n', '\r']) };
-            at += raw.len();
-            line
-        })
-        .collect()
+    text.split_inclusive('\n').map(move |raw| {
+        let line = Line { start: at, text: raw.trim_end_matches(['\n', '\r']) };
+        at += raw.len();
+        line
+    })
 }
 
 /// Whether `text` says `<details` anywhere: the look that is made before anything is cut, so that an answer without one is cut as it was.
@@ -73,13 +74,13 @@ fn opens_a_fold(line: &str) -> bool {
     matches!(rest.as_bytes().get(8), None | Some(b'>' | b' ' | b'\t'))
 }
 
-/// How many `</details>` the line has outside a span of code (`` `</details>` `` says the tag and ends no fold).
-fn closers_in(line: &str) -> usize {
+/// Gives `found` the place in the line of each `</details>` that stands outside a span of code (`` `</details>` `` says the tag and ends no fold), the first one first.
+fn closers_in(line: &str, mut found: impl FnMut(usize)) {
     let bytes = line.as_bytes();
     if find_word(bytes, b"</details>").is_none() {
-        return 0;
+        return;
     }
-    let (mut at, mut count) = (0, 0);
+    let mut at = 0;
     while at < bytes.len() {
         if bytes[at] == b'`' && bytes.len() <= MOST_SPAN_LINE {
             let run = bytes[at..].iter().take_while(|byte| **byte == b'`').count();
@@ -99,60 +100,66 @@ fn closers_in(line: &str) -> usize {
             }
             at = end.unwrap_or(at + run);
         } else if starts_with_word(&bytes[at..], b"</details>") {
-            count += 1;
+            found(at);
             at += 10;
         } else {
             at += 1;
         }
     }
-    count
+}
+
+/// An opener and the closing tag that took it: the line that holds the opener, and the byte of the answer where the tag begins.
+struct Pair<'a> {
+    first: Line<'a>,
+    closing: usize,
 }
 
 /// The folds of an answer and the words between them, by the bytes of `text`. One pass over the lines: a fence hides what is in it, an opener is pushed and a
 /// closer takes the nearest one that is still open, so that an opener nothing closes is words and does not take the rest of the answer with it, and a fold in
-/// a fold is part of the body of the outer one.
+/// a fold is part of the body of the outer one. A fold ends at the tag that took its opener: a tag after it on the same line that no opener waits for is
+/// words after the fold, and so is one in a span of code.
 pub(super) fn parts(text: &str) -> Vec<Part> {
-    let all = lines_of(text);
-    let mut fence: Option<String> = None;
-    let mut open: Vec<usize> = Vec::new();
-    let mut pairs: Vec<(usize, usize)> = Vec::new();
-    for (at, line) in all.iter().enumerate() {
-        if let Some(mark) = &fence {
-            if fence_close(line.text, mark) {
+    // The mark of the open fence and how many marks it has, read as the blocks of code of an answer are cut by (`code_fence`), with no text made of it.
+    let mut fence: Option<(char, usize)> = None;
+    let mut open: Vec<Line> = Vec::new();
+    let mut pairs: Vec<Pair> = Vec::new();
+    for line in lines_of(text) {
+        if let Some((mark, size)) = fence {
+            if code_fence::closes(line.text, mark, size) {
                 fence = None;
             }
             continue;
         }
-        if let Some((mark, _)) = fence_open(line.text) {
-            fence = Some(mark);
+        if let Some(opened) = code_fence::open(line.text) {
+            fence = Some((opened.mark, opened.size));
             continue;
         }
         if opens_a_fold(line.text) {
-            open.push(at);
+            open.push(line);
         }
-        for _ in 0..closers_in(line.text) {
-            if let Some(opener) = open.pop() {
-                pairs.push((opener, at));
+        closers_in(line.text, |at| {
+            if let Some(first) = open.pop() {
+                pairs.push(Pair { first, closing: line.start + at });
             }
-        }
+        });
     }
-    // The folds that stand in no other: a fold in a fold is read when the body of the outer one is cut.
-    pairs.sort_unstable();
-    let mut outer: Vec<(usize, usize)> = Vec::new();
-    for (first, last) in pairs {
-        if outer.last().is_none_or(|(_, end)| first > *end) {
-            outer.push((first, last));
-        }
-    }
+    // The folds that stand in no other: a fold in a fold is read when the body of the outer one is cut. A fold is in the one before it where its opener
+    // stands on a line that is not after the line of the tag that ends that one.
+    pairs.sort_unstable_by_key(|pair| pair.first.start);
     let mut out = Vec::new();
     let mut words_from = 0;
-    for (first, last) in outer {
+    let mut shut_at: Option<usize> = None;
+    for pair in pairs {
+        if shut_at.is_some_and(|end| pair.first.start <= end) {
+            continue;
+        }
+        shut_at = Some(pair.closing);
         // A fold begins at the line that opens it, and the words before it are the ones that stood there.
-        let begin = all[first].start;
+        let begin = pair.first.start;
         if begin < words_from {
             continue;
         }
-        let Some(fold) = fold_of(text, &all[first], &all[last]) else { continue };
+        let Some(fold) = fold_of(text, &pair.first, pair.closing) else { continue };
         if begin > words_from {
             out.push(Part::Words(words_from..begin));
         }
@@ -165,18 +172,16 @@ pub(super) fn parts(text: &str) -> Vec<Part> {
     out
 }
 
-/// The fold that begins at the line `first` and ends at the line `last`, and the byte where the words after it go on. None where the tag of the fold is no
-/// whole tag on its line.
-fn fold_of(text: &str, first: &Line, last: &Line) -> Option<(Part, usize)> {
+/// The fold that begins at the line `first` and is shut by the tag that begins at the byte `closing` of the answer, and the byte where the words after it
+/// go on. None where the tag of the fold is no whole tag on its line.
+fn fold_of(text: &str, first: &Line, closing: usize) -> Option<(Part, usize)> {
     let opening = first.text.trim_start_matches(' ');
     let opening_at = first.start + (first.text.len() - opening.len());
     let tag_end = opening.find('>')?;
     let attributes = &opening[8..tag_end];
     let open = attributes.split_whitespace().any(|word| word.eq_ignore_ascii_case("open") || starts_with_word(word.as_bytes(), b"open="));
     let inside_from = opening_at + tag_end + 1;
-    // The last closing tag of the last line is the one that ends the fold, and what follows it on its line is words.
-    let closing = find_last_word(last.text.as_bytes(), b"</details>")?;
-    let inside_to = last.start + closing;
+    let inside_to = closing;
     if inside_to < inside_from {
         return None;
     }
@@ -185,11 +190,7 @@ fn fold_of(text: &str, first: &Line, last: &Line) -> Option<(Part, usize)> {
         Some((words, after)) => (words, inside_from + after),
         None => (tr!(NO_SUMMARY).to_string(), inside_from),
     };
-    Some((Part::Fold { summary, open, body: body_from..inside_to }, last.start + closing + 10))
-}
-
-fn find_last_word(bytes: &[u8], word: &[u8]) -> Option<usize> {
-    (0..bytes.len().saturating_sub(word.len() - 1)).rev().find(|&at| starts_with_word(&bytes[at..], word))
+    Some((Part::Fold { summary, open, body: body_from..inside_to }, closing + 10))
 }
 
 /// `words` with the tags of inline HTML taken out (`<b>`, `</code>`; a `<br>` is a blank): the head of a fold is one line of plain words, and a tag that stayed in it would be
