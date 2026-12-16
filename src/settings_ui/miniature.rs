@@ -223,16 +223,66 @@ fn tabs(scene: &Scene, vertical: bool) -> Div {
     }
 }
 
-/// The Thread in the pane: its head with the mark of an agent that asks, a message and an answer, and the field to write in at the foot.
+/// The parts of the Thread at 100 per cent, in points: the ground round it and the gap between its parts, the head, the field at the foot, and the question (its ground, its line of words, the gap under the
+/// line and a row of answers). What the Thread must always show is made of these, so that the drawing and the room it asks for (`mod tests`) are the same numbers.
+const THREAD_PAD: f32 = 7.0;
+const THREAD_GAP: f32 = 5.0;
+const THREAD_HEAD: f32 = 5.0;
+const THREAD_FIELD: f32 = 15.0;
+const ASK_PAD: f32 = 4.0;
+const ASK_LINE: f32 = 4.0;
+const ASK_GAP: f32 = 3.5;
+const ASK_ANSWER: f32 = 9.0;
+
+/// How far the Thread of the picture grows with the interface. The window of the picture keeps its size while the interface grows, so a Thread that grew with it all the way would push the question that
+/// it asks out of the pane, and the question is what the Thread is there to show.
+const THREAD_MOST: f32 = 1.2;
+
+/// What the Thread is drawn at for a size of the interface: that size, as far as `THREAD_MOST`.
+fn thread_scale(scale: f32) -> f32 {
+    scale.min(THREAD_MOST)
+}
+
+/// The question that an agent that waits has put to the person, as the Thread shows it: a card with the line of the question and two answers, the first of them filled as the primary button of the window
+/// is. The card is a box of the Thread (`Tone::Card`, with its edge), so it is seen on a window of every look, which a bubble of the panel's tone was not.
+fn ask(look: &Theme, s: f32) -> Div {
+    let answer = |wide: f32, first: bool| {
+        div()
+            .flex_none()
+            .w(px(wide * s))
+            .h(px(ASK_ANSWER * s))
+            .rounded(px(4.0 * s))
+            .when(first, |answer| answer.bg(design::primary(look).fill))
+            .when(!first, |answer| answer.tone(look, Tone::Well).edged(design::edge(look, Tone::Well)))
+    };
+    named(
+        div()
+            .flex_none()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(ASK_GAP * s))
+            .p(px(ASK_PAD * s))
+            .rounded(px(5.0 * s))
+            .tone(look, Tone::Card)
+            .edged(design::edge(look, Tone::Card))
+            .child(bar(96.0 * s, ASK_LINE * s, look.text_dim))
+            .child(div().flex().gap(px(4.0 * s)).child(answer(30.0, true)).child(answer(24.0, false))),
+        || "miniature-ask".to_string(),
+    )
+}
+
+/// The Thread in the pane: its head with the mark of an agent that asks, what the agent said, the question it asks, and the field to write in at the foot. What does not fit is cut off at the bottom of
+/// what the agent said, and never of the question.
 fn thread(scene: &Scene) -> Div {
-    let (look, s) = (&scene.look, scene.scale);
-    let head = div().flex().items_center().gap(px(4.0 * s)).child(bar(44.0 * s, 5.0 * s, look.text_dim)).children(state_dot(look, Look::Waiting, 5.0 * s));
-    let asked = div().w_full().flex().justify_end().child(div().flex_none().w(relative(0.42)).h(px(12.0 * s)).rounded(px(5.0 * s)).bg(design::fill(look, Tone::Panel)));
-    let said = div().flex().flex_col().gap(px(3.5 * s)).child(bar(120.0 * s, 4.0 * s, look.text_faint)).child(bar(84.0 * s, 4.0 * s, look.text_faint));
+    let look = &scene.look;
+    let s = thread_scale(scene.scale);
+    let head = div().flex_none().flex().items_center().gap(px(4.0 * s)).child(bar(44.0 * s, THREAD_HEAD * s, look.text_dim)).children(state_dot(look, Look::Waiting, THREAD_HEAD * s));
+    let said = div().flex_1().min_h_0().overflow_hidden().flex().flex_col().gap(px(3.5 * s)).child(bar(120.0 * s, 4.0 * s, look.text_faint)).child(bar(84.0 * s, 4.0 * s, look.text_faint));
     let field = div()
         .flex_none()
         .w_full()
-        .h(px(15.0 * s))
+        .h(px(THREAD_FIELD * s))
         .px(px(6.0 * s))
         .rounded(px(6.0 * s))
         .tone(look, Tone::Well)
@@ -247,10 +297,10 @@ fn thread(scene: &Scene) -> Div {
         .flex()
         .flex_col()
         .justify_between()
-        .gap(px(5.0 * s))
-        .p(px(7.0 * s))
-        .child(div().flex_1().min_h_0().overflow_hidden().flex().flex_col().gap(px(5.0 * s)).child(head).child(asked).child(said))
-        .child(field)
+        .gap(px(THREAD_GAP * s))
+        .p(px(THREAD_PAD * s))
+        .child(div().flex_1().min_h_0().overflow_hidden().flex().flex_col().gap(px(THREAD_GAP * s)).child(head).child(said).child(ask(look, s)))
+        .child(named(field, || "miniature-field".to_string()))
 }
 
 /// The rail as the picture draws it: whether it is on, which edge of the desktop it stands at, and how far down that edge. What the file says of the first and what the window knows of the other two
@@ -524,6 +574,31 @@ mod tests {
         assert!(urgency.windows(2).all(|pair| pair[0] <= pair[1]), "what asks stands first: {urgency:?}");
         assert_eq!(STATES.iter().filter(|look| **look == Look::Waiting).count(), 1, "one tab asks");
         assert!(STATES.contains(&Look::Idle), "and one is quiet, so that the two are seen side by side");
+    }
+
+    /// How tall the pane is, in real points, for the tabs at `place` and an interface at `scale`: the window less the strip of the tabs where it stands above or below the pane, and less the ground round it.
+    fn pane_height(place: TabsPlace, windows: bool, scale: f32) -> f32 {
+        let [_, top, _, foot] = gutters(place, windows, GUTTER * scale);
+        let strip = if matches!(place, TabsPlace::Top | TabsPlace::Bottom) { STRIP * scale } else { 0.0 };
+        WINDOW_HEIGHT - strip - top - foot
+    }
+
+    /// The room the Thread needs at `s` for what it must always show: its ground, its head, its question, the field at the foot and the three gaps between them. What the agent said takes what is left.
+    fn thread_needs(s: f32) -> f32 {
+        (2.0 * THREAD_PAD + THREAD_HEAD + 2.0 * ASK_PAD + ASK_LINE + ASK_GAP + ASK_ANSWER + THREAD_FIELD + 3.0 * THREAD_GAP) * s
+    }
+
+    #[test]
+    fn the_question_of_the_thread_has_room_in_the_pane_at_every_size_of_the_interface_and_every_place_of_the_tabs() {
+        for percent in (config::UiScale::LEAST..=config::UiScale::MOST).step_by(config::UiScale::STEP as usize) {
+            let scale = percent as f32 / config::UiScale::WHOLE as f32;
+            for place in TabsPlace::ALL {
+                for windows in [false, true] {
+                    let (room, needs) = (pane_height(place, windows, scale), thread_needs(thread_scale(scale)));
+                    assert!(needs <= room, "{percent}%, tabs {place:?}, windows {windows}: the Thread needs {needs} points and the pane has {room}");
+                }
+            }
+        }
     }
 
     #[test]
