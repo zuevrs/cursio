@@ -22,6 +22,16 @@ fn methods_to_adapter(world: &World) -> Vec<&str> {
 }
 
 #[test]
+fn a_call_that_starts_leaves_the_startup_context_to_the_server_which_tells_it_to_the_voice_session() {
+    // The one place where the Thread's own context leaves with a call, and the protocol's default is what decides it: a start that does not say includes it. That is a thing for the person to be asked
+    // before a call is offered; until it is changed on purpose, this says that it is so.
+    let world = live();
+    assert!(world.server.context_told, "the startup context was left out without a word in the start");
+    let start = world.server.received.iter().find(|line| line["method"] == wire::START).expect("a start");
+    assert!(wire::LEFT_TO_THE_SERVER.iter().all(|key| start["params"].get(key).is_none()));
+}
+
+#[test]
 fn a_call_on_a_thread_whose_task_is_already_running_leaves_the_task_alone() {
     let mut world = World::good();
     world.server.say_turn_started("turn-1");

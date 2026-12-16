@@ -52,7 +52,11 @@ pub const START_KEYS: [&str; 20] = [
 
 /// The keys that put words of ours into a call or change what the Thread is: a prompt, instructions, history that is replayed, a model. A start of ours carries none of them: what the person typed and
 /// has not sent is not a thing for the server to be told, and the Thread keeps the instructions and the model that it has.
-pub const NEVER_SENT: [&str; 6] = ["prompt", "realtimeStartInstructions", "realtimeEndInstructions", "initialItems", "model", "includeStartupContext"];
+pub const NEVER_SENT: [&str; 5] = ["prompt", "realtimeStartInstructions", "realtimeEndInstructions", "initialItems", "model"];
+
+/// A key that a start of ours leaves out because the server decides it: omitted, the server tells the voice session Codex's own startup context of the Thread (the protocol says `Omitted or null
+/// includes it`). Whether that context may leave for the vendor's voice service is for the person to say before a call is offered, so the start asks neither for it nor against it.
+pub const LEFT_TO_THE_SERVER: [&str; 1] = ["includeStartupContext"];
 
 /// The most that a session description may be: the media component that the vendor proposes takes no more, and a start is a line of text that the server reads whole.
 pub const MOST_SDP: usize = 64 * 1024;
@@ -203,6 +207,9 @@ fn a_start_carries_only_keys_that_the_protocol_reads_and_none_that_puts_words_in
     assert!(dropped_keys(params).is_empty(), "keys the server would drop in silence: {:?}", dropped_keys(params));
     for key in NEVER_SENT {
         assert!(params.get(key).is_none(), "a start of ours names `{key}`, which puts words in the call or changes the Thread");
+    }
+    for key in LEFT_TO_THE_SERVER {
+        assert!(params.get(key).is_none(), "a start of ours names `{key}`, which is left to the server: change what is told about it, and not only the start");
     }
     // The three that say where the call is and how it is carried.
     assert_eq!(params["threadId"], "thread-1");

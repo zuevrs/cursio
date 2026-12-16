@@ -33,6 +33,7 @@
     ],
     "closed_reasons": ["requested", "transport_closed", "error", "history_recovery_required"],
     "reads": ["account/read", "config/read", "configRequirements/read"],
+    "left_to_the_server": {"includeStartupContext": "omitted or null includes it: the voice session is told Codex's own startup context of the Thread"},
     "realtime_overrides": ["experimental_realtime_ws_base_url", "experimental_realtime_webrtc_call_base_url", "experimental_realtime_ws_model"],
     "start_keys": [
       "threadId",

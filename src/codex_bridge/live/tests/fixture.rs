@@ -59,6 +59,14 @@ fn the_free_reads_and_the_settings_that_a_negotiation_looks_at_are_the_ones_that
 }
 
 #[test]
+fn what_a_start_leaves_to_the_server_is_what_was_read_to_be_decided_there() {
+    let codex = codex();
+    let left: Vec<&str> = codex["left_to_the_server"].as_object().expect("a table").keys().map(String::as_str).collect();
+    assert_eq!(left, wire::LEFT_TO_THE_SERVER);
+    assert!(codex["left_to_the_server"]["includeStartupContext"].as_str().is_some_and(|said| said.contains("includes it")));
+}
+
+#[test]
 fn the_call_names_no_transport_but_the_one_that_signs_in_with_the_persons_account() {
     // The fixture says which transport is the default and what it signs in with; the call here names the other one, always.
     let codex = codex();

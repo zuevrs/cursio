@@ -91,6 +91,8 @@ pub struct StandIn {
     pub paid_path: bool,
     /// The keys of a start that the server would have dropped in silence.
     pub dropped: Vec<String>,
+    /// Whether the voice session was told Codex's own startup context of the Thread: it is, unless the start says `false` (omitted or null includes it).
+    pub context_told: bool,
     /// The turn that runs on the Thread, if one does.
     pub turn: Option<String>,
     pub turns: u32,
@@ -118,6 +120,7 @@ impl StandIn {
             asked: Vec::new(),
             paid_path: false,
             dropped: Vec::new(),
+            context_told: false,
             turn: None,
             turns: 0,
             starts: 0,
@@ -227,6 +230,7 @@ impl StandIn {
         // The request is taken: the connection that asked is made a listener of the Thread, and the answer is `{}` whatever comes of the call.
         self.resume(connection);
         self.starts += 1;
+        self.context_told = params.get("includeStartupContext") != Some(&Value::Bool(false));
         let session = params["realtimeSessionId"].as_str().unwrap_or("server-made-session").to_string();
         self.reply(request, json!({}));
         if self.paid_path && !self.profile.api_key_in_environment {
@@ -335,6 +339,12 @@ fn the_synthetic_server_is_as_strict_as_the_public_protocol_and_says_what_a_real
     // Without an API key in its environment it answers `{}` and then says that it cannot make the call.
     let said: Vec<String> = server.outbox.iter().map(|line| line["method"].as_str().or(line["result"].as_object().map(|_| "result")).unwrap_or("?").to_string()).collect();
     assert_eq!(said, ["result", "thread/realtime/error", "thread/realtime/closed"]);
+    // A start that does not say whether to include the startup context of the Thread has it included (the server's own, which the person has not been asked about); only an explicit `false` leaves it out.
+    assert!(server.context_told);
+    server.handle(ADAPTER, &json!({"id": 4, "method": wire::START, "params": {"threadId": "t1", "outputModality": "audio", "includeStartupContext": false}}));
+    assert!(!server.context_told);
+    server.handle(ADAPTER, &json!({"id": 5, "method": wire::START, "params": {"threadId": "t1", "outputModality": "audio", "includeStartupContext": null}}));
+    assert!(server.context_told);
     // A connection that did not opt in is refused, and a Thread that it does not hold is not found.
     let mut closed = StandIn::new(Profile::good(), "t1");
     closed.initialize(ADAPTER, false);

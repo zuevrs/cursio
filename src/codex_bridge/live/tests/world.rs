@@ -277,7 +277,7 @@ pub fn check_request(request: &Value) {
         wire::START => {
             let params = &request["params"];
             assert!(wire::dropped_keys(params).is_empty(), "{:?}", wire::dropped_keys(params));
-            for key in wire::NEVER_SENT {
+            for key in wire::NEVER_SENT.into_iter().chain(wire::LEFT_TO_THE_SERVER) {
                 assert!(params.get(key).is_none(), "`{key}` in a start");
             }
             assert_eq!(params["transport"]["type"], "webrtc");
