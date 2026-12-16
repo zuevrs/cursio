@@ -27,18 +27,20 @@ pub fn xml(title: &str, body: &str, buttons: &[(&str, &str)]) -> String {
     let body = fit(body, TEXT_LETTERS);
     let mut toast = String::from(r#"<toast><visual><binding template="ToastGeneric">"#);
     // A toast has a line of text at least: the program's name is the title of a banner that has none, and a banner with no body has one line.
-    push_text(&mut toast, if title.trim().is_empty() { DISPLAY_NAME } else { &title });
-    if !body.trim().is_empty() {
+    push_text(&mut toast, if is_blank(&title) { DISPLAY_NAME } else { &title });
+    if !is_blank(&body) {
         push_text(&mut toast, &body);
     }
     toast.push_str("</binding></visual>");
     if !buttons.is_empty() {
         toast.push_str("<actions>");
         for (id, label) in buttons.iter().take(MOST_BUTTONS) {
+            // A tab or a line end in the value of an attribute is read as a space. That is what a label shows; an id is handed back by a press as it is,
+            // so it is written to be read as it was given.
             toast.push_str(r#"<action content=""#);
             toast.push_str(&escaped(&clean(label)));
             toast.push_str(r#"" arguments=""#);
-            toast.push_str(&escaped(&clean(id)));
+            toast.push_str(&escaped_id(&clean(id)));
             toast.push_str(r#""/>"#);
         }
         toast.push_str("</actions>");
@@ -59,12 +61,23 @@ const ELLIPSIS: &str = "\u{2026}";
 
 /// `text` in at most `most` letters, cut after the last whole cluster that fits (`graphemes::head`: a family of emoji or a flag is whole or not there) and
 /// ended with an ellipsis when it was cut, and with what the XML cannot hold taken out. The cut is made first, so that a text of megabytes costs what a short one does.
+/// A cut that keeps nothing to see leaves nothing, and not an ellipsis alone after blanks.
 fn fit(text: &str, most: usize) -> String {
     let whole = graphemes::head(text, most);
     if whole.len() == text.len() {
         return clean(whole);
     }
-    format!("{}{ELLIPSIS}", clean(graphemes::head(text, most.saturating_sub(1))))
+    let kept = clean(graphemes::head(text, most.saturating_sub(1)));
+    if is_blank(&kept) {
+        return String::new();
+    }
+    format!("{kept}{ELLIPSIS}")
+}
+
+/// Whether `text` has nothing in it that a person can see: blanks, and the marks that a banner never shows (`graphemes::is_unseen`: the zero-width ones, the marks that turn a
+/// line round, the byte order mark). A line of them is a line of nothing, and the toast has no such line.
+fn is_blank(text: &str) -> bool {
+    text.chars().all(|letter| letter.is_whitespace() || graphemes::is_unseen(letter))
 }
 
 /// `text` with a space for each letter that XML 1.0 does not allow in a document: the controls but the tab and the two line ends, and the two marks that
@@ -90,6 +103,24 @@ fn escaped(text: &str) -> String {
     }
     out
 }
+
+/// `text` as the value of the attribute that hands an id back: as `escaped` has it, and the tab and the two line ends as references too, for a reader that meets one of them in a value reads
+/// a space (XML 1.0, 3.3.3), and an id that has one would come back as another id. A reference is read as the letter it names.
+fn escaped_id(text: &str) -> String {
+    escaped(text).replace('\t', "&#9;").replace('\n', "&#10;").replace('\r', "&#13;")
+}
+
+// What a person is shown, read back from the document by the rules of XML 1.0 (`reader_tests`), and what the words of a banner come to in it (`round_trip_tests`).
+#[cfg(test)]
+#[path = "toast/reader_tests.rs"]
+mod reader_tests;
+#[cfg(test)]
+#[path = "toast/round_trip_tests.rs"]
+mod round_trip_tests;
+// The same toast for a banner that is told to the system plain and for one that is told with its picture: GPUI's platform for tests keeps what it is told.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "toast/payload_tests.rs"]
+mod payload_tests;
 
 #[cfg(test)]
 mod tests {
