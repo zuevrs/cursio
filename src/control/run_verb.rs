@@ -181,7 +181,8 @@ pub(super) fn control_refused(shell: &str) -> String {
 }
 
 /// A word of a command as PowerShell hands it to the program it starts: what `PowerShell.quote` makes of it (as it is where it is plain, else in `'`,
-/// and a word that begins with `-` always in `'`, for Windows PowerShell hands `-Dfoo.bar` over as two words). A word that the two PowerShells
+/// and a word that begins with `-` or ends in a `\` always in `'`: Windows PowerShell hands `-Dfoo.bar` over as two words, and a `\` that stands bare at
+/// the end goes on in what follows to the reading that cuts a line into commands). A word that the two PowerShells
 /// hand over in two ways has no spelling for both, and is refused: an empty one (Windows PowerShell leaves it out, PowerShell 7 hands it over empty),
 /// one with a `"` in it (PowerShell 7.3 writes it as `\"` and Windows PowerShell does not), and one with a space or a tab in it that ends in a `\` (the
 /// one reads that `\` as a part of the word and the other as an escape of the closing quote).
@@ -593,3 +594,8 @@ mod shell_told_tests;
 #[cfg(test)]
 #[path = "run_verb_shim_tests.rs"]
 mod shim_tests;
+
+// The edges of the words of a command for PowerShell and for `cmd`: a separator at the end, a root, a share, a space, a letter that a quote is made of, a dash at the front.
+#[cfg(test)]
+#[path = "run_verb_words_tests.rs"]
+mod words_tests;

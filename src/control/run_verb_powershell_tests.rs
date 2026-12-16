@@ -79,6 +79,10 @@ fn a_command_with_a_space_a_semicolon_a_dollar_and_a_quote_is_one_word_and_the_l
     );
 }
 
+// The row of `C:\dir\` is changed on purpose: a word that ends in a `\` is in quotes (`'C:\dir\'`) with a space in it or without. `PowerShell.quote` leaves a word bare only where no `\` stands at its end, since
+// the reading that decides whether a line is one command (`agents::one_simple_command`) takes a bare `\` at the end for one that goes on in what follows, and a flag after it would be lost to the cap on helpers.
+// The row said `C:\dir\` stays bare, which was so before that rule (`os_shell/quote_tests.rs` has the rule's own test); both PowerShells hand the word over as it is either way, and a word with a space and a
+// `\` at its end is still refused, in `a_word_that_the_two_powershells_hand_over_in_two_ways_is_refused_and_so_is_one_with_a_control_character`.
 #[test]
 fn the_words_of_a_command_are_quoted_for_powershell_with_each_quote_written_twice() {
     for (word, quoted) in [
@@ -98,8 +102,8 @@ fn the_words_of_a_command_are_quoted_for_powershell_with_each_quote_written_twic
         ("-Dfoo.bar", "'-Dfoo.bar'"),
         ("--flag=1", "'--flag=1'"),
         (r"C:\Program Files\x", r"'C:\Program Files\x'"),
-        // A `\` at the end of a word that has no space in it is handed over as it is by both PowerShells.
-        (r"C:\dir\", r"C:\dir\"),
+        // A `\` at the end of a word that has no space in it is in quotes too (the rule is above the test); the word is the same to both PowerShells.
+        (r"C:\dir\", r"'C:\dir\'"),
     ] {
         assert_eq!(powershell_quoted(word), Ok(quoted.to_string()), "{word:?}");
     }
