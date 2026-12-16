@@ -3174,8 +3174,9 @@ pub(super) fn take_back_button(n: usize, place: usize, text: String, theme: Them
 }
 
 /// What the menu on a row of the queue offers besides "Send now": to change the words (they go back to the field), to go before the
-/// message above or after the one below, or to be taken back out of the queue. `n` is the row, `place` its place among those that wait. The
-/// messages from `first_held` on wait for the agent to come up (`held`) and are moved among themselves, never into the engine's own queue.
+/// message above or after the one below, to be picked to be combined with the lines next to it (or put out of the pick), to be split where it is a combination, or to be taken back out of the queue. `n` is the row, `place` its place among those that wait. The
+/// messages from `first_held` on wait for the agent to come up (`held`) and are moved among themselves, never into the engine's own queue; `join` is
+/// what the program called the line and how it stands in the pick (`view_strips::queue_join`), none for a line that is not told by name.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn queue_menu(
     n: usize,
@@ -3185,6 +3186,7 @@ pub(super) fn queue_menu(
     text: String,
     files: Vec<String>,
     side: bool,
+    join: Option<super::view_strips::queue_join::MenuJoin>,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let view = view.clone();
@@ -3196,6 +3198,12 @@ pub(super) fn queue_menu(
         }
         if super::view_strips::queue_walk::moved_to(place, true, total, first_held).is_some() {
             rows.push((tr!("Move down"), "queue-down"));
+        }
+        if let Some(join) = join {
+            rows.push((if join.picked { tr!("Unselect") } else { tr!("Select") }, "queue-select"));
+            if join.parts >= 2 {
+                rows.push((tr!("Split apart"), "queue-split"));
+            }
         }
         // The line becomes a question on the side where the Thread may have one and the line carries no files (the side's field takes words).
         if side && files.is_empty() {
@@ -3219,12 +3227,25 @@ pub(super) fn queue_menu(
                                 "queue-up" => this.queue_move(place, place - 1, cx),
                                 "queue-down" => this.queue_move(place, place + 1, cx),
                                 "queue-side" => this.queue_to_side(place, text.clone(), window, cx),
+                                "queue-select" => {
+                                    if let Some(join) = join {
+                                        this.queue_pick_id(join.id, super::view_strips::queue_join::How::Toggle, cx);
+                                    }
+                                }
+                                "queue-split" => {
+                                    if let Some(join) = join {
+                                        this.queue_split(join.id, join.edited, cx);
+                                    }
+                                }
                                 _ => {
                                     this.unqueue(place, text.clone(), cx);
                                 }
                             }
                         })
                         .ok();
+                        if matches!(name, "queue-select" | "queue-split") {
+                            ChatView::queue_card_stays(cx, &view);
+                        }
                     }),
             );
         }

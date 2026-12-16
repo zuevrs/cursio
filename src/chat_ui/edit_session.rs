@@ -19,8 +19,9 @@ use crate::reasons::{Reason, Spot};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Subject {
     /// A message that waited: its place among all that wait (the engine's, then the window's own), its place among those that wait for the agent to come up where it was one of them,
-    /// its words and the files that went with it.
-    Message { place: usize, held: Option<usize>, words: String, files: Vec<String> },
+    /// its words and the files that went with it, and the name that the program gave it where it was a combination of messages (`was`, 0 for any other: it is said again under that name, so that
+    /// the program gives back what it was made of).
+    Message { place: usize, held: Option<usize>, words: String, files: Vec<String>, was: u64 },
     /// The goal, with the objective that it had, and whether the goal that was is dropped already: Send tells the drop and then the create, and where the link took the drop and not
     /// the create the session stays, and the next press tells the create alone (Cancel makes the goal again as it was).
     Goal { objective: String, dropped: bool },
@@ -114,7 +115,7 @@ impl ChatView {
     pub(super) fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(mut session) = self.edit_session.take() else { return false };
         let back = match session.subject.clone() {
-            Subject::Message { place, held, words, files } => self.queue_back(place, held, words, files, cx),
+            Subject::Message { place, held, words, files, was } => self.queue_back(place, held, words, files, was, cx),
             Subject::Goal { objective, dropped } => !dropped || self.goal_back(objective, cx),
         };
         if !back {
@@ -136,7 +137,7 @@ impl ChatView {
     /// A message that was taken back to be changed stands in the queue again where it stood. Whether it is back: where the link did not take the message nothing was told, and the
     /// session stays for another press (the message is still in the field, with its files). Once it was told it is in the queue, once, and the session is over: a move after it that
     /// the link does not take leaves it where it stands, and it is never told a second time.
-    fn queue_back(&mut self, place: usize, held: Option<usize>, words: String, files: Vec<String>, cx: &mut Context<Self>) -> bool {
+    fn queue_back(&mut self, place: usize, held: Option<usize>, words: String, files: Vec<String>, was: u64, cx: &mut Context<Self>) -> bool {
         let ready = self.terminal.read(cx).chat().is_some_and(|log| log.ready && !log.over) && !self.terminal.read(cx).picks_wait;
         // Still waiting for the agent to come up: it stands among those that wait for it, where it stood.
         if let Some(at) = held.filter(|_| !ready) {
@@ -150,11 +151,21 @@ impl ChatView {
             return true;
         }
         let end = self.terminal.read(cx).chat().map_or(0, rows::waiting_at_end);
-        if !self.tell(&chat::Input::Say { text: words, files }, cx) {
+        let say = if was != 0 { chat::Input::SayAgain { text: words, files, was } } else { chat::Input::Say { text: words, files } };
+        if !self.tell(&say, cx) {
             return false;
         }
         self.queue_put_back(place, end, cx);
         true
+    }
+
+    /// What tells the words and files of the field as a message: said again under its name where the session is about a combination of messages (the program gives back what it was made of,
+    /// `acp/engine/joined.rs`), as any message is said otherwise.
+    pub(super) fn say_input(&self, text: String, files: Vec<String>) -> chat::Input {
+        match self.edit_session.as_ref().map(|session| &session.subject) {
+            Some(Subject::Message { was, .. }) if *was != 0 => chat::Input::SayAgain { text, files, was: *was },
+            _ => chat::Input::Say { text, files },
+        }
     }
 
     /// The goal that Send dropped, and could not make again, is made as it was: with the objective that it had. Whether the agent was told.

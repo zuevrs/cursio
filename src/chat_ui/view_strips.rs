@@ -7,6 +7,8 @@ use crate::reasons::{Reason, Spot};
 pub(in crate::chat_ui) mod queue_drag;
 /// The keyboard among the lines that wait: Up from the field, the arrows, and the keys that act on the line that is lit.
 pub(in crate::chat_ui) mod queue_walk;
+/// The lines that wait, combined into one before they are sent and split apart again.
+pub(in crate::chat_ui) mod queue_join;
 
 /// What the pill over the field says of a link that is made again (`reconnecting`, with the second line of its wait once it is old enough) and of a server that is gone for good, which is no link that is
 /// picked up again: it says the one thing that brings the Thread back, where a pill that only said `Disconnected` left the person to guess it.
@@ -348,6 +350,13 @@ impl ChatView {
         let (rows, first_held) = self.queued_lines(cx);
         // The line that the keyboard is on, where it walks them (`queue_walk`).
         let lit = self.queue_lit(&rows);
+        // What the program told of each line it holds, and which of them are picked to be combined (`queue_join`).
+        let names = self.queue_names(cx);
+        let picked_ids = self.queue_picked(cx);
+        let picked_rows: Vec<usize> = (0..first_held).filter(|n| names.get(*n).cloned().flatten().is_some_and(|fact| picked_ids.contains(&fact.id))).collect();
+        let pick_card = self.queue_pick_card(&rows, &picked_rows, cx);
+        // Where the Thread is narrow a combination says only how many messages it holds, and leaves the room to its words.
+        let roomy = self.narrow_class() >= narrow::Class::Wide;
         let summaries: Vec<String> = rows.iter().map(|(_, text, files)| queued_summary(text, files.len())).collect();
         let mut gone = self.queue_moves.borrow_mut().look(&summaries, widgets::now(), widgets::moves()).to_vec();
         if rows.is_empty() && gone.is_empty() {
@@ -365,9 +374,18 @@ impl ChatView {
             .into_iter()
             .enumerate()
             .map(|(n, (place, text, files))| {
-                let summary = queued_summary(&text, files.len());
+                // Its name, if the program gave it one, and how it stands in the pick: a line that waits for the agent to come up is the window's own and is combined with none.
+                let fact = names.get(n).cloned().flatten().filter(|_| place < first_held);
+                // A combination says each of its messages in its line, and not the first alone.
+                let summary = match fact.as_ref().is_some_and(|fact| fact.parts >= 2) {
+                    true => queue_join::combined_summary(&text, files.len()),
+                    false => queued_summary(&text, files.len()),
+                };
                 let carried = queued_files(&text, files.len());
-                let menu = queue_menu(n, place, total, first_held, text.clone(), files, side_ok, &view);
+                let picked = fact.as_ref().is_some_and(|fact| picked_ids.contains(&fact.id));
+                let join = fact.as_ref().map(|fact| queue_join::MenuJoin { id: fact.id, parts: fact.parts, edited: fact.edited, picked });
+                let combined = fact.as_ref().filter(|fact| fact.parts >= 2).map(|fact| queue_join::combined_figure(fact.parts, roomy));
+                let menu = queue_menu(n, place, total, first_held, text.clone(), files, side_ok, join, &view);
                 // What the hand takes: the line as the Thread has it, and the words that the card at the pointer says.
                 let (drag_text, drag_words) = (text.clone(), summary.clone());
                 // The one next thing is said at rest, in the quiet words; a menu for the rest and the way back show when the pointer is on the row or the keyboard is among them.
@@ -391,16 +409,19 @@ impl ChatView {
                 .into_iter()
                 .flatten()
                 .collect();
-                let row = Row::new(("queued-row", n)).sign(queue_drag::sign(n, theme)).quiet().name(summary).mark(format!("chat-queued-row-{n}"));
+                let sign = if picked { queue_join::picked_sign(n, theme) } else { queue_drag::sign(n, theme) };
+                let row = Row::new(("queued-row", n)).sign(sign).quiet().name(summary).mark(format!("chat-queued-row-{n}"));
                 // It is lit as a line under the pointer is, with its menu and its cross showing.
                 let row = if lit == Some(n) { row.lit(true).mark("chat-queue-lit") } else { row };
-                // What it carries besides its words, where it carries something: the files, in the figures' place at the right.
-                let row = match carried {
-                    Some(words) => row.figures(div().flex_none().text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(SharedString::from(words))),
-                    None => row,
+                let row = if picked { row.medium().mark(format!("chat-queue-picked-{n}")) } else { row };
+                // What it carries besides its words, where it carries something: how many messages it was made of and the files, in the figures' place at the right.
+                let carries: Vec<String> = combined.into_iter().chain(carried).collect();
+                let row = match carries.is_empty() {
+                    false => row.figures(div().flex_none().text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(SharedString::from(carries.join(" \u{b7} ")))),
+                    true => row,
                 };
                 let row = row.shown(shown).ways(ways, self.group_handle(&format!("queued-ways-{n}"), cx)).element(Seat::Field, theme, false);
-                self.queue_line(n, place, queue_drag::group(place, first_held, total), &drag_text, &drag_words, row, cx)
+                self.queue_line(n, place, queue_drag::group(place, first_held, total), &drag_text, &drag_words, fact.map(|fact| fact.id), picked, row, cx)
             })
             .collect();
         // A line that left is put back where it stood, to shrink and clear away there while the lines under it come up.
@@ -424,7 +445,7 @@ impl ChatView {
             let line = div().w_full().px(px(thread_card::SIDE)).pb(px(S1)).text_size(px(thread_card::FIGURE)).line_height(px(thread_card::LINE)).text_color(dim(theme));
             named(line.child(SharedString::from(words)), || "chat-queue-room".to_string())
         });
-        let card = ThreadCard::new(Seat::Field, theme).named("chat-queued-strip").head(head).parts(note).parts(room).parts(entries).frame();
+        let card = ThreadCard::new(Seat::Field, theme).named("chat-queued-strip").head(head).parts(note).parts(room).parts(pick_card).parts(entries).frame();
         // When the last line has left there is nothing for the card to hold: it clears with it.
         let card = widgets::eased(all_gone, card, "chat-queued-strip-gone", widgets::Tempo::LEAVE.time, |card, done| {
             card.opacity(1.0 - widgets::Tempo::LEAVE.curve.at(done))

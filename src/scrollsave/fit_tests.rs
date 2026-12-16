@@ -9,7 +9,7 @@ fn keys_of(name: &str) -> Vec<String> {
 }
 
 fn line(text: String) -> QueuedLine {
-    QueuedLine { text, files: Vec::new() }
+    QueuedLine { text, files: Vec::new(), ..QueuedLine::default() }
 }
 
 fn edit(ix: usize, text: String) -> SavedEdit {

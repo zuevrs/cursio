@@ -3,6 +3,7 @@
 //! Right changes the line,
 //! Command-Backspace (Control-Backspace on a PC) takes the line out of the queue,
 //! Shift-Up and Shift-Down move it one place up or down (the menu of the line has the same two),
+//! X picks it to be combined with the lines next to it, C combines the lines that are picked and U splits a combination (`Select` and `Split apart` in its menu),
 //! and Enter and Space say it now.
 //! They are bound in the context of the card that holds the lines, which only the handle of the lines has the keyboard in: no text field has this context, so the arrows of the field and its Enter are not in
 //! the way, and the lines' keys are nowhere else.
@@ -26,6 +27,9 @@ pub(super) fn queue_keys_as(pc: bool) -> Vec<KeyBinding> {
         on_the_lines("space", crate::actions::QueueRowSend),
         on_the_lines("shift-up", crate::actions::QueueRowMoveUp),
         on_the_lines("shift-down", crate::actions::QueueRowMoveDown),
+        on_the_lines("x", crate::actions::QueueRowPick),
+        on_the_lines("c", crate::actions::QueueRowCombine),
+        on_the_lines("u", crate::actions::QueueRowSplit),
     ]
 }
 
@@ -66,6 +70,9 @@ mod tests {
             ("space", crate::actions::QueueRowSend.boxed_clone()),
             ("shift-up", crate::actions::QueueRowMoveUp.boxed_clone()),
             ("shift-down", crate::actions::QueueRowMoveDown.boxed_clone()),
+            ("x", crate::actions::QueueRowPick.boxed_clone()),
+            ("c", crate::actions::QueueRowCombine.boxed_clone()),
+            ("u", crate::actions::QueueRowSplit.boxed_clone()),
         ] {
             let ran = pressed(cx, words, "QueueRows").unwrap_or_else(|| panic!("{words} is bound in the card of the queue"));
             assert!(ran.partial_eq(action.as_ref()), "{words} runs {} and not {}", ran.name(), action.name());
@@ -85,6 +92,9 @@ mod tests {
             "space",
             "shift-up",
             "shift-down",
+            "x",
+            "c",
+            "u",
         ] {
             for context in ["Composer > Input", "Offering > Input", "Input", "Terminal", "Workspace"] {
                 assert!(!pressed(cx, words, context).is_some_and(|ran| is_a_key_of_the_lines(ran.as_ref())), "{words} is not a key of the lines in {context}");

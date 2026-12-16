@@ -1249,7 +1249,7 @@ impl Engine {
     /// Splits what goes along with a message from what this agent cannot be given: a picture for an agent that takes none, and a file
     /// that is too large for any message. The window says so before it comes to this where it knows what the agent takes; this keeps
     /// a message that was written before it knew from going without its file and saying nothing.
-    fn sendable(&self, files: Vec<String>) -> (Vec<String>, Vec<String>) {
+    pub(super) fn sendable(&self, files: Vec<String>) -> (Vec<String>, Vec<String>) {
         let takes = self.takes();
         let (mut kept, mut left) = (Vec::new(), Vec::new());
         for path in files {
@@ -1275,6 +1275,11 @@ impl Engine {
     }
 
     pub(super) fn said(&mut self, line: String, files: Vec<String>, out: &mut Vec<Out>) {
+        self.said_with(line, files, Vec::new(), out);
+    }
+
+    /// `said`, for a message that is a combination that was taken back and comes back (`parts`: what it was made of, kept by `Engine::said_again`), or a plain one (none).
+    pub(super) fn said_with(&mut self, line: String, files: Vec<String>, parts: Vec<joined::Part>, out: &mut Vec<Out>) {
         let (files, left) = self.sendable(files);
         for text in left {
             self.window(out, chat::Event::Note { text, bad: true });
@@ -1296,7 +1301,7 @@ impl Engine {
             && self.queue.is_empty()
             && let Some(shown) = self.folder_removed()
         {
-            self.refuse_in_removed_folder(&shown, Saying { text: line, files, wake: false, note: String::new() }, out);
+            self.refuse_in_removed_folder(&shown, Saying { text: line, files, parts, ..Saying::default() }, out);
             return;
         }
         // A window is told of it as it is said: what has to wait is shown waiting (and so does what is said to a side before it reads only). So are words that find the agent on another account than the
@@ -1308,7 +1313,7 @@ impl Engine {
         let full = if free && !moved && !self.side_wait && self.model_wait.is_none() { self.takes_a_place().err() } else { None };
         let waits = !free || moved || self.side_wait || self.model_wait.is_some() || full.is_some();
         self.window(out, chat::Event::User { text: line.clone(), queued: waits, files: files.clone() });
-        let message = Saying { text: line, files, wake: false, note: String::new() };
+        let mut message = Saying { text: line, files, parts, ..Saying::default() };
         if !waits {
             self.begin_turn(message, true, false, out);
         } else {
@@ -1316,7 +1321,10 @@ impl Engine {
                 && let Some((method, params)) = self.vendor().and_then(|v| v.acp_quirks.follow_up_notice(self.opts.omp_rpc, &message.text))
             {
                 out.push(Out::Agent(notice(method, params)));
+                // The agent keeps its own copy of the words now: the message is not this queue's alone (`joined.rs`).
+                message.owned = true;
             }
+            let message = self.named(message);
             self.queue.push_back(message);
             self.save_queue();
             if let Some(full) = full {
@@ -1343,6 +1351,10 @@ impl Engine {
     /// agent takes that; any other file, and a picture that is too large, goes as a link to it, which every agent takes, and the agent
     /// opens as it opens any file; to an agent whose link loses its address (omp) the path goes in words.
     pub(super) fn prompt_of(&self, message: &Saying) -> Value {
+        // A combination of messages that waited goes as each of them was said, in its own place, unless its words were changed since (`joined.rs`).
+        if message.parts.len() >= 2 && !message.edited() {
+            return self.prompt_of_parts(message);
+        }
         let mut blocks = Vec::new();
         // A line of the agent's own screen that the Thread asks of the model in words goes as them; the window shows what the person typed (`VendorAcpQuirks::typed_as_words`).
         let words = self.vendor().and_then(|card| card.acp_quirks.typed_as_words(&message.text, &self.commands));
@@ -1992,6 +2004,11 @@ impl Hurry {
             self.told_late = false;
         }
         Pressed::Moved { to, stop }
+    }
+
+    /// How many of the first messages of the queue were asked to go first: they are on their way, and no part of the queue that is combined or split.
+    pub(super) fn hurried(&self) -> usize {
+        self.first
     }
 
     /// The message at `place` of the queue was taken back.

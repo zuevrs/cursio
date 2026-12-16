@@ -81,7 +81,7 @@ fn a_draft_or_a_queue_that_cannot_be_read_stays_until_the_next_one_is_written_ov
     fs::write(queue_path(&state, &keys[0]), &newer).unwrap();
     assert!(read_queue_in(&state, &keys).is_empty());
     assert_eq!(fs::read(queue_path(&state, &keys[0])).unwrap(), newer, "the queue was taken away");
-    let items = vec![QueuedLine { text: "this build's line".into(), files: Vec::new() }];
+    let items = vec![QueuedLine { text: "this build's line".into(), files: Vec::new(), ..QueuedLine::default() }];
     write_queue_in(&state, &keys, &items).unwrap();
     assert_eq!(read_queue_in(&state, &keys), items);
     let _ = fs::remove_dir_all(&state);

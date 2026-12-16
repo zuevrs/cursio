@@ -10835,3 +10835,23 @@ All attachments	Все вложения
 Look at the picture	Посмотреть картинку
 Show the text in the field again	Вернуть текст в поле
 Too large to preview	Слишком велика для просмотра
+Nothing was combined: one of those messages is not waiting any more	Ничего не объединено: одно из этих сообщений больше не ждёт в очереди
+Nothing was combined: those messages are not next to each other	Ничего не объединено: эти сообщения стоят не рядом
+Nothing was combined: a wake-up message of the agent stands between them	Ничего не объединено: между ними стоит сообщение пробуждения агента
+Nothing was combined: one of those messages is already being sent	Ничего не объединено: одно из этих сообщений уже отправляется
+Nothing was combined: the agent keeps its own copy of one of those messages	Ничего не объединено: у агента есть своя копия одного из этих сообщений
+Nothing was combined: a command stays a message of its own	Ничего не объединено: команда остаётся отдельным сообщением
+Nothing was combined: split the message that was changed first	Ничего не объединено: сначала разделите изменённое сообщение
+Nothing was combined: together they are too long for one message	Ничего не объединено: вместе они слишком длинные для одного сообщения
+Nothing was combined: together they carry more files than one message takes	Ничего не объединено: вместе у них больше файлов, чем берёт одно сообщение
+Nothing was combined: a file of one of them is gone or cannot be sent now	Ничего не объединено: файл одного из них пропал или его сейчас нельзя отправить
+Nothing was split: that message is not a combination that waits any more	Ничего не разделено: это сообщение больше не ждёт как объединённое
+Nothing was split: that message is already being sent	Ничего не разделено: это сообщение уже отправляется
+Select	Выбрать
+Unselect	Снять выбор
+Split apart	Разделить
+Combine	Объединить
+Combine {n} message	Объединить {n} сообщение	Объединить {n} сообщения	Объединить {n} сообщений
+Pick the message next to it to combine them	Выберите соседнее сообщение, чтобы объединить их
+Its words were changed. Splitting brings back the messages it was made of and drops the change.	Текст был изменён. Разделение вернёт исходные сообщения и отбросит изменения.
+Combined: {n}	Объединено: {n}

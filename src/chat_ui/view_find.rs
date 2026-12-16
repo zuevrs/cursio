@@ -681,6 +681,8 @@ impl ChatView {
         }
         // What stands in the field and where the message stood are read before it is taken out: the queue is shorter after, and the field is the message's.
         let held_at = self.first_held(cx).and_then(|first| place.checked_sub(first));
+        // A combination of messages is taken back with the name that the program gave it, so that it comes back as what it was made of if its words are not changed (`edit_session::Subject`).
+        let was = if held_at.is_some() { 0 } else { self.queue_names(cx).get(place).cloned().flatten().filter(|fact| fact.parts >= 2).map_or(0, |fact| fact.id) };
         let (draft, draft_files) = (self.composer.read(cx).value().to_string(), self.attached());
         if !self.unqueue(place, text.clone(), cx) {
             return;
@@ -689,7 +691,7 @@ impl ChatView {
         // is what is told when the message is sent, and the draft is in the field again afterwards.
         let apart = self.take_apart(cx);
         self.edit_session = Some(edit_session::Session {
-            subject: edit_session::Subject::Message { place, held: held_at, words: text.clone(), files: files.clone() },
+            subject: edit_session::Subject::Message { place, held: held_at, words: text.clone(), files: files.clone(), was },
             draft,
             draft_files,
             apart: Some(apart),

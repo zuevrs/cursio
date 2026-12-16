@@ -199,6 +199,11 @@ actions!(
         // Shift-Up and Shift-Down with the keyboard on a line: it goes one place up or down among those that wait, as `Move up` and `Move down` in its menu take it.
         QueueRowMoveUp,
         QueueRowMoveDown,
+        // `x`, `c` and `u` with the keyboard on a line: it is picked to be combined with the lines next to it (or put out of the pick), the picked lines are combined into one, a combination is split into the
+        // messages it was made of (`chat_ui/view_strips/queue_join.rs`).
+        QueueRowPick,
+        QueueRowCombine,
+        QueueRowSplit,
         // The Shell menu's Split Left and Split Up: the pane that has the keyboard is split as Split Right and Split Down split it, and the new pane takes the place to its LEFT or ABOVE it
         // (`workspace/tab_ops.rs`: `split_before`). Split Left has Command-Shift-Left; Split Up has no key of its own (`keymap/table.rs`).
         SplitLeft,

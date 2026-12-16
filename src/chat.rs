@@ -827,6 +827,32 @@ pub enum Event {
     /// is in front, and makes what the Thread can do of it (`ChatLog::session_actions`); one that is older than the program does not know it and goes on with the single facts that
     /// are told beside it (`ChatLog::said_now`).
     Declared { said: crate::vendors::session_actions::Said },
+    /// The first lines of the queue by name (`queue_join::QueueFact`), told after each change of the queue, and `total`, how many messages wait in all. It is what a window picks lines by, where it
+    /// offers to combine some of them, and it counts only if it is the facts of the rows that the window has (`ChatLog::queue_facts_by_row`). No part of the conversation: a window that comes later
+    /// is told it after the Thread. A window that does not know it lets it go (an event it cannot read is dropped), and offers no combining.
+    QueueFacts {
+        #[serde(default)]
+        lines: Vec<queue_join::QueueFact>,
+        #[serde(default)]
+        total: usize,
+    },
+    /// The program combined waiting messages into one, or split a combination into the messages it was made of: `count` rows that wait, from place `at` among them (the oldest is 0),
+    /// are the rows `with`, in their place, and wait as they did. It is a change of the conversation, so it is told again to a window that comes later, in its order among the rows.
+    QueueReplaced {
+        at: usize,
+        count: usize,
+        #[serde(default)]
+        with: Vec<queue_join::Words>,
+    },
+    /// The program did not combine the lines it was asked to (`split` false), or did not split the one, and why. Nothing was changed. It is of the moment and is told once, to the window that is there.
+    QueueRefused {
+        #[serde(default)]
+        split: bool,
+        why: queue_join::Why,
+        /// The name of the combination that was to be split, where it was a split: 0 for a combining.
+        #[serde(default)]
+        id: u64,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1500,6 +1526,25 @@ pub enum Input {
     /// began (its tool servers, skills, plugins, its sign-in). A turn that is at work is stopped first, as a Stop stops it; an agent that cannot go back to its conversation says so, and nothing is let go of.
     /// A program that does not know this word does nothing with it.
     RestartAgent,
+    /// Combine the messages that wait, with these names (`queue_join::QueueFact::id`), into one that waits in the place of the first: their words one after the other with an empty line between
+    /// them, and their files in their order, each message's own where it was said. All or nothing: the program answers with `Event::QueueReplaced`, or with `Event::QueueRefused` and the
+    /// queue as it was. The lines must be next to each other, in the order of the queue, and every one of them a plain message that waits (`queue_join::Why`). A program that does not know this word does nothing.
+    QueueJoin { ids: Vec<u64> },
+    /// Split the combination with this name into the messages it was made of, in its place. A combination whose words were changed after it was made is not split unless `discard` says that
+    /// the change is let go. A program that does not know this word does nothing with it.
+    QueueSplit {
+        id: u64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        discard: bool,
+    },
+    /// What `Say` is, for a combination that was taken back to be changed (`Unqueue`) and comes back: `was` is the name that it had, and the program puts what it was made of back with it, so
+    /// that it can be split still, however its words were changed. A program that does not know this word does nothing with it, and the message is not said: a window says `Say` where it has no name.
+    SayAgain {
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
+        was: u64,
+    },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -1523,6 +1568,9 @@ pub fn context_dir() -> std::path::PathBuf {
 /// The most that a file may weigh to go along with a message at all. A larger one is refused with a line, where it is attached and
 /// again where the message is made.
 pub const MOST_FILE: u64 = 50 << 20;
+
+/// The most files that go along with one message: the window refuses a ninth where it is attached, and the program refuses a combination of messages that would carry more.
+pub const MOST_FILES_WITH_A_MESSAGE: usize = 8;
 
 /// An input as it is written to the program.
 pub fn input_command(input: &Input) -> String {
@@ -2217,6 +2265,12 @@ pub struct ChatLog {
     pub optimistic_unqueues: Vec<usize>,
     /// The same for the swaps of two that wait (`Event::QueueMoved { from, to }`): only the word that names these two places is the answer to the window's own swap.
     pub optimistic_swaps: Vec<(usize, usize)>,
+    /// The first lines of the program's queue by name, as it told them last (`Event::QueueFacts`), and how many messages wait in all: what a window picks lines to combine by, where they
+    /// are the facts of the rows it has (`queue_facts_by_row`).
+    pub queue_facts: Vec<queue_join::QueueFact>,
+    pub queue_total: usize,
+    /// What the program told last that it would not combine or split, with the number of the telling and whether it was a split (`queue_refusal`).
+    pub queue_refused: Option<(u64, bool, queue_join::Why, u64)>,
     /// Total items expected during a session replay, when the agent reported it.
     pub loading_total: Option<u64>,
     /// Quiet notes that the window put into the conversation itself (`ChatLog::put`), which stay when the agent comes up (`Hello { ready: true }`).
@@ -3499,6 +3553,9 @@ impl ChatLog {
             Event::Loading { total } => self.loading_total = (total > 0).then_some(total),
             Event::Titled { title } => self.title = title,
             Event::OpenUrl { url } => self.open_url = Some((self.told, url)),
+            Event::QueueFacts { lines, total } => self.told_queue_facts(lines, total),
+            Event::QueueReplaced { at, count, with } => self.replaced_in_queue(at, count, with),
+            Event::QueueRefused { split, why, id } => self.told_queue_refusal(split, why, id),
             Event::QueueDropped { texts, files } => {
                 // The files are one list for each of the words, in their order; a server that tells none gives the words alone. A message of
                 // files alone has no words and is still one.
@@ -4870,6 +4927,11 @@ mod instruction_note_tests;
 mod new_tab_note_tests;
 #[cfg(test)]
 mod queue_move_tests;
+
+/// Waiting messages combined into one and split again: what the program tells of its queue, why it would not, and what a window does with it (`queue_join`).
+pub mod queue_join;
+#[cfg(test)]
+mod queue_join_tests;
 
 /// The texts that name a Thread's folder, and a path said from it (the rows of the calls, b777).
 pub mod folder_forms;

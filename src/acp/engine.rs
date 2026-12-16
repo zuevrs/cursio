@@ -101,6 +101,8 @@ mod restart;
 mod late_state;
 // What this run of the agent said of itself, kept as one `Said` and told to a window beside the single facts (`vendors::session_actions`).
 mod said;
+// Messages that wait, combined into one before they are sent and split again, by name (`chat::Input::QueueJoin`, `QueueSplit`).
+mod joined;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -361,6 +363,7 @@ impl Telling {
             chat::Event::Output { lines, .. } => lines.len() * 80,
             chat::Event::Assigned { text, .. } => text.len(),
             chat::Event::Made { path, .. } => path.len(),
+            chat::Event::QueueReplaced { with, .. } => with.iter().map(|words| words.text.len()).sum(),
             chat::Event::Ink { lines, .. } => lines.iter().map(|line| line.text.len() + line.runs.len() * 24).sum(),
             chat::Event::Report { name, said, .. } => name.len() + said.len(),
             _ => 0,
@@ -596,15 +599,21 @@ struct Saying {
     /// (`Engine::with_instructions_note`, b2751), or what a turn that the person took back says (`Engine::with_undone_note`) for the next turn that can
     /// carry it. Empty for every other turn. It is no part of what the person said: no window is shown it.
     note: String,
+    /// The name that the queue gave the message when it came in (`joined.rs`): 0 for what no window can pick, such as a wake or the words that the agent's own queue gave.
+    id: u64,
+    /// The messages that this one was made of where it is a combination, in their order; empty for any other.
+    parts: Vec<joined::Part>,
+    /// The agent keeps a copy of the words in a queue of its own (omp's follow-up): it is not this queue's alone, and cannot be combined with others.
+    owned: bool,
 }
 
 impl Saying {
     fn words(text: String) -> Saying {
-        Saying { text, files: Vec::new(), wake: false, note: String::new() }
+        Saying { text, ..Saying::default() }
     }
 
     fn wake(text: String) -> Saying {
-        Saying { text, files: Vec::new(), wake: true, note: String::new() }
+        Saying { text, wake: true, ..Saying::default() }
     }
 }
 
@@ -1021,6 +1030,8 @@ pub struct Engine {
     page: Page,
     /// What was said while it was busy, to be said when it is not.
     queue: VecDeque<Saying>,
+    /// The queue's own names and what it told a window of them last, and the combinations that were taken back to be changed (`joined.rs`).
+    names: joined::Names,
     /// Which of those that wait were asked to go first ("Send now"), and whether the turn is being stopped for them.
     hurry: turns::Hurry,
     input_ended: bool,
@@ -1428,6 +1439,7 @@ impl Engine {
             asks: VecDeque::new(),
             page: Page { fresh: true, last: Block::Nothing },
             queue: VecDeque::new(),
+            names: joined::Names::default(),
             hurry: turns::Hurry::default(),
             input_ended: false,
             log: VecDeque::new(),
@@ -1716,6 +1728,8 @@ impl Engine {
         self.route_tool_replies(&mut out);
         self.route_plan_replies(&mut out);
         self.note_rest();
+        // After everything that changed the queue, and so after the events that say how: a window that has them has the rows that the names are of.
+        self.tell_queue_facts(&mut out);
         out
     }
 
@@ -1985,6 +1999,8 @@ impl Engine {
             // What a Stop gives back of the messages that waited goes into the field of the window that is there, once, and the field keeps it with the rest of the draft. A window that
             // comes later, or this one told the whole Thread again after its link was cut and mended, has the words in its draft already: told them again it would put them in twice.
             chat::Event::QueueDropped { .. } => {}
+            // The names of what waits are told again after the Thread (`window_resend`), and a refusal to combine is told once, to the window that is there.
+            chat::Event::QueueFacts { .. } | chat::Event::QueueRefused { .. } => {}
             // The words that an extension puts in the field (`set_editor_text`) are set once, in the window that is there. Told again they would take the place of whatever the
             // person has written since, so a window that comes later, or this one after its link was cut and mended, is not told them.
             chat::Event::EditorText { .. } => {}
@@ -2121,6 +2137,8 @@ impl Engine {
             return;
         }
         out.push(Out::Chat(chat::Event::Reset));
+        // The queue is told by name again once the Thread is told: the rows that its names are of come with the Thread.
+        self.forget_told_facts();
         if let Some(hello) = self.chat.hello.clone() {
             out.push(Out::Chat(hello));
         }
@@ -2324,6 +2342,9 @@ impl Engine {
             chat::Input::StopWaiting => self.stop_waiting_for_start(out),
             chat::Input::Resend => self.window_resend(out),
             chat::Input::Unqueue { at, text } => self.unqueue(at, &text, out),
+            chat::Input::QueueJoin { ids } => self.join_queued(&ids, out),
+            chat::Input::QueueSplit { id, discard } => self.split_queued(id, discard, out),
+            chat::Input::SayAgain { text, files, was } => self.said_again(text, files, was, out),
             // A line that the window wants kept with the conversation (what it did with it: handed it to another agent).
             chat::Input::Note { text } => {
                 let text = cut(text.trim(), 300);
@@ -2472,11 +2493,14 @@ impl Engine {
     /// is told, to drop the row; one that came later is told of it too, in its place.
     fn unqueue(&mut self, at: usize, text: &str, out: &mut Vec<Out>) {
         let Some(place) = self.queued_at(at, text) else { return };
-        if let Some(removed) = self.queue.remove(place)
-            && self.opts.omp_rpc
-            && !removed.text.trim().is_empty()
-        {
-            out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": removed.text}))));
+        if let Some(removed) = self.queue.remove(place) {
+            // A combination that is taken back to be changed keeps what it was made of, for the message that comes back (`SayAgain`).
+            if !removed.parts.is_empty() {
+                self.names.keep_taken(removed.id, removed.parts.clone());
+            }
+            if self.opts.omp_rpc && !removed.text.trim().is_empty() {
+                out.push(Out::Agent(notice("omp/remove_queued_message", json!({"message": removed.text}))));
+            }
         }
         self.hurry.taken_back(place);
         if self.queue.is_empty() {
@@ -2555,6 +2579,7 @@ impl Engine {
             .map(|item| crate::scrollsave::QueuedLine {
                 text: item.text.clone(),
                 files: item.files.clone(),
+                parts: item.parts.iter().map(|part| crate::scrollsave::QueuedLine { text: part.text.clone(), files: part.files.clone(), parts: Vec::new() }).collect(),
             })
             .collect();
         let _ = crate::scrollsave::write_queue_in(&self.queue_home(), &keys, &items);
@@ -2588,12 +2613,14 @@ impl Engine {
                     files: item.files.clone(),
                 },
             );
-            self.queue.push_back(Saying {
-                text: item.text,
-                files: item.files,
-                wake: false,
-                note: String::new(),
-            });
+            // A combination comes back as one, with the messages it was made of, each under a name of this run (`joined.rs`); a line that says it is made of fewer than two is a message.
+            let parts: Vec<joined::Part> = if item.parts.len() >= 2 {
+                item.parts.into_iter().map(|part| joined::Part { id: self.names.give(), text: part.text, files: part.files }).collect()
+            } else {
+                Vec::new()
+            };
+            let message = self.named(Saying { text: item.text, files: item.files, parts, ..Saying::default() });
+            self.queue.push_back(message);
         }
     }
 }

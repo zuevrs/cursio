@@ -465,9 +465,10 @@ fn the_turn_that_waits_for_the_restart_waits_in_the_queue_in_its_place_and_can_b
     talk.heard();
     // The cross of the second row, then of the first: the places are the ones the window counts.
     talk.says(chat::Input::Unqueue { at: 1, text: "three".into() });
-    assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 1 }]);
+    // MENDED to the new fact: after a change of its queue the program also names its lines (`QueueFacts`), so that a window can pick them by name.
+    assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 1 }, chat::queue_join::names_of(&[(1, "two")])]);
     talk.says(chat::Input::Unqueue { at: 0, text: "two".into() });
-    assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 0 }]);
+    assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 0 }, chat::queue_join::names_of(&[])]);
     // The agent comes up on the new account with nothing to do, and the next words are the first of it.
     talk.ev(Ev::Restarted(Ok(Some(profiles.dir("work")))));
     comes_up(&mut talk, "s2");

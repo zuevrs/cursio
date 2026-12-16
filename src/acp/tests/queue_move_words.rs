@@ -22,7 +22,8 @@ fn move_of(from: usize, to: usize, text: Option<&str>) -> chat::Input {
 fn a_move_by_places_alone_swaps_the_two_places_as_it_always_did() {
     let mut talk = at_work_with(&["second", "third"]);
     talk.says(move_of(0, 1, None));
-    assert_eq!(talk.heard(), [chat::Event::QueueMoved { from: 0, to: 1 }]);
+    // MENDED to the new fact: after a change of its queue the program also names its lines (`QueueFacts`), so that a window can pick them by name.
+    assert_eq!(talk.heard(), [chat::Event::QueueMoved { from: 0, to: 1 }, chat::queue_join::names_of(&[(2, "third"), (1, "second")])]);
     assert_eq!(talk.engine.waiting(), ["third", "second"]);
     talk.says(move_of(0, 5, None));
     assert!(talk.heard().is_empty(), "a place that is not in the queue is nothing to swap with");
@@ -36,7 +37,12 @@ fn a_move_with_the_words_swaps_the_line_that_has_them_where_the_queue_moved_to()
     talk.heard();
     assert_eq!(talk.engine.waiting(), ["third", "fourth"]);
     talk.says(move_of(2, 1, Some("fourth")));
-    assert_eq!(talk.heard(), [chat::Event::QueueMoved { from: 1, to: 0 }], "fourth is where it moved to, and the line that it was to swap with moved as far");
+    // MENDED to the new fact: after a change of its queue the program also names its lines (`QueueFacts`), so that a window can pick them by name.
+    assert_eq!(
+        talk.heard(),
+        [chat::Event::QueueMoved { from: 1, to: 0 }, chat::queue_join::names_of(&[(3, "fourth"), (2, "third")])],
+        "fourth is where it moved to, and the line that it was to swap with moved as far"
+    );
     assert_eq!(talk.engine.waiting(), ["fourth", "third"]);
 }
 

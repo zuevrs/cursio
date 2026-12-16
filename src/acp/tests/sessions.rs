@@ -57,7 +57,8 @@ fn what_is_said_while_it_works_waits_and_is_taken_up_in_its_turn() {
     talk.up();
     talk.heard();
     talk.says(chat::Input::Say { text: "second".into(), files: vec![] });
-    assert_eq!(talk.heard(), [chat::Event::User { text: "second".into(), queued: true, files: vec![] }]);
+    // MENDED to the new fact: after a change of its queue the program also names its lines (`QueueFacts`), so that a window can pick them by name.
+    assert_eq!(talk.heard(), [chat::Event::User { text: "second".into(), queued: true, files: vec![] }, chat::queue_join::names_of(&[(1, "second")])]);
     assert_eq!(talk.sent_methods().iter().filter(|method| *method == "session/prompt").count(), 1);
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
     let told = talk.heard();
@@ -79,14 +80,16 @@ fn a_message_that_waits_is_taken_back_and_is_then_never_said_to_the_agent() {
     talk.heard();
     // It is the place the window says that is taken back, and the window is told.
     talk.says(chat::Input::Unqueue { at: 1, text: "third".into() });
-    assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 1 }]);
+    // MENDED to the new fact: after a change of its queue the program also names its lines (`QueueFacts`), so that a window can pick them by name.
+    assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 1 }, chat::queue_join::names_of(&[(1, "second")])]);
     talk.says(chat::Input::Say { text: "third".into(), files: vec![] });
     talk.heard();
     // The hand was on its way while the one before was taken up: the words find it where it moved to.
     talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
     talk.heard();
     talk.says(chat::Input::Unqueue { at: 1, text: "third".into() });
-    assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 0 }]);
+    // Nothing waits any more, and the window is told so by an empty list of names.
+    assert_eq!(talk.heard(), [chat::Event::Unqueued { at: 0 }, chat::queue_join::names_of(&[])]);
     // What is not waiting (it is at work, or was taken back already) is nothing to take back.
     talk.says(chat::Input::Unqueue { at: 0, text: "third".into() });
     talk.says(chat::Input::Unqueue { at: 0, text: "second".into() });

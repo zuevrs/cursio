@@ -714,7 +714,7 @@ const MOST_EDITED: usize = 100;
 /// The most lines of what a step printed that are shown.
 const MOST_DETAIL: usize = 48;
 /// The most files that go along with one message.
-const MOST_FILES: usize = 8;
+const MOST_FILES: usize = crate::chat::MOST_FILES_WITH_A_MESSAGE;
 /// What the chat says when something the user did could not be said to the agent, and why (see `ChatView::tell`).
 const NOT_SENT_RECONNECTING: &str = tr_const!("not sent: reconnecting");
 const NOT_SENT_SIGNING_IN: &str = tr_const!("not sent: signing in");
@@ -1642,6 +1642,12 @@ pub struct ChatView {
     queue_moves: RefCell<motion::Queue>,
     /// Where the line of the queue that is carried by hand would land: the line the pointer is over (`view_strips::queue_drag`).
     queue_over: Option<view_strips::queue_drag::Landing>,
+    /// The lines of the queue that are picked to be combined into one, by the names that the program gave them (`view_strips::queue_join`).
+    queue_pick: view_strips::queue_join::Pick,
+    /// The combination whose split waits for a yes, because its words were changed since it was made (`view_strips::queue_join`).
+    queue_split_ask: Option<u64>,
+    /// The last refusal to combine or split that this window has said, or has found already told when it began (`ChatLog::queue_refusal`).
+    queue_refusal_seq: u64,
     /// The focus handles of the stops of the Tab key that are plain elements (see `stops`), by the name that a script knows each by.
     stops: RefCell<HashMap<String, FocusHandle>>,
     /// The lines of work that the user opened or shut, by the place of their first row: what they chose, which is what stays when the
@@ -2571,6 +2577,9 @@ impl ChatView {
             moves: RefCell::default(),
             queue_moves: RefCell::default(),
             queue_over: None,
+            queue_pick: Default::default(),
+            queue_split_ask: None,
+            queue_refusal_seq: told_at_first,
             stops: RefCell::default(),
             folds: HashMap::new(),
             stamps: HashMap::new(),

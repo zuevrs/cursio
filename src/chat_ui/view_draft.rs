@@ -71,6 +71,8 @@ impl ChatView {
             self.link_seq = seq;
             crate::links::clicked(&url, cx);
         }
+        // The program would not combine or split the lines of the queue that were picked: said once, here, where the news of the program comes in (`queue_join`).
+        self.queue_refusal_said(cx);
         let (has_commands, prefill, dropped) = match self.terminal.read(cx).chat() {
             Some(log) => (!log.commands.is_empty(), log.editor_prefill.clone(), log.dropped_queue.clone()),
             None => Default::default(),
@@ -1519,7 +1521,7 @@ impl ChatView {
             } else {
                 let steered = steer_at.map(|at| (at, outbound.clone()));
                 let attempt = Attempt::next();
-                let said = self.tell_followed(&chat::Input::Say { text: outbound, files }, attempt, cx);
+                let said = self.tell_followed(&self.say_input(outbound, files), attempt, cx);
                 followed = said.then_some(attempt);
                 if said && let Some((at, text)) = steered {
                     self.tell(&chat::Input::SendNow { at, text }, cx);
@@ -1725,7 +1727,7 @@ impl ChatView {
     fn tell_as(&mut self, input: &chat::Input, attempt: Option<Attempt>, cx: &mut Context<Self>) -> bool {
         // The spent budget of the Task stands over the field: no line of the person reaches the agent until it is answered, by whichever road it was sent. `send` has asked already and
         // `flush_held` asks again before the held lines go, so `Say again`, an offer or a slash line wait here as Return does (b2956); the sender keeps what it had.
-        if self.words_wait() && matches!(input, chat::Input::Say { .. } | chat::Input::SendNow { .. }) {
+        if self.words_wait() && matches!(input, chat::Input::Say { .. } | chat::Input::SayAgain { .. } | chat::Input::SendNow { .. }) {
             return false;
         }
         #[cfg(all(test, feature = "offscreen"))]

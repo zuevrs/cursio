@@ -136,8 +136,11 @@ fn landing_line(landing: Landing, theme: Theme) -> AnyElement {
 impl ChatView {
     /// The row `row` of the line at `n`, which waits at `place` among `group`, made a thing to take by hand and a place to let go on. The line that the carried one would
     /// land by has the blue line (`chat-queue-landing` to a script) for as long as the pointer is over it and a line is carried.
+    ///
+    /// `name` is the name that the program gave the line, where it gave one (`queue_join`): a press on the line with Shift, or with Command (Control on a PC), picks it to be combined with the lines next to it,
+    /// and a line that is `picked` has a wash under it.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn queue_line(&self, n: usize, place: usize, group: (usize, usize), text: &str, shown: &str, row: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn queue_line(&self, n: usize, place: usize, group: (usize, usize), text: &str, shown: &str, name: Option<u64>, picked: bool, row: AnyElement, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let carried = Carried { place, group, text: text.to_string(), shown: SharedString::from(shown.to_string()) };
         // Lit only while something is carried: a line that was let go outside every row leaves nothing lit behind.
@@ -162,6 +165,17 @@ impl ChatView {
                 cx.stop_propagation();
                 this.queue_dropped(carried, place, cx);
             }))
+            .when(picked, |line| line.bg(thread_card::Seat::Field.hover(theme)).shaped(Form::Chip))
+            .when_some(name, |line, id| {
+                line.on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                    let modifiers = event.modifiers();
+                    if modifiers.shift {
+                        this.queue_pick_id(id, super::queue_join::How::Range, cx);
+                    } else if modifiers.secondary(cx) {
+                        this.queue_pick_id(id, super::queue_join::How::Toggle, cx);
+                    }
+                }))
+            })
             .child(row)
             .children(landing.map(|landing| landing_line(landing, theme)));
         line.into_any_element()

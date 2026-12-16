@@ -767,7 +767,7 @@ impl Engine {
                         break;
                     }
                     if !self.queue.iter().any(|q| q.text == msg) && !self.steered.iter().any(|s| s == &msg) && !self.again.is_words(&msg) {
-                        self.queue.push_back(Saying::words(msg.clone()));
+                        self.queue.push_back(Saying { owned: true, ..Saying::words(msg.clone()) });
                         self.window(out, chat::Event::User { text: msg, queued: true, files: Vec::new() });
                     }
                 }

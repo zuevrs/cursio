@@ -768,6 +768,9 @@ pub struct QueuedLine {
     pub text: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// The messages that a combination of waiting messages was made of, in their order (`acp::engine::joined`); none for a message. A build that does not know it reads the combination as one message.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<QueuedLine>,
 }
 
 /// The most bytes a persisted queue file holds (256 KiB).
@@ -1074,8 +1077,8 @@ mod tests {
         // 4. Persisted queue round-trip, mode 0600, and clear on empty.
         let qkeys = vec!["queue-session:s-1".to_string(), "queue-cwd:Claude:/tmp/proj".to_string()];
         let items = vec![
-            QueuedLine { text: "first queued".into(), files: vec!["/tmp/a.rs".into()] },
-            QueuedLine { text: "second queued".into(), files: Vec::new() },
+            QueuedLine { text: "first queued".into(), files: vec!["/tmp/a.rs".into()], ..QueuedLine::default() },
+            QueuedLine { text: "second queued".into(), files: Vec::new(), ..QueuedLine::default() },
         ];
         write_queue_in(&state, &qkeys, &items).unwrap();
         let qfile = queue_path(&state, &qkeys[0]);

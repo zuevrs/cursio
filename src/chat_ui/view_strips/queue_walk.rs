@@ -35,6 +35,9 @@ pub(in crate::chat_ui) enum Key {
     Send,
     MoveUp,
     MoveDown,
+    Pick,
+    Combine,
+    Split,
 }
 
 /// Where an arrow goes.
@@ -96,6 +99,9 @@ impl ChatView {
             .on_action(cx.listener(|this, _: &crate::actions::QueueRowSend, window, cx| this.queue_walk_key(Key::Send, window, cx)))
             .on_action(cx.listener(|this, _: &crate::actions::QueueRowMoveUp, window, cx| this.queue_walk_key(Key::MoveUp, window, cx)))
             .on_action(cx.listener(|this, _: &crate::actions::QueueRowMoveDown, window, cx| this.queue_walk_key(Key::MoveDown, window, cx)))
+            .on_action(cx.listener(|this, _: &crate::actions::QueueRowPick, window, cx| this.queue_walk_key(Key::Pick, window, cx)))
+            .on_action(cx.listener(|this, _: &crate::actions::QueueRowCombine, window, cx| this.queue_walk_key(Key::Combine, window, cx)))
+            .on_action(cx.listener(|this, _: &crate::actions::QueueRowSplit, window, cx| this.queue_walk_key(Key::Split, window, cx)))
             .child(card)
             .into_any_element()
     }
@@ -150,9 +156,12 @@ impl ChatView {
                 Goes::Field => self.queue_walk_ends(window, cx),
             },
             Key::Exit => {
-                // The card is what Up opened: it goes, and the key is not the stop of the agent.
-                self.foot_close(cx);
-                self.queue_walk_ends(window, cx);
+                // Lines that are picked, or a split that is asked about, are put away first: the card goes with the next press.
+                if !self.queue_pick_clear(cx) {
+                    // The card is what Up opened: it goes, and the key is not the stop of the agent.
+                    self.foot_close(cx);
+                    self.queue_walk_ends(window, cx);
+                }
             }
             Key::Edit => {
                 self.queue_edit(place, text, files, window, cx);
@@ -183,6 +192,11 @@ impl ChatView {
                     self.queue_walk = Some(On { row: to, text });
                 }
             }
+            // Only the lines that the program holds and has named are combined or split: a line that waits for the agent to come up says nothing and the key leaves it as it is.
+            Key::Pick if place < first_held => self.queue_pick_row(row, queue_join::How::Toggle, cx),
+            Key::Combine => self.queue_combine(cx),
+            Key::Split if place < first_held => self.queue_split_row(row, cx),
+            Key::Pick | Key::Split => {}
         }
         cx.notify();
     }

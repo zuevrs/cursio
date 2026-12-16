@@ -113,6 +113,30 @@ table! {
     /// A file picked in the search (its name goes on the line of the pane in front) or a line of the shell's history, where that pane is the Browser, which has no field and no screen to put it on, or
     /// where the window has no tab at all: the press had nowhere to go and said nothing.
     NoPaneToTakeIt: [Notice] tr_const!("There is no Thread or Terminal here to put that in");
+    /// `Combine` on lines of the queue that were picked, where one of them is not in the queue any more: the agent took it up, or it was taken back, since the pick was made.
+    QueueJoinGone: [Note] tr_const!("Nothing was combined: one of those messages is not waiting any more");
+    /// The same where the lines are not next to each other any more: another line came between them, or one was moved away.
+    QueueJoinApart: [Note] tr_const!("Nothing was combined: those messages are not next to each other");
+    /// The same where a wake-up message of the agent's own stands between them: it is not the person's and is not carried into a message of theirs.
+    QueueJoinWake: [Note] tr_const!("Nothing was combined: a wake-up message of the agent stands between them");
+    /// The same where one of them was pressed `Send now` and is on its way, or is the one the agent is begun again with.
+    QueueJoinSending: [Note] tr_const!("Nothing was combined: one of those messages is already being sent");
+    /// The same where the agent keeps a copy of one of them in its own queue (omp's follow-up): a combination would leave the copy to be said as well.
+    QueueJoinProvider: [Note] tr_const!("Nothing was combined: the agent keeps its own copy of one of those messages");
+    /// The same where one of them is a command (it begins with a slash or an exclamation mark): a command is said alone.
+    QueueJoinCommand: [Note] tr_const!("Nothing was combined: a command stays a message of its own");
+    /// The same where one of them is a combination whose words were changed: it is split first, which puts the change away.
+    QueueJoinEdited: [Note] tr_const!("Nothing was combined: split the message that was changed first");
+    /// The same where the words of all of them together are more than one message can hold in the Thread.
+    QueueJoinTooLong: [Note] tr_const!("Nothing was combined: together they are too long for one message");
+    /// The same where their files together are more than one message takes.
+    QueueJoinTooManyFiles: [Note] tr_const!("Nothing was combined: together they carry more files than one message takes");
+    /// The same where a file of one of them is gone since it was attached, or cannot be given to the agent now.
+    QueueJoinFileGone: [Note] tr_const!("Nothing was combined: a file of one of them is gone or cannot be sent now");
+    /// `Split apart` on a line that is no combination any more: it was sent, taken back or split already.
+    QueueSplitGone: [Note] tr_const!("Nothing was split: that message is not a combination that waits any more");
+    /// The same where the combination is on its way.
+    QueueSplitSending: [Note] tr_const!("Nothing was split: that message is already being sent");
 }
 
 impl Reason {

@@ -1123,3 +1123,5 @@ mod draft_apart_restart;
 mod shared_session_draft;
 // «Insert text» on a skill of the `/` list: its words go into the field to be changed, or the Thread says why not (`skill_text.rs`).
 mod skill_text;
+// Lines that wait, picked to be combined into one and split apart again: the pointer and the keys, what is asked of the program by name, and what the field and the other lines keep (`queue_join.rs`).
+mod queue_join;
