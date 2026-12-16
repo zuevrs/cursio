@@ -255,9 +255,11 @@ pub fn load(path: &Path) -> Vec<Run> {
     if meta.len() > MOST_BYTES {
         return Vec::new();
     }
-    let Ok(text) = std::fs::read_to_string(path) else {
+    // Bytes, not a string: a write that was cut inside a letter leaves what is no text, and that line is the one that is passed over, not the whole file.
+    let Ok(bytes) = std::fs::read(path) else {
         return Vec::new();
     };
+    let text = String::from_utf8_lossy(&bytes);
     let mut runs: Vec<Run> = Vec::new();
     // Where each run stands, by its id: a file that was not tidied holds a line for each thing that changed in each of thousands of runs, and a
     // look through the runs for every line is the square of that (a file of 10 MB took a second).
@@ -497,6 +499,8 @@ mod blame_tests;
 mod ending_tests;
 #[cfg(test)]
 mod started_by_tests;
+#[cfg(test)]
+mod cut_letter_tests;
 
 #[cfg(test)]
 mod tests {
