@@ -87,9 +87,15 @@ pub fn sliding(on: bool) {
     SLIDING.store(on, Ordering::Relaxed);
 }
 
+/// The glass view of a window, with GPUI's name for the window that made it, which is how it is found again when the window closes (the window number is the system's and is gone with the window).
+struct Glassed<V> {
+    window: WindowId,
+    view: V,
+}
+
 thread_local! {
     /// The glass view of each window, by window number.
-    static GLASS: RefCell<HashMap<isize, Retained<NSView>>> = RefCell::new(HashMap::new());
+    static GLASS: RefCell<HashMap<isize, Glassed<Retained<NSView>>>> = RefCell::new(HashMap::new());
 }
 
 fn ns_window(window: &Window) -> Option<Retained<NSWindow>> {
@@ -275,7 +281,7 @@ pub fn prepare_window(window: &Window, appearance: Appearance, tint: [f32; 4]) {
     GLASS.with(|glasses| {
         glasses
             .borrow_mut()
-            .insert(ns_window.windowNumber(), glass);
+            .insert(ns_window.windowNumber(), Glassed { window: window.window_handle().window_id(), view: glass });
     });
 }
 
@@ -287,7 +293,7 @@ pub fn set_appearance(window: &Window, appearance: Appearance, tint: [f32; 4]) {
     apply_appearance(&ns_window, appearance);
     GLASS.with(|glasses| {
         if let Some(glass) = glasses.borrow().get(&ns_window.windowNumber())
-            && let Some(liquid) = glass_view(glass) {
+            && let Some(liquid) = glass_view(&glass.view) {
                 liquid.setTintColor(Some(&glass_tint(tint)));
             }
     });
@@ -1294,8 +1300,15 @@ fn forget_in<V>(all: &mut HashMap<isize, PaneLayers<V>>, window: WindowId) {
     all.retain(|_, kept| kept.window != window);
 }
 
-/// What a window that has closed leaves behind is let go: the views of its panes' glass that the map held (`place_pane_glass`). The window is no longer there to ask for its number, so it is found by GPUI's name for it.
-pub fn forget_pane_glass(window: WindowId) {
+/// Takes the glass view that `window` kept in `all` out of it, and the view with it.
+fn forget_glass_in<V>(all: &mut HashMap<isize, Glassed<V>>, window: WindowId) {
+    all.retain(|_, kept| kept.window != window);
+}
+
+/// What a window that has closed leaves behind is let go: the glass behind everything GPUI paints (`prepare_window`) and the views of its panes' glass (`place_pane_glass`) that the maps held. The window is
+/// no longer there to ask for its number, so they are found by GPUI's name for it.
+pub fn forget_glass(window: WindowId) {
+    GLASS.with(|all| forget_glass_in(&mut all.borrow_mut(), window));
     PANE_GLASS.with(|all| forget_in(&mut all.borrow_mut(), window));
 }
 
@@ -1448,6 +1461,19 @@ mod tests {
         forget_in(&mut all, WindowId::from(1_u64));
         assert_eq!(all.len(), 1, "forgetting a window twice, or one that kept nothing, changes nothing");
         forget_in(&mut all, WindowId::from(2_u64));
+        assert!(all.is_empty());
+    }
+
+    #[test]
+    fn the_glass_behind_a_closed_window_is_forgotten_and_no_other_windows_is() {
+        let of = |window: u64, view: u8| Glassed { window: WindowId::from(window), view };
+        let mut all = HashMap::from([(10, of(1, 7)), (11, of(2, 8))]);
+        forget_glass_in(&mut all, WindowId::from(1_u64));
+        assert!(!all.contains_key(&10), "the closed window's glass is let go");
+        assert_eq!(all[&11].view, 8, "another window keeps its own");
+        forget_glass_in(&mut all, WindowId::from(1_u64));
+        assert_eq!(all.len(), 1, "forgetting a window twice, or one that kept nothing, changes nothing");
+        forget_glass_in(&mut all, WindowId::from(2_u64));
         assert!(all.is_empty());
     }
 

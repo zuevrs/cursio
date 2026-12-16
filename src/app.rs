@@ -320,9 +320,9 @@ pub fn run() {
             }
         })
         .detach();
-        // The glass that a window kept under its panes goes with the window, which is no longer there to be asked for it (`macos::place_pane_glass`).
+        // The glass that a window kept, behind everything and under its panes, goes with the window, which is no longer there to be asked for it (`macos::prepare_window`, `macos::place_pane_glass`).
         #[cfg(target_os = "macos")]
-        cx.on_window_closed(|_, window| macos::forget_pane_glass(window)).detach();
+        cx.on_window_closed(|_, window| macos::forget_glass(window)).detach();
         // What the registries of the caption's pill and of the bar's rows kept of a window goes with it (`caption::pill::forget_closed_windows`).
         crate::caption::pill::forget_closed_windows(cx);
         // The boxes that go sideways, which a window's last frame offered, go with it (`sideways::forget_closed_windows`).
