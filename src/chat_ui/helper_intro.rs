@@ -153,7 +153,7 @@ fn name_chip(ix: usize, sender: &crate::control::Sender<'_>, theme: Theme, view:
         .items_center()
         .gap(px(S2))
         .child(widgets::disc(16.0, crate::mark::auto_rgb(&who), face_of(&who), None, theme))
-        .child(div().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(who.clone())));
+        .child(div().text_size(px(THREAD_META)).font_weight(crate::theme::medium()).text_color(dim(theme)).child(SharedString::from(who.clone())));
     if !view.read_with(cx, |this, cx| this.pane_is_there(pane, cx)).unwrap_or(false) {
         return named(chip, move || probe).into_any_element();
     }

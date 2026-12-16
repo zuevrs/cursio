@@ -113,7 +113,7 @@ impl Workspace {
                 .bg(quiet.fill)
                 .lit_shaped(&theme, Lit::Button)
                 .text_size(px(11.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(theme.text_dim)
                 .when(!menu_open, |button| button.tooltip(widgets::tip(tr!("Break pane out to a tab"), Some(tr!("It is listed under its Manager's row")), None, theme)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {

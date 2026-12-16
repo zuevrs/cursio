@@ -45,7 +45,7 @@ pub(super) fn title_width(window: &Window, name: &str, folder: Option<&str>) -> 
         let line = window.text_system().shape_line(SharedString::from(text.to_string()), crate::scale::px(super::tab_title::SIZE), &[run], None);
         crate::scale::design(f32::from(line.width))
     };
-    part(name, gpui_kit::FontWeight::MEDIUM) + folder.map_or(0.0, |folder| super::tab_title::GAP + part(folder, gpui_kit::FontWeight::NORMAL))
+    part(name, crate::theme::medium()) + folder.map_or(0.0, |folder| super::tab_title::GAP + part(folder, gpui_kit::FontWeight::NORMAL))
 }
 
 /// The word of how a tab stands: `Needs you`, `Failed`, `Limit`, `Done` for what finished and was not looked at, `Working`.
@@ -99,7 +99,7 @@ pub(super) fn capsule_of(capsule: &Capsule, ix: usize, tab: u64, theme: Theme) -
         .shaped(design::Form::Press)
         .bg(capsule.status.colour(theme).opacity(FILL))
         .text_size(px(SIZE))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(capsule.status.word_colour(theme))
         .child(SharedString::from(capsule.text));
     let pill = probe::named(pill, move || format!("tab-words-{ix}"));

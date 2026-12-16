@@ -41,7 +41,7 @@ pub(super) fn section(title: &'static str, theme: &Theme) -> Item {
         .px(px(controls::MD))
         .text_size(px(12.0))
         .line_height(px(16.0))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(theme.text_dim)
         .child(title)
         .into_any_element();

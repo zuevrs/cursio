@@ -1742,7 +1742,8 @@ impl SettingsView {
         let system = cx.text_system();
         crate::font_face::faces_by(|weight, italic| {
             let mut face = gpui_kit::font(family.clone());
-            face.weight = gpui_kit::FontWeight(f32::from(weight));
+            // The 500 is asked as a pane asks for it (`theme::terminal_weight`): a Mac reads the Medium face as a little above 500, so asked at the plain 500 it is never found and the list leaves it out.
+            face.weight = crate::theme::terminal_weight(weight, &family, system);
             if italic {
                 face = face.italic();
             }

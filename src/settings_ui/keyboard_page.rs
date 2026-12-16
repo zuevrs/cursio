@@ -1640,7 +1640,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(2.0))
-            .child(div().min_w_0().truncate().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(name.to_string())))
+            .child(div().min_w_0().truncate().text_size(px(13.5)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(name.to_string())))
             .child(div().min_w_0().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(words)))
     }
 

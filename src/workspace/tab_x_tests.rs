@@ -175,7 +175,7 @@ impl Render for Wanted {
             .flex()
             .text_size(px(13.0))
             .whitespace_nowrap()
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .child(crate::probe::named(div().child(self.0.clone()), || "wanted-title".to_string()))
     }
 }

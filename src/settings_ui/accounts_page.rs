@@ -337,7 +337,7 @@ impl SettingsView {
             named(if removing { button.danger() } else { button }, move || remove_name)
         };
         let title = named(
-            div().min_w_0().truncate().text_size(px(card_kit::TITLE)).line_height(px(card_kit::TITLE_LINE)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(info.profile.clone())),
+            div().min_w_0().truncate().text_size(px(card_kit::TITLE)).line_height(px(card_kit::TITLE_LINE)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(info.profile.clone())),
             { let name = format!("accounts-{at}-title"); move || name },
         );
         let place = place_words(place).map(|words| named(card_kit::tail_word(&theme, words), { let name = format!("accounts-place-{at}"); move || name }));

@@ -463,7 +463,7 @@ impl Workspace {
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .text_size(px(HEAD_NAME_SIZE))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(if has_it { theme.text } else { theme.text_dim })
                 .child(SharedString::from(name))
                 .into_any_element(),

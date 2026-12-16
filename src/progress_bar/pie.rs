@@ -14,7 +14,7 @@ use crate::probe;
 use crate::progress::Shown;
 use crate::scale;
 use crate::theme::Theme;
-use gpui_kit::{Bounds, Div, FontWeight, Hsla, ParentElement as _, PathBuilder, Pixels, Styled as _, Window, canvas, div, point};
+use gpui_kit::{Bounds, Div, Hsla, ParentElement as _, PathBuilder, Pixels, Styled as _, Window, canvas, div, point};
 
 pub use crate::progress_ring::{arc, fraction};
 
@@ -125,7 +125,7 @@ pub fn sign(shown: Shown, theme: &Theme, which: &str) -> Div {
             .flex_none()
             .text_size(scale::px(11.0))
             .line_height(scale::px(BOX))
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .font_features(tabular())
             .text_color(theme.text_dim)
             .child(words)

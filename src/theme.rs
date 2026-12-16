@@ -35,6 +35,9 @@ mod diff_colours;
 mod light_inks;
 // A made-up name for a new look: the dice of the scheme editor's name field.
 pub mod names;
+// The weight that a label meant to be Medium is asked for: a Mac draws 500 in Regular, and the number that reaches the Medium face is the family's to tell.
+mod weight;
+pub use weight::{medium, medium_in, terminal as terminal_weight};
 
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
@@ -1442,8 +1445,10 @@ pub fn set_window_font(named: &str, cx: &mut gpui_kit::App) {
         return;
     }
     cx.set_global(WindowFont(named.to_string()));
+    let family = window_font_named(cx).unwrap_or_else(library_family);
+    // The number that a label of Medium is asked for is the family's: a family that has no Medium face is drawn in what it has.
+    weight::settle(&family, cx.text_system());
     if cx.has_global::<ComponentTheme>() {
-        let family = window_font_named(cx).unwrap_or_else(library_family);
         ComponentTheme::update(cx, |theme| theme.font_family = family);
     }
 }
@@ -1834,6 +1839,9 @@ mod glass_amount_tests;
 // `ui_font`: the family of the words of the window, painted over the library's theme and kept over a change of look.
 #[cfg(test)]
 mod window_font_tests;
+// `medium`: the number that a family is asked for to draw its Medium face, and that no label of the window asks for the raw 500.
+#[cfg(test)]
+mod weight_tests;
 // What the words of a look in the settings come to once the window reads them (they were asked in the tests of `config`).
 #[cfg(test)]
 mod config_pair_tests;

@@ -3277,7 +3277,7 @@ impl TerminalView {
             .lit_shaped(&theme, Lit::Button)
             .cursor_pointer()
             .text_size(px(12.0))
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(fills.ink)
             // The pointer on the chip is on the block, whichever row it is over: the chip is taller than the row.
             .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {

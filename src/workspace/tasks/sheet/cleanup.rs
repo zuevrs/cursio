@@ -386,7 +386,7 @@ impl Workspace {
                     .max_w(gpui_kit::relative(0.5))
                     .truncate()
                     .text_size(px(13.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(theme.text)
                     .child(SharedString::from(row.name.clone())),
             )

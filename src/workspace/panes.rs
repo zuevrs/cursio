@@ -1993,7 +1993,7 @@ impl Workspace {
                     .cursor_pointer()
                     .lit_shaped(&theme, Lit::Row)
                     .text_size(px(12.5))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     // accent: press — the label of the button that is the way on
                     .text_color(if accent { theme.accent } else { theme.text })
                     .child(label),
@@ -2733,7 +2733,7 @@ pub(super) fn hud_card(
                 .truncate()
                 .text_size(px(anatomy::HEAD))
                 .line_height(px(anatomy::HEAD_LINE))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(theme.text)
                 .child(head.title),
         )

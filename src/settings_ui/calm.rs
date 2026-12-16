@@ -449,7 +449,7 @@ fn part_words(title: &'static str, theme: &Theme) -> AnyElement {
             .mb(px(-(controls::MD - controls::XS)))
             .text_size(px(HINT_SIZE))
             .line_height(px(HINT_LINE))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(theme.text_dim)
             .child(title),
         move || format!("settings-part-{slug}"),
@@ -641,7 +641,7 @@ impl SettingsView {
                     .min_w_0()
                     .text_size(px(NAME_SIZE))
                     .line_height(px(NAME_LINE))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(theme.text_dim)
                     .child(SharedString::from(label)),
             )
@@ -686,7 +686,7 @@ impl SettingsView {
             div()
                 .text_size(px(NAME_SIZE))
                 .line_height(px(NAME_LINE))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(look.map_or(theme.text, |look| look.title.0))
                 .when_some(look.filter(|look| look.title.1 < 1.0), |name, look| name.opacity(look.title.1))
                 .whitespace_nowrap()

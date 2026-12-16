@@ -246,7 +246,7 @@ fn text_width(window: &Window, text: &str, size: f32, medium: bool) -> f32 {
     }
     let mut run = window.text_style().to_run(text.len());
     if medium {
-        run.font.weight = gpui_kit::FontWeight::MEDIUM;
+        run.font.weight = crate::theme::medium();
     }
     let line = window.text_system().shape_line(SharedString::from(text.to_string()), crate::scale::px(size), &[run], None);
     crate::scale::design(f32::from(line.width).ceil())
@@ -350,7 +350,7 @@ impl Workspace {
                         .overflow_hidden()
                         .whitespace_nowrap()
                         .text_size(px(13.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .font_weight(crate::theme::medium())
                         .text_color(if row.front { theme.text } else { theme.text_dim })
                         .child(SharedString::from(row.title.clone())),
                 )
@@ -434,7 +434,7 @@ impl Workspace {
                     .whitespace_nowrap()
                     .text_ellipsis()
                     .text_size(px(13.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(theme.text_dim)
                     .child(SharedString::from(label)),
             )
@@ -1045,7 +1045,7 @@ impl Workspace {
                                         super::tab_title::title(
                                             super::tab_title::SIZE,
                                             super::tab_title::GAP,
-                                            (words, ink, gpui_kit::FontWeight::MEDIUM),
+                                            (words, ink, crate::theme::medium()),
                                             suffix.clone().filter(|_| with_rest).map(|folder| (SharedString::from(folder), theme.text_faint.opacity(title_clear))),
                                             ("tabs-title", ix),
                                         )
@@ -1849,7 +1849,7 @@ impl Workspace {
                 div()
                     .flex_none()
                     .text_size(px(11.5))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(if alerts.urgent() { theme.warn } else { theme.text_dim })
                     .child(SharedString::from(text)),
                 || "bar-board-badge".to_string(),
@@ -1904,7 +1904,7 @@ impl Workspace {
             .shaped(Form::Control)
             .cursor_pointer()
             .text_size(px(11.5))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(if alerts.urgent() { theme.warn } else { theme.text_dim })
             .when(open, |this| this.selected_tone(&theme, Tone::Ground));
         let count = controls::lit_on(count, ElementId::from("side-eye-badge"), open, Form::Control.corner(), Tone::Ground, &theme, window, cx);

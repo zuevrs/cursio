@@ -22,7 +22,7 @@ impl Render for Line {
             tab_title::title(
                 13.0,
                 6.0,
-                (words, theme.text, gpui_kit::FontWeight::MEDIUM),
+                (words, theme.text, crate::theme::medium()),
                 with_rest.then(|| ("a-folder".into(), theme.text_faint)),
                 ("tabs-title", 0),
             )

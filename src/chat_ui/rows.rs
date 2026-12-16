@@ -560,7 +560,7 @@ fn head_div(who: &str, theme: Theme, right: bool) -> Div {
         .when(right, |this| this.justify_end())
         .gap(px(S2))
         .child(widgets::disc(16.0, crate::mark::auto_rgb(who), face_of(who), None, theme))
-        .child(div().text_size(px(THREAD_SMALL)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(name.to_string())))
+        .child(div().text_size(px(THREAD_SMALL)).font_weight(crate::theme::medium()).text_color(dim(theme)).child(SharedString::from(name.to_string())))
 }
 
 /// Whether the item at `at` is a call that is only half told: one of the agent's own (no child's), still going, with nothing after it but notes of the window's own. Such a call is the end
@@ -833,7 +833,7 @@ pub(super) fn new_line_row(theme: Theme) -> AnyElement {
             .gap(px(S2))
             .child(rule())
             .child(named(
-                div().flex_none().text_size(px(THREAD_META)).font_weight(FontWeight::MEDIUM).line_height(relative(1.0)).text_color(word).child(tr!("New")),
+                div().flex_none().text_size(px(THREAD_META)).font_weight(crate::theme::medium()).line_height(relative(1.0)).text_color(word).child(tr!("New")),
                 || "chat-new-line-word".to_string(),
             ))
             .child(rule()),
@@ -2852,7 +2852,7 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         // its own; the quiet ink tells it from the word. Named `chat-line-…` for the test that reads that they share a top and a height. The line is the one of a row of work
         // (`rich::TOOL_LINE`, 24), given and not left to the line that the words inherit: at 14 that was the 22.4 of the prose's 1.6, drawn 22.5, half a point off the whole points.
         .child(named(
-            div().text_size(px(THREAD_ROW)).line_height(px(rich::TOOL_LINE)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(tr!("Plan")),
+            div().text_size(px(THREAD_ROW)).line_height(px(rich::TOOL_LINE)).font_weight(crate::theme::medium()).text_color(theme.text).child(tr!("Plan")),
             move || format!("chat-line-plan-title-{ix}"),
         ))
         .child(named(
@@ -2893,7 +2893,7 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
                     .gap(px(S2))
                     .text_size(px(THREAD_ROW))
                     .text_color(color)
-                    .when(at_work, |this| this.font_weight(FontWeight::MEDIUM))
+                    .when(at_work, |this| this.font_weight(crate::theme::medium()))
                     .child(div().w(px(16.0)).h(px(20.0)).flex_none().flex().items_center().justify_center().child(mark))
                     .child(div().flex_1().min_w_0().child(SharedString::from(step.what.clone())))
             })), move || format!("chat-plan-steps-{ix}")), ("chat-plan-body", ix), moving, widgets::Tempo::OPEN))

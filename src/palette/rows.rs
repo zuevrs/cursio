@@ -188,7 +188,7 @@ impl Rows {
             .items_end()
             .justify_between()
             .text_size(px(measure::VALUE))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(theme.text_faint)
             .child(head)
             .when_some(heading_adds(head), |row, command| {

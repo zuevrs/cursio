@@ -20,7 +20,7 @@ use crate::scale::{self, px};
 use crate::theme::Theme;
 use crate::workspace::glyph;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, Window, div};
+use gpui_kit::{AnyElement, Div, Hsla, IntoElement, ParentElement, SharedString, Styled, Window, div};
 
 /// The first line of a row: its size and its line, medium, in the text's own ink.
 pub const TITLE: f32 = 13.0;
@@ -261,14 +261,14 @@ impl Row {
                 .truncate()
                 .text_size(px(TITLE))
                 .line_height(px(TITLE_LINE))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(theme.text)
                 .child(title),
         );
         // A well holds the reason and, under it, what the quiet line says; it is the part that a script knows as the quiet line (`note_name`).
         let note = match well {
             Some((tint, reason)) => {
-            let reason = div().min_w_0().truncate().text_size(px(WELL_REASON)).font_weight(FontWeight::MEDIUM).text_color(tint).child(reason);
+            let reason = div().min_w_0().truncate().text_size(px(WELL_REASON)).font_weight(crate::theme::medium()).text_color(tint).child(reason);
             let message = note.map(|note| div().min_w_0().when_some(note_lines, |this, lines| this.line_clamp(lines).text_ellipsis()).text_color(theme.text_dim).child(note));
             let well = div()
                 .w_full()

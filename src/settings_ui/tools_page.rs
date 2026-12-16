@@ -583,7 +583,7 @@ impl SettingsView {
                         .flex()
                         .flex_col()
                         .gap(px(2.0))
-                        .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(level.title)))
+                        .child(div().text_size(px(13.5)).font_weight(crate::theme::medium()).text_color(theme.text).child(tr!(level.title)))
                         // One line where the window is wide, as every hint of a calm page is, and a second where it is narrow, so that a sentence of a level (at most `calm::HINT_CHARS_MOST` letters) is told
                         // whole; one that a language made longer is cut.
                         .child(
@@ -755,7 +755,7 @@ impl SettingsView {
         crate::workspace::name_and_rest::name_and_rest(
             13.5,
             controls::SM,
-            (SharedString::from(name.to_string()), ink, gpui_kit::FontWeight::MEDIUM),
+            (SharedString::from(name.to_string()), ink, crate::theme::medium()),
             Some((SharedString::from(word), tone)),
             id,
         )

@@ -286,7 +286,7 @@ impl Render for RegionView {
                             .bg(theme.card)
                             .edged(crate::design::edge_on(&theme, theme.card))
                             .text_size(px(12.0))
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(crate::theme::medium())
                             .text_color(theme.text)
                             .child(SharedString::from(label)),
                     )

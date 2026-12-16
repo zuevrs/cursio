@@ -208,7 +208,7 @@ impl States {
                         .items_start()
                         .gap(px(S2))
                         .text_size(px(ROW))
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(crate::theme::medium())
                         .text_color(theme.text)
                         .child(super::reason_dot(if alarming { red } else { theme.text_faint }))
                         // A sentence runs about 75 letters before it breaks, and its last two words stay together, so that a sentence of two lines does not leave one word alone on the second

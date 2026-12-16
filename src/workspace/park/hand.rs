@@ -129,7 +129,7 @@ impl Workspace {
                         .flex_col()
                         .gap(px(2.0))
                         .child(div().text_size(px(15.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).line_clamp(2).child(label))
-                        .when_some(word, |el, word| el.child(div().text_size(px(11.5)).font_weight(gpui_kit::FontWeight::MEDIUM).opacity(0.85).child(word))),
+                        .when_some(word, |el, word| el.child(div().text_size(px(11.5)).font_weight(crate::theme::medium()).opacity(0.85).child(word))),
                 )
                 .child(div().text_size(px(12.0)).opacity(0.8).line_clamp(9).child(SharedString::from(card.said))),
             move || format!("park-hand-card-{id}"),

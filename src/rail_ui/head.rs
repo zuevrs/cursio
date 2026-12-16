@@ -30,7 +30,7 @@ pub(super) fn state(agent: &Agent, theme: Theme) -> gpui_kit::Div {
         .gap(px(agent_row::DOT_ROOM - agent_row::STATE_DOT))
         .text_size(px(agent_row::END_SIZE))
         .line_height(px(design::card::SUB_LINE))
-        .when(loud, |this| this.font_weight(FontWeight::MEDIUM))
+        .when(loud, |this| this.font_weight(crate::theme::medium()))
         .text_color(if sleep.is_some() { theme.text_dim } else { word_tone(agent.look, &theme) })
         .child(sign)
         .child(worded_in_head(agent, theme))

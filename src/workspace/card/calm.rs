@@ -122,7 +122,7 @@ pub(in crate::workspace) fn primary_button(id: impl Into<ElementId>, label: impl
         .bg(primary.fill)
         .text_color(primary.ink)
         .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .when(enabled, |button| {
             crate::controls::fade_fill_with_press(button.cursor_pointer(), primary.hover).active(move |style| style.bg(primary.pressed))
         })

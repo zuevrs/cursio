@@ -961,7 +961,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
                     .flex()
                     .justify_center()
                     .text_size(px(11.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(tint.unwrap_or(theme.warn))
                     .when(!shown.menu_open, |el| el.tooltip(widgets::tip(mark.title(), None, None, theme)))
                     .child(mark.letter()),

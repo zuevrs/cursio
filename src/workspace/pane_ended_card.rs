@@ -66,7 +66,7 @@ impl Workspace {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(div().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(words.headline)))
+                    .child(div().text_size(px(12.5)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(words.headline)))
                     .children((!words.rest.is_empty()).then(|| div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(words.rest)))),
             )
             .child(probe::named(close, move || format!("pane-ended-close-{id}")));

@@ -303,7 +303,7 @@ fn tex_button(id: usize, source: bool, theme: Theme, view: &WeakEntity<ChatView>
             .items_center()
             .shaped(Form::Chip)
             .text_size(px(THREAD_META))
-            .font_weight(if source { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+            .font_weight(if source { crate::theme::medium() } else { FontWeight::NORMAL })
             .text_color(if source { theme.text } else { theme.text_faint })
             .when(source, |this| this.bg(theme.pill_active))
             .cursor_pointer()

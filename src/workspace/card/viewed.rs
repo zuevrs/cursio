@@ -834,7 +834,7 @@ impl Workspace {
                 .text_size(px(12.5))
                 .lit_shaped(&theme, Lit::Row)
                 .child(div().text_color(theme.text_dim).child(SharedString::from(fold_words(lines))))
-                .child(div().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!("Show")))
+                .child(div().font_weight(crate::theme::medium()).text_color(theme.text).child(tr!("Show")))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     watching(|watch| watch.shown.insert((folder.clone(), path.clone(), print)));
                     cx.notify();

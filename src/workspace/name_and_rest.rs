@@ -62,7 +62,7 @@ mod tests {
             div().w(px(self.width)).p(px(8.0)).child(name_and_rest(
                 self.size,
                 6.0,
-                ("claude".into(), theme.text, gpui_kit::FontWeight::MEDIUM),
+                ("claude".into(), theme.text, crate::theme::medium()),
                 Some(("a-folder-with-a-long-name".into(), theme.text_faint)),
                 ("line", 3),
             ))

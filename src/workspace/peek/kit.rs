@@ -113,7 +113,7 @@ pub(super) fn note_row(
         .gap(px(6.0))
         .text_size(px(11.5))
         .children(dot.map(|colour| widgets::dot(colour, 6.0)))
-        .child(div().flex_none().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!("Your comment")))
+        .child(div().flex_none().font_weight(crate::theme::medium()).text_color(theme.text).child(tr!("Your comment")))
         .children((!facts.place.is_empty()).then(|| div().flex_none().text_color(theme.text_faint).child(SharedString::from(facts.place.clone()))))
         .children((!facts.state.is_empty()).then(|| {
             let state = div().id(("peek-comment-state", ix)).min_w_0().truncate().text_color(ink).child(SharedString::from(facts.state.clone()));

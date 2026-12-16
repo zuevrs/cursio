@@ -163,12 +163,12 @@ fn text_width(window: &Window, text: &str, size: f32, weight: FontWeight) -> f32
 /// How wide a button is as `widgets::button` draws it: its words and the room at its two sides. The window's walk reads it too, to see that the drawn button is as wide as
 /// this says (`window_tests/omp_sheet_foot.rs`).
 pub(in crate::chat_ui) fn button_width(window: &Window, label: &str) -> f32 {
-    text_width(window, label, BUTTON_TEXT, FontWeight::MEDIUM) + BUTTON_PAD
+    text_width(window, label, BUTTON_TEXT, crate::theme::medium()) + BUTTON_PAD
 }
 
 /// How wide the scope switch is with the words of `folder` and `all`: its track and the room of its two choices (`controls::segmented`).
 fn scope_width(window: &Window, folder: &str, all: &str) -> f32 {
-    text_width(window, folder, 12.5, FontWeight::MEDIUM) + text_width(window, all, 12.5, FontWeight::MEDIUM) + TRACK_ROOM
+    text_width(window, folder, 12.5, crate::theme::medium()) + text_width(window, all, 12.5, crate::theme::medium()) + TRACK_ROOM
 }
 
 /// The foot as `actions` make it (the scope is drawn by `scope`, not as a button): how wide each part is.

@@ -78,13 +78,13 @@ fn measure(window: &Window, text: &str, size: f32, weight: FontWeight) -> f32 {
 /// How wide a hint is as `foot_hint` draws it: its key cap (as wide as its text and the room each side of it, and not under `CAP`), the gap, and
 /// the words.
 fn hint_width(window: &Window, hint: &Hint) -> f32 {
-    let cap = (measure(window, hint.keys, 11.0, FontWeight::MEDIUM) + 2.0 * controls::XS).max(controls::CAP);
+    let cap = (measure(window, hint.keys, 11.0, crate::theme::medium()) + 2.0 * controls::XS).max(controls::CAP);
     cap + controls::SM + measure(window, tr!(hint.what), 11.0, FontWeight::NORMAL)
 }
 
 /// How wide a chip of the row under the field is as the palette draws it: the room each side, the key cap of its character, the gap, and the word.
 fn chip_width(window: &Window, mark: &str, word: &str) -> f32 {
-    let cap = (measure(window, mark, 11.0, FontWeight::MEDIUM) + 2.0 * controls::XS).max(controls::CAP);
+    let cap = (measure(window, mark, 11.0, crate::theme::medium()) + 2.0 * controls::XS).max(controls::CAP);
     2.0 * controls::SM + cap + controls::XS + measure(window, word, 11.5, FontWeight::NORMAL)
 }
 

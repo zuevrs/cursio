@@ -80,7 +80,7 @@ fn column<const N: usize>(width: f32, sections: [Div; N]) -> Div {
 
 /// A part of the sheet: what it is called, in the faintest words, over what it looks like.
 fn section(theme: &Theme, title: &'static str, body: impl IntoElement) -> Div {
-    div().flex().flex_col().gap(px(MD)).child(small(theme, title).font_weight(FontWeight::MEDIUM)).child(body)
+    div().flex().flex_col().gap(px(MD)).child(small(theme, title).font_weight(crate::theme::medium())).child(body)
 }
 
 /// A control of the sheet, known to a script by its name (`ctl gallery-approve`).
@@ -165,7 +165,7 @@ fn tab(theme: &Theme, id: usize, product: Product, title: &'static str, state: S
         .child(
             div()
                 .whitespace_nowrap()
-                .font_weight(if front { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                .font_weight(if front { crate::theme::medium() } else { FontWeight::NORMAL })
                 .text_color(if front { theme.text } else { theme.text_dim })
                 .child(title),
         )
@@ -212,7 +212,7 @@ fn vertical_row(theme: &Theme, id: usize, product: Product, title: &'static str,
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .font_weight(if front { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                .font_weight(if front { crate::theme::medium() } else { FontWeight::NORMAL })
                 .text_color(if front { theme.text } else { theme.text_dim })
                 .child(title),
         )
@@ -361,7 +361,7 @@ fn count(theme: &Theme, number: &'static str) -> Div {
         .shaped(Form::Chip)
         .bg(design::hover(theme, Tone::Sunken))
         .text_size(px(11.0))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(theme.text_dim)
         .child(number)
 }
@@ -386,7 +386,7 @@ fn card(theme: &Theme, product: Product, title: &'static str, summary: &'static 
                 .items_center()
                 .gap(px(10.0))
                 .child(tile(theme, product, 20.0, mark))
-                .child(div().flex_1().min_w_0().truncate().font_weight(FontWeight::MEDIUM).child(title)),
+                .child(div().flex_1().min_w_0().truncate().font_weight(crate::theme::medium()).child(title)),
         )
         .child(div().text_color(theme.text_dim).line_clamp(2).child(summary))
         .child(
@@ -461,7 +461,7 @@ fn tray(theme: &Theme, name: &'static str, number: &'static str, cards: Vec<Div>
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text_dim).child(name))
+                .child(div().text_size(px(12.0)).font_weight(crate::theme::medium()).text_color(theme.text_dim).child(name))
                 .child(count(theme, number)),
         )
         .children(cards)
@@ -535,7 +535,7 @@ fn button_in(theme: &Theme, look: Look, state: State, label: &'static str, small
         .bg(fill)
         .text_color(ink)
         .text_size(px(if small { 12.0 } else { 12.5 }))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .when(ring, |button| button.shadow(design::focus_ring(theme)))
         .child(label)
 }
@@ -691,7 +691,7 @@ fn menus(theme: &Theme) -> Div {
         .p(px(MD))
         .shaped(Form::Control)
         .tone(theme, Tone::Floating)
-        .child(div().font_weight(FontWeight::MEDIUM).child(tr!("Archive this task?")))
+        .child(div().font_weight(crate::theme::medium()).child(tr!("Archive this task?")))
         .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(tr!("Its worktree goes; the branch stays.")))
         .child(
             div()

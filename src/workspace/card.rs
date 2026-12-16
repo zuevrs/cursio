@@ -1153,7 +1153,7 @@ pub(super) fn head_word(id: impl Into<gpui_kit::ElementId>, label: impl Into<Sha
         .shaped(Form::Chip)
         .cursor_pointer()
         .text_size(px(12.0))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .when(open, |word| word.text_color(controls::ink(controls::State::Active, &theme)).selected_tone(&theme, Tone::Panel))
         .when(!open, |word| {
             word.text_color(controls::ink(controls::State::Rest, &theme)).lit_shaped(&theme, Lit::Chip)
@@ -1180,7 +1180,7 @@ pub(super) fn heading(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::
         .items_center()
         .gap(px(6.0))
         .text_size(px(11.0))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(theme.text_faint)
         .child(text.into())
 }
@@ -1397,7 +1397,7 @@ fn small_action(id: impl Into<ElementId>, icon: &'static str, label: impl Into<S
         .cursor_pointer()
         .bg(quiet.fill)
         .text_size(px(11.0))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(quiet.ink)
         .lit_shaped(&theme, Lit::Button)
         .child(glyph(icon, controls::ICON_SMALL, quiet.ink))
@@ -1423,7 +1423,7 @@ pub(super) fn small_button(id: impl Into<ElementId>, label: impl Into<SharedStri
         .shaped(Form::Chip)
         .cursor_pointer()
         .text_size(px(11.5))
-        .font_weight(gpui_kit::FontWeight::MEDIUM);
+        .font_weight(crate::theme::medium());
     if primary {
         let primary = design::primary(&theme);
         crate::controls::fade_fill_with_press(button.bg(primary.fill).text_color(primary.ink), primary.hover).active(move |style| style.bg(primary.pressed)).child(label.into())
@@ -1446,7 +1446,7 @@ pub(super) fn asked_chip(id: impl Into<ElementId>, label: impl Into<SharedString
         .cursor_pointer()
         .bg(theme.danger)
         .text_size(px(11.5))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(gpui_kit::white())
         .tooltip(widgets::tip(tr!("Click again to discard it for good"), Some(tr!("Esc, or a click elsewhere, keeps it")), None, theme))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -2544,7 +2544,7 @@ impl Workspace {
             session_badge(crate::mark::auto_rgb(name), face, None, theme).into_any_element()
         };
         let end = match offer {
-            Some(label) => Some(div().flex_none().px(px(design::SM)).text_size(px(11.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(label).into_any_element()),
+            Some(label) => Some(div().flex_none().px(px(design::SM)).text_size(px(11.5)).font_weight(crate::theme::medium()).text_color(theme.text_dim).child(label).into_any_element()),
             None => Some(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(tr!("Asking\u{2026}")).into_any_element()),
         };
         let asked_name = asker.name.clone();

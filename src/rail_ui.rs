@@ -837,7 +837,7 @@ fn peek_view(
         Side::Left => words.pl(px(PEEK_INNER)).pr(px(PEEK_OUTER)),
     }
     .child(crate::probe::named(
-        div().w_full().truncate().text_size(px(12.5)).line_height(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(said.first)),
+        div().w_full().truncate().text_size(px(12.5)).line_height(px(16.0)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(said.first)),
         || "rail-peek-first".into(),
     ))
     .child(crate::probe::named(
@@ -1029,7 +1029,7 @@ impl Render for Pill {
                 .shaped(crate::design::Form::Control)
                 .bg(design::hover(&theme, Tone::Floating))
                 .text_size(px(11.5))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(theme.text_dim)
                 .child(SharedString::from(format!("+{more}"))),
             || "rail-more".into(),
@@ -1462,7 +1462,7 @@ fn button(id: &'static str, icon: &'static str, text: &'static str, theme: Theme
         .when_some(fill, |button, fill| button.bg(fill))
         .active(move |style| style.bg(pressed))
         .text_size(px(12.0))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(ink);
     crate::controls::fade_hover_with_press(button, lit, move |button| button.hover(move |style| style.bg(lit)))
         .child(glyph(icon, crate::controls::ICON, theme.text))
@@ -1583,7 +1583,7 @@ fn limits_block(said: Option<&crate::limits::Said>, theme: Theme) -> gpui_kit::D
                     .gap(px(5.0))
                     .text_size(px(11.0))
                     .line_height(px(14.0))
-                    .child(div().font_weight(FontWeight::MEDIUM).text_color(theme.text_dim).child(label))
+                    .child(div().font_weight(crate::theme::medium()).text_color(theme.text_dim).child(label))
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -2277,7 +2277,7 @@ impl CardView {
                             this.px(px(design::SM))
                                 .selected_tone(&theme, Tone::Floating)
                                 .text_size(px(11.0))
-                                .font_weight(FontWeight::MEDIUM)
+                                .font_weight(crate::theme::medium())
                                 .text_color(theme.warn)
                                 .child(tr!("Muted"))
                         } else {
@@ -2303,7 +2303,7 @@ impl CardView {
                     .justify_center()
                     .shaped(crate::design::Form::Chip)
                     .text_size(px(11.0))
-                    .font_weight(FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(theme.text_dim)
                     .cursor_pointer()
                     .lit_shaped(&theme, Lit::Chip)

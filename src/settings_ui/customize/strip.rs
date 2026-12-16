@@ -246,7 +246,7 @@ impl SettingsView {
                     .min_w_0()
                     .truncate()
                     .text_size(px(12.5))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(if on { theme.text } else if dim { theme.text_faint } else { theme.text_dim })
                     .child(SharedString::from(words.to_string())),
             )

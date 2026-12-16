@@ -302,7 +302,7 @@ impl Workspace {
                             .min_w_0()
                             .truncate()
                             .text_size(px(12.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .font_weight(crate::theme::medium())
                             .text_color(theme.text)
                             .child(SharedString::from(row.title.clone())),
                     )

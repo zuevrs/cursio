@@ -138,7 +138,7 @@ impl SettingsView {
                     .text_ellipsis()
                     .text_size(px(calm::NAME_SIZE))
                     .line_height(px(calm::NAME_LINE))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(theme.text)
                     .child(SharedString::from(agent.title())),
             )

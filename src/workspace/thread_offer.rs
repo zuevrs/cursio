@@ -101,7 +101,8 @@ impl Workspace {
             .text_color(theme.text_dim)
             // A press on the line is the line's own: the pane under it does not begin a selection.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().min_w_0().truncate().child(SharedString::from(words(&agent))))
+            // In a narrow pane (the other half of a split that has the panel at its side) the sentence goes onto a second line: cut short with dots it stopped at "as a" and named no Thread.
+            .child(div().min_w_0().child(SharedString::from(words(&agent))))
             .child(show)
             .child(close);
         Some(probe::named(line, move || format!("{NAME}-{id}")).into_any_element())

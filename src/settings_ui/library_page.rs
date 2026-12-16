@@ -865,7 +865,7 @@ impl SettingsView {
                                 .flex()
                                 .flex_col()
                                 .gap(px(2.0))
-                                .child(div().text_size(px(controls::SETTING_TITLE)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(title)))
+                                .child(div().text_size(px(controls::SETTING_TITLE)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(title)))
                                 .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(row.why.clone()))),
                         )
                         .child(self.library_remove_button(row.kind, &row.name, cx)),
@@ -936,7 +936,7 @@ impl SettingsView {
             let ticked = picks.take_args(agent).is_some();
             let gives: Vec<(Who, bool)> = if picks.skill_ticked(agent) { picks.readers.iter().filter(|(other, _)| *other != agent).copied().collect() } else { Vec::new() };
             card = card
-                .child(div().text_size(px(12.0)).line_height(px(17.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(agent.title())))
+                .child(div().text_size(px(12.0)).line_height(px(17.0)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(agent.title())))
                 .child(div().flex().flex_wrap().gap(px(6.0)).children(chips));
             if !gives.is_empty() {
                 let chosen: Vec<&str> = gives.iter().filter(|(other, _)| picks.give.contains(other)).map(|(other, _)| other.title()).collect();
@@ -1023,7 +1023,7 @@ impl SettingsView {
                 card.child(
                     div()
                         .text_size(px(controls::SETTING_TITLE))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .font_weight(crate::theme::medium())
                         .text_color(theme.text)
                         .child(SharedString::from(title.to_string())),
                 )

@@ -31,7 +31,7 @@
 use super::{Form, MD, Shaped as _, SM, Surface as _, Tone, XS};
 use crate::scale::px;
 use crate::theme::Theme;
-use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
+use gpui_kit::{AnyElement, Div, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
 
 /// The padding of a card on all four sides (`design::MD`).
 pub const PAD: f32 = MD;
@@ -80,7 +80,7 @@ fn title(theme: &Theme, text: impl Into<SharedString>) -> Div {
         .truncate()
         .text_size(px(HEAD))
         .line_height(px(HEAD_LINE))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(theme.text)
         .child(text.into())
 }

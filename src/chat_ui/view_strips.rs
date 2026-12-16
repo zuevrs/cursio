@@ -685,9 +685,9 @@ impl ChatView {
         let label = if let Some(notice) = retry {
             retry_line(notice, theme)
         } else if turns && verb.is_none() {
-            widgets::Shimmer::new(tr!("Working")).id("chat-working").font_weight(FontWeight::MEDIUM).into_any_element()
+            widgets::Shimmer::new(tr!("Working")).id("chat-working").font_weight(crate::theme::medium()).into_any_element()
         } else {
-            div().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(tr!("Working")).into_any_element()
+            div().font_weight(crate::theme::medium()).text_color(theme.text).child(tr!("Working")).into_any_element()
         };
         Some(
             pill.child(crate::work_motion::mark(crate::work_motion::Place::Pill, crate::work_motion::Size::Tile, told, theme.working(), crate::work_motion::Beat::own("chat-working-spin")))
@@ -814,7 +814,7 @@ pub(super) fn quiet_body(quiet: &chat::Quiet, name: &str, theme: Theme, width: f
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .child(line(tr!("Details"), theme.text_faint, META, FontWeight::MEDIUM))
+                .child(line(tr!("Details"), theme.text_faint, META, crate::theme::medium()))
                 .child(line(&quiet.details, theme.text_faint, META, FontWeight::NORMAL)),
             move || format!("{details}-details"),
         ));

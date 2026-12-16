@@ -146,7 +146,7 @@ fn capsule_of(theme: Theme) -> AnyElement {
         .shaped(Form::Press)
         .bg(Status::Working.colour(theme).opacity(CAPSULE_FILL))
         .text_size(px(CAPSULE_SIZE))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(Status::Working.word_colour(theme))
         .child(SharedString::from(tr!("Working")));
     named(pill, || part("words")).into_any_element()
@@ -201,7 +201,7 @@ fn tab_of(look: Look, sample: &Sample, at: usize, theme: Theme) -> AnyElement {
         .overflow_hidden()
         .whitespace_nowrap()
         .text_size(px(TITLE_SIZE))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(ink)
         .child(SharedString::from(tr!(sample.title)));
     let end = div().flex_none().flex().items_center().gap(px(CLOSE_GAP)).children(says_word(look, sample).then(|| capsule_of(theme))).children(close);

@@ -54,7 +54,7 @@ pub(super) struct ComputerWhy {
 /// The top of the popover: the title in the ink of how bad it is, and the reason, quiet, under it. It is no row to press, so the menu draws it disabled.
 fn why_block(why: &ComputerWhy, theme: Theme) -> AnyElement {
     let title = probe::named(
-        div().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(why.ink.of(&theme)).child(SharedString::from(why.title.clone())),
+        div().text_size(px(12.5)).font_weight(crate::theme::medium()).text_color(why.ink.of(&theme)).child(SharedString::from(why.title.clone())),
         || "computer-menu-why-title".to_string(),
     );
     let body = (!why.body.is_empty()).then(|| {

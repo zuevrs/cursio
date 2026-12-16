@@ -91,7 +91,7 @@ fn base_button(id: impl Into<ElementId>, kind: Kind, theme: Theme) -> Button {
         .h(px(28.0))
         .px(px(14.0))
         .text_size(px(14.0))
-        .font_weight(FontWeight::MEDIUM);
+        .font_weight(crate::theme::medium());
     match kind {
         Kind::Primary => button.primary(),
         // The colours of the library's secondary are the quiet tones (`theme::apply_component_theme`).
@@ -1123,14 +1123,14 @@ impl Render for Tip {
         // by the layout in passes of its own, and a word that cannot be cut short ran out of the box made for it, and the
         // box was made as high as the lines that were not there: so what wraps is given the width that it wraps at.
         let key_room = |key: &Option<SharedString>| if key.is_some() { TIP_KEY } else { 0.0 };
-        let (label_wide, hint_wide) = (tip_measure(window, &label, 12.0, FontWeight::MEDIUM), hint.as_ref().map_or(0.0, |hint| tip_measure(window, hint, TIP_HINT_SIZE, FontWeight::NORMAL)));
+        let (label_wide, hint_wide) = (tip_measure(window, &label, 12.0, crate::theme::medium()), hint.as_ref().map_or(0.0, |hint| tip_measure(window, hint, TIP_HINT_SIZE, FontWeight::NORMAL)));
         let mut wraps = tip_wraps(label_wide, hint_wide, key_room(&self.key), most);
         // How wide the card is, for an element that asked for a side of it (`Anchor::beside`) and has it where the card fits: what it said on one line and the room round it, or the width it wraps at.
         let mut wide = label_wide + key_room(&self.key);
         // The rows after the first are said as the first is: on one line each, and a row that is too wide for the card wraps them all.
         let more: Vec<TipRow> = self.more.iter().map(|(words, key)| (SharedString::from(tip_words(words, TIP_LINE_CHARS)), key.clone())).collect();
         for (words, key) in &more {
-            let row_wide = tip_measure(window, words, 12.0, FontWeight::MEDIUM);
+            let row_wide = tip_measure(window, words, 12.0, crate::theme::medium());
             wraps |= tip_wraps(row_wide, 0.0, key_room(key), most);
             wide = wide.max(row_wide + key_room(key));
         }
@@ -1224,7 +1224,7 @@ pub fn tip_box_stack(theme: Theme, rows: &[TipRow], dim: &[SharedString], hint: 
                     tip_line(wraps)
                         .text_size(px(12.0))
                         .line_height(px(17.0))
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(crate::theme::medium())
                         .text_color(theme.text)
                         .child(words.clone()),
                 )

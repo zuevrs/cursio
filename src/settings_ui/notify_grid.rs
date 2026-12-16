@@ -244,7 +244,7 @@ impl SettingsView {
                             div()
                                 .text_size(px(controls::SETTING_TITLE))
                                 .line_height(px(TITLE_LINE))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .font_weight(crate::theme::medium())
                                 .text_color(ink.0)
                                 .opacity(ink.1)
                                 .child(tr!(state.title())),

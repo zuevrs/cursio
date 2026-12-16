@@ -287,14 +287,14 @@ pub(super) fn state_in_words(title: &str, state: ToolState, unknown: bool) -> To
 /// medium weight and the server in the regular one; both in the ink of what follows the verb, which they take from the line they stand in, `frame`). It was a
 /// pill with a frame and a tint of the accent; the words say it as well. It is a point under the verb before it (`CODE` is 14 and `THREAD_ROW` 15, the
 /// size of the prose), and the line gives every piece the one height, so that they stand in one box.
-fn name_el(words: &str, strong: bool, mono: &SharedString) -> Div {
+fn name_el(words: &str, strong: bool, mono: &SharedString, cx: &App) -> Div {
     div()
         .flex_none()
         .max_w(px(220.0))
         .truncate()
         .font_family(mono.clone())
         .text_size(px(CODE))
-        .when(strong, |this| this.font_weight(FontWeight::MEDIUM))
+        .when(strong, |this| this.font_weight(crate::theme::medium_in(mono, cx.text_system())))
         .child(SharedString::from(words.to_string()))
 }
 
@@ -315,7 +315,7 @@ fn path_el(path: &str) -> AnyElement {
                 .flex()
                 .overflow_hidden()
                 .when(!folder.is_empty(), |this| this.child(div().min_w_0().truncate().child(SharedString::from(folder.to_string()))))
-                .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(SharedString::from(name.to_string()))),
+                .child(div().flex_none().font_weight(crate::theme::medium()).child(SharedString::from(name.to_string()))),
         )
         .into_any_element()
 }
@@ -1406,7 +1406,7 @@ fn hunk_cards(
                             .shaped(Form::Chip)
                             .bg(bg)
                             .text_size(px(THREAD_META))
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(crate::theme::medium())
                             .text_color(fg)
                             .child(words),
                     )
@@ -1510,7 +1510,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
             .flex()
             .overflow_hidden()
             .text_size(px(THREAD_ROW))
-            .child(div().flex_none().max_w(px(260.0)).truncate().font_weight(FontWeight::MEDIUM).child(SharedString::from(page.host.clone())))
+            .child(div().flex_none().max_w(px(260.0)).truncate().font_weight(crate::theme::medium()).child(SharedString::from(page.host.clone())))
             .child(div().min_w_0().truncate().child(SharedString::from(page.path.clone())))
             .into_any_element(),
         None => code_el(&said, look.mono),
@@ -1564,7 +1564,7 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
                     .flex()
                     .flex_col()
                     .gap(px(S1))
-                    .when_some(heading, |this, heading| this.child(div().text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(heading))))
+                    .when_some(heading, |this, heading| this.child(div().text_size(px(THREAD_ROW)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(heading))))
                     .child(lit(&source, if all_open { usize::MAX } else { HEAD }, look, None))
                     .children(link)
                     .into_any_element(),
@@ -1740,7 +1740,7 @@ fn deed_el(look: &Look, object: &'static str, shows_input: bool, cx: &App) -> An
     // The work that the agent was given is set off from what comes before it by a colon (`Started a worker Ada: Fix the parser`), so that a name does not run into the first words of it.
     let (colon, has_who) = (work.is_some(), who.is_some());
     let who = who.map(|who| {
-        let name = div().flex_none().max_w(px(220.0)).truncate().text_size(px(THREAD_ROW)).font_weight(FontWeight::MEDIUM).child(SharedString::from(who.clone()));
+        let name = div().flex_none().max_w(px(220.0)).truncate().text_size(px(THREAD_ROW)).font_weight(crate::theme::medium()).child(SharedString::from(who.clone()));
         let probe = move || format!("chat-line-who-{ix}");
         match open {
             Some(pane) => {
@@ -1806,7 +1806,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(px(S1))
-                .when_some(name, |this, name| this.child(named(name_el(&name, false, look.mono), move || format!("chat-line-name-{ix}"))))
+                .when_some(name, |this, name| this.child(named(name_el(&name, false, look.mono, cx), move || format!("chat-line-name-{ix}"))))
                 .when_some(tool.args.clone(), |this, words| this.child(args(words)))
                 .into_any_element(),
         ),
@@ -1817,9 +1817,9 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
                 .flex()
                 .items_center()
                 .gap(px(S1))
-                .child(named(name_el(&name, true, look.mono), move || format!("chat-line-name-{ix}")))
+                .child(named(name_el(&name, true, look.mono, cx), move || format!("chat-line-name-{ix}")))
                 .child(div().flex_none().text_size(px(THREAD_ROW)).child(tools::server_call_joint()))
-                .child(named(name_el(&server, false, look.mono), move || format!("chat-line-server-{ix}")))
+                .child(named(name_el(&server, false, look.mono, cx), move || format!("chat-line-server-{ix}")))
                 .when_some(given, |this, words| this.child(args(words)))
                 .into_any_element(),
         ),
@@ -2318,7 +2318,7 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
                     GoalWay::Pause => dim,
                     GoalWay::Clear => theme.text_faint,
                 })
-                .when(way == GoalWay::Resume, |this| this.font_weight(FontWeight::MEDIUM)),
+                .when(way == GoalWay::Resume, |this| this.font_weight(crate::theme::medium())),
             theme.pill_hover,
             theme.text,
         )
@@ -2359,7 +2359,7 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
         .text_size(px(thread_card::NAME))
         .line_height(px(thread_card::LINE))
         .child(div().flex_none().w(px(thread_card::SIGN)).h(px(thread_card::LINE)).flex().items_center().justify_center().child(glyph(assets::ZAP, 12.0, mark)))
-        .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(head).child(SharedString::from(words.head.clone())))
+        .child(div().flex_none().font_weight(crate::theme::medium()).text_color(head).child(SharedString::from(words.head.clone())))
         .child(div().flex_1().min_w(px(110.0)).truncate().text_color(dim).child(SharedString::from(words.objective.clone())))
         .when_some(words.budget.clone(), |this, budget| {
             this.child(

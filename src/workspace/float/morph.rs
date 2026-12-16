@@ -282,7 +282,7 @@ impl Workspace {
                 .whitespace_nowrap()
                 .text_ellipsis()
                 .text_size(px(lerp(HEAD_NAME_SIZE, CHIP_NAME_SIZE, slide)))
-                .when(head, |name| name.font_weight(gpui_kit::FontWeight::MEDIUM))
+                .when(head, |name| name.font_weight(crate::theme::medium()))
                 .text_color(ink_at(if has_it { theme.text } else { theme.text_dim }, theme.text_dim))
                 .child(SharedString::from(name))
                 .into_any_element(),

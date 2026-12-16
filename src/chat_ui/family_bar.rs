@@ -458,7 +458,7 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, but
                 .truncate()
                 .text_size(px(anatomy::HEAD))
                 .line_height(px(anatomy::HEAD_LINE))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(ink)
                 .child(SharedString::from(if open { bar.head() } else { bar.folded_head() })),
             || "chat-family-words".to_string(),
@@ -563,7 +563,7 @@ fn stop_all_button(confirming: bool, live: Vec<u32>, theme: Theme, view: &WeakEn
             div()
                 .whitespace_nowrap()
                 .text_size(px(anatomy::SUB))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(rest)
                 .group_hover(group, move |style| style.text_color(harm))
                 .child(label),
@@ -672,7 +672,7 @@ fn phase_strip(run: &WorkflowRun, theme: Theme) -> AnyElement {
     let steps = run.phases.iter().map(|phase| {
         let (dot, ink, weight) = match phase.step {
             Step::Done => (crate::rail_ui::tone(Look::Done, &theme), quiet, FontWeight::NORMAL),
-            Step::Running => (at_work, theme.text, FontWeight::MEDIUM),
+            Step::Running => (at_work, theme.text, crate::theme::medium()),
             Step::Waiting => (theme.text_faint, quiet, FontWeight::NORMAL),
         };
         div()

@@ -593,7 +593,7 @@ impl PickerSheet {
                 .items_center()
                 .gap(px(controls::SM))
                 .child(glyph(self.props.icon, controls::ICON, theme.text_dim))
-                .child(div().text_size(px(14.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(self.props.title.clone())))
+                .child(div().text_size(px(14.0)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(self.props.title.clone())))
                 .when(wide && !self.props.subtitle.is_empty(), |title| {
                     title.child(div().text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(self.props.subtitle.clone())))
                 }),
@@ -717,7 +717,7 @@ impl PickerSheet {
                             .items_end()
                             .pb(px(controls::XS))
                             .text_size(px(11.5))
-                            .font_weight(FontWeight::MEDIUM)
+                            .font_weight(crate::theme::medium())
                             .text_color(theme.text_faint)
                             .child(SharedString::from(label))
                             .into_any_element(),
@@ -825,7 +825,7 @@ impl PickerSheet {
             .items_center()
             .gap(px(controls::SM))
             .min_w_0()
-            .child(label.min_w_0().overflow_hidden().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text))
+            .child(label.min_w_0().overflow_hidden().text_size(px(13.5)).font_weight(crate::theme::medium()).text_color(theme.text))
             .children(item.badges.iter().map(|badge| tag(badge, &theme)));
         let text = div()
             .flex_1()
@@ -948,7 +948,7 @@ impl PickerSheet {
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .child(div().text_size(px(11.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text_faint).child(SharedString::from(who.clone())))
+                .child(div().text_size(px(11.0)).font_weight(crate::theme::medium()).text_color(theme.text_faint).child(SharedString::from(who.clone())))
                 .child(div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text).child(SharedString::from(said.clone())))
         }));
         let chips = div().flex().flex_wrap().gap(px(controls::XS)).children(glance.chips.iter().map(|chip| chip_view(chip, &theme)));
@@ -960,7 +960,7 @@ impl PickerSheet {
                 .flex_col()
                 .gap(px(controls::MD))
                 .when(!rows, |glance_view| {
-                    glance_view.child(div().text_size(px(14.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(glance.title.clone())))
+                    glance_view.child(div().text_size(px(14.0)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(glance.title.clone())))
                 })
                 .child(facts)
                 .when(!glance.turns.is_empty(), |glance_view| glance_view.child(turns))

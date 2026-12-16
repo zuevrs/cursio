@@ -338,7 +338,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(2.0))
             .child(named(
-                one_line().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(ink).child(SharedString::from(profile.name.clone())),
+                one_line().text_size(px(13.5)).font_weight(crate::theme::medium()).text_color(ink).child(SharedString::from(profile.name.clone())),
                 {
                     let slug = slug.clone();
                     move || format!("agents-profile-name-{slug}")
@@ -385,7 +385,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(2.0))
-            .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(STARTS_WITH)))
+            .child(div().text_size(px(13.5)).font_weight(crate::theme::medium()).text_color(theme.text).child(tr!(STARTS_WITH)))
             .child(named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(STARTS_WITH_ABOUT)), || "agents-default-profile-about".to_string()));
         let control = self.choices("agents-default-profile", options, current, Pick::DefaultProfile, cx);
         let row = self.list_row().when(stacked, |row| row.flex_col().items_start()).child(words).child(control);

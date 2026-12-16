@@ -463,7 +463,7 @@ impl SettingsView {
                 .text_size(px(13.5))
                 .line_height(px(17.0))
                 .child(named(
-                    div().max_w_full().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(agent.title())),
+                    div().max_w_full().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(agent.title())),
                     || "agent-page-name".to_string(),
                 ))
                 .children(word_says.then(|| {

@@ -532,7 +532,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(4.0))
-                .children(key.map(|key| div().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(key)))
+                .children(key.map(|key| div().font_weight(crate::theme::medium()).text_color(theme.text).child(key)))
                 .child(div().text_color(theme.text_dim).child(rest))
         };
         let rule = || div().w(px(1.0)).h(px(12.0)).bg(theme.text_faint.opacity(0.4));
@@ -663,7 +663,7 @@ fn outline_view(id: (&'static str, usize), at: (f32, f32, f32, f32), radius: f64
                 .shaped(Form::Chip)
                 .bg(accent)
                 .text_size(px(10.5))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(theme.on_fill)
                 .truncate()
                 .child(words),

@@ -267,7 +267,7 @@ impl Workspace {
                         .cursor_pointer()
                         .text_size(px(12.5))
                         .text_color(if here { theme.text } else { theme.text_dim })
-                        .when(here, |row| row.font_weight(gpui_kit::FontWeight::MEDIUM))
+                        .when(here, |row| row.font_weight(crate::theme::medium()))
                         .when(lit, |row| row.bg(design::selected(&theme, Tone::Floating)))
                         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                             if *hovered {

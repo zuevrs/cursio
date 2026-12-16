@@ -535,7 +535,7 @@ impl Workspace {
                     .cursor_pointer()
                     .lit_shaped(&theme, Lit::Row)
                     .text_size(px(12.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(theme.text_dim)
                     .tooltip(widgets::tip(tr!("The turns of this Thread"), Some(tr!("Each is what the agent did for one message")), None, theme))
                     .child(SharedString::from(label))
@@ -589,7 +589,7 @@ impl Workspace {
                     .flex()
                     .justify_center()
                     .text_size(px(11.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(tint)
                     .tooltip(widgets::tip_of(kind.word().to_string(), None, theme))
                     .child(mark_of(kind).letter().to_string()),
@@ -698,7 +698,7 @@ fn turn_menu_line(one: &turn_pick::Kept, here: bool, ago: &str, theme: Theme) ->
                         .flex()
                         .items_baseline()
                         .gap(px(design::SM))
-                        .child(div().flex_none().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr_f!("Turn {n}", n = one.turn.n)))
+                        .child(div().flex_none().text_size(px(12.5)).font_weight(crate::theme::medium()).text_color(theme.text).child(tr_f!("Turn {n}", n = one.turn.n)))
                         .child(div().min_w_0().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(ago.to_string()))
                         .child(div().flex_1())
                         .child(div().flex_none().text_size(px(11.0)).text_color(theme.text_faint).child(turn_pick::files_words(one.files))),

@@ -223,7 +223,7 @@ impl Sample {
     fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut gpui_kit::App) {
         let text_system = window.text_system().clone();
         let mut regular = gpui_kit::font(self.family.clone());
-        regular.weight = gpui_kit::FontWeight(f32::from(self.look.weight.number()));
+        regular.weight = crate::theme::terminal_weight(self.look.weight.number(), &self.family, &text_system);
         let ligatures: &[(&str, u32)] = if self.look.ligatures { &termfont::LIGATURES_ON } else { &termfont::LIGATURES_OFF };
         regular.features = gpui_kit::FontFeatures(std::sync::Arc::new(ligatures.iter().map(|(tag, value)| (tag.to_string(), *value)).collect()));
         regular.fallbacks = (!self.look.fallbacks.is_empty()).then(|| gpui_kit::FontFallbacks::from_fonts(self.look.fallbacks.clone()));

@@ -195,7 +195,7 @@ impl Workspace {
             None => widgets::dot(theme.text_faint, 5.0).into_any_element(),
         };
         let ink = if each.focused && row.front { theme.text } else { theme.text_dim };
-        let weight = if each.focused && row.front { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL };
+        let weight = if each.focused && row.front { crate::theme::medium() } else { gpui_kit::FontWeight::NORMAL };
         let line = div()
             .id(("side-each", u64::from(pane)))
             .mx(px(SIDE))

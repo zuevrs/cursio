@@ -41,7 +41,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(div().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(what))
+                .child(div().text_size(px(12.5)).font_weight(crate::theme::medium()).text_color(theme.text).child(what))
                 .child(div().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(now)))
         };
 

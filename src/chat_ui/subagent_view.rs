@@ -426,7 +426,7 @@ impl ChatView {
             .child(back)
             .child(div().flex_none().flex().items_center().gap(px(S1)).ml_auto().children(stop_button).children(asks));
         let title = named(
-            div().w_full().min_w_0().text_size(px(THREAD_ROW)).text_color(theme.text).font_weight(FontWeight::MEDIUM).child(SharedString::from(face.title.clone())),
+            div().w_full().min_w_0().text_size(px(THREAD_ROW)).text_color(theme.text).font_weight(crate::theme::medium()).child(SharedString::from(face.title.clone())),
             || "chat-subagent-view-title".to_string(),
         );
         // How it stands, in one quiet line: the model, how it stands in words, and how long.

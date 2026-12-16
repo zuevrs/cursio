@@ -28,7 +28,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, DismissEvent, Div, Entity, EventEmitter, FocusHandle, Focusable as _,
-    FontWeight, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div,
 };
 use std::cell::{Cell, RefCell};
@@ -1067,7 +1067,7 @@ impl Sheet {
                 .pt(px(controls::SM))
                 .pb(px(controls::XS))
                 .text_size(px(11.5))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(theme.text_faint)
                 .child(words),
             move || name.to_string(),
@@ -1099,7 +1099,7 @@ impl Sheet {
             .truncate()
             .text_size(px(13.5))
             .line_height(px(TITLE_LINE))
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(theme.text)
             // What omp calls it: the id, which is also what the search reads.
             .tooltip(widgets::tip_of(id.clone(), None, theme))

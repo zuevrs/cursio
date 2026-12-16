@@ -2094,7 +2094,7 @@ impl SettingsView {
                                 .whitespace_nowrap()
                                 .text_ellipsis()
                                 .text_size(px(13.5))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .font_weight(crate::theme::medium())
                                 .text_color(theme.text)
                                 .child(SharedString::from(line.name)),
                         )
@@ -3041,7 +3041,7 @@ impl SettingsView {
                     .child(
                         div()
                             .text_size(px(13.0))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .font_weight(crate::theme::medium())
                             .text_color(theme.text)
                             .child(agent.title()),
                     )
@@ -3108,7 +3108,7 @@ impl SettingsView {
                     .child(
                         div()
                             .text_size(px(12.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .font_weight(crate::theme::medium())
                             .text_color(match mark {
                                 Mark::Todo => theme.text_faint,
                                 Mark::Now => theme.text,

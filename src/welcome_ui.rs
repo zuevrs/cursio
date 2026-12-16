@@ -1043,7 +1043,7 @@ impl WelcomeView {
             .pt(px(self.gap(8.0, 18.0)))
             .text_size(px(13.5))
             .when(self.short, |line| line.line_height(px(20.0)))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(self.theme.text)
             .child(text)
     }

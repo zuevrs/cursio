@@ -23,7 +23,7 @@ fn small(id: (&'static str, usize), icon: &'static str, text: &'static str, them
         .cursor_pointer()
         .lit_shaped(&theme, Lit::Button)
         .text_size(px(11.0))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(quiet.ink)
         .child(glyph(icon, crate::controls::ICON_SMALL, quiet.ink))
         .child(text)

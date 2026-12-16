@@ -558,7 +558,7 @@ impl Workspace {
                         .min_w_0()
                         .truncate()
                         .text_size(px(13.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .font_weight(crate::theme::medium())
                         .text_color(theme.text_dim)
                         .child(SharedString::from(tr!("Disconnected"))),
                 )
@@ -609,7 +609,7 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .text_size(px(11.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(theme.text_faint)
                 .when(far.veiled, |this| this.opacity(controls::DISABLED))
                 .child(div().min_w_0().truncate().child(SharedString::from(name.to_string()))),

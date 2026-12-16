@@ -25,7 +25,7 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use crate::termfont::{self, Look};
 use gpui_kit::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, CursorStyle, DispatchPhase, Element, ElementId,
-    ElementInputHandler, Entity, FocusHandle, Font, FontFallbacks, FontFeatures, FontWeight, GlobalElementId, Hitbox, HitboxBehavior,
+    ElementInputHandler, Entity, FocusHandle, Font, FontFallbacks, FontFeatures, GlobalElementId, Hitbox, HitboxBehavior,
     Hsla, InspectorElementId, IntoElement, LayoutId, MouseMoveEvent, MouseUpEvent, Pixels, Point,
     ShapedLine, SharedString, StrikethroughStyle, Style, TextAlign, TextRun, UnderlineStyle,
     Window, fill, font, point, px, quad, relative, size, BorderStyle,
@@ -311,10 +311,11 @@ pub(crate) struct Faces {
 }
 
 impl Faces {
-    pub(crate) fn new(family: &SharedString, look: &Look, features: &[(&str, u32)]) -> Faces {
+    pub(crate) fn new(family: &SharedString, look: &Look, features: &[(&str, u32)], system: &gpui_kit::TextSystem) -> Faces {
         let mut regular = font(family.clone());
-        // The words are 300, 400 and 500 (GPUI's LIGHT, NORMAL and MEDIUM), so that a file that says none of the numbers draws as it always did.
-        regular.weight = FontWeight(f32::from(look.weight.number()));
+        // The words are 300, 400 and 500 (GPUI's LIGHT, NORMAL and MEDIUM), so that a file that says none of the numbers draws as it always did; the 500 is asked as the family's Medium face
+        // wants it (`theme::terminal_weight`), which a Mac does not draw at the plain 500.
+        regular.weight = crate::theme::terminal_weight(look.weight.number(), family, system);
         // A face that leans (`font.style`) is the base of the four: the plain text and the italic stand leaning, the bold and the bold italic lean in bold.
         if look.italic {
             regular = regular.italic();
@@ -546,10 +547,10 @@ impl Element for TerminalElement {
         // spelling of the same words (which the font reads the same) is what two neighbouring runs alternate in: the
         // toolkit ends a ligature where the font of the next run is another, and a change of colour alone is not that.
         let ligatures = look.ligatures;
-        let main = Faces::new(&family, &look, if ligatures { &[] } else { &termfont::LIGATURES_OFF });
-        let alt = ligatures.then(|| Faces::new(&family, &look, &termfont::LIGATURES_ON));
+        let main = Faces::new(&family, &look, if ligatures { &[] } else { &termfont::LIGATURES_OFF }, &text_system);
+        let alt = ligatures.then(|| Faces::new(&family, &look, &termfont::LIGATURES_ON, &text_system));
         // What a row is drawn in when the font turned out to merge characters into one glyph.
-        let plain = ligatures.then(|| Faces::new(&family, &look, &termfont::LIGATURES_OFF));
+        let plain = ligatures.then(|| Faces::new(&family, &look, &termfont::LIGATURES_OFF, &text_system));
         let regular = main.regular.clone();
         let bold = main.bold.clone();
         let font_id = text_system.resolve_font(&regular);

@@ -76,7 +76,7 @@ impl SettingsView {
                     .min_w_0()
                     .truncate()
                     .text_size(px(controls::SETTING_TITLE))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(theme.text)
                     .child(SharedString::from(row.name.clone())),
             )

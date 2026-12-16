@@ -14,7 +14,7 @@ use crate::vendors::VendorId;
 use crate::{controls, mark, widgets};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Div, ElementId, FontWeight, Hsla, InteractiveElement as _, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
+    AnyElement, Div, ElementId, Hsla, InteractiveElement as _, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, div,
 };
 use crate::design::{Form, Shaped};
@@ -200,7 +200,7 @@ pub(crate) fn word_button(id: impl Into<ElementId>, label: &'static str, ink: Hs
         .active(move |style| style.bg(press))
         .cursor_pointer()
         .text_size(px(12.0))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(ink)
         .child(label)
 }

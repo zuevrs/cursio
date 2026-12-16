@@ -936,7 +936,7 @@ impl Workspace {
                     .min_w(px(TITLE_LEAST))
                     .truncate()
                     .text_size(px(if kid { 12.0 } else { 14.0 }))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(if asleep { theme.text_dim } else { theme.text })
                     .child(SharedString::from(face.title)),
             )

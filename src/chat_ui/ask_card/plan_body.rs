@@ -359,7 +359,7 @@ fn steps_block(spec: &Spec, draft: &Draft, look: &Look<'_>, steps: &Steps) -> An
             .w_full()
             .flex_none()
             .pb(px(design::SM))
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_size(px(PROSE))
             .line_height(relative(PROSE_LINE))
             .text_color(theme.text)

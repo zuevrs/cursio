@@ -427,7 +427,7 @@ impl Workspace {
                     .flex_none()
                     .when(head_made.cut, |words| words.flex_shrink(1.0).min_w_0().truncate())
                     .text_size(px(12.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(theme.text_dim)
                     .child(SharedString::from(head_made.words));
                 let words = if head_made.in_words { probe::named(words, || "changes-viewed-count".to_string()).into_any_element() } else { words.into_any_element() };
@@ -669,7 +669,7 @@ impl Workspace {
             .cursor_pointer()
             .lit_shaped(&theme, Lit::Row)
             .text_size(px(11.0))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(if conflicts { theme.danger } else { theme.text_faint })
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ship_fold_group(section, cx)))
             .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_faint))
@@ -838,7 +838,7 @@ impl Workspace {
                 .cursor_pointer()
                 .bg(theme.danger)
                 .text_size(px(11.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(gpui_kit::white())
                 .when(!menu_open, |el| el.tooltip(widgets::tip(tr!("Click again to discard it for good"), Some(tr!("Esc, or a click elsewhere, keeps it")), None, theme)))
                 .child(tr!("Discard?"));
@@ -882,7 +882,7 @@ impl Workspace {
                         .flex()
                         .justify_center()
                         .text_size(px(11.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .font_weight(crate::theme::medium())
                         .text_color(tint)
                         .when(!menu_open, |el| el.tooltip(widgets::tip_of(entry.word(), None, theme)))
                         .when(quiet, |letter| letter.opacity(viewed::QUIET))
@@ -1621,7 +1621,7 @@ impl Workspace {
                 .bg(design::hover(&theme, Tone::Raised))
                 .lit(&theme, Lit::Chip)
                 .text_size(px(11.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(theme.text_dim)
                 .child(div().flex_none().child(chip_dot(pr, plan_tone, theme)))
                 .child(div().min_w_0().truncate().child(SharedString::from(format!("#{}{failing}", pr.number))))
@@ -1787,7 +1787,7 @@ impl Workspace {
     fn ship_sheet(&self, sheet: &Sheet, rect: Rect, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let branch = self.files.card.ship.read.as_ref().and_then(|read| read.status.branch.name.clone()).unwrap_or_default();
-        let label = |words: &'static str| div().flex_none().text_size(px(11.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_faint).child(words);
+        let label = |words: &'static str| div().flex_none().text_size(px(11.0)).font_weight(crate::theme::medium()).text_color(theme.text_faint).child(words);
         let editing = sheet.editing.is_some();
         let head = div()
             .flex_none()

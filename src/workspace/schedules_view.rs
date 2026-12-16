@@ -10,7 +10,7 @@ use crate::config::ScheduleConfig;
 use crate::runs::{self, Run, Status};
 use crate::schedule_cmd::next_due;
 use crate::schedule_words::{history_words, next_words, unix_now, what_words};
-use gpui_kit::{AnyElement, FontWeight};
+use gpui_kit::AnyElement;
 
 /// How wide the popover is.
 const WIDTH: f32 = 440.0;
@@ -325,7 +325,7 @@ impl SchedulesView {
     }
 
     fn title(&self, text: &'static str) -> AnyElement {
-        div().px(px(8.0)).pt(px(10.0)).pb(px(2.0)).text_size(px(11.0)).font_weight(FontWeight::MEDIUM).text_color(self.theme.text_faint).child(text).into_any_element()
+        div().px(px(8.0)).pt(px(10.0)).pb(px(2.0)).text_size(px(11.0)).font_weight(crate::theme::medium()).text_color(self.theme.text_faint).child(text).into_any_element()
     }
 
     fn head(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -337,7 +337,7 @@ impl SchedulesView {
             .items_center()
             .gap(px(8.0))
             .child(glyph(assets::CALENDAR_CLOCK, controls::ICON, theme.text_dim))
-            .child(div().flex_1().min_w_0().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(tr!("Automations")))
+            .child(div().flex_1().min_w_0().text_size(px(13.0)).font_weight(crate::theme::medium()).text_color(theme.text).child(tr!("Automations")))
             .child(probe::named(
                 widgets::button("schedules-pop-settings", tr!("Open in Settings"), widgets::Kind::Quiet, theme)
                     .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SchedulesEvent::Settings(None)))),
@@ -409,7 +409,7 @@ impl SchedulesView {
                             .flex()
                             .flex_col()
                             .gap(px(1.0))
-                            .child(div().truncate().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(one.name.clone())))
+                            .child(div().truncate().text_size(px(12.5)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(one.name.clone())))
                             .child(div().truncate().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(one.when.clone())))
                             .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(one.what.clone()))),
                     )
@@ -446,7 +446,7 @@ impl SchedulesView {
                         .flex()
                         .flex_col()
                         .gap(px(1.0))
-                        .child(div().truncate().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(one.name.clone())))
+                        .child(div().truncate().text_size(px(12.5)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(one.name.clone())))
                         .child(div().truncate().text_size(px(11.5)).text_color(match one.went { Went::Badly => color, Went::Quiet => theme.text_faint, _ => theme.text_dim }).child(SharedString::from(one.words.clone()))),
                 ),
             move || format!("schedules-pop-result-{id}"),

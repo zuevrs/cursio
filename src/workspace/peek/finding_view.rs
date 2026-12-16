@@ -149,7 +149,7 @@ impl Workspace {
             .gap(px(6.0))
             .text_size(px(11.5))
             .children(sent.then(|| widgets::dot(theme.done, 6.0)))
-            .child(div().flex_none().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(who.clone())))
+            .child(div().flex_none().font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(who.clone())))
             .child(div().flex_none().text_color(theme.text_faint).child(SharedString::from(tr_f!("line {number}", number = finding.line))))
             .children(sent.then(|| div().min_w_0().truncate().text_color(theme.ok).child(SharedString::from(tr_f!("told to {who}", who = to)))));
         // What the reviewer put between backticks is code: it stands as a chip a little darker than the card, as the Thread sets it, with the marks themselves left out.

@@ -1312,7 +1312,7 @@ impl Workspace {
         widgets::pill(id, 22.0, colours)
             .px(px(9.0))
             .text_size(px(SECOND))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .child(glyph(ADD_ICON, controls::ICON, colours.text))
             .child(SharedString::from(words.to_string()))
             .tooltip(widgets::tip_with(help.0, help.1.to_string(), theme))

@@ -183,7 +183,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .text_size(px(11.5))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(theme.text_dim)
                     .bg(theme.text_faint.opacity(0.14))
                     .child(SharedString::from(tr!("Included"))),

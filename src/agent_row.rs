@@ -26,7 +26,7 @@ use crate::rail::Look;
 use crate::scale::px;
 use crate::theme::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
+use gpui_kit::{AnyElement, Div, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
 use gpui_kit::{ElementId, InteractiveElement as _, Stateful, StatefulInteractiveElement as _};
 use crate::design::{Form, Lit, Shaped};
 
@@ -301,7 +301,7 @@ pub fn draw(row: &Row, room: f32, theme: Theme, parts: Parts) -> Div {
                 other => crate::widgets::dot(other.colour(theme), STATE_DOT).into_any_element(),
             });
             let word = named(
-                div().flex_none().text_size(px(END_SIZE)).text_color(ink).when(loud, |this| this.font_weight(FontWeight::MEDIUM)).child(SharedString::from(word)),
+                div().flex_none().text_size(px(END_SIZE)).text_color(ink).when(loud, |this| this.font_weight(crate::theme::medium())).child(SharedString::from(word)),
                 names.word,
             );
             let age = said.age.map(|age| named(div().flex_none().text_size(px(END_SIZE)).text_color(theme.text_faint).child(SharedString::from(age)), names.age));

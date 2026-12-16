@@ -961,7 +961,7 @@ fn tile_element(ix: usize, tile: &Tile, cell_w: f32, setting: Setting, marks: Ma
     let (over, down) = (design::hover(&theme, Tone::Card), design::pressed(&theme, Tone::Card));
     let rows: Vec<widgets::TipRow> = tile.tip_rows(shows_name).into_iter().map(|(line, key)| (SharedString::from(line), key.map(SharedString::from))).collect();
     let note = (!tile.note.is_empty()).then(|| SharedString::from(tile.note.clone()));
-    let name = div().w_full().min_w_0().truncate().text_size(px(BODY)).line_height(px(BODY_H)).font_weight(FontWeight::MEDIUM).text_color(ink).child(SharedString::from(tile.name.clone()));
+    let name = div().w_full().min_w_0().truncate().text_size(px(BODY)).line_height(px(BODY_H)).font_weight(crate::theme::medium()).text_color(ink).child(SharedString::from(tile.name.clone()));
     // What the agent waits for is dimmed with its mark and its name, but the word that says it is not: it is what there is to read on a cell that cannot be started yet.
     let group = format!("chat-start-cell-{}", tile.id);
     let other = tile.offers_other.then(|| other_element(ix, tile, &group, theme, &me));

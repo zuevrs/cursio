@@ -27,7 +27,7 @@ use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, FontWeight, InteractiveElement,
+    AnyElement, App, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div,
 };
 
@@ -560,7 +560,7 @@ impl States {
     /// could hardly be read on (`cards::error_button_as` and `widgets::on_picked` do the same).
     fn look_button_as(&self, name: impl Into<SharedString>, label: &'static str, fills: design::Fills, cx: &mut Context<Self>) -> Button {
         let name: SharedString = name.into();
-        self.way_widths.borrow_mut().push(crate::controls::choice_shape::words_width(cx, label, ROW, FontWeight::MEDIUM) + 2.0 * S3);
+        self.way_widths.borrow_mut().push(crate::controls::choice_shape::words_width(cx, label, ROW, crate::theme::medium()) + 2.0 * S3);
         let look = ButtonCustomVariant::new(cx).color(fills.fill).foreground(fills.ink).hover(fills.hover).active(fills.pressed);
         let button = Button::new(name.clone())
             .label(label)
@@ -570,7 +570,7 @@ impl States {
             .px(px(S3))
             .shaped(Form::Control)
             .text_size(px(ROW))
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .tab_stop(true)
             .key_context(crate::controls::stop_context(name));
         if fills == design::primary(&self.look.theme) { button.bg(fills.fill) } else { button }
@@ -616,7 +616,7 @@ impl States {
             .px(px(S2))
             .shaped(Form::Chip)
             .text_size(px(ROW))
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-state-holder-tab"))
             .on_click(move |_: &ClickEvent, window, cx| {
@@ -937,7 +937,7 @@ impl States {
                     .gap(px(S2))
                     .child(Self::disc(who, 20.0, theme))
                     .child(named(
-                        div().font_weight(FontWeight::MEDIUM).text_size(px(PROSE)).text_color(theme.text).child(SharedString::from(title)),
+                        div().font_weight(crate::theme::medium()).text_size(px(PROSE)).text_color(theme.text).child(SharedString::from(title)),
                         || "chat-state-title".to_string(),
                     )),
             )
@@ -1051,7 +1051,7 @@ impl States {
         named(
             Self::centred()
                 .child(Self::mark(who, 36.0, theme))
-                .child(div().text_size(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(name)))
+                .child(div().text_size(px(16.0)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(name)))
                 // The folder stands close under the name: they are one thing said in two lines.
                 .when(!folder.is_empty(), |this| {
                     this.child(div().mt(px(-S1)).max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(folder)))

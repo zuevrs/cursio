@@ -653,7 +653,7 @@ impl SettingsView {
                                 .flex()
                                 .justify_center()
                                 .text_size(px(13.0))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .font_weight(crate::theme::medium())
                                 .text_color(theme.text)
                                 .child(SharedString::from(shown_number(&setting.value))),
                             {

@@ -172,7 +172,7 @@ fn confirm_button(id: impl Into<ElementId>, label: &'static str, theme: Theme) -
         .active(move |style| style.bg(pressed))
         .cursor_pointer()
         .text_size(px(12.0))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(ink)
         .child(label)
 }

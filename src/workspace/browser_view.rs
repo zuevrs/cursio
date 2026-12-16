@@ -3002,7 +3002,7 @@ impl Workspace {
                                 // accent: transient — the label on the inspect box over the browser page
                                 .bg(theme.accent)
                                 .text_size(px(10.5))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .font_weight(crate::theme::medium())
                                 .text_color(theme.on_fill)
                                 .truncate()
                                 .child(SharedString::from(label)),
@@ -3192,7 +3192,7 @@ impl Workspace {
                     .px(px(6.0))
                     .cursor_pointer()
                     .text_size(px(11.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(theme.text)
                     .selected_tone(&theme, Tone::Raised)
                     .lit(&theme, Lit::Chip)

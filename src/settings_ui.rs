@@ -2088,7 +2088,7 @@ impl SettingsView {
                             div()
                                 .text_size(px(controls::SETTING_TITLE))
                                 .line_height(px(TITLE_LINE))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .font_weight(crate::theme::medium())
                                 .text_color(theme.text)
                                 .child(title),
                         )
@@ -3589,7 +3589,7 @@ impl SettingsView {
             .flex()
             .justify_center()
             .text_size(px(13.0))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(theme.text)
             .child(SharedString::from(shown));
         let number = match walk.zip(now.clone()) {
@@ -3775,7 +3775,7 @@ impl SettingsView {
                             div()
                                 .text_size(px(controls::SETTING_TITLE))
                                 .line_height(px(TITLE_LINE))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                .font_weight(crate::theme::medium())
                                 .text_color(look.map_or(theme.text, |look| look.title.0))
                                 .when_some(look.filter(|look| look.title.1 < 1.0), |title, look| title.opacity(look.title.1))
                                 .child(row.title),
@@ -4315,7 +4315,7 @@ impl SettingsView {
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .text_size(px(13.0))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .font_weight(crate::theme::medium())
                             .text_color(theme.text)
                             .child(SharedString::from(one.name.clone())),
                     )
@@ -5441,7 +5441,7 @@ impl SettingsView {
                                         .text_ellipsis()
                                         .text_size(px(calm::NAME_SIZE))
                                         .line_height(px(calm::NAME_LINE))
-                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .font_weight(crate::theme::medium())
                                         .text_color(theme.text)
                                         .child(StyledText::new(SharedString::from(title)).with_highlights(marks)),
                                 )

@@ -196,7 +196,7 @@ impl Workspace {
             .lit(&theme, Lit::Row)
             .text_size(px(12.0))
             .line_height(px(16.0))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(theme.text_dim)
             .child(label)
             .child(probe::named(div().flex_none().text_color(theme.text_faint).child(section.rows.len().to_string()), move || format!("session-group-count-{place}")))

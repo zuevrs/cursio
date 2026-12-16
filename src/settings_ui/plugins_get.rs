@@ -211,7 +211,7 @@ impl SettingsView {
                     .child(
                         div()
                             .text_size(px(11.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .font_weight(crate::theme::medium())
                             .text_color(theme.text_dim)
                             .child(tr!("Update available")),
                     )

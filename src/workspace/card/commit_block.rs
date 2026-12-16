@@ -52,7 +52,7 @@ impl Workspace {
                     .flex()
                     .justify_center()
                     .text_size(px(11.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(tint)
                     .child(commit_page::mark(file.kind).letter().to_string()),
             )

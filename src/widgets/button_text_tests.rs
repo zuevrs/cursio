@@ -19,7 +19,7 @@ const SIDE: f32 = 14.0;
 
 /// The library's own button, set up as `widgets::button` sets it, and asked for the size of its words as `ask` says (`None`: not asked at all).
 fn library_button(id: &'static str, ask: Option<f32>) -> Button {
-    let button = Button::new(id).label(LABEL).with_size(Size::Small).h(px(28.0)).px(px(SIDE)).font_weight(FontWeight::MEDIUM).secondary();
+    let button = Button::new(id).label(LABEL).with_size(Size::Small).h(px(28.0)).px(px(SIDE)).font_weight(crate::theme::medium()).secondary();
     match ask {
         Some(size) => button.text_size(px(size)),
         None => button,

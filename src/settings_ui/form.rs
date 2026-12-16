@@ -6,7 +6,6 @@
 
 use super::*;
 use crate::whole_letters::WholeLetters as _;
-use gpui_kit::FontWeight;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
 use std::sync::Arc;
@@ -72,7 +71,7 @@ impl SettingsView {
             .secondary()
             .bg(gpui_kit::transparent_black())
             .text_color(ink)
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| press(this, window, cx)));
         let found_in = ElementId::NamedChild(Arc::new(ElementId::from(id.clone())), "box".into());
         named(controls::hit_tall(found_in, ACT_FACE).child(face), move || id.to_string()).into_any_element()

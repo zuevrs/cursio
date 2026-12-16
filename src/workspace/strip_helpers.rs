@@ -315,7 +315,7 @@ impl Workspace {
                         let name_ink = if quiet { theme.text_faint } else { theme.text };
                         probe::named(
                             list_line(Some(mark), name_ink)
-                                .child(div().flex_1().min_w_0().max_w(px(NAME_MOST)).truncate().when(in_front, |name| name.font_weight(gpui_kit::FontWeight::MEDIUM)).child(SharedString::from(name.clone())))
+                                .child(div().flex_1().min_w_0().max_w(px(NAME_MOST)).truncate().when(in_front, |name| name.font_weight(crate::theme::medium())).child(SharedString::from(name.clone())))
                                 .child(controls::aside_over(word, ink)),
                             move || format!("strip-helpers-row-{at}"),
                         )

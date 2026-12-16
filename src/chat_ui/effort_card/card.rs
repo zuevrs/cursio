@@ -34,7 +34,7 @@ use crate::vendors::{DEFAULT_EFFORT_LOOK, EffortLook};
 use gpui_kit::base::actions::{Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::base::{Slider as Behaviour, SliderIndicator, SliderTrack};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::{Focusable, FontWeight, Hsla, Subscription};
+use gpui_kit::{Focusable, Hsla, Subscription};
 use std::time::{Duration, Instant};
 use crate::design::{Form, Shaped};
 
@@ -520,7 +520,7 @@ impl Render for EffortCard {
             .gap(px(S2))
             .min_w_0()
             .child(named(div().flex_none().text_size(px(MENU_WORDS)).text_color(theme.text_dim).child(tr!("Effort")), || "chat-effort-title".to_string()))
-            .child(named(self.name_div(&named_now, name_for).text_size(px(15.0)).font_weight(FontWeight::MEDIUM).min_w_0(), || "chat-effort-name".to_string()));
+            .child(named(self.name_div(&named_now, name_for).text_size(px(15.0)).font_weight(crate::theme::medium()).min_w_0(), || "chat-effort-name".to_string()));
         let reset = stops.default.filter(|&default| default != shown).map(|default| {
             named(
                 div()

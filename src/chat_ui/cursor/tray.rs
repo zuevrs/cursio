@@ -293,10 +293,10 @@ pub(in crate::chat_ui) fn body(tray: Tray, tone: RingTone, live: LiveTheme, door
     move |_, _| {
         let theme = live.get();
         let ink = ring_ink(tone, theme);
-        let title = named(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(tray.title.clone())), || "chat-usage-title".to_string());
+        let title = named(div().text_size(px(12.0)).font_weight(crate::theme::medium()).text_color(dim(theme)).child(SharedString::from(tray.title.clone())), || "chat-usage-title".to_string());
         let mut card = div().w_full().flex().flex_col().gap(px(10.0)).py(px(4.0)).text_color(theme.text).child(title);
         if let Some(readout) = &tray.readout {
-            let readout = div().font_features(digits()).text_size(px(15.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(readout.clone()));
+            let readout = div().font_features(digits()).text_size(px(15.0)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(readout.clone()));
             card = card.child(named(readout, || "chat-usage-full".to_string()));
         }
         if let Some(filled) = tray.filled {

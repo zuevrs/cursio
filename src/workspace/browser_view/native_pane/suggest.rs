@@ -210,7 +210,7 @@ impl Workspace {
                     .overflow_hidden()
                     .text_ellipsis()
                     .text_size(px(13.5))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(ink)
                     .child(SharedString::from(row.title())),
             )

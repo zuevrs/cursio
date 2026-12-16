@@ -209,7 +209,7 @@ impl Workspace {
                         .items_center()
                         .font_family(mono.clone())
                         .text_size(px(size))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .font_weight(crate::theme::medium_in(&mono, cx.text_system()))
                         .text_color(theme.text_dim)
                         .children(cells),
                 )

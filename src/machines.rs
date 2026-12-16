@@ -1088,7 +1088,7 @@ pub fn again_button(
         .shaped(Form::Control)
         .bg(quiet.fill)
         .text_size(px(11.0))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(color)
         .cursor_pointer()
         .lit_shaped(&theme, Lit::Button)

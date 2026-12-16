@@ -1396,7 +1396,7 @@ impl Workspace {
                     .shaped(crate::design::Form::Round)
                     .bg(quiet.fill)
                     .text_size(px(11.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(ink)
                     .when(link, |this| {
                         this.cursor_pointer()
@@ -1437,7 +1437,7 @@ impl Workspace {
                     .bg(quiet.fill)
                     .lit_shaped(&theme, Lit::Button)
                     .text_size(px(11.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(if running.heavy { theme.warn } else { theme.text_dim })
                     .when(!open, |word| word.tooltip(widgets::tip_with(tr!(crate::words_running::PROCESSES.in_this_pane).to_string(), crate::figures::size_words(running.memory), theme)))
                     .on_mouse_down(
@@ -1483,7 +1483,7 @@ impl Workspace {
                     .bg(quiet.fill)
                     .lit_shaped(&theme, Lit::Button)
                     .text_size(px(11.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(theme.text_dim)
                     .when(!menu_open, |chip| chip.tooltip(widgets::tip(tr!(ASLEEP_TIP), Some(self.slept_for(id).map_or_else(|| tr!(ASLEEP_TIP_MORE), super::asleep::Cause::words)), None, theme)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -2277,7 +2277,7 @@ impl Workspace {
                                         .whitespace_nowrap()
                                         .text_ellipsis()
                                         .text_size(px(13.0))
-                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .font_weight(crate::theme::medium())
                                         .text_color(if focused { theme.text } else { theme.text_dim })
                                         .child(SharedString::from(heading)),
                                 )
@@ -2402,7 +2402,7 @@ impl Workspace {
                             .shaped(crate::design::Form::Round)
                             .bg(quiet.fill)
                             .text_size(px(11.0))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .font_weight(crate::theme::medium())
                             .text_color(theme.warn)
                             .when(fit.silence == ChipFit::Ellipsis, |chip| chip.tooltip(widgets::tip(full_note, None, None, theme)))
                             .child(note)
@@ -2416,7 +2416,7 @@ impl Workspace {
                                     )
                                         .px(px(7.0))
                                         .text_size(px(11.0))
-                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .font_weight(crate::theme::medium())
                                         .child(SharedString::from(button_label))
                                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                             cx.stop_propagation();
@@ -2471,7 +2471,7 @@ impl Workspace {
                             .shaped(crate::design::Form::Round)
                             .bg(quiet.fill)
                             .text_size(px(11.0))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .font_weight(crate::theme::medium())
                             .text_color(theme.text_dim)
                             .when(fit.suggestion == ChipFit::Ellipsis, |chip| chip.tooltip(widgets::tip(tr!("Looks like an agent"), None, None, theme)))
                             .child(note)
@@ -2485,7 +2485,7 @@ impl Workspace {
                                     )
                                         .px(px(7.0))
                                         .text_size(px(11.0))
-                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .font_weight(crate::theme::medium())
                                         .child(tr!("Track"))
                                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                             cx.stop_propagation();
@@ -2950,7 +2950,7 @@ impl Workspace {
                     .child(
                         div()
                             .text_size(px(12.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .font_weight(crate::theme::medium())
                             .text_color(theme.text)
                             .child(SharedString::from(headline)),
                     )

@@ -47,7 +47,7 @@ impl SettingsView {
                         .min_w_0()
                         .flex()
                         .flex_col()
-                        .child(div().min_w_0().truncate().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(row.name.clone())))
+                        .child(div().min_w_0().truncate().text_size(px(12.5)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(row.name.clone())))
                         .child(
                             div()
                                 .flex()
@@ -199,7 +199,7 @@ impl SettingsView {
             .min_w_0()
             .truncate()
             .text_size(px(12.5))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(if active { theme.text } else { theme.text_faint })
             .child(card.chip_label);
         let words = div().text_size(px(12.0)).line_height(px(17.0)).text_color(words_colour).child(SharedString::from(words));
@@ -299,7 +299,7 @@ impl SettingsView {
                     .cursor_pointer()
                     .lit_shaped(&theme, Lit::Chip)
                     .child(glyph(assets::CHEVRON_LEFT, controls::ICON_SMALL, theme.text_dim))
-                    .child(div().text_size(px(12.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text_dim).child(tr!(sort.title())))
+                    .child(div().text_size(px(12.5)).font_weight(crate::theme::medium()).text_color(theme.text_dim).child(tr!(sort.title())))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.customize_open_none(cx);
                         cx.notify();

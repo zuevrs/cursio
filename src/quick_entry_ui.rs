@@ -606,7 +606,7 @@ impl QuickEntryView {
             .when(self.list.is_some(), |this| this.selected_tone(&theme, Tone::Floating))
             .cursor_pointer()
             .child(self.tile(target, 20.0))
-            .child(div().min_w_0().flex_shrink(1.0).truncate().text_size(px(13.0)).text_color(theme.text).font_weight(FontWeight::MEDIUM).child(target.label()))
+            .child(div().min_w_0().flex_shrink(1.0).truncate().text_size(px(13.0)).text_color(theme.text).font_weight(crate::theme::medium()).child(target.label()))
             .when_some(target.place().map(str::to_string), |this, place| {
                 this.child(div().min_w_0().flex_shrink(2.0).truncate().text_size(px(12.0)).text_color(theme.text_dim).child(place))
             })
@@ -747,7 +747,7 @@ impl QuickEntryView {
                     .pb(px(4.0))
                     .text_size(px(11.0))
                     .text_color(theme.text_faint)
-                    .font_weight(FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .child(heading)
                     .into_any_element(),
             );

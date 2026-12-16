@@ -207,7 +207,7 @@ impl Workspace {
             .flex()
             .items_center()
             .text_size(px(11.5))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(theme.text_dim)
             .child(div().min_w_0().truncate().child(SharedString::from(section.name.clone())));
         let mut column = div().flex_none().flex().flex_col().child(probe::named(name, move || format!("branch-notes-{fx}")));
@@ -382,7 +382,7 @@ impl Workspace {
             .min_w_0()
             .truncate()
             .text_size(px(12.0))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(word_colour(plan.verdict.tone, theme))
             .child(SharedString::from(plan.verdict.words.clone()));
         // The count of conflicts says, rested on, the two sides of each place (what the probe read of the files).

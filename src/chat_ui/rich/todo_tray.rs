@@ -175,9 +175,8 @@ fn row(row: &Row, theme: Theme, mono: &SharedString) -> AnyElement {
                 .items_center()
                 .gap(px(GAP))
                 .text_size(px(META))
-                .font_weight(FontWeight::MEDIUM)
                 .text_color(dim)
-                .child(div().min_w_0().truncate().child(SharedString::from(name)))
+                .child(div().min_w_0().truncate().font_weight(crate::theme::medium()).child(SharedString::from(name)))
                 .child(div().flex_none().font_family(mono.clone()).child(SharedString::from(count)));
             let at = *at;
             named(line, move || format!("chat-todo-phase-{at}")).into_any_element()

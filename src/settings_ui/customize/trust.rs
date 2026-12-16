@@ -90,7 +90,7 @@ impl SettingsView {
                 crate::workspace::name_and_rest::name_and_rest(
                     12.0,
                     controls::SM,
-                    (SharedString::from(tr!("Codex skips these until you trust them")), theme.text, gpui_kit::FontWeight::MEDIUM),
+                    (SharedString::from(tr!("Codex skips these until you trust them")), theme.text, crate::theme::medium()),
                     place.map(|place| (SharedString::from(place), theme.text_faint)),
                     ("customize-trust-head", 0),
                 )

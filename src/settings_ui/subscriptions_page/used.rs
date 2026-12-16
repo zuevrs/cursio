@@ -106,7 +106,7 @@ pub(super) fn sections(subs: &Subs, spent: &Spent, config: &crate::config::Confi
 /// The words of a section's name: the card's second size, medium, in the dim ink (`design::card::sub`). They are read, and are no longer
 /// the faintest ink at the smallest size; the weight is what sets a name apart from the rows under it.
 fn caption_words(theme: &Theme, word: &'static str) -> Div {
-    design::card::sub(theme.text_dim).font_weight(gpui_kit::FontWeight::MEDIUM).child(word)
+    design::card::sub(theme.text_dim).font_weight(crate::theme::medium()).child(word)
 }
 
 /// The name of a section, and at its right what is `aside` (the switch of the days is 24 points tall, and the heading that holds it is as
@@ -155,7 +155,7 @@ fn figure(id: &'static str, word: String, number: String, tip: (String, String),
             .gap(px(1.0))
             .tooltip(widgets::tip_with(tip.0, tip.1, theme))
             .child(div().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(word)))
-            .child(div().text_size(px(18.0)).line_height(px(22.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(number))),
+            .child(div().text_size(px(18.0)).line_height(px(22.0)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(number))),
         move || id.to_string(),
     )
     .into_any_element()

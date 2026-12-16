@@ -51,7 +51,7 @@ impl ChatView {
         let theme = self.theme;
         let view = cx.entity().downgrade();
         let button = self.can_zoom(cx).then(|| zoom_button(theme, &view, cx));
-        let words = div().text_size(px(ROW)).font_weight(FontWeight::MEDIUM).text_color(theme.text).text_center().child(tr!(TITLE));
+        let words = div().text_size(px(ROW)).font_weight(crate::theme::medium()).text_color(theme.text).text_center().child(tr!(TITLE));
         // The card is as wide as the pane is: the words wrap there and the button stands in the middle, so that nothing is ever wider than the pane (the
         // narrowest the layout makes is 140 points, 116 for the Thread in it).
         let card = named(div().w_full().flex().flex_col().items_center().gap(px(S2)).px(px(S2)).child(words).children(button), || "chat-give-up".to_string());

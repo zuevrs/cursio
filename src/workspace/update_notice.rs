@@ -115,7 +115,7 @@ fn updating_word(theme: &Theme, id: impl Into<gpui_kit::ElementId>) -> gpui_kit:
         .items_center()
         .gap(px(design::SM))
         .text_size(px(14.0))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(theme.text_dim)
         .child(widgets::spinner(12.0, theme.text_faint, id))
         .child(tr!("Updating"))
@@ -1047,7 +1047,7 @@ impl Workspace {
                     .whitespace_nowrap()
                     .text_center()
                     .text_size(px(TAIL_SIZE))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .font_weight(crate::theme::medium())
                     .text_color(ink)
                     .child(SharedString::from(tail_text(count, shown))),
                 || "update-mark-word".to_string(),
@@ -1361,7 +1361,7 @@ impl Workspace {
             // turn the look off, is said where that is set, Settings, About), and at the right the filled action where there is one (`Update all`) and the sign that puts the list away. No line runs under it:
             // the room of the rows does that.
             let title = probe::named(
-                div().min_w_0().truncate().text_size(px(card_kit::TITLE)).line_height(px(card_kit::TITLE_LINE)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!("Updates available")),
+                div().min_w_0().truncate().text_size(px(card_kit::TITLE)).line_height(px(card_kit::TITLE_LINE)).font_weight(crate::theme::medium()).text_color(theme.text).child(tr!("Updates available")),
                 || "update-list-title".to_string(),
             );
             // Under the title: where `Update all` has got to while it goes, and else when the look was made.

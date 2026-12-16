@@ -36,7 +36,7 @@ pub(super) fn greeting(who: &str, cwd: &str, (commands, files): (bool, bool), th
         .gap(px(S2))
         .px(px(S5))
         .child(widgets::disc(36.0, crate::mark::auto_rgb(who), face, None, theme))
-        .child(div().text_size(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(name)))
+        .child(div().text_size(px(16.0)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(name)))
         .when(!folder.is_empty(), |this| {
             this.child(div().max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(folder)))
         })

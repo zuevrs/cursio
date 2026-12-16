@@ -1088,7 +1088,7 @@ impl Ctx<'_> {
             .items_center()
             .shaped(Form::Chip)
             .bg(fill)
-            .font_weight(FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .children(label)
             .into_any_element()
     }
@@ -1466,7 +1466,7 @@ impl Ctx<'_> {
             .items_center()
             .shaped(Form::Chip)
             .text_size(px(11.5))
-            .font_weight(FontWeight::MEDIUM);
+            .font_weight(crate::theme::medium());
         let look = if button.primary {
             let fills = design::primary(&theme);
             crate::controls::fade_fill_with_press(look.bg(fills.fill).text_color(fills.ink), fills.hover).active(move |style| style.bg(fills.pressed))
@@ -2320,7 +2320,7 @@ impl TspView {
                 .shaped(Form::Control)
                 .cursor_pointer()
                 .text_size(px(12.5))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .bg(fills.fill)
                 .text_color(fills.ink)
                 .map(|button| crate::controls::fade_fill_with_press(button, fills.hover))

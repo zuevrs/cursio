@@ -182,7 +182,7 @@ impl Workspace {
                 .shaped(crate::design::Form::Round)
                 .bg(theme.text_dim)
                 .text_size(px(9.5))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(theme.ground)
                 .child(SharedString::from(took.to_string()))
         });

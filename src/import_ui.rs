@@ -364,7 +364,7 @@ impl ImportView {
                     .child(
                         div()
                             .text_size(px(13.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .font_weight(crate::theme::medium())
                             .text_color(theme.text)
                             .child(source.title()),
                     )

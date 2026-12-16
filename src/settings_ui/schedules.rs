@@ -609,7 +609,7 @@ impl SettingsView {
                         .whitespace_nowrap()
                         .text_ellipsis()
                         .text_size(px(13.5))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .font_weight(crate::theme::medium())
                         .text_color(theme.text)
                         .child(tr!(template.title)),
                 )
@@ -730,7 +730,7 @@ impl SettingsView {
                         .whitespace_nowrap()
                         .text_ellipsis()
                         .text_size(px(13.5))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .font_weight(crate::theme::medium())
                         .text_color(theme.text)
                         .child(SharedString::from(name.clone())),
                     move || format!("schedule-text-{n}"),
@@ -944,7 +944,7 @@ impl SettingsView {
             .whitespace_nowrap()
             .text_ellipsis()
             .text_size(px(13.5))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(theme.text)
             .child(SharedString::from(if refused.name.is_empty() { tr!("An automation").to_string() } else { refused.name.clone() }));
         let state = div().flex_none().w(px(RESULT_WIDTH)).whitespace_nowrap().text_right().text_size(px(12.0)).text_color(theme.danger).child(tr!("Not read"));

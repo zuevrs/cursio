@@ -221,7 +221,7 @@ impl SettingsView {
     /// left edge of the field's box (the form gives the groups their room, `schedule_form`), and scripts know it as `schedule-form-label-{key}`.
     fn schedule_label(&self, key: &'static str, label: &'static str) -> impl IntoElement {
         named(
-            div().flex_none().text_size(px(13.0)).line_height(px(17.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(self.theme.text).child(label),
+            div().flex_none().text_size(px(13.0)).line_height(px(17.0)).font_weight(crate::theme::medium()).text_color(self.theme.text).child(label),
             move || format!("schedule-form-label-{key}"),
         )
     }

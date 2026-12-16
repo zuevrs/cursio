@@ -1108,7 +1108,7 @@ impl RenderOnce for Chip {
                 }
             }))
             .child({
-                let said = div().min_w_0().truncate().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(words);
+                let said = div().min_w_0().truncate().text_size(px(12.5)).font_weight(crate::theme::medium()).text_color(words);
                 if self.room.is_empty() {
                     said.child(self.label)
                 } else {
@@ -1179,7 +1179,7 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
         .items_center()
         .cursor_pointer()
         .text_size(px(12.5))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .when(active, |segment| segment.text_color(ink(State::Active, &theme)))
         // What lights under the pointer is the pill's own size and corner, and lies under the words: the first child.
         .when(!active, |segment| segment.text_color(ink(State::Rest, &theme)).child(pill_plate(plate, &theme)))
@@ -1266,7 +1266,7 @@ pub fn picture_choice(id: impl Into<ElementId>, label: &'static str, active: boo
             div()
                 .text_size(px(12.0))
                 .line_height(px(16.0))
-                .font_weight(if active { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                .font_weight(if active { crate::theme::medium() } else { FontWeight::NORMAL })
                 .text_color(ink(if active { State::Active } else { State::Rest }, theme))
                 .child(label),
         );
@@ -1404,7 +1404,7 @@ pub fn key_well(id: impl Into<ElementId>, theme: &Theme, recording: bool, on: bo
         .justify_center()
         .cursor_pointer()
         .text_size(px(13.0))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(ink)
         .when(!recording && (!on || valid), |well| well.lit_on_hover(theme))
         .child(chord(&shown, ink, KEY_MARK))
@@ -1530,7 +1530,7 @@ pub fn key_cap_over(text: impl Into<SharedString>, ink: Hsla, fill: Hsla) -> Div
         .shaped(Form::Chip)
         .bg(fill)
         .text_size(px(11.0))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .text_color(ink)
         .child(chord(&text.into(), ink, CAP_MARK));
     design::keys_line::key_signs(cap)
@@ -3056,7 +3056,7 @@ impl RenderOnce for StateBlock {
             .when(page, |header| header.items_center())
             .child(part(
                 "title",
-                div().text_size(px(STATE_TEXT)).line_height(px(STATE_LEADING)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(self.title),
+                div().text_size(px(STATE_TEXT)).line_height(px(STATE_LEADING)).font_weight(crate::theme::medium()).text_color(theme.text).child(self.title),
             ))
             .children(why.map(|why| {
                 let why = part("why", why);

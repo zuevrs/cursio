@@ -794,7 +794,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
                 .items_center()
                 .shaped(Form::Chip)
                 .text_size(px(THREAD_META))
-                .font_weight(if chosen { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                .font_weight(if chosen { crate::theme::medium() } else { FontWeight::NORMAL })
                 .text_color(if chosen { theme.text } else if enabled { dim } else { theme.text_faint })
                 .when(chosen, |this| this.bg(theme.pill_active))
                 .when(enabled && !chosen, |this| crate::controls::fade_fill(this.cursor_pointer(), theme.pill_hover))

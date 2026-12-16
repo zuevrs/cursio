@@ -1946,7 +1946,7 @@ impl Workspace {
         let room = calm::title_room(rect.w, slot_pointed, lead);
         // The title is as big as the list's own rows say (`sidebar_text_size`).
         let (title_size, line_size) = self.list_text();
-        let title_width = calm::text_width(window, &title, title_size, gpui_kit::FontWeight::MEDIUM);
+        let title_width = calm::text_width(window, &title, title_size, crate::theme::medium());
         let cut = title_width > room;
         let group: SharedString = format!("session-row-{ix}").into();
         let row_buttons_held = self.row_buttons_held(window);
@@ -1969,7 +1969,7 @@ impl Workspace {
                         div().min_w_0().overflow_hidden().whitespace_nowrap().child(super::super::tab_title::faded(
                             SharedString::from(title.clone()),
                             title_size,
-                            gpui_kit::FontWeight::MEDIUM,
+                            crate::theme::medium(),
                             ink,
                         )),
                         move || format!("session-title-{ix}"),

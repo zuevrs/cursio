@@ -499,7 +499,7 @@ impl Row {
             .items_center()
             .when(!wraps, |this| this.overflow_hidden())
             .children(folder.map(|folder| div().flex_none().text_color(dim(theme)).child(SharedString::from(folder))))
-            .child(div().min_w_0().when(!wraps, |this| this.truncate()).when(medium, |this| this.font_weight(FontWeight::MEDIUM)).child(name));
+            .child(div().min_w_0().when(!wraps, |this| this.truncate()).when(medium, |this| this.font_weight(crate::theme::medium())).child(name));
         let name_part = match name_mark {
             Some(mark) => named(name_part, move || mark),
             None => name_part,

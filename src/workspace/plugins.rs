@@ -1376,7 +1376,7 @@ impl Workspace {
                 .items_center()
                 .shaped(Form::Chip)
                 .text_size(px(12.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(theme.text)
                 .child(SharedString::from(action.label.clone()));
             if !live {

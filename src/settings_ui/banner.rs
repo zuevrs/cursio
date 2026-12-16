@@ -52,7 +52,7 @@ impl SettingsView {
             .gap(px(controls::SM))
             .flex_1()
             .min_w(px(WORDS_LEAST))
-            .child(div().text_size(px(13.0)).line_height(px(18.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(ink).child(banner.title))
+            .child(div().text_size(px(13.0)).line_height(px(18.0)).font_weight(crate::theme::medium()).text_color(ink).child(banner.title))
             // The lines of what is wrong stand one under the other with no gap (they are one text of 18 high lines); the 8 is between them and the title.
             .children((!banner.words.is_empty()).then(|| {
                 div().flex().flex_col().children(banner.words.into_iter().map(|line| div().text_size(px(13.0)).line_height(px(18.0)).text_color(theme.text_dim).child(line)))

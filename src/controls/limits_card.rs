@@ -19,7 +19,7 @@ use crate::sessions::Product;
 use crate::theme::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::StatefulInteractiveElement as _;
-use gpui_kit::{AnyElement, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement, SharedString, Styled, div};
+use gpui_kit::{AnyElement, Div, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement, SharedString, Styled, div};
 use crate::design::{Form, Shaped};
 
 mod pace;
@@ -265,7 +265,7 @@ fn window_block(at: usize, which: Which, part: &Part, stem: &str, on: Tone, them
         .gap(px(design::SM))
         .text_size(px(card_kit::TITLE))
         .line_height(px(card_kit::TITLE_LINE))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .child(name("title", div().min_w_0().truncate().text_color(theme.text_dim).child(which.title())))
         .child(
             div()

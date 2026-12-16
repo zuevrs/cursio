@@ -148,7 +148,7 @@ impl Workspace {
             .items_center()
             .gap(px(design::XS))
             .text_size(px(11.0))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .font_weight(crate::theme::medium())
             .text_color(theme.text_faint)
             .shaped(Form::Card)
             // A section or a tab that is carried over the heading lights it: that is where it would go.

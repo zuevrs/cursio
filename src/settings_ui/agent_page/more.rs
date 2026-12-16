@@ -102,7 +102,7 @@ impl SettingsView {
                 .flex_col()
                 .gap(px(controls::SM))
                 .child(named(
-                    div().text_size(px(controls::SETTING_TITLE)).line_height(px(TITLE_LINE)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(title),
+                    div().text_size(px(controls::SETTING_TITLE)).line_height(px(TITLE_LINE)).font_weight(crate::theme::medium()).text_color(theme.text).child(title),
                     move || title_name,
                 ))
                 .child(control)

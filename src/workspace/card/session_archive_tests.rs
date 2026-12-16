@@ -335,7 +335,7 @@ fn a_title_that_fits_the_room_of_the_pointed_row_is_not_cut_at_the_width_the_pan
     let (three, four) = (session_buttons::title_room(244.0, 0.0, 0.0, 3), session_buttons::title_room(244.0, 0.0, 0.0, 4));
     let (title, text) = cx
         .update_window(handle, |_, window, _| {
-            let width = |text: &str| calm::text_width(window, text, 13.0, gpui_kit::FontWeight::MEDIUM);
+            let width = |text: &str| calm::text_width(window, text, 13.0, crate::theme::medium());
             let sentence = "Fix the flaky retry test in the loader now";
             let mut title = String::new();
             for (at, letter) in sentence.char_indices() {

@@ -113,7 +113,7 @@ fn name_button(ix: usize, pane: u32, name: &str, bad: bool, there: bool, theme: 
         .flex_none()
         .mr(px(SPACE))
         .text_size(px(THREAD_META))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .line_height(relative(1.5))
         .text_color(ink)
         .child(label);

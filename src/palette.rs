@@ -6974,7 +6974,7 @@ impl Render for Palette {
                                         .shaped(crate::design::Form::Chip)
                                         .bg(design::hover(&theme, Tone::Floating))
                                         .text_size(px(12.5))
-                                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                                        .font_weight(crate::theme::medium())
                                         .text_color(theme.text)
                                         .child(chip),
                                     || "palette-chip".to_string(),

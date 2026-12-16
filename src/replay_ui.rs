@@ -53,8 +53,8 @@ fn paint(screen: &Screen, seen: &Seen, window: &mut Window, cx: &mut App) {
         return;
     }
     // The cells are the grid's, one letter for each, so the text is shaped the way the live rows are: no ligature, and every letter held to the width of a cell.
-    let faces = Faces::new(&seen.family, &seen.look, &termfont::LIGATURES_OFF);
     let text_system = window.text_system().clone();
+    let faces = Faces::new(&seen.family, &seen.look, &termfont::LIGATURES_OFF, &text_system);
     let origin = seen.grid.origin;
     window.with_content_mask(Some(ContentMask { bounds: seen.grid }), |window| {
         for (index, row) in screen.rows.iter().enumerate() {

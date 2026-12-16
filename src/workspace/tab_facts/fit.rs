@@ -95,7 +95,7 @@ pub(super) fn measure(window: &gpui_kit::Window, text: &str, size: f32, medium: 
     }
     let mut run = window.text_style().to_run(text.len());
     if medium {
-        run.font.weight = gpui_kit::FontWeight::MEDIUM;
+        run.font.weight = crate::theme::medium();
     }
     let line = window.text_system().shape_line(gpui_kit::SharedString::from(text.to_string()), crate::scale::px(size), &[run], None);
     crate::scale::design(f32::from(line.width))

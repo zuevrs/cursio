@@ -126,7 +126,7 @@ pub fn chip_width(cx: &App, label: &str) -> f32 {
 
 /// How wide a chip with a tick before `label` is (`controls::chip` with a picture): the room at each end, the tick and its gap, and the words in the size and weight of that chip.
 pub fn ticked_chip_width(cx: &App, label: &str) -> f32 {
-    2.0 * SM + ICON_SMALL + XS + words_width(cx, label, WORDS_SIZE, FontWeight::MEDIUM)
+    2.0 * SM + ICON_SMALL + XS + words_width(cx, label, WORDS_SIZE, crate::theme::medium())
 }
 
 /// The shape of a choice whose options are `words` wide (each as one line of words, in points of design).
@@ -153,7 +153,7 @@ pub fn shape_for(cx: &App, asks: Asks, labels: &[SharedString]) -> Shape {
     if asks == Asks::Value && labels.len() > TRACK_WORDS {
         return Shape::Select;
     }
-    let (size, weight) = if asks == Asks::Value { (WORDS_SIZE, FontWeight::MEDIUM) } else { (CHIP_SIZE, FontWeight::NORMAL) };
+    let (size, weight) = if asks == Asks::Value { (WORDS_SIZE, crate::theme::medium()) } else { (CHIP_SIZE, FontWeight::NORMAL) };
     let words: Vec<f32> = labels.iter().map(|label| words_width(cx, label, size, weight)).collect();
     shape_of(asks, &words)
 }

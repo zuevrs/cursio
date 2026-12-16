@@ -33,7 +33,7 @@ pub(super) fn badge(count: usize, theme: &Theme) -> Div {
         .bg(theme.waiting)
         .text_color(theme.on_fill)
         .text_size(px(10.0))
-        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .child(SharedString::from(said))
 }
 

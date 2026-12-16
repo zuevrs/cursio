@@ -321,7 +321,7 @@ impl Workspace {
                 .border_dashed()
                 .border_color(edge)
                 .text_size(px(12.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(ink)
                 .child(tr!("Park")),
             || "park-pocket".to_string(),

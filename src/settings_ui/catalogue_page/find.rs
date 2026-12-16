@@ -254,7 +254,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(2.0))
             .child(named(
-                one_line().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(row.name.clone())),
+                one_line().text_size(px(13.5)).font_weight(crate::theme::medium()).text_color(theme.text).child(SharedString::from(row.name.clone())),
                 {
                     let id = id.clone();
                     move || format!("agents-find-name-{id}")

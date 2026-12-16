@@ -1142,7 +1142,7 @@ impl Workspace {
                         div()
                             .truncate()
                             .text_size(px(title_size))
-                            .font_weight(if row.front { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL })
+                            .font_weight(if row.front { crate::theme::medium() } else { gpui_kit::FontWeight::NORMAL })
                             .text_color(title_ink(row, row.front, theme))
                             .child(SharedString::from(row.title.clone())),
                     )
@@ -1853,7 +1853,7 @@ impl Workspace {
             // A Thread's name changes in front of the eye when its agent names the session: the new words come in and the old go out together (`tab_title::crossing`).
             None => {
                 let ink = super::nest_rows::helper_ink(nest, row, title_ink(row, picked || selected, theme), picked || selected, theme);
-                let weight = if picked { gpui_kit::FontWeight::MEDIUM } else { gpui_kit::FontWeight::NORMAL };
+                let weight = if picked { crate::theme::medium() } else { gpui_kit::FontWeight::NORMAL };
                 super::tab_title::crossing("side-title", (row.agents > 0).then_some(id), &SharedString::from(row.title.clone()), ix, |words, with_rest| {
                     super::name_and_rest::name_and_rest(
                         title_size,
@@ -2275,7 +2275,7 @@ impl Workspace {
                         // a short one keeps its start like any other line (`LONG_NAME`).
                         .when(long_name, |this| this.text_ellipsis_middle())
                         .text_size(px(13.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .font_weight(crate::theme::medium())
                         .text_color(if front { theme.text } else { theme.text_dim })
                         .child(SharedString::from(name)),
                 )
@@ -2361,7 +2361,7 @@ impl Workspace {
                 .items_center()
                 .gap(px(design::XS))
                 .text_size(px(11.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .font_weight(crate::theme::medium())
                 .text_color(theme.text_faint)
                 .child(div().min_w_0().truncate().child(SharedString::from(group.name.clone())))
                 .children(colour)
@@ -3547,7 +3547,7 @@ impl Workspace {
                     .child(super::name_and_rest::name_and_rest(
                         12.5,
                         8.0,
-                        (SharedString::from(row.title.clone()), theme.text, gpui_kit::FontWeight::MEDIUM),
+                        (SharedString::from(row.title.clone()), theme.text, crate::theme::medium()),
                         row.folder.clone().map(|folder| (SharedString::from(folder), theme.text_faint)),
                         ("side-front", 0),
                     )),

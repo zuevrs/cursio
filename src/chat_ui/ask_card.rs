@@ -1550,7 +1550,7 @@ fn tile_of(theme: Theme, at: usize, picked: bool) -> Div {
         .text_color(ink)
         .text_size(px(TILE_TEXT))
         .line_height(px(TILE_TEXT))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(crate::theme::medium())
         .child(SharedString::from(badge_of(at)))
 }
 
@@ -1909,7 +1909,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         .flex_col()
         .gap(px(design::XS))
         .children(title_over.map(|title| {
-            div().text_size(px(THREAD_META)).line_height(relative(1.4)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(title))
+            div().text_size(px(THREAD_META)).line_height(relative(1.4)).font_weight(crate::theme::medium()).text_color(dim(theme)).child(SharedString::from(title))
         }))
         .child(
             div()
