@@ -546,6 +546,10 @@ mod isolation_chip;
 mod isolation_first;
 mod held_not_read_back;
 mod revived_key;
+// The words of a Thread of a Computer are kept for that Computer, from the first read: pane 7 there is not pane 7 here.
+mod computer_words;
+// A Stop that did not go while the link of a Computer was being mended is not said when it is back.
+mod computer_link;
 mod left_card;
 // The plan is said in one place: where the tab list says it at its foot, the line under the field is not drawn (`limits_strip`).
 mod list_limits_line;

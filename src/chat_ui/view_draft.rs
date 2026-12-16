@@ -456,8 +456,16 @@ impl ChatView {
             .map(|edit| (edit.ix, edit.field.read(cx).value().to_string()))
     }
 
+    /// The Computer that the words of this Thread are kept for (`""` is this one): the one the window said (`set_machine`), and until it says, the one whose server holds the pane.
+    /// A Thread is made, and reads its words, before the window can tell it where it is (`Workspace::chat_changed_with` says so after `ChatView::new`), and every server numbers its
+    /// panes from 1: read under this Mac's keys, the first words of pane 7 of a Computer were those of pane 7 here, and the Thread then kept writing and letting go under them.
+    fn draft_machine(&self, cx: &App) -> String {
+        self.machine.clone().or_else(|| self.terminal.read(cx).computer()).unwrap_or_default()
+    }
+
     pub(super) fn current_draft_keys(&self, cx: &App) -> Vec<String> {
-        let machine = self.machine.as_deref().unwrap_or("");
+        let machine = self.draft_machine(cx);
+        let machine = machine.as_str();
         let term = self.terminal.read(cx);
         let mut keys = Vec::new();
         if let Some(session) = term.session().filter(|s| !s.is_empty()) {

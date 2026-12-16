@@ -221,6 +221,24 @@ fn remember(lines: &mut Vec<String>, line: String) {
     lines.drain(..oldest);
 }
 
+/// The key that the words of the bar of the pane `pane` are kept under. A pane of this Mac is kept by its number alone, as it always was; a pane of a Computer by the Computer's name
+/// first: every server numbers its panes from 1, so pane 7 of a Computer and pane 7 of this Mac are two panes, and the words of one were read, kept and let go of as the other's.
+fn pane_key(computer: Option<&str>, pane: u32) -> String {
+    match computer {
+        Some(computer) => format!("prompt-pane:{computer}:{pane}"),
+        None => format!("prompt-pane:{pane}"),
+    }
+}
+
+/// The key that the words kept for a folder are under, where a pane has none of its own: the folder of a Computer is that Computer's, so `/home/me/app` on two Computers, or on one and
+/// on this Mac, are different folders that happen to be called the same.
+fn folder_key(computer: Option<&str>, folder: &Path) -> String {
+    match computer {
+        Some(computer) => format!("prompt-cwd:{computer}:{}", folder.display()),
+        None => format!("prompt-cwd:{}", folder.display()),
+    }
+}
+
 pub struct PromptBar {
     terminal: Entity<Terminal>,
     editor: Entity<TextareaState>,
@@ -316,13 +334,15 @@ impl PromptBar {
         self.on_editor_changed(cx);
     }
 
-    /// The keys that the words of the bar are kept under: the number of the pane, then its folder. Never the number that the pane had before a restart made it again
-    /// (`revived_key`): the restart gives the numbers out from the start, so that number is another pane's now, and a bar that wrote its words there put them in the field of another.
+    /// The keys that the words of the bar are kept under: the number of the pane, then its folder, each of a Computer's panes under the Computer's name (`pane_key`, `folder_key`). Never the number that
+    /// the pane had before a restart made it again (`revived_key`): the restart gives the numbers out from the start, so that number is another pane's now, and a bar that wrote its words there put them
+    /// in the field of another.
     fn draft_keys(&self, cx: &App) -> Vec<String> {
         let term = self.terminal.read(cx);
-        let mut keys = vec![format!("prompt-pane:{}", term.pane_id())];
+        let computer = term.computer();
+        let mut keys = vec![pane_key(computer.as_deref(), term.pane_id())];
         if let Some(cwd) = &term.cwd {
-            keys.push(format!("prompt-cwd:{}", cwd.display()));
+            keys.push(folder_key(computer.as_deref(), cwd));
         }
         keys
     }
@@ -331,7 +351,7 @@ impl PromptBar {
     /// left there is looked for once (`draft_restore`) and never written to.
     fn revived_key(&self, cx: &App) -> Option<String> {
         let term = self.terminal.read(cx);
-        term.revive.filter(|old| *old != term.pane_id()).map(|old| format!("prompt-pane:{old}"))
+        term.revive.filter(|old| *old != term.pane_id()).map(|old| pane_key(term.computer().as_deref(), old))
     }
 
     fn draft_save_now(&mut self, cx: &App) {
@@ -415,14 +435,18 @@ impl PromptBar {
     /// Reads the folder's files for what an `@` can name, when the pane is in a folder that was not read yet. The folder may be on a mount that does not answer, so it is read on a thread of its own
     /// (`read_later`) and the list is what it finds when it arrives; until then the list is empty, and a pane that goes to another folder lets the read of the first go.
     fn refresh_project_files(&mut self, cx: &mut Context<Self>) {
-        let cwd = self.terminal.read(cx).cwd.clone();
+        let (cwd, on_a_computer) = {
+            let term = self.terminal.read(cx);
+            (term.cwd.clone(), term.computer().is_some())
+        };
         if cwd == self.cached_cwd && (!self.project_files.is_empty() || self.reading_files.is_some()) {
             return;
         }
         self.cached_cwd = cwd.clone();
         self.project_files.clear();
         self.reading_files = None;
-        let Some(root) = cwd else {
+        // The folder of a pane of a Computer is on that Computer's disk: this Mac's folder of the same name is another folder, and its files are no files to `@`.
+        let Some(root) = cwd.filter(|_| !on_a_computer) else {
             return;
         };
         let asked = root.clone();
@@ -867,3 +891,6 @@ mod revived_draft_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod mention_files_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod computer_bar_tests;

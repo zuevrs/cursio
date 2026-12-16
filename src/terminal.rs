@@ -751,6 +751,13 @@ impl Terminal {
         self.session.machine_name()
     }
 
+    /// The Computer whose session server holds this pane, when it is not this Mac. A pane's number is its server's: every server numbers its panes from 1, so pane 7 of one Computer
+    /// and pane 7 of this Mac are two panes, and whatever the window keeps under a pane's number (the words of a Thread's field, the bar of a shell) is kept under the Computer's name
+    /// as well. This is what the pane was made on, so it is known before the window has said anything of the pane.
+    pub fn computer(&self) -> Option<String> {
+        self.session.machine_name()
+    }
+
     /// The server's picture of the pane comes, as a test says it: `bytes` are what the screen holds (`Sink::restore_for_test`).
     #[cfg(test)]
     pub fn first_screen_for_test(&self, bytes: &[u8]) {
@@ -3823,6 +3830,11 @@ mod not_started_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_ask_again_tests.rs"]
 mod ask_again_tests;
+
+/// A link that breaks while a Thread's session is being told: the pane asks once for the whole telling when the link is back, and the rows are the session's once (`Hearing::reconnected`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_history_break_tests.rs"]
+mod history_break_tests;
 
 /// How often a pane tells its window that a program rang the bell: once for what a look takes, however many rings it holds.
 #[cfg(all(test, feature = "offscreen"))]

@@ -28,6 +28,9 @@ mod restart_rule;
 /// Where the keyboard is when the panes of a Computer are made again.
 mod keyboard;
 
+/// The words half written in the Threads of a Computer whose server was replaced are in the Threads that take their places.
+mod words_on_return;
+
 /// A far end in this process for the Computer `name`, which says that these are the programs on it.
 fn computer_that_has(name: &str, programs: &[String]) -> Arc<Far> {
     let found: HashSet<String> = programs.iter().cloned().collect();
