@@ -24,3 +24,9 @@ fn one_word_or_none_is_left_to_the_command_that_looks_for_it() {
 fn a_name_typed_in_pieces_is_not_taken_for_its_first_piece() {
     assert!(only_one(&args(&["my", "pane"]), "restart", "pane").is_err());
 }
+
+#[test]
+fn whoami_is_about_one_pane_and_a_second_is_refused_before_the_server_is_asked() {
+    let said = whoami(&["3".to_string(), "4".to_string()]).unwrap_err();
+    assert!(said.contains("whoami is about one pane") && said.contains('4'), "{said}");
+}

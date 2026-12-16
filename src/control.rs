@@ -2063,6 +2063,7 @@ fn ps(rest: &[String]) -> Done {
 
 fn whoami(rest: &[String]) -> Done {
     let args = Args::read(rest, &["--json"], &[])?;
+    only_one(&args, "whoami", "pane")?;
     let pane_id = whoami_pane(args.words.first().map(String::as_str), env_pane())?;
     let panes = match connect(false) {
         Ok(mut line) => panes_of(&mut line).unwrap_or_default(),

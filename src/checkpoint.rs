@@ -3399,6 +3399,21 @@ fn json_of_checkpoint(one: &Checkpoint) -> serde_json::Value {
     })
 }
 
+/// The changes of a diff as JSON, each with its text when `with_patch` is asked. A text that could not be had fails the diff, as it does for a person: an empty one would say that
+/// the change has no text to show.
+fn changes_json(changes: &[FileChange], with_patch: bool, text_of: impl Fn(&FileChange) -> Result<String>) -> Result<Vec<serde_json::Value>> {
+    changes
+        .iter()
+        .map(|change| {
+            let mut one = json_of_change(change);
+            if with_patch {
+                one["patch"] = text_of(change)?.into();
+            }
+            Ok(one)
+        })
+        .collect()
+}
+
 fn json_of_change(change: &FileChange) -> serde_json::Value {
     let mode = |mode: Option<u32>| mode.map(|mode| format!("{mode:o}"));
     serde_json::json!({
@@ -3609,16 +3624,7 @@ fn run_command(sub: &str, cli: &Cli, root: &Path) -> Result<i32> {
             };
             let changes = turn_diff(root, &a.0, &b.0)?;
             if cli.json {
-                let patches: Vec<serde_json::Value> = changes
-                    .iter()
-                    .map(|change| {
-                        let mut one = json_of_change(change);
-                        if cli.patch {
-                            one["patch"] = patch(root, &a.0, &b.0, change).unwrap_or_default().into();
-                        }
-                        one
-                    })
-                    .collect();
+                let patches = changes_json(&changes, cli.patch, |change| patch(root, &a.0, &b.0, change))?;
                 say(serde_json::json!({ "title": title, "changes": patches }));
             } else {
                 println!("{title}: {}", crate::figures::counted_en(changes.len(), "file", "files"));
@@ -3760,3 +3766,5 @@ mod signalled_look_tests;
 mod standing_env_tests;
 #[cfg(test)]
 mod extra_word_tests;
+#[cfg(test)]
+mod patch_failure_tests;

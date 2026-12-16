@@ -100,6 +100,8 @@ mod setup_powershell_exit_tests;
 mod says_yes_tests;
 #[cfg(test)]
 mod listing_words_tests;
+#[cfg(test)]
+mod dirty_unknown_tests;
 
 #[cfg(all(test, feature = "gui"))]
 mod history_words_tests;
@@ -2722,6 +2724,12 @@ fn all_panes() -> Vec<crate::wire::PaneInfo> {
     crate::control::panes_of(&mut line).unwrap_or_default()
 }
 
+/// What `list --json` says of changes that are not committed: whether there are any, and `null` where that is not known: no folder, or a status that git did not give. Its words
+/// say "its changes could not be checked", and a `false` beside them said that nothing was in the folder.
+fn dirty_of(state: Option<&State>) -> Option<bool> {
+    state.filter(|state| !state.unread).map(|state| state.changed > 0)
+}
+
 fn list_tasks(rest: &[String]) -> Result<i32, String> {
     let args = crate::control::Args::read(rest, &["--json"], &["--repo", "--pane"])?;
     if !args.words.is_empty() {
@@ -2761,7 +2769,7 @@ fn list_tasks(rest: &[String]) -> Result<i32, String> {
                 "name": entry.name,
                 "branch": entry.branch,
                 "folder": entry.path,
-                "dirty": state.as_ref().map(|state| state.changed > 0),
+                "dirty": dirty_of(state.as_ref()),
                 "state": state.as_ref().map(|_| how.clone()),
                 "panes": inside,
             }));

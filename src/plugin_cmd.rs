@@ -256,6 +256,9 @@ pub fn format_list_json(plugins: &[PluginSummary]) -> Result<String, String> {
 
 fn list(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &["--json"], &[])?;
+    if !args.words.is_empty() {
+        return Err("usage: cursio plugin list [--json]".to_string());
+    }
     let plugins = summaries_now(false);
     if args.flag(&["--json"]) {
         println!("{}", format_list_json(&plugins)?);
@@ -805,6 +808,9 @@ fn diagnose_plugin_in(p: &PluginSummary, data_dir: &std::path::Path) -> (bool, S
 
 fn doctor(rest: &[String]) -> Result<i32, String> {
     let args = Args::read(rest, &["--json"], &[])?;
+    if !args.words.is_empty() {
+        return Err("usage: cursio plugin doctor [--json]".to_string());
+    }
     let plugins = summaries_now(false);
     let mut json_items = Vec::with_capacity(plugins.len());
     let mut rows = vec![vec!["ID".to_string(), "STATUS".into(), "DIAGNOSIS".into()]];
