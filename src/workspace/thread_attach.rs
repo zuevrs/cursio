@@ -230,8 +230,12 @@ pub(super) enum Looked {
     Folder { place: PathBuf, same: bool, scratch: bool },
 }
 
-/// Looks at the folder `picked` for a Thread that works in `from`, where the folders of the Threads of no project are under `scratch_root`.
+/// Looks at the folder `picked` for a Thread that works in `from`, where the folders of the Threads of no project are under `scratch_root`. A pick that is no whole path is no folder that anyone chose: the
+/// system reads it as a place of this program (the folder it is in; on Windows also the folder it has on a drive (`C:`) and the root of its drive (`\`)), so it is turned away before the disk is asked.
 pub(super) fn look_at_target(picked: &Path, from: &Path, scratch_root: &Path) -> Looked {
+    if !picked.is_absolute() {
+        return Looked::NotAFolder;
+    }
     let Ok(place) = crate::os_fs::canonical(picked) else { return Looked::Gone };
     if !place.is_dir() {
         return Looked::NotAFolder;
@@ -295,6 +299,10 @@ pub(super) fn proof(asked: &str, place: &Path, stamp_users: usize, told: &Told, 
     }
     let Some(folder) = told.folder.as_deref().filter(|folder| !folder.is_empty()) else { return Proof::Refuse(Refusal::OtherFolder) };
     if Path::new(folder) != place {
+        // A folder that the program says on a share or a device that was not chosen is not asked of the disk: to read it is to go to the network (`os_fs::is_far_from`), and it is no place that was chosen.
+        if crate::os_fs::is_far_from(Path::new(folder), Some(place)) {
+            return Proof::Refuse(Refusal::OtherFolder);
+        }
         match same {
             None => return Proof::Look(folder.to_string()),
             Some(false) => return Proof::Refuse(Refusal::OtherFolder),
@@ -700,6 +708,10 @@ fn same_place(told: &str, place: &Path) -> bool {
 // A Thread that went back to an agent that was in it is not moved to a project: what the window reads of the line it was begun with.
 #[cfg(all(test, feature = "offscreen"))]
 mod return_tests;
+// What the window reads of the folder that was chosen and of the folder that the new program says, on the disk of this system (the spellings a folder has, the picks that are no folder).
+#[cfg(test)]
+#[path = "thread_attach_path_tests.rs"]
+mod path_tests;
 
 #[cfg(test)]
 mod tests {
@@ -873,7 +885,8 @@ mod tests {
     #[test]
     fn a_folder_that_a_program_tells_with_the_home_as_a_tilde_is_the_folder_it_names() {
         let home = Path::new("/Users/me");
-        assert_eq!(untidied("~/code/app", Some(home)), Path::new("/Users/me").join("code/app").to_string_lossy());
+        // As a path: a Windows writes the names one at a time with a separator of its own (`\`), so the words are not what is compared.
+        assert_eq!(PathBuf::from(untidied("~/code/app", Some(home))), Path::new("/Users/me").join("code").join("app"));
         assert_eq!(untidied("~", Some(home)), "/Users/me");
         assert_eq!(untidied("/work/app", Some(home)), "/work/app", "a whole path stays as it is");
         assert_eq!(untidied("~other/app", Some(home)), "~other/app", "another person's home is no folder of this one");

@@ -60,10 +60,13 @@ pub(super) fn word_after<'a>(line: &'a str, flag: &str) -> Option<&'a str> {
     line[at..].split_whitespace().next()
 }
 
+/// What a session heard of the person at one message: the words, the answer that was given, and the files that went along.
+type Heard = (String, String, Vec<String>);
+
 pub(super) struct StandIn {
     who: &'static str,
-    /// What each session heard, by the session's id: the person's messages in the order they were sent, each with the answer it was given.
-    memory: RefCell<HashMap<String, Vec<(String, String)>>>,
+    /// What each session heard, by the session's id: the person's messages in the order they were sent, each with the answer it was given and the files that went along with it.
+    memory: RefCell<HashMap<String, Vec<Heard>>>,
     /// Where each pane's stand-in works and the session it is in, once it came up.
     up: RefCell<HashMap<PaneId, Up>>,
     next: Cell<u32>,
@@ -71,7 +74,12 @@ pub(super) struct StandIn {
 
 impl StandIn {
     pub fn new(who: &'static str) -> StandIn {
-        StandIn { who, memory: RefCell::new(HashMap::new()), up: RefCell::new(HashMap::new()), next: Cell::new(0) }
+        StandIn::numbered_from(who, 0)
+    }
+
+    /// A stand-in whose sessions are numbered after `first`: two stand-ins of one agent in one window (two Threads) do not hand out the same session id.
+    pub fn numbered_from(who: &'static str, first: u32) -> StandIn {
+        StandIn { who, memory: RefCell::new(HashMap::new()), up: RefCell::new(HashMap::new()), next: Cell::new(first) }
     }
 
     /// What the window asked when it made `pane`, a pane of the window.
@@ -121,8 +129,8 @@ impl StandIn {
         let mut events = vec![Event::Reset, Event::Hello { who: self.who.into(), cwd: up.folder.to_string_lossy().into_owned(), ready: false, session: None }];
         // A session that it has heard is told again, as an agent that loads a session does.
         if !matches!(way, Way::Silent) {
-            for (words, answer) in self.memory.borrow().get(&up.session).cloned().unwrap_or_default() {
-                events.extend(Self::turn(&words, &answer));
+            for (words, answer, files) in self.memory.borrow().get(&up.session).cloned().unwrap_or_default() {
+                events.extend(Self::turn(&words, &answer, &files));
             }
         }
         events.push(Event::Hello { who: self.who.into(), cwd: up.folder.to_string_lossy().into_owned(), ready: true, session: Some(up.session.clone()) });
@@ -131,10 +139,10 @@ impl StandIn {
         Some(up)
     }
 
-    /// One whole turn as the engine tells it: the person's words, the agent starting, its answer, and the end.
-    fn turn(said: &str, answer: &str) -> Vec<Event> {
+    /// One whole turn as the engine tells it: the person's words with the files that went along, the agent starting, its answer, and the end.
+    fn turn(said: &str, answer: &str, files: &[String]) -> Vec<Event> {
         vec![
-            Event::User { text: said.into(), queued: false, files: Vec::new() },
+            Event::User { text: said.into(), queued: false, files: files.to_vec() },
             Event::Started,
             Event::Said { text: answer.into(), fresh: true },
             Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
@@ -143,10 +151,15 @@ impl StandIn {
 
     /// The person says `words` in the Thread of `pane` and the stand-in answers `answer`: the turn is told, and the session of the pane has heard the words.
     pub fn talks(&self, cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, words: &str, answer: &str) {
+        self.talks_with(cx, workspace, pane, words, answer, &[]);
+    }
+
+    /// The same, for a message that had the files `files` (their paths) with it.
+    pub fn talks_with(&self, cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, words: &str, answer: &str, files: &[String]) {
         let session = self.up.borrow().get(&pane).expect("the stand-in is up in the pane").session.clone();
-        self.memory.borrow_mut().entry(session).or_default().push((words.to_string(), answer.to_string()));
+        self.memory.borrow_mut().entry(session).or_default().push((words.to_string(), answer.to_string(), files.to_vec()));
         let terminal = cx.update(|cx| workspace.read(cx).panes[&pane].terminal.clone());
-        self.tell_in(cx, &terminal, &Self::turn(words, answer));
+        self.tell_in(cx, &terminal, &Self::turn(words, answer, files));
     }
 
     /// The person's `words` are said in the Thread of `pane` and the agent starts on them: a turn that is going on and is not over.
@@ -168,8 +181,8 @@ impl StandIn {
         let heard = {
             let mut memory = self.memory.borrow_mut();
             let session = memory.entry(up.session.clone()).or_default();
-            session.push((words.to_string(), format!("worked on: {words}")));
-            session.iter().map(|(said, _)| said.clone()).collect::<Vec<_>>()
+            session.push((words.to_string(), format!("worked on: {words}"), Vec::new()));
+            session.iter().map(|(said, _, _)| said.clone()).collect::<Vec<_>>()
         };
         let marker = up.folder.join(MARKER);
         let mut kept = std::fs::read_to_string(&marker).unwrap_or_default();

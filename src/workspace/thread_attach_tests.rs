@@ -491,6 +491,12 @@ fn layout_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> serde_js
     cx.update(|cx| serde_json::to_value(workspace.read(cx).state(cx)).expect("the layout is written as json"))
 }
 
+/// A path as it stands in the text of a layout: json writes each backslash of a path of Windows twice, so the words of the path are not found in it as they are.
+fn in_layout(path: &Path) -> String {
+    let quoted = serde_json::to_string(path.to_str().expect("a path that is text")).expect("a text is written as json");
+    quoted[1..quoted.len() - 1].to_string()
+}
+
 /// A window that restores `state` as one does that a new server's layout is restored into (`Workspace::restore`): its panes are stand-ins and nothing is spawned.
 fn restored(cx: &mut TestAppContext, state: State) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     window(cx, move |window, cx| {
@@ -525,8 +531,8 @@ fn the_layout_that_is_saved_after_the_move_names_the_project_and_the_session_and
     assert_eq!(agent["session"], session.as_str(), "the same session: {agent}");
     assert_eq!(agent["chat"], true, "a Thread: {agent}");
     let text = tab.to_string();
-    assert!(text.contains(scene.project.to_str().unwrap()), "the project is the folder of the tab: {text}");
-    assert!(!text.contains(scene.folder.to_str().unwrap()), "and the first folder is named nowhere in it: {text}");
+    assert!(text.contains(&in_layout(&scene.project)), "the project is the folder of the tab: {text}");
+    assert!(!text.contains(&in_layout(&scene.folder)), "and the first folder is named nowhere in it: {text}");
 }
 
 #[gpui_kit::test]
@@ -670,3 +676,7 @@ fn a_grouping_that_the_tab_was_given_for_another_project_does_not_hold_it_where_
         assert_eq!(kept, keeps.then(|| scene.project.clone()), "{name}");
     }
 }
+
+// The proofs that the move is a real one for the program (its folder, its past, its next message) and what the move refuses on the way.
+#[path = "thread_attach_proof_tests.rs"]
+mod proof;

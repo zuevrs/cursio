@@ -113,6 +113,48 @@ fn a_pane_is_given_the_environment_of_a_pane_and_the_path_that_has_the_folder_of
     assert_eq!(seen.lines().filter(|line| line.to_ascii_uppercase().starts_with("PATH=")).count(), 1, "one PATH, whatever case the system wrote its name in");
 }
 
+/// A pane that is begun in a folder works in it, whatever the folder is called and however its path is written: the shell is asked where it is and for a file by a name that has no folder in it,
+/// in folders that hold a file of that name with other words in each. A folder that is not there is no error and no other folder of the person's: the shell begins where the server is
+/// (`spawn_shell` leaves the folder out), which is why a window never takes the start of a pane for proof that it works in the folder it was asked for (`workspace::thread_attach`).
+#[test]
+fn a_pane_begun_in_a_folder_works_in_it_by_every_spelling_beside_folders_with_the_same_files_and_a_folder_that_is_gone_is_the_servers_own() {
+    let work = crate::testkit::scratch::Scratch::new("pane-in-folder");
+    let root = crate::os_fs::canonical(work.create()).expect("the folder of the test is there");
+    let names = [("with spaces", "PLAN-OF-SPACES"), ("Мой проект \u{2014} app é 日本", "PLAN-OF-LETTERS"), ("beside", "PLAN-OF-BESIDE")];
+    for (name, words) in names {
+        std::fs::create_dir_all(root.join(name).join("notes")).unwrap();
+        std::fs::write(root.join(name).join("notes").join("plan.txt"), words).unwrap();
+    }
+    // What the shell says when it begins in `folder` and is asked for its own folder and for the file `notes\plan.txt`.
+    let seen_in = |folder: &std::path::Path| -> String {
+        let plan = Plan { args: ["/d", "/c", "cd & type notes\\plan.txt"].map(String::from).to_vec(), ..Plan::default() };
+        let spawned = spawn_shell(&system32("cmd.exe").to_string_lossy(), Some(folder), size(), &[], false, &plan).unwrap_or_else(|error| panic!("cmd did not start in {folder:?}: {error}"));
+        let (seen, ended) = read_to_the_end(&spawned.master);
+        assert!(ended, "{folder:?}: {seen:?}");
+        seen
+    };
+    let written = |name: &str| root.join(name).to_string_lossy().into_owned();
+    for (name, words) in names {
+        let spellings = [
+            ("as the disk has it", root.join(name)),
+            ("with slashes", PathBuf::from(written(name).replace('\\', "/"))),
+            ("in capitals", PathBuf::from(written(name).to_uppercase())),
+            ("with a separator at its end", PathBuf::from(format!("{}\\", written(name)))),
+        ];
+        for (how, folder) in spellings {
+            let seen = seen_in(&folder);
+            assert!(seen.contains(words), "{name}, {how}: the shell found the file of its own folder ({words}): {seen:?}");
+            for (other, other_words) in names {
+                assert!(other == name || !seen.contains(other_words), "{name}, {how}: the shell read the file of {other}: {seen:?}");
+            }
+        }
+    }
+    let here = std::env::current_dir().expect("the folder of the test").to_string_lossy().into_owned();
+    let seen = seen_in(&root.join("was-here"));
+    assert!(seen.to_lowercase().contains(&here.to_lowercase()), "a folder that is gone does not stop the shell: it begins where the server is ({here}): {seen:?}");
+    assert!(!seen.contains("PLAN-OF"), "and it finds no file of another folder there: {seen:?}");
+}
+
 #[test]
 fn a_shell_that_is_not_there_is_told_in_words_and_no_pane_starts() {
     let gone = std::env::temp_dir().join("no-such-folder-for-a-shell").join("shell.exe");
