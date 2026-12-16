@@ -21,7 +21,7 @@
 //! bring in a line that would not have been written.
 
 use serde::{Deserialize, Serialize};
-use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+use std::io::{Read as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -90,10 +90,16 @@ impl Log {
         Log { file: None, state: Mutex::new(State::default()) }
     }
 
-    /// The record kept in this file, read as it is now. A file that is not there, or cannot be read, is an empty record.
+    /// The record kept in this file, read as it is now. A file that is not there is an empty record. So is a file that is there but cannot be read just
+    /// now (another program keeps others from reading it, or holds a lock on it): it is left as it is, what is noted goes on at its end, and a later
+    /// start that can read it makes it smaller.
     pub fn open(file: PathBuf, now: u64) -> Log {
-        let runs = read_runs(&file, now);
-        let too_many = std::fs::metadata(&file).is_ok_and(|meta| meta.len() > READ / 2) || runs.len() >= MAX_RUNS;
+        let read = read_runs(&file, now);
+        let readable = read.is_ok();
+        let runs = read.unwrap_or_default();
+        // The length of a file can be had when its bytes cannot be read. Only a record that was read is made smaller: made from a failed read, it would be
+        // empty and written over the whole file.
+        let too_many = readable && (std::fs::metadata(&file).is_ok_and(|meta| meta.len() > READ / 2) || runs.len() >= MAX_RUNS);
         let log = Log { file: Some(file), state: Mutex::new(State { runs: Arc::new(runs), appended: 0 }) };
         if too_many {
             log.rewrite();
@@ -209,28 +215,40 @@ fn fit_folder(folder: &str) -> bool {
     crate::os_paths::is_rooted(folder) && folder.len() <= FOLDER_LONGEST && !folder.chars().any(char::is_control)
 }
 
-/// The runs in the last bytes of the file that are still to be believed, the oldest first, at most `MAX_RUNS`.
-fn read_runs(file: &Path, now: u64) -> Vec<Run> {
-    let Ok(mut open) = std::fs::File::open(file) else {
-        return Vec::new();
+/// The runs in the last bytes of the file that are still to be believed, the oldest first, at most `MAX_RUNS`. A file that is not there has none. A file that is
+/// there and cannot be read is an `Err`, not a file with nothing in it: a record made from it must not be written over it (`Log::open`).
+fn read_runs(file: &Path, now: u64) -> std::io::Result<Vec<Run>> {
+    let mut open = match std::fs::File::open(file) {
+        Ok(open) => open,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
     };
-    let Ok(length) = open.metadata().map(|meta| meta.len()) else {
-        return Vec::new();
-    };
+    let length = open.metadata()?.len();
+    let bytes = tail_of(&mut open, length)?;
+    Ok(runs_in(&bytes, now))
+}
+
+/// The last `READ` bytes of the file (`length` bytes in all), or all of it when that is less, without a first row that the cut may have made part of. A read
+/// that fails on the way is an `Err`, and the bytes it did get are dropped: they are a part of the file, not the record.
+fn tail_of(open: &mut (impl std::io::Read + std::io::Seek), length: u64) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     if length > READ {
-        if open.seek(SeekFrom::Start(length - READ)).is_err() || (&mut open).take(READ).read_to_end(&mut bytes).is_err() {
-            return Vec::new();
-        }
+        open.seek(SeekFrom::Start(length - READ))?;
+        open.by_ref().take(READ).read_to_end(&mut bytes)?;
         // The first row is probably cut: it is not trusted.
         if let Some(at) = bytes.iter().position(|&byte| byte == b'\n') {
             bytes.drain(..=at);
         }
-    } else if open.read_to_end(&mut bytes).is_err() {
-        return Vec::new();
+    } else {
+        open.read_to_end(&mut bytes)?;
     }
+    Ok(bytes)
+}
+
+/// The runs that the bytes of a record say, the oldest first, at most `MAX_RUNS`: a row that is cut, or is not to be believed, is passed over.
+fn runs_in(bytes: &[u8], now: u64) -> Vec<Run> {
     let since = now.saturating_sub(KEEP_DAYS * DAY_MS);
-    let text = String::from_utf8_lossy(&bytes);
+    let text = String::from_utf8_lossy(bytes);
     let mut runs: Vec<Run> = text
         .lines()
         .filter_map(|line| serde_json::from_str::<Row>(line).ok())
@@ -273,3 +291,9 @@ mod link_tests;
 
 #[cfg(test)]
 mod windows_paths_tests;
+
+#[cfg(test)]
+mod unread_tests;
+
+#[cfg(test)]
+mod interrupted_read_tests;
