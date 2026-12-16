@@ -2,6 +2,7 @@
 //! relay refuses are the ones that were read to spend. The fixture and this code move together: a name that one gains and the other does not fails the test of the one that was left behind, so
 //! that a change in what Codex offers is found when somebody reads it again, and by no polling.
 
+use super::negotiate::REALTIME_OVERRIDES;
 use super::wire::{self, Heard, Reason};
 use crate::codex_bridge::live::SPENDING;
 use serde_json::{json, Value};
@@ -48,6 +49,13 @@ fn the_names_that_a_call_is_read_by_are_the_names_that_were_read() {
         })
         .collect();
     assert_eq!(said, [Reason::Requested, Reason::TransportClosed, Reason::Error, Reason::HistoryRecoveryRequired]);
+}
+
+#[test]
+fn the_free_reads_and_the_settings_that_a_negotiation_looks_at_are_the_ones_that_were_read() {
+    let codex = codex();
+    assert_eq!(names(&codex["reads"]), [wire::ACCOUNT_READ, wire::CONFIG_READ, wire::REQUIREMENTS_READ]);
+    assert_eq!(names(&codex["realtime_overrides"]), REALTIME_OVERRIDES);
 }
 
 #[test]

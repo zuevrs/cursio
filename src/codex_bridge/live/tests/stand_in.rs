@@ -36,6 +36,10 @@ pub struct Profile {
     pub account: Value,
     /// The answer to `thread/realtime/listVoices`; none where the server has no such method.
     pub voices: Option<Value>,
+    /// The answer to `config/read`; none where the server cannot say.
+    pub config: Option<Value>,
+    /// The answer to `configRequirements/read`; none where the server has no such method.
+    pub requirements: Option<Value>,
     pub start: StartMode,
     pub stop: StopMode,
     /// Whether an API key is in the environment of the server, which a start that names no transport would be signed in with.
@@ -53,12 +57,17 @@ impl Profile {
             platform_os: "macos",
             account: json!({"account": {"type": "chatgpt", "email": "person@example.invalid", "planType": "plus"}, "requiresOpenaiAuth": true}),
             voices: Some(json!({"voices": {"v1": ["juniper", "cove"], "v2": ["alloy", "marin"], "v3": ["juniper", "marin", "cove"], "defaultV1": "cove", "defaultV2": "marin"}})),
+            config: Some(json!({"config": {"model": "synthetic", "model_provider": "openai", "forced_login_method": null}, "origins": {}})),
+            requirements: Some(json!({"requirements": null})),
             start: StartMode::Accepts,
             stop: StopMode::AnswerThenClosed,
             api_key_in_environment: false,
         }
     }
 }
+
+/// The folder that the Thread was started in, as the adapter says it when it resumes the Thread.
+pub const CWD: &str = if cfg!(windows) { "C:\\work\\project" } else { "/work/project" };
 
 /// The connection of the adapter, which is the relay's, and the one of another client.
 pub const ADAPTER: u32 = 1;
@@ -164,6 +173,14 @@ impl StandIn {
             "account/read" => self.reply(request, self.profile.account.clone()),
             wire::LIST_VOICES => match self.profile.voices.clone() {
                 Some(voices) => self.reply(request, voices),
+                None => self.refuse(request, -32601, "method not found"),
+            },
+            wire::CONFIG_READ => match self.profile.config.clone() {
+                Some(config) => self.reply(request, config),
+                None => self.refuse(request, -32603, "the settings could not be read"),
+            },
+            wire::REQUIREMENTS_READ => match self.profile.requirements.clone() {
+                Some(requirements) => self.reply(request, requirements),
                 None => self.refuse(request, -32601, "method not found"),
             },
             wire::START => self.start(connection, request),

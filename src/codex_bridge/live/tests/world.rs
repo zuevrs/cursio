@@ -82,7 +82,7 @@ impl World {
             self.turned_off.push(Why::NoThread);
             return Err(Why::NoThread);
         }
-        let first = self.call.take_numbers(2);
+        let first = self.call.take_numbers(super::negotiate::READS);
         let negotiation = Negotiation::begin(&ALL_SHOWN, "macos", self.mode, self.tap.thread().as_deref(), &self.tap.seen, self.call.epoch(), first);
         let ready = run(&mut self.server, negotiation);
         if let Err(why) = &ready {

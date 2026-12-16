@@ -2,7 +2,7 @@
 //! offered, decided from what was SHOWN and never from what was guessed.
 //!
 //! Three agents have something that is called a live or a voice call, and each stands somewhere else. Codex has a realtime session on its server that a client of a Thread can start; its
-//! protocol is public but experimental, its audio is carried by a component that only the vendor publishes (and that is not a supported part of anything yet), and no word says that a
+//! protocol is public but experimental, its audio is carried by a component that only the vendor publishes (and no word that was read says that it is supported for other clients), and no word says that a
 //! client other than the vendor's own app may place the call, or what a minute costs when it does. omp has `live_start` and its sisters on its RPC; its transport tells the vendor's server that
 //! it is another program (`Codex Desktop`), so a call placed through it is a call made under another name. Claude Code has nothing that a client may place: its adapter takes no audio, and the
 //! `/voice` of the program is words dictated into the prompt.
@@ -116,8 +116,8 @@ impl Record {
 
 /// What was read of the three agents that were looked at (the facts, with the versions they were read at, are in `fixtures/native_call.json`). Nothing is shown for any of them.
 const RECORDS: [Record; 3] = [
-    // Codex: the realtime protocol of its server is public and experimental; the component that carries the audio is the vendor's alone and is not offered as a supported thing; no print says
-    // that another client may place the call or what it costs; the only negotiation that was ever run was a Linux machine with no microphone.
+    // Codex: the realtime protocol of its server is public and experimental; the component that carries the audio is the vendor's alone, and no word that was read says that it is supported for other clients; no print says
+    // that another client may place the call or what it costs; no call was run against the vendor's server from here, so no version is covered.
     Record { agent: VendorId::Codex, refusal: None, shown: &[] },
     // omp: `live_start` and the others are on its RPC, and its transport names itself `Codex Desktop` to the vendor's server.
     Record { agent: VendorId::Omp, refusal: Some(Refusal::PresentsAsAnotherClient), shown: &[] },

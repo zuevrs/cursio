@@ -5,7 +5,7 @@
 //! relay that ships and not of a copy of it.
 
 use super::negotiate::{seen_of, Mode, Negotiation, Seen, Why, ALL_SHOWN, OUR_NAME};
-use super::stand_in::{Profile, StandIn, ADAPTER, VERSION};
+use super::stand_in::{Profile, StandIn, ADAPTER, CWD, VERSION};
 use crate::codex_bridge::{note_client_line, note_server_line, ActiveTurn};
 use serde_json::{json, Value};
 use std::sync::Mutex;
@@ -29,6 +29,11 @@ impl Tap {
             self.initialize = line.get("id").cloned();
             self.seen.experimental = Some(line.pointer("/params/capabilities/experimentalApi").and_then(Value::as_bool).unwrap_or(false));
             self.seen.client_name = line.pointer("/params/clientInfo/name").and_then(Value::as_str).map(str::to_string);
+        }
+        // The folder of the Thread that lasts: the ephemeral one beside it, which writes a title, is started somewhere of its own.
+        let ephemeral = line.pointer("/params/ephemeral").and_then(Value::as_bool) == Some(true);
+        if matches!(line.get("method").and_then(Value::as_str), Some("thread/resume" | "thread/start")) && !ephemeral {
+            self.seen.cwd = line.pointer("/params/cwd").and_then(Value::as_str).map(str::to_string);
         }
         serde_json::from_str(&carried).unwrap_or_else(|_| line.clone())
     }
@@ -65,10 +70,10 @@ pub fn tap_after_start(server: &mut StandIn, experimental: bool, name: &str) -> 
     tap.client(&adapter_initialize(1, experimental, name));
     let answer = json!({"id": 1, "result": server.initialize(ADAPTER, experimental)});
     tap.server(&answer);
-    tap.client(&json!({"id": 2, "method": "thread/resume", "params": {"threadId": server.thread}}));
+    tap.client(&json!({"id": 2, "method": "thread/resume", "params": {"threadId": server.thread, "cwd": CWD}}));
     server.resume(ADAPTER);
     tap.server(&json!({"id": 2, "result": {"thread": {"id": server.thread, "ephemeral": false}}}));
-    tap.client(&json!({"id": 3, "method": "thread/start", "params": {"ephemeral": true}}));
+    tap.client(&json!({"id": 3, "method": "thread/start", "params": {"ephemeral": true, "cwd": "/synthetic/titles"}}));
     tap.server(&json!({"id": 3, "result": {"thread": {"id": "title-thread", "ephemeral": true}}}));
     tap
 }

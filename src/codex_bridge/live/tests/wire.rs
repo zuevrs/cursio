@@ -1,5 +1,5 @@
 //! The shapes of the public protocol that a call is made of, as one strict client of it writes and reads them (read in the open source of Codex at the commit that `fixtures/native_call.json` of the
-//! vendors names), and what the shapes say about the way Zeron, whose client was the model for this one, asked for a call.
+//! vendors names), and what the shapes say about the start that the client of another app (Zeron) makes.
 
 use serde_json::{json, Value};
 
@@ -7,6 +7,8 @@ pub const START: &str = "thread/realtime/start";
 pub const STOP: &str = "thread/realtime/stop";
 pub const LIST_VOICES: &str = "thread/realtime/listVoices";
 pub const ACCOUNT_READ: &str = "account/read";
+pub const CONFIG_READ: &str = "config/read";
+pub const REQUIREMENTS_READ: &str = "configRequirements/read";
 
 /// The eleven notifications of the family, in the order that the protocol lists them. A notification that is not here is not about a call.
 pub const NOTIFICATIONS: [&str; 11] = [
@@ -99,6 +101,16 @@ pub fn list_voices_request(n: u64) -> Value {
 
 pub fn account_read_request(n: u64) -> Value {
     json!({"id": live_id(n), "method": ACCOUNT_READ, "params": {"refreshToken": false}})
+}
+
+/// The settings of Codex as they are seen from the folder of the Thread, project layers included (`cwd` is what asks for them).
+pub fn config_read_request(n: u64, cwd: &str) -> Value {
+    json!({"id": live_id(n), "method": CONFIG_READ, "params": {"cwd": cwd}})
+}
+
+/// What a managed install requires of every client; the request takes no parameters.
+pub fn requirements_read_request(n: u64) -> Value {
+    json!({"id": live_id(n), "method": REQUIREMENTS_READ})
 }
 
 /// The keys of a start request that the server would drop in silence.
