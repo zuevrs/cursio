@@ -26,8 +26,8 @@ fn snapshot(window_id: u32, title: &str) -> TreeSnapshot {
 #[test]
 fn the_tree_of_a_window_is_kept_for_the_person_alone_and_is_read_back_whole() {
     let made = snapshot(987_654, "A title that the person does not share");
-    save_snapshot(&made);
-    save_snapshot(&snapshot(987_655, "another window"));
+    save_snapshot(&made).unwrap();
+    save_snapshot(&snapshot(987_655, "another window")).unwrap();
     let path = crate::config::data_dir().join("screen-tree.json");
     let mode = std::fs::metadata(&path).expect("it is kept").permissions().mode() & 0o777;
     assert_eq!(mode, 0o600, "what a window shows is not for the other accounts of the machine");

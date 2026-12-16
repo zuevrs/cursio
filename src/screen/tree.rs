@@ -106,7 +106,9 @@ fn tree_state_path() -> PathBuf {
     crate::config::data_dir().join("screen-tree.json")
 }
 
-pub fn save_snapshot(snapshot: &TreeSnapshot) {
+/// Keeps what a window showed, with its [ref] numbers, for `press` and `click --ref`. Where it could not be kept the reason is returned: the numbers are no use then, and the
+/// commands that look for them would call them stale.
+pub fn save_snapshot(snapshot: &TreeSnapshot) -> Result<(), String> {
     let path = tree_state_path();
     let mut stored = std::fs::read_to_string(&path)
         .ok()
@@ -119,11 +121,10 @@ pub fn save_snapshot(snapshot: &TreeSnapshot) {
         let drop_count = stored.snapshots.len() - 16;
         stored.snapshots.drain(0..drop_count);
     }
-    if let Ok(json) = serde_json::to_string(&stored) {
-        // The title of a window and the labels of what is in it are the person's alone, and the file is whole or not at all: two
-        // `screen tree` that end together would otherwise write over each other's half. A missing folder is made 0700 by the writer.
-        let _ = crate::atomic_file::write_quick(&path, json.as_bytes(), crate::atomic_file::PRIVATE);
-    }
+    let json = serde_json::to_string(&stored).map_err(|error| error.to_string())?;
+    // The title of a window and the labels of what is in it are the person's alone, and the file is whole or not at all: two
+    // `screen tree` that end together would otherwise write over each other's half. A missing folder is made 0700 by the writer.
+    crate::atomic_file::write_quick(&path, json.as_bytes(), crate::atomic_file::PRIVATE).map_err(|error| crate::io_words::why_at(&path, &error))
 }
 
 pub fn load_snapshot(window_id: Option<u32>) -> Option<TreeSnapshot> {

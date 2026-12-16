@@ -36,7 +36,9 @@ impl Desktop for InFront {
     fn tree(&self, _window: &Window, _depth: usize) -> Result<Vec<AxNode>, String> {
         Ok(Vec::new())
     }
-    fn save_tree(&mut self, _snapshot: &TreeSnapshot) {}
+    fn save_tree(&mut self, _snapshot: &TreeSnapshot) -> Result<(), String> {
+        Ok(())
+    }
     fn load_tree(&self, _window_id: Option<u32>) -> Option<TreeSnapshot> {
         None
     }

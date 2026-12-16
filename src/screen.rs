@@ -722,7 +722,7 @@ trait Desktop {
     fn capture(&mut self, id: u32, out: &Path) -> Result<(), String>;
     fn resize(&mut self, path: &Path, width: u32, height: u32) -> Result<(), String>;
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String>;
-    fn save_tree(&mut self, snapshot: &TreeSnapshot);
+    fn save_tree(&mut self, snapshot: &TreeSnapshot) -> Result<(), String>;
     fn load_tree(&self, window_id: Option<u32>) -> Option<TreeSnapshot>;
     fn press_ax(&mut self, window: &Window, path: &[usize]) -> Result<(), String>;
     fn move_to(&mut self, x: f64, y: f64, delivery: Delivery) -> Result<(), String>;
@@ -769,8 +769,8 @@ impl Desktop for RealDesktop {
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
         platform::tree(window, depth)
     }
-    fn save_tree(&mut self, snapshot: &TreeSnapshot) {
-        tree::save_snapshot(snapshot);
+    fn save_tree(&mut self, snapshot: &TreeSnapshot) -> Result<(), String> {
+        tree::save_snapshot(snapshot)
     }
     fn load_tree(&self, window_id: Option<u32>) -> Option<TreeSnapshot> {
         tree::load_snapshot(window_id)
@@ -854,8 +854,16 @@ fn need_to_control(sys: &impl Desktop) -> Result<(), String> {
         .to_string())
 }
 
+/// A word after those that a command takes is refused, not dropped: `click 10 20 double` clicked once where a double click was meant and said nothing of `double`.
+fn only_words(args: &Args, most: usize, verb: &str) -> Result<(), String> {
+    let Some(extra) = args.words.get(most) else { return Ok(()) };
+    let taken: String = args.words[..most].iter().map(|word| format!(" {word}")).collect();
+    Err(format!("{extra} is not wanted after `screen {verb}{taken}` (`cursio screen --help`)"))
+}
+
 fn windows_command(sys: &impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &["--json", "--all"], &["--app", "--only"])?;
+    only_words(&args, 0, "windows")?;
     let only = only_of(&args);
     let wanted = args.option(&["--app"]);
     let mut windows = sys.windows()?;
@@ -877,7 +885,7 @@ fn windows_command(sys: &impl Desktop, rest: &[String]) -> Done {
 }
 
 fn front_command(sys: &impl Desktop, rest: &[String]) -> Done {
-    Args::read(rest, &[], &[])?;
+    only_words(&Args::read(rest, &[], &[])?, 0, "front")?;
     match sys.front() {
         Some(front) => Ok((0, format!("{}\n", front.name))),
         None => Err("no app is in front".into()),
@@ -886,6 +894,7 @@ fn front_command(sys: &impl Desktop, rest: &[String]) -> Done {
 
 fn check_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &["--ask"], &[])?;
+    only_words(&args, 0, "check")?;
     if args.flag(&["--ask"]) {
         sys.ask();
     }
@@ -906,19 +915,24 @@ fn check_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
 
 fn log_command(sys: &impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &[], &["-n"])?;
-    let most = args.option(&["-n"]).and_then(|n| n.parse::<usize>().ok()).unwrap_or(40);
-    let mut out = String::new();
-    match sys.read_log() {
+    only_words(&args, 0, "log")?;
+    let most = match args.option(&["-n"]) {
+        Some(raw) => raw.trim().parse::<usize>().map_err(|_| format!("{raw} is not a number of lines (`cursio screen log -n LINES`)"))?,
+        None => 40,
+    };
+    Ok((0, log_text(sys.read_log(), &log_path(), most)?))
+}
+
+/// The last `most` lines of the log. A log that is not there says that nothing was done; one that is there and cannot be read says why, and does not say that.
+fn log_text(read: Result<String, std::io::Error>, path: &Path, most: usize) -> Result<String, String> {
+    match read {
         Ok(text) => {
             let lines: Vec<&str> = text.lines().collect();
-            for line in &lines[lines.len().saturating_sub(most)..] {
-                out.push_str(line);
-                out.push('\n');
-            }
+            Ok(lines[lines.len().saturating_sub(most)..].iter().map(|line| format!("{line}\n")).collect())
         }
-        Err(_) => out.push_str("nothing was done with the mouse or the keyboard\n"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok("nothing was done with the mouse or the keyboard\n".to_string()),
+        Err(error) => Err(format!("what was done could not be read from {}: {}", path.display(), crate::io_words::why_at(path, &error))),
     }
-    Ok((0, out))
 }
 
 /// The window a picture is of: the one named, or the front one of an app.
@@ -945,6 +959,7 @@ fn window_for_picture(windows: &[Window], args: &Args, only: &[String]) -> Resul
 
 fn shot_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &["--native"], &["--window", "--app", "-o", "--out", "--only"])?;
+    only_words(&args, 0, "shot")?;
     need_to_record(sys)?;
     let only = only_of(&args);
     let windows = sys.windows()?;
@@ -1025,6 +1040,7 @@ fn where_is(windows: &[Window], aim: &Aim) -> String {
 
 fn tree_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &[], &["--window", "--app", "--depth", "--only"])?;
+    only_words(&args, 0, "tree")?;
     need_to_control(sys)?;
     let only = only_of(&args);
     let depth = match args.option(&["--depth"]) {
@@ -1044,8 +1060,11 @@ fn tree_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let window = window_for_picture(&windows, &args, &only)?;
     let roots = sys.tree(&window, depth)?;
     let (outline, snapshot) = tree::build_outline(&window, &roots, depth);
-    sys.save_tree(&snapshot);
-    Ok((0, outline))
+    // The elements are told in any case; numbers that could not be kept are told after them, as `press` and `click --ref` would not find them.
+    Ok(match sys.save_tree(&snapshot) {
+        Ok(()) => (0, outline),
+        Err(why) => (1, format!("{outline}the [ref] numbers above could not be kept, so `press` and `click --ref` will not find them: {why}\n")),
+    })
 }
 
 fn act_on_ref(
@@ -1151,6 +1170,8 @@ fn act_on_ref(
 
 fn press_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &["--hid"], &["--window", "--only", "--ref"])?;
+    // The element is the one word, or the one that --ref names.
+    only_words(&args, usize::from(args.option(&["--ref"]).is_none()), "press")?;
     let ref_word = args
         .option(&["--ref"])
         .map(String::from)
@@ -1162,6 +1183,7 @@ fn press_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
 fn click_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &["--right", "--double", "--hid"], &["--window", "--app", "--only", "--ref"])?;
     let (right, double, hid) = (args.flag(&["--right"]), args.flag(&["--double"]), args.flag(&["--hid"]));
+    only_words(&args, if args.option(&["--ref"]).is_some() { 0 } else { 2 }, "click")?;
     if let Some(ref_word) = args.option(&["--ref"]).map(String::from) {
         return act_on_ref(sys, &args, &ref_word, "click", right, if double { 2 } else { 1 }, hid);
     }
@@ -1179,6 +1201,7 @@ fn click_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
 
 fn move_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &["--hid"], &["--window", "--app", "--only"])?;
+    only_words(&args, 2, "move")?;
     need_to_control(sys)?;
     let only = only_of(&args);
     let windows = sys.windows()?;
@@ -1192,6 +1215,7 @@ fn move_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
 
 fn drag_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &["--hid"], &["--window", "--app", "--only"])?;
+    only_words(&args, 4, "drag")?;
     need_to_control(sys)?;
     let only = only_of(&args);
     let windows = sys.windows()?;
@@ -1213,6 +1237,7 @@ fn drag_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
 
 fn scroll_command(sys: &mut impl Desktop, rest: &[String]) -> Done {
     let args = Args::read(rest, &["--hid"], &["--window", "--app", "--only"])?;
+    only_words(&args, 3, "scroll")?;
     need_to_control(sys)?;
     let only = only_of(&args);
     let windows = sys.windows()?;
@@ -2330,6 +2355,69 @@ mod tests {
         assert_eq!(run(&["click", "x", "y"]), 2);
     }
 
+    #[test]
+    fn a_word_that_a_command_does_not_take_is_refused_before_anything_is_done() {
+        let mut desk = FakeDesktop::new(vec![window(1, "Safari", "page", (0.0, 0.0), (800.0, 600.0))], None);
+        for (line, extra) in [
+            ("click 10 20 double", "double"),
+            ("click --ref 3 double", "double"),
+            ("move 10 20 30", "30"),
+            ("drag 1 2 3 4 5", "5"),
+            ("scroll 10 20 3 4", "4"),
+            ("press 1 2", "2"),
+            ("press --ref 1 2", "2"),
+            ("windows all", "all"),
+            ("front now", "now"),
+            ("check yes", "yes"),
+            ("log 20", "20"),
+            ("shot Safari", "Safari"),
+            ("tree Safari", "Safari"),
+        ] {
+            let words: Vec<&str> = line.split(' ').collect();
+            let refused = desk.run(&words).expect_err(line);
+            assert!(refused.starts_with(&format!("{extra} is not wanted after `screen {}", words[0])), "{line}: {refused}");
+        }
+        assert!(desk.events.is_empty(), "something was done for a refused command: {:?}", desk.events);
+        assert!(desk.log.is_empty(), "something was written for a refused command: {:?}", desk.log);
+    }
+
+    #[test]
+    fn the_log_says_why_it_cannot_be_read_and_a_number_of_lines_that_is_no_number_is_refused() {
+        let path = Path::new("/data/screen.log");
+        let nothing = "nothing was done with the mouse or the keyboard\n";
+        assert_eq!(log_text(Err(std::io::ErrorKind::NotFound.into()), path, 40).as_deref(), Ok(nothing));
+        let refused = log_text(Err(std::io::ErrorKind::PermissionDenied.into()), path, 40).expect_err("a log that cannot be read is not one that is empty");
+        assert!(refused.starts_with("what was done could not be read from /data/screen.log: "), "{refused}");
+        assert!(!refused.contains("nothing was done"), "{refused}");
+        assert_eq!(log_text(Ok("a\nb\nc\n".into()), path, 2).as_deref(), Ok("b\nc\n"));
+        assert_eq!(log_text(Ok("a\nb\nc\n".into()), path, 0).as_deref(), Ok(""));
+
+        let mut desk = FakeDesktop::new(Vec::new(), None);
+        desk.log = vec!["one".into(), "two".into(), "three".into()];
+        assert_eq!(desk.run(&["log", "-n", "2"]).expect("two lines").1, "two\nthree\n");
+        for bad in ["abc", "-5", "2.5", ""] {
+            let refused = desk.run(&["log", "-n", bad]).expect_err("a number of lines that is no number");
+            assert!(refused.contains("is not a number of lines"), "{bad}: {refused}");
+        }
+    }
+
+    #[test]
+    fn a_tree_whose_numbers_could_not_be_kept_says_so_after_its_elements_and_ends_with_1() {
+        let mut desk = FakeDesktop::new(vec![window(5, "Safari", "page", (0.0, 0.0), (800.0, 600.0))], None);
+        let button = AxNode { role: "AXButton".into(), title: "Send".into(), enabled: Some(true), frame: Some((10.0, 10.0, 60.0, 28.0)), can_press: true, ..AxNode::default() };
+        desk.trees.insert(5, vec![button]);
+
+        let (code, out) = desk.run(&["tree", "--window", "5"]).expect("the elements are told");
+        assert_eq!(code, 0, "{out}");
+        assert!(!out.contains("could not be kept"), "{out}");
+
+        desk.keep_fails = Some("the disk is full".into());
+        let (code, out) = desk.run(&["tree", "--window", "5"]).expect("the elements are told as well");
+        assert_eq!(code, 1, "{out}");
+        assert!(out.starts_with("[1] AXButton \"Send\""), "{out}");
+        assert!(out.trim_end().ends_with("will not find them: the disk is full"), "{out}");
+    }
+
     #[derive(Clone, Debug, PartialEq)]
     enum Posted {
         Move(f64, f64, Delivery),
@@ -2352,6 +2440,8 @@ mod tests {
         last_tree_window: Option<u32>,
         log: Vec<String>,
         events: Vec<Posted>,
+        /// What a save of the [ref] numbers fails with, where a test has it fail.
+        keep_fails: Option<String>,
     }
 
     impl FakeDesktop {
@@ -2367,6 +2457,7 @@ mod tests {
                 last_tree_window: None,
                 log: Vec::new(),
                 events: Vec::new(),
+                keep_fails: None,
             }
         }
 
@@ -2412,10 +2503,14 @@ mod tests {
         fn tree(&self, window: &Window, _depth: usize) -> Result<Vec<AxNode>, String> {
             Ok(self.trees.get(&window.id).cloned().unwrap_or_default())
         }
-        fn save_tree(&mut self, snapshot: &TreeSnapshot) {
+        fn save_tree(&mut self, snapshot: &TreeSnapshot) -> Result<(), String> {
+            if let Some(why) = &self.keep_fails {
+                return Err(why.clone());
+            }
             self.last_tree_window = Some(snapshot.window_id);
             self.snapshots.retain(|old| old.window_id != snapshot.window_id);
             self.snapshots.push(snapshot.clone());
+            Ok(())
         }
         fn load_tree(&self, window_id: Option<u32>) -> Option<TreeSnapshot> {
             let wanted = window_id.or(self.last_tree_window)?;
