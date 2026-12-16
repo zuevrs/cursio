@@ -137,8 +137,11 @@ fn the_button_of_hooks_that_are_not_in_place_opens_the_sheet_that_asks_before_it
     click(cx, handle, "diagnostics-fix-claude");
     cx.run_until_parked();
     drawn(cx, handle);
-    assert_eq!(cx.update(|cx| view.read(cx).page), Page::Agents, "the sheet stands over the page of the agents");
+    // MENDED to the new fact: the button opens the sheet of THIS agent over the page that it was pressed on (it used to open the Agents page and the sheet of every agent, which a window that keeps its data
+    // apart could only refuse).
+    assert_eq!(cx.update(|cx| view.read(cx).page), Page::Diagnostics, "the sheet stands over the page that the press was made on");
     assert!(cx.update(|cx| view.read(cx).bring_in.is_open()), "and it is open: it lists what it would write and waits for the person");
+    assert!(said(cx, &view).contains("    only: claude\n"), "for that agent alone: {}", said(cx, &view));
     assert!(!agents.join(".claude").exists(), "nothing was written into the home of any agent");
 }
 

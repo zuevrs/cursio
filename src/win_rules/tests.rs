@@ -205,6 +205,7 @@ const MAC_COMPUTER_WORDS: Table = Table {
         ("src/shell.rs", 2, "`unreachable!` says no more than a panic would, and a person is shown none of it; and `open_region` says it only after `!cfg!(target_os = \"macos\")` has sent a PC away with `Pointing at the screen is for the Mac`"),
         ("src/shell/memory_notice.rs", 1, "a line of `window.log` that no person is shown, said only on a Mac (`watch_memory` returns before it everywhere else)"),
         ("src/shell/window_capture_key.rs", 1, "said only after `!cfg!(target_os = \"macos\") && !self.scripted` has sent a PC away with `Window capture is for the Mac`"),
+        ("src/speech.rs", 1, "`DICTATION_OFF` is what a failure of the Mac's own recognizer (`kLSRErrorDomain` 201) is told as: `listen` refuses everywhere else, so no other system is ever given that failure"),
         ("src/thread_states/errors_form.rs", 2, "`CHECK_CLOCK` holds the Mac's words and is the key that `clock_note` gives to `os_words::system_words`, which says what a PC's settings call the clock"),
         ("src/uninstall.rs", 2, "a row that is `on_a_mac_only` and has no place on Windows, and `SWITCH_OFF_BY_HAND`, which chooses by `cfg!(windows)` on its line"),
         ("src/update_check/now.rs", 1, "`CHECK_THE_CLOCK` is said only where `cfg!(target_os = \"macos\")`, for the refusal of a certificate that a Mac's own client gives"),

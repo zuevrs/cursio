@@ -373,6 +373,10 @@ pub fn language_for(setting: &str, keyboard: Option<&str>) -> String {
 #[cfg(test)]
 mod language_tests;
 
+/// What the pill says of each failure that the recognizer gives once the microphone is open, and what none of them does.
+#[cfg(test)]
+mod trouble_tests;
+
 /// A spoken conversation with an agent, apart from dictation: the person's turns by voice, the agent's last reply read aloud. Its surface is wider than what the window takes of it
 /// (the ways to pause, wake and name things that only its own tests and the stand-ins for its devices use), so the build says so for those parts.
 #[cfg_attr(not(test), expect(dead_code, unused_imports, reason = "the conversation's surface is wider than what the window takes of it: the rest is read by its tests"))]

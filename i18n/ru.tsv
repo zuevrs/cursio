@@ -10795,3 +10795,14 @@ This PC has no recognizer that takes free speech in `{language}` without a netwo
 This PC has no recognizer that takes free speech in `{language}` without a network, and Windows online dictation does not have it either	На этом компьютере нет распознавателя, который принимал бы свободную речь на языке `{language}` без сети, и онлайн-диктовка Windows его тоже не знает
 Windows would send your voice in `{language}` to Microsoft to turn it into words, and that is not allowed yet	Ваш голос на языке `{language}` ушёл бы в Microsoft для превращения в слова, но это пока не разрешено
 The microphone is already open for this talk	Микрофон для этого разговора уже открыт
+Speech recognition was interrupted: try again	Распознавание речи прервано: попробуйте ещё раз
+Open keyboard settings	Открыть настройки клавиатуры
+Cursio integration out of date	Интеграция Cursio устарела
+Cursio integration not set up	Интеграция Cursio не настроена
+Set up in your regular Cursio: this window keeps its data apart	Настройте в обычном Cursio: это окно хранит данные отдельно
+Set up {agent}	Настроить: {agent}
+Nothing is written until you press Set up.	Пока вы не нажмёте «Настроить», ничего не записывается.
+Cursio is already in {agent}.	Cursio уже подключён к {agent}.
+Setting up {agent}…	Настраиваем {agent}…
+Cursio is in {agent}.	Cursio подключён к {agent}.
+Cursio could not be put into {agent}: the reason is below.	Cursio не удалось подключить к {agent}: причина ниже.

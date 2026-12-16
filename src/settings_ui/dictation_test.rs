@@ -9,7 +9,7 @@
 //! (this file below it) does what it asks for, with what the Mac gives it (`permissions_page::System`), and draws it.
 
 use super::*;
-use crate::speech::{Access, Ear, Heard, Path, Settings, Sink};
+use crate::speech::{Access, DICTATION_OFF, Ear, Heard, INTERRUPTED, Path, Settings, Sink, Trouble};
 use futures::StreamExt as _;
 use futures::channel::mpsc::unbounded;
 use futures::future::{Either, select};
@@ -89,6 +89,11 @@ pub(super) enum Note {
     Failed(String),
     /// It was ended from outside.
     Stopped(Leave),
+    /// Siri and Dictation are switched off on this Mac. That is no refusal of the microphone or of speech recognition, and nothing in Privacy & Security mends it: the switch is in the Keyboard
+    /// settings, which the card offers, and the next try is the person's own press of `Start`.
+    DictationOff,
+    /// The recognizer was cut off while it listened. Nothing is wrong with what the Mac allows, and another press of `Start` is the try.
+    Interrupted,
 }
 
 /// What is to be done about it.
@@ -241,11 +246,23 @@ impl Test {
                 Vec::new()
             }
             (Heard::Said(words), Phase::Listening | Phase::Finishing) => self.conclude(&words, None),
-            (Heard::Failed(why), Phase::Listening | Phase::Finishing) => self.conclude("", Some(why)),
+            (Heard::Failed(why), Phase::Listening | Phase::Finishing) => self.failed(why),
             // The question was answered: nothing is opened for the answer, so that a person who said yes has the microphone open only by pressing `Start`.
             (Heard::Access(Ok(())), Phase::Asking) => self.end(Some(Note::Allowed)),
             (Heard::Access(Err(why)), Phase::Asking) => self.end(Some(Note::Refused(why))),
             _ => Vec::new(),
+        }
+    }
+
+    /// The recognizer or the microphone could not go on, and said why. Three of the recognizer's reasons are told as what they are (`Trouble`): that nobody said anything is no fault, and ends as
+    /// any end with nothing heard; Dictation that is off, and a recognizer that was cut off, each have a note of their own. Nothing is tried again: the next try is a press of `Start`, in a run
+    /// of its own. What was heard before the failure stays in the field.
+    fn failed(&mut self, why: String) -> Vec<Do> {
+        match Trouble::told(&why) {
+            Trouble::NoSpeech => self.conclude("", None),
+            Trouble::DictationOff => self.end(Some(Note::DictationOff)),
+            Trouble::Interrupted => self.end(Some(Note::Interrupted)),
+            Trouble::Other => self.conclude("", Some(why)),
         }
     }
 
@@ -725,6 +742,17 @@ impl SettingsView {
                 || "dictation-test-start".to_string(),
             ),
         };
+        // Where the Mac says that Dictation is switched off, the way to the switch stands beside `Start`, which is the person's own way to try again: nothing is opened, turned on or tried by itself.
+        let keyboard = (phase == Phase::Idle && test.note() == Some(&Note::DictationOff)).then(|| {
+            let stop = self.stop("dictation-test-keyboard", cx).tab_stop(true);
+            named(
+                widgets::button("dictation-test-keyboard", tr!("Open keyboard settings"), kind, theme)
+                    .track_focus(&stop)
+                    .key_context(controls::stop_context("dictation-test-keyboard"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_pane(crate::screen::KEYBOARD_PANE, cx))),
+                || "dictation-test-keyboard".to_string(),
+            )
+        });
         div()
             .w_full()
             .flex_none()
@@ -737,7 +765,7 @@ impl SettingsView {
                 div().flex_1().min_w(px(120.0)).text_size(px(12.0)).line_height(px(16.0)).text_color(ink).child(said),
                 || "dictation-test-note".to_string(),
             ))
-            .child(div().flex_none().flex().items_center().gap(px(controls::SM)).child(clear).child(main))
+            .child(div().flex_none().flex().items_center().gap(px(controls::SM)).child(clear).children(keyboard).child(main))
     }
 
     /// The words of the line under the field and their ink: what goes on, or how the last test ended, or how macOS stands towards the microphone when nothing else is to be said.
@@ -753,6 +781,8 @@ impl SettingsView {
                 Note::Refused(why) => (why.clone(), theme.danger),
                 Note::Nothing => (tr!("Heard nothing").to_string(), theme.warn),
                 Note::Failed(why) => (why.clone(), theme.danger),
+                Note::DictationOff => (tr!(DICTATION_OFF).to_string(), theme.danger),
+                Note::Interrupted => (tr!(INTERRUPTED).to_string(), theme.warn),
                 Note::Stopped(Leave::Device) => (tr!("Stopped: the microphone changed").to_string(), theme.warn),
                 Note::Stopped(_) => (tr!("Stopped: the language or the place of the voice changed").to_string(), theme.warn),
             },
@@ -783,6 +813,8 @@ impl SettingsView {
             Some(Note::Refused(_)) => "refused",
             Some(Note::Nothing) => "nothing",
             Some(Note::Failed(_)) => "failed",
+            Some(Note::DictationOff) => "dictation-off",
+            Some(Note::Interrupted) => "interrupted",
             Some(Note::Stopped(Leave::Device)) => "device",
             Some(Note::Stopped(_)) => "setting",
         };

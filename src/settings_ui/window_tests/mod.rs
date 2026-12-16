@@ -780,6 +780,8 @@ mod sound_tone_rows;
 mod notify_play;
 // The test of the microphone, the language and the recognizer on the page of Dictation: what it does, and what it never does.
 mod dictation_try;
+// What the same card says and offers for each failure that the recognizer gives once it listens: Dictation that is off, a recognizer that was cut off, no speech.
+mod dictation_trouble;
 // The switch `Key sequence hints` of the Keyboard page (b3178): on until the file says `chain_hints = false`, and a press picks the other end.
 mod chain_hints_row;
 // What the Keyboard page says of a key that the system keeps: told once under the row, with who has it, and still given (b3550).
@@ -1047,6 +1049,8 @@ mod updates_read_again;
 mod diagnostics_resets;
 // The first card of the Diagnostics page lists what is not as it should be, above the checks, with one button for each fault that changes nothing by itself; the report is read before it is copied.
 mod diagnostics_attention;
+// The findings about Cursio's integration with an agent (Hermes with an older block, Codex with no hooks): one phrase each, the sheet of that one agent over the page, and no button where the window keeps its data apart.
+mod diagnostics_integration;
 // The look again at the head of the Diagnostics page.
 mod diagnostics_head;
 mod diagnostics_report;

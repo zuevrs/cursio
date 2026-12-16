@@ -118,6 +118,9 @@ pub(super) struct Diagnostics {
     /// Why the last `Remove old versions` left some of them where they were (the cause, in the words that go after a colon): the line of the adapters says so in place of its own until the button is pressed
     /// again or the page is looked at again.
     pub(super) removal_failed: Option<String>,
+    /// How many times the page was told to look at the computer again: a test is given no look of its own (`diagnostics_look`), so it counts the asking.
+    #[cfg(test)]
+    pub(super) looks: usize,
 }
 
 /// How the count of the folder that Cursio keeps stands: out (it is made in the background), or in.
@@ -331,6 +334,10 @@ impl SettingsView {
         self.diagnostics.nothing.clear();
         self.diagnostics.removal_failed = None;
         self.diagnostics_plugins_changed();
+        #[cfg(test)]
+        {
+            self.diagnostics.looks += 1;
+        }
         if cfg!(test) {
             return;
         }
@@ -357,6 +364,16 @@ impl SettingsView {
             });
         }));
         cx.notify();
+    }
+
+    /// What is not as it should be, as THIS window can act on it: a window that keeps its data apart writes nothing in the folders of an agent, so what the sheet that writes would mend is told in words
+    /// with where to do it, and has no button (`Fault::keep_apart`). Where no fault would open that sheet, the window is not asked what it keeps apart.
+    fn diagnostics_faults(&self, look: &Look) -> Vec<Fault> {
+        let mut found = diagnostics_attention::faults(look, &self.diagnostics.plugins, self.plugins.known);
+        if found.iter().any(|fault| matches!(fault.way, Way::SetUp(_))) && self.setup_places().keeps_apart() {
+            found.iter_mut().for_each(Fault::keep_apart);
+        }
+        found
     }
 
     /// The window's list of plugins is another (`set_plugins`): what the plugin doctor says of each is said again. A report that was opened for a preview stands for the plugins as they were; it is
@@ -497,7 +514,7 @@ impl SettingsView {
         let looking = || Some((tr!(LOOKING).to_string(), Ink::Quiet));
         let (mut sections, mut more) = (Vec::new(), Vec::new());
         // What is not as it should be, first and only while there is something: each with its one line and its one button. The line that mends the session server stands under its row, where the button copies it.
-        let faults = seen.map(|look| diagnostics_attention::faults(look, &self.diagnostics.plugins, self.plugins.known)).unwrap_or_default();
+        let faults = seen.map(|look| self.diagnostics_faults(look)).unwrap_or_default();
         if !faults.is_empty() {
             let mut parts = Vec::new();
             for fault in &faults {
@@ -872,7 +889,7 @@ impl SettingsView {
             doctor::server_line(&look.server).says,
             if self.plugins.known { "known" } else { "unknown" }
         );
-        let faults = diagnostics_attention::faults(look, &self.diagnostics.plugins, self.plugins.known);
+        let faults = self.diagnostics_faults(look);
         if faults.is_empty() {
             out.push_str("  diagnostics attention: none\n");
         }

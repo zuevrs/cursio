@@ -27,6 +27,66 @@ pub enum Heard {
 
 pub type Sink = UnboundedSender<Heard>;
 
+/// What the recognizer says when nothing was said, when its connection broke while it listened, and when Siri and Dictation are switched off on this Mac. They are the words of `Trouble`,
+/// and what `Heard::Failed` carries for these three; any other failure is told in the system's own words.
+const NO_SPEECH: &str = tr_const!("Heard nothing");
+pub const INTERRUPTED: &str = tr_const!("Speech recognition was interrupted: try again");
+pub const DICTATION_OFF: &str = tr_const!("Dictation is off: turn it on in System Settings, Keyboard");
+
+/// What a failure of the recognizer, once it listens, comes to: the three that a window treats each in its own way, and the rest.
+///
+/// macOS names a failure by a domain and a code together, and one code means another thing in another domain, so the pair is read as one and never the code alone. The window is told the
+/// failure in words (`Heard::Failed`), and `told` finds the kind again from the words that `words` made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// No speech was detected (`kAFAssistantErrorDomain` 1110): nobody said anything, which is no fault of the Mac.
+    NoSpeech,
+    /// The recognizer lost its service while it listened (`kAFAssistantErrorDomain` 1107): another press is all that it asks for.
+    Interrupted,
+    /// Siri and Dictation are switched off on this Mac (`kLSRErrorDomain` 201). The switch is in System Settings, Keyboard: what Cursio was allowed (the microphone, speech recognition) does not
+    /// reach it, and nothing here turns it on.
+    DictationOff,
+    /// Any other, which is told in the system's own words.
+    Other,
+}
+
+/// The domains of the failures that `Trouble` knows: the assistant's, which hears and answers, and the language recognizer's, which says whether Siri and Dictation are on.
+const ASSISTANT: &str = "kAFAssistantErrorDomain";
+const LANGUAGE: &str = "kLSRErrorDomain";
+
+impl Trouble {
+    /// What a failure of this domain and this code comes to.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn of(domain: &str, code: i64) -> Trouble {
+        match (domain, code) {
+            (ASSISTANT, 1110) => Trouble::NoSpeech,
+            (ASSISTANT, 1107) => Trouble::Interrupted,
+            (LANGUAGE, 201) => Trouble::DictationOff,
+            _ => Trouble::Other,
+        }
+    }
+
+    /// The words that say it, or none for the kind that the system says itself.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn words(self) -> Option<String> {
+        let key = match self {
+            Trouble::NoSpeech => NO_SPEECH,
+            Trouble::Interrupted => INTERRUPTED,
+            Trouble::DictationOff => DICTATION_OFF,
+            Trouble::Other => return None,
+        };
+        Some(tr!(key).to_string())
+    }
+
+    /// The kind of a failure that was told in words (what `Heard::Failed` carries): the one whose words these are, or `Other`.
+    pub fn told(why: &str) -> Trouble {
+        [Trouble::NoSpeech, Trouble::Interrupted, Trouble::DictationOff]
+            .into_iter()
+            .find(|kind| kind.words().as_deref() == Some(why))
+            .unwrap_or(Trouble::Other)
+    }
+}
+
 pub struct Settings {
     /// A language such as `ru-RU`; empty is the system's. Only the recognizer of macOS reads it.
     #[cfg(target_os = "macos")]
@@ -479,18 +539,10 @@ mod system {
         }
     }
 
-    /// What went wrong, in words for the user.
+    /// What went wrong, in words for the user: ours for the failures that `Trouble` knows (told by domain and code together), the system's own for the rest.
     fn describe(error: &NSError) -> String {
         let domain = error.domain().to_string();
-        match (domain.as_str(), error.code()) {
-            // No speech detected.
-            ("kAFAssistantErrorDomain", 1110) => tr!("Heard nothing").to_string(),
-            // Siri and Dictation are disabled.
-            ("kAFAssistantErrorDomain", 1107) => {
-                tr!("Dictation is off: turn it on in System Settings, Keyboard").to_string()
-            }
-            _ => error.localizedDescription().to_string(),
-        }
+        Trouble::of(&domain, error.code() as i64).words().unwrap_or_else(|| error.localizedDescription().to_string())
     }
 
     /// How loud the sound is, from 0 to 1: the root mean square of the first
@@ -876,6 +928,49 @@ mod tests {
             }
         }
         assert_eq!(words, ["one", "one two"]);
+    }
+
+    /// 1107 is an interrupted recognizer where the assistant says it and nothing of Dictation, and 201 is Dictation that is off where the language recognizer says it and nothing of a connection:
+    /// the same code alone said the wrong thing once, so the pair is what is read.
+    #[test]
+    fn a_failure_is_known_by_its_domain_and_its_code_together() {
+        assert_eq!(Trouble::of("kAFAssistantErrorDomain", 1110), Trouble::NoSpeech);
+        assert_eq!(Trouble::of("kAFAssistantErrorDomain", 1107), Trouble::Interrupted);
+        assert_eq!(Trouble::of("kLSRErrorDomain", 201), Trouble::DictationOff);
+        for (domain, code) in [
+            ("kLSRErrorDomain", 1107),
+            ("kLSRErrorDomain", 1110),
+            ("kAFAssistantErrorDomain", 201),
+            ("kLSRErrorDomain", 202),
+            ("NSCocoaErrorDomain", 201),
+            ("", 1110),
+        ] {
+            assert_eq!(Trouble::of(domain, code), Trouble::Other, "{domain} {code} is none of the three");
+        }
+    }
+
+    /// Three things are told in three sentences of Cursio's own, and the rest in the system's: a failure told as another one sends the person to the wrong place.
+    #[test]
+    fn each_failure_has_words_of_its_own() {
+        let words: Vec<String> = [Trouble::NoSpeech, Trouble::Interrupted, Trouble::DictationOff]
+            .map(|kind| kind.words().expect("a kind that is told in our words"))
+            .into();
+        assert!(words.iter().all(|said| !said.trim().is_empty()), "{words:?}");
+        assert_eq!(words.iter().collect::<std::collections::HashSet<_>>().len(), 3, "three things, three sentences");
+        assert_eq!(Trouble::Other.words(), None, "the rest are told in the system's own words");
+    }
+
+    #[test]
+    fn a_failure_told_in_words_is_known_again_in_each_language_and_other_words_are_not_any_of_them() {
+        for kind in [Trouble::NoSpeech, Trouble::Interrupted, Trouble::DictationOff] {
+            assert_eq!(Trouble::told(&kind.words().unwrap()), kind, "{kind:?}");
+            let _russian = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+            assert_eq!(Trouble::told(&kind.words().unwrap()), kind, "{kind:?}, in Russian");
+        }
+        // What the system itself says of the same failures is not what Cursio says of them.
+        for system in ["Siri and Dictation are disabled", "The operation couldn\u{2019}t be completed", ""] {
+            assert_eq!(Trouble::told(system), Trouble::Other, "{system:?}");
+        }
     }
 
     #[test]

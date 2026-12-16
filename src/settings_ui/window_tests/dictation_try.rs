@@ -14,7 +14,7 @@ use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 /// The Mac, saying `access` of the microphone and listening to a built-in one.
-fn mac(access: Access) -> Rc<RefCell<Fake>> {
+pub(super) fn mac(access: Access) -> Rc<RefCell<Fake>> {
     let fake = Fake::saying(crate::screen::Access::ALL, access, Some(2));
     fake.borrow_mut().input = Some("Built-in Microphone".to_string());
     fake
@@ -22,7 +22,7 @@ fn mac(access: Access) -> Rc<RefCell<Fake>> {
 
 /// The page `Dictation`, opened over a window that was on another page, the Mac being `fake` from the moment the page opens. The window is tall, so that the whole page is in sight and a
 /// press on a button of the card moves nothing.
-fn page(cx: &mut TestAppContext, config: &Config, fake: &Rc<RefCell<Fake>>) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
+pub(super) fn page(cx: &mut TestAppContext, config: &Config, fake: &Rc<RefCell<Fake>>) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let (guard, handle, view) = settings_window(cx, Page::General, config);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -36,7 +36,7 @@ fn page(cx: &mut TestAppContext, config: &Config, fake: &Rc<RefCell<Fake>>) -> (
 }
 
 /// How many things the window told the shell: the test tells it nothing, whatever it hears.
-fn told_to_the_shell(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<Cell<usize>>, gpui_kit::Subscription) {
+pub(super) fn told_to_the_shell(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<Cell<usize>>, gpui_kit::Subscription) {
     let count = Rc::new(Cell::new(0));
     let heard = count.clone();
     let listening = cx.update(|cx| cx.subscribe(view, move |_, _: &SettingsEvent, _| heard.set(heard.get() + 1)));
@@ -44,30 +44,30 @@ fn told_to_the_shell(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (R
 }
 
 /// What the microphone or the recognizer says, into the channel that the page gave the Mac for the run that goes on.
-fn say(cx: &mut TestAppContext, fake: &Rc<RefCell<Fake>>, news: Heard) {
+pub(super) fn say(cx: &mut TestAppContext, fake: &Rc<RefCell<Fake>>, news: Heard) {
     let sink = fake.borrow().sinks.last().cloned().expect("the page gave the Mac a channel");
     sink.unbounded_send(news).expect("the channel of the run that goes on is open");
     cx.run_until_parked();
 }
 
 /// The window says of itself all that it says but the line of the test: what else moved is what the test touched that was not its own.
-fn rest(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> String {
+pub(super) fn rest(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> String {
     said(cx, view).lines().filter(|line| !line.trim_start().starts_with("dictation test:")).collect::<Vec<_>>().join("\n")
 }
 
 /// The line of the test, as a script reads it.
-fn line(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> String {
+pub(super) fn line(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> String {
     said(cx, view).lines().find(|line| line.trim_start().starts_with("dictation test:")).unwrap_or("").trim().to_string()
 }
 
 /// The clock of the test says it is `later` after now.
-fn after(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, later: Duration) {
+pub(super) fn after(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, later: Duration) {
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.test_clock(Instant::now() + later, cx))).expect("the window is open");
     cx.run_until_parked();
 }
 
 /// The window comes back to the front: the system says it was not and then was.
-fn comes_back(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn comes_back(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     let mut away = gpui_kit::VisualTestContext::from_window(handle, cx);
     away.deactivate_window();
     cx.update_window(handle, |_, window, _| window.activate_window()).expect("the window is open");

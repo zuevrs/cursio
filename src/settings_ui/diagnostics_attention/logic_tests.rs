@@ -68,16 +68,57 @@ fn hooks_that_are_missing_or_only_partly_in_go_to_the_sheet_that_asks_first() {
     for hooks in [Is::Open, Is::Some(6, 9), Is::Old] {
         let found = faults(&look_of(vec![(VendorId::Claude, here(hooks.clone()))]), &[], true);
         assert_eq!(found.len(), 1, "{hooks:?}");
-        assert_eq!(found[0].way, Way::SetUp, "{hooks:?}");
+        // MENDED to the new fact: the sheet is the one of THIS agent (`Way::SetUp` names it), not the sheet of every agent.
+        assert_eq!(found[0].way, Way::SetUp(VendorId::Claude), "{hooks:?}");
         assert_eq!((found[0].key.as_str(), found[0].title), ("claude", "Claude Code"));
     }
-    // What the word at the right says is what the doctor's own phrase for the state says, not a second wording.
+    // MENDED to the new fact: what the sheet mends is Cursio's own integration with the agent, said as ONE phrase (what Cursio put in, and not the doctor's own phrase for the hooks or the agent's version), so
+    // the sentence under the name that said it a second time ("partly installed", "an older Cursio's extension") is no part of the finding any more, and a state that is not there at all is another phrase
+    // than one that is out of date.
     let partly = faults(&look_of(vec![(VendorId::Claude, here(Is::Some(6, 9)))]), &[], true);
-    assert_eq!(partly[0].word, Hooks::Stale.phrase(false));
-    assert!(partly[0].says.is_some(), "a state that the word only names has the sentence that tells more");
     let missing = faults(&look_of(vec![(VendorId::Claude, here(Is::Open))]), &[], true);
-    assert_eq!(missing[0].word, Hooks::Missing.phrase(false));
-    assert_eq!(missing[0].says, None, "a word that says it all has no line under it");
+    assert_eq!((partly[0].says.as_deref(), missing[0].says.as_deref()), (None, None), "one finding says it once");
+    assert_ne!(partly[0].word, missing[0].word);
+    for fault in [&partly[0], &missing[0]] {
+        assert!(fault.word.contains("Cursio"), "it names Cursio's integration: {:?}", fault.word);
+    }
+}
+
+#[test]
+fn an_older_block_of_hermes_and_the_missing_hooks_of_codex_are_each_one_finding_for_the_sheet_of_that_one_agent() {
+    let look = look_of(vec![(VendorId::Hermes, here(Is::Old)), (VendorId::Codex, here(Is::Open))]);
+    let found = faults(&look, &[], true);
+    let (hermes, codex) = (found.iter().find(|fault| fault.key == "hermes").expect("Hermes"), found.iter().find(|fault| fault.key == "codex").expect("Codex"));
+    assert_eq!(found.len(), 2);
+    assert_eq!((&hermes.way, &codex.way), (&Way::SetUp(VendorId::Hermes), &Way::SetUp(VendorId::Codex)), "each has the sheet of its own agent");
+    assert_eq!((hermes.says.as_deref(), codex.says.as_deref()), (None, None), "and says one thing, once");
+    assert_ne!(hermes.word, codex.word, "out of date is not the same finding as not set up");
+    for fault in [hermes, codex] {
+        assert!(fault.word.contains("Cursio") && !fault.word.to_lowercase().contains("hermes"), "the integration is what is found, not the agent: {:?}", fault.word);
+    }
+}
+
+#[test]
+fn a_window_that_keeps_its_data_apart_tells_the_finding_in_words_and_drops_only_the_button_that_writes() {
+    let folder = PathBuf::from("/stand-in/agent-folder");
+    let mut set_up = faults(&look_of(vec![(VendorId::Claude, here(Is::Open))]), &[], true).remove(0);
+    let others = [
+        faults(&look_of(vec![(VendorId::Codex, here(Is::Untrusted))]), &[], true).remove(0),
+        faults(&look_of(vec![(VendorId::Claude, Found { folder: Some(folder.clone()), ..here(Is::Trouble("a stray bracket".to_string())) })]), &[], true).remove(0),
+    ];
+    let word = set_up.word.clone();
+    assert!(set_up.has_button());
+    set_up.keep_apart();
+    assert_eq!((set_up.way.clone(), set_up.has_button(), &set_up.word), (Way::Apart, false, &word), "the finding is the same one, and there is no button");
+    assert!(set_up.says.as_deref().is_some_and(|says| says.contains("regular Cursio")), "it says where to do it: {:?}", set_up.says);
+    // A button that only opens a page or a folder writes nothing, so a window that keeps its data apart keeps it.
+    for mut fault in others {
+        let before = fault.clone();
+        fault.keep_apart();
+        assert_eq!(fault, before);
+        assert!(fault.has_button());
+    }
+    assert_eq!(set_up.way_word(), "none");
 }
 
 #[test]
@@ -118,7 +159,8 @@ fn an_agent_has_one_row_and_its_hooks_come_before_its_adapter_and_its_sessions()
     let adapter = AdapterFound { disk: OnDisk::DidNotStart, cached: None };
     let everything = Found { sessions: Some(sessions.clone()), adapter: Some(adapter.clone()), ..here(Is::Some(1, 9)) };
     let found = faults(&look_of(vec![(VendorId::Claude, everything)]), &[], true);
-    assert_eq!((found.len(), &found[0].way), (1, &Way::SetUp), "the hooks, which the sheet puts in");
+    // MENDED to the new fact: the sheet that puts the hooks in is the one of this agent.
+    assert_eq!((found.len(), &found[0].way), (1, &Way::SetUp(VendorId::Claude)), "the hooks, which the sheet puts in");
     let rest = Found { sessions: Some(sessions), adapter: Some(adapter), ..here(Is::Done) };
     let found = faults(&look_of(vec![(VendorId::Claude, rest)]), &[], true);
     assert_eq!((found.len(), &found[0].way), (1, &Way::Agent(VendorId::Claude)), "with the hooks in, the adapter that did not start is the one");

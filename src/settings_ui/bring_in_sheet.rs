@@ -10,6 +10,9 @@
 //! agent said that it wants signing in (`NeedsSignIn`). Only two of the cards can tell a sign-in, so "signed in" can be no more than that. The same files are written whether an agent opens in a
 //! Thread or in the Terminal, for what reads them is the agent.
 //!
+//! A finding on Diagnostics (an agent whose Cursio integration is out of date or not set up) opens the same sheet for that ONE agent (`bring_in_open_one`): it stands over the page that the button is on, lists
+//! that agent alone with the files it would write, writes only on the press, and asks the page to look at the computer again when it is done.
+//!
 //! A window that keeps its data apart from the person's own (`Places::keeps_apart`) refuses: it leaves the folders of the agents as they are.
 
 use super::agents_page::bring_in::{self, Missing, Part, Verdict};
@@ -108,6 +111,8 @@ fn ticked_in(offers: &[Offer]) -> usize {
 pub(super) struct Sheet {
     focus: FocusHandle,
     stage: Stage,
+    /// The one agent that the sheet is for, when a finding on Diagnostics opened it: only that agent is listed, whether or not the Agents page lists it. None for the sheet of every agent that is here.
+    only: Option<welcome::Agent>,
     /// The agents that were here and not known to be signed out when the sheet opened, whether or not they lacked anything: with no offers, whether that is none or all of them being in.
     candidates: Vec<welcome::Agent>,
     /// The agents that lack something, each with what and where.
@@ -192,6 +197,15 @@ impl SettingsView {
 
     /// Opens the sheet: reads what each of those agents lacks and lists it. Nothing is written. A window that keeps its data apart gets the sheet that says it does nothing.
     pub(super) fn bring_in_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.bring_in_open_for(None, window, cx);
+    }
+
+    /// The same sheet for ONE agent, where a finding on Diagnostics asks for it: the page stays where it is, and only that agent's files are read and listed.
+    pub(super) fn bring_in_open_one(&mut self, agent: welcome::Agent, window: &mut Window, cx: &mut Context<Self>) {
+        self.bring_in_open_for(Some(agent), window, cx);
+    }
+
+    fn bring_in_open_for(&mut self, only: Option<welcome::Agent>, window: &mut Window, cx: &mut Context<Self>) {
         if self.bring_in.is_open() || self.leave.is_open() {
             return;
         }
@@ -200,11 +214,15 @@ impl SettingsView {
         #[cfg(test)]
         assert!(places.is_throwaway() || places.keeps_apart(), "a test that opens the sheet that brings Cursio in gives the page a home of its own (`Places::under`)");
         let focus = cx.focus_handle();
-        let mut sheet = Sheet { focus: focus.clone(), stage: Stage::Asking, candidates: Vec::new(), offers: Vec::new(), chosen: Vec::new(), verdicts: Vec::new(), task: None };
+        let mut sheet = Sheet { focus: focus.clone(), stage: Stage::Asking, only, candidates: Vec::new(), offers: Vec::new(), chosen: Vec::new(), verdicts: Vec::new(), task: None };
         if places.keeps_apart() {
             sheet.stage = Stage::Refused;
         } else {
-            let here = self.bring_in_candidates();
+            // The agent of a finding is the one that the person pressed it for, and is listed whatever the list of the Agents page says of it.
+            let here = match only {
+                Some(agent) => vec![(agent, false)],
+                None => self.bring_in_candidates(),
+            };
             sheet.candidates = here.iter().map(|(agent, _)| *agent).collect();
             // An agent that has all of it already is not offered: it is told neither to be written to nor to be left alone, and when every agent is like that the sheet says so.
             sheet.offers = bring_in::list(&places, &sheet.candidates)
@@ -285,8 +303,12 @@ impl SettingsView {
         let Some(sheet) = self.bring_in.sheet.as_mut().filter(|sheet| sheet.stage == Stage::Running) else { return };
         sheet.stage = Stage::Done;
         sheet.task = None;
-        // The rows of the Agents page say how each agent stands from its files: they are read again.
+        // The rows of the Agents page say how each agent stands from its files: they are read again. So is the computer, where the sheet stands over Diagnostics, so that its finding is gone where the files
+        // are in place and stands where they are not.
         self.catalogue_ask_health(cx);
+        if self.page == Page::Diagnostics {
+            self.diagnostics_look(cx);
+        }
         cx.notify();
     }
 
@@ -329,6 +351,9 @@ impl SettingsView {
         let Some(sheet) = self.bring_in.sheet.as_ref() else { return String::new() };
         // The words of the dump are the names of what the sheet holds, in lower case (`asking`, `done`), so that a script and a test read one name for one thing.
         let mut out = format!("  bring-in sheet: {:?}\n", sheet.stage).to_lowercase();
+        if let Some(agent) = sheet.only {
+            out.push_str(&format!("    only: {}\n", agent.spec().key));
+        }
         for offer in &sheet.offers {
             let key = offer.missing.agent.spec().key;
             let parts = offer.missing.parts.iter().map(Part::line).collect::<Vec<_>>().join("; ");
@@ -381,8 +406,9 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// An agent that lacks something: its tick, its name, and under it each thing that would be written and the place of it. An agent that cannot be written to says why, and has no tick.
-    fn bring_in_offer(&self, offer: &Offer, cx: &mut Context<Self>) -> AnyElement {
+    /// An agent that lacks something: its tick, its name, and under it each thing that would be written and the place of it. An agent that cannot be written to says why, and has no tick; neither has the
+    /// one agent of a sheet that a finding opened (`alone`): Cancel is its way out, and there is no other agent to leave out.
+    fn bring_in_offer(&self, offer: &Offer, alone: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let agent = offer.missing.agent;
         let key = agent.spec().key;
@@ -395,7 +421,7 @@ impl SettingsView {
             vec![anatomy::sub(theme.warn).child(SharedString::from(tr_f!("left alone: {why}", why = why)))]
         };
         let words = div().min_w_0().flex_1().child(anatomy::fact(anatomy::label(&theme, agent.title()), div().flex().flex_col().children(lines)));
-        let tick = offer.missing.writes().then(|| {
+        let tick = (offer.missing.writes() && !alone).then(|| {
             let name = format!("bring-in-tick-{key}");
             self.switched(
                 SharedString::from(name.clone()).into(),
@@ -454,6 +480,8 @@ impl SettingsView {
     /// The card of the sheet: its head, what it says and shows, and its foot.
     fn bring_in_body(&self, sheet: &Sheet, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
+        // The sheet of every agent that is here, or of the one agent that a finding on Diagnostics opened it for: what it says is about that one agent, and it has no way out to the sheet of all of them.
+        let only = sheet.only.map(welcome::Agent::title);
         let say = |ink: Hsla, text: &str| anatomy::sub(ink).child(SharedString::from(text.to_string()));
         let mut subs: Vec<Div> = Vec::new();
         let mut middle: Vec<AnyElement> = Vec::new();
@@ -465,46 +493,67 @@ impl SettingsView {
                 buttons.push(close(self, tr!("Close"), cx));
             }
             Stage::Asking if sheet.offers.is_empty() => {
-                let words = if sheet.candidates.is_empty() {
-                    tr!("No agent that is here and not signed out was found.")
-                } else {
-                    tr!("Cursio is already in every agent that is here.")
+                let words = match only {
+                    Some(agent) => tr_f!("Cursio is already in {agent}.", agent = agent),
+                    None if sheet.candidates.is_empty() => tr!("No agent that is here and not signed out was found.").to_string(),
+                    None => tr!("Cursio is already in every agent that is here.").to_string(),
                 };
-                subs.push(say(theme.text_dim, words));
-                middle.push(self.bring_in_way_out_line(cx));
+                subs.push(say(theme.text_dim, &words));
+                if only.is_none() {
+                    middle.push(self.bring_in_way_out_line(cx));
+                }
                 buttons.push(close(self, tr!("Close"), cx));
             }
             Stage::Asking => {
-                subs.push(say(theme.text_dim, tr!("Untick an agent to leave it out. Nothing is written until you press Set up.")));
-                middle.extend(sheet.offers.iter().map(|offer| self.bring_in_offer(offer, cx)));
+                let nothing_yet = if only.is_some() { tr!("Nothing is written until you press Set up.") } else { tr!("Untick an agent to leave it out. Nothing is written until you press Set up.") };
+                subs.push(say(theme.text_dim, nothing_yet));
+                middle.extend(sheet.offers.iter().map(|offer| self.bring_in_offer(offer, only.is_some(), cx)));
                 // The note at the start of a session is a setting of Cursio's own that the press turns on, as the Set up of a row does: it is said among what is written, so that nothing is.
                 if !self.config.tell_agents && sheet.offers.iter().any(|offer| offer.ticked && offer.missing.writes() && bring_in::gives_the_note(offer.missing.agent)) {
                     middle.push(named(say(theme.text_dim, tr!("Also turns on Start note.")), || "bring-in-note".to_string()).into_any_element());
                 }
-                middle.push(self.bring_in_way_out_line(cx));
+                if only.is_none() {
+                    middle.push(self.bring_in_way_out_line(cx));
+                }
                 buttons.push(self.bring_in_button("bring-in-cancel", tr!("Cancel"), Kind::Quiet, true, cx, |this, window, cx| this.bring_in_close(window, cx)));
-                // The main button waits for its form: it is the filled one while an agent is ticked, and it says how many it sets up.
+                // The main button waits for its form: it is the filled one while an agent is ticked, and it says how many it sets up (the sheet of one agent says no number).
                 let ready = sheet.ready();
-                buttons.push(self.bring_in_button("bring-in-go", go_words(sheet.ticked()), if ready { Kind::Primary } else { Kind::Secondary }, ready, cx, |this, _, cx| this.bring_in_start(cx)));
+                let go = if only.is_some() { tr!("Set up").to_string() } else { go_words(sheet.ticked()) };
+                buttons.push(self.bring_in_button("bring-in-go", go, if ready { Kind::Primary } else { Kind::Secondary }, ready, cx, |this, _, cx| this.bring_in_start(cx)));
             }
             Stage::Running => {
-                subs.push(say(theme.text_dim, tr!("Setting up your agents\u{2026}")));
+                let words = match only {
+                    Some(agent) => tr_f!("Setting up {agent}\u{2026}", agent = agent),
+                    None => tr!("Setting up your agents\u{2026}").to_string(),
+                };
+                subs.push(say(theme.text_dim, &words));
                 middle.extend(self.bring_in_steps(sheet));
             }
             Stage::Done => {
                 let (all, with) = (sheet.verdicts.len(), sheet.verdicts.iter().filter(|verdict| verdict.why.is_none()).count());
-                subs.push(say(if with == all { theme.ok } else { theme.danger }, &in_words(with, all)));
+                let words = match only {
+                    Some(agent) if with == all => tr_f!("Cursio is in {agent}.", agent = agent),
+                    Some(agent) => tr_f!("Cursio could not be put into {agent}: the reason is below.", agent = agent),
+                    None => in_words(with, all),
+                };
+                subs.push(say(if with == all { theme.ok } else { theme.danger }, &words));
                 middle.extend(self.bring_in_steps(sheet));
-                middle.push(self.bring_in_way_out_line(cx));
+                if only.is_none() {
+                    middle.push(self.bring_in_way_out_line(cx));
+                }
                 buttons.push(close(self, tr!("Done"), cx));
             }
         }
+        let title = match only {
+            Some(agent) => tr_f!("Set up {agent}", agent = agent),
+            None => tr!(SHEET_TITLE).to_string(),
+        };
         // The head and the foot keep their places and the middle scrolls: a list of agents is taller than the card in the least window the settings are made at.
         anatomy::sheet_frame(&theme)
             .min_h_0()
             .gap(px(controls::MD))
             .p(px(anatomy::SHEET_PAD))
-            .child(anatomy::head(&theme, tr!(SHEET_TITLE), subs).flex_none())
+            .child(anatomy::head(&theme, title, subs).flex_none())
             .children((!middle.is_empty()).then(|| {
                 named(
                     div().id("bring-in-scroll").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(anatomy::GAP)).children(middle),

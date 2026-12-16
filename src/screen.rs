@@ -1390,6 +1390,8 @@ pub const FILES_AND_FOLDERS_PANE: &str = "x-apple.systempreferences:com.apple.pr
 pub const NOTIFICATIONS_PANE: &str = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
 /// The pane of the Sound settings, where the Mac chooses the input that Dictation listens to (the row `Input device` of Dictation opens it).
 pub const SOUND_PANE: &str = "x-apple.systempreferences:com.apple.Sound-Settings.extension";
+/// The pane of the Keyboard settings, where Dictation is switched on and off (the test of Dictation opens it when the Mac says that Siri and Dictation are disabled).
+pub const KEYBOARD_PANE: &str = "x-apple.systempreferences:com.apple.Keyboard-Settings.extension";
 
 impl Access {
     /// Nothing is missing.
