@@ -41,11 +41,12 @@ pub(super) struct Held {
 
 impl Held {
     /// What a `session/update` of this kind is, as the words of a plan see it: a thing that draws something ends their row, and what only says how
-    /// things are (a count of tokens, a setting, the commands the agent has) draws nothing and leaves it.
+    /// things are (a count of tokens, a setting, the commands the agent has) draws nothing and leaves it. A removal is one of those until it is known
+    /// whether it is ignored (`Transcript::document_removed`).
     pub(super) fn after(&mut self, kind: Option<&str>) {
         let quiet = matches!(
             kind,
-            Some("plan_update" | "usage_update" | "config_option_update" | "current_mode_update" | "available_commands_update" | "session_info_update")
+            Some("plan_update" | "plan_removed" | "usage_update" | "config_option_update" | "current_mode_update" | "available_commands_update" | "session_info_update")
         );
         if !quiet {
             self.open = false;
@@ -229,6 +230,11 @@ impl Transcript {
     /// same words may be told again as a new plan. Returns whether it was.
     pub(super) fn document_removed(&mut self, id: Option<&str>) -> bool {
         let Some(words) = self.document.forget(id) else {
+            // A removal that is not ignored tells the window an empty list, which is a row of its own after the words of a plan, whether or not the Thread had a
+            // card of steps to take away. One that is ignored (a helper's list, or a plan that the Thread has no list of) tells it nothing, and their row stands.
+            if !(is_helpers_plan(id) || self.is_unknown_plan(id)) {
+                self.document.close();
+            }
             return false;
         };
         // What the agent said as its plan is not its answer any more.

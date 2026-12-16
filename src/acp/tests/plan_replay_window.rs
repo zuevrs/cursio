@@ -73,3 +73,13 @@ fn a_plan_that_is_what_is_left_of_the_one_before_it_is_drawn_after_a_call_in_bot
     let after = "1. one\n2. two\n";
     leaves(&[plan("plan-mode", before), read(), plan("plan-mode", after)], &[before.trim_end(), after.trim_end()]);
 }
+
+#[test]
+fn the_removal_of_a_helpers_list_leaves_the_message_of_a_plan_whole_in_both() {
+    leaves(&[plan("p", ONE), removed("plan:toolu_1"), plan("p", TWO)], &[TWO.trim_end()]);
+}
+
+#[test]
+fn a_removal_that_the_window_is_told_of_ends_the_message_of_a_plan_in_both() {
+    leaves(&[plan("p", ONE), removed("nobody"), plan("p", TWO)], &[ONE.trim_end(), TWO.trim_end()]);
+}

@@ -487,3 +487,42 @@ fn a_plan_that_is_what_is_left_once_its_first_lines_were_cut_away_is_drawn() {
     });
     assert_eq!(rows, [before.trim_end(), after.trim_end()]);
 }
+
+// ---- a removal of a plan
+
+#[test]
+fn a_removal_that_the_thread_ignores_leaves_the_message_of_a_plan_open() {
+    // The list of a helper is not the Thread's: a window is told nothing of its removal.
+    let rows = both(|thread| {
+        thread.hears(plan("p", ONE)).hears(removed("plan:toolu_1")).hears(plan("p", TWO));
+    });
+    assert_eq!(rows, [TWO.trim_end()]);
+    // A removal for a plan that the Thread has no list of, where it has one with another id, is ignored as well.
+    let rows = both(|thread| {
+        thread.hears(steps("plan", &[("one", "pending")])).hears(plan("plan-mode", ONE)).hears(removed("other")).hears(plan("plan-mode", TWO));
+    });
+    assert_eq!(rows, [TWO.trim_end()]);
+}
+
+#[test]
+fn a_removal_that_a_window_is_told_of_ends_the_message_of_a_plan_whether_or_not_there_was_a_card_to_take() {
+    // A removal that is not ignored tells the window an empty list, and that is a row of its own between the plan and what comes after it.
+    for ended in [removed("nobody"), removed_nothing()] {
+        let rows = both(|thread| {
+            thread.hears(plan("p", ONE)).hears(ended.clone()).hears(plan("p", TWO));
+        });
+        assert_eq!(rows, [ONE.trim_end(), TWO.trim_end()], "{ended}");
+    }
+    let rows = both(|thread| {
+        thread.hears(steps("plan", &[("one", "pending")])).hears(plan("plan-mode", ONE)).hears(removed("plan")).hears(plan("plan-mode", TWO));
+    });
+    assert_eq!(rows, [ONE.trim_end(), TWO.trim_end()]);
+}
+
+#[test]
+fn the_removal_of_the_plan_that_was_drawn_as_a_document_ends_its_message() {
+    let rows = both(|thread| {
+        thread.hears(plan("p", ONE)).hears(removed("p")).hears(plan("p", TWO));
+    });
+    assert_eq!(rows, [ONE.trim_end(), TWO.trim_end()]);
+}
