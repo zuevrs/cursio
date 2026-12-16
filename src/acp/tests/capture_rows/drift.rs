@@ -261,8 +261,14 @@ fn a_report_of_how_things_stand_told_twice_makes_no_row_more_in_any_recording() 
 
 // ---- words told in other pieces
 
+/// Whether the words open in a bracket: the engine reads a line of that form as the program's own and no part of what the agent says (Gemini CLI says a change of its mode as the one piece
+/// `[MODE_UPDATE] plan`, and a thought of one bracketed line is a status that is kept quietly), which it can do only of the piece that says all of it.
+fn is_read_whole(words: &str) -> bool {
+    words.trim_start().starts_with('[')
+}
+
 /// Each piece of what the agent says or thinks, cut in two where its middle is: a stream of words has no fixed place to be cut at. A piece that carries a note of its own, a picture or
-/// a link is left whole: what is made of it is made of the piece (`separated` tells a picture from the words about it).
+/// a link is left whole: what is made of it is made of the piece (`separated` tells a picture from the words about it). So are the words that the engine reads whole (`is_read_whole`).
 fn in_pieces(step: &Step, _: &Recording) -> Vec<Step> {
     let Step::Agent(line) = step else { return vec![kept(step)] };
     if !update_of(line, &["agent_message_chunk", "agent_thought_chunk"]) {
@@ -270,7 +276,10 @@ fn in_pieces(step: &Step, _: &Recording) -> Vec<Step> {
     }
     let content = &line["params"]["update"]["content"];
     let plain = content["type"] == "text" && content.as_object().is_some_and(|fields| fields.len() == 2);
-    let Some(words) = content["text"].as_str().filter(|words| plain && words.chars().count() >= 2 && !words.contains("![") && !words.contains("file://")) else {
+    let Some(words) = content["text"]
+        .as_str()
+        .filter(|words| plain && words.chars().count() >= 2 && !words.contains("![") && !words.contains("file://") && !is_read_whole(words))
+    else {
         return vec![kept(step)];
     };
     let cut = words.char_indices().nth(words.chars().count() / 2).map_or(0, |(at, _)| at);
