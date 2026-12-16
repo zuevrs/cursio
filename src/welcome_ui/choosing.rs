@@ -4,7 +4,7 @@
 //! which sets nothing up, is the way out. Only the card of the first run asks (`first_run`): the card that the menu opens again keeps its one switch for every agent that is here.
 //!
 //! What Continue would change is read BEFORE the press from the dry runs of the writers (`refresh_plan`, `welcome::choice::changes`), and only when something it depends on moves (the
-//! choice, the switch, the rows): the dry runs read the agent's files, and a frame must not. `changes_part` says it in plain words, in the body under the marks, from the same plan that the press
+//! choice, the switch, the rows): the dry runs read the agent's files, and a frame must not. The review (`steps::changes_for`) says it in plain words, from the same plan that the press
 //! writes by, so that the card never does something it did not say, and never says what it does not do.
 
 use super::*;
@@ -49,7 +49,29 @@ pub(super) struct ChangeLine {
 fn said_plainly(line: &str, title: &str) -> String {
     let line = line.strip_prefix(title).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(line);
     let line = line.strip_suffix(" (nothing was written)").or_else(|| line.strip_suffix(" (nothing was removed)")).unwrap_or(line);
-    line.strip_prefix("would ").unwrap_or(line).to_string()
+    let line = line.strip_prefix("would ").unwrap_or(line);
+    in_words(line).unwrap_or_else(|| line.to_string())
+}
+
+/// The shapes that a dry run says of a file it would change (`install::Done::says`), in the window's language: how many lines the file has now and after, or that it is as wanted. The
+/// English is what the writer says. Any other line of a writer is kept as the writer says it.
+pub(super) fn in_words(line: &str) -> Option<String> {
+    let rest = line.strip_prefix("change ")?;
+    if let Some(path) = rest.strip_suffix(": nothing, it is as wanted") {
+        return Some(tr_f!("change {path}: nothing, it is as wanted", path = path));
+    }
+    let (path, counts) = rest.rsplit_once(": ")?;
+    let (before, after) = counts.split_once(" become ").or_else(|| counts.split_once(" becomes "))?;
+    let (before, unit) = before.split_once(' ')?;
+    if !matches!(unit, "line" | "lines") {
+        return None;
+    }
+    let (before, after): (usize, usize) = (before.parse().ok()?, after.parse().ok()?);
+    Some(if before == 1 {
+        tr_f!("change {path}: 1 line becomes {to}", path = path, to = after)
+    } else {
+        tr_f!("change {path}: {before} lines become {to}", path = path, before = before, to = after)
+    })
 }
 
 /// What Continue would change for one agent, one line for each thing and the folders it makes in one: the places as a person says them (`~` for the home folder), in the order they are
@@ -225,45 +247,29 @@ impl WelcomeView {
         }
     }
 
-    /// The part of the body that says, before Continue is pressed, what it will change for the chosen agent: a header and a line for each change, in the colours of the card (a fault is
-    /// red). None unless an agent that can be set up is chosen.
-    pub(super) fn changes_part(&self) -> Option<AnyElement> {
-        let Under::Served(agent) = self.under() else { return None };
-        let theme = self.theme;
-        let (header, lines) = self.changes_said(agent);
-        let list = div()
-            .flex_none()
-            .pt(px(self.gap(8.0, 14.0)))
-            .flex()
-            .flex_col()
-            .gap(px(2.0))
-            .child(
-                div()
-                    .text_size(px(13.0))
-                    .line_height(px(18.0))
-                    .font_weight(gpui_kit::FontWeight::MEDIUM)
-                    .text_color(theme.text)
-                    .child(no_widow(&header)),
-            )
-            .children(lines.into_iter().map(|line| {
-                div()
-                    .pl(px(10.0))
-                    .text_size(px(12.5))
-                    .line_height(px(17.0))
-                    .text_color(if line.bad { theme.danger } else { theme.text_dim })
-                    .child(SharedString::from(line.text))
-            }));
-        Some(named(list, || "welcome-changes".to_string()).into_any_element())
-    }
-
     /// What the card says under the marks when the chosen agent is not here: that, and where Settings, Agents shows how to get it (`plan::install_way`).
     pub(super) fn not_here_marked(agent: Agent) -> String {
-        format!("{}: {}", tr_f!("{name} is not installed", name = agent.title()), plan::install_way())
+        format!("{}: {}", tr_f!("{name} is not installed", name = agent.title()), plan::install_way_of_chosen())
     }
 
-    /// What the card says under the line that the chosen agent is not here: what Continue does meanwhile.
+    /// What the card says under the line that the chosen agent is not here: what can be done meanwhile, and what has to be so before its Thread opens.
     pub(super) fn not_here_said() -> &'static str {
-        tr!("Continue goes on once it is here.")
+        tr!("You can choose a folder now. It has to be here before the Thread opens.")
+    }
+
+    /// What the card says under the marks when the chosen agent can be set up: how it stands, in words. An agent that is only found has said nothing of its sign-in, and says so.
+    pub(super) fn ready_line(&self, agent: Agent) -> String {
+        let found = self.rows.iter().find(|row| row.agent == agent).is_some_and(|row| Dot::of_row(row) == Dot::Found);
+        if found {
+            tr_f!("{name} is installed. Cursio cannot see whether it is signed in.", name = agent.title())
+        } else {
+            tr_f!("{name} is installed and signed in.", name = agent.title())
+        }
+    }
+
+    /// What the card says under that line: what comes next.
+    pub(super) fn next_said() -> &'static str {
+        tr!("Next: choose a folder.")
     }
 
     /// What the card says under the marks when nobody is chosen and some agent here can be.
@@ -273,7 +279,7 @@ impl WelcomeView {
 
     /// The second sentence of the same: what a person who goes on without choosing finds.
     pub(super) fn pick_said() -> &'static str {
-        tr!("Nothing is changed until you do.")
+        tr!("Nothing is changed until the last step.")
     }
 
     /// What `describe` says of the choice and of what stands under the marks, for tests and scripts.
@@ -300,15 +306,17 @@ impl WelcomeView {
                 out.push_str(&format!("  line: {}\n", pointer::plain(&Self::not_here_marked(agent))));
                 out.push_str(&format!("  said: {}\n", Self::not_here_said()));
             }
-            Under::NeedsSignIn(agent) => out.push_str(&format!("  line: {}\n", plan::sign_in_line_of(&[agent]))),
-            Under::Everyone | Under::Broken(_) | Under::Nothing => {}
-            Under::Served(agent) => {
-                let (header, lines) = self.changes_said(agent);
-                out.push_str(&format!("  changes: {header}\n"));
-                for line in lines {
-                    out.push_str(&format!("  {}: {}\n", if line.bad { "fails" } else { "will" }, line.text));
-                }
+            Under::NeedsSignIn(agent) => {
+                out.push_str(&format!("  line: {}\n", plan::sign_in_line_of(&[agent])));
+                out.push_str(&format!("  said: {}\n", Self::next_said()));
             }
+            Under::Everyone | Under::Broken(_) | Under::Nothing => {}
+            // The first step says how the agent stands and what comes next; a card that is not the three steps says what its switch says.
+            Under::Served(agent) if self.wizard() => {
+                out.push_str(&format!("  line: {}\n", self.ready_line(agent)));
+                out.push_str(&format!("  said: {}\n", Self::next_said()));
+            }
+            Under::Served(_) => {}
         }
     }
 }

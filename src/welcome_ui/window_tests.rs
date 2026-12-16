@@ -160,6 +160,7 @@ mod legend;
 mod agents_link;
 mod look_again;
 mod press_before_look;
+mod three_steps;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
@@ -167,7 +168,6 @@ enum Heard {
     Done,
     Continued { told: Option<String>, note: bool },
     Started { folder: PathBuf, agent: Option<Agent>, told: Option<String>, note: bool },
-    FirstThread { agent: Agent, told: Option<String>, note: bool },
     Agents,
 }
 
@@ -180,7 +180,6 @@ fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Ve
                 WelcomeEvent::Done => Heard::Done,
                 WelcomeEvent::Continued { told, note } => Heard::Continued { told: told.clone(), note: *note },
                 WelcomeEvent::Started { folder, agent, told, note } => Heard::Started { folder: folder.clone(), agent: *agent, told: told.clone(), note: *note },
-                WelcomeEvent::FirstThread { agent, told, note } => Heard::FirstThread { agent: *agent, told: told.clone(), note: *note },
                 WelcomeEvent::Agents => Heard::Agents,
             });
         })

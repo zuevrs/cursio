@@ -22,8 +22,12 @@ fn the_card_looks_again_when_an_agent_is_not_here_nothing_is_being_asked_and_the
         ("the last look was much later than the least", &some_away, false, long * 100, true),
     ];
     for (state, rows, asking, since, again) in table {
-        assert_eq!(worth_another_look(rows, asking, since), again, "{state}");
+        assert_eq!(worth_another_look(rows, asking, since, false), again, "{state}");
     }
+    // The chosen agent that is here and has to be seen again (it was signed out, or could not be run) is looked at on coming back, whatever the other rows say; the rest of the rule holds for it too.
+    assert!(worth_another_look(&all_here, false, long, true), "the chosen agent is seen again though every agent is here");
+    assert!(!worth_another_look(&all_here, true, long, true), "not while the programs are being asked");
+    assert!(!worth_another_look(&all_here, false, short, true), "not a moment after the last look");
 }
 
 /// What a look at the Mac changes in the rows: only an agent that was not here and is.

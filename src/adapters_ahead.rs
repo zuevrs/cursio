@@ -305,6 +305,13 @@ pub fn on_in(config: &config::Config) -> Vec<&'static str> {
     known().into_iter().filter(|adapter| is_on(config, adapter)).map(|adapter| adapter.name).collect()
 }
 
+/// What a window asks to be put on the computer as it starts: none at all on the first launch, and the agents that are on on every later one. The first launch asks for nothing, and does not
+/// even tidy the adapters that are there: the welcome has not been read, nobody has said which agent is theirs or confirmed what the first run may do, and an adapter fetched now would be a
+/// download that nobody agreed to (one that stays when the person skips the welcome). The agent that is chosen there is fetched when the person confirms it.
+pub fn startup_set(config: &config::Config, welcome_read: bool) -> Option<Vec<&'static str>> {
+    welcome_read.then(|| on_in(config))
+}
+
 #[cfg(test)]
 #[path = "adapters_ahead_tests.rs"]
 mod tests;

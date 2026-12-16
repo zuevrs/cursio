@@ -31,7 +31,7 @@ pub const TITLE: &str = tr_const!("Pick a folder to start in");
 pub const LINE: &str = tr_const!("Folders your agents have worked in, newest first.");
 
 /// What a page with no rows says: a clean machine has no history to name, and the way on is the system's dialog, or none.
-pub const NONE: &str = tr_const!("No folders yet. Choose one, or start without.");
+pub const NONE: &str = tr_const!("No folders yet. Choose the one to start in.");
 
 /// The row after the folders: the system's own dialog for any other folder.
 pub const OTHER: &str = tr_const!("Choose another folder\u{2026}");
@@ -41,7 +41,10 @@ pub const FIRST: &str = tr_const!("Choose a folder\u{2026}");
 
 /// The foot of the page: leave it as the first screen alone would have, or start in the ticked folder.
 pub const SKIP: &str = tr_const!("Skip");
-pub const START: &str = tr_const!("Start");
+pub const CHOOSE: &str = tr_const!("Choose");
+
+/// The first Thread of the person's own choice has no agent's mark and no age: the row says that the folder was chosen by hand.
+pub const BY_HAND: &str = tr_const!("Chosen by you");
 
 /// One row of the page: a folder and the agent that worked in it last.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,16 +55,30 @@ pub struct Folder {
     pub name: String,
     /// Its path as it is said to a person: the home folder is `~`.
     pub shown: String,
-    /// The agent whose session was the newest there: its mark is the row's.
-    pub agent: Product,
-    /// How long ago that session was last written to, as `elapsed::ago_at` says it, in the language of the window.
+    /// The agent whose session was the newest there: its mark is the row's. None for a folder that the person gave with the system's dialog: no history says an agent worked there.
+    pub agent: Option<Product>,
+    /// How long ago that session was last written to, as `elapsed::ago_at` says it, in the language of the window. Empty for a folder given by hand.
     pub ago: String,
 }
 
 impl Folder {
-    /// What a screen reader says of the row: the folder, where it is, the agent, and how long ago.
+    /// What a screen reader says of the row: the folder, where it is, the agent, and how long ago; for a folder given by hand, that it was chosen by the person.
     pub fn spoken(&self) -> String {
-        format!("{}, {}, {}, {}", self.name, self.shown, self.agent.name(), self.ago)
+        match self.agent {
+            Some(agent) => format!("{}, {}, {}, {}", self.name, self.shown, agent.name(), self.ago),
+            None => format!("{}, {}, {}", self.name, self.shown, tr!(BY_HAND)),
+        }
+    }
+
+    /// The row of a folder that the person chose with the system's dialog.
+    pub fn by_hand(path: &Path, home: Option<&Path>) -> Folder {
+        Folder {
+            name: plain(&crate::projects::name_of(path)),
+            shown: plain(&crate::projects::shown(path, home)),
+            path: path.to_path_buf(),
+            agent: None,
+            ago: String::new(),
+        }
     }
 }
 
@@ -113,7 +130,7 @@ pub fn rows(
             name: plain(&crate::projects::name_of(&path)),
             shown: plain(&crate::projects::shown(&path, home)),
             path,
-            agent: one.product,
+            agent: Some(one.product),
             ago: crate::elapsed::ago_at(now, one.at),
         });
         if out.len() == MOST {
@@ -165,6 +182,18 @@ impl Pick {
         &self.rows
     }
 
+    /// The page with a folder that the person gave by hand on it, ticked: at its top, where the newest is, and in place of an earlier one given by hand. A folder that is on the page already
+    /// is ticked where it stands, and none is added twice.
+    pub fn with_chosen(page: Option<Pick>, chosen: Folder) -> Pick {
+        let mut rows = page.map(|page| page.rows).unwrap_or_default();
+        if let Some(at) = rows.iter().position(|row| row.path == chosen.path) {
+            return Pick { rows, ticked: at };
+        }
+        rows.retain(|row| row.agent.is_some());
+        rows.insert(0, chosen);
+        Pick { rows, ticked: 0 }
+    }
+
     /// The place of the ticked row.
     pub fn ticked(&self) -> usize {
         self.ticked
@@ -211,6 +240,10 @@ impl Pick {
 #[cfg(test)]
 #[path = "folders/text_folding_tests.rs"]
 mod text_folding_tests;
+
+#[cfg(test)]
+#[path = "folders/by_hand_tests.rs"]
+mod by_hand_tests;
 
 #[cfg(test)]
 mod tests {
@@ -280,10 +313,10 @@ mod tests {
         let list = [past(Product::Claude, "/work/app", 7_200, "a", now), past(Product::Codex, "/work/app", 600, "b", now)];
         let folders = rows_of(&list, now);
         assert_eq!(folders.len(), 1);
-        assert_eq!((folders[0].agent, folders[0].ago.as_str()), (Product::Codex, "10m ago"));
+        assert_eq!((folders[0].agent, folders[0].ago.as_str()), (Some(Product::Codex), "10m ago"));
         // The same the other way about in the list: it is the time and not the place in the list that says which is the newer.
         let reversed = [list[1].clone(), list[0].clone()];
-        assert_eq!(rows_of(&reversed, now)[0].agent, Product::Codex);
+        assert_eq!(rows_of(&reversed, now)[0].agent, Some(Product::Codex));
     }
 
     #[test]
@@ -340,7 +373,7 @@ mod tests {
         let folders = rows(&list, now, Some(home().as_path()), |_| true, of, as_spelled);
         // The two worktrees and the project itself are one row, with the mark and the time of the newest of them.
         assert_eq!(names(&folders), ["app", "lib"]);
-        assert_eq!((folders[0].path.as_path(), folders[0].shown.as_str(), folders[0].agent, folders[0].ago.as_str()), (project.as_path(), "~/work/app", Product::Claude, "10m ago"));
+        assert_eq!((folders[0].path.as_path(), folders[0].shown.as_str(), folders[0].agent, folders[0].ago.as_str()), (project.as_path(), "~/work/app", Some(Product::Claude), "10m ago"));
     }
 
     #[test]
@@ -371,7 +404,7 @@ mod tests {
             past(Product::Omp, base.join("deleted").to_str().unwrap(), 50, "t", now),
         ];
         let folders = rows(&list, now, Some(&home), Path::is_dir, |dir| project_of_worktree(dir, Some(&home)), real_spelling);
-        assert_eq!(folders.iter().map(|row| (row.path.clone(), row.agent)).collect::<Vec<_>>(), [(base.join("main"), Product::Claude), (base.join("plain"), Product::Pi)]);
+        assert_eq!(folders.iter().map(|row| (row.path.clone(), row.agent)).collect::<Vec<_>>(), [(base.join("main"), Some(Product::Claude)), (base.join("plain"), Some(Product::Pi))]);
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -391,11 +424,11 @@ mod tests {
         ];
         let folders = rows(&list, now, Some(home().as_path()), |_| true, |_| None, real);
         assert_eq!(names(&folders), ["twin", "alpha"]);
-        assert_eq!((folders[0].path.as_path(), folders[0].agent, folders[0].ago.as_str()), (Path::new(&whole("/tmp/twin")), Product::Codex, "1h ago"));
+        assert_eq!((folders[0].path.as_path(), folders[0].agent, folders[0].ago.as_str()), (Path::new(&whole("/tmp/twin")), Some(Product::Codex), "1h ago"));
         // It is the newer session's spelling that is the row's, whichever of the two it is, and the older one is not a second row.
         let other = [past(Product::Codex, "/tmp/twin", 10_800, "t", now), past(Product::Claude, "/private/tmp/twin", 3_600, "t", now)];
         let folders = rows(&other, now, Some(home().as_path()), |_| true, |_| None, real);
-        assert_eq!(folders.iter().map(|row| (row.path.as_path(), row.agent)).collect::<Vec<_>>(), [(Path::new(&whole("/private/tmp/twin")), Product::Claude)]);
+        assert_eq!(folders.iter().map(|row| (row.path.as_path(), row.agent)).collect::<Vec<_>>(), [(Path::new(&whole("/private/tmp/twin")), Some(Product::Claude))]);
         // A folder that the same spelling names twice is one row as before, and two folders that only look alike are two.
         let alike = [past(Product::Claude, "/tmp/twin", 100, "t", now), past(Product::Claude, "/tmp/twin2", 200, "t", now)];
         assert_eq!(names(&rows(&alike, now, Some(home().as_path()), |_| true, |_| None, real)), ["twin", "twin2"]);
@@ -415,7 +448,7 @@ mod tests {
             past(Product::Codex, base.join("disk/proj").to_str().unwrap(), 200, "t", now),
         ];
         let folders = rows(&list, now, Some(&base.join("home")), Path::is_dir, |_| None, real_spelling);
-        assert_eq!(folders.iter().map(|row| (row.path.clone(), row.agent)).collect::<Vec<_>>(), [(base.join("link/proj"), Product::Claude)]);
+        assert_eq!(folders.iter().map(|row| (row.path.clone(), row.agent)).collect::<Vec<_>>(), [(base.join("link/proj"), Some(Product::Claude))]);
         assert_eq!(real_spelling(&base.join("link/proj")), base.join("disk/proj"));
         assert_eq!(real_spelling(&base.join("nothing/here")), base.join("nothing/here"));
         let _ = std::fs::remove_dir_all(&base);
@@ -496,6 +529,7 @@ mod tests {
         assert_eq!(TITLE, "Pick a folder to start in");
         assert_eq!(LINE, "Folders your agents have worked in, newest first.");
         assert_eq!(OTHER, "Choose another folder\u{2026}");
-        assert_eq!((SKIP, START), ("Skip", "Start"));
+        // Mended to the new fact: the step has no Start (it only selects; the review starts), its button is Continue, and the system's dialog asks to `Choose`.
+        assert_eq!((SKIP, CHOOSE), ("Skip", "Choose"));
     }
 }

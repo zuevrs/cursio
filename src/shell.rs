@@ -1574,6 +1574,22 @@ impl Shell {
         }
     }
 
+    /// Opens the first steps again, on a person's word (Settings, General): the same three steps, over the first window, for a Cursio that was set up before. Opening them changes nothing, and
+    /// leaving them (Esc, Skip, Back from the first step) leaves every pane and every setup that was finished as it was. A card that is open already is only brought to the keyboard.
+    pub fn open_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open_already = self.welcome.is_some();
+        self.open_welcome(window, cx);
+        if open_already {
+            return;
+        }
+        if let Some(card) = self.welcome.clone() {
+            card.update(cx, |card, cx| {
+                card.reopen();
+                card.look_for_folders(cx);
+            });
+        }
+    }
+
     fn close_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.welcome.take().is_none() {
             return;
@@ -1605,7 +1621,6 @@ impl Shell {
                 };
                 self.welcome_ended(told, *note, start, window, cx)
             }
-            WelcomeEvent::FirstThread { agent, told, note } => self.welcome_ended(told, *note, Start::Thread(*agent, None), window, cx),
             WelcomeEvent::Agents => self.open_agents_page(window, cx),
         }
     }
@@ -1833,6 +1848,10 @@ impl Shell {
             SettingsEvent::Import => {
                 self.show_in_main(from_sheet, window, cx);
                 self.open_import(None, window, cx);
+            }
+            SettingsEvent::OpenSetup => {
+                self.show_in_main(from_sheet, window, cx);
+                self.open_setup(window, cx);
             }
             SettingsEvent::EditLook { new } => {
                 // The first window is the preview, so it comes forward; the settings window stays beside it and the look is seen at once.

@@ -180,8 +180,11 @@ pub fn run() {
     // time they are opened (`machines::KeptHosts`).
     std::thread::spawn(|| drop(crate::machines::read_ssh_hosts()));
     // The adapter of each npm agent that the person has, and has on (not hidden, and opening as a Thread), is put on this computer now, quietly and at a low priority, so that the first Thread of
-    // that agent does not wait for npm (`adapters::install_ahead`, build81 b4). Not in a scripted window: it never reaches for the network.
-    crate::adapters::install_ahead(crate::adapters::ahead::on_in(&config));
+    // that agent does not wait for npm (`adapters::install_ahead`, build81 b4). Not in a scripted window: it never reaches for the network, and not on a first launch, where nothing is fetched
+    // before the person has said which agent is theirs (`ahead::startup_set`).
+    if let Some(on) = crate::adapters::ahead::startup_set(&config, crate::welcome::seen()) {
+        crate::adapters::install_ahead(on);
+    }
 
     let application = harness::application(scripted).with_assets(assets::Assets);
     crate::start_log::once("platform_made");

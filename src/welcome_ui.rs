@@ -1,20 +1,20 @@
-//! The welcome: shown once, when Cursio is first opened, and again from the palette ("Set Up Agents"). Its first page asks ONE thing, which agent the first Thread is of. A mark for each agent
-//! that Cursio knows, with its name under it and one dot on it (lit where its program is here, amber where the agent says it is signed out, quiet where it is not here), is a press that
-//! chooses that agent, by its id (`choosing`). Where exactly one agent is here and can be set up the card chooses it in sight (its mark is lit, and what Continue changes for it is said);
-//! with two or more nobody is chosen until the person chooses, and nothing is set up, fetched or started for an agent they did not choose. What Continue will change
-//! for the chosen agent is said in plain words in the body, under the marks, before it is pressed (`choosing::changes_part`); under the body stand the one switch that is also the words of
-//! that setup, and one dim line that names the colours of the dots (`legend`). Where no agent can be chosen the one line says why and where to go next (`plan::none_found_line`, `plan::sign_in_line_of`), and for a chosen agent that is not here what
-//! is next for it. The agents that could not be set up for one reason are told in one red line (`by_cause`). The words `Settings, Agents` of those lines are a press: they open that page over
-//! the card (`WelcomeEvent::Agents`), and the choice stays where it is.
+//! The welcome: shown once, when Cursio is first opened, again from the palette ("Set Up Agents"), and again from Settings, General. The card that Cursio opens by itself the first time (and the
+//! one that Settings opens again) is THREE steps, `Agent`, `Folder` and `Review` (`folders_page`, `steps`); the one that the palette and the menu open keeps its one switch for every agent that
+//! is here and its one Continue (`Choice::Everyone`).
 //!
-//! Continue gives the chosen agent, and no other, what its card says (`welcome::plan`), with the code that the Set up switch of Settings, Agents runs, and goes on to the second page of a first
-//! run (`folders_page`), which ends in that agent's Thread, in the folder that the person picked or in none: `WelcomeEvent::Started` and `WelcomeEvent::FirstThread`, which the window answers
-//! with `Workspace::start_first_thread`: an empty Thread with its field ready, in which no word is sent until the person writes. A card with nobody chosen goes on to the first tab as it
-//! always did, and Esc leaves the card, sets nothing up, fetches nothing and starts nothing.
+//! The first step asks ONE thing, which agent the first Thread is of. A mark for each agent that Cursio knows, with its name under it and one dot on it (lit where its program is here, amber
+//! where the agent says it is signed out, quiet where it is not here), is a press that chooses that agent, by its id (`choosing`). Where exactly one agent is here and can be set up the card
+//! chooses it in sight; with two or more nobody is chosen until the person chooses. One line under the marks says how the agent stands and what comes next, and nothing is written, fetched or
+//! started on this step or the next: the folder is only SELECTED (the system's dialog gives one, and starts nothing).
 //!
-//! When something cannot be written the screen stays, says which agent and why, and Continue tries again once before it goes on. What the programs of the agents say of themselves is
-//! asked in the background: the window never waits for one, and says nothing of how an agent stands until they have all answered. A chosen agent that is not here keeps Continue waiting until it
-//! is (the window coming back to the front looks again), and the choice and the folder are kept meanwhile.
+//! The review says, before any of it is done, what will be done for the chosen agent and for no other (`steps::changes_for`, `welcome::plan`): the lines that the Set up switch of Settings, Agents
+//! would write, with the one switch that can leave them out. Its one button writes them once, with the code that the switch runs, puts the adapter of that agent on this computer, and ends the card
+//! with `WelcomeEvent::Started`, which the window answers with `Workspace::start_first_thread`: an empty Thread with its field ready, in which no word is sent until the person writes. Skip and
+//! Esc end the card on any step with nothing written, fetched or started, and Back keeps what was chosen. An agent that is not here, or cannot be run, keeps the review's button at "Check again";
+//! one that has to sign in goes on (its own Thread asks), and is looked at again when the window comes back to the front.
+//!
+//! When something cannot be written the review stays, says which lines were done and which were not, and the next press goes on from there; a failure that comes again does not hold the person
+//! back. What the programs of the agents say of themselves is asked in the background: the window never waits for one, and says nothing of how an agent stands until they have all answered.
 //!
 //! Cursio never installs anything, and never signs an agent in: both are the agent's own, and the person's.
 
@@ -27,6 +27,7 @@ use crate::scale::px;
 use crate::settings_ui::agents_page::{self, Places};
 use crate::theme::Theme;
 use crate::welcome::choice::{self, Choice};
+use crate::welcome::folders;
 use crate::welcome::plan::{self, Dot, Plan};
 use crate::welcome::pointer;
 use crate::welcome::stand::Stand;
@@ -55,7 +56,10 @@ use choosing::Under;
 
 // The second page of the first run: the folders that the agents have worked in.
 mod folders_page;
-use folders_page::Folders;
+use folders_page::{Folders, Step};
+
+mod steps;
+use steps::Partial;
 
 /// When a failure was put in front of the person, and what the Continue that answers it does with a click. A double click on Continue
 /// that fails the first time would otherwise try again, and go on, in the same gesture, before a word of why can have been read. The
@@ -88,16 +92,13 @@ pub enum WelcomeEvent {
     /// nothing failed), and `note` says that an agent that takes the note at the start of a session was set up, so that the note is to be
     /// turned on in the settings.
     Continued { told: Option<String>, note: bool },
-    /// Continue was pressed and the folder that the page after it ticked, or one that it was asked for, is where the person starts. `agent` is the one that was chosen: its Thread is opened in
-    /// that folder (`Workspace::start_first_thread`) and no other agent's. With nobody chosen the folder is opened as Open Folder does it (`Workspace::start_in_folder`). In both the first
-    /// tab goes if nothing was done in it. `told` and `note` are what `Continued` says.
+    /// The review's button was pressed, and the folder that it names is where the person starts. `agent` is the one that was chosen: its Thread is opened in that folder
+    /// (`Workspace::start_first_thread`) and no other agent's. With nobody chosen the folder is opened as Open Folder does it (`Workspace::start_in_folder`). In both the first tab goes only if
+    /// nothing was done in it, and a tab or pane that was in use stays. `told` and `note` are what `Continued` says.
     Started { folder: std::path::PathBuf, agent: Option<Agent>, told: Option<String>, note: bool },
     /// The words `Settings, Agents` of a line of the card were pressed: the window opens that page of Settings, with every agent that Cursio knows of on it, and the card stays where it is
     /// for Continue to end.
     Agents,
-    /// The first run ended with an agent chosen and no folder (Skip on the page of folders): that agent's Thread opens where a new Thread opens, and the first tab goes if nothing was done in
-    /// it (`Workspace::start_first_thread`). `told` and `note` are what `Continued` says. Esc never says this: it starts nothing.
-    FirstThread { agent: Agent, told: Option<String>, note: bool },
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
@@ -186,10 +187,10 @@ fn looking_least() -> Duration {
 /// How long the card leaves between one look at the Mac and the next, so that a window that is switched to and from again and again does not ask the person's shell each time.
 const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(5);
 
-/// Whether coming back to the window is a reason to look at the Mac again: an agent that is not here may have been put in meanwhile (one that is here cannot have come), the programs are not being asked
-/// now, and the last look was not a moment ago.
-fn worth_another_look(rows: &[Row], asking: bool, since: Duration) -> bool {
-    !asking && since >= LOOK_AGAIN_AFTER && rows.iter().any(|row| !row.here)
+/// Whether coming back to the window is a reason to look at the Mac again: an agent that is not here may have been put in meanwhile (one that is here cannot have come), or the chosen agent that is
+/// here has to be seen again (it was signed out, or could not be run, and the person may have mended that elsewhere); the programs are not being asked now, and the last look was not a moment ago.
+fn worth_another_look(rows: &[Row], asking: bool, since: Duration, chosen_to_see_again: bool) -> bool {
+    !asking && since >= LOOK_AGAIN_AFTER && (chosen_to_see_again || rows.iter().any(|row| !row.here))
 }
 
 /// What a look at the Mac made now (`now`) changes in the rows: an agent that was not here and is takes its whole row from the look, where it stands. No other row changes (an agent that was here stays, and the
@@ -455,8 +456,16 @@ pub struct WelcomeView {
     /// Frames to go before the first line of why Continue was refused is brought into view (`render`): the lines are new children of the body and the card grows to take them, so the place
     /// they are given is read from a frame that has drawn them.
     bring_why: u8,
-    /// The second page, of folders: what the history of the agents named, and which page is shown (`folders_page`).
+    /// The second step, of folders: what the history of the agents named, and which step is shown (`folders_page`).
     folders: Folders,
+    /// Whether the person opened the first run again from Settings, which is not their first: Skip says nothing of it.
+    reopened: bool,
+    /// What an apply that stopped halfway left: which lines were done and which not (`steps::partial_of`).
+    partial: Option<Partial>,
+    /// Whether the plan that is read at the press is not the one the review showed: it is shown now, and the next press is the word on it.
+    review_changed: bool,
+    /// The card takes the keyboard in the next frame that is drawn: a step came whose own stop is gone.
+    focus_card: bool,
 }
 
 // A test of the window that opens the card gives it the agents it is to show: what is looked at is not this Mac, and no program is asked.
@@ -484,10 +493,36 @@ thread_local! {
 /// a test of the window that opened the card when six of them ran at once; b336). The look is over at once and is told from the thread that asked.
 fn look(rows: &[Row], tell: impl Fn(Found) + Send + Sync + 'static) {
     if stood_in() {
+        // A test may hold what a look would tell (`hold_answers`), to tell it later, or after a newer look has begun.
+        #[cfg(all(test, feature = "offscreen"))]
+        let tell = if HELD_ANSWERS.with(|held| held.borrow().is_some()) {
+            HELD_ANSWERS.with(|held| held.borrow_mut().get_or_insert_with(Vec::new).push(Box::new(tell)));
+            return;
+        } else {
+            tell
+        };
         tell(Found::Done);
         return;
     }
     firstrun::probe_in_background(rows, tell);
+}
+
+// What the looks of this test's thread would tell, kept instead of told while the test holds them (`hold_answers`).
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    static HELD_ANSWERS: std::cell::RefCell<Option<Vec<Box<dyn Fn(Found) + Send + Sync>>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// From now the looks of this test's thread tell nothing: each keeps what it would tell with (`held_answers`), so that a test says what a look found, in the order it likes, or after a newer look has begun.
+#[cfg(all(test, feature = "offscreen"))]
+fn hold_answers() {
+    HELD_ANSWERS.with(|held| *held.borrow_mut() = Some(Vec::new()));
+}
+
+/// What the looks that began since `hold_answers` would tell with, oldest first. The looks tell as they did from here on.
+#[cfg(all(test, feature = "offscreen"))]
+fn held_answers() -> Vec<Box<dyn Fn(Found) + Send + Sync>> {
+    HELD_ANSWERS.with(|held| held.borrow_mut().take().unwrap_or_default())
 }
 
 /// Whether the cards of this thread are the ones of a test that gave the agents they show.
@@ -557,6 +592,10 @@ impl WelcomeView {
             short: false,
             bring_why: 0,
             folders: Folders::new(),
+            reopened: false,
+            partial: None,
+            review_changed: false,
+            focus_card: false,
         };
         view.auto_choose();
         view.refresh_plan();
@@ -637,9 +676,14 @@ impl WelcomeView {
         self.asking = false;
         self.auto_choose();
         self.refresh_plan();
-        if self.continue_when_heard && !self.holds_continue() {
-            self.continue_when_heard = false;
-            self.continue_now(cx);
+        if self.continue_when_heard {
+            if self.wizard() {
+                self.continue_when_heard = false;
+                self.leave_agent_step(cx);
+            } else if !self.holds_continue() {
+                self.continue_when_heard = false;
+                self.continue_now(cx);
+            }
         }
         cx.notify();
     }
@@ -647,9 +691,19 @@ impl WelcomeView {
     /// The window is in front again. The person may have gone to a terminal or a browser to put an agent in from the link of its row, and the rows say what the Mac had when the card opened: the Mac
     /// is looked at again, off the thread that draws, and the programs are asked again, so that an agent that came is found and the card does not go on saying that it is not here.
     fn back_in_front(&mut self, cx: &mut Context<Self>) {
-        if !worth_another_look(&self.rows, self.asking, self.asked_at.elapsed()) {
+        // The chosen agent that has to sign in, or cannot be run, is looked at again too, though it is here: what the person did meanwhile is what it is about.
+        let chosen = self.wizard() && self.chosen_needs_a_look();
+        if !worth_another_look(&self.rows, self.asking, self.asked_at.elapsed(), chosen) {
             return;
         }
+        if chosen && let Some(agent) = self.choice.agent() {
+            firstrun::forget(agent);
+        }
+        self.look_again(cx);
+    }
+
+    /// The Mac is looked at again, off the thread that draws, and the programs that the session has no answer of are asked again (`ask`).
+    fn look_again(&mut self, cx: &mut Context<Self>) {
         // The look begins now, and from now the card is asking (`ask` says so again when it asks the programs). A Continue that is pressed before the Mac has answered waits for the answer
         // (`press_continue`) and does not set up the agents by the rows of the look before it, which are the ones that did not have the agent that was just put in; and a window that is switched to
         // again while the look goes on does not begin another.
@@ -680,11 +734,19 @@ impl WelcomeView {
 
     /// What the welcome says, for tests and scripts: each agent and how it stands, the one line under the marks, the switch and its sentence.
     pub fn describe(&self) -> String {
-        if self.folders.on_page() {
-            return self.describe_folders();
+        if self.wizard() {
+            match self.folders.step {
+                Step::Folder => return self.describe_folders(),
+                Step::Review => return self.describe_review(),
+                Step::Agent => {}
+            }
         }
         let mut out = String::from("welcome: open\n");
-        out.push_str(&format!("  footer: [{}]\n", tr!("Continue")));
+        if self.wizard() {
+            out.push_str(&format!("  page: agent\n  footer: [{}] [{}{}]\n", tr!(folders::SKIP), tr!("Continue"), steps::off_mark(self.choice.agent().is_none())));
+        } else {
+            out.push_str(&format!("  footer: [{}]\n", tr!("Continue")));
+        }
         if self.continue_when_heard {
             match self.under() {
                 Under::NotHere(agent) => out.push_str(&format!("  continue: waiting for {} to be here\n", agent.title())),
@@ -729,9 +791,13 @@ impl WelcomeView {
         if let Some(problem) = &self.trouble {
             out.push_str(&format!("  trouble: {problem}\n"));
         }
-        if matches!(self.under(), Under::Served(_) | Under::Everyone) {
-            out.push_str(&format!("  switch: {} ({})\n", if self.on { "on" } else { "off" }, tr!(plan::SWITCH_WORDS)));
-            out.push_str(&format!("  note: {}\n", plan::switch_note()));
+        if matches!(self.under(), Under::Everyone) || (matches!(self.under(), Under::Served(_)) && !self.wizard()) {
+            let (words, note) = match self.choice.agent() {
+                Some(agent) => (plan::switch_words_of(agent), pointer::plain(&plan::switch_note_marked_of(agent))),
+                None => (tr!(plan::SWITCH_WORDS).to_string(), plan::switch_note()),
+            };
+            out.push_str(&format!("  switch: {} ({words})\n", if self.on { "on" } else { "off" }));
+            out.push_str(&format!("  note: {note}\n"));
         }
         out
     }
@@ -769,6 +835,15 @@ impl WelcomeView {
     /// in its gesture (see `Settling`).
     fn press_continue(&mut self, clicks: usize, cx: &mut Context<Self>) {
         if self.ended {
+            return;
+        }
+        // The first run is three steps, and what its button does is the step's (`steps`): nothing is written until the review's button.
+        if self.wizard() {
+            match self.folders.step {
+                Step::Agent => self.leave_agent_step(cx),
+                Step::Folder => self.leave_folder_step(clicks, cx),
+                Step::Review => self.apply(clicks, cx),
+            }
             return;
         }
         if (!self.failed.is_empty() || self.trouble.is_some()) && !self.settling.takes(Instant::now(), clicks) {
@@ -817,7 +892,7 @@ impl WelcomeView {
             cx.notify();
             return;
         }
-        self.after_continue(note_failed, cx);
+        self.finish(note_failed, cx);
     }
 
     /// Esc: the welcome goes, and sets nothing more up. On the first run's card, which asks, it fetches nothing and starts nothing either, whichever agent is chosen. What Continue had already
@@ -829,8 +904,9 @@ impl WelcomeView {
         }
         // A Continue that was waiting for the programs, or for the agent, is not wanted any more.
         self.continue_when_heard = false;
-        if self.folders.on_page() {
-            self.leave(cx);
+        // On the first run Esc is Skip, on whichever step: nothing is written, fetched or started.
+        if self.wizard() {
+            self.skip(cx);
             return;
         }
         if self.done.is_empty() && self.failed.is_empty() {
@@ -860,7 +936,7 @@ impl WelcomeView {
     /// What Continue did, for the window to say: the one quiet line, and whether the note at the start of a session is to be turned on.
     fn result(&self, note_failed: bool) -> (Option<String>, bool) {
         let failed: Vec<Agent> = self.failed.iter().map(|(agent, _)| *agent).collect();
-        let told = plan::told(&self.done, &failed);
+        let told = if self.wizard() { plan::told_after_review(&self.done, &failed) } else { plan::told(&self.done, &failed) };
         let note = !note_failed && plan::plan(&self.rows, true).only(&self.done).note();
         (told, note)
     }
@@ -1107,6 +1183,11 @@ impl WelcomeView {
         });
         let ring = window.last_input_was_keyboard() && self.switch_focus.is_focused(window);
         let around = flip.clone();
+        // Where the first run is for one agent the switch is for that one, in the singular; the card that the menu opens again is for every agent that is here.
+        let (words, note) = match self.choice.agent() {
+            Some(agent) => (plan::switch_words_of(agent), plan::switch_note_marked_of(agent)),
+            None => (tr!(plan::SWITCH_WORDS).to_string(), plan::switch_note_marked().to_string()),
+        };
         let switch = named(
             // The box that the pointer finds the switch in is `HIT` high, which the switch is not: a press on the points above and below
             // it flips it too.
@@ -1145,8 +1226,8 @@ impl WelcomeView {
                         .flex()
                         .flex_col()
                         .gap(px(2.0))
-                        .child(div().text_size(px(13.5)).line_height(px(19.0)).text_color(theme.text).child(no_widow(tr!(plan::SWITCH_WORDS))))
-                        .child(div().text_size(px(12.5)).line_height(px(17.0)).text_color(theme.text_dim).child(self.sentence(plan::switch_note_marked(), 12.5, cx))),
+                        .child(div().text_size(px(13.5)).line_height(px(19.0)).text_color(theme.text).child(no_widow(&words)))
+                        .child(div().text_size(px(12.5)).line_height(px(17.0)).text_color(theme.text_dim).child(self.sentence(&note, 12.5, cx))),
                 ),
             || "welcome-switch-words".to_string(),
         )
@@ -1203,8 +1284,15 @@ impl Render for WelcomeView {
             ((f32::from(viewport.height) * 0.12).clamp(24.0, 120.0), (f32::from(viewport.height) * 0.9).min(720.0))
         };
         let under = self.under();
-        let on_folders = self.folders.on_page();
-        let title = tr!("Set up agents");
+        let wizard = self.wizard();
+        let on_folders = wizard && self.folders.on_page();
+        let on_review = wizard && self.folders.on_review();
+        // The first run and the row of General that opens it again are for ONE agent, and say so; the card of the palette sets up every agent that is here.
+        let title = if wizard { tr!("Set up an agent") } else { tr!("Set up agents") };
+        // A step that came takes the keyboard back to the card: the control that had it is not drawn any more.
+        if std::mem::take(&mut self.focus_card) {
+            window.focus(&self.focus, cx);
+        }
 
         // The body is the marks and what went wrong, and only it scrolls, when the card is lower than it is (a low window, large text, more agents than a row of the card holds, a dozen failures).
         // What Continue gives stands under it and is never scrolled out of the first view: ONE line or ONE switch with its sentence, whichever way things stand. The foot with Continue is under that.
@@ -1259,11 +1347,6 @@ impl Render for WelcomeView {
                 div().flex_none().pt(px(8.0)).text_size(px(12.5)).text_color(theme.danger).child(SharedString::from(problem)).into_any_element(),
             );
         }
-        // What setting up the chosen agent changes is read in the body, after everything that went wrong (`bring_why` takes the first of those lines up into the view, so nothing may come between
-        // them and the marks): a low window scrolls it as it scrolls the marks, and the line and the switch that stand under the body never lose their place to it.
-        if matches!(under, Under::Served(_)) {
-            parts.extend(self.changes_part());
-        }
         // What stands under the marks and stays where it is while the body scrolls: ONE line, or the switch with its sentence, whichever way things stand (`Under`).
         let mut under_parts: Vec<AnyElement> = Vec::new();
         match &under {
@@ -1274,7 +1357,10 @@ impl Render for WelcomeView {
             }
             Under::NoneFound => under_parts.push(self.line(self.sentence(&plan::none_found_marked(), 13.5, cx)).into_any_element()),
             Under::SignIn(agents) => under_parts.push(self.line(self.sentence(&plan::sign_in_marked_of(agents), 13.5, cx)).into_any_element()),
-            Under::NeedsSignIn(agent) => under_parts.push(self.line(self.sentence(&plan::sign_in_marked_of(&[*agent]), 13.5, cx)).into_any_element()),
+            Under::NeedsSignIn(agent) => {
+                under_parts.push(self.line(self.sentence(&plan::sign_in_marked_of(&[*agent]), 13.5, cx)).into_any_element());
+                under_parts.push(self.said(Self::next_said()).pt(px(2.0)).into_any_element());
+            }
             Under::Pick => {
                 under_parts.push(self.line(no_widow(Self::pick_line())).into_any_element());
                 under_parts.push(self.said(Self::pick_said()).pt(px(2.0)).into_any_element());
@@ -1283,16 +1369,29 @@ impl Render for WelcomeView {
                 under_parts.push(self.line(self.sentence(&Self::not_here_marked(*agent), 13.5, cx)).into_any_element());
                 under_parts.push(self.said(Self::not_here_said()).pt(px(2.0)).into_any_element());
             }
-            Under::Everyone | Under::Served(_) => under_parts.push(self.switch_row(window, cx)),
+            Under::Everyone => under_parts.push(self.switch_row(window, cx)),
+            // The first step says how the agent stands and what comes next; what would be changed for it is the review's (`steps`). A card that is not the three steps keeps the switch for the agent it was given.
+            Under::Served(agent) if wizard => {
+                under_parts.push(self.line(no_widow(&self.ready_line(*agent))).into_any_element());
+                under_parts.push(self.said(Self::next_said()).pt(px(2.0)).into_any_element());
+            }
+            Under::Served(_) => under_parts.push(self.switch_row(window, cx)),
             Under::Broken(_) | Under::Nothing => {}
         }
         // The room after the last thing of the screen is the settle's while it has something, the body's otherwise (and the page of folders' own). What stands in it is the line that names the dots
         // and, under it, the switch or the one line that says where to go next: both stay where they are while the body scrolls.
-        let settle: Vec<AnyElement> = legend.into_iter().chain(under_parts).collect();
+        let settle: Vec<AnyElement> = if on_review {
+            // The review's one switch, the only thing it lets the person leave out, stands under its body.
+            self.review_switch(window, cx).into_iter().collect()
+        } else {
+            legend.into_iter().chain(under_parts).collect()
+        };
         let settle = (!on_folders && !settle.is_empty())
             .then(|| div().id("welcome-settle").flex_none().flex().flex_col().px(px(controls::XL)).pb(px(self.gap(6.0, 12.0))).children(settle));
         let body = if on_folders {
             self.body().children(self.folders_parts(window, cx))
+        } else if on_review {
+            self.body().children(self.review_parts(cx))
         } else if settle.is_some() {
             self.body().pb(px(0.0)).children(parts)
         } else {
@@ -1351,17 +1450,23 @@ impl Render for WelcomeView {
                             .px(px(controls::XL))
                             .pt(px(if short { 10.0 } else { 22.0 }))
                             .pb(px(if short { 2.0 } else { 14.0 }))
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_x(px(12.0))
                             .text_size(px(21.0))
                             // In a short window the title's line is 26 high, not the 34 of the font's own: the head is what the first view has to give back.
                             .when(short, |title| title.line_height(px(26.0)))
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                             .text_color(theme.text)
-                            .child(named(div().child(title), || "welcome-title".to_string())),
+                            .child(named(div().child(title), || "welcome-title".to_string()))
+                            .when(wizard, |head| head.child(self.step_strip())),
                     )
                     .child(widgets::scrolling(body, &self.scroll).child(fades))
                     .children(settle)
-                    .child(if on_folders {
-                        self.folders_foot(short, cx)
+                    .child(if wizard {
+                        self.wizard_foot(short, cx)
                     } else {
                         div()
                             .min_h(px(if short { 44.0 } else { 56.0 }))

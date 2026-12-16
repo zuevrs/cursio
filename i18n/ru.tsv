@@ -44,6 +44,40 @@ The Thread of {agent} needs Bun, which was not found: install it, then start Cur
 Cursio is set up for {done}. Undo it in Settings, Agents.	Cursio настроен для: {done}. Отменить можно в Настройках, на странице «Агенты».
 Cursio is set up for {done}. {failed} could not be set up: try again in Settings, Agents.	Cursio настроен для: {done}. Не удалось настроить: {failed}. Повторить можно в Настройках, на странице «Агенты».
 {failed} could not be set up: try again in Settings, Agents.	Не удалось настроить: {failed}. Повторить можно в Настройках, на странице «Агенты».
+
+# The first run's three steps: the agent, the folder, the review (src/welcome_ui/steps.rs, choosing.rs, folders_page.rs)
+{name} is installed and signed in.	{name} установлен, вход выполнен.
+{name} is installed. Cursio cannot see whether it is signed in.	{name} установлен. Cursio не видит, выполнен ли вход.
+Next: choose a folder.	Далее: выбор папки.
+Nothing is changed until the last step.	Пока вы не дойдёте до последнего шага, ничего не меняется.
+You can choose a folder now. It has to be here before the Thread opens.	Папку можно выбрать уже сейчас. Агент должен появиться до открытия Треда.
+No folders yet. Choose the one to start in.	Папок пока нет. Выберите ту, в которой начать.
+Chosen by you	Выбрана вами
+Review your setup	Проверьте настройку
+Change	Изменить
+Nothing has changed yet. Only {name} will be set up.	Пока ничего не изменено. Будет настроен только {name}.
+Nothing has changed yet. {name}'s own settings stay as they are.	Пока ничего не изменено. Собственные настройки {name} остаются как есть.
+Set up {name} so Cursio can tell me when it needs me	Настроить {name}, чтобы Cursio сообщал мне, когда ему нужна моя помощь
+Changes only {name}'s own settings; you can take it out in [Settings, Agents]	Меняются только собственные настройки {name}; убрать это можно в [Настройках, на странице «Агенты»]
+What would be done changed since you looked. Check it, then go on.	Пока вы смотрели, список изменений поменялся. Проверьте его и продолжайте.
+Check again once it is installed.	Проверьте снова, когда он будет установлен.
+It is looked at again when you come back to this window.	Его проверят снова, когда вы вернётесь в это окно.
+Setting up {name} did not finish.	Настройка {name} не завершена.
+Done so far:	Сделано:
+Not done yet:	Ещё не сделано:
+Cursio is set up for {done}. Settings, Agents shows what was changed.	Cursio настроен для: {done}. Что изменено, показано в Настройках, на странице «Агенты».
+Setup skipped. Nothing was changed. Settings, General has it again.	Настройка пропущена. Ничего не изменено. Снова открыть её можно в Настройках, на странице «Основные».
+Add another agent	Добавить ещё одного агента
+Start	Начать
+Start with an agent and a project folder.	Начните с агента и папки проекта.
+Open setup	Открыть настройку
+Set up an agent	Настроить агента
+[Settings, Agents] shows how to install it	в [Настройках, на странице «Агенты»], показано, как его установить
+change {path}: {before} lines become {to}	изменить {path}: строк было {before}, станет {to}
+change {path}: 1 line becomes {to}	изменить {path}: строк было 1, станет {to}
+change {path}: nothing, it is as wanted	{path}: менять нечего, всё как нужно
+When Cursio opens	При запуске Cursio
+Tabs and panes come back. Agents start again in their sessions only with Resume agents on.	Вкладки и панели вернутся. Агенты продолжат сессии только при включённом «Возобновлять агентов».
 {title} could not be set up: {cause}.	Не удалось настроить {title}: {cause}.
 its settings could not be written	не удалось записать его настройки
 this window keeps its data in a folder of its own, so it leaves the folders of the agents as they are	это окно хранит свои данные в собственной папке, поэтому не трогает папки агентов
@@ -8060,7 +8094,6 @@ The version could not be read: {why}	Не удалось прочитать ве
 Pick a folder to start in	Выберите папку, с которой начать
 Folders your agents have worked in, newest first.	Папки, в которых работали ваши агенты, сначала новые.
 Choose another folder…	Выбрать другую папку…
-Start	Начать
 # src/welcome/stand.rs
 Needs setup	Нужна настройка
 Needs sign-in	Нужен вход
@@ -10514,7 +10547,6 @@ Counted {when}	Посчитано {when}
 Every window it told has reset since, so none is shown.	Все окна, о которых он сообщал, с тех пор сбросились, поэтому ни одно не показано.
 # src/welcome_ui/choosing.rs
 Choose the agent for your first Thread	Выберите агента для первого Треда
-Nothing is changed until you do.	Пока вы не выберете, ничего не меняется.
 Changes for {name} only:	Изменения только для {name}:
 Nothing in {name}'s own settings will change.	Собственные настройки {name} не изменятся.
 {name} cannot be set up:	{name} нельзя настроить:
@@ -10527,11 +10559,9 @@ put Cursio's extension in place	установить расширение Cursio
 leave the skill that is already there as it is	оставить как есть навык, который уже лежит на месте
 turn on the note at the start of each session	включить заметку в начале каждой сессии
 download the adapter that {name} runs through, in the background	в фоне скачать адаптер, через который работает {name}
-Continue goes on once it is here.	Продолжить можно будет, как только он появится.
 # src/welcome_ui/folders_page.rs
 Your first Thread is with {name}.	Ваш первый Тред будет с {name}.
 # src/welcome/folders.rs (clean machine)
-No folders yet. Choose one, or start without.	Папок пока нет. Выберите папку или начните без неё.
 Choose a folder…	Выбрать папку…
 Add the reply from the card?	Добавить ответ из карточки?
 Keep it in the card	Оставить в карточке

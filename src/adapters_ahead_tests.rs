@@ -213,6 +213,17 @@ fn the_fetch_of_a_launch_is_on_the_row_while_it_goes_and_says_why_where_it_fails
 }
 
 #[test]
+fn a_first_launch_asks_for_no_adapter_and_every_later_start_asks_for_the_agents_that_are_on() {
+    let config = Config::default();
+    let on = on_in(&config);
+    assert!(!on.is_empty(), "a person who said nothing has agents on, so that there is something to hold back");
+    assert_eq!(startup_set(&config, false), None, "nothing is fetched, or tidied, before the welcome was read");
+    assert_eq!(startup_set(&config, true), Some(on), "a later start warms up the same agents as before");
+    let hidden = Config::parse("[agent_menu]\nhidden = [\"claude-code\"]\n").unwrap();
+    assert_eq!(startup_set(&hidden, true), Some(on_in(&hidden)), "what the person turned off stays off");
+}
+
+#[test]
 fn an_agent_is_on_unless_the_person_hid_it_or_opens_it_in_its_own_screen() {
     let on = |config: &Config| on_in(config);
     let usual = on(&Config::default());

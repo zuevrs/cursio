@@ -209,6 +209,8 @@ const DOORS: &[(&str, Door)] = &[
     // An Undo of the strip or of the tray of changes (`changed.rs`) writes the values that a choice had before back by the save that every choice goes through, as `Reset to general` does:
     // it is over in the frame of the press, the strip says `Undone`, and where the writer refuses it says `{name} was not undone: {why}` there and the page says it under its head.
     ("Restore", Door::Acts(SETTING)),
+    // The row `Add another agent` of General opens the first steps over the first window and changes nothing itself: what the steps do is done by their own review, and told there.
+    ("OpenSetup", Door::Opens),
 ];
 
 /// The files of the settings that put a question into a control (`destructive_button`: the red control that asks once, in its place) and the rows of the table that say what each

@@ -394,6 +394,9 @@ pub enum SettingsEvent {
     /// An Undo of a change that this visit made (`changed.rs`): the changes that put the setting back. The window writes them by the save that every change goes through, and tells the settings
     /// window of them as of any other (`Shell::write_changes`).
     Restore(Vec<crate::config_edit::Change>),
+    /// The first steps are to be opened again over the first window, which comes forward (`General`, `Add another agent`): the same three steps as the first run, with every pane and
+    /// everything that was set up before left as it is until the review is confirmed. The settings window stays open.
+    OpenSetup,
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -4809,6 +4812,8 @@ impl SettingsView {
                 rows.extend([
                     (tr!("Trackpad gestures"), tr!(general_page::GESTURES_ABOUT).to_string(), general_page::GESTURES_WORDS, more),
                     (tr!("App icon artwork"), general_page::app_icon_art_about().to_string(), general_page::APP_ICON_ART_WORDS, more),
+                    // The row that opens the first steps again, last in `More` (the line that points to `Resume agents` after it is a pointer, and no setting, so a search does not list it).
+                    (tr!("Add another agent"), tr!(general_page::SETUP_ABOUT).to_string(), general_page::SETUP_WORDS, more),
                 ]);
                 rows
             }

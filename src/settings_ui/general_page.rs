@@ -67,6 +67,14 @@ pub(super) fn icon_row_words() -> (&'static str, &'static str, &'static str) {
     }
 }
 
+/// The line under `Add another agent`, the row that opens the first steps again (`welcome_ui`): what the three steps are. Nothing is changed until the last of them is confirmed, and the review says so.
+pub(super) const SETUP_ABOUT: &str = tr_const!("Start with an agent and a project folder.");
+/// What finds the row `Add another agent`, beside its title.
+pub(super) const SETUP_WORDS: &str = "set up setup first steps welcome wizard onboarding start another agent project folder choose pick open again reopen first run";
+/// The line under `When Cursio opens`, the row beside the one above in `More`: what the next start brings back. The tabs and panes come back whatever is set (`Workspace::restore`); an agent that was running in one starts again in its
+/// session only where `Resume agents` is on (`Config::resume_agents`, and only when the session server is a new one), and `Window on launch` only shows or hides the window.
+pub(super) const COMES_BACK_ABOUT: &str = tr_const!("Tabs and panes come back. Agents start again in their sessions only with Resume agents on.");
+
 /// The name of the fold of General (`settings-advanced-general-more`): the rows that a person sets once and does not come back to (the trackpad and the artwork of the icon).
 pub(super) const MORE_ID: &str = "general-more";
 /// The name of the fold of the questions that a press asks first and of the mask for a screen share (`settings-advanced-general-privacy`).
@@ -85,8 +93,8 @@ impl SettingsView {
     /// for: `Startup` (the login item and the sleep of the Mac), `Window` (whether the window is shown when Cursio starts, a Mac's own), `New tab` and `Language & icon`. Behind folds stand
     /// what is asked first and the mask for a screen share (`Confirmations & privacy`, `ask_first.rs`) and what is set once, the trackpad and the artwork of the icon (`More`).
     ///
-    /// The page holds the seven rows that the calm shape allows before a fold, on a Mac; the place of the action that opens the first steps again (it belongs to the first steps, `welcome_ui.rs`)
-    /// is the end of the page, after the folds.
+    /// The page holds the seven rows that the calm shape allows before a fold, on a Mac, so the action that opens the first steps again (it belongs to the first steps, `welcome_ui.rs`) and the
+    /// line that says what the next start brings back stand in `More`, with the rows that a person comes back to seldom.
     pub(super) fn general_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let keep_awake = self.segments(
@@ -139,8 +147,43 @@ impl SettingsView {
         if !windows {
             more.push(self.app_icon_art_item(cx));
         }
+        // The first steps again: the one action that belongs to them, and the line that says what the next start brings back, with the way to the switch that decides it.
+        more.push(self.setup_item(cx));
+        more.extend(self.comes_back_pointer(cx));
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, calm::drawn(more), cx));
         items
+    }
+
+    /// The one row that opens the first steps again (`SettingsEvent::OpenSetup`). Pressing it opens nothing but the card: it changes no setting, closes no pane and starts no agent.
+    fn setup_item(&self, cx: &mut Context<Self>) -> Item {
+        self.row(
+            tr!("Add another agent"),
+            tr!(SETUP_ABOUT),
+            SETUP_WORDS,
+            named(
+                widgets::button("general-open-setup", tr!("Open setup"), Kind::Secondary, self.theme)
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenSetup))),
+                || "general-open-setup".to_string(),
+            ),
+        )
+    }
+
+    /// The line that says what the next start brings back, and a button to the existing switch `Resume agents` that decides whether the agents do. It is a pointer and not a switch of its own: the
+    /// setting is found, and changed, where it is.
+    fn comes_back_pointer(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let open = named(
+            widgets::button("general-open-resume", tr!(catalogue_page::more::RESUME_AGENTS), Kind::Quiet, self.theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show_row(Page::Agents, tr!(catalogue_page::more::RESUME_AGENTS), window, cx))),
+            || "general-open-resume".to_string(),
+        );
+        let told = Some((SharedString::from(tr!(COMES_BACK_ABOUT)), self.theme.text_dim));
+        calm::drawn(vec![self.row_told(tr!("When Cursio opens"), told, "", open)])
+            .into_iter()
+            .map(|item| match item {
+                Item::Row(row) => Item::Pointer(row),
+                other => other,
+            })
+            .collect()
     }
 
     /// The row of the sleep of the Mac. Its two words say what it does, and the line of what it holds is a tip. While the hold is let go of a Mac that is nearly out of charge or critically hot

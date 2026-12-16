@@ -29,6 +29,16 @@ pub fn switch_note() -> String {
     pointer::plain(switch_note_marked())
 }
 
+/// The words of the switch where the first run is for ONE agent (the review of the first run): the agent is named, and there is no plural.
+pub fn switch_words_of(agent: Agent) -> String {
+    tr_f!("Set up {name} so Cursio can tell me when it needs me", name = agent.title())
+}
+
+/// The line under that switch, with the words of the page marked: what it edits, and where it is taken out again.
+pub fn switch_note_marked_of(agent: Agent) -> String {
+    tr_f!("Changes only {name}'s own settings; you can take it out in [Settings, Agents]", name = agent.title())
+}
+
 /// The sentence of the screen that is no agent's: no program of an agent is on this computer. A PC says PC where a Mac says Mac (`os_words`). Only the window says it
 /// (`os_words` is the window's), so the session server, which has no first screen, has no such line. Every other place that says that no agent was found says it with these words
 /// (`controls::no_agent_found`), so that the first screen, the list of a Thread's agents, the palette and the field of a Thread say one thing.
@@ -40,6 +50,11 @@ pub fn none_found() -> &'static str {
 /// `none_found` after a colon where the two are one line (here, and in the palette: `controls::no_agent_found_line`), and stands alone under it in the field of a Thread.
 pub fn install_way() -> &'static str {
     tr!("[Settings, Agents] shows how to install one")
+}
+
+/// The same where ONE agent that was chosen is not here: the line before it names the agent, so the way says `it` where `install_way` says `one`.
+pub fn install_way_of_chosen() -> &'static str {
+    tr!("[Settings, Agents] shows how to install it")
 }
 
 /// `none_found` and where to go next, in one line with the words of the page marked, for the window that draws them as a press.
@@ -501,6 +516,15 @@ pub fn told(done: &[Agent], failed: &[Agent]) -> Option<String> {
     }
 }
 
+/// What the review of the first run says once it has set an agent up (or failed to): the same as `told`, except that it does not promise to undo what was done. A write is shown first and
+/// made once, and what the person is told afterwards is where to see it, not that it can be taken back.
+pub fn told_after_review(done: &[Agent], failed: &[Agent]) -> Option<String> {
+    if failed.is_empty() && !done.is_empty() {
+        return Some(tr_f!("Cursio is set up for {done}. Settings, Agents shows what was changed.", done = names(done)));
+    }
+    told(done, failed)
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -844,6 +868,21 @@ mod tests {
             told(&[], &[Codex]).as_deref(),
             Some("Codex could not be set up: try again in Settings, Agents.")
         );
+    }
+
+    /// What the review of the first run says once it has written: where the changes are shown, and no promise that they can be taken back (the review showed them first and wrote them once). A
+    /// failure, whole or partial, is said as `told` says it.
+    #[test]
+    fn what_the_review_says_after_a_write_names_the_agents_and_promises_no_undo_and_a_failure_is_said_as_it_always_was() {
+        use named::*;
+        assert_eq!(told_after_review(&[], &[]), None, "nothing was done and nothing failed");
+        let said = told_after_review(&[Claude, Codex], &[]).expect("a line");
+        assert!(said.contains("Claude Code") && said.contains("Codex") && said.contains("Settings, Agents"), "{said}");
+        assert_ne!(Some(said), told(&[Claude, Codex], &[]), "the line of the old card promises an undo that the review does not");
+        let both: [(&[Agent], &[Agent]); 3] = [(&[Claude], &[Codex]), (&[], &[Codex]), (&[Claude, Codex], &[Pi])];
+        for (done, failed) in both {
+            assert_eq!(told_after_review(done, failed), told(done, failed), "{done:?} {failed:?}");
+        }
     }
 
     #[test]

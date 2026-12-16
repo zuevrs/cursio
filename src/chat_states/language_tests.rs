@@ -157,7 +157,8 @@ fn a_note_of_a_press_that_could_not_be_carried_out_is_known_by_its_key_and_by_th
 /// controls that the pages share, the notifications, the check for updates, and the words of what runs.
 // MENDED to the new fact (the crate cut, item 2): `src/motion_flags.rs` is of the slice, since the flags of motion, and the names of the variables that they read, went there from `widgets.rs`;
 // the words of the dead ends and of an error went from `src/chat_states/` to `src/thread_states/`, and the probe names of the band of a dead end to `chat_states/band.rs`.
-const AREA: [&str; 24] = [
+// MENDED to the new fact (the first run is three steps): the foot of the steps, with the names of their buttons, is `src/welcome_ui/steps.rs`, which is of the slice now.
+const AREA: [&str; 25] = [
     "src/chat_states.rs",
     "src/chat_states/band.rs",
     "src/thread_states.rs",
@@ -180,6 +181,7 @@ const AREA: [&str; 24] = [
     "src/welcome/stand.rs",
     "src/welcome_ui.rs",
     "src/welcome_ui/folders_page.rs",
+    "src/welcome_ui/steps.rs",
     "src/widgets.rs",
     "src/words_running.rs",
 ];
@@ -234,7 +236,8 @@ fn no_probe_name_variable_of_the_environment_or_word_of_the_engine_is_put_behind
         ("src/motion_flags.rs", "CURSIO_MOTION"),
         ("src/motion_flags.rs", "CURSIO_GOLDEN"),
         ("src/welcome_ui.rs", "welcome-switch"),
-        ("src/welcome_ui/folders_page.rs", "welcome-folders-start"),
+        ("src/welcome_ui/steps.rs", "welcome-folders-start"),
+        ("src/welcome_ui/steps.rs", "welcome-review-open"),
         ("src/thread_states.rs", "Parse error"),
         ("src/thread_states.rs", "unknown session"),
         ("src/thread_states/ended.rs", "no session: session not found"),

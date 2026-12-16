@@ -393,10 +393,15 @@ fn cache() -> &'static Mutex<HashMap<Agent, Probe>> {
     shared()
 }
 
-/// Forgets what was found of an agent, so that it is asked again: the tests of the probes ask twice.
-#[cfg(test)]
+/// Forgets what the session kept of an agent, so that it is asked again: the person may have signed in, or mended the program, outside Cursio, and a card that checks the agent again must
+/// not be answered by what was true before (the first run's review, `welcome_ui::steps`). The tests of the probes ask twice too.
 pub fn forget(agent: Agent) {
-    if let Ok(mut known) = cache().lock() {
+    forget_in(shared(), agent);
+}
+
+/// `forget` for the session that is given: the tests keep their own.
+fn forget_in(session: &Known, agent: Agent) {
+    if let Ok(mut known) = session.lock() {
         known.remove(&agent);
     }
 }
@@ -761,6 +766,8 @@ mod tests {
     mod runs;
     // The folders that the person moved an agent's files to are given to the agent when it is asked.
     mod moved_folders;
+    // An agent that the person signed in to, or mended, outside Cursio: what the session kept of it is let go and its program is asked again.
+    mod forgotten;
 
     #[test]
     fn one_program_that_has_two_names_has_one_row_on_the_first_screen() {

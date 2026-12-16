@@ -1,15 +1,14 @@
-//! The second page of the first run: where the first Thread starts. When the agents' own history names folders that are still there, the card that Continue was pressed on shows "Pick a
-//! folder to start in" (`welcome::folders`: up to six folders, newest first, one ticked, and one row that opens the system's dialog) and Skip and Start in its foot. On a clean machine, with
-//! no history, the page has no rows, says so, and its Start is the system's dialog for a folder. Continue's own work is done as it always was; what it says, in one quiet line at the foot of
-//! the first tab, is said when this page ends.
+//! The second step of the first run: where the first Thread starts. When the agents' own history names folders that are still there, the card shows "Pick a folder to start in"
+//! (`welcome::folders`: up to six folders, newest first, one ticked, and one row that opens the system's dialog) with Back, Skip and Continue in its foot. On a clean machine, with no
+//! history, the step has no rows, says so, and its one button is the system's dialog for a folder. Nothing is written here: the step only says which folder, and Continue looks at it
+//! once more before the review (the third step, `steps`) that says what will be done.
 //!
-//! Start opens the ticked folder, or the one that the dialog gave, as the Thread of the agent that was chosen (`WelcomeEvent::Started`, which the window answers with
-//! `Workspace::start_first_thread`; with nobody chosen, as Open Folder does it). Skip ends the card with the chosen agent's Thread in the place where a new Thread opens
-//! (`WelcomeEvent::FirstThread`), and with nobody chosen as Continue ends it without the page. Esc ends the card and starts nothing. A folder that is gone when it is asked for is said on the
-//! page and taken off it, and the page, the agent and the other folders stay; a dialog that is cancelled changes nothing.
+//! The system's dialog gives a folder that is SELECTED (put at the top of the list and ticked), never started in: starting is the review's. A dialog that is cancelled changes nothing. A
+//! folder that is gone, or cannot be read, when it is asked for is said on the step and taken off it, and the agent and the other folders stay. Back keeps the folder; Skip and Esc end the
+//! card with nothing written, fetched or started.
 //!
 //! The history is read in the background once a first run's card is open (`WelcomeView::look_for_folders`). A Continue that comes before the read has ended waits for it, `READ_WAITS` at the
-//! most, with the ring beside it. A card that is not the first run's (the palette's, or the one that comes back from a sign-in) never reads and never has the page.
+//! most. A card that is not the first run's (the palette's) never reads and never has the step.
 
 use super::*;
 use crate::welcome::folders::{self, Folder, Pick};
@@ -21,14 +20,15 @@ use crate::design::{Form, Shaped};
 /// come later are put in it).
 const READ_WAITS: Duration = Duration::from_millis(1500);
 
-/// Which page of the card is shown.
+/// Which step of the first run is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Page {
-    /// The agents: today's card.
-    Agents,
-    /// The folders. `note_failed` is what Continue found out about the note at the start of a session, which the end of the card still
-    /// has to say (`WelcomeView::finish`).
-    Folders { note_failed: bool },
+pub(super) enum Step {
+    /// The agent: the marks, and which of them the first Thread is of.
+    Agent,
+    /// The folder that the first Thread opens in.
+    Folder,
+    /// What will be done, said before any of it is (`steps`).
+    Review,
 }
 
 /// What the page of folders holds.
@@ -38,19 +38,19 @@ pub(super) struct Folders {
     /// Whether the read has ended, with folders or without: a card that is the first run's has the page from then on.
     read_ended: bool,
     /// The folders that the read found, and which of them is ticked. None until it has ended, and when it found none.
-    pick: Option<Pick>,
+    pub(super) pick: Option<Pick>,
     /// The stops of the Tab key: one for each folder, and the last for "Choose another folder...".
     stops: Vec<FocusHandle>,
-    pub(super) page: Page,
+    pub(super) step: Step,
     /// The keyboard goes to the ticked folder in the next frame that is drawn: a card is given the window only when it is drawn.
-    take_keyboard: bool,
-    /// Continue was pressed before the read had ended: what it found out about the note, kept for the page that comes when the read ends or has been waited for (`READ_WAITS`).
-    waiting: Option<bool>,
+    pub(super) take_keyboard: bool,
+    /// Continue was pressed before the read had ended: the step comes when the read ends or has been waited for (`READ_WAITS`).
+    waiting: bool,
     /// What the page says of the folder that was asked for and is not there (or cannot be read), until another one is asked for.
-    refused: Option<String>,
+    pub(super) refused: Option<String>,
     _reading: Option<Task<()>>,
     _waiting: Option<Task<()>>,
-    choosing: Option<Task<()>>,
+    pub(super) choosing: Option<Task<()>>,
 }
 
 impl Folders {
@@ -60,9 +60,9 @@ impl Folders {
             read_ended: false,
             pick: None,
             stops: Vec::new(),
-            page: Page::Agents,
+            step: Step::Agent,
             take_keyboard: false,
-            waiting: None,
+            waiting: false,
             refused: None,
             _reading: None,
             _waiting: None,
@@ -75,9 +75,14 @@ impl Folders {
         self.asked
     }
 
-    /// Whether the card is on this page.
+    /// Whether the card is on this step.
     pub(super) fn on_page(&self) -> bool {
-        matches!(self.page, Page::Folders { .. })
+        self.step == Step::Folder
+    }
+
+    /// Whether the card is on the review.
+    pub(super) fn on_review(&self) -> bool {
+        self.step == Step::Review
     }
 
     /// A card that was told to look and whose read has not ended, for a test.
@@ -87,24 +92,19 @@ impl Folders {
         self.asked = true;
     }
 
-    /// The page comes, when the card is the first run's and it is not there yet: with the folders that the read found, or with none, where it says so and offers the system's dialog. Whether it came.
-    fn show(&mut self, note_failed: bool) -> bool {
+    /// The step comes, when the card is the first run's and it is not there yet: with the folders that the read found, or with none, where it says so and offers the system's dialog. Whether it came.
+    fn show(&mut self) -> bool {
         if !self.asked || self.on_page() {
             return false;
         }
-        self.page = Page::Folders { note_failed };
+        self.step = Step::Folder;
         self.take_keyboard = true;
         true
     }
 
     /// How many folders the page offers: none on a clean machine.
-    fn offered(&self) -> usize {
+    pub(super) fn offered(&self) -> usize {
         self.pick.as_ref().map_or(0, |pick| pick.rows().len())
-    }
-
-    /// What Continue found out about the note at the start of a session, as the page was reached.
-    fn note_failed(&self) -> bool {
-        matches!(self.page, Page::Folders { note_failed: true })
     }
 
     /// The stop of the folder `ix`, or of the last row when `ix` is the number of folders.
@@ -180,35 +180,39 @@ impl WelcomeView {
         }));
     }
 
-    /// The read has ended. Nothing is changed on the card that is showing: the page comes when Continue is pressed, or now when it was pressed before the read had ended.
+    /// The read has ended. Nothing is changed on the card that is showing: the step comes when Continue is pressed, or now when it was pressed before the read had ended.
     pub(super) fn folders_read(&mut self, found: Vec<Folder>, cx: &mut Context<Self>) {
         self.folders.read_ended = true;
-        self.put_folders(Pick::new(found), cx);
-        if let Some(note_failed) = self.folders.waiting.take() {
+        // A folder that the person gave with the dialog while the read was still going stays, ticked, at the top of what the read found.
+        let held = self.folders.pick.as_ref().and_then(|page| page.rows().first().filter(|row| row.agent.is_none()).cloned());
+        let page = match held {
+            Some(held) => Some(Pick::with_chosen(Pick::new(found), held)),
+            None => Pick::new(found),
+        };
+        self.put_folders(page, cx);
+        if std::mem::take(&mut self.folders.waiting) {
             self.folders._waiting = None;
-            self.come_to_page(note_failed, cx);
+            self.come_to_page(cx);
         } else if self.folders.on_page() {
-            // The wait for it ran out and the page is up with none: the folders that come now are put in it, ticked first.
+            // The wait for it ran out and the step is up with none: the folders that come now are put in it, ticked first.
             self.folders.take_keyboard = true;
         }
         cx.notify();
     }
 
-    /// The folders of the page are these (none on a clean machine), each with its stop of the Tab key, and the last stop for the row that opens the dialog.
+    /// The folders of the step are these (none on a clean machine), each with its stop of the Tab key, and the last stop for the row that opens the dialog.
     fn put_folders(&mut self, pick: Option<Pick>, cx: &mut Context<Self>) {
         self.folders.stops = (0..=pick.as_ref().map_or(0, |pick| pick.rows().len())).map(|_| cx.focus_handle().tab_stop(true)).collect();
         self.folders.pick = pick;
     }
 
-    /// Continue has done its work: the page of folders follows on a first run, with folders or without, and else the card ends. `note_failed` says that the note at the start of a session could
-    /// not be turned on (see `finish`). A read of the history that has not ended is waited for, `READ_WAITS` at the most.
-    pub(super) fn after_continue(&mut self, note_failed: bool, cx: &mut Context<Self>) {
+    /// Continue on the agent step: the folder step follows, with folders or without. A read of the history that has not ended is waited for, `READ_WAITS` at the most.
+    pub(super) fn to_folder_step(&mut self, cx: &mut Context<Self>) {
         if !self.folders.asked {
-            self.finish(note_failed, cx);
             return;
         }
         if !self.folders.read_ended {
-            self.folders.waiting = Some(note_failed);
+            self.folders.waiting = true;
             self.folders._waiting = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(READ_WAITS).await;
                 let _ = this.update(cx, |this, cx| this.read_waited_for(cx));
@@ -216,20 +220,19 @@ impl WelcomeView {
             cx.notify();
             return;
         }
-        self.come_to_page(note_failed, cx);
+        self.come_to_page(cx);
     }
 
-    /// The read has not ended in the time that Continue waits for it: the page comes with what there is.
+    /// The read has not ended in the time that Continue waits for it: the step comes with what there is.
     pub(super) fn read_waited_for(&mut self, cx: &mut Context<Self>) {
-        if let Some(note_failed) = self.folders.waiting.take() {
-            self.come_to_page(note_failed, cx);
+        if std::mem::take(&mut self.folders.waiting) {
+            self.come_to_page(cx);
         }
     }
 
-    /// The page is shown. It starts at its top, and a press of Continue that is a double click or a key that repeats is not a Start.
-    fn come_to_page(&mut self, note_failed: bool, cx: &mut Context<Self>) {
-        if !self.folders.show(note_failed) {
-            self.finish(note_failed, cx);
+    /// The step is shown. It starts at its top, and a press of Continue that is a double click or a key that repeats is not a second press.
+    fn come_to_page(&mut self, cx: &mut Context<Self>) {
+        if !self.folders.show() {
             return;
         }
         self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
@@ -274,11 +277,11 @@ impl WelcomeView {
         match event.keystroke.key.as_str() {
             "up" => self.move_tick(false, window, cx),
             "down" => self.move_tick(true, window, cx),
-            // Return starts in the ticked folder while the card or a folder has the keyboard: a button that has it is pressed by it.
-            // A held Return repeats: the repeats are nobody's second press, so only the first one starts.
+            // Return goes on with the ticked folder while the card or a folder has the keyboard: a button that has it is pressed by it.
+            // A held Return repeats: the repeats are nobody's second press, so only the first one goes on.
             "enter" if self.folders.card_or_folder_has_keyboard(&self.focus, window) => {
                 if !event.is_held {
-                    self.start(1, cx);
+                    self.leave_folder_step(1, cx);
                 }
             }
             _ => return false,
@@ -286,24 +289,22 @@ impl WelcomeView {
         true
     }
 
-    /// Start (or Return): the ticked folder is where the first Thread of the chosen agent starts, and the card goes. On a clean machine, where no folder is offered, it is the system's dialog for
-    /// one. `clicks` is the place of the click in its gesture (see `Settling`).
-    fn start(&mut self, clicks: usize, cx: &mut Context<Self>) {
+    /// The folder that Continue goes on with: the ticked one, which is the one the dialog gave when the person chose by hand. None where nothing is offered (a clean machine).
+    pub(super) fn selected_folder(&self) -> Option<PathBuf> {
+        self.folders.pick.as_ref().map(|pick| pick.folder().path.clone())
+    }
+
+    /// Continue (or Return) on the folder step: the ticked folder is looked at once more, and the review follows. With no folder to take, where nothing is offered, it is the system's dialog for
+    /// one. A folder that is gone or cannot be read is said on the step and, when it was one of the rows, taken off it: the step, the agent and the other folders stay. `clicks` is the place of the
+    /// click in its gesture (see `Settling`).
+    pub(super) fn leave_folder_step(&mut self, clicks: usize, cx: &mut Context<Self>) {
         if self.ended || !self.settling.takes(Instant::now(), clicks) {
             return;
         }
-        match self.folders.pick.as_ref().map(|pick| pick.folder().path.clone()) {
-            Some(folder) => self.start_in(folder, cx),
-            None => self.choose_another(cx),
-        }
-    }
-
-    /// The card ends with a folder to start in, if it is there still: what Continue did is said as it is when Continue ends the card, and the agent that is chosen goes with the folder (none when
-    /// nobody is chosen). A folder that is not there any more, or cannot be read, is said on the page and, when it was one of the rows, taken off it: the page, the choice and the other folders stay.
-    fn start_in(&mut self, folder: PathBuf, cx: &mut Context<Self>) {
-        if self.ended {
+        let Some(folder) = self.selected_folder() else {
+            self.choose_another(cx);
             return;
-        }
+        };
         if let Some(said) = self.refused_folder(&folder) {
             self.folders.refused = Some(said);
             self.forget_row(&folder, cx);
@@ -311,21 +312,18 @@ impl WelcomeView {
             return;
         }
         self.folders.refused = None;
-        let note_failed = self.folders.note_failed() | self.trouble.take().is_some();
-        let (told, note) = self.result(note_failed);
-        let agent = self.choice.agent();
-        self.end(WelcomeEvent::Started { folder, agent, told, note }, cx);
+        self.go_to(Step::Review, cx);
     }
 
     /// What is wrong with a folder that is asked for, as a sentence that names it; none when it can be opened (the question that the window asks after the card has gone, asked while the person
     /// can still choose another).
-    fn refused_folder(&self, folder: &Path) -> Option<String> {
+    pub(super) fn refused_folder(&self, folder: &Path) -> Option<String> {
         let trouble = crate::workspace::Workspace::folder_trouble_of(folder)?;
         Some(format!("{} {trouble}.", crate::projects::shown(folder, crate::procinfo::home().as_deref())))
     }
 
-    /// The row of this folder is taken off the page, the tick going to the row that took its place, and the last row of all is what is left when none is: the page of a clean machine.
-    fn forget_row(&mut self, folder: &Path, cx: &mut Context<Self>) {
+    /// The row of this folder is taken off the page, the tick going to the row that took its place, and the last row of all is what is left when none is: the step of a clean machine.
+    pub(super) fn forget_row(&mut self, folder: &Path, cx: &mut Context<Self>) {
         let Some(mut pick) = self.folders.pick.take() else { return };
         match pick.rows().iter().position(|row| row.path == folder) {
             Some(ix) if pick.without(ix) => self.put_folders(Some(pick), cx),
@@ -335,33 +333,9 @@ impl WelcomeView {
         self.folders.take_keyboard = true;
     }
 
-    /// Skip: no folder is chosen. With an agent chosen its Thread is started in the place where a new Thread opens, and the first tab goes if nothing was done in it; with nobody chosen the card
-    /// ends as Continue ends it without the page, and the first tab stays.
-    pub(super) fn skip(&mut self, cx: &mut Context<Self>) {
-        if self.ended {
-            return;
-        }
-        let note_failed = self.folders.note_failed() | self.trouble.take().is_some();
-        let Some(agent) = self.choice.agent() else {
-            self.finish(note_failed, cx);
-            return;
-        };
-        let (told, note) = self.result(note_failed);
-        self.end(WelcomeEvent::FirstThread { agent, told, note }, cx);
-    }
-
-    /// Esc on the page: the card ends as Continue ends it without the page, and nothing is started, whichever agent is chosen.
-    pub(super) fn leave(&mut self, cx: &mut Context<Self>) {
-        if self.ended {
-            return;
-        }
-        let note_failed = self.folders.note_failed() | self.trouble.take().is_some();
-        self.finish(note_failed, cx);
-    }
-
-    /// "Choose another folder...": the system's dialog for a folder; the one that is chosen is started in as the ticked one is. A dialog that is cancelled, or answered with nothing, changes nothing:
-    /// the page, the folders and the agent stay.
-    fn choose_another(&mut self, cx: &mut Context<Self>) {
+    /// "Choose another folder...": the system's dialog for a folder; the one that is chosen is selected as the ticked one is, and nothing starts. A dialog that is cancelled, or answered with
+    /// nothing, changes nothing: the step, the folders and the agent stay.
+    pub(super) fn choose_another(&mut self, cx: &mut Context<Self>) {
         if self.ended || self.folders.choosing.is_some() {
             return;
         }
@@ -369,7 +343,7 @@ impl WelcomeView {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some(tr!(folders::START).into()),
+            prompt: Some(tr!(folders::CHOOSE).into()),
         });
         self.folders.choosing = Some(cx.spawn(async move |this, cx| {
             let chosen = match asked.await {
@@ -379,10 +353,28 @@ impl WelcomeView {
             let _ = this.update(cx, |this, cx| {
                 this.folders.choosing = None;
                 if let Some(path) = chosen {
-                    this.start_in(path, cx);
+                    this.take_chosen(path, cx);
                 }
+                cx.notify();
             });
         }));
+    }
+
+    /// The dialog gave a folder: it is put at the top of the list, ticked, in place of one that was given by hand before. A folder that cannot be opened is said on the step and selected by
+    /// nobody; the rows that were there stay.
+    pub(super) fn take_chosen(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if self.ended {
+            return;
+        }
+        if let Some(said) = self.refused_folder(&path) {
+            self.folders.refused = Some(said);
+            return;
+        }
+        self.folders.refused = None;
+        let home = crate::procinfo::home();
+        let page = Pick::with_chosen(self.folders.pick.take(), Folder::by_hand(&path, home.as_deref()));
+        self.put_folders(Some(page), cx);
+        self.folders.take_keyboard = true;
     }
 
     // ---- the page ------------------------------------------------------------
@@ -390,7 +382,12 @@ impl WelcomeView {
     /// What the page says, for tests and scripts.
     pub(super) fn describe_folders(&self) -> String {
         let none = self.folders.offered() == 0;
-        let mut out = format!("welcome: open\n  page: folders\n  footer: [{}] [{}]\n", tr!(folders::SKIP), tr!(if none { folders::FIRST } else { folders::START }));
+        let mut out = format!(
+            "welcome: open\n  page: folders\n  footer: [{}] [{}] [{}]\n",
+            tr!("Back"),
+            tr!(folders::SKIP),
+            if none { tr!(folders::FIRST) } else { tr!("Continue") }
+        );
         out.push_str(&format!("  line: {}\n  said: {}\n", tr!(folders::TITLE), tr!(if none { folders::NONE } else { folders::LINE })));
         if let Some(agent) = self.choice.agent() {
             out.push_str(&format!("  first thread: {}\n", Self::first_thread_with(agent)));
@@ -447,7 +444,18 @@ impl WelcomeView {
             row = row.track_focus(stop);
         }
         named(
-            row.child(agent_tile(theme, folder.agent.name(), 24.0, None))
+            row.child(match folder.agent {
+                Some(agent) => agent_tile(theme, agent.name(), 24.0, None).into_any_element(),
+                // A folder that the person gave has no agent's mark: it is the folder's own.
+                None => div()
+                    .flex_none()
+                    .size(px(24.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(crate::workspace::glyph(assets::FOLDER_OPEN, controls::ICON, theme.text_dim))
+                    .into_any_element(),
+            })
                 .child(named(
                     div()
                         .flex_1()
@@ -459,7 +467,7 @@ impl WelcomeView {
                     move || format!("welcome-folder-text-{ix}"),
                 ))
                 .child(named(
-                    div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(folder.ago.clone())),
+                    div().flex_none().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(if folder.agent.is_none() { tr!(folders::BY_HAND).to_string() } else { folder.ago.clone() })),
                     move || format!("welcome-folder-ago-{ix}"),
                 ))
                 .child(div().flex_none().size(px(16.0)).when(ticked, move |mark| {
@@ -567,33 +575,6 @@ impl WelcomeView {
             );
         }
         parts
-    }
-
-    /// The foot of the page: Skip at the left, Start at the right. No update line: it was said on the page before.
-    pub(super) fn folders_foot(&self, short: bool, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
-        // With nothing to tick, the primary button is the system's dialog for a folder (`start`).
-        let start = if self.folders.offered() == 0 { folders::FIRST } else { folders::START };
-        div()
-            .min_h(px(if short { 44.0 } else { 56.0 }))
-            .flex_none()
-            .px(px(controls::XL))
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .child(named(
-                widgets::button("welcome-folders-skip", tr!(folders::SKIP), Kind::Quiet, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.skip(cx))),
-                || "welcome-folders-skip".to_string(),
-            ))
-            .child(div().flex_1())
-            // The ring that turns beside it while the card waits for the read of the history, or for the dialog's answer: it is being done, and nothing is stuck.
-            .when(self.folders.choosing.is_some(), |foot| foot.child(self.ring("welcome-folders-choosing")))
-            .child(named(
-                widgets::button("welcome-folders-start", tr!(start), Kind::Primary, theme)
-                    .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.start(event.click_count(), cx))),
-                || "welcome-folders-start".to_string(),
-            ))
     }
 }
 

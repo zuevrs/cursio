@@ -117,3 +117,24 @@ fn a_count_of_agents_takes_the_russian_form_of_its_count_and_a_short_list_is_nam
     assert_eq!(said(Lang::Ru, &five[..4]), "Cursio настроен для: 4 агента. Отменить можно в Настройках, на странице «Агенты».");
     assert_eq!(said(Lang::Ru, &five[..1]), format!("Cursio настроен для: {}. Отменить можно в Настройках, на странице «Агенты».", Agent::Claude.title()));
 }
+
+/// The lines that a dry run says of a file (`change {file}: 3 lines become 12`) stand in the review in the window's language, and in English they are what the writer says: a line of another
+/// shape is left as it is.
+#[test]
+fn a_dry_runs_lines_about_a_file_are_said_in_the_language_of_the_window_and_any_other_line_is_left_alone() {
+    use super::super::choosing::in_words;
+    let lines = ["change ~/.claude/settings.json: 0 lines become 104", "change ~/.codex/hooks.json: 1 line becomes 81", "change ~/.codex/config.toml: nothing, it is as wanted"];
+    for line in lines {
+        assert_eq!(in_words(line).as_deref(), Some(line), "in English the line is the writer's own");
+    }
+    for other in ["link Cursio's skill at ~/.codex/skills/cursio", "change ~/x: many lines become 3", "change ~/x: 3 words become 12"] {
+        assert_eq!(in_words(other), None, "{other}");
+    }
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
+    for (line, numbers) in lines.into_iter().zip([&["104"][..], &["81"][..], &[][..]]) {
+        let said = in_words(line).expect("a line of the shape");
+        let path = line.split(' ').nth(1).expect("a path").trim_end_matches(':');
+        assert!(said.contains(path) && numbers.iter().all(|number| said.contains(number)), "{said}");
+        assert!(!said.contains("become") && !said.contains("nothing"), "the Russian window says no English: {said}");
+    }
+}
