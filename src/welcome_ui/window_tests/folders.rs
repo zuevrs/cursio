@@ -52,9 +52,21 @@ struct Scene {
 /// The card of a first run: it was told to look in the history, and Claude Code is ready, so that Continue has something to set up.
 #[cfg(unix)]
 fn first_run(cx: &mut TestAppContext, found: Vec<Folder>, name: &str, size: (f32, f32)) -> Scene {
+    let (home, places) = home_of(name);
+    // Mended to the new fact: the page asks the window whether a folder can be opened while the person can still choose another (a folder that is gone is said on the page), so the folders that
+    // the history names are folders of the test's own home, where a Start can open them. A name too long to be a folder's is only drawn.
+    let found = found
+        .into_iter()
+        .map(|mut folder| {
+            if folder.name.len() < 100 {
+                folder.path = home.join("work").join(&folder.name);
+                std::fs::create_dir_all(&folder.path).unwrap();
+            }
+            folder
+        })
+        .collect();
     stand_in_folders(found);
     let history = History;
-    let (home, places) = home_of(name);
     let (guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), signed_out(Agent::Codex)], Some(places), size);
     cx.update(|cx| view.update(cx, |view, cx| view.look_for_folders(cx)));
     Scene { home, handle, view, _guard: guard, _history: history }
@@ -112,16 +124,25 @@ fn ticked(said: &str) -> Option<usize> {
     said.lines().find_map(|line| line.trim().strip_prefix("folder ")?.split_once(':').filter(|(_, rest)| rest.ends_with("[ticked]")).and_then(|(n, _)| n.parse::<usize>().ok()))
 }
 
+/// Mended to the new fact (a clean machine goes on to its Thread too): with no history there was no page and Continue ended the card, so that a person with no history had no way to say where the
+/// first Thread starts. The page comes all the same, says there are no folders and keeps what it always had: Skip, and one button that opens the system's dialog for a folder.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn with_no_history_there_is_no_page_and_continue_ends_the_card_as_it_did(cx: &mut TestAppContext) {
+fn with_no_history_the_page_comes_with_no_folder_and_its_one_button_is_the_systems_dialog(cx: &mut TestAppContext) {
     let scene = first_run(cx, Vec::new(), "folders-none", WIDE);
     let (heard, _listening) = listen(cx, &scene.view);
     click(cx, scene.handle, &scene.view, "welcome-next");
-    let heard = asked(&heard);
-    assert!(matches!(heard.as_slice(), [Heard::Continued { .. }]), "{heard:?}");
+    assert!(asked(&heard).is_empty(), "the card is still there, on its second page");
     let names = drawn(cx, scene.handle);
-    assert!(!names.iter().any(|name| name.starts_with("welcome-folder")), "{names:?}");
+    assert!(!names.iter().any(|name| name.starts_with("welcome-folder-") || name == "welcome-folders-other"), "{names:?}");
+    for want in ["welcome-folders-start", "welcome-folders-skip"] {
+        assert!(names.iter().any(|name| name == want), "{want} is not drawn: {names:?}");
+    }
+    let said = describe(cx, &scene.view);
+    for line in ["  page: folders\n", "  footer: [Skip] [Choose a folder\u{2026}]\n", "  said: No folders yet. Choose one, or start without.\n"] {
+        assert!(said.contains(line), "{line:?} is not in\n{said}");
+    }
+    assert!(!said.contains("  folder 1:") && !said.contains("  other:"), "{said}");
     finish(&scene.home);
 }
 
@@ -140,17 +161,51 @@ fn a_card_that_was_not_told_to_look_has_no_page_though_there_is_a_history(cx: &m
     finish(&home);
 }
 
+/// Mended to the new fact (a first run's Continue waits for the read of the history, a moment at the most, where it ended the card at once and a person whose history was slow to read lost the
+/// page): the card has been told to look and the read has not ended, so the press is kept, and the page comes with the folders when the read ends, or with none when the wait runs out.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn before_the_read_has_ended_the_card_is_as_it_was_and_continue_ends_it(cx: &mut TestAppContext) {
-    // The card has been told to look, and the read has not ended: it ends at Continue as it always did.
+fn before_the_read_has_ended_continue_waits_for_it_and_the_page_comes_with_what_it_finds(cx: &mut TestAppContext) {
     let (home, places) = home_of("folders-not-yet");
     let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude)], Some(places), WIDE);
-    cx.update(|cx| view.update(cx, |view, _| view.folders.mark_asked_for_test()));
+    cx.update(|cx| {
+        view.update(cx, |view, _| {
+            view.folders.mark_asked_for_test();
+            view.begin_first_run();
+        })
+    });
     let (heard, _listening) = listen(cx, &view);
     click(cx, handle, &view, "welcome-next");
-    let heard = asked(&heard);
-    assert!(matches!(heard.as_slice(), [Heard::Continued { .. }]), "{heard:?}");
+    assert!(asked(&heard).is_empty() && !describe(cx, &view).contains("page: folders"), "the press is kept, and nothing ends");
+    // The read ends with two folders: the page comes with them, ticked first, for the agent that is chosen.
+    let found = vec![folder("alpha", Product::Claude, "1h ago"), folder("beta", Product::Claude, "yesterday")];
+    cx.update(|cx| view.update(cx, |view, cx| view.folders_read(found, cx)));
+    let said = describe(cx, &view);
+    assert!(said.contains("  page: folders\n") && said.contains("  folder 1: alpha,") && said.contains("  folder 2: beta,"), "{said}");
+    assert!(said.contains("  first thread: Your first Thread is with Claude Code.\n"), "{said}");
+    finish(&home);
+}
+
+/// The wait for the read has a limit: a read that is slow is a disk that is slow, and the page comes with none, where the folders that come later are put in it.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_read_that_is_too_slow_does_not_keep_the_card_and_what_it_finds_later_is_put_on_the_page(cx: &mut TestAppContext) {
+    let (home, places) = home_of("folders-late");
+    let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude)], Some(places), WIDE);
+    cx.update(|cx| {
+        view.update(cx, |view, _| {
+            view.folders.mark_asked_for_test();
+            view.begin_first_run();
+        })
+    });
+    click(cx, handle, &view, "welcome-next");
+    cx.update(|cx| view.update(cx, |view, cx| view.read_waited_for(cx)));
+    let said = describe(cx, &view);
+    assert!(said.contains("  page: folders\n") && !said.contains("  folder 1:"), "the page came with none: {said}");
+    let found = vec![folder("alpha", Product::Claude, "1h ago")];
+    cx.update(|cx| view.update(cx, |view, cx| view.folders_read(found, cx)));
+    let said = describe(cx, &view);
+    assert!(said.contains("  folder 1: alpha,") && said.contains("  first thread: Your first Thread is with Claude Code.\n"), "{said}");
     finish(&home);
 }
 
@@ -209,7 +264,8 @@ fn start_opens_the_ticked_folder_and_says_what_continue_did_as_continue_says_it(
     assert_eq!(ticked(&describe(cx, &scene.view)), Some(2));
     the_page_has_been_read(cx, &scene.view);
     click(cx, scene.handle, &scene.view, "welcome-folders-start");
-    assert_eq!(asked(&heard), [Heard::Started { folder: PathBuf::from("/work/beta"), told, note }]);
+    // Mended to the new fact: the folder goes with the agent that was chosen (the only one that is ready, here), whose Thread it is the place of.
+    assert_eq!(asked(&heard), [Heard::Started { folder: scene.home.join("work/beta"), agent: Some(Agent::Claude), told, note }]);
     finish(&scene.home);
 }
 
@@ -239,7 +295,12 @@ fn skip_and_escape_end_the_card_as_continue_does_and_open_no_folder(cx: &mut Tes
             "skip" => click(cx, scene.handle, &scene.view, "welcome-folders-skip"),
             _ => key(cx, scene.handle, "escape"),
         }
-        assert_eq!(asked(&heard), [Heard::Continued { told: told.clone(), note }], "{way}");
+        // Mended to the new fact: Skip goes on with the agent that was chosen, in the place where a new Thread opens (the window answers `FirstThread`), and Esc is the way out that starts nothing,
+        // as Continue ends the card without the page. Both say what Continue did as it says it.
+        match way {
+            "skip" => assert_eq!(asked(&heard), [Heard::FirstThread { agent: Agent::Claude, told: told.clone(), note }], "{way}"),
+            _ => assert_eq!(asked(&heard), [Heard::Continued { told: told.clone(), note }], "{way}"),
+        }
         finish(&scene.home);
     }
 }
@@ -263,7 +324,7 @@ fn up_and_down_move_the_tick_and_stop_at_the_ends_and_return_starts_in_the_ticke
     the_page_has_been_read(cx, &scene.view);
     key(cx, scene.handle, "enter");
     let heard = asked(&heard);
-    assert!(matches!(heard.as_slice(), [Heard::Started { folder, .. }] if folder == Path::new("/work/beta")), "{heard:?}");
+    assert!(matches!(heard.as_slice(), [Heard::Started { folder, .. }] if *folder == scene.home.join("work/beta")), "{heard:?}");
     finish(&scene.home);
 }
 
@@ -284,7 +345,7 @@ fn a_return_that_is_held_presses_neither_continue_nor_start_whatever_time_has_pa
     assert!(is_drawn(cx, scene.handle, "welcome-folders-start"), "and the page is still there");
     key(cx, scene.handle, "enter");
     let heard = asked(&heard);
-    assert!(matches!(heard.as_slice(), [Heard::Started { folder, .. }] if folder == Path::new("/work/alpha")), "a press of it is a Start, in the ticked folder: {heard:?}");
+    assert!(matches!(heard.as_slice(), [Heard::Started { folder, .. }] if *folder == scene.home.join("work/alpha")), "a press of it is a Start, in the ticked folder: {heard:?}");
     finish(&scene.home);
 }
 
@@ -337,9 +398,12 @@ fn choose_another_folder_asks_the_system_for_one_folder_and_starts_in_the_one_it
     assert!(is_drawn(cx, scene.handle, "welcome-folders-start"));
     // One that is chosen is started in as the ticked one is, and the card says what Continue did.
     click(cx, scene.handle, &scene.view, "welcome-folders-other");
-    cx.simulate_path_prompt_response(|_| Some(vec![PathBuf::from("/elsewhere/notes")]));
+    let notes = scene.home.join("elsewhere/notes");
+    std::fs::create_dir_all(&notes).unwrap();
+    let given = notes.clone();
+    cx.simulate_path_prompt_response(move |_| Some(vec![given.clone()]));
     cx.run_until_parked();
-    assert_eq!(asked(&heard), [Heard::Started { folder: PathBuf::from("/elsewhere/notes"), told, note }]);
+    assert_eq!(asked(&heard), [Heard::Started { folder: notes, agent: Some(Agent::Claude), told, note }]);
     finish(&scene.home);
 }
 

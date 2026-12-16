@@ -247,7 +247,7 @@ fn a_failed_write_keeps_the_choice_and_the_second_press_tries_that_agent_alone_a
 
 /// What the card says that Continue would change for the choice and the switch as they stand, which writes nothing.
 #[cfg(unix)]
-fn planned(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> Vec<crate::testkit::welcome::choice::Changes> {
+fn planned(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> Vec<crate::welcome::choice::Changes> {
     cx.update(|cx| view.read(cx).planned_changes())
 }
 

@@ -122,7 +122,7 @@ pub(crate) mod install {
     pub(crate) use crate::install::change;
 }
 pub(crate) mod library_skills {
-    pub(crate) use crate::library_skills::{install, skills_plan_made};
+    pub(crate) use crate::library_skills::install;
 }
 pub(crate) mod limits {
     pub(crate) use crate::limits::reset_clock;
@@ -269,10 +269,6 @@ pub(crate) mod vendors {
     }
 }
 pub(crate) mod welcome {
-    #[cfg(feature = "gui")]
-    pub(crate) mod choice {
-        pub(crate) use crate::welcome::choice::{Changes, changes};
-    }
     pub(crate) mod plan {
         pub(crate) use crate::welcome::plan::{homebrew_in_test, node_install_line_in};
     }

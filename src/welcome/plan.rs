@@ -194,8 +194,7 @@ pub(super) fn continue_can_write_for(card: &crate::vendors::VendorSpec) -> bool 
 }
 
 impl Plan {
-    /// What each agent of the plan is given, for the tests that read the plan.
-    #[cfg(test)]
+    /// What each agent of the plan is given: what the card says Continue will change for the choice (`choice::changes`) and what the tests that read the plan hold it to.
     pub fn gets(&self) -> &[Gets] {
         &self.gets
     }

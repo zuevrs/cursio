@@ -52,7 +52,7 @@ On a PC? There is a first build for 64-bit Windows 11, a ZIP, and the runs that 
   <img alt="Settings, Agents: Claude Code, Codex, Gemini CLI, OpenCode, Droid, Aider and Amp are ready, and Cursor Agent and omp say that they need one step, each with a Set up button." src="docs/img/settings-agents-light.png" width="820">
 </picture>
 
-- Cursio finds the coding agents that are on your computer, and the first screen offers to set them up. *Set up agents* (the first screen, Settings, Agents, and the palette) puts Cursio's status and skill into each agent, shows the files first, and does it on one press.
+- Cursio finds the coding agents that are on your computer. The first screen asks which one your first Thread is with, shows what setting it up will change, and opens that Thread in the folder you pick. *Set up agents* (Settings, Agents, and the palette) puts Cursio's status and skill into each agent, shows the files first, and does it on one press.
 - ⌘T opens a tab with a page of tiles, one for each agent that is here, the Browser and the Terminal.
 - A program of yours is an agent too: `[[agents]]` in the config names it.
 

@@ -10434,3 +10434,24 @@ Nothing is signed out, moved or deleted.	Ничего не разлогинив�
 Use {name}	Использовать {name}
 Counted {when}	Посчитано {when}
 Every window it told has reset since, so none is shown.	Все окна, о которых он сообщал, с тех пор сбросились, поэтому ни одно не показано.
+# src/welcome_ui/choosing.rs
+Choose the agent for your first Thread	Выберите агента для первого Треда
+Nothing is changed until you do.	Пока вы не выберете, ничего не меняется.
+Changes for {name} only:	Изменения только для {name}:
+Nothing in {name}'s own settings will change.	Собственные настройки {name} не изменятся.
+{name} cannot be set up:	{name} нельзя настроить:
+make the folder {place}	создать папку {place}
+make the folders {places}	создать папки {places}
+link Cursio's skill at {place}	подключить навык Cursio в {place}
+take away the link {place}	убрать ссылку {place}
+put Cursio's status in {place}	добавить состояние Cursio в {place}
+put Cursio's extension in place	установить расширение Cursio
+leave the skill that is already there as it is	оставить как есть навык, который уже лежит на месте
+turn on the note at the start of each session	включить заметку в начале каждой сессии
+download the adapter that {name} runs through, in the background	в фоне скачать адаптер, через который работает {name}
+Continue goes on once it is here.	Продолжить можно будет, как только он появится.
+# src/welcome_ui/folders_page.rs
+Your first Thread is with {name}.	Ваш первый Тред будет с {name}.
+# src/welcome/folders.rs (clean machine)
+No folders yet. Choose one, or start without.	Папок пока нет. Выберите папку или начните без неё.
+Choose a folder…	Выбрать папку…

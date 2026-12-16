@@ -150,6 +150,7 @@ mod chosen_only;
 mod keys;
 mod first_view;
 mod folders;
+mod first_thread;
 mod language;
 mod left_alone;
 mod first_moments;
@@ -165,7 +166,8 @@ mod press_before_look;
 enum Heard {
     Done,
     Continued { told: Option<String>, note: bool },
-    Started { folder: PathBuf, told: Option<String>, note: bool },
+    Started { folder: PathBuf, agent: Option<Agent>, told: Option<String>, note: bool },
+    FirstThread { agent: Agent, told: Option<String>, note: bool },
     Agents,
 }
 
@@ -177,7 +179,8 @@ fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Ve
             told.borrow_mut().push(match event {
                 WelcomeEvent::Done => Heard::Done,
                 WelcomeEvent::Continued { told, note } => Heard::Continued { told: told.clone(), note: *note },
-                WelcomeEvent::Started { folder, told, note } => Heard::Started { folder: folder.clone(), told: told.clone(), note: *note },
+                WelcomeEvent::Started { folder, agent, told, note } => Heard::Started { folder: folder.clone(), agent: *agent, told: told.clone(), note: *note },
+                WelcomeEvent::FirstThread { agent, told, note } => Heard::FirstThread { agent: *agent, told: told.clone(), note: *note },
                 WelcomeEvent::Agents => Heard::Agents,
             });
         })
@@ -608,15 +611,19 @@ fn escape_closes_with_nothing_set_up_and_enter_is_continue(cx: &mut TestAppConte
     let (heard, _listening) = listen(cx, &view);
     cx.simulate_keystrokes(handle, "escape");
     assert_eq!(*heard.borrow(), [Heard::Done]);
-    // Another Esc is the same way out, and nothing is written by either.
+    // Mended to the new fact: a card that has told the window it is over is nobody's (`ended`), so another Esc says nothing again, where it said `Done` again and a Return after it was Continue's
+    // (the window takes the card away at the first, and a second press, or a repeated Enter, would otherwise start a second Thread). Nothing is written by either.
     cx.simulate_keystrokes(handle, "escape");
-    assert_eq!(*heard.borrow(), [Heard::Done, Heard::Done]);
+    assert_eq!(*heard.borrow(), [Heard::Done]);
     let left: Vec<String> = std::fs::read_dir(&home).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     assert_eq!(left, ["library"], "nothing was written: {left:?}");
-    // Enter is Continue's while the card itself has the keyboard.
+    // Enter is Continue's while the card itself has the keyboard: on a card that is still open.
+    drop(view);
+    let (handle, view) = open_welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], Some(places), WIDE);
+    let (heard, _listening) = listen(cx, &view);
     cx.simulate_keystrokes(handle, "enter");
-    assert_eq!(heard.borrow().len(), 3);
-    assert!(matches!(heard.borrow()[2], Heard::Continued { told: Some(_), note: true }), "{:?}", heard.borrow());
+    assert_eq!(heard.borrow().len(), 1);
+    assert!(matches!(heard.borrow()[0], Heard::Continued { told: Some(_), note: true }), "{:?}", heard.borrow());
     assert!(home.join(".claude/skills/cursio/SKILL.md").exists());
     finish(&home);
 }

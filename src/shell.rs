@@ -592,6 +592,16 @@ pub struct Shell {
     reopen: Option<Reopen>,
 }
 
+/// What the end of the welcome starts once the card has gone.
+enum Start {
+    /// Nothing: the first tab is where the person is.
+    Nothing,
+    /// A folder, opened as Open Folder opens one: nobody was chosen on the card.
+    Folder(std::path::PathBuf),
+    /// The first Thread of the agent that was chosen, in the folder that was picked or, with none, where a new Thread opens.
+    Thread(welcome::Agent, Option<std::path::PathBuf>),
+}
+
 impl Shell {
     pub fn new(
         scheme: &'static theme::Scheme,
@@ -1569,30 +1579,32 @@ impl Shell {
     ) {
         match event {
             WelcomeEvent::Done => self.close_welcome(window, cx),
-            WelcomeEvent::Continued { told, note } => self.welcome_ended(told, *note, None, window, cx),
-            WelcomeEvent::Started { folder, told, note } => self.welcome_ended(told, *note, Some(folder.clone()), window, cx),
+            WelcomeEvent::Continued { told, note } => self.welcome_ended(told, *note, Start::Nothing, window, cx),
+            WelcomeEvent::Started { folder, agent, told, note } => {
+                let start = match agent {
+                    Some(agent) => Start::Thread(*agent, Some(folder.clone())),
+                    None => Start::Folder(folder.clone()),
+                };
+                self.welcome_ended(told, *note, start, window, cx)
+            }
+            WelcomeEvent::FirstThread { agent, told, note } => self.welcome_ended(told, *note, Start::Thread(*agent, None), window, cx),
             WelcomeEvent::Agents => self.open_agents_page(window, cx),
         }
     }
 
-    /// The welcome is over (Continue, or Start on the page of folders, which names `start_in`). The note at the start of a session is a
+    /// The welcome is over (Continue, or Start or Skip on the page of folders, which name what `start` is). The note at the start of a session is a
     /// setting: it is turned on when an agent that takes it was set up. A write that cannot be made is said in the welcome, which stays
-    /// (and opens nothing yet). The folder is opened as a tab after the card has gone, and the quiet line is said last, so that it is
+    /// (and opens nothing yet). The Thread of the agent that was chosen, or the folder, is opened as a tab after the card has gone, and the quiet line is said last, so that it is
     /// at the foot of the tab that the person is in.
-    fn welcome_ended(
-        &mut self,
-        told: &Option<String>,
-        note: bool,
-        start_in: Option<std::path::PathBuf>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn welcome_ended(&mut self, told: &Option<String>, note: bool, start: Start, window: &mut Window, cx: &mut Context<Self>) {
         if note && !self.config.tell_agents && !self.picks(&[Pick::TellAgents(true)], window, cx) {
             return;
         }
         self.close_welcome(window, cx);
-        if let Some(folder) = start_in {
-            self.local().update(cx, |workspace, cx| workspace.start_in_folder(folder, window, cx));
+        match start {
+            Start::Nothing => {}
+            Start::Folder(folder) => self.local().update(cx, |workspace, cx| workspace.start_in_folder(folder, window, cx)),
+            Start::Thread(agent, folder) => self.local().update(cx, |workspace, cx| workspace.start_first_thread(agent, folder, window, cx)),
         }
         if let Some(told) = told {
             // Said in the window, at the foot of the first tab, and not as a banner of the system: on a first run that would be

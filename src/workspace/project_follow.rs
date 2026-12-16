@@ -484,6 +484,53 @@ impl Workspace {
         }
     }
 
+    /// The first run ended on an agent that was chosen, with the folder that the person picked or with none: that agent's Thread opens, in that folder or where a new Thread opens, with its field
+    /// ready and nothing sent. Only the agent that was chosen starts: the one that a New Thread would take (the profile that the settings name, the one used last, the first that is ready) is
+    /// no stand-in for it, and a Terminal is none either. An agent that cannot be started here (its program is gone since the card chose it, or it has no Thread) is told in one line and
+    /// nothing is opened; so is a folder that is not there any more (the card asked that too, while the person could still choose another). The first tab goes with the Thread if it is still
+    /// what opening Cursio made and nothing was done in it (`untouched_first_tab`): a tab that was used stays, and so does every other pane.
+    pub fn start_first_thread(&mut self, agent: crate::welcome::Agent, folder: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        let name = agent.title();
+        let merged = crate::catalogue::merged(&self.config);
+        let entry = merged.entries.iter().find(|entry| crate::vendors::by_name(&entry.name) == Some(agent.id())).cloned();
+        let Some(entry) = entry.filter(|entry| entry.kind == crate::catalogue::Kind::Acp) else {
+            self.say_here_error(tr_f!("{name} has no Thread here", name = name), cx);
+            return;
+        };
+        if !self.standing_here(&entry).can_start() {
+            self.say_here_error(tr_f!("{name} is not installed here", name = name), cx);
+            return;
+        }
+        if let Some(path) = &folder {
+            if let Some(trouble) = folder_trouble(path) {
+                let shown = projects::shown(path, crate::procinfo::home().as_deref());
+                cx.emit(WorkspaceEvent::Tell(format!("{shown} {trouble}.")));
+                return;
+            }
+            self.remember_started_in(path, cx);
+        }
+        let first = self.untouched_first_tab(cx).map(|_| self.tabs[0].id);
+        let before = self.tabs.len();
+        let line = entry.start_line_with_starts(&self.config);
+        let pane = self.start_thread_tab(folder, &entry, line, window, cx);
+        if let Some(id) = first
+            && pane.is_some()
+            && self.tabs.len() > before
+            && let Some(ix) = self.tabs.iter().position(|tab| tab.id == id)
+        {
+            self.close_tab_for_good(ix, window, cx);
+        }
+    }
+
+    /// What is wrong with a folder that the first run's page of folders is asked to start in, in words that go after its name; none when it can be opened. The page asks it while the person can
+    /// still choose another folder (`folder_trouble`, which a tab that is opened in a folder asks once the card has gone).
+    pub fn folder_trouble_of(path: &Path) -> Option<&'static str> {
+        folder_trouble(path)
+    }
+
     /// What the window's one tab is, when it is the tab that opening Cursio makes and nothing was done in it: one pane in the home folder, and
     /// either a Terminal (a shell, or nothing yet, and no command run in it: the shell says so when it can, `marks`) or a Thread (nothing said
     /// in it and nothing written in its field; an agent's own screen is neither). None for a tab that was used, and on another computer.

@@ -643,7 +643,6 @@ pub(super) fn take_out_look(places: &Places, agent: welcome::Agent) -> Vec<Strin
 }
 
 /// What kind of thing a `Put` is.
-#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PutKind {
     /// A folder that is made.
@@ -657,7 +656,6 @@ pub(crate) enum PutKind {
 }
 
 /// One thing that Set up writes, found without writing it.
-#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Put {
     /// Whose folder it is in: the agent that is set up, or OpenCode, the one other agent whose folder Set up of an agent writes in (`PutIn`).
@@ -673,7 +671,6 @@ pub(crate) struct Put {
 /// own link of the skill and Claude Code is set up, that link is taken away (OpenCode reads Claude Code's, `library_skills::Step::GiveWay`), and that `Put` is OpenCode's. A skill of the
 /// agent's own where the link would go is left alone and the hooks go in all the same (`left_alone`), and what would fail is in `trouble`, a line each, as `change` would say it. What is
 /// kept in Cursio's own library (the note that OpenCode was given the skill by Claude Code's link) is Cursio's and is no `Put`.
-#[cfg(test)]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PutIn {
     pub puts: Vec<Put>,
@@ -682,7 +679,6 @@ pub(crate) struct PutIn {
 }
 
 /// The folders of `path` that are not there, the outermost first: the ones that `create_dir_all` would make.
-#[cfg(test)]
 fn missing_dirs(path: &std::path::Path) -> Vec<PathBuf> {
     let mut missing: Vec<PathBuf> = path.ancestors().take_while(|each| !each.as_os_str().is_empty() && !each.exists()).map(PathBuf::from).collect();
     missing.reverse();
@@ -690,9 +686,7 @@ fn missing_dirs(path: &std::path::Path) -> Vec<PathBuf> {
 }
 
 /// What `change(places, agent, false)` would do, said and not done: the folder that is made first, the plan of the skill (`library_skills`) and the dry run of the hooks, which are the
-/// code that the write runs, so that what is shown before the press and what the press writes cannot differ. Built for the tests until the screen that asks calls it
-/// (`welcome::choice::changes`).
-#[cfg(test)]
+/// code that the write runs, so that what is shown before the press and what the press writes cannot differ (`welcome::choice::changes`, which the first run's card says it by).
 pub(crate) fn would_put_in(places: &Places, agent: welcome::Agent) -> PutIn {
     use library_skills::Step;
     fn add(put: &mut PutIn, agent: welcome::Agent, kind: PutKind, place: &std::path::Path) {
@@ -712,7 +706,7 @@ pub(crate) fn would_put_in(places: &Places, agent: welcome::Agent) -> PutIn {
         }
         let names = [SKILL.to_string()];
         let plan = if !folder.is_dir() && who.spec().folder_is_its_own(folder) {
-            crate::testkit::library_skills::skills_plan_made(&places.library, who, &places.folders, &names)
+            library_skills::skills_plan_made(&places.library, who, &places.folders, &names)
         } else {
             library_skills::skills_plan(&places.library, who, &places.folders, &names, false)
         };

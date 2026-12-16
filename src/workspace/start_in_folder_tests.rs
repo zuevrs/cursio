@@ -9,33 +9,33 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// What the window said to nobody in particular (`Tell`) while a test ran.
-type Told = Rc<RefCell<Vec<String>>>;
+pub(super) type Told = Rc<RefCell<Vec<String>>>;
 
 /// Where the shell of the first pane says it stands. `Home` is the home folder that the WINDOW has: it is read once the window is open, because the guard of a window test gives the window a
 /// home of its own (`probe::lock_window`, b644) and a `procinfo::home()` read before the window opens is the Mac's, which the window never sees.
-enum Cwd {
+pub(super) enum Cwd {
     Is(Option<PathBuf>),
     Home,
 }
 
 /// A folder of its own in the temp folder with no git in it, called `Notes`. The folder that holds it is the one to remove (`gone`).
-fn a_folder(name: &str) -> PathBuf {
+pub(super) fn a_folder(name: &str) -> PathBuf {
     let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
     let notes = base.join(format!("cursio-start-in-folder-{}-{name}", std::process::id())).join("Notes");
     std::fs::create_dir_all(&notes).expect("a folder");
     notes
 }
 
-fn gone(notes: &Path) {
+pub(super) fn gone(notes: &Path) {
     let _ = std::fs::remove_dir_all(notes.parent().expect("a folder that holds it"));
 }
 
 /// A window with the first tab of a run (pane 40) and `more` tabs after it, whose Terminal is as the shell and the folder say: the
 /// plain Terminal that opening Cursio makes is a shell in the home folder.
-fn scene(cx: &mut TestAppContext, roots: &Path, process: Option<&str>, cwd: Cwd, more: usize) -> (Scene, Told) {
+pub(super) fn scene(cx: &mut TestAppContext, roots: &Path, process: Option<&str>, cwd: Cwd, more: usize) -> (Scene, Told) {
     let roots = roots.display().to_string();
     let process = process.map(str::to_string);
     let scene = window(cx, move |window, cx| {
@@ -87,7 +87,7 @@ fn front(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> Option<PathB
     })
 }
 
-fn tabs(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> usize {
+pub(super) fn tabs(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> usize {
     cx.update(|cx| workspace.read(cx).tabs.len())
 }
 

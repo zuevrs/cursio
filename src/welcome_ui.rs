@@ -1,18 +1,20 @@
-//! The welcome: shown once, when Cursio is first opened, and again from the palette ("Set Up Agents"). It is ONE screen and asks nothing about which agent to start or which tab to
-//! open: a mark for each agent that Cursio knows with its name under it and one dot on it (lit where its program is here, amber where the agent says it is signed out, quiet
-//! where it is not here), one dim line that names the colours of the dots (`legend`: only the colours that stand, standing with the switch and not in the body that scrolls), one sentence that is also the words of the one switch, and Continue. It has no
-//! block of text, no instruction and no button to sign in or to install: what an agent still needs is said where the agent is used (its Thread, Settings, Agents) and, where there
-//! is no agent that Continue can write for, by the one line that says why and where to go next (`plan::none_found_line`, `plan::sign_in_line_of`); what a mark stands for is said by the
-//! legend and by the mark when it is rested on. The agents that could not be set up for one reason are told in one red line (`by_cause`). The one press that is not the switch or Continue
-//! is the words `Settings, Agents` in the line that says where to go (and in the line under the switch that says where it is undone): they open that page over the card (`WelcomeEvent::Agents`),
-//! and the marks stay unpressed.
+//! The welcome: shown once, when Cursio is first opened, and again from the palette ("Set Up Agents"). Its first page asks ONE thing, which agent the first Thread is of. A mark for each agent
+//! that Cursio knows, with its name under it and one dot on it (lit where its program is here, amber where the agent says it is signed out, quiet where it is not here), is a press that
+//! chooses that agent, by its id (`choosing`). Where exactly one agent is here and can be set up the card chooses it in sight (its mark is lit, and what Continue changes for it is said);
+//! with two or more nobody is chosen until the person chooses, and nothing is set up, fetched or started for an agent they did not choose. What Continue will change
+//! for the chosen agent is said in plain words in the body, under the marks, before it is pressed (`choosing::changes_part`); under the body stand the one switch that is also the words of
+//! that setup, and one dim line that names the colours of the dots (`legend`). Where no agent can be chosen the one line says why and where to go next (`plan::none_found_line`, `plan::sign_in_line_of`), and for a chosen agent that is not here what
+//! is next for it. The agents that could not be set up for one reason are told in one red line (`by_cause`). The words `Settings, Agents` of those lines are a press: they open that page over
+//! the card (`WelcomeEvent::Agents`), and the choice stays where it is.
 //!
-//! Continue gives each agent that is here what its card says (`welcome::plan`), with the code that the Set up switch of Settings, Agents runs, and goes away to the first tab, which is
-//! what a new tab is (`Workspace::open_first_tab`): an empty Thread with the agent that is here, in which no word is sent until the person writes, or a plain shell where
-//! `new_tab = "terminal"` says so. Esc goes to that tab as well, and sets nothing up.
+//! Continue gives the chosen agent, and no other, what its card says (`welcome::plan`), with the code that the Set up switch of Settings, Agents runs, and goes on to the second page of a first
+//! run (`folders_page`), which ends in that agent's Thread, in the folder that the person picked or in none: `WelcomeEvent::Started` and `WelcomeEvent::FirstThread`, which the window answers
+//! with `Workspace::start_first_thread`: an empty Thread with its field ready, in which no word is sent until the person writes. A card with nobody chosen goes on to the first tab as it
+//! always did, and Esc leaves the card, sets nothing up, fetches nothing and starts nothing.
 //!
 //! When something cannot be written the screen stays, says which agent and why, and Continue tries again once before it goes on. What the programs of the agents say of themselves is
-//! asked in the background: the window never waits for one, and says nothing of how an agent stands until they have all answered.
+//! asked in the background: the window never waits for one, and says nothing of how an agent stands until they have all answered. A chosen agent that is not here keeps Continue waiting until it
+//! is (the window coming back to the front looks again), and the choice and the folder are kept meanwhile.
 //!
 //! Cursio never installs anything, and never signs an agent in: both are the agent's own, and the person's.
 
@@ -46,6 +48,10 @@ use std::time::{Duration, Instant};
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
+
+// Which agent the first run is for: the press on a mark, what Continue would change for the choice, and what stands under the marks.
+mod choosing;
+use choosing::Under;
 
 // The second page of the first run: the folders that the agents have worked in.
 mod folders_page;
@@ -82,13 +88,16 @@ pub enum WelcomeEvent {
     /// nothing failed), and `note` says that an agent that takes the note at the start of a session was set up, so that the note is to be
     /// turned on in the settings.
     Continued { told: Option<String>, note: bool },
-    /// Continue was pressed and the folder that the page after it ticked, or one that it was asked for, is where the person starts: it is opened
-    /// as a tab as Open Folder does (`Workspace::start_in_folder`), and the first tab goes if nothing was done in it. `told` and `note` are what
-    /// `Continued` says.
-    Started { folder: std::path::PathBuf, told: Option<String>, note: bool },
+    /// Continue was pressed and the folder that the page after it ticked, or one that it was asked for, is where the person starts. `agent` is the one that was chosen: its Thread is opened in
+    /// that folder (`Workspace::start_first_thread`) and no other agent's. With nobody chosen the folder is opened as Open Folder does it (`Workspace::start_in_folder`). In both the first
+    /// tab goes if nothing was done in it. `told` and `note` are what `Continued` says.
+    Started { folder: std::path::PathBuf, agent: Option<Agent>, told: Option<String>, note: bool },
     /// The words `Settings, Agents` of a line of the card were pressed: the window opens that page of Settings, with every agent that Cursio knows of on it, and the card stays where it is
     /// for Continue to end.
     Agents,
+    /// The first run ended with an agent chosen and no folder (Skip on the page of folders): that agent's Thread opens where a new Thread opens, and the first tab goes if nothing was done in
+    /// it (`Workspace::start_first_thread`). `told` and `note` are what `Continued` says. Esc never says this: it starts nothing.
+    FirstThread { agent: Agent, told: Option<String>, note: bool },
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
@@ -400,8 +409,19 @@ pub struct WelcomeView {
     rows: Vec<Row>,
     /// The one switch: whether Continue sets up the agents that are here.
     on: bool,
-    /// Which agents Continue and Esc are for (`welcome::choice`): every agent that can be set up until the screen asks, then the one the person chose, by its id, or nobody.
+    /// Which agent the first run is for (`welcome::choice`): nobody until the card chooses the one agent that can be set up (`choosing::auto_choose`) or the person presses a mark, then that
+    /// agent, by its id. Continue sets up and fetches for it and for no other.
     choice: Choice,
+    /// Whether the person has pressed a mark, to choose or to let go: what they did is never changed by the card.
+    by_person: bool,
+    /// What Continue would change for the choice and the switch as they stand, read from the dry runs of the writers when the choice, the switch or the rows move and not in each frame
+    /// (`choosing::refresh_plan`).
+    planned: Vec<choice::Changes>,
+    /// The marks as stops of the Tab key, one for each row in the order of the rows.
+    mark_stops: Vec<FocusHandle>,
+    /// Whether the card has told the window that it is over (`end`): a second press of Continue or a key that repeats is nobody's after that, until the window says it could not end the
+    /// card (`fail`).
+    ended: bool,
     /// The agents that Continue has set up.
     done: Vec<Agent>,
     /// The agents that it could not set up, and the reason each gave (`cause_of`); the red lines say each reason once (`by_cause`).
@@ -505,7 +525,8 @@ impl WelcomeView {
 
     /// The welcome over the facts it is given: nothing of this Mac is looked at, and no program is asked (a test gives its own).
     fn with(theme: Theme, facts: Facts, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let view = WelcomeView {
+        let mark_stops = facts.rows.iter().map(|_| cx.focus_handle().tab_stop(true)).collect();
+        let mut view = WelcomeView {
             focus: cx.focus_handle(),
             switch_focus: cx.focus_handle().tab_stop(true),
             agents_focus: cx.focus_handle().tab_stop(true),
@@ -514,6 +535,10 @@ impl WelcomeView {
             rows: facts.rows,
             on: true,
             choice: Choice::default(),
+            by_person: false,
+            planned: Vec::new(),
+            mark_stops,
+            ended: false,
             done: Vec::new(),
             failed: Vec::new(),
             tried: false,
@@ -533,6 +558,8 @@ impl WelcomeView {
             bring_why: 0,
             folders: Folders::new(),
         };
+        view.auto_choose();
+        view.refresh_plan();
         window.focus(&view.focus, cx);
         // Back from a terminal or a browser, where an agent may have been put in from the link of its row, the Mac is looked at again. A card is given its facts and looks at nothing until then
         // (`worth_another_look`), so a test that opens one over its own rows is moved by the window's coming back as a person's card is.
@@ -548,6 +575,7 @@ impl WelcomeView {
     /// Something said that a setting could not be saved (the file could not be written, or was not as it should be). The screen stays, and
     /// the next Continue goes on without that setting once the line has been read (see `Settling`).
     pub fn fail(&mut self, problem: String, cx: &mut Context<Self>) {
+        self.ended = false;
         self.trouble = Some(problem);
         self.settling.begin(Instant::now());
         self.bring_why = 2;
@@ -561,6 +589,7 @@ impl WelcomeView {
             let _ = tell.unbounded_send(found);
         });
         self.asking = true;
+        self.planned.clear();
         self.asked_at = Instant::now();
         self._holding = None;
         self._asking = Some(cx.spawn(async move |this, cx| {
@@ -602,10 +631,14 @@ impl WelcomeView {
         cx.notify();
     }
 
-    /// The programs have answered and the line that says they are being asked is gone: a Continue that was pressed meanwhile is answered now, with what they said (`press_continue`).
+    /// The programs have answered and the line that says they are being asked is gone: the card chooses the one agent that can be set up if the person has not chosen (`choosing::auto_choose`),
+    /// and a Continue that was pressed meanwhile is answered now, with what they said (`press_continue`), unless the agent that is chosen is still not here: that Continue goes on waiting.
     fn finish_asking(&mut self, cx: &mut Context<Self>) {
         self.asking = false;
-        if std::mem::take(&mut self.continue_when_heard) {
+        self.auto_choose();
+        self.refresh_plan();
+        if self.continue_when_heard && !self.holds_continue() {
+            self.continue_when_heard = false;
             self.continue_now(cx);
         }
         cx.notify();
@@ -653,7 +686,10 @@ impl WelcomeView {
         let mut out = String::from("welcome: open\n");
         out.push_str(&format!("  footer: [{}]\n", tr!("Continue")));
         if self.continue_when_heard {
-            out.push_str("  continue: waiting for the programs\n");
+            match self.under() {
+                Under::NotHere(agent) => out.push_str(&format!("  continue: waiting for {} to be here\n", agent.title())),
+                _ => out.push_str("  continue: waiting for the programs\n"),
+            }
         }
         // What the fades at the edges of the body say, as the last frame drew them.
         match self.edges_seen.get() {
@@ -673,21 +709,13 @@ impl WelcomeView {
             };
             out.push_str(&format!("  {}: {word}\n", row.agent.title()));
         }
-        let readiness = plan::readiness(&self.rows);
         // The one dim line that names the colours of the dots, each as the dump says its colour (`legend: green Ready or found | grey Not installed`).
         let legend = self.legend();
         if !legend.is_empty() {
             let entries: Vec<String> = legend.iter().map(|entry| format!("{} {}", entry.colour.name(), entry.words)).collect();
             out.push_str(&format!("  legend: {}\n", entries.join(" | ")));
         }
-        if self.asking {
-            out.push_str(&format!("  line: {}\n", tr!(LOOKING)));
-            out.push_str("  still asking the programs\n");
-        } else if readiness.none_found() {
-            out.push_str(&format!("  line: {}\n", plan::none_found_line()));
-        } else if let Some(agents) = readiness.sign_in_only() {
-            out.push_str(&format!("  line: {}\n", plan::sign_in_line_of(agents)));
-        }
+        self.describe_under(&mut out);
         for (agents, why) in self.cannot_run() {
             out.push_str(&format!("  cannot run: {}\n", plan::cannot_run_line(&agents, &why)));
         }
@@ -701,10 +729,7 @@ impl WelcomeView {
         if let Some(problem) = &self.trouble {
             out.push_str(&format!("  trouble: {problem}\n"));
         }
-        if let Some(choice) = self.choice.line() {
-            out.push_str(&format!("  choice: {choice}\n"));
-        }
-        if !self.asking && readiness.serves() {
+        if matches!(self.under(), Under::Served(_) | Under::Everyone) {
             out.push_str(&format!("  switch: {} ({})\n", if self.on { "on" } else { "off" }, tr!(plan::SWITCH_WORDS)));
             out.push_str(&format!("  note: {}\n", plan::switch_note()));
         }
@@ -724,37 +749,6 @@ impl WelcomeView {
 
     // ---- what a click does ---------------------------------------------------
 
-    /// The person chose this agent, by its id and not by the place of its row: Continue sets up and fetches for it and for no other, and when it cannot be (not here, signed out) for
-    /// nobody (`welcome::choice`). What was red was about the other choice and is let go. Built for the tests until the screen that asks calls it.
-    #[cfg(test)]
-    pub fn choose(&mut self, agent: Agent, cx: &mut Context<Self>) {
-        self.set_choice(Choice::Agent(agent), cx);
-    }
-
-    /// The person skipped or opted out: nothing is set up and nothing is fetched, by Continue or by Esc. Built for the tests until the screen that asks calls it.
-    #[cfg(test)]
-    pub fn opt_out(&mut self, cx: &mut Context<Self>) {
-        self.set_choice(Choice::Nobody, cx);
-    }
-
-    /// What Continue would change for the choice and the switch as they stand, with nothing written: the plan that the press writes by, read through the dry runs of the writers
-    /// (`welcome::choice::changes`). Built for the tests until the screen that asks calls it.
-    #[cfg(test)]
-    pub fn planned_changes(&self) -> Vec<crate::testkit::welcome::choice::Changes> {
-        let places = self.places.clone().unwrap_or_else(Places::current);
-        crate::testkit::welcome::choice::changes(&self.choice.plan(&self.rows, self.on), &places)
-    }
-
-    #[cfg(test)]
-    fn set_choice(&mut self, choice: Choice, cx: &mut Context<Self>) {
-        if self.choice != choice {
-            self.choice = choice;
-            self.failed.clear();
-            self.tried = false;
-            cx.notify();
-        }
-    }
-
     /// The switch was turned. Off, nothing is to be tried: what could not be written is let go, with the marks that said so.
     fn turn(&mut self, on: bool, cx: &mut Context<Self>) {
         if self.on != on {
@@ -763,6 +757,7 @@ impl WelcomeView {
                 self.failed.clear();
                 self.tried = false;
             }
+            self.refresh_plan();
             cx.notify();
         }
     }
@@ -773,17 +768,26 @@ impl WelcomeView {
     /// screen that cannot be left is worse than a note that stays off (Settings, Agents turns it on). `clicks` is the place of the click
     /// in its gesture (see `Settling`).
     fn press_continue(&mut self, clicks: usize, cx: &mut Context<Self>) {
+        if self.ended {
+            return;
+        }
         if (!self.failed.is_empty() || self.trouble.is_some()) && !self.settling.takes(Instant::now(), clicks) {
             return;
         }
         // The programs are still being asked, so nothing is known of who is here: the press is not lost (it used to set nothing up, close the card with no word and mark the
-        // welcome seen), it waits, with the ring that turns beside Continue, and is done when they have answered (`heard`).
-        if self.asking {
+        // welcome seen), it waits, with the ring that turns beside Continue, and is done when they have answered (`heard`). The same for a chosen agent that is not here: the press waits, with
+        // the same ring, for the window to come back to the front and find it (`back_in_front`), and the choice stays meanwhile.
+        if self.asking || self.holds_continue() {
             self.continue_when_heard = true;
             cx.notify();
             return;
         }
         self.continue_now(cx);
+    }
+
+    /// Whether Continue has to wait because the agent that is chosen is not here: nothing is written for it, nothing is started, and no other agent takes its place.
+    fn holds_continue(&self) -> bool {
+        matches!(self.under(), Under::NotHere(_))
     }
 
     /// What Continue does once the programs have answered: the agents that are here are given what their cards say, as `press_continue` describes.
@@ -816,31 +820,41 @@ impl WelcomeView {
         self.after_continue(note_failed, cx);
     }
 
-    /// Esc: the welcome goes, and sets nothing more up. What Continue had already set up before a failure kept it open is
-    /// still said, once.
+    /// Esc: the welcome goes, and sets nothing more up. On the first run's card, which asks, it fetches nothing and starts nothing either, whichever agent is chosen. What Continue had already
+    /// set up before a failure kept it open is still said, once. On the page of folders it is the same: the card ends as Continue ended it without the page, and no Thread is started (Skip is
+    /// the way to start one without a folder).
     fn close(&mut self, cx: &mut Context<Self>) {
-        // A Continue that was waiting for the programs is not wanted any more.
+        if self.ended {
+            return;
+        }
+        // A Continue that was waiting for the programs, or for the agent, is not wanted any more.
         self.continue_when_heard = false;
-        // On the page of folders Esc is the page's Skip.
         if self.folders.on_page() {
-            self.skip(cx);
+            self.leave(cx);
             return;
         }
         if self.done.is_empty() && self.failed.is_empty() {
-            // Esc sets nothing up, but the first Thread of an agent that is here is as quick as after Continue (b4749): the same fetch, of the same
-            // adapters, into Cursio's own folder, for the agents that the choice leaves to Esc (`Choice::escape_plan`: none once the person has chosen or skipped).
+            // Esc sets nothing up, but on the card that has asked nobody (the one that the menu opens again) the first Thread of an agent that is here is as quick as after Continue (b4749): the
+            // same fetch, of the same adapters, into Cursio's own folder, for the agents that the choice leaves to Esc (`Choice::escape_plan`: none once the card asks).
             fetch_adapters(&self.choice.escape_plan(&self.rows));
-            cx.emit(WelcomeEvent::Done);
+            self.end(WelcomeEvent::Done, cx);
         } else {
             self.finish(self.trouble.is_some(), cx);
         }
+    }
+
+    /// The card is over: the window answers the event, once. What follows (a second press of Continue or of Start, a key that repeats) is nobody's, until the window says that it could not
+    /// end the card (`fail`).
+    fn end(&mut self, event: WelcomeEvent, cx: &mut Context<Self>) {
+        self.ended = true;
+        cx.emit(event);
     }
 
     /// The welcome is over: what was set up and what could not be is said once, and the window turns to the first tab. `note_failed` says
     /// that the note at the start of a session could not be turned on and is not asked for again.
     fn finish(&mut self, note_failed: bool, cx: &mut Context<Self>) {
         let (told, note) = self.result(note_failed);
-        cx.emit(WelcomeEvent::Continued { told, note });
+        self.end(WelcomeEvent::Continued { told, note }, cx);
     }
 
     /// What Continue did, for the window to say: the one quiet line, and whether the note at the start of a session is to be turned on.
@@ -929,14 +943,19 @@ impl WelcomeView {
     }
 
     /// The mark of one agent: its tile with the dot at the tile's corner, its name under it. An agent that is not installed is its tile at half and its name quiet. The dot says
-    /// how the agent stands and the mark says it again in words when it is rested on; nothing here is pressed.
-    fn cell(&self, row: &Row) -> AnyElement {
+    /// how the agent stands and the mark says it again in words when it is rested on. A press on it chooses the agent for the first Thread (`choosing`), and a press on the one that is
+    /// chosen lets it go: the chosen one is lit as a ticked folder of the page that follows is. It is a stop of the Tab key, pressed by Enter and Space as by a click.
+    fn cell(&self, ix: usize, row: &Row, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let title = row.agent.title();
+        let agent = row.agent;
         let slug = probe::slug(title, String::new);
-        let failed = self.failed.iter().any(|(agent, _)| *agent == row.agent);
+        let failed = self.failed.iter().any(|(failed, _)| *failed == agent);
         let dot = Dot::of_row(row);
         let away = !self.asking && !failed && dot == Dot::NotInstalled;
+        let chosen = self.choice == Choice::Agent(agent);
+        let asks = self.first_run();
+        let pressable = asks && !self.asking && !self.ended;
         let tile = widgets::brand_tile(MARK, crate::mark::auto_rgb(title), face_of(title), None, theme).when(away, |tile| tile.opacity(NOT_HERE_FADE));
         // The dot stands in a ring of the card's own colour, so that it is read on any logo.
         let ground = design::fill(&theme, Tone::Floating);
@@ -967,9 +986,22 @@ impl WelcomeView {
             .flex_col()
             .items_center()
             .gap(px(7.0))
+            .when(asks, |mark| {
+                mark.shaped(design::Form::Control)
+                    .role(gpui_kit::Role::Button)
+                    .aria_label(SharedString::from(label.clone()))
+                    .aria_selected(chosen)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.press_mark(agent, cx)))
+            })
+            .when(chosen, move |mark| mark.bg(design::selected(&theme, Tone::Floating)))
+            .when(pressable, move |mark| mark.cursor_pointer().map(|mark| controls::fade_fill(mark, design::hover(&theme, Tone::Floating))))
             .child(div().relative().flex_none().size(px(MARK)).child(tile).children(badge))
             // A name too long for the cell breaks at its space (Hermes / Agent) and is never cut short with dots.
             .child(div().max_w_full().text_center().text_size(px(NAME)).line_height(px(14.0)).text_color(ink).child(SharedString::from(title)));
+        let mark = match self.mark_stops.get(ix) {
+            Some(stop) if asks => controls::key_stop(mark, stop, format!("welcome-mark-{slug}"), &theme),
+            _ => mark,
+        };
         let mark = match hint {
             Some(hint) => mark.tooltip(widgets::tip_with(label, hint, theme)),
             None => mark.tooltip(widgets::tip_of(label, None, theme)),
@@ -978,8 +1010,8 @@ impl WelcomeView {
     }
 
     /// The marks, one for each agent that Cursio knows, in rows of the card: as few rows as `per_row` allows, and as even as they can be (`row_sizes`), so that no row ends with one mark alone.
-    fn marks(&self, per_row: usize) -> Div {
-        let mut cells = self.rows.iter().map(|row| self.cell(row));
+    fn marks(&self, per_row: usize, cx: &mut Context<Self>) -> Div {
+        let mut cells = self.rows.iter().enumerate().map(|(ix, row)| self.cell(ix, row, cx));
         div()
             .flex_none()
             .flex()
@@ -1170,15 +1202,14 @@ impl Render for WelcomeView {
         } else {
             ((f32::from(viewport.height) * 0.12).clamp(24.0, 120.0), (f32::from(viewport.height) * 0.9).min(720.0))
         };
-        let readiness = plan::readiness(&self.rows);
-        let settled = !self.asking;
+        let under = self.under();
         let on_folders = self.folders.on_page();
         let title = tr!("Set up agents");
 
         // The body is the marks and what went wrong, and only it scrolls, when the card is lower than it is (a low window, large text, more agents than a row of the card holds, a dozen failures).
         // What Continue gives stands under it and is never scrolled out of the first view: ONE line or ONE switch with its sentence, whichever way things stand. The foot with Continue is under that.
         let mut parts: Vec<AnyElement> =
-            vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks(marks_per_row(f32::from(viewport.width)))).into_any_element()];
+            vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks(marks_per_row(f32::from(viewport.width)), cx)).into_any_element()];
         // The reasons that Continue was refused stand under the marks, one line for each reason (`by_cause`) and not for each agent. The dots are named once, in one dim line (`legend_line`) that is
         // not one of these parts: it stands with the switch under the body, so that a low window or large text, which scroll the body, never take it under the fold.
         let legend = self.legend_line(&self.legend());
@@ -1228,20 +1259,36 @@ impl Render for WelcomeView {
                 div().flex_none().pt(px(8.0)).text_size(px(12.5)).text_color(theme.danger).child(SharedString::from(problem)).into_any_element(),
             );
         }
-        let settle = if !settled {
-            // The ring that turns says that it is being done and that nothing is stuck; the words are as they were.
-            let looking = div().flex().items_center().gap(px(controls::SM)).child(self.ring("welcome-looking")).child(tr!(LOOKING));
-            Some(self.line(looking).text_color(theme.text_dim).into_any_element())
-        } else if readiness.none_found() {
-            Some(self.line(self.sentence(&plan::none_found_marked(), 13.5, cx)).into_any_element())
-        } else if readiness.serves() {
-            Some(self.switch_row(window, cx))
-        } else {
-            readiness.sign_in_only().map(|agents| self.line(self.sentence(&plan::sign_in_marked_of(agents), 13.5, cx)).into_any_element())
-        };
+        // What setting up the chosen agent changes is read in the body, after everything that went wrong (`bring_why` takes the first of those lines up into the view, so nothing may come between
+        // them and the marks): a low window scrolls it as it scrolls the marks, and the line and the switch that stand under the body never lose their place to it.
+        if matches!(under, Under::Served(_)) {
+            parts.extend(self.changes_part());
+        }
+        // What stands under the marks and stays where it is while the body scrolls: ONE line, or the switch with its sentence, whichever way things stand (`Under`).
+        let mut under_parts: Vec<AnyElement> = Vec::new();
+        match &under {
+            Under::Looking => {
+                // The ring that turns says that it is being done and that nothing is stuck; the words are as they were.
+                let looking = div().flex().items_center().gap(px(controls::SM)).child(self.ring("welcome-looking")).child(tr!(LOOKING));
+                under_parts.push(self.line(looking).text_color(theme.text_dim).into_any_element());
+            }
+            Under::NoneFound => under_parts.push(self.line(self.sentence(&plan::none_found_marked(), 13.5, cx)).into_any_element()),
+            Under::SignIn(agents) => under_parts.push(self.line(self.sentence(&plan::sign_in_marked_of(agents), 13.5, cx)).into_any_element()),
+            Under::NeedsSignIn(agent) => under_parts.push(self.line(self.sentence(&plan::sign_in_marked_of(&[*agent]), 13.5, cx)).into_any_element()),
+            Under::Pick => {
+                under_parts.push(self.line(no_widow(Self::pick_line())).into_any_element());
+                under_parts.push(self.said(Self::pick_said()).pt(px(2.0)).into_any_element());
+            }
+            Under::NotHere(agent) => {
+                under_parts.push(self.line(self.sentence(&Self::not_here_marked(*agent), 13.5, cx)).into_any_element());
+                under_parts.push(self.said(Self::not_here_said()).pt(px(2.0)).into_any_element());
+            }
+            Under::Everyone | Under::Served(_) => under_parts.push(self.switch_row(window, cx)),
+            Under::Broken(_) | Under::Nothing => {}
+        }
         // The room after the last thing of the screen is the settle's while it has something, the body's otherwise (and the page of folders' own). What stands in it is the line that names the dots
         // and, under it, the switch or the one line that says where to go next: both stay where they are while the body scrolls.
-        let settle: Vec<AnyElement> = legend.into_iter().chain(settle).collect();
+        let settle: Vec<AnyElement> = legend.into_iter().chain(under_parts).collect();
         let settle = (!on_folders && !settle.is_empty())
             .then(|| div().id("welcome-settle").flex_none().flex().flex_col().px(px(controls::XL)).pb(px(self.gap(6.0, 12.0))).children(settle));
         let body = if on_folders {

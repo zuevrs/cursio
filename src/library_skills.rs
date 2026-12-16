@@ -511,8 +511,7 @@ pub fn skills_plan_with(library: &Library, agent: Agent, folders: &Folders, name
 }
 
 /// The plan of an agent whose own folder is made before the skill is linked (the first run makes it: `agents_page::change`). `folders.here` is not asked, for it is not true until the
-/// folder is there, so the dry run of that Set up says the links that it will make. Built for the tests until the screen that asks calls it (`welcome::choice::changes`).
-#[cfg(test)]
+/// folder is there, so the dry run of that Set up says the links that it will make (`agents_page::would_put_in`, which the first run's card says it by).
 pub fn skills_plan_made(library: &Library, agent: Agent, folders: &Folders, names: &[String]) -> Plan {
     plan_for(library, agent, folders, names, false, &[], true)
 }

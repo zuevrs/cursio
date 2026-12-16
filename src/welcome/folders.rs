@@ -30,8 +30,14 @@ pub const TITLE: &str = tr_const!("Pick a folder to start in");
 /// What the rows are.
 pub const LINE: &str = tr_const!("Folders your agents have worked in, newest first.");
 
+/// What a page with no rows says: a clean machine has no history to name, and the way on is the system's dialog, or none.
+pub const NONE: &str = tr_const!("No folders yet. Choose one, or start without.");
+
 /// The row after the folders: the system's own dialog for any other folder.
 pub const OTHER: &str = tr_const!("Choose another folder\u{2026}");
+
+/// The same dialog as the button of a page with no rows, where no folder is "another".
+pub const FIRST: &str = tr_const!("Choose a folder\u{2026}");
 
 /// The foot of the page: leave it as the first screen alone would have, or start in the ticked folder.
 pub const SKIP: &str = tr_const!("Skip");
@@ -167,6 +173,19 @@ impl Pick {
     /// The ticked folder: what Start opens.
     pub fn folder(&self) -> &Folder {
         &self.rows[self.ticked]
+    }
+
+    /// Takes the row at `ix` off the page (a folder that turned out not to be there any more): the tick stays with its row, or goes to the one that took its place, or to the last. Whether
+    /// any row is left.
+    pub fn without(&mut self, ix: usize) -> bool {
+        if ix < self.rows.len() {
+            self.rows.remove(ix);
+            if ix < self.ticked {
+                self.ticked -= 1;
+            }
+        }
+        self.ticked = self.ticked.min(self.rows.len().saturating_sub(1));
+        !self.rows.is_empty()
     }
 
     /// Ticks the row at `ix`. Whether the tick moved: a row that is not there, or is ticked already, changes nothing.

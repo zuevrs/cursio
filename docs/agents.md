@@ -35,7 +35,7 @@ Cursio never signs in for you. The last column is the agent's own program, and S
 
 ## Hooks: Claude Code, Codex, Gemini CLI, Cursor Agent, Grok Build, Droid, Antigravity, Devin, pi, OpenCode, dsh, Hermes Agent
 
-You get the exact state of these agents on their tabs and on the rail, set up with one click. Press **Continue** on the setup screen (the palette's `Set up agents` shows it again), or `Set up` on the agent's page in Settings, Agents. `Take Cursio out of it` on that page puts everything back.
+You get the exact state of these agents on their tabs and on the rail, set up with one click. On the first screen, **Continue** sets up the agent you chose for your first Thread and no other. Later, the palette's `Set up agents` shows the screen again for every agent that is here, and `Set up` on the agent's page in Settings, Agents does one. `Take Cursio out of it` on that page puts everything back.
 
 These agents can run a command at the start and end of a turn and when they ask for permission. `cursio hooks install` puts such commands in the agent's own settings; each one runs Cursio's own hook command, which turns the agent's report into one word on the pane (`cursio status` says the same word by hand).
 

@@ -381,6 +381,9 @@ mod update_chip_tests;
 mod notices_list_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod start_in_folder_tests;
+// The first run's own Thread: the agent that the card chose, in the folder that was picked.
+#[cfg(all(test, feature = "offscreen"))]
+mod first_run_thread_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod open_from_outside_tests;
 #[cfg(all(test, feature = "offscreen"))]
