@@ -21,6 +21,8 @@ mod plan_card;
 mod permissions_and_goal;
 // A command whose effect dsh tells as an event, before its answer or after it: the Thread says that dsh answered nothing only where nothing came.
 mod late_state;
+// The same across turns that follow one another: a goal after its turn, a silent command after a silent one, the agents of helpers, a Stop just before the answer, and an ordinary reply beside all of that.
+mod late_turns;
 // What woke the agent (a helper that settled, a job that ended), and the words of the calls about helpers.
 mod signals;
 // The second start after a Stop: said when it begins, and said again when the new server does not open within what a first start is given.

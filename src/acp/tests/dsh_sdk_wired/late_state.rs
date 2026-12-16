@@ -6,11 +6,11 @@ use super::*;
 use crate::acp::engine::GRACE;
 use std::time::Duration;
 
-const GOAL: &str = "/goal make the build green";
-const PERMISSION: &str = "/permission danger-full-access";
+pub(super) const GOAL: &str = "/goal make the build green";
+pub(super) const PERMISSION: &str = "/permission danger-full-access";
 
 /// A Thread of dsh over its SDK that has had one turn and is at rest.
-fn at_rest(server: Server) -> (DshWired, String) {
+pub(super) fn at_rest(server: Server) -> (DshWired, String) {
     let mut wired = DshWired::start(server);
     let session = wired.session();
     wired.server_says(&user_message(&session, "m1", "go"));
@@ -20,24 +20,24 @@ fn at_rest(server: Server) -> (DshWired, String) {
 }
 
 /// Lets `by` pass, and the engine is ticked once.
-fn pass(wired: &mut DshWired, by: Duration) {
+pub(super) fn pass(wired: &mut DshWired, by: Duration) {
     wired.talk.later(by);
     wired.talk.ev(Ev::Tick);
     wired.run();
 }
 
 /// How each turn that the Thread was told about ended.
-fn how_it_ended(told: &[chat::Event]) -> Vec<chat::How> {
+pub(super) fn how_it_ended(told: &[chat::Event]) -> Vec<chat::How> {
     dones(told).iter().map(|(how, _)| *how).collect()
 }
 
 /// The notes that say that dsh answered nothing, in the order told.
-fn nothing_said(told: &[chat::Event]) -> Vec<String> {
+pub(super) fn nothing_said(told: &[chat::Event]) -> Vec<String> {
     said_notes(told).into_iter().filter(|note| note.contains("answered nothing")).collect()
 }
 
 /// The event by which dsh says what the command `line` did.
-fn effect(line: &str, session: &str) -> String {
+pub(super) fn effect(line: &str, session: &str) -> String {
     if line.starts_with("/goal") {
         sdk_event(session, "goal/change", json!({"operation": "create", "goal": {"objective": "make the build green", "phase": "active"}}))
     } else {
@@ -46,7 +46,7 @@ fn effect(line: &str, session: &str) -> String {
 }
 
 /// Whether the Thread was told what the command `line` did: the goal's line, or the preset in the Permissions control.
-fn effect_told(line: &str, told: &[chat::Event]) -> bool {
+pub(super) fn effect_told(line: &str, told: &[chat::Event]) -> bool {
     if line.starts_with("/goal") {
         told.iter().any(|event| matches!(event, chat::Event::Goal { goal: Some(_) }))
     } else {
