@@ -11,6 +11,10 @@ import textnorm
 
 UNKNOWN = "unknown"
 
+# A gap that no person or administrator can close on this computer. Every other gap is only "unavailable": something
+# was not installed, allowed, staged or turned on. A probe may also say `"supported": false` for a code of its own.
+UNSUPPORTED_GAPS = {"language_unsupported", "device_unsupported", "needs_newer_system"}
+
 
 def said(phrase):
     """The words that were spoken in a phrase, in order: the voice segments, without the pauses."""
@@ -218,13 +222,18 @@ def _availability(arms):
     for name, arm in sorted(arms.items()):
         for lang, probe in sorted(arm.get("probes", {}).items()):
             can = bool(probe.get("available"))
-            rows.append("| %s | %s | %s | %s | %s |" % (name, lang, "yes" if can else "no", "-" if can else probe.get("gap", UNKNOWN), probe.get("reason", UNKNOWN)))
+            unsupported = probe.get("supported") is False or probe.get("gap") in UNSUPPORTED_GAPS
+            kind = "-" if can else "unsupported" if unsupported else "unavailable"
+            rows.append(
+                "| %s | %s | %s | %s | %s | %s |"
+                % (name, lang, "yes" if can else "no", kind, "-" if can else probe.get("gap", UNKNOWN), probe.get("reason", UNKNOWN))
+            )
             details = probe.get("details") or {}
             if details.get("dictation"):
                 dictation.add((details["dictation"], details.get("dictation_source") == "fixture"))
     if not rows:
         return []
-    out = ["## Availability", "", "| Arm | Locale | Can run here | Gap | Why |", "|---|---|---|---|---|"] + rows + [""]
+    out = ["## Availability", "", "| Arm | Locale | Can run here | Kind | Gap | Why |", "|---|---|---|---|---|---|"] + rows + [""]
     for state, fixture in sorted(dictation, key=lambda item: (item[1], item[0])):
         said_by = " (a test fixture said so; the real setting was not read)" if fixture else ""
         if state == "off":
@@ -291,6 +300,11 @@ def _render_arm(name, arm, summary, split, show_machine=False):
     out = ["## %s" % name, ""]
     kind = arm.get("provenance", UNKNOWN)
     out.append("Source: %s. Result kind: %s.%s" % (arm.get("adapter", UNKNOWN), "no engine answered" if kind == "none" else kind, " Computer: %s." % arm.get("machine", UNKNOWN) if show_machine else ""))
+    header = next((run["header"] for run in arm.get("runs", []) if run.get("header")), None)
+    if header:
+        out.append("Engine: %s." % header.get("engine", UNKNOWN))
+        if (header.get("details") or {}).get("commit_matches_pin") is False:
+            out.append("NOTE: the engine's commit is %s, which is not the pinned one." % header["details"].get("native_commit", UNKNOWN))
     for lang, probe in sorted(arm.get("probes", {}).items()):
         state = "available" if probe.get("available") else "NOT available"
         out.append("- Locale %s: %s. %s" % (lang, state, probe.get("reason", "")))

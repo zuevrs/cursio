@@ -310,6 +310,10 @@ class Stage(unittest.TestCase):
         text = "\n".join(stage.plan("/x", pins))
         self.assertIn(model["sha256"], text)
         self.assertIn("curl", text)
+        for package in pins["engine"]["python_route"]["packages"]:
+            self.assertIn(package, text)
+        self.assertIn("--no-index", text)
+        self.assertNotIn("--no-index", "\n".join(stage.plan("/x", pins)).split("pip download")[0])
 
 
 @unittest.skipUnless(POSIX, "the stand-in program is a script")
@@ -375,6 +379,112 @@ class LocalEngineAdapter(unittest.TestCase):
         found = measure.probe(self.argv(), "en")
         self.assertTrue(found["available"])
         self.assertRegex(found["details"]["cli_sha256"], r"^[0-9a-f]{64}$")
+
+
+FAKE_BINDING = '''\
+import json, os
+_set = json.load(open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fake.json")))
+__version__ = "0.6.0"
+def native_version(): return _set["version"]
+def native_commit(): return _set["commit"]
+def library_path(): return os.path.abspath(__file__)
+def backend_available(name): return name in ("auto", "cpu")
+class _Timings:
+    mel_ms, encode_ms, decode_ms, load_ms = 1.0, 2.0, 3.0, 0.0
+class _Result:
+    def __init__(self, text): self.text, self.timings = text, _Timings()
+class _Caps:
+    languages = tuple(_set["languages"])
+class _Session:
+    def run(self, pcm, language=None, timestamps="auto"):
+        if len(pcm) == _set["bad_len"]:
+            raise RuntimeError("the engine said no\\nand more words")
+        return _Result(" heard %d samples in %s " % (len(pcm), language))
+    def close(self): pass
+class Model:
+    arch, variant, capabilities = "parakeet", "tdt", _Caps()
+    def __init__(self, path, backend="auto", metadata_only=False):
+        if open(path, "rb").read(4) != b"GGUF":
+            raise ValueError("gguf load error (status 4)")
+    def session(self, n_threads=0): return _Session()
+    def close(self): pass
+    def __enter__(self): return self
+    def __exit__(self, *exc): self.close()
+'''
+
+
+class PythonBindingAdapter(unittest.TestCase):
+    """The adapter of the engine's Python binding, against a package that has the shape of the real one."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.site = os.path.join(self.folder.name, "site")
+        os.makedirs(os.path.join(self.site, "transcribe_cpp"))
+        with open(os.path.join(self.site, "transcribe_cpp", "__init__.py"), "w", encoding="utf-8") as handle:
+            handle.write(FAKE_BINDING)
+        self.settings(version="0.6.0", commit="fcdf11c", languages=["en", "ru"], bad_len=1600)
+        self.model = os.path.join(self.folder.name, "m.gguf")
+        with open(self.model, "wb") as handle:
+            handle.write(b"GGUF" + bytes(8))
+        self.paths = []
+        for name, seconds in (("one.wav", 0.2), ("bad.wav", 0.1)):
+            path = os.path.join(self.folder.name, name)
+            wav(path, seconds)
+            self.paths.append(path)
+
+    def settings(self, **values):
+        with open(os.path.join(self.site, "fake.json"), "w", encoding="utf-8") as handle:
+            json.dump(values, handle)
+
+    def argv(self, site=None, model=None):
+        return [sys.executable, "-B", os.path.join(HERE, "adapters", "transcribe_py.py"), "--site", site or self.site, "--model", model or self.model, "--expect-size", "12"]
+
+    def test_samples_texts_errors_and_the_engine_commit_come_through(self):
+        record = measure.run(self.argv(), "en", self.paths)
+        self.assertEqual(record["header"]["provenance"], "native")
+        self.assertIn("fcdf11c", record["header"]["engine"])
+        self.assertTrue(record["header"]["details"]["commit_matches_pin"])
+        self.assertEqual([item["status"] for item in record["results"]], ["ok", "error"])
+        self.assertEqual(record["results"][0]["text"], "heard 3200 samples in en")
+        self.assertEqual(record["results"][0]["engine_ms"], 6.0)
+        self.assertEqual(record["results"][1]["error"], "the engine said no")
+        self.assertIsNone(record["results"][0]["first_partial_ms"])
+
+    def test_the_probe_names_the_library_by_digest_and_reads_the_model_header(self):
+        found = measure.probe(self.argv(), "ru")
+        self.assertTrue(found["available"], found)
+        self.assertRegex(found["details"]["library_sha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual((found["details"]["arch"], found["details"]["native_version"]), ("parakeet", "0.6.0"))
+
+    def test_each_thing_that_is_missing_is_a_gap_with_its_own_code(self):
+        self.assertEqual(measure.probe(self.argv(site=os.path.join(self.folder.name, "nowhere")), "en")["gap"], "engine_missing")
+        self.assertEqual(measure.probe(self.argv(), "de")["gap"], "language_unsupported")
+        absent = measure.probe(self.argv(model=os.path.join(self.folder.name, "none.gguf")), "en")
+        self.assertEqual(absent["gap"], "model_not_staged")
+        self.settings(version="0.5.9", commit="fcdf11c", languages=["en", "ru"], bad_len=0)
+        self.assertEqual(measure.probe(self.argv(), "en")["gap"], "engine_wrong_version")
+        self.settings(version="0.6.0", commit="fcdf11c", languages=["en"], bad_len=0)
+        self.assertEqual(measure.probe(self.argv(), "ru")["gap"], "language_unsupported")
+        self.settings(version="0.6.0", commit="fcdf11c", languages=["en", "ru"], bad_len=0)
+        broken = os.path.join(self.folder.name, "broken.gguf")
+        with open(broken, "wb") as handle:
+            handle.write(bytes(12))
+        self.assertEqual(measure.probe(self.argv(model=broken), "en")["gap"], "model_unreadable")
+        record = measure.run(self.argv(model=broken), "en", self.paths)
+        self.assertEqual({item["status"] for item in record["results"]}, {"unavailable"})
+
+    def test_a_commit_that_is_not_the_pinned_one_is_flagged_not_hidden(self):
+        self.settings(version="0.6.0", commit="1234567", languages=["en", "ru"], bad_len=0)
+        found = measure.probe(self.argv(), "en")
+        self.assertTrue(found["available"])
+        self.assertFalse(found["details"]["commit_matches_pin"])
+        self.assertEqual(found["details"]["native_commit"], "1234567")
+
+    def test_the_adapter_is_one_of_the_named_presets(self):
+        argv = speech_compare.adapter_argv("transcribe-py", ["--model", "x"], None)
+        self.assertTrue(argv[2].endswith("transcribe_py.py"))
+        self.assertEqual(argv[-2:], ["--model", "x"])
 
 
 class EndToEnd(unittest.TestCase):
@@ -474,11 +584,11 @@ class EndToEnd(unittest.TestCase):
         gap = {"available": False, "gap": "dictation_off", "reason": reason, "details": {"dictation": "off", "dictation_source": "fixture"}}
         arms["built-in"] = {"adapter": "mac-sfspeech", "provenance": "none", "probes": {"ru": gap, "en": gap}, "runs": []}
         text = report.render({"meta": {}, "arms": arms}, phrases, split="heldout")
-        self.assertRegex(text, r"\| built-in \| en \| no \| dictation_off \|")
+        self.assertRegex(text, r"\| built-in \| en \| no \| unavailable \| dictation_off \|")
         self.assertIn("System Dictation is OFF (a test fixture said so", text)
-        self.assertRegex(text, r"\| built-in \| ru \| no \| dictation_off \|")
+        self.assertRegex(text, r"\| built-in \| ru \| no \| unavailable \| dictation_off \|")
         for label in ("local", "other"):
-            self.assertRegex(text, r"\| %s \| en \| yes \| - \|" % label)
+            self.assertRegex(text, r"\| %s \| en \| yes \| - \| - \|" % label)
         section = text.split("## Same clips")[1]
         self.assertNotIn("built-in", section)
         row = re.search(r"\| en \| local \| other \| (\d+) \| 1 \| 0\.0% \| ([0-9.]+)% \| ([+-][0-9.]+) to ([+-][0-9.]+) points \|", section)
@@ -492,6 +602,32 @@ class EndToEnd(unittest.TestCase):
         text = report.render({"meta": {}, "arms": {"a": nothing, "b": nothing}}, phrases)
         self.assertIn("model_not_staged", text)
         self.assertIn("Unknown: no two arms answered the same clips", text)
+
+    def test_a_gap_is_unsupported_when_nothing_here_can_close_it_and_unavailable_otherwise(self):
+        phrases = {p["id"]: p for p in corpus.load()["phrases"]}
+
+        def probe(gap, **more):
+            return dict({"available": False, "gap": gap, "reason": "why"}, **more)
+
+        probes = {"ru": probe("language_unsupported"), "en": probe("asset_missing"), "de": probe("a_code_of_its_own", supported=False)}
+        text = report.render({"meta": {}, "arms": {"x": {"adapter": "x", "probes": probes, "runs": []}}}, phrases)
+        self.assertRegex(text, r"\| x \| ru \| no \| unsupported \| language_unsupported \|")
+        self.assertRegex(text, r"\| x \| en \| no \| unavailable \| asset_missing \|")
+        self.assertRegex(text, r"\| x \| de \| no \| unsupported \| a_code_of_its_own \|")
+
+    def test_the_report_names_the_engine_and_flags_a_commit_that_is_not_the_pinned_one(self):
+        phrases = {p["id"]: p for p in corpus.load()["phrases"]}
+
+        def arm(matches):
+            header = {"engine": "an engine at 1234567", "details": {"commit_matches_pin": matches, "native_commit": "1234567"}}
+            run = {"mode": "warm", "lang": "en", "results": [], "header": header, "wall_ms": 1.0, "spawn_to_header_ms": 1.0, "cpu_user_s": 0.1, "cpu_sys_s": 0.0, "peak_rss_mb": 1.0, "timed_out": False, "exit_code": 0, "unavailable": None}
+            return {"adapter": "x", "provenance": "native", "probes": {}, "runs": [run]}
+
+        plain = report.render({"meta": {}, "arms": {"a": arm(True)}}, phrases)
+        self.assertIn("Engine: an engine at 1234567.", plain)
+        self.assertNotIn("NOTE: the engine's commit", plain)
+        flagged = report.render({"meta": {}, "arms": {"a": arm(False)}}, phrases)
+        self.assertIn("NOTE: the engine's commit is 1234567, which is not the pinned one.", flagged)
 
     def test_the_computer_is_named_once_when_it_is_the_same_and_under_each_arm_when_not(self):
         phrases = {p["id"]: p for p in corpus.load()["phrases"]}

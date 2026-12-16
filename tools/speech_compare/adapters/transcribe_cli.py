@@ -12,15 +12,14 @@ reported as unavailable.
 """
 
 import argparse
-import hashlib
 import json
 import os
 import subprocess
 import sys
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SUPPORTED = ("ru", "en")
+import _pinned
+from _pinned import pins
 
 
 def emit(item):
@@ -28,37 +27,21 @@ def emit(item):
     sys.stdout.flush()
 
 
-def pins():
-    with open(os.path.join(os.path.dirname(HERE), "pins.json"), encoding="utf-8") as handle:
-        return json.load(handle)
-
-
-def sha256(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def verdict(args):
     """`(available, reason, details, gap)`: whether the program, the model and the language are all there.
 
     `gap` is the short code of what is missing (`measure.py` lists the codes) and None when nothing is."""
     details = {"backend": args.backend}
-    if args.lang not in SUPPORTED:
-        return False, "the pinned model is tested for %s only" % "/".join(SUPPORTED), details, "language_unsupported"
+    missing = _pinned.language_gap(args.lang)
+    if missing:
+        return False, missing[0], details, missing[1]
     if not args.cli or not os.path.isfile(args.cli) or not os.access(args.cli, os.X_OK):
         return False, "the engine's command line is not built here (see the build recipe in pins.json)", details, "engine_missing"
     details["cli_bytes"] = os.path.getsize(args.cli)
-    details["cli_sha256"] = sha256(args.cli)
-    if not args.model or not os.path.isfile(args.model):
-        return False, "the model file is not staged here", details, "model_not_staged"
-    want = args.expect_size or pins()["model"]["size"]
-    got = os.path.getsize(args.model)
-    details["model_bytes"] = got
-    if got != want:
-        return False, "the model file has %d bytes; the pinned one has %d" % (got, want), details, "model_wrong_size"
+    details["cli_sha256"] = _pinned.sha256(args.cli)
+    missing = _pinned.model_gap(args.model, args.expect_size, details)
+    if missing:
+        return False, missing[0], details, missing[1]
     return True, "program and model are present", details, None
 
 

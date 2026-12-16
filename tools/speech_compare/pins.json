@@ -29,6 +29,12 @@
       "same_binary_from_two_builds": true,
       "links": "system frameworks only (Accelerate, Metal, MetalKit, Foundation, libc++)"
     },
+    "python_route": {
+      "packages": ["transcribe-cpp==0.6.0", "transcribe-cpp-native==0.6.0"],
+      "what": "the engine's own Python binding and the native library that its authors build for each system (their release workflow builds a Windows x64 wheel with CPU and Vulkan modules and a macOS arm64 wheel with Metal): no compiler is needed on the computer that runs it",
+      "needs": "Python 3.9 or newer on that computer",
+      "not_checked_offline": ["that these two names, at this version, and the wheel for the computer are on the public package index", "the digest of each wheel: whoever stages them records it beside the files, and the probe names the library it loaded by SHA-256 and its commit"]
+    },
     "not_checked_offline": ["that the tag v0.6.0 points at this commit", "the checksums of the three crates on the crate registry", "a digest of a source archive of the commit (the local copy is a partial clone, so an archive of the whole commit cannot be made from it)", "a build on Windows"]
   },
   "model": {

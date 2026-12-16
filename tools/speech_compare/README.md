@@ -23,6 +23,8 @@ python3 tools/speech_compare/speech_compare.py --help    every command
 | `stage.py` | looks at a folder: are the pinned files there, whole, with room on the disk |
 | `measure.py` | runs an adapter and measures it from outside (the adapter protocol is in its header) |
 | `adapters/transcribe_cli.py` | the local engine through its own upstream command line |
+| `adapters/transcribe_py.py` | the same engine through its own Python binding: the route for a computer with no compiler |
+| `adapters/_pinned.py` | what those two adapters share: the pins and the check of the model file |
 | `adapters/builtin_mac.swift` | the recognizers that ship with macOS, driven by files |
 | `adapters/standin.py` | a stand-in for tests: plumbing only, never a result |
 | `textnorm.py`, `report.py` | the scoring rules and the comparison text |
@@ -88,7 +90,9 @@ python3 tools/speech_compare/speech_compare.py probe --adapter mac-sfspeech --ma
 An arm that cannot run is recorded with the reason and no quality numbers. It is never run anyway.
 
 Every probe names its gap with a short code (the list is in the header of `measure.py`), and the report opens with an
-Availability table: arm, locale, can it run, gap, reason. The arms are independent. An arm that cannot run is a gap,
+Availability table: arm, locale, can it run, kind, gap, reason. The kind tells `unsupported` (nothing on this computer
+can close the gap: a language the recognizer does not have, a device or system that is too old) from `unavailable`
+(something was not installed, allowed, staged or turned on). The arms are independent. An arm that cannot run is a gap,
 not a score, and the others are scored on their own. Arms are set side by side only in the last section, on the clips
 that both answered (a clip that only one answered is counted, never scored), with an interval of the difference
 that resamples the clips together.
@@ -102,6 +106,11 @@ Staging is explicit and happens once, on a computer that may use the network:
 python3 tools/speech_compare/speech_compare.py stage plan --dir STAGE          (add --windows for the Windows form)
 python3 tools/speech_compare/speech_compare.py stage verify --dir STAGE        (no network; exit 1 unless every file is as pinned)
 ```
+
+A computer without a compiler can use the engine's own wheels instead of a build (`stage plan` prints the commands:
+a download on a computer with the network, an install into a folder of its own on the one without). The adapter is
+`transcribe-py`, and its probe names the library it loaded by SHA-256 and says whether the commit is the pinned one;
+upstream's release workflow also builds a macOS arm64 wheel, which was not checked here. Which route a number came from is in its results file.
 
 Build the engine's command line from its pinned commit in a folder of its own (the build commands are in
 `pins.json`; a clean build took under two minutes on an Apple M4 and made the same bytes twice). Keep the build
@@ -121,8 +130,9 @@ $S score --results RESULTS/*.json --split heldout --out RESULTS/comparison.md
 ## A computer with no network
 
 Copy these into one folder: this `tools/speech_compare` folder, the audio folder made on the Mac (with its
-`manifest.json`), the model file, and a command line built from the pinned commit (`transcribe-cli.exe` on Windows).
-Then, in that folder:
+`manifest.json`), the model file, and the engine in one of two forms: a command line built from the pinned commit
+(`transcribe-cli.exe` on Windows), or a `site` folder made from the engine's own wheels (the second needs no
+compiler; `stage plan --windows` prints how, and what to write down). Then, in that folder:
 
 ```
 python tools\speech_compare\speech_compare.py corpus verify --dir corpus
@@ -132,6 +142,19 @@ python tools\speech_compare\speech_compare.py run --audio corpus --adapter trans
     --label windows-local-engine --out results\windows-local-engine.json
 python tools\speech_compare\speech_compare.py score --results results\windows-local-engine.json --split heldout
 ```
+
+With the wheels instead of the command line, the `run` step is:
+
+```
+python tools\speech_compare\speech_compare.py probe --adapter transcribe-py ^
+    --adapter-args "--site stage\site --model stage\parakeet-tdt-0.6b-v3-Q8_0.gguf"
+python tools\speech_compare\speech_compare.py run --audio corpus --adapter transcribe-py ^
+    --adapter-args "--site stage\site --model stage\parakeet-tdt-0.6b-v3-Q8_0.gguf" ^
+    --label windows-local-engine --out results\windows-local-engine.json
+```
+
+The probe says which library it loaded (by SHA-256) and which commit it is; a commit that is not the pinned one is
+flagged in the report, not hidden. Add `--backend cpu` to the adapter arguments for the processor-only run.
 
 An adapter of your own for the system recognizer of that computer is any program that speaks the protocol in
 `measure.py`; run it with `--adapter cmd --adapter-args "PROGRAM ARGS"`.
@@ -143,3 +166,10 @@ An adapter of your own for the system recognizer of that computer is any program
 - Mixed clips switch voice inside a sentence, which a person does not.
 - Timing is for files given at once. It is not the delay of live speech through a microphone.
 - A comparison across computers is only as fair as their speed; each arm is labelled with its machine.
+- On macOS and Linux the runner counts the processor time and the most memory of the adapter and of the programs it
+  waited for. On Windows it reads the counters of the adapter process only, so the command-line route (the engine is
+  a child there) under-reports; use `transcribe-py` (the engine runs inside the adapter) when those numbers matter.
+  The Windows counters were not run where this was written.
+- The first start of a freshly built engine with embedded GPU shaders compiles them once (about 5 seconds on an Apple
+  M4, measured with the Rust binding probe; later starts take tens of milliseconds). That cost shows in the first cold
+  run only, which is why the report names the first-ever start apart from the median.

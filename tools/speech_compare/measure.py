@@ -6,8 +6,11 @@ An adapter is any program that speaks this small protocol; the runner never load
         prints one JSON line: {"type": "probe", "engine": str, "available": bool, "reason": str, "details": {}}
         and, when it cannot run, "gap": a short code of the first thing that is missing:
         dictation_off, not_authorized, recognizer_unavailable, no_on_device_model, device_unsupported,
-        needs_newer_system, language_unsupported, asset_missing, engine_missing, model_not_staged,
-        model_wrong_size.
+        needs_newer_system, language_unsupported, asset_missing, engine_missing, engine_wrong_version,
+        backend_missing, model_not_staged, model_wrong_size, model_unreadable.
+        An adapter may use a short code of its own. The report calls a gap `unsupported` (nothing on this computer can
+        close it) for language_unsupported, device_unsupported and needs_newer_system, or when the probe says
+        "supported": false; any other gap is `unavailable` (something was not installed, allowed, staged or turned on).
         It only looks: it asks for no permission, downloads nothing, changes no setting and transcribes nothing.
 
     ADAPTER... run --lang ru --list FILE

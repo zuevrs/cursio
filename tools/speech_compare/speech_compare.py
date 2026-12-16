@@ -12,9 +12,11 @@
     speech_compare.py score --results FILE.json [FILE.json ...] [--split heldout] [--out FILE.md]
     speech_compare.py selftest                          the unit tests of these tools
 
-Adapters: `standin` (plumbing only), `transcribe-cli` (the local engine; `--adapter-args "--cli PATH --model PATH"`),
-`mac-analyzer` and `mac-sfspeech` (the macOS recognizers; `--mac-bin PATH` from `build-mac`), or `cmd` with the whole
-command in `--adapter-args` for an adapter of your own (see `measure.py` for the protocol).
+Adapters: `standin` (plumbing only), `transcribe-cli` (the local engine through its command line; `--adapter-args
+"--cli PATH --model PATH"`), `transcribe-py` (the same engine through its Python binding, for a computer without a
+compiler; `--adapter-args "--site DIR --model PATH"`), `mac-analyzer` and `mac-sfspeech` (the macOS recognizers;
+`--mac-bin PATH` from `build-mac`), or `cmd` with the whole command in `--adapter-args` for an adapter of your own
+(see `measure.py` for the protocol).
 
 Nothing here uses the network, asks for a permission, opens a microphone or starts an agent. A run reads audio
 files and writes one JSON file.
@@ -54,6 +56,8 @@ def adapter_argv(name, extra, mac_bin=None):
         return [sys.executable, "-B", os.path.join(ADAPTERS, "standin.py")] + extra
     if name == "transcribe-cli":
         return [sys.executable, "-B", os.path.join(ADAPTERS, "transcribe_cli.py")] + extra
+    if name == "transcribe-py":
+        return [sys.executable, "-B", os.path.join(ADAPTERS, "transcribe_py.py")] + extra
     if name in ("mac-analyzer", "mac-sfspeech"):
         if not mac_bin:
             raise SystemExit("--mac-bin is needed: build the helper with `build-mac`")
@@ -290,7 +294,7 @@ def parser():
     three.set_defaults(func=cmd_build_mac)
 
     def adapter_options(p):
-        p.add_argument("--adapter", required=True, choices=["standin", "transcribe-cli", "mac-analyzer", "mac-sfspeech", "cmd"])
+        p.add_argument("--adapter", required=True, choices=["standin", "transcribe-cli", "transcribe-py", "mac-analyzer", "mac-sfspeech", "cmd"])
         p.add_argument("--adapter-args", default="")
         p.add_argument("--mac-bin")
         p.add_argument("--lang", action="append", choices=LOCALES)

@@ -69,6 +69,9 @@ def plan(folder, pins=None, windows=False):
     model = pins["model"]
     target = os.path.join(folder, model["file"])
     fetch = "curl.exe" if windows else "curl"
+    route = pins["engine"]["python_route"]
+    wheels = os.path.join(folder, "wheels")
+    site = os.path.join(folder, "site")
     lines = [
         "Free space needed: about %d MB (twice the model, so a failed copy can be thrown away)." % int(model["size"] * pins["stage"]["free_space_factor"] / 1e6),
         "1. Download once, on a computer that may use the network:",
@@ -78,5 +81,12 @@ def plan(folder, pins=None, windows=False):
         "   python3 tools/speech_compare/speech_compare.py stage verify --dir \"%s\"" % folder,
         "   Pinned: %s bytes, sha256 %s" % (model["size"], model["sha256"]),
         "Licence of the model: %s." % model["licence"],
+        "For a computer that has no compiler, the engine's own wheels are the engine (%s):" % " and ".join(route["packages"]),
+        "   On the computer that may use the network (put the Python version of the computer that will run them in place of 3.12):",
+        "   %s -m pip download --only-binary=:all: --platform %s --python-version 3.12 -d \"%s\" %s"
+        % ("python" if windows else "python3", "win_amd64" if windows else "macosx_11_0_arm64", wheels, " ".join(route["packages"])),
+        "   Write down the SHA-256 of each wheel. On the offline computer, with nothing installed on it:",
+        "   %s -m pip install --no-index --no-cache-dir --find-links \"%s\" --target \"%s\" transcribe-cpp" % ("python" if windows else "python3", wheels, site),
+        "   then run with --adapter transcribe-py --adapter-args \"--site %s --model %s\"." % (site, target),
     ]
     return lines
