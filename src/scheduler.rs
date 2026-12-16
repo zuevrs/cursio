@@ -1603,7 +1603,7 @@ fn stamp(path: Option<&Path>) -> Option<(Option<SystemTime>, u64)> {
 
 fn work(setup: Setup, inbox: Receiver<Message>) {
     let config = (setup.config)();
-    let (mut engine, recovered) = Engine::new(config.clone(), runs::load(&setup.history), unix_now());
+    let (mut engine, recovered) = Engine::new(config.clone(), runs::load_to_begin(&setup.history), unix_now());
     for run in &recovered {
         let _ = runs::record(&setup.history, run);
     }

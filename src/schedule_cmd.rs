@@ -176,7 +176,11 @@ fn list(rest: &[String]) -> Result<i32, String> {
         return Err("usage: cursio schedule list [--json]".to_string());
     }
     let config = read_config();
-    let history = runs::load(&runs::path());
+    let history = history_in(&runs::path()).unwrap_or_else(|words| {
+        // The schedules are listed all the same, but what they say of the last runs (and of an Automation that was switched off after its failures) is not what happened: that is said, on the side where the table is not.
+        eprintln!("cursio: {words}");
+        Vec::new()
+    });
     let now = unix_now();
     let mut rows = vec![vec!["NAME".to_string(), "WHEN".into(), "NEXT".into(), "LAST".into()]];
     let mut json = Vec::new();
@@ -254,6 +258,12 @@ fn run(rest: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+/// The runs in the history file at `path`, or what a person is told when the file is there and the disk will not give it: another program has it, the rights are not the user's, it is a
+/// folder, it is too large to be one. That is no history with nothing in it, which `no runs yet` and `[]` would say. A file that is not there, or has no run in it, is an empty history.
+fn history_in(path: &std::path::Path) -> Result<Vec<Run>, String> {
+    runs::try_load(path).map_err(|error| format!("the history of runs ({}) could not be read: {}", path.display(), crate::io_words::why_at(path, &error)))
+}
+
 /// One line of the history.
 fn history_line(run: &Run, now: Unix) -> String {
     let took = match run.finished {
@@ -295,7 +305,8 @@ fn history(rest: &[String]) -> Result<i32, String> {
         return Err("usage: cursio schedule history [NAME] [--json] [-n COUNT]".to_string());
     }
     let wanted = args.words.first().map(|name| name.trim().to_lowercase());
-    let mut history = runs::load(&runs::path());
+    // A history that the disk will not give is told as that, and not as `[]` or `no runs yet`.
+    let mut history = history_in(&runs::path())?;
     history.retain(|run| wanted.as_ref().is_none_or(|name| run.schedule.to_lowercase() == *name));
     history.reverse();
     history.truncate(count);
@@ -428,3 +439,5 @@ mod agent_word_tests;
 mod hostile_times_tests;
 #[cfg(test)]
 mod listing_words_tests;
+#[cfg(test)]
+mod unread_history_tests;

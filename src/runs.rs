@@ -248,23 +248,81 @@ fn is_a_time(at: i64) -> bool {
 
 /// The runs in a history file, oldest first: each run as its last line says, the newest 500. A line that cannot be
 /// read is passed over (a line that has a time that no clock holds, `is_a_time`, is one), and a file that is not there is no history.
+/// A file that the disk will not give is no history either, here: whoever is to tell the two apart asks `try_load`.
 pub fn load(path: &Path) -> Vec<Run> {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return Vec::new();
+    try_load(path).unwrap_or_default()
+}
+
+/// `load`, and why where the file is there and gave nothing. A file that is not there, or is there and holds no run, is `Ok` with no runs. What the disk would not give just now
+/// (another program has the file, the rights are not the user's, the read failed, the path is a folder) is an `Err` with the disk's own words, and so is a file of more than
+/// `MOST_BYTES` (`ErrorKind::FileTooLarge`): none of them is a history with nothing in it, and a place that is about to say that there are no runs, or to make the file over from what
+/// it read, must not take the one for the other (`remembered`).
+pub fn try_load(path: &Path) -> std::io::Result<Vec<Run>> {
+    let meta = match std::fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
     };
     if meta.len() > MOST_BYTES {
-        return Vec::new();
+        return Err(std::io::Error::new(std::io::ErrorKind::FileTooLarge, format!("it is larger than a history of runs is (over {} MiB)", MOST_BYTES >> 20)));
     }
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(runs_in(&bytes)),
+        // Taken away between the look and the read.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(error),
+    }
+}
+
+/// What a place that goes on with the runs it is given takes from `try_load` (the marks of read, the look of a window, the start of a scheduler): the runs, and none for a file that is over
+/// `MOST_BYTES`, which is no history of ours and has no run to give, as it always had none. A failure of the disk stays an `Err`: the file is left as it is, and a later look at it may find the runs.
+fn remembered(read: std::io::Result<Vec<Run>>) -> std::io::Result<Vec<Run>> {
+    match read {
+        Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => Ok(Vec::new()),
+        other => other,
+    }
+}
+
+/// How many times the history is looked at when a scheduler begins, and how long a look waits for the one before it.
+const BEGIN_LOOKS: u32 = 4;
+const BEGIN_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// The history for a scheduler that begins, and numbers its runs after the last of it. A file that the disk will not give just now (a scan of it, another program that has it) is looked at again a
+/// few times, a moment apart, before it is taken for no history: a scheduler that began with none would number its runs from 1, and the line of each of them would stand in the place of the
+/// line of the run of that number from before.
+pub fn load_to_begin(path: &Path) -> Vec<Run> {
+    load_after_waiting(path, try_load, std::thread::sleep)
+}
+
+/// `load_to_begin`, with what reads the file and what waits given, so that a test makes the disk fail as it does, and does not wait.
+fn load_after_waiting(path: &Path, mut reading: impl FnMut(&Path) -> std::io::Result<Vec<Run>>, mut wait: impl FnMut(std::time::Duration)) -> Vec<Run> {
+    for look in 1..=BEGIN_LOOKS {
+        match remembered(reading(path)) {
+            Ok(runs) => return runs,
+            Err(_) if look < BEGIN_LOOKS => wait(BEGIN_PAUSE),
+            Err(_) => {}
+        }
+    }
+    Vec::new()
+}
+
+/// The runs that the bytes of a history file say (`load`, with no disk).
+fn runs_in(bytes: &[u8]) -> Vec<Run> {
     // Bytes, not a string: a write that was cut inside a letter leaves what is no text, and that line is the one that is passed over, not the whole file.
-    let Ok(bytes) = std::fs::read(path) else {
-        return Vec::new();
-    };
-    let text = String::from_utf8_lossy(&bytes);
+    let text = String::from_utf8_lossy(bytes);
     let mut runs: Vec<Run> = Vec::new();
     // Where each run stands, by its id: a file that was not tidied holds a line for each thing that changed in each of thousands of runs, and a
     // look through the runs for every line is the square of that (a file of 10 MB took a second).
     let mut places: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
-    for run in text.lines().filter_map(|line| serde_json::from_str::<Run>(line).ok()).filter(|run| is_a_time(run.started) && run.finished.is_none_or(is_a_time)) {
+    // A line ends in `\n`, in `\r\n` (the empty piece between the two is no run) or in a `\r` alone, and none of them is inside a line that was written here (what a note holds of them is written as
+    // two letters, a backslash and an `r` or an `n`). A file that a program of Windows saved begins with the mark of its encoding, and two files that were joined hold one in the middle: it is no part
+    // of the line that it stands in front of.
+    for run in text
+        .split(['\r', '\n'])
+        .map(|line| line.trim_start_matches('\u{feff}'))
+        .filter_map(|line| serde_json::from_str::<Run>(line).ok())
+        .filter(|run| is_a_time(run.started) && run.finished.is_none_or(is_a_time))
+    {
         match places.get(&run.id) {
             Some(&at) => runs[at] = run,
             None => {
@@ -305,6 +363,11 @@ pub fn record(path: &Path, run: &Run) -> std::io::Result<()> {
 }
 
 fn append(path: &Path, run: &Run) -> std::io::Result<()> {
+    append_reading(path, run, try_load)
+}
+
+/// `append`, with what reads the file for the tidy given, so that a test makes it fail as a disk does.
+fn append_reading(path: &Path, run: &Run, reading: impl FnOnce(&Path) -> std::io::Result<Vec<Run>>) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -321,7 +384,14 @@ fn append(path: &Path, run: &Run) -> std::io::Result<()> {
     let size = file.metadata()?.len();
     drop(file);
     if size > TIDY_BYTES {
-        write_whole(path, &load(path))?;
+        // A file that the disk will not give just now (a scan of it holds it, the read failed) is no empty history: made over from nothing it would lose every run in it. It is
+        // left as it is, the line that was just written in it, and the next line written tidies it.
+        let kept = match reading(path) {
+            // A file that is too large to be a history of ours is made over from the run that was just written, and not from nothing: that run would be lost with it.
+            Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => vec![run.clone()],
+            other => other?,
+        };
+        write_whole(path, &kept)?;
     }
     Ok(())
 }
@@ -348,7 +418,8 @@ fn write_whole(path: &Path, runs: &[Run]) -> std::io::Result<()> {
 pub fn mark_read(path: &Path, ids: &[u64]) -> std::io::Result<usize> {
     let _held = writing();
     let mut changed = 0;
-    for mut run in load(path) {
+    // A history that cannot be read is told as that, and not as one with nothing to mark.
+    for mut run in remembered(try_load(path))? {
         if ids.contains(&run.id) && !run.read {
             run.read = true;
             append(path, &run)?;
@@ -448,6 +519,11 @@ fn stamp_of(path: &Path) -> Option<Stamp> {
 /// The history in the file, read again only when the file is not as it stood when it was last read. The stamp is taken before the file is read, so a file that is
 /// written in between is read again at the next ask, and a stale answer is never the one that is kept.
 fn looked_at(path: &Path) -> Vec<Run> {
+    looked_through(path, try_load)
+}
+
+/// `looked_at`, with what reads the file given, so that a test makes it fail as a disk does.
+fn looked_through(path: &Path, reading: impl FnOnce(&Path) -> std::io::Result<Vec<Run>>) -> Vec<Run> {
     let stamp = stamp_of(path);
     let mut kept = READ.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let kept = kept.get_or_insert_with(Default::default);
@@ -458,7 +534,12 @@ fn looked_at(path: &Path) -> Vec<Run> {
     }
     #[cfg(test)]
     READS.with(|reads| reads.set(reads.get() + 1));
-    let runs = load(path);
+    let runs = match remembered(reading(path)) {
+        Ok(runs) => runs,
+        // The disk would not give the file just now. What was read of it before is what is told (none, where nothing was), and nothing of this look is kept: a file that stands as it
+        // does would otherwise have no runs for every ask until it changed, which may be a day.
+        Err(_) => return kept.get(path).map(|(_, runs)| runs.clone()).unwrap_or_default(),
+    };
     match stamp.filter(|stamp| stamp.written.elapsed().is_ok_and(|age| age >= STOOD)) {
         Some(stamp) => {
             kept.insert(path.to_path_buf(), (stamp, runs.clone()));
@@ -501,6 +582,14 @@ mod ending_tests;
 mod started_by_tests;
 #[cfg(test)]
 mod cut_letter_tests;
+#[cfg(test)]
+mod lines_tests;
+#[cfg(test)]
+mod unread_tests;
+#[cfg(test)]
+mod sessions_tests;
+#[cfg(test)]
+mod saved_line_tests;
 
 #[cfg(test)]
 mod tests {
