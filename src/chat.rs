@@ -822,6 +822,11 @@ pub enum Event {
         #[serde(default)]
         older: bool,
     },
+    /// What this run of the agent said of itself, as one piece (`vendors::session_actions::Said`): told at the beginning of every connection with nothing of the agent's own in it, again
+    /// with what the agent answered to `initialize`, and again when the agent refuses a method that it was asked for. A window keeps the last thing it was told, which is of the start that
+    /// is in front, and makes what the Thread can do of it (`ChatLog::session_actions`); one that is older than the program does not know it and goes on with the single facts that
+    /// are told beside it (`ChatLog::said_now`).
+    Declared { said: crate::vendors::session_actions::Said },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -2254,8 +2259,11 @@ pub struct ChatLog {
     /// subagent that runs only when it does. It stays false for an agent that does not say so.
     pub can_steer_subagents: bool,
     /// The agent says that it takes a message into the turn that is at work (`Event::TakesInTurn`), so Send now does not stop the turn for
-    /// it. It stays false for an agent that does not say so (Codex and omp are known by their names: `vendors::steers_in_turn`).
+    /// it. It stays false for an agent that does not say so (Codex and omp are known by their cards: `ChatLog::steering`).
     pub takes_in_turn: bool,
+    /// What the agent said of itself in this run, as one piece (`Event::Declared`): none until the program tells it, which a program of an older build never does (`ChatLog::said_now`
+    /// makes the best of the single facts then).
+    pub declared: Option<crate::vendors::session_actions::Said>,
     /// The agent says that it keeps what its helpers said in a file that its program can read (`Event::ReadsHelpers`): the card of a helper that is over has the
     /// chip `Transcript` though no roster says that the helper is over. It stays false for an agent that does not say so.
     pub reads_helpers: bool,
@@ -2550,13 +2558,13 @@ impl ChatLog {
     }
 
     /// What the tip of Send now says for this Thread's agent: nothing where it takes the message into the turn that is at work (what it
-    /// said, `Event::TakesInTurn`, or what its name says of it, `vendors::steers_in_turn`), and the honest new-turn line where Send now
+    /// said in this run, or what its card records of it where it said nothing against it: `ChatLog::steering`), and the honest new-turn line where Send now
     /// stops the turn and starts the message as a new one.
     pub fn send_now_tip(&self) -> Option<&'static str> {
-        if self.takes_in_turn {
+        if self.steering().0.confirmed_in_principle() {
             None
         } else {
-            crate::vendors::send_now_tip(&self.who)
+            Some(crate::vendors::SEND_NOW_NEW_TURN_TIP)
         }
     }
 
@@ -2743,6 +2751,7 @@ impl ChatLog {
                     can_rewind: self.can_rewind,
                     can_steer_subagents: self.can_steer_subagents,
                     takes_in_turn: self.takes_in_turn,
+                    declared: self.declared.take(),
                     reads_helpers: self.reads_helpers,
                     no_images: self.no_images,
                     can_wake: self.can_wake,
@@ -2765,6 +2774,7 @@ impl ChatLog {
             Event::Rewindable { can } => self.set_can_rewind(can),
             Event::Steerable { can } => self.can_steer_subagents = can,
             Event::TakesInTurn { can } => self.takes_in_turn = can,
+            Event::Declared { said } => self.declared = Some(said),
             Event::ReadsHelpers { can } => self.reads_helpers = can,
             Event::Assigned { id, text } => {
                 // What a command is for goes on the call itself, in whatever state the call is in (a call that comes already over, as one of a session that is told again does, says
@@ -5066,6 +5076,13 @@ pub use auto_compact::Limit;
 
 /// What the context of an agent is made of, where something says: the optional breakdown behind the ring, kept with the reading, and the shapes it is drawn in.
 pub mod parts;
+
+/// What the session of a Thread can do, made from what its log was told (`vendors::session_actions`).
+mod session_actions;
+
+/// The piece that the program tells of the agent's run, kept by the log, and the view that a window makes of it when it asks.
+#[cfg(test)]
+mod session_actions_tests;
 
 #[cfg(test)]
 mod tests {

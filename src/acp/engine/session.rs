@@ -169,6 +169,8 @@ impl Engine {
         self.enter(Phase::Init(id));
         // A connection that is new has not been said not to read yet.
         self.not_read_said = false;
+        // Nor has its agent said anything of itself: the window is told so, and what the connection before it said is gone from its view.
+        self.tell_starting(out);
         // Nor has its agent said that it is getting itself ready (`preparing_tick`), nor printed a line that shows it alive (`start_goes_on`).
         self.preparing = None;
         self.printed_at = None;
@@ -454,7 +456,7 @@ impl Engine {
         self.can_embed = prompts.get("embeddedContext").and_then(Value::as_bool).unwrap_or(false);
         self.fork_method = fork_method_of(can);
         self.can_fork = self.fork_method.is_some();
-        self.steering = steering_said(&result);
+        self.steering = super::super::negotiated::steering_said(&result);
         // Whether it takes a second prompt into the turn that runs: its card says where in this answer it says so (Droid and Devin do).
         self.prompt_in_turn = self.vendor().and_then(|card| card.acp_quirks.prompt_in_turn_flag()).is_some_and(|flag| result.pointer(flag).and_then(Value::as_bool) == Some(true));
         // Whether this agent begins turns by itself: its card tells it from what it answered (OpenCode 2 does, 1 never did). omp over rpc always may: when a helper of its has ended, it
@@ -476,6 +478,8 @@ impl Engine {
         self.window(out, chat::Event::Takes { image: self.can_image });
         // And whether it can be let go of while the Thread is quiet and be brought back from its session (`asleep.rs`).
         self.tell_wakeable(out);
+        // And all of what it said, as one piece, so that a window reads it as of this start and of no other.
+        self.tell_spoke(&result, out);
         self.ways = auth_methods_of(&result, &self.opts.command);
         self.methods = self.ways.iter().map(|way| (way.id.clone(), way.name.clone())).collect();
         match self.opts.auth.clone() {
@@ -1531,12 +1535,6 @@ impl Engine {
         self.list_doubts.options = doubted;
         verdict == list_holds::Verdict::Hold
     }
-}
-
-/// Whether the agent says in its `initialize` answer that it takes a message into the turn that runs: `_meta.steering.supported` is true, at the top
-/// of the answer and not in `agentCapabilities` (claude-agent-acp 0.99.0, `InitializeResponse._meta`). A word that is not the boolean is no.
-fn steering_said(result: &Value) -> bool {
-    result.get("_meta").and_then(|meta| meta.get("steering")).and_then(|steering| steering.get("supported")).and_then(Value::as_bool).unwrap_or(false)
 }
 
 /// What the footer of a thread says when its agent has none of Cursio's tools because it takes none: the word, why, and that there is

@@ -191,6 +191,8 @@ mod code_buttons;
 mod mic_in_place;
 // What a spoken conversation hands to a Thread and what it leaves alone: the field, its files, the held words, a question that waits.
 mod voice_call;
+// A conversation's words are handed to the session that is in front at the moment they are, and not to one that the account in use would replace.
+mod session_actions_voice;
 mod plus_menu;
 mod tip_keys;
 mod way_to_the_end;

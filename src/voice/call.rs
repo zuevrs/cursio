@@ -53,13 +53,8 @@ pub fn account_of(folder: Option<&std::path::Path>) -> String {
 /// What changes whenever the agent's session of a Thread is begun again: the program that ran it ended (a restart, a sign-in, a switch of agent, a resume from the history) or the
 /// session is another. Two numbers that are not the same mean another agent, though the name is the same.
 pub fn generation_of(restarts: u32, session: Option<&str>) -> u64 {
-    // FNV-1a over the session's name: the number only has to differ when the name does, and be the same for the same name in every run of the window.
-    let mut hash: u32 = 0x811c_9dc5;
-    for byte in session.unwrap_or_default().bytes() {
-        hash ^= u32::from(byte);
-        hash = hash.wrapping_mul(0x0100_0193);
-    }
-    (u64::from(restarts) << 32) | u64::from(hash)
+    // The one number for a start that the view of what a session can do names it by too (`vendors::session_actions::Target`), so that the two never say one start differently.
+    crate::vendors::session_actions::Target::generation_of(restarts, session)
 }
 
 /// Whether the system and the settings let a conversation be begun at all, before any pane is looked at.

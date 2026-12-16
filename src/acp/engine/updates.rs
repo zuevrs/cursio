@@ -144,7 +144,13 @@ impl Engine {
             let steer = self.pending_steers.remove(pos);
             match result {
                 Ok(result) => self.steer_answered(steer, &result, out),
-                Err(failure) => self.fail_pending_steer(steer, &failure.said(), out),
+                Err(failure) => {
+                    // An agent that has no such method is not asked for it again in this run, and the window is told (`said.rs`). An answer that is another failure may pass, and is not that.
+                    if failure.code == crate::acp::wire::NO_SUCH_METHOD {
+                        self.tell_refused(crate::vendors::session_actions::Action::Steer, out);
+                    }
+                    self.fail_pending_steer(steer, &failure.said(), out)
+                }
             }
             return;
         }

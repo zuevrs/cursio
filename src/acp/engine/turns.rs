@@ -820,7 +820,7 @@ impl Engine {
         let notice_msg = if saying.files.is_empty() { vendor.acp_quirks.promote_queued_notice(self.opts.omp_rpc, &saying.text) } else { None };
         // Codex's request carries the words of a message and nothing else: a message that has files goes the way that every agent has (the turn is
         // stopped, and the message goes as a prompt, with its files), and never as a steer that drops them while the Thread shows it as sent with them.
-        let request_msg = if self.opts.omp_rpc || !saying.files.is_empty() {
+        let request_msg = if self.opts.omp_rpc || !saying.files.is_empty() || self.refuses_steer() {
             None
         } else {
             vendor.acp_quirks.steer_turn_request(&session, &expected_turn, &saying.text)
@@ -830,7 +830,7 @@ impl Engine {
         // for OpenCode 2 is after the command (its own recording of 2.4.4: `injected` at 5 s, the message acted on after the command of 12 s; a real 2.4.5 with a command of 91 s did not
         // say the word it was asked for in a minute), and a person who pressed Send now meant now. Claude Code's adapter moves the command to the background, so it is steered.
         let steer_sits_behind_command = self.transcript.command_runs() && !vendor.acp_quirks.steer_moves_command_to_background();
-        let into_turn_msg = if notice_msg.is_none() && request_msg.is_none() && self.steering && !self.opts.omp_rpc && !steer_sits_behind_command {
+        let into_turn_msg = if notice_msg.is_none() && request_msg.is_none() && self.steering && !self.opts.omp_rpc && !steer_sits_behind_command && !self.refuses_steer() {
             vendor.acp_quirks.steer_into_turn_request(&session, &self.prompt_of(&saying))
         } else {
             None

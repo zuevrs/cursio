@@ -407,6 +407,8 @@ mod copy_sign;
 mod alert_quotes;
 // The mark of the words of an answer, which tells a cached build of them from one of other words, changes with a byte anywhere in them.
 mod said_hash;
+// The keys of the field and the view of the session (`vendors::session_actions`) say one thing for every card, and what the window counts as a conversation is what the view counts.
+mod session_view;
 // The record of what stands over the Thread coming and going (`pin-flips.jsonl`): the watch, the number it blames, and the bound of the file.
 mod pin_record;
 // The cut of an answer into folds and words keeps every word of it, asks little of the allocator however long the answer is, and shuts a fold at the tag that took its opener.

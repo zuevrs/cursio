@@ -86,7 +86,21 @@ impl Workspace {
         let Some(chat) = self.panes.get(&pane).filter(|found| found.shows_chat()).and_then(|found| found.chat.clone()) else {
             return Err(Refusal::NoText);
         };
-        chat.update(cx, |chat, cx| chat.say_by_voice(words, cx))
+        // The store of accounts is looked at once for this message, here, where the window can: the Thread's own checks do not read the disk.
+        let account_moved = self.account_moved(pane, cx);
+        chat.update(cx, |chat, cx| chat.say_by_voice(words, account_moved, cx))
+    }
+
+    /// Whether the account that the agent of `pane` runs on is no longer the one in use for it, so that its next turn would begin it again in a new session (`acp::engine::account`). The
+    /// accounts are the ones of this computer: what runs on another is told by that computer, and its folders are not looked at from here. A program that told nothing of its account says no.
+    fn account_moved(&self, pane: PaneId, cx: &App) -> bool {
+        if self.machine.is_some() {
+            return false;
+        }
+        let Some(terminal) = self.panes.get(&pane).map(|found| found.terminal.read(cx)) else { return false };
+        let Some(log) = terminal.chat() else { return false };
+        let now = limit_go_on::account_of(&log.who, terminal.cwd.as_deref()).map(|dir| crate::vendors::session_actions::Said::account_name(&dir));
+        log.account_moved_by(now.as_deref())
     }
 
     /// What the line said of a message that a conversation gave it, once it has.

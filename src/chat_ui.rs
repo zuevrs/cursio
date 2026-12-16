@@ -377,6 +377,8 @@ mod results_card;
 mod row_menu;
 // What Return and Command and Return do while the agent works (queue, or steer into the turn), and what the send button's tip says of them (`t1`, `build138_thread_send_models`).
 mod send_ways;
+// What the session of this Thread can do (`vendors::session_actions`), for the paths that act once and ask at the moment they do: a spoken turn handed over, an assistant.
+mod session_actions;
 // The way back to a message that the line lost after the field had let go of it: the Up arrow in an empty field (`send_recovery`).
 mod send_recovery;
 // The name of a model in a row of its list, cut to the row's width at a whole cluster of letters (`fix204` t6, b920).

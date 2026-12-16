@@ -59,6 +59,17 @@ impl fmt::Display for Cap {
     }
 }
 
+/// What a cell of a `Run` stands on (`Run::stands_on`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stands {
+    /// The card's row: a capture or a test of this agent, and nothing the agent said in this run.
+    Card,
+    /// What the agent said at its start in this run.
+    Said,
+    /// What the agent refused in this run (`Run::learn_no`).
+    Refused,
+}
+
 /// The things of a Thread that depend on the agent, one for each column of the table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Which {
@@ -241,9 +252,38 @@ impl Run {
         let can = result.get("agentCapabilities").unwrap_or(&Value::Null);
         let loads = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
         let resumes = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());
-        self.hear(Which::Resume, loads || resumes, "the agent says so in `initialize`", "the agent says so in `initialize`: neither loadSession nor resume");
         let image = can.get("promptCapabilities").and_then(|prompts| prompts.get("image")).and_then(Value::as_bool).unwrap_or(false);
+        self.hear_initialize(loads || resumes, image);
+    }
+
+    /// The two words of `at_initialize`, for a reader that has them and not the answer they were read from (a window is told what the agent said, not the answer itself).
+    fn hear_initialize(&mut self, goes_back: bool, image: bool) {
+        self.hear(Which::Resume, goes_back, "the agent says so in `initialize`", "the agent says so in `initialize`: neither loadSession nor resume");
         self.hear(Which::Images, image, "the agent says so in `initialize`", "the agent says so in `initialize`: promptCapabilities.image is not true");
+    }
+
+    /// The run of a Thread as a window knows it from what the agent said of itself (`session_actions::Said`): the card's row, then the agent's two words when it answered
+    /// `initialize` at all (`said` is `(goes back to a session, takes a picture)`), then what it refused. The same cells as the engine's own `Run` has, made without the answer.
+    pub fn told(card: Option<VendorId>, said: Option<(bool, bool)>, refused: &[Which]) -> Run {
+        let mut run = Run::of_card(card);
+        if let Some((goes_back, image)) = said {
+            run.hear_initialize(goes_back, image);
+        }
+        for which in refused {
+            run.learn_no(*which);
+        }
+        run
+    }
+
+    /// What a cell stands on in this run: the card's row, the agent's own word, or a refusal. For a reader that has to tell a cell the agent confirmed from one that only the card records.
+    pub fn stands_on(&self, which: Which) -> Stands {
+        if self.learned.contains(&which) {
+            Stands::Refused
+        } else if self.said.iter().any(|(own, _)| *own == which) {
+            Stands::Said
+        } else {
+            Stands::Card
+        }
     }
 
     /// What the agent listed when its session began: a model, a level of effort, a mode that plans. Only a `Yes` is told by what is listed; what is not there yet is nothing said.

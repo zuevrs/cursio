@@ -74,10 +74,15 @@ impl ChatView {
 
     /// Hands `words` to the agent as a message of the person, by a way that is not the field's, and says whether the line took them. What became of them on the line is told
     /// afterwards (`Terminal::spoken_outcome`) for the attempt that is returned; nothing is ever said again by this.
-    pub(crate) fn say_by_voice(&mut self, words: &str, cx: &mut Context<Self>) -> Result<Attempt, Refusal> {
+    pub(crate) fn say_by_voice(&mut self, words: &str, account_moved: bool, cx: &mut Context<Self>) -> Result<Attempt, Refusal> {
         // The cost is read again: another Thread of the Task may have spent the budget since this one looked, as it is before a press of Return.
         self.budget_look_again(cx);
         verdict(&self.voice_facts(cx), words)?;
+        // And what the session can do is asked again, as it is at this moment: where the account moved, the words would begin the agent again in a session of its own, which is not the one
+        // that the conversation is in.
+        if let Some(refusal) = self.session_refusal(account_moved, cx) {
+            return Err(refusal);
+        }
         let words = words.trim();
         // The brief of a restart goes with the first message that is told, as the typed way has it, and goes back where it was if the line did not take the message.
         let saved_prelude = self.restart_prelude.clone();

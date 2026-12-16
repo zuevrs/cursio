@@ -95,10 +95,10 @@ pub(super) struct SendFacts {
     /// A question of the agent waits for the person: a message lets it go first (`ask_gives_way`) and the turn is not in the state of one that
     /// takes a message in, so both keys do what Return does.
     pub(super) asked: bool,
-    /// The agent takes a message into a turn that is at work (`ChatLog::send_now_tip` has no word against it): Codex and omp by what their cards say,
-    /// Claude Code where its adapter said so in `initialize`.
+    /// The agent takes a message into a turn that is at work (`ChatLog::steering`): Codex and omp by what their cards say, Claude Code where its adapter said so in
+    /// `initialize`; not where the agent refused it in this run.
     pub(super) steers: bool,
-    /// The agent takes the whole of a message into the turn, files with it (`ChatLog::takes_in_turn`, which only an adapter that said so has). Codex's
+    /// The agent takes the whole of a message into the turn, files with it (the second of `ChatLog::steering`, which only an adapter that said so has). Codex's
     /// `turn/steer` and omp's follow-up carry words and nothing else, so for a message with files the engine would stop the turn to send it, and a key
     /// that says Steer must never do that.
     pub(super) takes_files: bool,
@@ -114,12 +114,14 @@ pub(super) struct SendFacts {
 impl SendFacts {
     /// The facts of a Thread whose agent is asked: `files` is whether the message has any, `stopping` whether a stop is on its way.
     pub(super) fn of(log: &chat::ChatLog, files: bool, stopping: bool, choice: Choice) -> SendFacts {
+        // What the agent takes into a turn, as the view of its session has it (`vendors::session_actions`): said in this run, or recorded by its card, and not refused in this run.
+        let (words, whole) = log.steering();
         SendFacts {
             working: log.working.is_some(),
             stopping,
             asked: log.asked().is_some(),
-            steers: log.send_now_tip().is_none(),
-            takes_files: log.takes_in_turn,
+            steers: words.confirmed_in_principle(),
+            takes_files: whole.confirmed_in_principle(),
             files,
             // What is written is not known here: the field says it (`ChatView::send_facts`).
             slash: false,

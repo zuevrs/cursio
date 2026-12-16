@@ -99,6 +99,8 @@ mod undone;
 mod restart;
 // A command that dsh answered with nothing and whose effect it tells a moment later (`/goal`, `/permission`): the note that it answered nothing waits for the effect.
 mod late_state;
+// What this run of the agent said of itself, kept as one `Said` and told to a window beside the single facts (`vendors::session_actions`).
+mod said;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -293,6 +295,9 @@ pub(super) struct Telling {
     next_run: Option<chat::Event>,
     /// Whether the agent takes a message into the turn that is at work (`Event::TakesInTurn`): told again to a window that comes later.
     takes_in_turn: Option<chat::Event>,
+    /// What this run of the agent said of itself, as one piece (`Event::Declared`, `said.rs`): told again to a window that comes later. A connection that is begun again takes it back
+    /// and says its own.
+    declared: Option<chat::Event>,
     /// Whether the agent keeps its helpers' words in a file that this program reads (`Event::ReadsHelpers`, `helper_record.rs`): told again to a window that comes later.
     reads_helpers: Option<chat::Event>,
     /// What the agent left running, as it was last told (`tray.rs`): a state of the Thread, told again to a window that comes later.
@@ -1192,6 +1197,8 @@ pub struct Engine {
     /// Whether the agent said in `initialize`, where its card says to look (`VendorAcpQuirks::prompt_in_turn_flag`), that it takes a second `session/prompt` into the turn that runs: such a message is sent
     /// at once as a prompt of its own (`SteerWay::Prompt`). Read at every `initialize`, as `steering` is.
     prompt_in_turn: bool,
+    /// How many connections this engine has begun (`initialize`): the number that a `Said` carries as its `run`.
+    runs: u32,
     /// Whether this agent begins turns by itself, as its card says of what it answered to `initialize` (`VendorAcpQuirks::starts_own_turns`; omp over rpc always does: it hands the words of a
     /// helper that ended back as a run of its own), and the turn of that kind that is at work now (`own_turn.rs`). Read at every `initialize`, as `steering` is.
     starts_own_turns: bool,
@@ -1498,6 +1505,7 @@ impl Engine {
             can_fork: false,
             steering: false,
             prompt_in_turn: false,
+            runs: 0,
             starts_own_turns: false,
             own: None,
             held_apart: Vec::new(),
@@ -1920,6 +1928,7 @@ impl Engine {
             }
             chat::Event::Wakeable { .. } => self.chat.wakeable = Some(event.clone()),
             chat::Event::TakesInTurn { .. } => self.chat.takes_in_turn = Some(event.clone()),
+            chat::Event::Declared { .. } => self.chat.declared = Some(event.clone()),
             chat::Event::ReadsHelpers { .. } => self.chat.reads_helpers = Some(event.clone()),
             chat::Event::Asleep { on } => {
                 self.chat.asleep = Some(event.clone());
@@ -2172,6 +2181,9 @@ impl Engine {
         }
         if let Some(takes_in_turn) = self.chat.takes_in_turn.clone() {
             out.push(Out::Chat(takes_in_turn));
+        }
+        if let Some(declared) = self.chat.declared.clone() {
+            out.push(Out::Chat(declared));
         }
         if let Some(reads_helpers) = self.chat.reads_helpers.clone() {
             out.push(Out::Chat(reads_helpers));

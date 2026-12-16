@@ -64,6 +64,7 @@ impl Engine {
         self.chat.steerable = old.steerable.clone();
         self.chat.takes = old.takes.clone();
         self.chat.takes_in_turn = old.takes_in_turn.clone();
+        self.chat.declared = old.declared.clone();
         self.chat.reads_helpers = old.reads_helpers.clone();
         self.chat.quiet = old.quiet.clone();
         self.chat.models = old.models.clone();

@@ -238,7 +238,10 @@ pub(crate) mod update_check {
     }
 }
 pub(crate) mod vendors {
-    pub(crate) use crate::vendors::{all, real_screens_tests, session_picks_fixture, with_tenth};
+    pub(crate) use crate::vendors::{all, real_screens_tests, send_now_tip, session_picks_fixture, with_tenth};
+    pub(crate) mod session_actions {
+        pub(crate) use crate::vendors::session_actions::{tells_its_reply_apart, ways::Message};
+    }
     pub(crate) mod claude {
         pub(crate) use crate::vendors::claude::{RUN_CLAUDE, claude_add};
     }

@@ -44,7 +44,7 @@ fn kept(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (String, usize, usi
 }
 
 fn said_by_voice(cx: &mut TestAppContext, view: &Entity<ChatView>, words: &str) -> Result<crate::session::Attempt, Refusal> {
-    cx.update(|cx| view.update(cx, |view, cx| view.say_by_voice(words, cx)))
+    cx.update(|cx| view.update(cx, |view, cx| view.say_by_voice(words, false, cx)))
 }
 
 #[gpui_kit::test]

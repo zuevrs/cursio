@@ -362,10 +362,10 @@ fn codex_send_now_in_window_moves_queued_message_into_live_turn_and_keeps_runnin
 #[gpui_kit::test]
 fn claude_code_send_now_tip_states_that_the_message_starts_as_a_new_turn(cx: &mut TestAppContext) {
     assert_eq!(
-        crate::vendors::send_now_tip("Claude Code"),
+        crate::testkit::vendors::send_now_tip("Claude Code"),
         Some("This agent starts the message as a new turn")
     );
-    assert_eq!(crate::vendors::send_now_tip("Codex"), None);
+    assert_eq!(crate::testkit::vendors::send_now_tip("Codex"), None);
 
     let said = vec![
         Event::Hello { who: "Claude Code".into(), cwd: "/work/app".into(), ready: true, session: None },
@@ -381,7 +381,7 @@ fn claude_code_send_now_tip_states_that_the_message_starts_as_a_new_turn(cx: &mu
         assert!(all.contains("queue-send-now-0:"), "Claude Code queued strip renders Send now:\n{all}");
         let chat = view.read(cx).terminal.read(cx).chat().expect("chat log");
         assert_eq!(
-            crate::vendors::send_now_tip(&chat.who),
+            crate::testkit::vendors::send_now_tip(&chat.who),
             Some("This agent starts the message as a new turn")
         );
     })
@@ -392,13 +392,13 @@ fn claude_code_send_now_tip_states_that_the_message_starts_as_a_new_turn(cx: &mu
 fn other_agents_show_new_turn_tip_on_send_now_while_omp_and_codex_do_not(cx: &mut TestAppContext) {
     for who in ["Cursor Agent 1.0", "OpenCode 0.3", "pi 0.1", "Gemini", "dsh"] {
         assert_eq!(
-            crate::vendors::send_now_tip(who),
+            crate::testkit::vendors::send_now_tip(who),
             Some("This agent starts the message as a new turn"),
             "{who} should explain that Send now starts a new turn"
         );
     }
     for who in ["Codex", "Codex 0.157.0", "omp", "omp 1.2.0"] {
-        assert_eq!(crate::vendors::send_now_tip(who), None, "{who} steers in-turn and has no cancel tooltip");
+        assert_eq!(crate::testkit::vendors::send_now_tip(who), None, "{who} steers in-turn and has no cancel tooltip");
     }
     let said = vec![
         Event::Hello { who: "Cursor Agent 1.0".into(), cwd: "/work/app".into(), ready: true, session: None },
@@ -412,7 +412,7 @@ fn other_agents_show_new_turn_tip_on_send_now_while_omp_and_codex_do_not(cx: &mu
         window.render_frame(cx);
         let chat = view.read(cx).terminal.read(cx).chat().expect("chat log");
         assert_eq!(
-            crate::vendors::send_now_tip(&chat.who),
+            crate::testkit::vendors::send_now_tip(&chat.who),
             Some("This agent starts the message as a new turn")
         );
     })

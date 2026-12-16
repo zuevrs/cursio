@@ -954,6 +954,8 @@ mod recorded_dsh;
 mod recorded_handshakes;
 mod recorded_omp_rpc;
 mod recorded_readme;
+// What a run of an agent says of itself, told to a window as one `Said` (`vendors::session_actions`): the recorded starts, a start begun again, a refusal of a steer.
+mod said;
 mod real_options;
 mod strict;
 mod strict_modes;

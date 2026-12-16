@@ -17,6 +17,8 @@ pub mod effort_look;
 pub mod first_hour;
 pub(crate) mod sign_in_status;
 pub mod session_facts;
+// One typed read of what the session of a Thread can do (confirmed, unsupported, unknown or blocked with its reason), made from what the agent said in this run, its card and what the Thread is doing.
+pub mod session_actions;
 // What an agent says in `initialize` that it can do with the sessions it keeps (`delete`, `title`, `additionalDirectories`): what the Sessions row and the Thread's menu may offer.
 pub mod session_reach;
 // The file an agent reads for the rules of a project, where its own `/init` cannot run from the Thread: what the empty Thread offers to have written.
@@ -2851,7 +2853,9 @@ impl VendorSpec {
 }
 
 /// Whether `Send now` on a queued message steers the running turn in place for the agent named `who` in a Thread's `ChatLog`,
-/// rather than stopping the turn and starting the message as a new turn.
+/// rather than stopping the turn and starting the message as a new turn. A reading by the NAME, which a Thread read before it was told what its agent can do: a Thread reads the card
+/// by the agent's key now (`ChatLog::steering`), and a test holds the two to one answer for a program that tells no more than its name.
+#[cfg(test)]
 pub fn steers_in_turn(who: &str) -> bool {
     by_name(who).is_some_and(|vendor| vendor.spec().send_now() == SendNow::IntoTurn)
 }
@@ -2861,6 +2865,7 @@ pub const SEND_NOW_NEW_TURN_TIP: &str = "This agent starts the message as a new 
 
 /// The tooltip for `Send now` on a queued message of `who`: `None` when the agent steers the live turn in place, and
 /// the honest new-turn line when `Send now` stops the turn and starts the message as a new turn.
+#[cfg(test)]
 pub fn send_now_tip(who: &str) -> Option<&'static str> {
     (!steers_in_turn(who)).then_some(SEND_NOW_NEW_TURN_TIP)
 }
