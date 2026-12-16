@@ -215,6 +215,12 @@ pub(super) fn kept_root(of: gpui_kit::EntityId) -> Option<PathBuf> {
     root_of(of).map(|root| root.as_ref().clone())
 }
 
+/// How many Threads the table holds a folder for, as a test of the window that opens and closes Threads counts them.
+#[cfg(test)]
+pub(super) fn kept_roots() -> usize {
+    ROOTS.with(|roots| roots.borrow().len())
+}
+
 /// The Markdown of a Thread's words, with the plugin of the file chips added where the Thread has a folder: `extensions` is what the chips of GitHub made (`issue_chip::extensions`), and the
 /// revision that a view is told to parse again by is theirs and the folder's, so that a Thread that moves to another folder reads its words again.
 pub(super) fn with_files(extensions: MarkdownExtensions, theme: Theme, door: &WeakEntity<ChatView>) -> MarkdownExtensions {

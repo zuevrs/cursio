@@ -196,3 +196,95 @@ fn a_thread_that_said_something_keeps_its_folder_when_its_tab_closes_and_one_tha
     assert!(spoken_folder.is_dir(), "the agent keeps its session by the folder of its Thread, so a Thread that was spoken in keeps it");
     assert!(!silent_folder.exists(), "and a Thread that said nothing leaves no folder behind");
 }
+
+/// The folder as a program that works in it has it on Windows: a handle that lets the others read and write in it and not take it away, which is what the working folder of a process is. The folder
+/// is let go of when the handle is dropped, as it is when the program ends. Nothing is run.
+#[cfg(windows)]
+fn held(folder: &Path) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    const SHARE_READ_AND_WRITE: u32 = 1 | 2;
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    std::fs::OpenOptions::new().read(true).share_mode(SHARE_READ_AND_WRITE).custom_flags(BACKUP_SEMANTICS).open(folder).expect("the folder is held")
+}
+
+/// The clock goes on by `seconds`, and what waited for it runs.
+#[cfg(windows)]
+fn wait(cx: &mut TestAppContext, seconds: u64) {
+    cx.executor().advance_clock(std::time::Duration::from_secs(seconds));
+    cx.run_until_parked();
+}
+
+/// What `closed_while_held` gives back: the window, the folder of the Thread that was closed, and the hold on that folder.
+#[cfg(windows)]
+struct Closed {
+    _guard: crate::probe::WindowGuard,
+    handle: AnyWindowHandle,
+    workspace: Entity<Workspace>,
+    folder: PathBuf,
+    program: std::fs::File,
+}
+
+/// A window with a Thread that has a folder of its own, the folder held as a program in it holds it, and the Thread closed. The folder is still there, and what waits for it to be let go of is
+/// asked for by the clock.
+#[cfg(windows)]
+fn closed_while_held(cx: &mut TestAppContext) -> Closed {
+    let (_guard, handle, workspace) = window_with(cx, Some(true));
+    let pane = thread_in(cx, handle, &workspace, Some(home()));
+    let folder = folder_of(cx, &workspace, pane).expect("the Thread has a folder");
+    let program = held(&folder);
+    close_tab_of(cx, handle, &workspace, pane);
+    cx.run_until_parked();
+    assert!(folder.is_dir(), "the program has it for its working folder, and the system does not take it away");
+    Closed { _guard, handle, workspace, folder, program }
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn the_folder_of_a_closed_thread_that_a_program_still_has_is_taken_away_when_the_program_has_ended(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let closed = closed_while_held(cx);
+    wait(cx, 1);
+    assert!(closed.folder.is_dir(), "the program has not ended after the first wait");
+    drop(closed.program);
+    wait(cx, 2);
+    assert!(!closed.folder.exists(), "the program has ended, and the folder that nothing was written in goes");
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn the_folder_that_waits_for_a_program_to_end_stays_when_its_tab_is_brought_back_in_the_meantime(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let closed = closed_while_held(cx);
+    cx.update_window(closed.handle, |_, window, cx| closed.workspace.update(cx, |ws, cx| ws.reopen_closed_tab(0, window, cx))).expect("the window is open");
+    drop(closed.program);
+    wait(cx, 1);
+    assert!(closed.folder.is_dir(), "a pane works in it again, and the folder is its folder");
+    wait(cx, 60);
+    assert!(closed.folder.is_dir(), "and nothing waits for it any more");
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn the_folder_that_waits_for_a_program_to_end_stays_with_what_the_program_wrote_in_it(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let closed = closed_while_held(cx);
+    let notes = closed.folder.join("notes.md");
+    std::fs::write(&notes, "what the program wrote as it ended").unwrap();
+    drop(closed.program);
+    wait(cx, 1);
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "what the program wrote as it ended", "what a program wrote is the person's, and stays");
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_program_that_does_not_end_keeps_the_empty_folder_and_nothing_waits_for_it_for_ever(cx: &mut TestAppContext) {
+    let _no_path = NoProgramsOnPath::new();
+    let closed = closed_while_held(cx);
+    for seconds in [1, 2, 4, 8, 16, 32] {
+        wait(cx, seconds);
+        assert!(closed.folder.is_dir(), "the program is in it after {seconds} s more");
+    }
+    drop(closed.program);
+    wait(cx, 120);
+    assert!(closed.folder.is_dir(), "the waits are over, and the folder is left as it was before there were any: nothing looks at it again");
+}

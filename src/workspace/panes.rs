@@ -1333,7 +1333,7 @@ impl Workspace {
             }
         }
         if let Some(folder) = scratch {
-            self.tidy_scratch(&folder, cx);
+            self.tidy_scratch_after(folder, cx);
         }
     }
 

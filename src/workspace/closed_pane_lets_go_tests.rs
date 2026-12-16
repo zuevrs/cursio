@@ -14,7 +14,7 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext};
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// What a pane made, by name, each as a question that says whether it is still alive.
-type Made = Vec<(&'static str, Box<dyn Fn() -> bool>)>;
+pub(super) type Made = Vec<(&'static str, Box<dyn Fn() -> bool>)>;
 
 /// A window of two tabs: the first has one pane, `pane`, and the second a stand-in shell, so that closing the first leaves a window. What `told` is what the first pane's
 /// program said (a Thread when it said hello), and a Thread has its view as it has once the window has heard the pane say that it holds one.
@@ -46,13 +46,13 @@ fn spoken() -> Vec<Event> {
     hello().into_iter().chain(turn).collect()
 }
 
-fn watch<T: 'static>(made: &mut Made, name: &'static str, entity: &Entity<T>) {
+pub(super) fn watch<T: 'static>(made: &mut Made, name: &'static str, entity: &Entity<T>) {
     let weak = entity.downgrade();
     made.push((name, Box::new(move || weak.upgrade().is_some())));
 }
 
 /// What the pane has made, as it stands in the window.
-fn made_by(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Made {
+pub(super) fn made_by(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) -> Made {
     cx.update(|cx| {
         let pane = &workspace.read(cx).panes[&pane];
         let mut made: Made = Vec::new();
@@ -99,7 +99,7 @@ fn alive_after(
 
 /// The window keeps the input handler of the field that last had the keyboard until another field takes it: one field for the whole window, never one for each pane that was
 /// closed. So the keyboard goes to the search of the palette and back before what is left is counted.
-fn the_keyboard_goes_to_the_palette_and_back(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+pub(super) fn the_keyboard_goes_to_the_palette_and_back(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
     with(cx, handle, workspace, |ws, window, cx| ws.toggle_palette(window, cx));
     settle(cx, handle);
     settle(cx, handle);

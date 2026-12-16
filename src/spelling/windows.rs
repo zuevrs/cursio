@@ -324,4 +324,41 @@ mod tests {
         let guesses = system.guesses(text, 2..6);
         assert!(guesses.iter().any(|guess| guess == "want"), "{guesses:?}");
     }
+
+    thread_local! {
+        /// The names of the fake objects of these tests that were let go of on this thread, in the order they were.
+        static RELEASED: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    /// A COM object as `Com` sees one: its first word is the address of a table that begins with the three methods of `IUnknown`, and the name is what its `Release` writes down. No call goes to the system.
+    #[repr(C)]
+    struct Fake {
+        table: *const Unknown,
+        name: &'static str,
+    }
+
+    unsafe extern "system" fn release(object: *mut c_void) -> u32 {
+        // SAFETY: `object` is one of the `Fake`s of these tests.
+        let name = unsafe { (*object.cast::<Fake>()).name };
+        RELEASED.with(|released| released.borrow_mut().push(name));
+        0
+    }
+
+    /// The checkers and the factory that they were made of are all held by the system's dictionary, and each is let go of once when it is dropped: none stays behind, and none is let go of twice. (The checkers
+    /// come first in the struct and so go first, and the factory after them; a COM object that is let go of counts its references, so the order is no matter of safety, and what is looked at here is that
+    /// every one of them is given back.)
+    #[test]
+    fn the_checkers_and_the_factory_of_the_system_are_each_let_go_of_once_when_the_dictionary_is_dropped() {
+        let table = Unknown { query_interface: ptr::null(), add_ref: ptr::null(), release };
+        let objects = ["factory", "checker of the region", "checker of English"].map(|name| Fake { table: &table, name });
+        let [factory, region, english] = [0, 1, 2].map(|n| ptr::from_ref(&objects[n]).cast_mut().cast::<c_void>());
+        RELEASED.with(|released| released.borrow_mut().clear());
+        // SAFETY: each is a fake object whose table starts with a `Release` that only writes the name of the object down.
+        let system = unsafe { System { checkers: vec![Com::of(region), Com::of(english)], _factory: Com::of(factory) } };
+        assert!(RELEASED.with(|released| released.borrow().is_empty()), "nothing is let go of while the dictionary is held");
+        drop(system);
+        let mut let_go = RELEASED.with(|released| released.borrow().clone());
+        let_go.sort_unstable();
+        assert_eq!(let_go, ["checker of English", "checker of the region", "factory"], "each object is let go of once");
+    }
 }

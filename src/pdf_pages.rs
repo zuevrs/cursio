@@ -520,9 +520,10 @@ mod winrt {
     }
 
     impl Com {
-        /// The owner of what a call wrote, when it did not fail and wrote something.
+        /// The owner of what a call wrote, when it did not fail and wrote something. A call that failed owns nothing, so what is in `out` is not let go of (an owner that is made and then
+        /// not returned lets go of it when it is dropped, which `then_some` does with the one it was given).
         fn of(hr: Hr, out: Ptr) -> Option<Com> {
-            (hr >= 0 && !out.is_null()).then_some(Com(out))
+            if hr >= 0 && !out.is_null() { Some(Com(out)) } else { None }
         }
 
         /// Another interface of the same object (`QueryInterface`, the first function of every table).
@@ -986,6 +987,9 @@ mod winrt {
 
     #[cfg(test)]
     mod turn_tests;
+
+    #[cfg(test)]
+    mod drop_order_tests;
 
     #[cfg(test)]
     mod tests {

@@ -80,6 +80,12 @@ pub fn tidy(root: &Path, dir: &Path) -> bool {
     folder_of(root, dir).is_some_and(|folder| std::fs::remove_dir(folder).is_ok())
 }
 
+/// Whether the folder of a Thread is there with nothing in it: what `tidy` leaves behind when a program of the Thread is still in the folder. A system that does not take away a folder that a program
+/// works in (Windows) refuses until the program that was told to end has ended, and takes it away then. A folder with anything in it, one that is gone, and a path that is no folder of a Thread are not that.
+pub fn left_empty(root: &Path, dir: &Path) -> bool {
+    folder_of(root, dir).is_some_and(|folder| std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_none()))
+}
+
 /// Makes the folder again when a tab that had it is brought back (`Reopen Closed Tab`) and it was taken away by `tidy`: only a folder of a Thread is made, and only where
 /// none is.
 pub fn remake(root: &Path, dir: &Path) {
@@ -326,6 +332,24 @@ mod tests {
         std::fs::create_dir_all(&elsewhere).unwrap();
         assert!(!tidy(&root, &elsewhere) && elsewhere.exists());
         assert!(!tidy(&root, &root) && root.exists(), "the root is no folder of a Thread");
+    }
+
+    #[test]
+    fn a_folder_is_left_empty_only_where_it_is_there_with_nothing_in_it_and_is_a_folder_of_a_thread() {
+        let base = Scratch::new("thread-scratch-left-empty");
+        let root = base.path().join("scratch");
+        let dir = make(&root, &utc(), 1_795_398_000).unwrap();
+        assert!(left_empty(&root, &dir), "a folder that was made and holds nothing");
+        assert!(left_empty(&root, &dir.join("src")), "a place inside it is asked for by the folder of the Thread, as `tidy` does");
+        std::fs::write(dir.join("notes.txt"), "what the agent wrote").unwrap();
+        assert!(!left_empty(&root, &dir), "a folder with a file in it is not left empty: what the agent wrote stays");
+        std::fs::remove_file(dir.join("notes.txt")).unwrap();
+        assert!(left_empty(&root, &dir));
+        let elsewhere = base.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        assert!(!left_empty(&root, &elsewhere) && !left_empty(&root, &root), "what is no folder of a Thread is not one that is waited for");
+        assert!(tidy(&root, &dir));
+        assert!(!left_empty(&root, &dir), "a folder that was taken away is not there to be left");
     }
 
     #[test]

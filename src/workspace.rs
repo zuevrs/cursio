@@ -550,6 +550,9 @@ mod carry_summary_tests;
 // A pane that is closed lets go of what it made: the views, the field of a Thread, the terminal under it.
 #[cfg(all(test, feature = "offscreen"))]
 mod closed_pane_lets_go_tests;
+// The files that a Thread names, as chips, when its pane closes: the folder it wrote down, the menu of a chip, the presses that a frame still holds, and the Thread beside it that names the same file.
+#[cfg(all(test, feature = "offscreen"))]
+mod closed_pane_chips_tests;
 mod awake;
 #[cfg(all(test, feature = "offscreen"))]
 mod project_settings_tests;

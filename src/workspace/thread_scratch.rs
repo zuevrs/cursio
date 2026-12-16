@@ -5,6 +5,10 @@
 use super::*;
 use crate::thread_scratch as scratch;
 
+/// How long the folder of a closed Thread is waited for, one wait after another, while a program of the Thread still has it: some seconds in all, for a program that is ended with its pane.
+const FREE_WAITS: [Duration; 6] =
+    [Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(4), Duration::from_secs(8), Duration::from_secs(16), Duration::from_secs(32)];
+
 impl Workspace {
     /// Whether a Thread that is started in `cwd` is given a folder of its own: the switch is on (`Config::scratch_threads`), the window is this Mac's (a folder of another
     /// Computer is not made from here), and `cwd` is where no project is: the home folder, no folder at all, or the folder of another Thread of this kind (a new tab next to a
@@ -69,15 +73,36 @@ impl Workspace {
     }
 
     /// Takes away the folder of a Thread whose pane has gone, where nothing was written in it: a tab that was opened and closed again with nothing said leaves no folder behind. A folder with
-    /// anything in it stays (what the agent wrote is the person's), and so does one that a pane still works in or that a project has become.
-    pub(super) fn tidy_scratch(&self, folder: &Path, cx: &gpui_kit::App) {
+    /// anything in it stays (what the agent wrote is the person's), and so does one that a pane still works in or that a project has become. Says whether the folder is still there, empty, because a
+    /// program of the Thread has it for its working folder (`thread_scratch::left_empty`).
+    pub(super) fn tidy_scratch(&self, folder: &Path, cx: &gpui_kit::App) -> bool {
         if self.machine.is_some() {
-            return;
+            return false;
         }
         let used = self.panes.keys().any(|id| self.folder_of_pane(*id, cx).is_some_and(|other| other.starts_with(folder)));
-        if !used && self.find_project(folder, crate::procinfo::home().as_deref()).is_none() {
-            scratch::tidy(&scratch::root(), folder);
+        if used || self.find_project(folder, crate::procinfo::home().as_deref()).is_some() {
+            return false;
         }
+        !scratch::tidy(&scratch::root(), folder) && scratch::left_empty(&scratch::root(), folder)
+    }
+
+    /// `tidy_scratch` for the pane that has just gone, and again after each of `FREE_WAITS` where the folder could not be taken away because a program of the Thread is still in it: the program was
+    /// told to end with the pane and has not ended yet, and a system that does not take away a folder that a program works in (Windows) takes it away when it has. Each try looks at the panes and the
+    /// projects again, so a tab that was brought back in the meantime keeps the folder.
+    pub(super) fn tidy_scratch_after(&self, folder: PathBuf, cx: &mut Context<Self>) {
+        if !self.tidy_scratch(&folder, cx) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            for wait in FREE_WAITS {
+                cx.background_executor().timer(wait).await;
+                let Ok(held) = this.update(cx, |this, cx| this.tidy_scratch(&folder, cx)) else { return };
+                if !held {
+                    return;
+                }
+            }
+        })
+        .detach();
     }
 
     /// The folder of a tab that is being brought back is made again when `tidy_scratch` took it away: only a folder under the scratch root, only on this Mac.

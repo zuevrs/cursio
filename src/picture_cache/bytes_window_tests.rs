@@ -155,3 +155,69 @@ fn the_look_after_a_frame_gives_back_what_is_over_the_room_once_the_frame_is_don
     cx.run_until_parked();
     assert_eq!(noted().len(), ROOM_OF_BYTES.most, "the pictures over the room were given back after the frame");
 }
+
+/// How many of the weak handles that were made of pictures still lead to their bytes: the bytes of a picture are in memory for as long as a handle to it is held, by the window, by what noted it
+/// (`HANDED`) or by the table that GPUI keeps its decoded copy in (it is keyed by the picture).
+fn bytes_in_memory(these: &[std::sync::Weak<Image>]) -> usize {
+    these.iter().filter(|picture| picture.strong_count() > 0).count()
+}
+
+/// A place of a Thread shows one picture after another (a diagram that is made again, a picture that an agent writes over), and nothing else holds what it showed before. What was replaced long
+/// ago is gone from memory with its bytes and not only from GPUI's table; the room holds the ones that were shown last.
+#[gpui_kit::test]
+fn the_bytes_of_pictures_that_were_replaced_are_freed_once_the_room_is_full_of_the_ones_that_came_after(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let (handle, view) = window(cx, true);
+    let mut weak: Vec<std::sync::Weak<Image>> = Vec::new();
+    for n in 0..DRAWN {
+        let shown = picture(n);
+        weak.push(Arc::downgrade(&shown));
+        // The one place of the window takes this picture; what it showed before is replaced and no one else holds it.
+        look_at(cx, handle, &view, &[shown]);
+        give_back(cx, handle);
+        a_minute_goes_by();
+    }
+    let (replaced, last) = weak.split_at(DRAWN - ROOM_OF_BYTES.most);
+    assert_eq!(bytes_in_memory(replaced), 0, "the bytes of the pictures that were replaced long ago are freed");
+    assert_eq!(bytes_in_memory(last), ROOM_OF_BYTES.most, "the pictures shown last are held, as many as the room says");
+    assert_eq!(noted().len(), ROOM_OF_BYTES.most);
+}
+
+/// The same place shows one picture and is given another that is made of the same bytes: GPUI knows a picture by its bytes, so it is one picture that was drawn again, and not a second one that
+/// the room fills with. It is still drawn and held after the frames that give back what is over the room.
+#[gpui_kit::test]
+fn a_picture_that_is_replaced_by_another_handle_of_the_same_bytes_is_one_picture_and_stays_held(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let (handle, view) = window(cx, true);
+    let (first, again) = (picture(7), picture(7));
+    assert_eq!(first.id, again.id, "the same bytes make the same number");
+    look_at(cx, handle, &view, &[first.clone()]);
+    look_at(cx, handle, &view, &[again.clone()]);
+    give_back(cx, handle);
+    assert_eq!(noted(), vec![first.id], "one picture is noted, and not one for each handle");
+    assert_eq!(kept_by_gpui(cx, &[again]), 1, "and it is held by GPUI, drawn as it was");
+}
+
+/// Two places of a window (two panes) draw one picture that they share, and one of them is given a new picture at each frame. The shared one is drawn by the other pane at each frame, so the room never
+/// takes it back, and the pictures that the first pane replaced go from memory as they do where nothing is shared.
+#[gpui_kit::test]
+fn a_picture_that_two_panes_draw_stays_while_one_of_them_draws_it_and_the_pictures_replaced_beside_it_are_freed(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let (handle, view) = window(cx, true);
+    let shared = picture(DRAWN);
+    let mut replaced: Vec<std::sync::Weak<Image>> = Vec::new();
+    for n in 0..DRAWN {
+        let own = picture(n);
+        replaced.push(Arc::downgrade(&own));
+        look_at(cx, handle, &view, &[shared.clone(), own]);
+        give_back(cx, handle);
+        a_minute_goes_by();
+    }
+    assert!(noted().contains(&shared.id), "the shared picture is noted, and was not taken back by the room");
+    assert_eq!(kept_by_gpui(cx, &[shared.clone()]), 1, "and GPUI still holds it");
+    // The room has the shared picture in one of its places.
+    let (gone, held) = replaced.split_at(DRAWN - (ROOM_OF_BYTES.most - 1));
+    assert_eq!(bytes_in_memory(gone), 0, "the pictures that were replaced beside the shared one are freed");
+    assert_eq!(bytes_in_memory(held), ROOM_OF_BYTES.most - 1, "the ones that were shown last are held with it");
+    assert_eq!(noted().len(), ROOM_OF_BYTES.most);
+}

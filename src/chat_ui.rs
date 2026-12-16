@@ -508,6 +508,11 @@ mod file_chip;
 pub(crate) fn file_folder_kept(of: gpui_kit::EntityId) -> Option<PathBuf> {
     file_chip::kept_root(of)
 }
+/// How many Threads the chips of files hold a folder for: a window that opens and closes Threads in turn keeps as many as it has open, whatever it has closed.
+#[cfg(test)]
+pub(crate) fn file_folders_kept() -> usize {
+    file_chip::kept_roots()
+}
 // The question that a press on a link of another computer asks first, `Open external link?` (b3266).
 mod link_ask;
 // The field that changes what was said already, as Cursor's composer does: a queued message taken back, or the goal written again, with the words in the empty field, the banner over
