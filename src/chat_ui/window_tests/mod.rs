@@ -567,6 +567,8 @@ mod composer_row_window;
 // omp's approval mode as the access chip of a Thread of omp, in the window (`omp_approval`).
 mod omp_approval_chip;
 mod omp_context_door;
+// What the tray of the ring draws of what the context is made of, the report that opens over the Thread from it, and the way back.
+mod context_report;
 mod slash_reply_ink;
 mod model_agent_tabs;
 mod agent_strip_fits_card;

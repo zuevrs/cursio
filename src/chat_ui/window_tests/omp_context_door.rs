@@ -1,5 +1,6 @@
 //! omp's `/context` as a door in the window: the row of the ring's tray and the button of the Usage window ask omp what its context is made of (parity study A, X10: omp answers `/context`
-//! itself, with no turn of the model, as the lines of a command's reply that the Thread draws as the card of the command). Only omp has them, and only where it advertises the command.
+//! itself, with no turn of the model, as the lines of a command's reply that the Thread draws as the card of the command). Claude Code has them too, since its answer is read into the breakdown of the
+//! tray; both only where the agent advertises the command.
 //! No agent runs: what the window says to the agent is read from `said_so`.
 
 use super::model_notes::{press, seen};
@@ -56,15 +57,29 @@ fn the_tray_of_omps_ring_asks_for_the_breakdown_above_the_row_that_compacts(cx: 
 }
 
 #[gpui_kit::test]
-fn there_is_no_breakdown_row_where_the_agent_is_not_omp_or_omp_does_not_advertise_the_command(cx: &mut TestAppContext) {
-    // Claude Code advertises a `/context` of its own: it is the agent's, and no row of the window's takes its place.
-    for (who, advertised) in [("Claude Code", &["compact", "context"][..]), ("omp", &["compact"][..]), ("Hermes", &["context"][..])] {
+fn there_is_no_breakdown_row_where_the_agent_is_not_omp_or_claude_or_does_not_advertise_the_command(cx: &mut TestAppContext) {
+    // Mended to the new fact: Claude Code is not in this list any more (its `/context` is read into the breakdown, so its tray has the row: `the_tray_of_claude_codes_ring_asks_the_same_way`); a Hermes
+    // Agent that advertises a `/context` of its own has it as the agent's, and no row of the window's takes its place.
+    for (who, advertised) in [("Claude Code", &["compact"][..]), ("omp", &["compact"][..]), ("Hermes", &["context"][..])] {
         let (_guard, handle, _terminal, _view) = thread(cx, who, advertised);
         press(cx, handle, "chat-usage");
         let open = seen(cx, handle);
         assert!(open.contains_key("chat-usage-used"), "{who}: the tray is open: {:?}", names_with(&open, "chat-usage"));
         assert!(!open.contains_key("chat-usage-parts"), "{who} with {advertised:?}: no breakdown row: {:?}", names_with(&open, "chat-usage"));
     }
+}
+
+#[gpui_kit::test]
+fn the_tray_of_claude_codes_ring_asks_the_same_way_and_nothing_is_said_before_the_press(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = thread(cx, "Claude Code", &["compact", "context"]);
+    forget_told();
+    press(cx, handle, "chat-usage");
+    let open = seen(cx, handle);
+    assert!(open.contains_key("chat-usage-parts"), "Claude Code's answer is read, so its tray has the row: {:?}", names_with(&open, "chat-usage"));
+    assert!(said_so().is_empty(), "opening the tray asks the agent nothing: {:?}", said_so());
+    press(cx, handle, "chat-usage-parts");
+    cx.run_until_parked();
+    assert_eq!(said_so(), [said_text("/context")], "the agent is told the command as it would be typed, once");
 }
 
 #[gpui_kit::test]

@@ -769,6 +769,7 @@ Bottom right	Внизу справа
 Bell	Звонок
 Bell banner	Баннер звонка
 A program’s bell, while you are elsewhere	Звонок программы, пока вы в другом приложении
+Messages	Сообщения
 Messages from programs	Сообщения от программ
 A program’s own notifications, while you are elsewhere	Собственные уведомления программ, пока вы в другом приложении
 Long commands	Долгие команды
@@ -9586,6 +9587,82 @@ Before auto-compaction	До автосжатия
 about {count} tokens	около {count} токенов
 Not said by the agent yet	Агент пока не сообщил
 Compacting…	Сжатие…
+# The breakdown of the context in the tray of the ring and in its report
+View report	Открыть отчёт
+Show details	Показать подробности
+{percent} full	Заполнено на {percent}
+{approx}{used} / {size} tokens	{approx}{used} / {size} токенов
+{approx}{used} tokens	{approx}{used} токенов
+{count} left	осталось {count}
+Auto-compact at {at}	Автосжатие на {at}
+Auto-compact at {at} · {room} to go	Автосжатие на {at} · ещё {room}
+Compact context…	Сжать контекст…
+Get breakdown	Запросить состав
+Asking for the breakdown…	Запрашиваем состав контекста…
+The breakdown did not come.	Состав не пришёл.
+The breakdown is from before your last message.	Этот состав получен до вашего последнего сообщения.
+This agent says how much the context holds, not what it is made of.	Агент сообщает, сколько всего в контексте, но не из чего он состоит.
+What the context is made of has not been asked for yet.	Состав контекста ещё не запрашивали.
+System prompt	Системный промпт
+Tool definitions	Описания инструментов
+MCP & dynamic tools	MCP и динамические инструменты
+Subagent definitions	Описания субагентов
+Summarized messages	Сжатые сообщения
+Other	Прочее
+Estimated by Cursio from this Thread	Оценка Cursio по этому Треду
+What the total holds that no part names	Что входит в общий объём, но не названо ни одной частью
+Counted by {agent}	Посчитал {agent}
+Estimated by {agent}	Оценка {agent}
+Estimated by {agent} from /context	Оценка {agent} по /context
+of the {total} counted	от посчитанных {total}
+of the {window} window	от окна {window}
+{tokens} tokens · {share} {of}	{tokens} токенов · {share} {of}
+{n} item listed	{n} элемент в списке	{n} элемента в списке	{n} элементов в списке
+Context report	Отчёт о контексте
+Back to the Thread	Назад к Треду
+Free space	Свободно
+Kept for compacting	Резерв для сжатия
+Auto-compacts at	Автосжатие на отметке
+What the context is made of	Из чего состоит контекст
+This Thread's messages, as shown here	Сообщения этого Треда в том виде, как они показаны здесь
+of {window}	из {window}
+Previews show text that is already in this Thread. Nothing here is sent anywhere.	Здесь показан только текст, который уже есть в этом Треде. Ничего отсюда никуда не отправляется.
+Estimated by Cursio from the messages this Thread shows; it is not the agent's count.	Оценка Cursio по сообщениям, которые показывает этот Тред; это не подсчёт агента.
+Estimated by Cursio from the messages this Thread shows; the agent's own count is above.	Оценка Cursio по сообщениям, которые показывает этот Тред; подсчёт самого агента выше.
+Named by the agent and not counted: {names}	Названо агентом, но не посчитано: {names}
+{part} is the largest part of the context: {tokens} ({share} of the window).	Крупнейшая часть контекста — {part}: {tokens} ({share} от окна).
+Show {n} more turn	Показать ещё {n} ход	Показать ещё {n} хода	Показать ещё {n} ходов
+{n} turn earlier, about {tokens} tokens	Ещё {n} ход раньше, около {tokens} токенов	Ещё {n} хода раньше, около {tokens} токенов	Ещё {n} ходов раньше, около {tokens} токенов
+{n} file attached; its size is not counted	{n} файл приложен; его размер не учтён	{n} файла приложено; их размер не учтён	{n} файлов приложено; их размер не учтён
+{n} more listed by the agent, not shown here	ещё {n} в списке агента, здесь не показано	ещё {n} в списке агента, здесь не показано	ещё {n} в списке агента, здесь не показано
+Counted for the whole context window	Посчитано для всего окна контекста
+Counted for this Thread's own messages only	Посчитано только по сообщениям этого Треда
+Nothing has been counted yet	Пока ничего не посчитано
+Worked out here from the total	Вычислено здесь по общему объёму
+{approx}{used} of {window} tokens	{approx}{used} из {window} токенов
+{share} full	заполнено на {share}
+The context is past its window.	Контекст вышел за пределы окна.
+The agent has not said how big its window is: shares are of what was counted.	Агент не сообщил размер окна: доли считаются от того, что посчитано.
+The agent listed only some of what is in the context.	Агент перечислил лишь часть того, что есть в контексте.
+The agent's own counts disagree a little, so the parts may not add up exactly.	Подсчёты самого агента немного расходятся, поэтому части могут не сойтись точно.
+The breakdown did not come. Try again, or ask with /context in the Thread.	Состав не пришёл. Повторите или спросите командой /context в Треде.
+These figures are from before your last message. Update asks the agent again.	Эти цифры получены до вашего последнего сообщения. Кнопка «Обновить» спросит агента снова.
+What the context is made of has not been asked for yet. Get breakdown asks the agent with /context.	Состав контекста ещё не запрашивали. Кнопка «Запросить состав» спросит агента командой /context.
+What the total holds and no part names: the agent did not break it down.	Что входит в общий объём, но не названо ни одной частью: агент не расписал это.
+{agent} says how much its context holds, not what it is made of. Below is an estimate from this Thread's own messages.	{agent} сообщает, сколько всего в контексте, но не из чего он состоит. Ниже — оценка по сообщениям самого Треда.
+Asking {agent} for the breakdown…	Спрашиваем {agent} о составе контекста…
+A part that {agent} reports for itself.	Часть, о которой {agent} сообщает отдельно.
+About {tokens} tokens in {n} turn, as this Thread shows them	Около {tokens} токенов в {n} ходе, как их показывает этот Тред	Около {tokens} токенов в {n} ходах, как их показывает этот Тред	Около {tokens} токенов в {n} ходах, как их показывает этот Тред
+The agent's built-in instructions, sent with every request.	Встроенные инструкции агента, которые уходят с каждым запросом.
+The definitions of the tools the agent can call, sent with every request.	Описания инструментов, которые может вызвать агент; они уходят с каждым запросом.
+Rules and instruction files that the agent loads.	Правила и файлы с инструкциями, которые загружает агент.
+Skills that the agent has loaded.	Навыки, которые загрузил агент.
+Tools and resources of connected MCP servers, and tools that the agent adds as it goes.	Инструменты и ресурсы подключённых MCP-серверов, а также инструменты, которые агент добавляет по ходу работы.
+The definitions of the subagents that the agent can start.	Описания субагентов, которых агент может запустить.
+Older turns that were summed up to make room.	Прежние ходы, которые сжали, чтобы освободить место.
+Your messages, the agent's replies and the results of tools that are still in the context.	Ваши сообщения, ответы агента и результаты инструментов, которые ещё в контексте.
+What the agent counts under no other part.	Всё, что агент не отнёс ни к одной другой части.
+Tool	Инструмент
 Reading {names} sessions…	Читаем сессии: {names}…
 Kept, not deleted	Сохраняется, не удаляется
 Archive these {n}	Архивировать эти {n}

@@ -20,6 +20,8 @@ mod child;
 mod cli;
 // What a close of a Thread with a turn at work says to an agent whose own Stop is what ends its commands (Hermes Agent), before the agent is ended.
 mod close_cancel;
+// What an agent says its context is made of when it is asked (`/context`): the words of the answers that are read (Claude Code's, omp's), read into a snapshot of `chat::parts`, never guessed.
+mod context_parts;
 // How busy the computer is that an agent starts on, and the longer wait for `initialize` that a busy one is given.
 pub(crate) mod computer_load;
 mod dialect;

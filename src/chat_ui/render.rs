@@ -322,7 +322,7 @@ impl ChatView {
     /// Whether a sheet is over the Thread: the settings of an agent and the lists of its picker, the table that `Expand` opens, a helper's panel and the question about a link. They are the
     /// last layers of `draw`; a sheet that is added there is added here too, or the cards of the foot stand over it. (`a_sheet_is_up` of the empty room knows the first two only.)
     fn a_sheet_covers_the_cards(&self) -> bool {
-        self.omp_sheet.is_some() || self.picker_sheet.is_some() || self.table_big.is_some() || self.subs.open.is_some() || self.link_ask.is_some()
+        self.omp_sheet.is_some() || self.picker_sheet.is_some() || self.table_big.is_some() || self.report.is_some() || self.subs.open.is_some() || self.link_ask.is_some()
     }
 
     /// The frame of the Thread. `Render::render` (`undrawable.rs`) asks for it inside the guard that catches a panic of the drawing: a Thread that cannot be
@@ -1756,6 +1756,7 @@ impl ChatView {
                 .children(self.side_card((margin, margin), cx))
                 .children(self.btw_card())
                 .children(self.table_layer(cx))
+                .children(self.context_report_layer(window, cx))
                 .children(self.subagent_view_layer(cx))
                 .children(self.link_ask_layer(cx)),
             || "chat".to_string(),

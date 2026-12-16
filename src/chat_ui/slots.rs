@@ -1066,14 +1066,17 @@ impl ChatView {
         // And, for an agent that says what its context is made of when it is asked (`/context`), the row that asks.
         let buttons = self.compact.kept.buttons.clone();
         buttons.set(self.tray_buttons(cx));
+        // And what the Thread knows of the parts of its context, which the tray draws (`chat::parts`) and, held by the Thread, how the tray stands from one opening to the next.
+        let (seen, ui) = (self.compact.kept.seen.clone(), self.compact.kept.ui.clone());
+        self.keep_parts_seen(cx);
         let turn = setup.cache.as_ref().map(|_| self.cache_observation(cx).last_request);
         // The ring stands in the card, and its tray opens over the card's top edge, as the first menu of the model does (`newroom::model_menu_gap`).
         let gap = self.above_card_gap();
         // Where the agent said that it compacts by itself, for this model and this window, and only if it said (`ChatLog::compacts_at`).
         let point = self.terminal.read(cx).chat().and_then(|log| log.compacts_at());
-        let ring = cursor::usage_ring(setup.usage.as_ref(), turn, point, buttons.clone(), live.clone(), &view, setup.cache.as_ref(), gap, cx)?;
+        let ring = cursor::usage_ring(setup.usage.as_ref(), turn, point, buttons.clone(), seen.clone(), ui.clone(), live.clone(), &view, setup.cache.as_ref(), gap, cx)?;
         let usage = setup.usage.clone()?;
-        Some(Entry::new(Slot::Ring, ring).listed(cursor::usage_menu(usage, turn, point, buttons, live, view)))
+        Some(Entry::new(Slot::Ring, ring).listed(cursor::usage_menu(usage, turn, point, buttons, seen, ui, live, view)))
     }
 }
 

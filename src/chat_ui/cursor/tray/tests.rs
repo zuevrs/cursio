@@ -7,6 +7,11 @@ fn usage(used: u64, size: u64, cost: Option<f64>) -> chat::Usage {
     chat::Usage { used, size, cost: cost.map(|amount| chat::Cost { amount, currency: "USD".into() }) }
 }
 
+/// The two figures over the bar as the tray says them, each as the test says it: how full the window is (where the agent said enough for a share) and the count against the window.
+fn figures(percent: &str, used: &str, size: &str) -> (Option<String>, Option<String>) {
+    (Some(tr_f!("{percent} full", percent = percent)), Some(tr_f!("{approx}{used} / {size} tokens", approx = "", used = used, size = size)))
+}
+
 /// The readout made of its parts, each as the test says it: the share (where the agent said enough for one), the count and the window.
 fn said(percent: Option<&str>, used: &str, size: &str) -> String {
     let said = tr_f!("{used} of {size}", used = used, size = size);
@@ -55,7 +60,8 @@ fn a_context_over_its_window_has_nothing_left_and_says_what_the_agent_said() {
     let tray = tray_of(&usage(310_000, 300_000, None), None);
     let left = tray.rows.iter().find(|row| row.probe == "chat-usage-left").expect("the row of what is left is there");
     assert_eq!(left.value, chat::compact(0), "nothing is left, and not a number below nothing");
-    assert_eq!(tray.readout, readout(&usage(310_000, 300_000, None)));
+    // Mended to the new fact: the tray says the context in two figures over its bar (`103% full`, `310k / 300k tokens`) and not in the one readout that the tip keeps (`readout`).
+    assert_eq!((tray.full.clone(), tray.count.clone()), figures("103%", &chat::compact(310_000), &chat::compact(300_000)));
     assert_eq!(tray, tray_of(&usage(310_000, 300_000, None), None), "the same numbers make the same tray");
 }
 
@@ -64,9 +70,10 @@ fn an_agent_that_says_no_window_has_no_bar_and_no_left_and_the_count_in_the_read
     let tray = tray_of(&usage(5_000, 0, Some(0.31)), None);
     assert_eq!(tray.filled, None, "nothing to fill");
     assert_eq!(tray.note, None);
-    assert_eq!(tray.readout, Some(said(None, &chat::compact(5_000), DASH)));
+    assert_eq!((tray.full.clone(), tray.count.clone()), (None, Some(tr_f!("{approx}{used} tokens", approx = "", used = chat::compact(5_000)))), "a count and no window: no share, and the count by itself");
     assert_eq!(tray.rows.iter().map(|row| row.probe).collect::<Vec<_>>(), ["chat-usage-cost"], "what it cost is a row, since that was said; what is left of a window that is not said is not");
-    assert_eq!(tray_of(&usage(0, 0, Some(0.31)), None).readout, None, "no count and no window: nothing to read");
+    let nothing = tray_of(&usage(0, 0, Some(0.31)), None);
+    assert_eq!((nothing.full, nothing.count), (None, None), "no count and no window: nothing to read");
 }
 
 #[test]
@@ -92,8 +99,8 @@ fn every_count_of_tokens_is_written_by_the_one_writer() {
     let tray = tray_of(&usage(64_500, 300_000, None), Some(&Request { read: Some(40_200), written: Some(1_500), input: Some(12) }));
     let left = tray.rows.iter().find(|row| row.probe == "chat-usage-left").expect("what is left is said");
     assert_eq!(left.value, chat::compact(235_500));
-    let readout = tray.readout.as_deref().expect("a readout");
-    assert!(readout.contains(&chat::compact(64_500)) && readout.contains(&chat::compact(300_000)), "the readout says the same numbers in the same spelling: {readout}");
+    let count = tray.count.as_deref().expect("a count over the bar");
+    assert!(count.contains(&chat::compact(64_500)) && count.contains(&chat::compact(300_000)), "the figure says the same numbers in the same spelling: {count}");
     let cache = tray.cache.as_deref().expect("a line of the cache");
     for tokens in [40_200, 1_500, 12] {
         assert!(cache.contains(&chat::compact(tokens)), "{cache}");
@@ -104,7 +111,7 @@ fn every_count_of_tokens_is_written_by_the_one_writer() {
 fn what_claude_said_of_its_last_turn_is_one_line_of_what_it_said_and_no_part_of_the_context() {
     let without = tray_of(&usage(64_500, 300_000, None), None);
     let with = tray_of(&usage(64_500, 300_000, None), Some(&Request { read: Some(40_000), written: None, input: Some(12) }));
-    assert_eq!((with.filled, &with.readout, &with.rows), (without.filled, &without.readout, &without.rows), "a turn's tally is not a part of the context, so nothing of the window takes it");
+    assert_eq!((with.filled, &with.full, &with.count, &with.rows), (without.filled, &without.full, &without.count, &without.rows), "a turn's tally is not a part of the context, so nothing of the window takes it");
     let line = with.cache.as_deref().expect("a line");
     assert!(line.contains(&chat::compact(40_000)) && line.contains(&chat::compact(12)), "{line}");
     assert!(!line.contains(&chat::compact(1_500)), "only what the agent said: {line}");

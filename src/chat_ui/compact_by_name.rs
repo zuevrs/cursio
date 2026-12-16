@@ -9,8 +9,10 @@
 //! in the field and what waits in the queue stay where they are, and the window never sends it again by itself.
 
 use super::*;
+use crate::chat::parts::Fresh;
 use crate::chat_offer::Talk;
 use crate::reasons::{Reason, Spot};
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 /// What stands in the way of a press on the ring's tray (`Compact context`, `Context breakdown`) or of the palette's `Compact context`: the one fact that the Thread names, which `reason` says in one
@@ -116,12 +118,34 @@ impl Asked {
     }
 }
 
-/// What the Thread keeps for the buttons of the tray: the press that was sent and has not been answered (`Asked`), and what the buttons stand as now, which the Thread writes at every frame and the tray
-/// that is open reads at every frame.
+/// How long a look at the parts of the context (`/context`) is waited for before it is said to have come to nothing, and how long that is said before the tray offers the look as if it had not been asked.
+const LOOKED_FOR: Duration = Duration::from_secs(20);
+const FAILED_FOR: Duration = Duration::from_secs(120);
+
+/// The look at the parts of the context that this window sent (`/context`, only on a press of the person's) and that has not been answered: what the Thread held when it went, so that the answer is
+/// known for the first snapshot that is not the one held then, and a turn that ends with none, or a wait that is too long, is known for a failure.
+#[derive(Clone, Debug)]
+struct Looked {
+    who: String,
+    session: Option<String>,
+    /// The `at` of the snapshot that the Thread held when the look went, none if it held none: an answer is one that is another.
+    before: Option<u64>,
+    at: Instant,
+    /// The agent has begun a turn for it.
+    began: bool,
+    /// When it was said to have come to nothing.
+    failed: Option<Instant>,
+}
+
+/// What the Thread keeps for the buttons of the tray: the press that was sent and has not been answered (`Asked`), the look at the parts that was sent (`Looked`), what the buttons stand as now, which the
+/// Thread writes at every frame and the tray that is open reads at every frame, what the Thread knows of the parts, which it writes in the same way, and how the tray stands (folded, what is pointed at).
 #[derive(Default)]
 pub(super) struct Kept {
     asked: Option<Asked>,
+    looked: RefCell<Option<Looked>>,
     pub(super) buttons: cursor::Live,
+    pub(super) seen: cursor::SeenParts,
+    pub(super) ui: cursor::TrayUi,
 }
 
 /// The reason that a press which met `door` says, where it was not answered: what stood in the way, or that there is no such command now.
@@ -142,6 +166,71 @@ impl ChatView {
         blocker_of(log, self.restarting)
             .or_else(|| (terminal.reconnecting_for().is_some() || terminal.signing_in()).then_some(Blocker::NotConnected))
             .or_else(|| self.compact.kept.asked.as_ref().filter(|asked| asked.waits(log, widgets::now())).map(|_| Blocker::Compacting))
+            // A look at the parts that this window sent is a command that the agent has not answered yet: another press waits for it, as it does for a turn.
+            .or_else(|| (self.look_of(log, widgets::now()) == cursor::Look::Asking).then_some(Blocker::Responding))
+    }
+
+    /// How the look at the parts that the person asked for stands now: none asked (or what was asked came), the question is out, or it came to nothing. It is read from the log and the clock each time it
+    /// is asked, so a tray that is open follows it; nothing is asked again by it: a look is sent by a press and by nothing else.
+    fn look_of(&self, log: &chat::ChatLog, now: Instant) -> cursor::Look {
+        let mut slot = self.compact.kept.looked.borrow_mut();
+        let Some(looked) = slot.as_mut() else {
+            return cursor::Look::Idle;
+        };
+        // The answer is a snapshot that is from now and is not the one that the Thread held when the look went.
+        let answered = log.context_parts().is_some_and(|held| held.fresh == Fresh::Current && Some(held.snapshot.at) != looked.before);
+        if log.who != looked.who || log.session != looked.session || log.over || answered {
+            *slot = None;
+            return cursor::Look::Idle;
+        }
+        if let Some(since) = looked.failed {
+            if now.saturating_duration_since(since) < FAILED_FOR {
+                return cursor::Look::Failed;
+            }
+            *slot = None;
+            return cursor::Look::Idle;
+        }
+        if log.working.is_some() {
+            looked.began = true;
+            return cursor::Look::Asking;
+        }
+        if looked.began || now.saturating_duration_since(looked.at) >= LOOKED_FOR {
+            looked.failed = Some(now);
+            return cursor::Look::Failed;
+        }
+        cursor::Look::Asking
+    }
+
+    /// Writes down that a look at the parts was sent, with what the Thread held of them, and has the tray drawn again when the wait for it is over (a Thread at rest draws nothing by itself).
+    pub(super) fn note_look(&mut self, cx: &mut Context<Self>) {
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        *self.compact.kept.looked.borrow_mut() = Some(Looked { who: log.who.clone(), session: log.session.clone(), before: log.context_parts().map(|held| held.snapshot.at), at: widgets::now(), began: false, failed: None });
+        cx.notify();
+        if !widgets::step_mode() {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(LOOKED_FOR + Duration::from_millis(50)).await;
+                this.update(cx, |_, cx| cx.notify()).ok();
+            })
+            .detach();
+        }
+    }
+
+    /// What the Thread knows of the parts of its context, written into the cell that the open tray reads at every frame (`cursor::SeenParts`): the snapshot is shared, so this copies a pointer, and only
+    /// when what the Thread holds has changed.
+    pub(super) fn keep_parts_seen(&self, cx: &App) {
+        let Some(log) = self.terminal.read(cx).chat() else { return };
+        let mut seen = self.compact.kept.seen.borrow_mut();
+        let same = match (seen.held.as_ref(), log.context_parts()) {
+            (Some(kept), Some(held)) => std::sync::Arc::ptr_eq(&kept.snapshot, &held.snapshot) && kept.fresh == held.fresh,
+            (None, None) => true,
+            _ => false,
+        };
+        if !same {
+            seen.held = log.context_parts().cloned();
+        }
+        if seen.who != log.who {
+            seen.who = log.who.clone();
+        }
     }
 
     /// What the tray's buttons stand as in this Thread now, from the same question as the palette's row (`compact_door`).
@@ -150,7 +239,7 @@ impl ChatView {
             return cursor::Buttons::NONE;
         };
         let (talk, wait) = (Talk::of(log, true), self.compact_blocker(cx));
-        cursor::Buttons { compact: cursor::compact_of(talk.compact_word(), wait), parts: cursor::parts_of(talk.shows_context(), wait) }
+        cursor::Buttons { compact: cursor::compact_of(talk.compact_word(), wait), parts: cursor::parts_of(talk.shows_context(), wait), look: self.look_of(log, widgets::now()) }
     }
 
     /// What a press of `Compact context` would meet in this Thread now: the one question that the row of the palette asks, which is the tray's own.

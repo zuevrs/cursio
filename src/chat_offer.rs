@@ -942,10 +942,11 @@ impl Talk {
     }
 
     /// The agent says what its context is made of when it is told `/context`, in its own words and with no turn of the model: omp does (parity study A, X10: a reply of lines, the system prompt, the
-    /// tools, the skills, the messages and the room that is left, each with its tokens). The tray of the ring and the Usage window ask for it by that name, and what omp says comes into the Thread
-    /// as the card of the command. Only where the agent advertises the command, so that it is never typed into a Thread that would give it to the model as words.
+    /// tools, the skills, the messages and the room that is left, each with its tokens) and so does Claude Code (the tables of its `Context Usage`). The tray of the ring and the Usage window ask for it by
+    /// that name, what the agent says comes into the Thread as it always did, and the words of both are read into the breakdown of the tray and the report (`acp::context_parts`). Only where the agent
+    /// advertises the command, so that it is never typed into a Thread that would give it to the model as words.
     pub fn shows_context(&self) -> bool {
-        self.terminal() == Some(Product::Omp) && self.commands.iter().any(|command| command.name.eq_ignore_ascii_case("context"))
+        matches!(self.terminal(), Some(Product::Omp | Product::Claude)) && self.commands.iter().any(|command| command.name.eq_ignore_ascii_case("context"))
     }
 }
 

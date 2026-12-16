@@ -812,6 +812,16 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<Limit>,
     },
+    /// What the context of the agent is made of, where the agent's own answer to an explicit `/context` says it (`parts`): the breakdown behind the ring. It is of one Thread, one agent and
+    /// one model (`parts.basis`) and of the moment it was made (`parts.at`); the `Readout` keeps it with the reading, takes it away with the session, the agent or the model, drops one that
+    /// comes late and one that is of another Thread, and ages it when a new turn begins (`parts::Fresh`). `older` is set where it was told again to a window that comes later, after the turn
+    /// that outdated it, which that window cannot know from the events it is told. A window that does not know it lets it go (an event it cannot read is dropped): the ring and the tray say
+    /// the totals only.
+    ContextParts {
+        parts: parts::Snapshot,
+        #[serde(default)]
+        older: bool,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -3067,6 +3077,8 @@ impl ChatLog {
             Event::Usage { .. } => self.usage = self.readout.shown().cloned(),
             // Where the agent compacts by itself is kept with the reading (`readout`) and read against the usage (`compacts_at`): it is no row of the Thread.
             Event::AutoCompact { .. } => {}
+            // What the context is made of is kept with the reading too (`readout`) and is no row of the Thread.
+            Event::ContextParts { .. } => {}
             Event::Stats { served, refused } => {
                 self.served = served;
                 self.refused = refused;
@@ -4981,6 +4993,9 @@ pub use readout::Readout;
 /// Where an agent says that it compacts the context by itself, and the room that is left before that: said by the agent, kept with the reading, and never made up.
 pub mod auto_compact;
 pub use auto_compact::Limit;
+
+/// What the context of an agent is made of, where something says: the optional breakdown behind the ring, kept with the reading, and the shapes it is drawn in.
+pub mod parts;
 
 #[cfg(test)]
 mod tests {

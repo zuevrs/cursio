@@ -12,7 +12,7 @@ use gpui_kit::{Pixels, Point, anchored, deferred, point};
 use crate::design::{Form, Shaped};
 
 pub(super) mod tray;
-pub(super) use tray::{Buttons, Live, compact_of, is_compacting, parts_of, usage_menu, usage_ring};
+pub(super) use tray::{Buttons, Live, Look, SeenParts, TrayUi, compact_of, is_compacting, parts_of, usage_menu, usage_ring};
 // The tests of the doors read the two kinds of button from here; the program takes them from the tray's own file.
 #[cfg(test)]
 pub(super) use tray::{Compact, Parts};

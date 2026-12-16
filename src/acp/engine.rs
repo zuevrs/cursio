@@ -56,6 +56,8 @@ mod held_helpers;
 mod list_agents;
 // The window that Claude Code says in its answer to `/context`, which the usage ring takes in place of the adapter's size.
 mod context_window;
+// What the context is made of, as the answer to `/context` says it, told to the Thread as a snapshot (`chat::parts`).
+mod context_parts;
 // The usage ring of an agent that says no `usage_update` but the count of tokens with every update and the window of each model (Grok Build).
 mod total_tokens;
 // What the agent asked of itself to be woken for (`ScheduleWakeup`, `CronCreate`): a Thread that has one to come is not let go of.
@@ -1892,6 +1894,8 @@ impl Engine {
             // Kept while the list is cut; a list that is whole again says it once and is forgotten.
             chat::Event::ModelsCut { offered, held } => self.chat.models_cut = (offered > held).then(|| event.clone()),
             chat::Event::Usage { .. } => self.chat.usage = self.chat.readout.told(),
+            // What the context is made of is kept by the reading, as the usage is, and told again after the conversation (`window_resend`): it is no part of the conversation that is replayed.
+            chat::Event::ContextParts { .. } => {}
             chat::Event::Stats { .. } => self.chat.stats = Some(event.clone()),
             chat::Event::Todos { .. } => self.chat.todos = Some(event.clone()),
             chat::Event::Forkable { .. } => self.chat.forkable = Some(event.clone()),
@@ -2196,6 +2200,10 @@ impl Engine {
         // Where the agent said that it compacts by itself goes with the reading, for the model it was said under (`chat::auto_compact`).
         if let Some(limit) = self.chat.readout.told_limit() {
             out.push(Out::Chat(limit));
+        }
+        // What the agent said the context is made of goes with it, for the session, the agent and the model it was said for, with whether a turn has begun since (`chat::parts`).
+        if let Some(parts) = self.chat.readout.told_parts() {
+            out.push(Out::Chat(parts));
         }
         // A sign-in that the agent runs itself and that goes on: the `Reset` above took it from every window, the one that asked and those that were there.
         if let Some(signing) = self.sign_in_by_agent_told() {

@@ -392,6 +392,8 @@ impl Engine {
         let update = worded.as_ref().unwrap_or(update);
         // The answer of `/context` says the window that Claude Code works in, and the usage ring says the same from then on (`context_window.rs`).
         self.learn_context_window(update, out);
+        // And what the same answer says the context is made of is the Thread's, for the tray and the report (`context_parts.rs`).
+        self.learn_context_parts(update, out);
         // The answer of `/mcp` to a login that a Thread cannot do says where it is done, at the turn's end (`mcp_sign_in.rs`).
         self.learn_mcp_sign_in(update);
         // A word or a call of an agent that begins turns by itself, with none open, begins one; what it says of one that is open keeps it open (`own_turn.rs`).

@@ -421,7 +421,11 @@ impl ChatView {
         if !self.talk(cx).is_some_and(|talk| talk.shows_context()) {
             return false;
         }
-        self.say_again("/context".to_string(), Vec::new(), cx)
+        let sent = self.say_again("/context".to_string(), Vec::new(), cx);
+        if sent {
+            self.note_look(cx);
+        }
+        sent
     }
 
     /// `Insert`: the words of the prompt go into the field, in the place of what was there, and the field has the keyboard. Nothing is sent. What was

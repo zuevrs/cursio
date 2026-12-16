@@ -9,6 +9,7 @@
 //! The window and the engine run the SAME `Readout` over the SAME events, so what the engine keeps for a window that comes later is what the windows that were there show. A count that was never
 //! said is not made up: before the first report the ring says nothing, and a window said with no count is no ring until a count is said (`Usage::ring_words`).
 
+use super::parts::{Basis, Fresh, Held, Snapshot};
 use super::{Event, Limit, Setting, Usage, compaction_words};
 
 /// What the last reports that disagreed with the reading said, each waiting for a second to say the same: a count under the one held, and a window other than the one held.
@@ -128,6 +129,10 @@ pub struct Readout {
     settings: Option<Vec<(String, String)>>,
     /// Where the agent says that it compacts by itself, while it holds (`auto_compact`).
     point: Option<Point>,
+    /// The model that the settings told last name, for the snapshot of what the context is made of to be of the model that is in use.
+    model: Option<String>,
+    /// What the agent or Cursio's reading of its answer said the context is made of, while it holds (`parts`): of this session, this agent and this model, and aged by the turn that began after it.
+    parts: Option<Held>,
 }
 
 impl Readout {
@@ -151,6 +156,21 @@ impl Readout {
         self.limit().map(|limit| Event::AutoCompact { limit: Some(limit) })
     }
 
+    /// The Thread, the agent and the model that what is said of the context is of, as far as they are known.
+    pub fn basis(&self) -> Basis {
+        Basis { who: self.who.clone(), session: self.session.clone(), model: self.model.clone() }
+    }
+
+    /// What the context is made of, as it was said last for this session, this agent and this model, with how old it is: none where nothing was said and where it went with the session.
+    pub fn parts(&self) -> Option<&Held> {
+        self.parts.as_ref()
+    }
+
+    /// What is told to a window that comes later of what the context is made of, in the place of what was said: the snapshot, and whether a turn has begun since it was made.
+    pub fn told_parts(&self) -> Option<Event> {
+        self.parts.as_ref().map(|held| Event::ContextParts { parts: Snapshot::clone(&held.snapshot), older: held.fresh == Fresh::Older })
+    }
+
     /// The reading is not known any more: what the agent said of a conversation that is over says nothing of the one that begins.
     fn forget(&mut self) {
         self.held = None;
@@ -158,6 +178,7 @@ impl Readout {
         self.cut = false;
         self.moved = false;
         self.point = None;
+        self.parts = None;
     }
 
     /// Takes in what a Thread is told, in the order it is told. For a report: whether it changed anything that the reading or the rule keeps, which is what a window is told it for; a report
@@ -186,9 +207,10 @@ impl Readout {
                     }
                     self.session = Some(session.clone());
                 }
-                // The point was said by an agent: the one that comes up in its place has said none.
+                // The point was said by an agent: the one that comes up in its place has said none, and what it said the context is made of is not what this one's is.
                 if self.who.as_ref().is_some_and(|known| known != who) {
                     self.point = None;
+                    self.parts = None;
                 }
                 self.who = Some(who.clone());
                 false
@@ -199,27 +221,51 @@ impl Readout {
                 self.point = point;
                 changed
             }
-            Event::User { text, queued: false, .. } => match asked_by(text) {
-                Some(Asked::Compact) => {
-                    self.cut = true;
-                    false
+            Event::User { text, queued: false, .. } => {
+                // A message of the person begins a turn, and the context grows with it: what was said of it before is of an earlier moment.
+                if let Some(held) = &mut self.parts {
+                    held.fresh = Fresh::Older;
                 }
-                Some(Asked::Clear) => {
-                    self.forget();
-                    false
+                match asked_by(text) {
+                    Some(Asked::Compact) => {
+                        self.cut = true;
+                        false
+                    }
+                    Some(Asked::Clear) => {
+                        self.forget();
+                        false
+                    }
+                    None => false,
                 }
-                None => false,
-            },
-            // The agent says that it compacts, or that it did.
+            }
+            // The agent says that it compacts, or that it did: what was said of a context that is summed up is of one that is not there any more.
             Event::Note { text, .. } if compaction_words::done_of(text).is_some() => {
                 self.cut = true;
-                false
+                self.parts.take().is_some()
             }
             Event::Working { doing: Some(doing), .. } if doing.starts_with("Compacting context") => {
                 self.cut = true;
+                if let Some(held) = &mut self.parts {
+                    held.fresh = Fresh::Older;
+                }
                 false
             }
+            Event::ContextParts { parts, older } => {
+                // Another Thread's, another agent's or another model's is no snapshot of this one; and one that was made before the one that is held is a late one.
+                if !parts.basis.fits(&self.basis()) || self.parts.as_ref().is_some_and(|held| held.snapshot.basis == parts.basis && held.snapshot.at > parts.at) {
+                    return false;
+                }
+                let held = Held { snapshot: std::sync::Arc::new(parts.clone()), fresh: if *older { Fresh::Older } else { Fresh::Current } };
+                let changed = self.parts.as_ref() != Some(&held);
+                self.parts = Some(held);
+                changed
+            }
             Event::Settings { items } => {
+                self.model = items.iter().find(|setting| setting.id == "model" || setting.category == "model").map(|setting| setting.current.clone()).filter(|model| !model.is_empty());
+                // What was said the context is made of was said for a model: another one has another context.
+                if self.parts.as_ref().is_some_and(|held| !held.snapshot.basis.fits(&self.basis())) {
+                    self.parts = None;
+                }
                 let now = window_settings(items);
                 if self.settings.as_ref().is_some_and(|known| *known != now) {
                     self.moved = true;
@@ -240,3 +286,5 @@ impl Readout {
 mod tests;
 #[cfg(test)]
 mod limit_tests;
+#[cfg(test)]
+mod parts_tests;

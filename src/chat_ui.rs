@@ -499,6 +499,8 @@ mod view_chips;
 mod user_state;
 // A table of an answer opened as large as the Thread lets it, in a sheet over the Thread (b3264).
 mod table_big;
+// What this Thread's context holds, as a sheet over the Thread: the ring chart, the parts and the turns, from the tray's `View report`.
+mod context_report;
 // A file that an answer names in code, as a chip with its name and its lines (b3265).
 mod file_chip;
 /// The folder that the chips of files hold for the Thread `of`: what a test of the window that closes Threads asks, from outside the Thread's own module.
@@ -1953,6 +1955,8 @@ pub struct ChatView {
     field_chips: view_chips::FieldChips,
     /// The table that is open in the sheet over the Thread, when one is (`table_big`, b3264).
     table_big: Option<table_big::TableBig>,
+    /// The report of the context that is open in the sheet over the Thread, when one is (`context_report`).
+    report: Option<context_report::ContextReport>,
     /// The web address that a press on a link of the Thread asked about and that waits for its answer (`link_ask`, b3266).
     link_ask: Option<link_ask::LinkAsk>,
     /// The chips that were taken off the field, the last one last, each with the place it stood in and the paths of the chips that were left, while nothing else about the draft has
@@ -2642,6 +2646,7 @@ impl ChatView {
             queue_walk: None,
             field_chips: Default::default(),
             table_big: None,
+            report: None,
             link_ask: None,
             detached: Vec::new(),
             pasted: None,

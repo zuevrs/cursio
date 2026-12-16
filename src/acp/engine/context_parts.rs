@@ -1,0 +1,46 @@
+//! What the context is made of, as the answer to `/context` says it, told to the Thread as a snapshot (`chat::parts`).
+//!
+//! The answer is of a command that a person gave: typed, or pressed in the tray of the ring. Nothing is asked here. Claude Code's comes as the agent's message of the turn that began with the
+//! command, omp's as the finished call that its bridge tells for the command's reply; each is read where it is the form that is read (`acp::context_parts`), and the Thread is told the snapshot for
+//! the session, the agent and the model it was said for. The words stay in the Thread as they were: this only reads them.
+
+use super::*;
+use crate::acp::context_parts::{claude, omp};
+use crate::chat::parts::wall_ms;
+use crate::vendors::VendorId;
+
+/// The command whose answer is read.
+const COMMAND: &str = "context";
+
+/// The words of the reply that omp's bridge tells as a call: the text of each of its parts.
+fn reply_of(update: &Value) -> Option<String> {
+    let content = update.get("content")?.as_array()?;
+    let words: Vec<&str> = content.iter().filter_map(|part| part.get("content").and_then(|inner| text(inner, "text"))).collect();
+    (!words.is_empty()).then(|| words.join("\n"))
+}
+
+impl Engine {
+    /// The answer of `/context` that Claude Code or omp gave to the turn that began with it, read into what the context is made of and told to the Thread. Any other turn, any other agent and any
+    /// words that are not that answer say nothing.
+    pub(super) fn learn_context_parts(&mut self, update: &Value, out: &mut Vec<Out>) {
+        if self.turn_command.as_deref() != Some(COMMAND) {
+            return;
+        }
+        let Some(vendor) = self.vendor().map(|card| card.id) else {
+            return;
+        };
+        let snapshot = match (vendor, text(update, "sessionUpdate")) {
+            (VendorId::Claude, Some("agent_message_chunk")) => update.get("content").and_then(|content| text(content, "text")).and_then(claude::read),
+            (VendorId::Omp, Some("tool_call" | "tool_call_update")) if text(update, "kind") == Some(crate::activity::SLASH) && text(update, "status") == Some("completed") => {
+                reply_of(update).as_deref().and_then(omp::read)
+            }
+            _ => None,
+        };
+        let Some(mut snapshot) = snapshot else {
+            return;
+        };
+        snapshot.basis = self.chat.readout.basis();
+        snapshot.at = wall_ms();
+        self.window(out, chat::Event::ContextParts { parts: snapshot, older: false });
+    }
+}

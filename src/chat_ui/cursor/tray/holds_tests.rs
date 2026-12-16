@@ -19,6 +19,12 @@ fn paid(used: u64, size: u64, amount: f64) -> chat::Event {
     chat::Event::Usage { used, size, cost: Some(chat::Cost { amount, currency: "USD".into() }) }
 }
 
+/// The two figures over the bar for a count and a window that an agent said, as the one writer spells them (`2% full`, `23.3k / 1M tokens`).
+fn figures_of(used: u64, size: u64) -> (Option<String>, Option<String>) {
+    let percent = format!("{}%", used * 100 / size);
+    (Some(tr_f!("{percent} full", percent = percent)), Some(tr_f!("{approx}{used} / {size} tokens", approx = "", used = chat::compact(used), size = chat::compact(size))))
+}
+
 /// What a Thread says of the context after it was told `event`: the tip and the tray, each made from what the log has (none while the agent has said nothing).
 fn after(log: &mut chat::ChatLog, event: chat::Event) -> Option<(TipWords, Tray)> {
     log.apply(event);
@@ -31,7 +37,8 @@ fn the_tip_and_the_tray_of_a_turn_say_the_same_at_every_request_that_begins() {
     // The order of a real run of Claude Code (`claude-2026-12-11-edit`): a count of nothing when each request begins, the count after it, and the cost with the update that ends the turn.
     let mut log = chat::ChatLog::default();
     let first = after(&mut log, said(23_339, MILLION)).expect("a count is a reading");
-    assert_eq!(first.1.readout, readout(&usage_of(23_339, MILLION)));
+    // Mended to the new fact: the tray says the context in two figures over its bar, which are the numbers that the readout of the tip says, spelled by the same writer.
+    assert_eq!((first.1.full.clone(), first.1.count.clone()), figures_of(23_339, MILLION));
     assert_eq!(after(&mut log, said(0, MILLION)).as_ref(), Some(&first), "the request that begins takes nothing back");
     let second = after(&mut log, said(24_717, MILLION)).expect("a reading");
     assert_ne!(second, first, "a count that is said is a change");
@@ -42,7 +49,7 @@ fn the_tip_and_the_tray_of_a_turn_say_the_same_at_every_request_that_begins() {
     assert_eq!(after(&mut log, said(0, MILLION)).as_ref(), Some(&ended));
     let next = after(&mut log, said(25_100, MILLION)).expect("a reading");
     assert!(next.1.rows.iter().any(|row| row.probe == "chat-usage-cost"), "what the session cost does not go while the turn runs: {:?}", next.1.rows);
-    assert_eq!(next.1.readout, readout(&usage_of(25_100, MILLION)));
+    assert_eq!((next.1.full.clone(), next.1.count.clone()), figures_of(25_100, MILLION));
 }
 
 #[test]
@@ -56,7 +63,7 @@ fn a_window_that_the_agent_said_with_no_count_has_no_ring_until_a_count_is_said(
     let (tip, tray) = after(&mut log, said(50_000, MILLION)).expect("a count");
     let counted = readout(&usage_of(50_000, MILLION));
     assert_eq!(Some(tip.head.as_str()), counted.as_deref());
-    assert_eq!(tray.readout, counted);
+    assert_eq!((tray.full.clone(), tray.count.clone()), figures_of(50_000, MILLION));
     assert_eq!(tray.note, None);
     assert!(tray.filled.is_some_and(|filled| filled > 0.0));
 }
