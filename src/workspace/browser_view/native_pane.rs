@@ -21,6 +21,7 @@ use crate::browser::native::{
 };
 #[cfg(any(target_os = "macos", all(windows, feature = "native-browser")))]
 use crate::browser::native::model::Refusal;
+use crate::browser::native::recents::Scope;
 use crate::browser::profile;
 use crate::config::BrowserView;
 use log::warn;
@@ -153,6 +154,9 @@ pub(super) struct NativeTab {
     /// The tab was opened blank and still holds the blank page that the host loaded into it by itself. What the web view says of loading that page is no page on its way (`native_page_said`
     /// does not take its `Loading(true)`), so the tab stays blank for the card and the view stays put away, and a new tab is not a white block in the window while its own page loads.
     own_blank: bool,
+    /// Where the person last gave this tab an address from: the Computer, the Project and the browser. The pages it comes to are kept for the start page of that Project (`browser_note_visit`);
+    /// a tab that was given no address by an address action of this window (a page that opened a tab itself) has none, and nothing of it is kept.
+    scope: Option<Scope>,
 }
 
 /// The card that looks for words in the page.
@@ -506,6 +510,28 @@ impl Workspace {
         self.native_tab().is_some_and(|tab| model::allowed_page(&tab.page.url) && tab.page.failed.is_none())
     }
 
+    /// The place of the person's page is the start page's: a tab that is blank (or none) is in front, with no card of the browser over it and no failure in it. The same line that draws the
+    /// words `Open a page` in the page's place (`native_page`).
+    pub(super) fn native_start_place(&self) -> bool {
+        let Some(native) = self.browser.native.as_ref().filter(|native| native.source == Source::Person) else { return false };
+        native.sheet.is_none() && self.native_tab().is_none_or(|tab| is_blank(&tab.page) && tab.page.failed.is_none())
+    }
+
+    /// The tab in front was just given the address `url` by the person, from where they are now: what its page says of itself from here on is seen in this Project, on this Computer, in
+    /// this browser (`browser_note_visit`). A tab that does not hold that address (the tab that was asked for could not be made) is left as it was. With `noting`, the page that is in
+    /// front already (a tab that a link only brought to the front) is kept as seen too.
+    fn native_arm_front(&mut self, url: &str, noting: bool) {
+        let scope = self.browser_scope();
+        let Some(native) = self.browser.native.as_mut() else { return };
+        let current = native.current;
+        let Some(tab) = native.tabs.iter_mut().find(|tab| tab.id == current && same_address(&tab.page.url, url)) else { return };
+        tab.scope = Some(scope.clone());
+        if noting && !tab.page.loading && tab.page.failed.is_none() {
+            let (url, title) = (tab.page.url.clone(), tab.page.title.clone());
+            self.browser_note_visit(&scope, &url, &title);
+        }
+    }
+
     /// What the pictures of the agent's browser say of its page: it is where the window reads the page while the agent's browser is in front, and is kept aside while the
     /// person's own pages are.
     pub(super) fn browser_agent_at(&mut self, at: At, cx: &mut Context<Self>) {
@@ -514,6 +540,7 @@ impl Workspace {
             None => {
                 self.browser.at = merge_frame_at(&self.browser.at, at);
                 self.annotate_followed(cx);
+                self.browser_start_seen();
             }
         }
     }
@@ -530,6 +557,7 @@ impl Workspace {
         if self.browser.native.is_none() && web::holder_of(window) == web::Holder::Nobody {
             web::give_back(window);
         }
+        self.browser_start_follow(window, cx);
     }
 
     fn native_follow_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -814,7 +842,7 @@ impl Workspace {
             native.host.zoom(id, zoom);
             page.zoom = zoom;
         }
-        native.tabs.push(NativeTab { id, page, own_blank: target.is_empty() });
+        native.tabs.push(NativeTab { id, page, own_blank: target.is_empty(), scope: None });
         native.current = id;
         native.sheet = None;
         self.native_in_front_changed(Some(left), window, cx);
@@ -902,7 +930,7 @@ impl Workspace {
     /// A blank page is in front: the address bar is empty and has the keyboard. A bar that has the keyboard already was being typed in for the page that was in front before, so what stands in
     /// it is that page's and not this one's: it is emptied too (`browser_edit_address` leaves a bar that is typed in as it is, for a second press of its key), and the rows that offered
     /// words for it go with it.
-    fn native_blank_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn native_blank_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let field = self.browser_field(window, cx);
         if !field.read(cx).focus.is_focused(window) {
             self.browser_edit_address(window, cx);
@@ -918,6 +946,7 @@ impl Workspace {
 
     /// An address was typed (or a link of a Thread opened): it is opened in the tab in front, or in a new one where none is. Always the person's pages: the address bar is theirs.
     pub(super) fn native_navigate(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        let asked = url.clone();
         self.native_show(Source::Person, cx);
         if let Some(field) = &self.browser.field {
             field.update(cx, |field, cx| field.preset(&url, window, cx));
@@ -936,9 +965,11 @@ impl Workspace {
             }
             None => {
                 self.native_open_tab(Some(url), window, cx);
+                self.native_arm_front(&asked, false);
                 return;
             }
         }
+        self.native_arm_front(&asked, false);
         self.native_mirror_at();
         self.touch(cx);
         let focus = self.browser.focus.clone();
@@ -952,12 +983,18 @@ impl Workspace {
         self.native_show(Source::Person, cx);
         let Some(native) = self.browser.native.as_ref() else { return };
         match tab_for_link(&native.tabs, native.current, &url) {
-            LinkTab::Show(id) => self.native_select_tab(id, window, cx),
+            LinkTab::Show(id) => {
+                self.native_select_tab(id, window, cx);
+                self.native_arm_front(&url, true);
+            }
             LinkTab::Load(id) => {
                 self.native_select_tab(id, window, cx);
                 self.native_navigate(url, window, cx);
             }
-            LinkTab::New => self.native_open_tab(Some(url), window, cx),
+            LinkTab::New => {
+                self.native_open_tab(Some(url.clone()), window, cx);
+                self.native_arm_front(&url, false);
+            }
         }
     }
 
@@ -1091,7 +1128,8 @@ impl Workspace {
             _ => (false, false),
         };
         entry.page.apply(change);
-        let (url, title, failed) = (entry.page.url.clone(), entry.page.title.clone(), entry.page.failed.is_some());
+        let (url, title, failed, loading) = (entry.page.url.clone(), entry.page.title.clone(), entry.page.failed.is_some(), entry.page.loading);
+        let scope = entry.scope.clone();
         if title_or_end && !failed && native.visited.visit(&url, &title, now_seconds()) {
             let _ = native.visited.save(&profile::history_file());
         }
@@ -1105,6 +1143,10 @@ impl Workspace {
         // The pages that are open are in the layout (`browser_pages_saved`): a page that went to another address is a change of them.
         if url_changed {
             self.touch(cx);
+        }
+        // A page that the person's address action brought the tab to is kept for the start page of where that was (`start.rs`).
+        if let Some(scope) = scope.filter(|_| title_or_end && !failed && !loading) {
+            self.browser_note_visit(&scope, &url, &title);
         }
         cx.notify();
     }
@@ -1158,6 +1200,11 @@ impl Workspace {
     /// A key that came up from the page's place (the system's view takes its own keys first; the window's chords and the ones the system routes through the window arrive
     /// here). What is the browser's is done; the page's and the window's go on.
     pub(super) fn native_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // The blank page with the start page on it: the arrows walk its rows and a letter begins an address.
+        if self.native_start_place() && self.browser_start_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let pc = crate::keymap::windows::windows_keys();
         let held = &event.keystroke.modifiers;
         // The keymap keeps the Mac's reading of the layout and none on a PC (`live`), so a PC's is read from the system: the key at the place of the full stop is the way out on a Russian keyboard too.
@@ -1411,7 +1458,9 @@ impl Workspace {
     }
 
     /// What the browser kept of the person (logins, cookies, caches, and the pages seen) is taken away.
-    fn native_clear_data(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn native_clear_data(&mut self, cx: &mut Context<Self>) {
+        // The pages that the start page kept in memory are part of what was seen.
+        self.browser.start.recents.clear();
         let Some(native) = self.browser.native.as_mut() else { return };
         native.host.clear_data();
         if native.visited.clear() {
@@ -1749,13 +1798,18 @@ impl Workspace {
                     .size_full(),
                 )
                 .when(blank && sheet.is_none() && failure.is_none(), |page| {
-                    page.child(
-                        div().size_full().flex().flex_col().child(
-                            state_block(Phase::Empty, Room::Page, tr!("Open a page"), &theme)
-                                .icon(assets::GLOBE)
-                                .hint(tr!("Type an address above, or let an agent open one")),
-                        ),
-                    )
+                    page.child(self.browser_start(cx).unwrap_or_else(|| {
+                        div()
+                            .size_full()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                state_block(Phase::Empty, Room::Page, tr!("Open a page"), &theme)
+                                    .icon(assets::GLOBE)
+                                    .hint(tr!("Type an address above, or let an agent open one")),
+                            )
+                            .into_any_element()
+                    }))
                 })
                 .when_some(failure.filter(|_| sheet.is_none()), |page, (url, why)| page.child(self.native_failure(&url, &why, cx)))
                 .children(sheet.map(|sheet| self.native_sheet(sheet, cx))),

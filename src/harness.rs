@@ -99,6 +99,9 @@
 //! diaggpu BUSY NAME:PART...   says what the GPU does, so that the page's GPU card shows the same on every Mac: BUSY is the whole percent the device is busy (or `none`), and each
 //!                     NAME:PART is a program (`_` is a space in its name) with its part of every second, from 0 to 1; offscreen runs only
 //! diagconsole REQUEST   puts REQUEST in the line of the Diagnostics page's Server console, instead of what was there (`ctl diagnostics-console-send` sends it); offscreen runs only
+//! browserstart WORDS   says to the start page of an empty Browser what its sources are, so that the same servers and pages stand there on every Mac: `project NAME` (or `none`) is the Project
+//!                     of the tab (left unsaid, it is the tab's own), `mine PORT...` the ports that its panes found, `others PORT...` the ones that other panes found, `visit URL TITLE...` a page seen there (it is kept as any
+//!                     visit is, and refused where any would be), and `off` gives the real sources back; offscreen runs only. No port is looked at and nothing is opened by it
 //! services_ask WORDS   what the Services menu hands over when a person selects WORDS in another program and chooses Ask the agent in Cursio: they are read as
 //!                     the system's answer reads them (`deeplink::selection`) and go the road that the system's hand-over goes, so a Thread of its own opens with them on its line
 //!                     (`\n` and `\t` are escapes of WORDS; no words at all is a selection of blanks, which the window refuses in a sentence)
@@ -1119,6 +1122,17 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                     match crate::diag_live::events::Kind::of(kind) {
                         Some(kind) => crate::diag_live::events::record(kind, words),
                         None => eprintln!("cursio: diagevent: {kind} is no kind of event"),
+                    }
+                }
+                #[cfg(feature = "offscreen")]
+                "browserstart" => {
+                    let words = rest.to_string();
+                    if let Ok(Some(workspace)) = shell.read_with(cx, |shell, _| shell.workspace()) {
+                        match workspace.update(cx, |workspace, cx| workspace.browser_start_stand_in(&words, cx)) {
+                            Ok(Some(kept)) => eprintln!("cursio: browserstart: visit kept={kept}"),
+                            Ok(None) => {}
+                            Err(word) => eprintln!("cursio: browserstart: {word} is none of its words"),
+                        }
                     }
                 }
                 #[cfg(feature = "offscreen")]

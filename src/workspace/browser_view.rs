@@ -25,6 +25,7 @@ mod area;
 mod loading_bar;
 mod native_pane;
 mod pane;
+mod start;
 mod tab_chip;
 #[cfg(test)]
 mod pc_keys_tests;
@@ -112,6 +113,9 @@ mod native_gates_tests;
 // The words of the field for a line that is no page and no search: each reason the command line gives is said in the window's own words, and no other is changed.
 #[cfg(test)]
 mod typed_refusal_tests;
+// The start page of an empty Browser: its servers, its recent pages, who they belong to, and what a press and a key do there.
+#[cfg(all(test, feature = "offscreen"))]
+mod start_tests;
 use area::Pick;
 pub(in crate::workspace) use native_pane::PageDo;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
@@ -437,6 +441,8 @@ pub(super) struct Browser {
     agent_first: bool,
     /// The row of the chips of the agent's browser's tabs, where it is scrolled to.
     chips: tab_chip::Row,
+    /// What the start page of an empty Browser keeps: the pages that were opened lately and the keyboard's rows (`start.rs`).
+    start: start::Start,
 }
 
 impl Browser {
@@ -483,6 +489,7 @@ impl Browser {
             native_failed: false,
             agent_first: false,
             chips: tab_chip::Row::default(),
+            start: start::Start::default(),
         }
     }
 }
@@ -1878,6 +1885,8 @@ impl Workspace {
                 let focus = self.browser.focus.clone();
                 window.focus(&focus, cx);
             }
+            // Down from a bar with nothing in it goes to the first row of the start page, where there is one.
+            "down" if !event.keystroke.modifiers.modified() && self.browser_start_enter(window, cx) => {}
             _ => return,
         }
         cx.stop_propagation();
@@ -1942,6 +1951,9 @@ impl Workspace {
             }
             Meets::Nothing => return,
         }
+        // What comes to this address in the pictures is a page the person opened: the start page keeps it (`browser_start_seen`).
+        let asked = self.browser.at.url.clone();
+        self.browser_start_asked(&asked);
         // The page it opens is what the person looks at, and types in.
         let focus = self.browser.focus.clone();
         window.focus(&focus, cx);
@@ -2186,6 +2198,11 @@ impl Workspace {
     /// keyboard back to the terminal; ⌘L goes to the address; ⌘C, ⌘X and ⌘V go through the clipboard of the window; Escape and
     /// everything else is the page's.
     pub(super) fn browser_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A blank page of the pictures with the start page on it: the arrows walk its rows and a letter begins an address, as on the person's own pages.
+        if self.browser_start_wanted() && self.browser_start_key(event, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let keystroke = &event.keystroke;
         let key = keystroke.key.as_str();
         let modifiers = keystroke.modifiers;
@@ -2378,6 +2395,18 @@ impl Workspace {
                 .child(self.browser_status(cx))
                 .into_any_element(),
             Conn::Off | Conn::Idle => {
+                // Where there is a server or a page to go to, the start page stands in the room, and the strips of ports, which said the same servers, are not drawn over it.
+                if let Some(start) = self.browser_start(cx) {
+                    return seat()
+                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                            if this.browser_start_key(event, window, cx) {
+                                cx.stop_propagation();
+                            }
+                        }))
+                        .child(start)
+                        .child(self.browser_status(cx))
+                        .into_any_element();
+                }
                 let has_local_port = !self.browser_local_ports(cx).is_empty();
                 let how = if self.machine.is_some() {
                     tr!("Type an address above, or localhost:PORT to forward it")
@@ -2399,7 +2428,8 @@ impl Workspace {
                 .min_h_0()
                 .flex()
                 .flex_col()
-                .children(self.browser_remote_ports_bar(cx))
+                // The servers of a Computer stand in the room of a blank page when it has that (`start.rs`), and are not said twice.
+                .children(if self.browser_start_shows(cx) { None } else { self.browser_remote_ports_bar(cx) })
                 .children(self.native_source_bar(cx))
                 .children(self.browser_tabs(cx))
                 .child(self.browser_page(cx))
@@ -3093,13 +3123,18 @@ impl Workspace {
                 }))
                 .when(self.browser.picture.is_none() || blank, |page| {
                     if blank {
-                        page.child(
-                            div().size_full().flex().flex_col().child(
-                                state_block(Phase::Empty, Room::Page, tr!("Open a page"), &theme)
-                                    .icon(assets::GLOBE)
-                                    .hint(tr!("Type an address above, or let an agent open one")),
-                            ),
-                        )
+                        page.child(self.browser_start(cx).unwrap_or_else(|| {
+                            div()
+                                .size_full()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    state_block(Phase::Empty, Room::Page, tr!("Open a page"), &theme)
+                                        .icon(assets::GLOBE)
+                                        .hint(tr!("Type an address above, or let an agent open one")),
+                                )
+                                .into_any_element()
+                        }))
                     } else {
                         page.child(
                             div().size_full().flex().flex_col().child(

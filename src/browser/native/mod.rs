@@ -14,6 +14,7 @@ mod dialogs;
 pub mod history;
 pub mod model;
 pub mod pick;
+pub mod recents;
 pub mod suggest;
 
 #[cfg(target_os = "macos")]
@@ -29,6 +30,8 @@ pub(crate) use macos::surface::Surface;
 mod dialogs_tests;
 #[cfg(test)]
 mod model_tests;
+#[cfg(test)]
+mod recents_tests;
 #[cfg(test)]
 mod suggest_tests;
 #[cfg(test)]

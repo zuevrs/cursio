@@ -1871,6 +1871,15 @@ Forwards 127.0.0.1:{remote} over SSH and opens it here	Пробрасывает 
 Open localhost:{first_port}	Открыть localhost:{first_port}
 Open local dev server	Открыть локальный dev-сервер
 Open in Browser	Открыть в Браузере
+Project servers · {project}	Серверы проекта · {project}
+Other servers	Другие серверы
+Servers	Серверы
+Recent in this project	Недавние в проекте
+Recent pages	Недавние страницы
++{n} more	ещё {n}
+{name} · SSH	{name} · SSH
+localhost:{port} is not listening any more	localhost:{port} больше не отвечает
+That page is not in the list any more	Этой страницы больше нет в списке
 Stop loading	Остановить загрузку
 Reload	Перезагрузить
 Where your passkeys, security keys and saved passwords work	Где работают ваши ключи доступа, ключи безопасности и сохранённые пароли
