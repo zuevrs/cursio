@@ -1492,3 +1492,5 @@ mod undone_note;
 mod restart_agent;
 // A file that is called a picture and is none goes as a link, and a picture goes as the kind that its bytes say (`file_block`, `dialect::picture_mime`).
 mod picture_not_a_picture;
+// A message of photos and documents that were picked: each file is one block in the order picked, a picture by its bytes and not by its name, a kind that no agent takes goes as a link, and a file that is gone or has grown since is dealt with where the message is made (`photos_sent.rs`).
+mod photos_sent;

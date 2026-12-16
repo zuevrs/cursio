@@ -152,14 +152,17 @@ fn the_screen_of_the_pane_says_a_picture_of_the_session_in_a_word_and_not_by_the
 
 // ---- build154, B2: how many pictures, and how many bytes of them, one message holds
 
-/// `count` files that are named as pictures, each of `size` bytes (a file that is only a length: the engine looks at the name and the size), in a
-/// folder of this run's own, in the order they are attached.
+/// `count` files that are named as pictures and begin as a PNG does, each of `size` bytes (the rest of it is nothing: the engine looks at the name, at the sign of the kind and at the size, and a
+/// file of nothing but its length is no picture to it), in a folder of this run's own, in the order they are attached.
 fn shots(folder: &str, count: usize, size: u64) -> Vec<String> {
+    use std::io::Write as _;
     let dir = crate::testkit::scratch::fresh(folder);
     (0..count)
         .map(|at| {
             let path = dir.join(format!("shot-{at}.png"));
-            std::fs::File::create(&path).unwrap().set_len(size).unwrap();
+            let mut file = std::fs::File::create(&path).unwrap();
+            file.write_all(b"\x89PNG\r\n\x1a\n").unwrap();
+            file.set_len(size).unwrap();
             path.to_string_lossy().into_owned()
         })
         .collect()

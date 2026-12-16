@@ -1086,3 +1086,5 @@ mod option_letters;
 mod pictures_given_back;
 // What the draft of a Thread is on the disk after quick edits, a clear, a draft put aside and a close before the pause in the typing is over (`draft_order.rs`).
 mod draft_order;
+// A pick of photos from a folder: each is judged by what is in it, one that needs no making goes as the path that was picked, one that is taken away or changed before it is made is refused in a line, and the message carries what the chips hold (`photos_picked.rs`).
+mod photos_picked;

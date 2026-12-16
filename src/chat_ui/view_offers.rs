@@ -1359,6 +1359,12 @@ impl ChatView {
     /// and a picture where the agent takes none, which is offered as its path instead (`path_offers`). A file is a picture by what is in it as well as by its ending, and one that no agent
     /// takes as it is (a TIFF, a BMP, a HEIC, a JPEG that is called `.png`) is made one that it takes, apart from the window, and goes along in its place (`make_pictures`).
     pub fn attach(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        self.attach_judged(paths, true, cx);
+    }
+
+    /// `attach`, where `by_bytes` says whether what is in a file is looked at to tell it is a picture (`picture_files::sniff`). It is not for a TIFF that holds several pictures and was made none of them
+    /// (`attach_made`): that goes along as the file that it is, and looked at again it would be put aside to be made again, for ever.
+    fn attach_judged(&mut self, paths: &[PathBuf], by_bytes: bool, cx: &mut Context<Self>) {
         if !self.local {
             return;
         }
@@ -1397,7 +1403,7 @@ impl ChatView {
                 continue;
             }
             // What is in the file says what it is, as its ending does: a photo that has the ending of another kind, or none, is a picture all the same.
-            let kind = picture_files::sniff(path);
+            let kind = if by_bytes { picture_files::sniff(path) } else { None };
             let picture = is_picture(path) || kind.is_some();
             if let Some(words) = refusal_words(&name, meta.len(), no_images && picture, &who) {
                 // A picture offered as its path is a pill of the tray: no more of them than a message has files.
@@ -1496,6 +1502,8 @@ impl ChatView {
         for (result, path) in made {
             match result {
                 Ok(file) => self.attach(std::slice::from_ref(&file), cx),
+                // A TIFF of several pictures is made none of them and is no refusal: it goes along as the file that it is, with no line.
+                Err(picture_files::Why::Several) => self.attach_judged(std::slice::from_ref(&path), false, cx),
                 // As the refusals of `attach` are said: the first by name, the rest counted.
                 Err(why) if said < REFUSALS_SAID => {
                     said += 1;

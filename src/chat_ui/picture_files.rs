@@ -4,13 +4,16 @@
 //! was called `.png` went with a name that tells the agent the wrong kind. Here the first bytes decide what a file is (`kind_of`); a kind that an agent takes, under the name of its own kind, goes as it is;
 //! any other file that is a picture is made one that the agent takes (`make`): a TIFF and a BMP a PNG (`picture_png`), a HEIC a JPEG by the system's own tool (`sips`, on a Mac), run apart from the window
 //! and held to a time and a size. What is made is kept as a file of the pictures that were pasted (`keep_file`) and the file that was dropped is never touched. Where nothing can be made the words of
-//! `why_words` say it, and nothing goes along.
+//! `why_words` say it, and nothing goes along. A TIFF that holds more than one picture (the sheets of a scan, the small copies in a camera's raw file) is made none of them: the decoder reads the first and
+//! the rest would be lost without a word, so it goes along as the file that it is (`tiff_directories`).
 
 use super::{Picture, keep_file, picture_png};
 use crate::chat;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
+
+mod tiff_directories;
 
 /// What a file is, as its first bytes say. Only the kinds that a photo comes in are told apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,6 +128,9 @@ pub(super) enum Why {
     NoWay,
     /// The file is too large, or is not what its first bytes said, or the decoder or the tool met a fault in it, or the tool was too slow: nothing was made, and the line says one thing for all of it.
     Refused,
+    /// A TIFF that holds more than one picture: a picture made of it would be of the first and the others would be lost, so nothing is made, and no line is said, for the file goes along as the file it is
+    /// (`attach_made`).
+    Several,
 }
 
 /// The words after `was not attached:` for a file that was not made a picture; `who` is the agent of the Thread (it may be empty, where the Thread has not said).
@@ -134,7 +140,7 @@ pub(super) fn why_words(why: Why, who: &str) -> String {
             let who = if who.is_empty() { tr!("The agent") } else { who };
             tr_f!("{who} cannot read this kind of picture", who = who)
         }
-        Why::Refused => tr!("it cannot be read as a picture").to_string(),
+        Why::Refused | Why::Several => tr!("it cannot be read as a picture").to_string(),
     }
 }
 
@@ -150,6 +156,9 @@ fn make_with(path: &Path, kind: Kind, dir: &Path, tool: Option<&Path>, within: D
         Kind::Png | Kind::Jpeg | Kind::Gif | Kind::Webp => (read_within_the_most(path)?, kind.ending()),
         Kind::Tiff | Kind::Bmp => {
             let picture = Picture { bytes: read_within_the_most(path)?, extension: kind.ending() };
+            if kind == Kind::Tiff && tiff_directories::holds_several(&picture.bytes) {
+                return Err(Why::Several);
+            }
             let png = picture_png::png_of(&picture).map_err(|_| Why::Refused)?;
             (png.bytes, png.extension)
         }
@@ -495,3 +504,7 @@ mod tests {
         assert!(stem_of(Path::new(&format!("/x/{}.png", "a".repeat(300)))).chars().count() <= 40);
     }
 }
+
+// What the first bytes of a file say against its name (any case, no ending, the ending of another kind, letters of any script, a file that is empty or cut short, one that changed after it was told of), and a TIFF of several pictures.
+#[cfg(test)]
+mod signs_and_names_tests;
