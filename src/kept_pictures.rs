@@ -5,8 +5,10 @@
 //! empty sign where a pasted screenshot had been, and so did a session that was loaded from its history. They are kept in the folder of Cursio's own data
 //! now, where nothing takes them away but the cap below. Who may read them and how a file is named stays as it was (`chat_ui::keep_file`, `acp::transcript`).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
 
 /// The most that the pictures of one folder weigh. A screenshot of a Retina screen is one to five megabytes as a PNG and a photograph up to twenty, so this
 /// holds a hundred of them or more, as many as a person looks back at in one Thread; it is a quarter of what the checkpoints of one project may hold (2 GiB),
@@ -54,10 +56,53 @@ pub(crate) const MOST_TEMP_BYTES: u64 = 256 << 20;
 
 /// The file at `path`, which is in `dir`, was written or asked for just now: it is the newest of its folder and the last to go, and the folder is held to `most`
 /// bytes (`MOST_BYTES` for the pictures of the data, `MOST_TEMP_BYTES` for a folder among the temporary files). None of it is the caller's matter: a file that cannot
-/// be touched or a folder that cannot be read is left as it is.
+/// be touched or a folder that cannot be read is left as it is. The folder is looked through at the first file of it that this process keeps, and after that only where what
+/// this process has put into it since may take it over `most` (or the look is old: `RELOOK_AFTER`): a Thread that shows hundreds of pictures asks for each of them again at each
+/// open, and a look through a folder of thousands of files for each of them was seconds.
 pub(crate) fn held_to(path: &Path, dir: &Path, most: u64) {
+    // What the file was before it was used just now: whether it came to the folder after the last look is told by when it was last written.
+    let before = std::fs::metadata(path).ok();
     used_now(path);
-    tidy(dir, path, most);
+    if !may_be_over(dir, before.as_ref(), most) {
+        return;
+    }
+    let looked_at = SystemTime::now();
+    if let Some((_, bytes)) = tidy_weighing(dir, path, most) {
+        KNOWN.lock().unwrap_or_else(PoisonError::into_inner).insert(dir.to_path_buf(), Known { looked_at, bytes, grown: 0 });
+    }
+}
+
+/// How long what this process has seen of a folder is believed. After it, the next file that is kept looks through the folder again, for what other processes (a second window, the
+/// program of another Thread) have put into it, which this one has not seen.
+const RELOOK_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// A file that was written no more than this before a look began may not have been weighed by it (a disk may keep whole seconds), so it counts as one that came after.
+const WRITTEN_AROUND: Duration = Duration::from_secs(2);
+
+/// What the last look through a folder came to: when it began, what the pictures weighed when it ended, and what has come to the folder since, as far as this process has seen.
+struct Known {
+    looked_at: SystemTime,
+    bytes: u64,
+    grown: u64,
+}
+
+/// What this process knows of each folder that it has held to a cap.
+static KNOWN: Mutex<BTreeMap<PathBuf, Known>> = Mutex::new(BTreeMap::new());
+
+/// Whether `dir` may weigh more than `most` now, as far as this process knows: it has not looked through it, or not lately, or what has come to it since takes it over. `picture`
+/// is the file that is kept now, as it was before it was used: one that was written before the look was weighed by it, and any other is counted (a file that is asked for again
+/// is counted each time, so that the count is never less than the truth). A file that is not there says nothing, and the folder is looked through.
+fn may_be_over(dir: &Path, picture: Option<&std::fs::Metadata>, most: u64) -> bool {
+    let mut folders = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(known) = folders.get_mut(dir) else { return true };
+    if !SystemTime::now().duration_since(known.looked_at).is_ok_and(|age| age <= RELOOK_AFTER) {
+        return true;
+    }
+    let Some(picture) = picture else { return true };
+    if !picture.modified().is_ok_and(|written| written + WRITTEN_AROUND < known.looked_at) {
+        known.grown = known.grown.saturating_add(picture.len());
+    }
+    known.bytes.saturating_add(known.grown) > most
 }
 
 /// The picture at `path` was used just now (the same picture was pasted again): it is the newest of its folder, and the last to go.
@@ -68,8 +113,16 @@ fn used_now(path: &Path) {
 /// The pictures of `dir` are held to `most` bytes: while they weigh more, the one that was used longest ago goes, never `keep` (the picture that was just
 /// written), a name that begins with a dot (a write that is not done) or a thing that is no file. A file that cannot be taken away is left, so what comes
 /// back is only how many went.
+#[cfg(test)]
 fn tidy(dir: &Path, keep: &Path, most: u64) -> usize {
-    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    tidy_weighing(dir, keep, most).map_or(0, |(gone, _)| gone)
+}
+
+/// `tidy`, and what the pictures weigh when it is done; none where the folder could not be read.
+fn tidy_weighing(dir: &Path, keep: &Path, most: u64) -> Option<(usize, u64)> {
+    #[cfg(test)]
+    crate::atomic_file::kit::note_look();
+    let entries = std::fs::read_dir(dir).ok()?;
     let mut files: Vec<(SystemTime, u64, PathBuf)> = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
@@ -80,7 +133,7 @@ fn tidy(dir: &Path, keep: &Path, most: u64) -> usize {
         .collect();
     let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
     if total <= most {
-        return 0;
+        return Some((0, total));
     }
     files.sort_by_key(|(used, _, _)| *used);
     let mut gone = 0;
@@ -93,14 +146,14 @@ fn tidy(dir: &Path, keep: &Path, most: u64) -> usize {
             gone += 1;
         }
     }
-    gone
+    Some((gone, total))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::atomic_file::kit::looks_here;
     use crate::testkit::scratch::Scratch;
-    use std::time::Duration;
 
     /// `count` files of `size` bytes each, named `p0` to `pN`, the first used longest ago and each a minute after the one before it.
     fn pictures(dir: &Path, count: usize, size: usize) -> Vec<PathBuf> {
@@ -207,5 +260,85 @@ mod tests {
         assert!(files[0].is_file(), "the file that was asked for is kept");
         assert_eq!(weight(dir).0, 200, "four files of 100 held to 250 are two");
         assert!(!files[1].exists() && !files[2].exists() && files[3].is_file(), "the ones that were used longest ago went");
+    }
+
+    /// `count` files of `size` bytes, named `p0` to `pN`, all of them used long ago: a picture that an earlier open of a Thread kept.
+    fn old_pictures(dir: &Path, count: usize, size: usize) -> Vec<PathBuf> {
+        let then = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
+        (0..count)
+            .map(|at| {
+                let path = dir.join(format!("p{at}.png"));
+                std::fs::write(&path, vec![7u8; size]).unwrap();
+                std::fs::File::options().write(true).open(&path).unwrap().set_modified(then + Duration::from_secs(10 * at as u64)).unwrap();
+                path
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_thread_that_shows_hundreds_of_pictures_looks_through_their_folder_once() {
+        let place = Scratch::new("kept-pictures-replay");
+        let dir = place.create();
+        let files = old_pictures(dir, 200, 10);
+        let (before, asked) = (looks_here(), SystemTime::now());
+        for file in &files {
+            held_to(file, dir, 1 << 20);
+        }
+        assert_eq!(looks_here() - before, 1, "the folder is looked through for the first picture, and the pictures that were there are not new to it");
+        for file in &files {
+            let used = std::fs::metadata(file).unwrap().modified().unwrap();
+            assert!(used + Duration::from_secs(2) >= asked, "a picture that is asked for again is the newest of its folder, as it was");
+        }
+    }
+
+    #[test]
+    fn what_comes_to_the_folder_after_the_look_is_counted_and_takes_it_to_the_cap_and_no_further() {
+        let place = Scratch::new("kept-pictures-growth");
+        let dir = place.create();
+        let old = old_pictures(dir, 5, 100);
+        held_to(&old[4], dir, 1_000);
+        let before = looks_here();
+        let mut last = old[4].clone();
+        for at in 0..6 {
+            last = dir.join(format!("new-{at}.png"));
+            std::fs::write(&last, vec![1u8; 100]).unwrap();
+            held_to(&last, dir, 1_000);
+            assert!(weight(dir).0 <= 1_000, "after picture {at} the folder weighs {:?}", weight(dir));
+        }
+        assert_eq!(looks_here() - before, 1, "five new pictures take the folder to its cap of 1000, and the sixth takes it over: one look, for that one");
+        assert!(last.is_file(), "the picture that came last is never the one that goes");
+        assert!(!old[0].exists(), "the one that was used longest ago went");
+    }
+
+    #[test]
+    fn a_look_that_is_old_or_a_file_that_is_not_there_is_looked_through_again() {
+        let place = Scratch::new("kept-pictures-relook");
+        let dir = place.create();
+        let old = old_pictures(dir, 3, 100);
+        held_to(&old[0], dir, 10_000);
+        let before = looks_here();
+        held_to(&old[1], dir, 10_000);
+        assert_eq!(looks_here(), before, "a look that is a moment old is believed");
+        held_to(&dir.join("not there.png"), dir, 10_000);
+        assert_eq!(looks_here() - before, 1, "a file that is not there says nothing of what came to the folder");
+        KNOWN.lock().unwrap().get_mut(dir).unwrap().looked_at -= RELOOK_AFTER + Duration::from_secs(1);
+        held_to(&old[2], dir, 10_000);
+        assert_eq!(looks_here() - before, 2, "after ten minutes what other processes put into the folder is looked for");
+        held_to(&old[2], dir, 10_000);
+        assert_eq!(looks_here() - before, 2, "and the look that was made is believed again");
+    }
+
+    #[test]
+    fn a_folder_that_could_not_be_read_is_not_taken_for_one_that_was_looked_through() {
+        let place = Scratch::new("kept-pictures-unread");
+        let dir = place.path().join("later");
+        let before = looks_here();
+        held_to(&dir.join("p0.png"), &dir, 100);
+        assert_eq!(looks_here() - before, 1);
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = pictures(&dir, 3, 100);
+        held_to(&files[2], &dir, 100);
+        assert_eq!(looks_here() - before, 2, "the folder was looked through again once it could be read");
+        assert!(!files[0].exists() && !files[1].exists() && files[2].exists(), "and what was over the cap went");
     }
 }
