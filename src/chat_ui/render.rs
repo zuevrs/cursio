@@ -972,19 +972,20 @@ impl ChatView {
                     cx.propagate();
                 }
             }))
-            // Option-P, Option-T and Option-O switch the model, how much it thinks and fast mode where the agent lists them (`key_steps`); elsewhere the key goes on and types what the Option key types.
-            .on_action(cx.listener(|this, _: &crate::actions::ThreadNextModel, _, cx| {
-                if !this.step_model(cx) {
+            // Option-P, Option-T and Option-O switch the model, how much it thinks and fast mode where the agent lists them (`key_steps`); elsewhere the key goes on and types what the Option key types, and
+            // so it does where the layout types a letter there (`option_types_a_letter`: the `ó` of Option-O on an Irish keyboard).
+            .on_action(cx.listener(|this, _: &crate::actions::ThreadNextModel, window, cx| {
+                if field_keys::option_letter_pressed(window) || !this.step_model(cx) {
                     cx.propagate();
                 }
             }))
-            .on_action(cx.listener(|this, _: &crate::actions::ThreadNextThinking, _, cx| {
-                if !this.step_thinking(cx) {
+            .on_action(cx.listener(|this, _: &crate::actions::ThreadNextThinking, window, cx| {
+                if field_keys::option_letter_pressed(window) || !this.step_thinking(cx) {
                     cx.propagate();
                 }
             }))
-            .on_action(cx.listener(|this, _: &crate::actions::ThreadSwitchFast, _, cx| {
-                if !this.switch_fast(cx) {
+            .on_action(cx.listener(|this, _: &crate::actions::ThreadSwitchFast, window, cx| {
+                if field_keys::option_letter_pressed(window) || !this.switch_fast(cx) {
                     cx.propagate();
                 }
             }))

@@ -45,6 +45,45 @@ pub(super) fn altgr_types(pc: bool, keys: &Keystroke) -> bool {
     pc && held.control && held.alt && !held.platform && !held.function && keys.key_char.as_deref().is_some_and(|typed| typed.chars().any(|ch| !ch.is_control() && !ch.is_whitespace()))
 }
 
+/// Whether a press is Option and a key that types a letter of the Latin alphabet which a US keyboard does not type there. Option-O types `ø` on a US keyboard, Option-P `π` and Option-T `†`, and the
+/// Thread makes keys of them (`key_steps`). Option-O types `ó` on an Irish, a Maltese and a Polish Pro keyboard, `œ` on a French one, `ō` on a Māori one and `ö` on a Turkish QWERTY one, and Option-T
+/// types the `þ` of US Extended and of the keyboards of Sami and Welsh: a letter of a person's own words, which is no chord, so a key that types one goes on to the field. What leaves the chord as it is: a sign (the `‘` that Option-P
+/// types on a Russian keyboard), a letter of another alphabet (the `ў` of its Option-O), the key's own plain letter (what Option types on a Korean, a Japanese or a Bulgarian keyboard, to write
+/// Latin with the letters of the other alphabet at hand) and a press that types nothing. What the layout types is the press's `key_char`, which a Mac tells for Option held alone; the AltGr of a PC
+/// is the same for its letters (`altgr_types`).
+pub(super) fn option_types_a_letter(keys: &Keystroke) -> bool {
+    let held = &keys.modifiers;
+    if !held.alt || held.shift || held.control || held.platform || held.function {
+        return false;
+    }
+    let (named, on_a_us_keyboard) = match keys.key.as_str() {
+        "o" => ('o', 'ø'),
+        "p" => ('p', 'π'),
+        "t" => ('t', '†'),
+        _ => return false,
+    };
+    let mut typed = keys.key_char.as_deref().unwrap_or_default().chars();
+    let (Some(letter), None) = (typed.next(), typed.next()) else { return false };
+    let latin = matches!(letter, 'A'..='Z' | 'a'..='z' | '\u{c0}'..='\u{2af}' | '\u{1e00}'..='\u{1eff}');
+    latin && letter.is_alphabetic() && letter != on_a_us_keyboard && letter.to_ascii_lowercase() != named
+}
+
+thread_local! {
+    /// Whether the press that the window deals with is one that types a letter under Option (`option_types_a_letter`): said by `note_option_letter` before the window's keys are asked, and
+    /// read by the handlers of the three keys that Option makes in the Thread (`option_letter_pressed`).
+    static OPTION_LETTER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Notes what a press is, before the keys of the window are asked: every press says it afresh, so that what an earlier one was is never taken for this one's.
+pub(super) fn note_option_letter(keys: &Keystroke) {
+    OPTION_LETTER.with(|noted| noted.set(option_types_a_letter(keys)));
+}
+
+/// Whether the key that is being dealt with is a press that types a letter under Option and no chord of the Thread. An action that a mouse asked for (the palette's row, a menu) is no press.
+pub(super) fn option_letter_pressed(window: &Window) -> bool {
+    window.last_input_was_keyboard() && OPTION_LETTER.with(Cell::get)
+}
+
 /// The row of the question that waits which a press picks from the field (`Control-1` to `Control-9`, and `Option-1` to `Option-9` where Option is held alone): the key is one digit with Control or Alt
 /// held and neither Command nor Shift. The AltGr key of a PC keyboard is no part of it: the digit key under it types `{`, `[`, `]` or `#` on the layouts that have those there (`altgr_types`).
 pub(super) fn picks_row(pc: bool, keys: &Keystroke) -> Option<usize> {
@@ -174,5 +213,48 @@ mod tests {
         assert_eq!(at(&unknown), Some("low".to_string()), "where the agent has not said which is in use, the first");
         assert_eq!(at(&[level("low", true)]), None, "one level is nothing to go to");
         assert_eq!(at(&[]), None, "no levels, no change");
+    }
+
+    #[test]
+    fn option_with_a_key_that_types_a_latin_letter_of_the_layout_is_the_letter_and_no_chord() {
+        // What the keyboards that a Mac ships type on the three keys, read from the layouts with Option held alone, told as a Mac tells a press: the key by the character of its place on the
+        // keyboard, and what the layout types in `key_char`.
+        for (typed, layout) in [
+            ("alt-o->ó", "Irish, Maltese, Polish Pro"),
+            ("alt-o->œ", "French, Belgian, Swedish"),
+            ("alt-o->ō", "Māori, Hawaiian, Latvian"),
+            ("alt-o->ö", "Turkish QWERTY"),
+            ("alt-o->ô", "Welsh"),
+            ("alt-o->ọ", "Yoruba, Igbo"),
+            ("alt-t->þ", "US Extended, Sami, Welsh"),
+            ("alt-t->ŧ", "Croatian PC, Sami"),
+            ("alt-p->þ", "Brazilian ABNT2, Croatian PC"),
+            ("alt-p->Ļ", "Hungarian"),
+        ] {
+            assert!(option_types_a_letter(&keys(typed)), "{typed} ({layout}) is a letter");
+        }
+        // What leaves the keys the keys: the three signs of a US keyboard (and of the many that follow it), a sign, a letter of another alphabet, no text at all, and any other modifier.
+        for (typed, why) in [
+            ("alt-o->ø", "the US Option-O"),
+            ("alt-p->π", "the US Option-P"),
+            ("alt-t->†", "the US Option-T"),
+            ("alt-o->ў", "a Russian keyboard"),
+            ("alt-p->‘", "a Russian keyboard"),
+            ("alt-t->ё", "a Ukrainian PC keyboard"),
+            ("alt-o->£", "a Polish keyboard"),
+            ("alt-t->₺", "a Turkish keyboard"),
+            ("alt-o->×", "a sign of the Latin-1 block"),
+            ("alt-o->o", "the key's own letter: Korean, Japanese, Bulgarian, Serbian"),
+            ("alt-t->T", "the key's own letter, as a capital"),
+            ("alt-o", "a press that types nothing (a script's, or a PC's)"),
+            ("alt-o->ab", "more than one character"),
+            ("alt-shift-o->ó", "Shift is another key"),
+            ("ctrl-alt-o->ó", "the AltGr of a PC, or Control with Option"),
+            ("cmd-alt-o->ó", "Command is a chord"),
+            ("alt-l->ó", "a key that is none of the three"),
+            ("o->ó", "Option is not held"),
+        ] {
+            assert!(!option_types_a_letter(&keys(typed)), "{typed} ({why}) leaves the chord");
+        }
     }
 }

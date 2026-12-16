@@ -9,7 +9,7 @@ use super::*;
 use crate::testkit::chat_options::fixtures;
 
 /// What a session of Claude says of its models and how much it thinks, with `model` and `effort` on.
-fn claude_with(model: &str, effort: &str) -> Event {
+pub(super) fn claude_with(model: &str, effort: &str) -> Event {
     Event::Settings {
         items: vec![
             slash_setting("model", "Model", "model", model, &[("sonnet", "Claude Sonnet 4.5"), ("opus", "Claude Opus 4.1"), ("haiku", "Claude Haiku 4.5")]),
@@ -19,7 +19,7 @@ fn claude_with(model: &str, effort: &str) -> Event {
 }
 
 /// The real payload of Codex (its Fast mode is a boolean) with Fast mode `on` or not, as the agent says it.
-fn codex_with_fast(on: bool) -> Vec<Event> {
+pub(super) fn codex_with_fast(on: bool) -> Vec<Event> {
     let mut said = fixtures::codex_new();
     said["configOptions"][4]["currentValue"] = serde_json::json!(on);
     let hello = Event::Hello { who: "Codex".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };

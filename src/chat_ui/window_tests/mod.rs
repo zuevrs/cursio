@@ -1063,3 +1063,5 @@ mod restart_agent;
 mod photos_as_pictures;
 // The card that sticks to the top of the Thread and the end of the answer stay as they are in every frame while the list is walked, opened and shut, and while an answer streams (scenes read by the detector of flashes).
 mod pin_scenes;
+// Option and a key that makes a letter of the layout (the `ó` of Option-O on an Irish keyboard) is the letter in the field, and the keys of the Thread that Option makes keep the signs of a US keyboard (`option_letters.rs`).
+mod option_letters;

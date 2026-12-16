@@ -2413,6 +2413,8 @@ impl ChatView {
                     }
                 })
             },
+            // Option and a key that types a letter of the layout is the letter and not one of the Thread's keys (`field_keys::option_types_a_letter`): each press is told so before the keys are asked.
+            cx.intercept_keystrokes(|event, _, _| field_keys::note_option_letter(&event.keystroke)),
             // A window that is covered or minimised is paced for nobody: the answer that is being written lets go of its pace (`reveal`).
             {
                 let this = cx.weak_entity();
