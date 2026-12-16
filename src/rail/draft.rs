@@ -15,6 +15,12 @@
 //!
 //! What this cannot tell: a pane number that a server that was started again gives to another agent, with no session said by either. The reply that was
 //! begun for the first would then be offered to the second. A Thread that tells its session (every Thread does, once it has begun) closes this.
+//!
+//! HOW A CARD USES IT, in the order it happens: when the card turns, its field is read into a `Reply` (the words and the caret) before anything changes the
+//! field, and `turn` says what the field is to hold; when the roster is read again `sweep` is told who is on the rail; when a reply is sent the field is empty
+//! and `keep` lets go of it. The field is the reply's and nothing else: while it asks for a person's own answer to a question, or the card shows no field at
+//! all (an approval is waiting), the card is none, both as `from` and as `to`, so that a reply is never shown as the answer to a question and an answer is
+//! never kept as a reply.
 
 use super::Agent;
 use crate::graphemes;
