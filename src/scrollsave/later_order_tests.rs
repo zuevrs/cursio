@@ -120,6 +120,9 @@ fn the_same_asks_for_the_same_keys_in_two_folders_are_two_drafts() {
     let (here, there) = (kit::folder("draft-order-here"), kit::folder("draft-order-there"));
     let one = keys(&["chat-pane::43"]);
     let gate = later::hold_back();
+    // The writer takes this ask first and waits at the gate with it, so that the two after it are both still waiting when the second is asked.
+    write_draft_later(here.clone(), keys(&["chat-pane::56"]), "held at the gate".into());
+    std::thread::sleep(Duration::from_millis(40));
     write_draft_later(here.clone(), one.clone(), "words kept here".into());
     write_draft_later(there.clone(), one.clone(), "words kept there".into());
     drop(gate);
@@ -127,6 +130,26 @@ fn the_same_asks_for_the_same_keys_in_two_folders_are_two_drafts() {
     assert_eq!(read_draft_in(&there, &one).as_deref(), Some("words kept there"));
     let _ = fs::remove_dir_all(&here);
     let _ = fs::remove_dir_all(&there);
+}
+
+#[test]
+fn asks_for_keys_that_share_a_file_are_written_in_the_order_they_were_made() {
+    let state = kit::folder("draft-order-shared");
+    // A Thread asks by its pane while its session is not known, and by the session and the pane once it is: the file of the pane is the one that both ask for, and the later ask is the one that stays.
+    let (pane, both) = (keys(&["chat-pane::54"]), keys(&["chat-session::s-54", "chat-pane::54"]));
+    let gate = later::hold_back();
+    // The writer takes this ask first and waits at the gate with it, so that the two after it are both still waiting.
+    write_draft_later(state.clone(), keys(&["chat-pane::55"]), "held at the gate".into());
+    std::thread::sleep(Duration::from_millis(40));
+    write_chat_draft_later(state.clone(), pane.clone(), words_only("typed before the session was known"));
+    write_chat_draft_later(state.clone(), both.clone(), with_a_file("typed once the session was known"));
+    drop(gate);
+    assert_eq!(read_chat_draft_in(&state, &pane), Some(with_a_file("typed once the session was known")), "the file of the pane has what was asked last");
+    let last = structured(r#"{"text":"typed once the session was known","files":["/tmp/a.rs"]}"#);
+    for key in &both {
+        assert_eq!(on_disk(&state, key), Some(last.clone()), "under {key}");
+    }
+    let _ = fs::remove_dir_all(&state);
 }
 
 #[test]
