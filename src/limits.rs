@@ -47,9 +47,9 @@ const LISTED: usize = 24;
 /// kept, both in the `usage` folder of Cursio's data.
 const CLAUDE_FILE: &str = "claude-limits.json";
 pub const ORIGINAL_FILE: &str = "claude-statusline-original.json";
-/// What the shared file says whose reading it holds when a status line ran on no account of the store: the person's own login. No profile can be named so (`accounts::valid_profile_name` takes letters,
-/// digits, `-`, `_` and `.` alone), so the reading of the own login is told apart from that of every account.
-const OWN_LOGIN: &str = "(own login)";
+/// What the shared file says whose reading it holds when a status line, or a Thread's engine, ran on no account of the store: the person's own login. No profile can be named so (`accounts::valid_profile_name`
+/// takes letters, digits, `-`, `_` and `.` alone), so the reading of the own login is told apart from that of every account.
+pub(crate) const OWN_LOGIN: &str = "(own login)";
 /// What the status line of the user is told in its environment, to be known for one that Cursio's runs.
 const INSIDE: &str = "CURSIO_STATUSLINE";
 
@@ -482,11 +482,13 @@ pub fn usage_dir_in(data: &Path) -> PathBuf {
 }
 
 /// What was told last, from a file that `cursio statusline` wrote: with a window that has reset left out.
+#[cfg(test)]
 fn read_saved(path: &Path) -> Option<Limits> {
     read_saved_of(path).map(|(limits, _)| limits)
 }
 
-/// The same, and whose it is where the file says (`save_claude_as`): the name of the profile's folder, none for a file that does not say (the person's own login, or a file that an older Cursio wrote).
+/// The same, and whose it is where the file says (`save_claude_as`): the name of the profile's folder, `OWN_LOGIN` for the person's own login, none for a file that does not say (a reading of a writer that
+/// could not say whose it was, or a file that an older Cursio wrote).
 fn read_saved_of(path: &Path) -> Option<(Limits, Option<String>)> {
     let text = fs::read_to_string(path).ok()?;
     let account = serde_json::from_str::<Value>(&text).ok().and_then(|root| root.get("account").and_then(Value::as_str).map(str::to_string));
@@ -539,30 +541,41 @@ pub(crate) fn write_private(target: &Path, text: &str) -> std::io::Result<()> {
 
 /// What was told last in the `usage` folder `usage`, without a window that has reset: what `read` says of Claude Code.
 pub(crate) fn read_claude(usage: &Path, now: i64) -> Option<Limits> {
-    read_saved(&usage.join(CLAUDE_FILE)).and_then(|limits| limits.live(now))
+    read_claude_of(usage, now).map(|(limits, _)| limits)
 }
 
-/// Keeps what Claude Code told, with what was known, for a writer that does not say whose it is (`save_claude_as`): a folder that is one account's alone, or a Thread's engine, which does not know.
+/// What `read_claude` says, and whose reading it is where the file says: the name of the profile of the store, `OWN_LOGIN` for the person's own login, none for a reading of a writer that could
+/// not say (`save_claude_as`). It is the one place that tells a place that draws the reading whether the login it was told of is the one that place is about.
+pub(crate) fn read_claude_of(usage: &Path, now: i64) -> Option<(Limits, Option<String>)> {
+    let (told, whose) = read_saved_of(&usage.join(CLAUDE_FILE))?;
+    Some((told.live(now)?, whose))
+}
+
+/// Keeps what Claude Code told, with what was known, for a writer that does not say whose it is (`save_claude_as`): an agent that Cursio does not look at the account of (the person set it in the
+/// environment themselves), and the account's own folder, which is one account's by where it is.
 pub(crate) fn save_claude(usage: &Path, told: &Limits, now: i64) -> std::io::Result<()> {
     save_claude_as(usage, told, None, now)
 }
 
 /// Keeps what Claude Code told, with what was known of the same account. `account` is the name of the profile's folder that Claude Code ran on (`OWN_LOGIN` for one that ran on none: the status line says so),
-/// none where the writer does not say (a Thread's engine). What the file holds of ANOTHER account is not merged: two accounts have windows that begin and end at their own times, and the merge (the later window
-/// stays, and so does a window that this reading left out) would give one account the other's 5 hours or week, so the reading of the account that told last takes the file whole. A writer that does
-/// not say whose it is, and a file that does not say, are taken for each other, as they were before accounts were told apart: only two writers that name two accounts are kept apart.
+/// none where the writer does not say. What the file holds of ANOTHER account is not merged: two accounts have windows that begin and end at their own times, and the merge (the later window
+/// stays, and so does a window that this reading left out) would give one account the other's 5 hours or week, so the reading of the account that told last takes the file whole. A writer that does not say
+/// whose it is is neither the same account nor another: it adds to a file that does not say whose it holds, as before accounts were told apart, and it leaves a file that names an account to that account,
+/// since what it tells may be any login's and would be put in the windows of one that it is not. Only where nothing is live in such a file (every window it told is past its reset) is there no reading
+/// left for it to spoil, and the unnamed reading takes the file, which then says nobody's.
 pub(crate) fn save_claude_as(usage: &Path, told: &Limits, account: Option<&str>, now: i64) -> std::io::Result<()> {
     let target = usage.join(CLAUDE_FILE);
     let (kept, whose) = match read_saved_of(&target) {
-        Some((old, held)) if held.is_none() || account.is_none() || held.as_deref() == account => (merge(&old, told.clone(), now), account.map(str::to_string).or(held)),
+        Some((old, held)) if held.is_none() || held.as_deref() == account => (merge(&old, told.clone(), now), account.map(str::to_string).or(held)),
+        Some((old, Some(_))) if account.is_none() && old.live(now).is_some() => return Ok(()),
         _ => (told.clone(), account.map(str::to_string)),
     };
     write_private(&target, &saved_text(&kept, whose.as_deref()))
 }
 
 /// Keeps what Claude Code told as the reading of the login it ran on: `account` is the folder of the profile of the store that it ran on (the file says the folder's name), none for one that ran on no
-/// profile, the person's own login (it says `OWN_LOGIN`). A writer that knows where Claude Code ran (the status line, a Thread's engine with `account_folder`) comes through here; one that does not,
-/// through `save_claude`.
+/// profile, the person's own login (it says `OWN_LOGIN`). A writer that knows where Claude Code ran (the status line, a Thread's engine with the folder it was begun on) comes through here; one that does
+/// not, through `save_claude`.
 pub(crate) fn save_claude_on(usage: &Path, told: &Limits, account: Option<&Path>, now: i64) -> std::io::Result<()> {
     let whose = account.and_then(|dir| dir.file_name()).and_then(|name| name.to_str()).unwrap_or(OWN_LOGIN);
     save_claude_as(usage, told, Some(whose), now)

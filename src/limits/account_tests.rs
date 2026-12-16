@@ -82,9 +82,10 @@ fn a_writer_that_says_no_account_and_a_file_that_says_none_are_taken_for_each_ot
     save_claude_as(&usage, &five(35.0, NOW + 9), Some("work"), NOW + 9).unwrap();
     assert_eq!(chip(&usage, NOW + 9), Some((window(35.0, 2 * 3600), window(40.0, THREE_DAYS))));
     assert_eq!(label(&usage), Some(json!("work")));
-    // A writer that does not say whose it is (a Thread keeps what it is told in its account's own folder as well) adds its window and does not take the name away.
+    // MENDED to the new fact (it said that the window of a writer that does not say whose it is was added to the file of `work`): what it tells may be any login's, so a file that names an account is that
+    // account's alone, and the week of the one that cannot say is not put in `work`'s windows. The name stays, and so do the windows as they were (`save_claude_as`).
     save_claude(&usage, &week(45.0, NOW + 12), NOW + 12).unwrap();
-    assert_eq!(chip(&usage, NOW + 12), Some((window(35.0, 2 * 3600), window(45.0, THREE_DAYS))));
+    assert_eq!(chip(&usage, NOW + 12), Some((window(35.0, 2 * 3600), window(40.0, THREE_DAYS))));
     assert_eq!(label(&usage), Some(json!("work")));
     // Another account that names itself takes the file whole, and the file says its name.
     save_claude_as(&usage, &week(7.0, NOW + 15), Some("team"), NOW + 15).unwrap();
@@ -155,13 +156,57 @@ fn a_status_line_run_on_an_account_says_whose_reading_it_keeps_and_the_accounts_
     // A status line on no profile of the store is the person's own login, and the file says so: it takes the file whole from the account that told before it, and no window of that account's stays.
     let _ = statusline(report(1.0, Some(61.0)).as_bytes(), &usage, None, NOW + 120);
     assert_eq!(chip(&usage, NOW + 120), Some((window(1.0, 2 * 3600), window(61.0, THREE_DAYS))));
-    // The own login puts its readings together as an account does (the same window keeps the larger figure), and a writer that names no account, a Thread's engine, joins what the file has.
+    // The own login puts its readings together as an account does (the same window keeps the larger figure).
     let _ = statusline(report(5.0, None).as_bytes(), &usage, None, NOW + 180);
     assert_eq!(chip(&usage, NOW + 180), Some((window(5.0, 2 * 3600), window(61.0, THREE_DAYS))));
+    // MENDED to the new fact (it said that a writer that names no account joined what the file has, and the week became 70): a file that says it is the own login's is as named as an account's, and what a
+    // writer that cannot say whose it is tells may be another login's, so the file stays as the own login left it (`save_claude_as`).
     save_claude(&usage, &week(70.0, NOW + 200), NOW + 200).unwrap();
-    assert_eq!(chip(&usage, NOW + 200), Some((window(5.0, 2 * 3600), window(70.0, THREE_DAYS))));
+    assert_eq!(chip(&usage, NOW + 200), Some((window(5.0, 2 * 3600), window(61.0, THREE_DAYS))));
     // And an account that tells after it takes the file whole again.
     let _ = statusline(report(2.0, None).as_bytes(), &usage, Some(spare.dir.as_path()), NOW + 240);
     assert_eq!(chip(&usage, NOW + 240), Some((window(2.0, 2 * 3600), None)));
     let _ = fs::remove_dir_all(&store);
+}
+
+/// What the file says whose reading it is, as it stands in the file: the name, and none where it says nobody's.
+fn named(usage: &Path) -> Option<String> {
+    read_saved_of(&usage.join(CLAUDE_FILE)).and_then(|(_, account)| account)
+}
+
+#[test]
+fn a_writer_that_cannot_say_whose_reading_it_tells_leaves_the_reading_of_a_named_login_as_it_is() {
+    let usage = folder("unnamed");
+    save_claude_as(&usage, &both(30.0, 40.0, NOW), Some("work"), NOW).unwrap();
+    let kept = fs::read_to_string(usage.join(CLAUDE_FILE)).unwrap();
+    // It tells a later 5 hours (which the merge would have taken in place of `work`'s) and a lower week: they are not `work`'s, whoever's they are.
+    let other = Limits { five_hour: Some(Window { used: 90.0, resets_at: NOW + 4 * 3600 }), week: window(2.0, THREE_DAYS), month: None, seen_at: NOW + 5, plan: None };
+    save_claude(&usage, &other, NOW + 5).unwrap();
+    assert_eq!(fs::read_to_string(usage.join(CLAUDE_FILE)).unwrap(), kept, "not a byte of the file moved");
+    assert_eq!(chip(&usage, NOW + 5), Some((window(30.0, 2 * 3600), window(40.0, THREE_DAYS))));
+    assert_eq!(named(&usage), Some("work".to_string()));
+    // The person's own login is a login that names itself, and it is left as much alone as an account is.
+    save_claude_on(&usage, &five(10.0, NOW + 10), None, NOW + 10).unwrap();
+    assert_eq!((named(&usage).as_deref(), chip(&usage, NOW + 10)), (Some(OWN_LOGIN), Some((window(10.0, 2 * 3600), None))));
+    save_claude(&usage, &week(99.0, NOW + 20), NOW + 20).unwrap();
+    assert_eq!(chip(&usage, NOW + 20), Some((window(10.0, 2 * 3600), None)), "the week of one that cannot say is not the own login's");
+    let _ = fs::remove_dir_all(&usage);
+}
+
+#[test]
+fn a_writer_that_cannot_say_whose_reading_it_tells_takes_a_file_of_which_nothing_is_live_and_the_file_says_nobodys() {
+    let usage = folder("unnamed-over");
+    save_claude_as(&usage, &five(10.0, NOW), Some("work"), NOW).unwrap();
+    // The 5 hours that the file holds are over: no reading of `work` is left to spoil, and a name that holds nothing is no reason to throw away what an agent tells.
+    let later = NOW + 2 * 3600 + 1;
+    assert_eq!(chip(&usage, later), None);
+    save_claude(&usage, &week(3.0, later), later).unwrap();
+    assert_eq!(chip(&usage, later), Some((None, window(3.0, THREE_DAYS))));
+    assert_eq!(named(&usage), None);
+    // From then on it is what it was before accounts were told apart: what cannot say joins it, and the first login that names itself takes it up.
+    save_claude(&usage, &week(4.0, later + 5), later + 5).unwrap();
+    assert_eq!(chip(&usage, later + 5), Some((None, window(4.0, THREE_DAYS))));
+    save_claude_as(&usage, &week(2.0, later + 9), Some("team"), later + 9).unwrap();
+    assert_eq!((named(&usage), chip(&usage, later + 9)), (Some("team".to_string()), Some((None, window(4.0, THREE_DAYS)))));
+    let _ = fs::remove_dir_all(&usage);
 }

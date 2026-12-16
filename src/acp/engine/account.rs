@@ -66,6 +66,30 @@ impl Engine {
         self.account.as_ref()?.began_with.clone()
     }
 
+    /// Keeps what the agent told of the person's allowance (`learn_allowance`) as the reading of the login that told it: the one the process was BEGUN with (`began_with`), which is not the one that
+    /// the store says is in use now when the person moved it since (the process goes on with its own until a turn begins it again), and which is the person's own login (`limits::OWN_LOGIN`) where
+    /// the process began with no account. It is kept in the file that the chip reads, which says whose it is (`limits::save_claude_on`), and in the folder of that account, which the page of the accounts
+    /// reads. An agent that is not looked at (`watch_account` was not told) has no login to name: its reading is kept without a name and joins only what the file does not name (`limits::save_claude_as`).
+    ///
+    /// Nothing is kept while the agent is being begun again for another account (`switching`): the process that told is on its way out, and what it says reaches this engine before and after the new one
+    /// is begun, at a time when the account in use here is already the new one's. Which login told it can no longer be said, so it is let go of, and what was kept before stays as it was.
+    pub(super) fn keep_allowance(&self, told: &crate::limits::Limits, now: i64) {
+        if self.switching.is_some() {
+            return;
+        }
+        if let Some(folder) = self.account_folder() {
+            let _ = crate::limits::save_claude(&folder, told, now);
+        }
+        let Some(data) = crate::thread_usage::state_dir() else {
+            return;
+        };
+        let usage = crate::limits::usage_dir_in(&data);
+        let _ = match &self.account {
+            Some(watch) => crate::limits::save_claude_on(&usage, told, watch.began_with.as_deref(), now),
+            None => crate::limits::save_claude(&usage, told, now),
+        };
+    }
+
     /// Where the profiles are that the engine looks at: the folder it was told (`watch_account`), and for an agent that is not looked at, the person's own.
     pub(super) fn accounts_base(&self) -> PathBuf {
         self.account.as_ref().map_or_else(crate::accounts::accounts_dir, |watch| watch.base.clone())

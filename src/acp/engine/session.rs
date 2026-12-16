@@ -1815,8 +1815,8 @@ impl Engine {
 
     /// What the agent's own `usage_update` says of the person's allowance (Claude Code's `_meta["_claude/rateLimit"]`, read by its card) is kept in
     /// the file that `cursio statusline` keeps, which the chip over the field reads every minute: a Thread shows the 5-hour window and the week of a
-    /// subscriber with no hook installed (`fix185` t3, b742). What a loaded session tells again is the past and is not kept, and a run that has no
-    /// folder of its own for what it learns (`thread_usage::state_dir`, none in a test that did not make one) keeps nothing.
+    /// subscriber with no hook installed (`fix185` t3, b742), and the file says whose reading it is (`keep_allowance`). What a loaded session tells again is the past and is not kept, and a
+    /// run that has no folder of its own for what it learns (`thread_usage::state_dir`, none in a test that did not make one) keeps nothing.
     fn learn_allowance(&mut self, update: &Value) {
         if self.is_replaying() {
             return;
@@ -1825,15 +1825,8 @@ impl Engine {
         let Some(told) = self.vendor().and_then(|card| card.acp_quirks.allowance_of(update, now)) else {
             return;
         };
-        // The account that this Thread runs on keeps it in its own folder too, which is where `accounts::list_in` reads the windows of an account: the page of the accounts has a bar for each
-        // account that a Thread has run on, and not only for the one in use. A Thread on no account has no folder of its own to keep it in.
-        if let Some(folder) = self.account_folder() {
-            let _ = crate::limits::save_claude(&folder, &told, now);
-        }
-        let Some(data) = crate::thread_usage::state_dir() else {
-            return;
-        };
-        let _ = crate::limits::save_claude(&crate::limits::usage_dir_in(&data), &told, now);
+        // Kept as the reading of the login that this Thread's process was begun with, in the file that the chip reads and in the folder of that account (`account.rs`).
+        self.keep_allowance(&told, now);
     }
 
     /// The value of a setting is what the agent says now.
