@@ -526,3 +526,40 @@ fn the_removal_of_the_plan_that_was_drawn_as_a_document_ends_its_message() {
     });
     assert_eq!(rows, [ONE.trim_end(), TWO.trim_end()]);
 }
+
+// ---- a card of steps that is drawn after a plan
+
+#[test]
+fn a_card_of_steps_that_is_drawn_after_a_plan_ends_its_message() {
+    let rows = both(|thread| {
+        thread.hears(plan("plan-mode", ONE)).hears(steps("plan", &[("one", "pending")])).hears(plan("plan-mode", TWO));
+    });
+    assert_eq!(rows, [ONE.trim_end(), TWO.trim_end()]);
+}
+
+#[test]
+fn a_card_that_changes_between_two_tellings_of_a_plan_ends_its_message_and_one_that_does_not_change_ends_nothing() {
+    let list = [("one", "pending")];
+    let rows = both(|thread| {
+        thread.hears(steps("plan", &list)).hears(plan("plan-mode", ONE)).hears(steps("plan", &[("one", "in_progress")])).hears(plan("plan-mode", TWO));
+    });
+    assert_eq!(rows, [ONE.trim_end(), TWO.trim_end()]);
+    let rows = both(|thread| {
+        thread.hears(steps("plan", &list)).hears(plan("plan-mode", ONE)).hears(steps("plan", &list)).hears(plan("plan-mode", TWO));
+    });
+    assert_eq!(rows, [TWO.trim_end()]);
+    // The list of a helper is never drawn, so it is no card to end the message.
+    let rows = both(|thread| {
+        thread.hears(plan("plan-mode", ONE)).hears(steps("plan:toolu_1", &list)).hears(plan("plan-mode", TWO));
+    });
+    assert_eq!(rows, [TWO.trim_end()]);
+}
+
+#[test]
+fn a_plan_that_takes_the_card_of_its_id_away_is_told_whole() {
+    let list = [("one", "pending")];
+    let rows = both(|thread| {
+        thread.hears(steps("p", &list)).hears(plan("p", ONE)).hears(steps("p", &list)).hears(plan("p", TWO));
+    });
+    assert_eq!(rows, [ONE.trim_end(), TWO.trim_end()]);
+}

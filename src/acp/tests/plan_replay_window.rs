@@ -83,3 +83,8 @@ fn the_removal_of_a_helpers_list_leaves_the_message_of_a_plan_whole_in_both() {
 fn a_removal_that_the_window_is_told_of_ends_the_message_of_a_plan_in_both() {
     leaves(&[plan("p", ONE), removed("nobody"), plan("p", TWO)], &[ONE.trim_end(), TWO.trim_end()]);
 }
+
+#[test]
+fn a_card_of_steps_between_two_tellings_of_a_plan_ends_its_message_in_both() {
+    leaves(&[plan("plan-mode", ONE), card("plan"), plan("plan-mode", TWO)], &[ONE.trim_end(), TWO.trim_end()]);
+}

@@ -134,13 +134,19 @@ impl Transcript {
         let Some(plan) = update.get("plan").filter(|plan| plan.is_object()) else {
             // The older shape (omp's): the entries beside the kind of the update, if it has any. One that has neither is no plan, and says nothing of
             // the steps that the Thread has.
-            return if update.get("entries").is_some() || dialect::steps_of(update).is_some() { self.steps_update(update) } else { Vec::new() };
+            return if update.get("entries").is_some() || dialect::steps_of(update).is_some() {
+                let steps = self.steps_update(update);
+                self.drawn(steps)
+            } else {
+                Vec::new()
+            };
         };
         match text(plan, "type") {
             // A document REPLACES the plan that has its id, even though its kind is not the kind of the plan before it (ACP, SDK 2.12.0): a checklist that comes again as
             // a document loses its card of steps, whether or not the document has words to draw.
             Some("markdown") => {
-                let mut draws = self.replaced_list(text(plan, "planId"));
+                let replaced = self.replaced_list(text(plan, "planId"));
+                let mut draws = self.drawn(replaced);
                 draws.extend(self.document(plan));
                 draws
             }
@@ -148,12 +154,24 @@ impl Transcript {
             Some("items") if is_helpers_plan(text(plan, "planId")) => Vec::new(),
             Some("items") => {
                 self.list_id = text(plan, "planId").map(str::to_string);
-                self.steps_update(plan)
+                let steps = self.steps_update(plan);
+                self.drawn(steps)
             }
             // A plan of a kind that is not read (one that nobody here knows yet) replaces the plan that has its id all the same.
-            Some(_) => self.replaced_list(text(plan, "planId")),
+            Some(_) => {
+                let replaced = self.replaced_list(text(plan, "planId"));
+                self.drawn(replaced)
+            }
             _ => Vec::new(),
         }
+    }
+
+    /// What an update drew, handed on: a card of steps that was drawn or taken away is a thing drawn after the words of a plan, and ends their row.
+    fn drawn(&mut self, draws: Vec<Draw>) -> Vec<Draw> {
+        if !draws.is_empty() {
+            self.document.close();
+        }
+        draws
     }
 
     /// The steps that were drawn for the plan with this id are not the plan any more: another kind of plan replaced it (ACP: the plan of an update replaces the whole plan with
