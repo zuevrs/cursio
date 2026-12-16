@@ -2,8 +2,14 @@
 //! card gives way to what comes (`phase`). The rule is data, with no window and no clock of its own: the host tells it the time and the tile the pointer
 //! is on, the card's view tells it how long a hand-over has gone, and each draws what it answers. Where motion is not wanted (Reduce motion, a scripted
 //! run) none of it is asked, and the card goes in one frame as it always did.
+//!
+//! `transfer` is the other hand-over of a card: the words a person has typed in it, on their way to the composer of the Thread (`rail::draft` keeps them).
 
 use std::time::Duration;
+
+// Built for the tests alone until a card calls it, as `rail::draft` is: both lose the `cfg(test)` together.
+#[cfg(test)]
+pub mod transfer;
 
 /// How long the pointer has to stay on a tile before the card that is open goes to it, in milliseconds. A hand that goes along the column crosses a tile (about 30
 /// points) in less than this at a walk, so the cards of the tiles it passes over are not drawn one after another, each gone before it was read.
