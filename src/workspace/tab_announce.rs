@@ -42,6 +42,8 @@ impl Announcing {
         if self.told.get(&pane).is_some_and(|(was, at)| was == line && now.saturating_sub(*at) < ONCE_IN) {
             return None;
         }
+        // A line told longer ago than `ONCE_IN` stops nothing, so it is not kept: what a pane that has been closed told does not stay for as long as the window does.
+        self.told.retain(|_, (_, at)| now.saturating_sub(*at) < ONCE_IN);
         self.told.insert(pane, (line.to_string(), now));
         self.count += 1;
         self.shown.retain(|told| told.tab != tab);
@@ -163,5 +165,17 @@ mod tests {
         assert!(said.of(4).is_some(), "and the second is up until its own end");
         said.clear();
         assert!(said.of(4).is_none(), "the switch turned off lets go of every line");
+    }
+
+    #[test]
+    fn what_panes_told_long_ago_is_not_kept_and_what_was_told_just_now_still_stops_a_repeat() {
+        let mut said = Announcing::default();
+        for pane in 1..=40u32 {
+            said.begin(u64::from(pane), pane, "Needs you: Which branch?", at(u64::from(pane) * 60)).expect("each pane comes a minute after the one before");
+        }
+        assert_eq!(said.told.len(), 1, "the panes that told a minute ago and before are not remembered one by one: a closed pane leaves nothing here");
+        assert!(said.begin(40, 40, "Needs you: Which branch?", at(40 * 60 + 5)).is_none(), "the one that was told just now still stops its own repeat");
+        assert!(said.begin(41, 41, "Needs you: Which branch?", at(40 * 60 + 6)).is_some(), "and another pane that says the same line is another record");
+        assert_eq!(said.told.len(), 2, "both are fresh, so both are kept");
     }
 }
