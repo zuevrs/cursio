@@ -39,6 +39,7 @@ fn new_york() -> Zone {
 const UTC: &str = "tz = \"UTC\"";
 
 /// An entry as the config keeps it; `more` is lines that are added to its table. Its time is in single quotes, so that the quotes of an event's own are left alone.
+/// Its name is at most 20 characters, as the config has it (a name is the front of the names of its panes): a longer one is a problem of the config, which fails here.
 fn entry(name: &str, when: &str, more: &str) -> ScheduleConfig {
     let text = format!("[[schedule]]\nname = \"{name}\"\nwhen = '{when}'\ncommand = \"./run.sh\"\nproject = \"/tmp\"\n{more}\n");
     let config = Config::parse(&text).unwrap();
@@ -134,7 +135,7 @@ fn the_time_that_the_clocks_say_twice_is_told_at_its_first_hour_only() {
     // From inside the second hour the first has gone by, and that night is not told again.
     assert_eq!(told(&daily, &[], est(11, 1, 1, 10)), [est(11, 2, 1, 30), est(11, 3, 1, 30), est(11, 4, 1, 30)]);
     // An hourly one goes through the night, and the hour that is said twice counts once.
-    let hourly = entry("preview-repeat-hourly", "0 * * * *", "");
+    let hourly = entry("preview-repeat-hour", "0 * * * *", "");
     assert_eq!(told(&hourly, &[], edt(11, 1, 0, 30)), [edt(11, 1, 1, 0), est(11, 1, 2, 0), est(11, 1, 3, 0)]);
 }
 
