@@ -1142,6 +1142,17 @@ struct Said {
 fn run(rest: &[String]) -> Result<(Said, bool), String> {
     let Some((verb, rest)) = rest.split_first() else { return Err("cursio project: what is to be done? (root, files, read, thread, notes or services)".to_string()) };
     let args = crate::control::Args::read(rest, &["--json"], &["--pane", "--find", "--limit", "--from", "--to", "--tail"])?;
+    // A word that a verb does not take was dropped, and the verb answered as if it had not been typed: `services api` listed every service, and `files --find x src` searched
+    // the whole project and said nothing of `src`.
+    if let Some(extra) = args.words.first() {
+        match verb.as_str() {
+            "root" | "services" | "procs" => return Err(format!("cursio project {verb} takes no word, and {extra} is not wanted here")),
+            "files" | "ls" if args.option(&["--find"]).is_some() => {
+                return Err(format!("--find looks in the whole project, so a folder ({extra}) is not wanted with it: leave out one or the other"));
+            }
+            _ => {}
+        }
+    }
     let root = root_for(args.option(&["--pane"]))?;
     let said = match verb.as_str() {
         "root" => Said { json: json!({"ok": true, "root": root.to_string_lossy()}), text: format!("{}\n", root.display()) },
@@ -1298,6 +1309,8 @@ mod hostile_sixth_tests;
 mod not_text_folder_tests;
 #[cfg(test)]
 mod folder_gone_tests;
+#[cfg(test)]
+mod surplus_words_tests;
 #[cfg(all(test, windows))]
 mod junction_tests;
 #[cfg(test)]
