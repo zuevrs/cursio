@@ -186,6 +186,8 @@ pub struct VoiceState {
     pub said: Vec<(SpeechId, String, String)>,
     pub stopped: Vec<SpeechId>,
     pub ended: Vec<(SpeechId, Spoke)>,
+    /// How many times the voice was told that a conversation begins.
+    pub prepared: u32,
     live: Option<SpeechId>,
 }
 
@@ -198,6 +200,10 @@ impl VoiceState {
 pub struct FakeVoice(pub Rc<RefCell<VoiceState>>);
 
 impl Speaker for FakeVoice {
+    fn prepare(&mut self) {
+        self.0.borrow_mut().prepared += 1;
+    }
+
     fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice> {
         let mut state = self.0.borrow_mut();
         if let Some(why) = state.refuse.clone() {

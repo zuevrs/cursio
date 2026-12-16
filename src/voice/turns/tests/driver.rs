@@ -376,6 +376,17 @@ fn a_conversation_is_only_begun_for_the_thread_that_was_asked_for() {
 }
 
 #[test]
+fn the_voice_is_set_up_when_a_conversation_begins_and_not_when_one_is_refused() {
+    let mut rig = Rig::new(Agent::Claude, Config::default());
+    assert_eq!(rig.voice.borrow().prepared, 1, "once, ahead of the first reply");
+    let other = Look { binding: Some(Binding { thread: 8, ..binding(Agent::Claude) }), facts: Facts::open() };
+    assert_eq!(rig.turns.start(binding(Agent::Claude), Config::default(), other, rig.at(1)), Err(Refused::Target));
+    assert_eq!(rig.voice.borrow().prepared, 1, "a conversation that was not begun sets nothing up");
+    rig.turns.start(binding(Agent::Claude), Config::default(), open_look(Agent::Claude), rig.at(2)).unwrap();
+    assert_eq!(rig.voice.borrow().prepared, 2, "each conversation that is begun");
+}
+
+#[test]
 fn the_end_lets_go_of_the_microphone_the_voice_and_the_wait() {
     let mut rig = Rig::new(Agent::Claude, Config::default());
     let sent = talk(&mut rig, "Fix the parser.");

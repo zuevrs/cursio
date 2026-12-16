@@ -37,6 +37,8 @@ pub trait Microphone {
 
 /// What says a reply aloud.
 pub trait Speaker {
+    /// A conversation begins: what the voice has to set up before its first reply is set up now, off the way of that reply.
+    fn prepare(&mut self) {}
     /// Begins to say `text`. `language` is the person's own language as a tie-breaker for a text that does not show its own; the voice follows the
     /// text. Fails where there is no voice that could say it, and then nothing is said.
     fn speak(&mut self, id: SpeechId, text: &str, language: &str) -> Result<(), NoVoice>;

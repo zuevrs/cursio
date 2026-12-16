@@ -56,7 +56,7 @@ impl Turns {
 
     /// A conversation by the system's own microphone and recognizer, and, where the build has one, its voice.
     pub fn system() -> Turns {
-        Turns::new(Box::new(super::mic::SenseMic::system()), super::voice_out())
+        Turns::new(Box::new(super::mic::SenseMic::system()), super::speak::system())
     }
 
     /// A conversation with no voice: replies are shown and not read.
@@ -80,6 +80,7 @@ impl Turns {
         let mut machine = Machine::new(call, binding, config, now);
         let _ = machine.step(Input::Look(look), now);
         self.machine = Some(machine);
+        self.speaker.prepare();
         Ok(call)
     }
 

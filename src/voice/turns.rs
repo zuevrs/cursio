@@ -20,22 +20,26 @@
 //!   is looked at for the voice's own words. Stopping the voice stops the voice and nothing else; the agent is stopped from the Thread.
 //!
 //! How a window uses it is written at `Turns` (`driver`). The order of it, which can be run with no devices and no clock, is `Machine`. The voice
-//! that reads is `voice::speak`, the microphone is the one that dictation has (`mic`).
+//! that reads is the Mac's own (`speak`), the microphone is the one that dictation has (`mic`), and what the system says it can and cannot do with
+//! the person's voice is `limits`.
 
 mod clean;
 mod driver;
 mod echo;
 mod ids;
+mod limits;
 mod machine;
 mod mic;
 mod ports;
 mod reply;
+mod speak;
 mod state;
 mod thread;
 
 pub use clean::{LeftOut, Speakable, speakable};
 pub use driver::{Refused, Submission, Turns};
 pub use ids::{Agent, Binding, Call, CaptureId, SpeechId, TurnId};
+pub use limits::{Limits, Place, recognition};
 pub use machine::{Effect, Input, Machine};
 pub use mic::SenseMic;
 pub use ports::{MicEvent, Microphone, Mute, Speaker};
@@ -44,11 +48,6 @@ pub use state::{
     Config, End, Facts, How, Kept, KeptWhy, Look, Mode, NoVoice, Notice, Pause, Phase, Refusal, Snapshot, Spoke, Submitted, Timing,
 };
 pub use thread::{is_command_like, verdict};
-
-/// What reads a reply aloud in this build: the Mac's own voices where there are some, and nothing where there are not.
-fn voice_out() -> Box<dyn Speaker> {
-    Box::new(Mute)
-}
 
 #[cfg(test)]
 pub(crate) mod tests;
