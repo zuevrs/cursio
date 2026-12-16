@@ -969,6 +969,9 @@ const FRAME_TIP: &str = tr_const!("Point at the screen");
 #[cfg(all(test, feature = "offscreen"))]
 mod amber_wrap_tests;
 
+#[cfg(all(test, feature = "offscreen"))]
+mod paste_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
