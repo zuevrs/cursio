@@ -146,7 +146,7 @@ pub(super) struct Standing {
     pub folder: Option<PathBuf>,
     /// What the agent's card says of a session in another folder; none where no card knows the agent.
     pub way: Option<InAnotherFolder>,
-    /// The line that began the Thread keeps its rows apart (`--held`).
+    /// The line that began the Thread, as it was typed, keeps its rows apart (`--held`); the line kept for later starts cannot say it (`keeps_rows_apart`).
     pub held_apart: bool,
     pub at_work: bool,
     pub asking: bool,
@@ -333,9 +333,11 @@ pub(super) fn line_for_project(chat_command: Option<&str>, who: &str, session: &
     Some(format!("{head}{}", &resumed[at..]))
 }
 
-/// Whether a line that began a Thread keeps its rows apart: it was begun by a return to an agent the Thread had (`return_trip::line_back`).
-pub(super) fn keeps_rows_apart(chat_command: Option<&str>) -> bool {
-    chat_command.is_some_and(|line| line.split(" -- ").next().is_some_and(|head| head.split_whitespace().any(|word| word == "--held")))
+/// Whether the line that BEGAN a Thread keeps its rows apart: it was begun by a return to an agent the Thread had (`return_trip::line_back`), and the window holds every row of the session that the
+/// agent goes back to. Ask it of the line as it was typed (`Terminal::initial_command`) and never of the one kept for later starts (`Terminal::chat_command`): that one has the hold taken out
+/// (`fresh_chat_command`), so that no new start is given it, and it says nothing of how this Thread began. Only the words before the first ` -- ` are Cursio's; those after it are the agent's.
+pub(super) fn keeps_rows_apart(begun_with: Option<&str>) -> bool {
+    begun_with.is_some_and(|line| line.split(" -- ").next().is_some_and(|head| head.split_whitespace().any(|word| word == "--held")))
 }
 
 /// What a pane keeps while a move is under way for it.
@@ -389,7 +391,7 @@ impl Workspace {
             session: log.session.clone().filter(|session| !session.trim().is_empty()),
             folder: self.folder_of_pane(pane, cx),
             way,
-            held_apart: keeps_rows_apart(terminal.chat_command()),
+            held_apart: keeps_rows_apart(terminal.initial_command()),
             at_work: log.working.is_some(),
             asking: log.asked().is_some(),
             waiting: log.items.queued_users() > 0 || strip || terminal.picks_wait || terminal.pointer_waits,
@@ -695,6 +697,10 @@ fn same_place(told: &str, place: &Path) -> bool {
     crate::os_fs::canonical(told).is_ok_and(|told| told == place) || projects::same_folder(told, place)
 }
 
+// A Thread that went back to an agent that was in it is not moved to a project: what the window reads of the line it was begun with.
+#[cfg(all(test, feature = "offscreen"))]
+mod return_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -883,6 +889,65 @@ mod tests {
         assert!(keeps_rows_apart(Some(r#""$CURSIO_BIN" acp --name "Claude Code" --held -- npx adapter"#)));
         assert!(!keeps_rows_apart(Some(r#""$CURSIO_BIN" acp --name "Claude Code" -- npx adapter --held"#)), "words after the `--` are the agent's");
         assert!(!keeps_rows_apart(None));
+    }
+
+    /// The line of a Thread as the window keeps it for its later starts.
+    const KEPT: &str = r#""$CURSIO_BIN" acp --name "Claude Code" --tools all -- npx adapter"#;
+
+    /// The line that a return to the session `sess-2` of an agent that was in the Thread is typed with: what `return_trip::line_back` makes, and the return that a pane is typed its line with.
+    fn typed_to_go_back() -> String {
+        format!("{}\r", super::super::return_trip::line_back(KEPT, "Claude Code", "sess-2").expect("a line that goes back"))
+    }
+
+    #[test]
+    fn the_line_a_return_was_typed_with_says_that_the_rows_are_held_and_the_line_kept_for_later_starts_cannot() {
+        let typed = typed_to_go_back();
+        assert!(typed.contains("--resume sess-2") && typed.split_whitespace().any(|word| word == "--held"), "{typed}");
+        assert!(keeps_rows_apart(Some(&typed)));
+        // `Terminal::spawn` keeps `fresh_chat_command` of what was typed for the starts that come later: no new start is given the hold or the session, and it says nothing of how this Thread began.
+        let kept = crate::agents::fresh_chat_command(&typed).expect("a line of Cursio's");
+        assert_eq!(kept, KEPT);
+        assert!(!keeps_rows_apart(Some(&kept)));
+    }
+
+    #[test]
+    fn only_the_words_of_cursio_before_the_first_separator_can_hold_the_rows_apart() {
+        for line in [
+            // Begun new, begun again in a session with no hold on it (`Resume thread`, a restart), and as a fork.
+            r#""$CURSIO_BIN" acp --name "Claude Code" --tools all -- npx adapter"#,
+            r#""$CURSIO_BIN" acp --name "Claude Code" --tools all --resume sess-2 -- npx adapter"#,
+            r#""$CURSIO_BIN" acp --name "Claude Code" --fork sess-2 --fork-point 3 -- npx adapter"#,
+            // The word that stands after the first separator is the agent's own, whatever stands before it.
+            r#""$CURSIO_BIN" acp --name "Claude Code" --resume sess-2 -- npx adapter --held"#,
+            r#""$CURSIO_BIN" acp --name "Claude Code" -- npx adapter -- --held"#,
+            // A word that only begins or ends as the hold does.
+            r#""$CURSIO_BIN" acp --name "Claude Code" --held-over -- npx adapter"#,
+            r#""$CURSIO_BIN" acp --name "Claude Code" --unheld -- npx adapter"#,
+        ] {
+            assert!(!keeps_rows_apart(Some(line)), "{line}");
+        }
+        for line in [
+            r#""$CURSIO_BIN" acp --name "Claude Code" --held -- npx adapter"#,
+            r#""$CURSIO_BIN" acp --held --name "Claude Code" --resume sess-2 -- npx adapter --held"#,
+            "CURSIO_X=1 \"$CURSIO_BIN\" acp --name omp --resume sess-2 --held -- omp acp\r",
+        ] {
+            assert!(keeps_rows_apart(Some(line)), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn a_new_start_for_a_thread_that_went_back_is_given_neither_the_hold_nor_the_old_session() {
+        let typed = typed_to_go_back();
+        let kept = crate::agents::fresh_chat_command(&typed).expect("a line of Cursio's");
+        // The move to a project is begun from the line that the pane keeps, and asks for the session that the Thread is in: the agent tells its rows, so there is no hold on it.
+        let moved = line_for_project(Some(&kept), "Claude Code", "sess-3").expect("a line for the project");
+        assert_eq!(moved, r#""$CURSIO_BIN" acp --name "Claude Code" --resume sess-3 -- npx adapter"#);
+        assert!(!keeps_rows_apart(Some(&moved)));
+        // From the line as it was typed it is the same one: the hold goes with the session of that start.
+        assert_eq!(line_for_project(Some(&typed), "Claude Code", "sess-3"), Some(moved));
+        // So is the line that `Resume thread` types.
+        let resumed = super::super::carry_on::resume_in_place_line(Some(&kept), "Claude Code", Some("sess-2")).expect("a line that resumes");
+        assert!(resumed.contains("--resume sess-2") && !resumed.contains("--held"), "{resumed}");
     }
 
     #[test]
