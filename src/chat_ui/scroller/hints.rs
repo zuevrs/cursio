@@ -73,12 +73,15 @@ struct Column {
     total: f64,
     /// The rows whose height is the one that they had at the width that was drawn before this one, not drawn at this one yet.
     guessed: BTreeSet<usize>,
+    /// How tall each row was when a frame drew it at this width, wherever it stood in the list (`Hints::drew`): the rows that an engine paints over the top of the box, which the list does
+    /// not lay out, are here. Nothing but `height_of` reads it, so the thumb goes by the heights above and none of these.
+    painted: BTreeMap<usize, f32>,
 }
 
 impl Column {
     /// A width that begins: every row has the height that it had at `near`, a guess that is better than none while the pane goes on changing its width.
     fn after(near: &Column, width: f32) -> Column {
-        Column { width, heights: near.heights.clone(), total: near.total, guessed: near.heights.keys().copied().collect() }
+        Column { width, heights: near.heights.clone(), total: near.total, guessed: near.heights.keys().copied().collect(), painted: BTreeMap::new() }
     }
 
     fn put(&mut self, row: usize, height: f32) {
@@ -95,12 +98,16 @@ impl Column {
     }
 
     fn forget(&mut self, rows: Range<usize>) {
-        let gone: Vec<usize> = self.heights.range(rows).map(|(row, _)| *row).collect();
+        let gone: Vec<usize> = self.heights.range(rows.clone()).map(|(row, _)| *row).collect();
         for row in gone {
             self.guessed.remove(&row);
             if let Some(old) = self.heights.remove(&row) {
                 self.total -= f64::from(old);
             }
+        }
+        let painted: Vec<usize> = self.painted.range(rows).map(|(row, _)| *row).collect();
+        for row in painted {
+            self.painted.remove(&row);
         }
     }
 
@@ -111,6 +118,8 @@ impl Column {
         self.heights.extend(after.into_iter().map(|(row, height)| (row - old.len() + count, height)));
         let guessed_after = self.guessed.split_off(&old.end);
         self.guessed.extend(guessed_after.into_iter().map(|row| row - old.len() + count));
+        let painted_after = self.painted.split_off(&old.end);
+        self.painted.extend(painted_after.into_iter().map(|(row, height)| (row - old.len() + count, height)));
     }
 
     /// The mean height of the rows that were drawn, less the one at `last`: that is the row that holds the room under the end of the Thread (the line of the agent at work, the
@@ -196,6 +205,23 @@ impl Hints {
                 column.forget(count..usize::MAX);
             }
         }
+        let column = self.drawn_at(width);
+        for (row, height) in (first..).zip(heights) {
+            column.put(row, height);
+        }
+    }
+
+    /// The rows in `rows` were drawn by a frame in a pane `width` points wide, and each was this tall: of any rows of the list, in sight or over it (an engine that keeps what it painted
+    /// paints some rows over the top of the box, and the list lays out none of them). Nothing of the thumb is changed by this: see `Column::painted`.
+    pub fn drew(&mut self, width: f32, rows: impl IntoIterator<Item = (usize, f32)>) {
+        let column = self.drawn_at(width);
+        for (row, height) in rows {
+            column.painted.insert(row, height);
+        }
+    }
+
+    /// The column of a pane `width` wide, which becomes the one that was drawn last: made, with the heights of the one before as guesses, where this width has none.
+    fn drawn_at(&mut self, width: f32) -> &mut Column {
         match self.columns.iter().position(|column| (column.width - width).abs() <= SAME_WIDTH) {
             Some(at) => {
                 let column = self.columns.remove(at);
@@ -212,10 +238,7 @@ impl Hints {
                 self.columns.push(column);
             }
         }
-        let column = self.columns.last_mut().expect("a column was just made");
-        for (row, height) in (first..).zip(heights) {
-            column.put(row, height);
-        }
+        self.columns.last_mut().expect("a column was just made")
     }
 
     /// The column that the numbers come from, how many rows the list has, and whether the column is of this very width: the held one while a drag goes on, else the one of this width, else the
@@ -229,6 +252,17 @@ impl Hints {
             Some(column) => Some((column, self.count, true)),
             None => self.columns.last().map(|column| (column, self.count, false)),
         }
+    }
+
+    /// How tall the row `row` was when a frame drew it in a pane `width` wide: as it was last drawn (`drew`), else as the list laid it out at this width (`see`). None for a row that was never
+    /// drawn at this width, for one that the list does not have any more, and where the width has no column: a number from another width is not what an engine that kept the row at this one
+    /// painted. A drag of the thumb does not hold it.
+    pub fn height_of(&self, width: f32, row: usize) -> Option<f32> {
+        if row >= self.count {
+            return None;
+        }
+        let column = self.columns.iter().find(|column| (column.width - width).abs() <= SAME_WIDTH)?;
+        column.painted.get(&row).copied().or_else(|| (!column.guessed.contains(&row)).then(|| column.heights.get(&row).copied()).flatten())
     }
 
     /// How tall the content is, and how far the list stands in it, for a list at row `top` and `inset` points into it, in a pane `width` wide. None where every row was drawn at this width

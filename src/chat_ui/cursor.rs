@@ -148,6 +148,9 @@ pub(super) struct Spans {
     drawn: Option<usize>,
     /// The item of the message whose card stood at the top of the list in the frame that was drawn last (`stand::Stand`), for the tables of the tests that read what a frame did.
     pinned: Option<usize>,
+    /// The rows of the list that were drawn in the frame that is being drawn, by their number in the list, and how tall each is (`note_row`): what the list is told when the frame has
+    /// drawn them (`take_laid`), so that it knows the heights of rows that it laid out none of.
+    laid: Vec<(usize, f32)>,
 }
 
 /// How much of a card that is out of sight must be over the list for it to come into sight: this many points, or all of it where it is lower.
@@ -176,18 +179,34 @@ impl Spans {
         self.rows.clear();
         self.listed.clear();
         self.ends.clear();
+        self.laid.clear();
         #[cfg(feature = "offscreen")]
         super::flash_frames::spans_began();
     }
 
-    /// The rows have all said where they are, and the list says where it puts each row that it has measured (`ChatView::listed`): a row that the list has and no row said is told here, at
+    /// The row `at` of the list was drawn in this frame, and is `height` points tall.
+    fn note_row(&mut self, at: usize, height: f32) {
+        self.laid.push((at, height));
+    }
+
+    /// The rows that were drawn in this frame, to be told to the list: they are given once.
+    pub(super) fn take_laid(&mut self) -> Vec<(usize, f32)> {
+        std::mem::take(&mut self.laid)
+    }
+
+    /// The rows have all said where they are, and the list says where it puts each row that it has measured (`ChatView::told`): a row that the list has and no row said is told here, at
     /// the place that the list keeps for it, and the first row in sight is read from them all. Where a row did say, it is as it said (it was painted there, to the point), and so is the
     /// last item of the list, whose box has the room under it in the list's measure and not in its own. Whether one more frame is wanted, as `note_part` says it, for a first row in sight
     /// that the rows that said did not give.
-    pub(super) fn complete(&mut self, mut listed: Vec<(usize, f32, f32)>, last: Option<usize>) -> bool {
+    ///
+    /// `over` are the rows that stand over the list's first row, in the band that its padding leaves at the top of the box (`MessageScrollerState::over`): an engine that keeps what it
+    /// painted shows them there in every frame, and a row that it kept says nothing, as any it kept. They are rows in sight like the rest, so that a card that is shown in one frame by the
+    /// row that drew it is not out of sight in the next, which kept it. They are told after the first row in sight is read (`first`: the strip over the field that goes by it, the drawer of the
+    /// to-dos, does not change with them), and a row that is told in the table by an item already is left as that said it.
+    pub(super) fn complete(&mut self, mut listed: Vec<(usize, f32, f32)>, over: &[(usize, f32, f32)], last: Option<usize>) -> bool {
         if listed.is_empty() {
             #[cfg(feature = "offscreen")]
-            super::flash_frames::spans_completed(&[], 0, &self.rows);
+            super::flash_frames::spans_completed(&[], 0, &[], &self.rows);
             return false;
         }
         #[cfg(feature = "offscreen")]
@@ -204,8 +223,15 @@ impl Spans {
         }
         self.rows.sort_by_key(|&(item, ..)| item);
         #[cfg(feature = "offscreen")]
-        super::flash_frames::spans_completed(&listed, self.rows.len() - before, &self.rows);
+        let added = self.rows.len() - before;
         let first = self.rows.iter().find(|&&(_, _, bottom)| bottom > self.top + 1.0).map(|&(item, ..)| item);
+        let told: Vec<(usize, f32, f32)> = over.iter().filter(|row| self.rows.iter().all(|(at, ..)| *at != row.0)).copied().collect();
+        if !told.is_empty() {
+            self.rows.extend_from_slice(&told);
+            self.rows.sort_by_key(|&(item, ..)| item);
+        }
+        #[cfg(feature = "offscreen")]
+        super::flash_frames::spans_completed(&listed, added, &told, &self.rows);
         let wanted = first != self.first && first != self.shown;
         self.first = first;
         self.listed = listed;
@@ -437,8 +463,15 @@ pub(super) fn end_of_list(seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElemen
             let items = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| log.items.len())).ok().flatten();
             seen.borrow_mut().drawn = items;
             // The rows that the engine kept as they were painted said nothing of where they are: the list says it of all of them.
-            let (listed, last) = view.read_with(cx, |this, cx| (this.listed(cx), this.rows.last().map(|entry| entry.ix))).unwrap_or_default();
-            let first_moved = seen.borrow_mut().complete(listed, last);
+            let laid = seen.borrow_mut().take_laid();
+            let (listed, over, last) = view
+                .read_with(cx, |this, cx| {
+                    this.list.read(cx).drew(laid);
+                    let (listed, over) = this.told(cx);
+                    (listed, over, this.rows.last().map(|entry| entry.ix))
+                })
+                .unwrap_or_default();
+            let first_moved = seen.borrow_mut().complete(listed, &over, last);
             if seen.borrow_mut().card_moved() || first_moved {
                 let view = view.clone();
                 cx.defer(move |cx| {
@@ -462,11 +495,12 @@ pub(super) fn end_of_list(seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElemen
 }
 
 /// A row of the list that says where it is drawn, and asks for one more frame when it is the first in sight and the card is not made of it.
-pub(super) fn recorded(row: AnyElement, ix: usize, seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElement {
-    recorded_part(row, ix, true, seen, view)
+pub(super) fn recorded(row: AnyElement, ix: usize, at: usize, seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElement {
+    recorded_part(row, ix, at, true, seen, view)
 }
 
-pub(super) fn recorded_part(row: AnyElement, ix: usize, is_end: bool, seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElement {
+/// The same for a row that is a part of the item `ix`: `at` is the row's number in the list, which the list is told the height of (`take_laid`).
+pub(super) fn recorded_part(row: AnyElement, ix: usize, at: usize, is_end: bool, seen: &Seen, view: &WeakEntity<ChatView>) -> AnyElement {
     let (seen, view) = (seen.clone(), view.clone());
     div()
         .relative()
@@ -490,6 +524,7 @@ pub(super) fn recorded_part(row: AnyElement, ix: usize, is_end: bool, seen: &See
                             view.update(cx, |this, cx| this.list.update(cx, |list, cx| list.nudge(-back, cx))).ok();
                         });
                     }
+                    seen.borrow_mut().note_row(at, f32::from(bounds.size.height));
                     if seen.borrow_mut().note_part(ix, f32::from(bounds.top()), f32::from(bounds.bottom()), is_end) {
                         let view = view.clone();
                         cx.defer(move |cx| {
@@ -520,12 +555,12 @@ pub(super) fn recorded_part(row: AnyElement, ix: usize, is_end: bool, seen: &See
 
 impl ChatView {
     /// Where the list puts each item that it has measured, from the row at the top of its box down to a little under its foot: the item and from what height to what height its rows reach
-    /// in the window, each item once and in the order of the list (`MessageScrollerState::places`; a long answer is several rows of the list). Nothing where the list's box is not the one
-    /// that the rows were told of (`top_of_list`): then what the list says is of another place than the one that the rows are read at.
-    pub(super) fn listed(&self, cx: &App) -> Vec<(usize, f32, f32)> {
-        let built = self.from;
-        let lead = usize::from(built > 0);
-        let (head, foot, places) = self.list.read(cx).places();
+    /// in the window, each item once and in the order of the list (`MessageScrollerState::places`; a long answer is several rows of the list). Beside it, the items of the rows that stand
+    /// over its first row in the band that its padding leaves at the top of the box (`MessageScrollerState::over`), in the same places, from the row nearest the top of the list down.
+    /// Nothing of either where the list's box is not the one that the rows were told of (`top_of_list`): then what the list says is of another place than the one that the rows are read at.
+    pub(super) fn told(&self, cx: &App) -> (Vec<(usize, f32, f32)>, Vec<(usize, f32, f32)>) {
+        let state = self.list.read(cx);
+        let (head, foot, places) = state.places();
         let (top, height) = {
             let spans = self.spans.borrow();
             (spans.top(), spans.height())
@@ -533,21 +568,28 @@ impl ChatView {
         #[cfg(feature = "offscreen")]
         super::flash_frames::spans_box(head - top, (foot - head) - height);
         if (head - top).abs() > BOX_SAME || ((foot - head) - height).abs() > BOX_SAME {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
-        let mut listed: Vec<(usize, f32, f32)> = Vec::new();
-        for (row, top, bottom) in places {
+        (self.items_of(places), self.items_of(state.over()))
+    }
+
+    /// The items of rows of the list, each item once where its rows follow one another, from the first top to the last bottom of them.
+    fn items_of(&self, rows: Vec<(usize, f32, f32)>) -> Vec<(usize, f32, f32)> {
+        let built = self.from;
+        let lead = usize::from(built > 0);
+        let mut items: Vec<(usize, f32, f32)> = Vec::new();
+        for (row, top, bottom) in rows {
             let Some(at) = row.checked_sub(lead) else { continue };
             let Some(item) = self.rows.get(at).map(|entry| entry.ix).or_else(|| chat_msgs::item_at(row, built)) else { continue };
-            match listed.last_mut().filter(|(last, ..)| *last == item) {
+            match items.last_mut().filter(|(last, ..)| *last == item) {
                 Some(last) => {
                     last.1 = last.1.min(top);
                     last.2 = last.2.max(bottom);
                 }
-                None => listed.push((item, top, bottom)),
+                None => items.push((item, top, bottom)),
             }
         }
-        listed
+        items
     }
 
     /// The card that sticks to the top of the conversation while the answer to the message of the user at `at` is read: what was asked (`words`), in the box and at the size of the message where it

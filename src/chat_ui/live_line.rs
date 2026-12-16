@@ -968,13 +968,15 @@ pub(super) struct Laid {
 /// The room under the last row that the line keeps, and the move it makes between none and `ROOM`: where the Thread itself leaves room under its end (a short Thread in a tall
 /// pane) the line costs nothing, and in every pane that the Thread fills the end rises once by `ROOM`, in the first frame of a turn at work (`Reserve::set`: the frame in which the
 /// message that began it is drawn, whose own arrival moves the end already), and falls once when the turn ends, over `Tempo::LEAVE`: when the last words of an answer are still waiting
-/// to be let into view, after them (`Live::hold_room_for_words`). It does not wait for the line, which comes `COME_AFTER` later: the end would rise a second time, under a reader's eyes,
-/// for a line that is not drawn yet.
+/// to be let into view, after them (`Live::hold_room_for_words`), and in the frame in which a card that asks comes on the curve that the card grows on (`Live::card_asks`). It does not wait for the
+/// line, which comes `COME_AFTER` later: the end would rise a second time, under a reader's eyes, for a line that is not drawn yet.
 #[derive(Default)]
 struct Reserve {
     to: f32,
     from: f32,
     began: Option<Instant>,
+    /// The curve that the frame which began the move on gave it (`Live::card_asks`): none lets the direction of the move say how it goes.
+    curve: Option<widgets::Curve>,
 }
 
 /// How the room under the last row goes when the turn ends: in the time of `Tempo::LEAVE`, slow at both ends.
@@ -983,7 +985,7 @@ const FALL: widgets::Tempo = widgets::Tempo { time: widgets::Tempo::LEAVE.time, 
 impl Reserve {
     /// The room is `to` from this frame, with no move: the first frame of a turn at work.
     fn set(&mut self, to: f32) {
-        (self.to, self.from, self.began) = (to, to, None);
+        (self.to, self.from, self.began, self.curve) = (to, to, None, None);
     }
 
     fn at(&self, now: Instant) -> f32 {
@@ -994,15 +996,17 @@ impl Reserve {
         }
         // The room falls when the turn ends, while the rows that it takes down are still going up with the last words of the answer: a fall that begins quick turned them in one frame, by
         // a third of the room (a row went up by 3 points and down by 9 in the next), so it begins slow and is quick in the middle.
-        let curve = if self.to < self.from { FALL.curve } else { widgets::Tempo::LEAVE.curve };
+        let curve = self.curve.unwrap_or(if self.to < self.from { FALL.curve } else { widgets::Tempo::LEAVE.curve });
         self.from + (self.to - self.from) * curve.at(done)
     }
 
-    fn aim(&mut self, to: f32, now: Instant, moves: bool) {
+    /// The room is to be `to`. A move that begins here goes on the `curve` that the frame gave it, or on the curve that its direction has.
+    fn aim(&mut self, to: f32, now: Instant, moves: bool, curve: Option<widgets::Curve>) {
         if (to - self.to).abs() > f32::EPSILON {
             self.from = self.at(now);
             self.to = to;
             self.began = moves.then_some(now);
+            self.curve = curve;
         }
     }
 
@@ -1038,10 +1042,24 @@ pub(super) struct Live {
     worked: bool,
     /// That words of an answer are still waiting to be let into view (`hold_room_for_words`): the room stays while they come, and goes after them.
     holds: bool,
+    /// That a card asked over the field in the last frame (`card_asks`), and the frame's time in which it first did.
+    asking: bool,
+    card_came: Option<Instant>,
     reserve: Reserve,
 }
 
 impl Live {
+    /// Tells the line that a card asks over the field (`ChatLog::asked`) in the frame of `now`. The card grows in from no height over `Tempo::LEAVE` (`ask_dock::room_comes`) and the
+    /// agent that asks is not at work (`Standing::stands`), so the room that the line kept falls in the frame in which the card comes. It falls on the card's own curve then: the rows go
+    /// up by what the card takes and down by what the room gives back, and on two curves that turns to a fall in the frames where the room goes faster than the card grows (the rows of a tall pane
+    /// sank by a point or two, three frames in a row).
+    pub(super) fn card_asks(&mut self, asks: bool, now: Instant) {
+        if asks && !self.asking {
+            self.card_came = Some(now);
+        }
+        self.asking = asks;
+    }
+
     /// Says whether words of an answer are still waiting to be let into view at the pace (`Reveal::is_idle`): the room under the last row that the line keeps stays up while they are, also
     /// after the line is gone, so that the end of the Thread does not go down by the room in the frames that the last words come into view in and up by them again.
     pub(super) fn hold_room_for_words(&mut self, waiting: bool) {
@@ -1250,7 +1268,10 @@ impl Live {
         self.worked = at_work;
         // A room that was up stays while the last words of the answer are let into view: a room that never was is not made for them.
         let held = self.holds && self.reserve.to > 0.0;
-        self.reserve.aim(if at_work || line.is_some() || self.kept || held { ROOM } else { 0.0 }, now, moves);
+        let aim = if at_work || line.is_some() || self.kept || held { ROOM } else { 0.0 };
+        // A room that falls in the frame in which a card came falls with the card; one that falls later (the words of the answer were still waiting) falls as the room of a turn that ends does.
+        let with_the_card = (aim < self.reserve.to && self.card_came == Some(now)).then_some(widgets::Tempo::LEAVE.curve);
+        self.reserve.aim(aim, now, moves, with_the_card);
         frames |= line.as_ref().is_some_and(|shown| shown.alpha < 1.0) || self.reserve.moving(now);
         Laid { room: self.reserve.at(now), line, frames, quiet: by_row }
     }

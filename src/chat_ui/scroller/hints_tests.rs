@@ -188,3 +188,43 @@ fn a_drag_goes_by_the_numbers_it_began_with_and_the_rows_drawn_meanwhile_change_
     let after = extent(&hints, 20, 0.0);
     assert_ne!(after, before, "once let go the thumb goes by what was drawn");
 }
+
+#[test]
+fn a_row_has_the_height_that_a_frame_drew_it_at_and_the_list_laid_it_out_at_and_no_other() {
+    let mut hints = Hints::new(10);
+    hints.see(W, 10, 4, [100.0, 200.0]);
+    assert_eq!(hints.height_of(W, 4), Some(100.0), "the list laid it out at this width");
+    hints.drew(W, [(3, 60.0), (4, 110.0)]);
+    assert_eq!(hints.height_of(W, 3), Some(60.0), "a row over the top that a frame drew has the height that it was drawn at");
+    assert_eq!(hints.height_of(W, 4), Some(110.0), "and the last frame that drew a row says how tall it is");
+    assert_eq!(hints.height_of(W, 2), None, "a row that was neither laid out nor drawn is not known");
+    assert_eq!(hints.height_of(W, 10), None, "nor is a row that the list does not have");
+    assert_eq!(hints.height_of(W + 120.0, 3), None, "a height at another width is not the height at this one: nothing is said of what is not known");
+}
+
+#[test]
+fn the_heights_that_frames_drew_leave_the_numbers_of_the_thumb_as_they_were() {
+    let mut hints = Hints::new(10);
+    hints.see(W, 10, 4, [100.0, 200.0]);
+    let (before, spot) = (extent(&hints, 5, 10.0), hints.spot_at(W, 100.0, 300.0));
+    hints.drew(W, [(0, 500.0), (1, 500.0), (2, 500.0), (3, 500.0), (4, 100.0), (5, 200.0)]);
+    assert_eq!(extent(&hints, 5, 10.0), before, "the content and the place in it are what the list laid out");
+    assert_eq!(hints.spot_at(W, 100.0, 300.0), spot, "and so is the row that a place of the thumb is");
+    assert_eq!(hints.known(W), 2, "and so is how many rows were drawn at the width");
+}
+
+#[test]
+fn rows_that_were_replaced_or_made_again_keep_no_height_that_a_frame_drew() {
+    let mut hints = Hints::new(10);
+    hints.drew(W, [(0, 10.0), (1, 20.0), (2, 30.0), (3, 40.0)]);
+    hints.splice(1..3, 1);
+    assert_eq!(hints.height_of(W, 0), Some(10.0));
+    assert_eq!(hints.height_of(W, 1), None, "the rows that were replaced have none, and the row that came in their place has none of theirs");
+    assert_eq!(hints.height_of(W, 2), Some(40.0), "the row after them has its own height at its new number");
+    assert_eq!(hints.height_of(W, 3), None);
+    hints.reset(5);
+    assert_eq!(hints.height_of(W, 0), None, "a list that was made again has none");
+    hints.drew(W, [(0, 10.0)]);
+    assert_eq!(hints.height_of(W, 0), Some(10.0), "and the rows that it draws have theirs");
+}
+

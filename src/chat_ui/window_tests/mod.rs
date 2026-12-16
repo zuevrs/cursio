@@ -1094,3 +1094,5 @@ mod pictures_given_back;
 mod draft_order;
 // A pick of photos from a folder: each is judged by what is in it, one that needs no making goes as the path that was picked, one that is taken away or changed before it is made is refused in a line, and the message carries what the chips hold (`photos_picked.rs`).
 mod photos_picked;
+// The row that stands over the first row of the Thread's list, in the band that the list's padding leaves at the top of its box, is told where the list puts it and no other row is (`band_rows.rs`).
+mod band_rows;

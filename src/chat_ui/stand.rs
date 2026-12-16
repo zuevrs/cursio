@@ -24,16 +24,18 @@ fn real(points: f32) -> Pixels {
     gpui_kit::px(points)
 }
 
-/// The message that sticks, by the rows of this frame: the last message of the person (one that is not queued) whose row begins at or above the top of the list, which is Cursor's rule
-/// (the last candidate whose start is at or above the top of the viewport). Where no row that was drawn is such a message it is the last message before the first row that was drawn,
-/// which is above the top, and none where no row was drawn (nothing is known of the list yet). `rows` are the item and the heights that its row reaches from and to.
+/// The message that sticks, by the rows of this frame: the last message of the person (one that is not queued) at or before the last row that begins at or above the top of the list, which is
+/// Cursor's rule (the last candidate whose start is at or above the top of the viewport), read from the log and not from the table: a frame that lays some rows out and replays the rest has
+/// holes in its table, and rows that were told where they were painted, so the last message that the TABLE has can be an older one for a frame while the message before the row at the top is the
+/// same in the frames on both sides of it. Where no row begins at or above the top it is the last message before the first row that was drawn, which is above the top, and none where no row was
+/// drawn (nothing is known of the list yet). `rows` are the item and the heights that its row reaches from and to.
 pub(super) fn pinned_item(items: &[Item], rows: &[(usize, f32, f32)], top: f32) -> Option<usize> {
-    let is_message = |ix: usize| matches!(items.get(ix), Some(Item::User { queued: false, .. }));
-    let drawn = rows.iter().filter(|&&(ix, row_top, _)| row_top <= top + EDGE && is_message(ix)).map(|&(ix, ..)| ix).max();
-    drawn.or_else(|| {
-        let first = rows.first()?.0.min(items.len());
-        items[..first].iter().rposition(|item| matches!(item, Item::User { queued: false, .. }))
-    })
+    let reach = rows.iter().filter(|&&(_, row_top, _)| row_top <= top + EDGE).map(|&(ix, ..)| ix).max();
+    let before = match reach {
+        Some(ix) => ix.saturating_add(1).min(items.len()),
+        None => rows.first()?.0.min(items.len()),
+    };
+    items[..before].iter().rposition(|item| matches!(item, Item::User { queued: false, .. }))
 }
 
 /// Where the card stands, and how much of it is over the list.
@@ -255,6 +257,26 @@ mod tests {
         assert_eq!(pinned_item(&items, &rows, 0.0), Some(0));
         let only_answers = [said(), said()];
         assert_eq!(pinned_item(&only_answers, &[(0, -10.0, 50.0), (1, 60.0, 90.0)], 0.0), None);
+    }
+
+    #[test]
+    fn a_table_with_a_hole_in_it_does_not_let_an_older_message_stick_for_a_frame() {
+        // Messages at 38, 41 and 68; the row at the top is a part of the answer (66). The frames on both sides of the one that is laid out in part say 41.
+        let mut items = vec![said(); 75];
+        for at in [38, 41, 68] {
+            items[at] = user(false);
+        }
+        let answer = [(66, 12.0, 76.0), (67, 415.0, 415.0), (68, 415.0, 469.0), (69, 469.0, 535.0)];
+        let with = |kept: Option<(usize, f32, f32)>| answer.iter().copied().chain(kept).collect::<Vec<_>>();
+        assert_eq!(pinned_item(&items, &with(None), 15.0), Some(41), "no row of a message is in the table: the last message before the row at the top");
+        assert_eq!(pinned_item(&items, &with(Some((41, -94.0, -20.0))), 15.0), Some(41), "the row of that message is in the table");
+        assert_eq!(pinned_item(&items, &with(Some((38, -11.0, 60.0))), 15.0), Some(41), "the row of an older message is in it, and the rows between are not: it is not the one that sticks");
+        let mut told_the_other_way = with(Some((38, -11.0, 60.0)));
+        told_the_other_way.reverse();
+        assert_eq!(pinned_item(&items, &told_the_other_way, 15.0), Some(41), "the order in which the rows were told is no matter");
+        items[60] = user(true);
+        assert_eq!(pinned_item(&items, &with(None), 15.0), Some(41), "a message that waits is none that sticks");
+        assert_eq!(pinned_item(&items, &[(66, 20.0, 90.0), (68, 90.0, 300.0)], 15.0), Some(41), "no row begins at the top: the last message before the first row that was drawn");
     }
 
     #[test]

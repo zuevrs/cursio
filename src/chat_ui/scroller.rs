@@ -324,6 +324,46 @@ impl MessageScrollerState {
         (head, foot, places)
     }
 
+    /// The rows that a frame drew, by their numbers in the list and how tall each was: the list lays out none of the rows over its first, and an engine that keeps what it painted draws some of
+    /// them (`Hints::drew`). Read by `over`, and by nothing that is about the thumb.
+    pub(in crate::chat_ui) fn drew(&self, rows: Vec<(usize, f32)>) {
+        let width = f32::from(self.list_state.viewport_bounds().size.width);
+        if width > 0.0 && !rows.is_empty() {
+            self.hints.borrow_mut().drew(width, rows);
+        }
+    }
+
+    /// The rows that stand over the first row of the box, where the first row begins lower than the top of the box (the list's padding over its rows: it puts the row at the top that far
+    /// under the box, and the rows over it are above that line): each with its number, and from what height to what height it reaches by what is kept of the heights of the rows that were
+    /// drawn (`hints`) and the top of the first row, the nearest to it last. The list lays out no row over its first (`places`), and an engine that keeps what it painted shows these rows in the
+    /// band that the padding leaves: it puts a row there that it kept, and nothing says that it did. A row whose height was not kept (never drawn at a width that this pane has had, or made
+    /// again since) is not here, nor any row over it: nothing is said of what is not known. None where the first row is at the top or there is no box yet.
+    pub(in crate::chat_ui) fn over(&self) -> Vec<(usize, f32, f32)> {
+        let list = &self.list_state;
+        let viewport = list.viewport_bounds();
+        let mut over = Vec::new();
+        if viewport.size.height <= px(0.0) {
+            return over;
+        }
+        let first = list.logical_scroll_top().item_ix;
+        let Some(at) = list.bounds_for_item(first) else { return over };
+        let (head, width) = (f32::from(viewport.top()), f32::from(viewport.size.width));
+        let mut under = f32::from(at.top()) + self.padding_top;
+        let hints = self.hints.borrow();
+        for row in (0..first).rev() {
+            if under <= head {
+                break;
+            }
+            let Some(height) = hints.height_of(width, row) else { break };
+            if height > 0.0 {
+                over.push((row, under - height, under));
+                under -= height;
+            }
+        }
+        over.reverse();
+        over
+    }
+
     /// How far the box of the list is from the top of its rows, in points: where the reader's eyes are by the list's own number, for a test that must not ask a row for its box (a row
     /// that is over the top of the box is not drawn, and what is not drawn has no box).
     #[cfg(test)]

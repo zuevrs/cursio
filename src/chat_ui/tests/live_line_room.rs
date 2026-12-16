@@ -1,7 +1,7 @@
 //! The room of the line of a turn at work stands (b2503). The line keeps `ROOM` points under the last row; the room is the turn's own and is there from the turn's first frame, not
 //! from the line, which comes `COME_AFTER` later (MENDED to the new fact: the end of the Thread moves in that first frame for the message that began the turn, and the room moves
 //! with it, so it never rises a second time under a reader for a line that is not drawn yet). It stays whoever says the work (a row or the line), whatever the line says and however
-//! many calls come and go, until the turn ends, when it falls once over `Tempo::LEAVE`. The tests name the CONSTANT: the room of a line that is a row taller
+//! many calls come and go, until the turn ends, when it falls once over `Tempo::LEAVE` (on the card's own curve where a card that asks comes in that frame). The tests name the CONSTANT: the room of a line that is a row taller
 //! (`build_working_turn_cursor_look_b`) is a new `ROOM`, not a new test. `tests::live_line` and `tests::say_it_once` pin the same room in the places where it was first told;
 //! `window_tests::live_line_room` draws it.
 
@@ -97,4 +97,69 @@ fn the_room_that_falls_when_the_turn_ends_begins_slowly_and_takes_no_more_than_a
     assert!(first <= ROOM / 20.0, "its first frame takes a twentieth of it at the most: {steps:?}");
     assert!(steps.iter().all(|step| *step <= ROOM / 5.0), "and no frame takes more than a fifth: {steps:?}");
     assert_eq!(rooms.last().copied(), Some(0.0), "and it is gone");
+}
+
+/// The room as the frames of 25 ms say it from the frame in which a card that asks came (`began`), a Thread that was at work before it: what a window draws (`ChatView::render`) asks of
+/// the line in each frame, the card first.
+fn rooms_while_a_card_comes(live: &mut Live, began: Instant) -> Vec<f32> {
+    (0..=8)
+        .map(|frame| {
+            let now = at(began, 25 * frame);
+            live.card_asks(true, now);
+            live.lay_with(None, None, now, true).room
+        })
+        .collect()
+}
+
+#[test]
+fn the_room_that_falls_in_the_frame_in_which_a_card_asks_goes_as_the_card_grows_and_no_row_goes_down() {
+    // The card grows in from no height over `Tempo::LEAVE` (`ask_dock::room_comes`) and the rows go up by what it takes less what the room gives back. The room fell on the curve of a turn
+    // that ends (slow at both ends) while the card grew on the curve of `Tempo::LEAVE` (quick at first): the rows of a tall pane went down by a point or two in the frames in which the room
+    // went faster than the card (a card of 200 points: two frames of the eight). On one curve the rise of a frame is the card's less the room's, and the card is the taller.
+    let leave = Tempo::LEAVE;
+    let frame_ms = 25.0;
+    for height in [60.0, 120.0, 200.0, 280.0, 400.0] {
+        let (mut live, t0) = (Live::default(), Instant::now());
+        let facts = Facts { doing: Some("Reading src/a.rs".to_string()), ..Facts::default() };
+        assert_eq!(live.lay(Some(&facts), t0, true).room, ROOM);
+        let rooms = rooms_while_a_card_comes(&mut live, at(t0, 100));
+        let mut was = 0.0;
+        for (frame, room) in rooms.iter().enumerate() {
+            let done = (frame as f32 * frame_ms / leave.time.as_millis() as f32).min(1.0);
+            assert!((room - ROOM * (1.0 - leave.curve.at(done))).abs() < 0.001, "the room is as much of the card's way as the card has gone: frame {frame}: {rooms:?}");
+            let rose = height * leave.curve.at(done) - (ROOM - room);
+            assert!(rose - was >= -0.001, "a card of {height} points: no row goes down in frame {frame}: {rooms:?}");
+            was = rose;
+        }
+        assert_eq!(rooms.last().copied(), Some(0.0), "and the room is gone when the card has come");
+    }
+}
+
+#[test]
+fn the_room_that_is_kept_for_words_while_a_card_comes_falls_as_the_room_of_a_turn_that_ends_after_them() {
+    // Only the room that falls in the frame in which the card came goes with it. Where the words of the answer are still waiting the room stays, the card grows without it, and the room that
+    // goes after them goes as it does when no card asks: on a curve that goes with a card that has come already it would fall quick at first, in one frame by a third of itself.
+    let (mut with_card, mut without, t0) = (Live::default(), Live::default(), Instant::now());
+    let facts = Facts { doing: Some("Reading src/a.rs".to_string()), ..Facts::default() };
+    for live in [&mut with_card, &mut without] {
+        assert_eq!(live.lay(Some(&facts), t0, true).room, ROOM);
+        live.hold_room_for_words(true);
+    }
+    for ms in (100..=400).step_by(25) {
+        with_card.card_asks(true, at(t0, ms));
+        assert_eq!(with_card.lay_with(None, None, at(t0, ms), true).room, ROOM, "the room is kept for the words at {ms} ms");
+        assert_eq!(without.lay(None, at(t0, ms), true).room, ROOM, "and so it is without a card");
+    }
+    for live in [&mut with_card, &mut without] {
+        live.hold_room_for_words(false);
+    }
+    let mut falls = Vec::new();
+    for ms in (425..=700).step_by(25) {
+        with_card.card_asks(true, at(t0, ms));
+        let fell = with_card.lay_with(None, None, at(t0, ms), true).room;
+        assert_eq!(fell, without.lay(None, at(t0, ms), true).room, "the room falls as it does with no card at {ms} ms");
+        falls.push(fell);
+    }
+    assert_eq!(falls[0], ROOM, "the fall begins in the frame in which the words are let into view");
+    assert!(ROOM - falls[1] <= ROOM / 5.0, "and begins slowly: {falls:?}");
 }

@@ -583,8 +583,10 @@ impl ChatView {
                 });
             // A turn that failed and is sent again by itself says so in the line (`build53_retry_after_failure`).
             let tries = term.chat().and_then(|log| log.retrying);
+            let now = live_line::clock();
             self.live.hold_room_for_words(!self.reveal.is_idle());
-            self.live.lay_with(facts.as_ref(), tries, live_line::clock(), widgets::moves())
+            self.live.card_asks(term.chat().is_some_and(|log| log.asked().is_some()), now);
+            self.live.lay_with(facts.as_ref(), tries, now, widgets::moves())
         };
         if laid.frames && !widgets::step_mode() && !self.still {
             window.request_animation_frame();
@@ -658,6 +660,7 @@ impl ChatView {
                     let part = cursor::recorded_part(
                         said_part_row(entry.ix, entry.part, entry.parts_len, theme, &mono, &view, window, cx),
                         entry.ix,
+                        at,
                         is_end,
                         &seen,
                         &view,
@@ -672,7 +675,7 @@ impl ChatView {
                 let item = terminal.read(cx).chat().and_then(|log| row_items.borrow_mut().item_of(log, entry.ix));
                 match item {
                     Some(item) => {
-                        let row = cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view);
+                        let row = cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, at, &seen, &view);
                         let hung = turn_hold::under(live_line::hang(row, ends, live_rows.as_ref(), theme, &view, cx), ends, hold_rows.as_ref(), theme, &view, hold_stacked);
                         let glided = glide::tail(hung, entry, at, &view, cx);
                         #[cfg(feature = "offscreen")]

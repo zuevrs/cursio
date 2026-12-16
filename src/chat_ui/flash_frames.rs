@@ -1126,8 +1126,9 @@ pub(super) fn spans_began() {
     SPANS.with(|seen| seen.set(Some([1, 0, 0, 0, 0, 0])));
 }
 
-/// What the list said of its rows in this frame (`Spans::complete`), and how its box stood against the rows' (`ChatView::listed`).
-pub(super) fn spans_completed(listed: &[(usize, f32, f32)], added: usize, rows: &[(usize, f32, f32)]) {
+/// What the list said of its rows in this frame (`Spans::complete`), and how its box stood against the rows' (`ChatView::told`). `over` are the rows that were told over the list's first
+/// row, by the heights that were kept of them: they are in `rows` as well, and a note of them (`over=`) is made only where there are some.
+pub(super) fn spans_completed(listed: &[(usize, f32, f32)], added: usize, over: &[(usize, f32, f32)], rows: &[(usize, f32, f32)]) {
     SPANS.with(|seen| {
         let mut now = seen.get().unwrap_or_default();
         now[1] = listed.len() as i64;
@@ -1136,7 +1137,11 @@ pub(super) fn spans_completed(listed: &[(usize, f32, f32)], added: usize, rows: 
         seen.set(Some(now));
     });
     let say = |rows: &[(usize, f32, f32)]| rows.iter().map(|(item, top, _)| format!("{item}@{top:.0}")).collect::<Vec<_>>().join(",");
-    SPANS_ITEMS.with(|items| *items.borrow_mut() = [format!("list={}", say(listed)), format!("rows={}", say(rows))].join(" "));
+    let mut pieces = vec![format!("list={}", say(listed)), format!("rows={}", say(rows))];
+    if !over.is_empty() {
+        pieces.push(format!("over={}", say(over)));
+    }
+    SPANS_ITEMS.with(|items| *items.borrow_mut() = pieces.join(" "));
 }
 
 /// How far the list's box was from the box of the rows, in tenths of a point: its top and its height.

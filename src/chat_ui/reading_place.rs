@@ -209,14 +209,15 @@ pub(super) fn come_back(item: usize, ready: bool, hidden: bool, told: usize, bui
 
 impl ChatView {
     /// The item at the top of the list when the reader is away from the end of the Thread, for the window to keep when the pane goes to the
-    /// agent's own screen. `None` when the end is in sight (nothing is to be kept: a Thread begins there) or nothing is drawn yet.
+    /// agent's own screen. `None` when the end is in sight (nothing is to be kept: a Thread begins there) or nothing is drawn yet. It is the first row that the list
+    /// stands on (`Spans::standing`) and never the row that shows in the band over it, which a frame that kept its rows has and another has not.
     pub(crate) fn reading_place(&self, cx: &App) -> Option<usize> {
         if !self.list.read(cx).is_scrolled_up() {
             return None;
         }
         let spans = self.spans.borrow();
         let top = spans.top();
-        spans.rows().iter().find(|(_, _, bottom)| *bottom > top + 0.5).map(|(item, ..)| *item)
+        spans.standing().iter().find(|(_, _, bottom)| *bottom > top + 0.5).map(|(item, ..)| *item)
     }
 
     /// Takes the place that the window kept for this Thread's session, if it kept one, and goes to it when the conversation is told: the list
