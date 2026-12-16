@@ -23,6 +23,12 @@ impl Workspace {
         self.preview_open_picking(path, Some(line), window, cx);
     }
 
+    /// A file that the one search found by its name (`Choice::File`, Enter on its row): opened in the viewer from its top, as a row of the tree opens it, on this Mac or on the Computer the
+    /// project is on. The name goes to the prompt with the other key of the row (`mention_path`).
+    pub(in crate::workspace) fn preview_open_found(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview_open_picking(path, None, window, cx);
+    }
+
     /// The file is opened, and the line (from 1) is picked in it when the text has been read; a file that the viewer cannot root is said in a line.
     fn preview_open_picking(&mut self, path: &Path, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         self.preview_open(path, window, cx);

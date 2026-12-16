@@ -89,6 +89,45 @@ fn a_press_picks_that_word_and_writes_nothing_but_its_key(cx: &mut TestAppContex
     assert_eq!(picked.borrow().len(), 2, "a press picks once");
 }
 
+/// What the row `Keep awake` says under its title now: the words, and whether they are left as a tip on the title (a line that is not drawn).
+fn keep_awake_line(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> (String, bool) {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let items = view.items(Page::General, window, cx);
+            let row = items.iter().find_map(|item| if let Item::Row(row) = item { (row.title == "Keep awake").then_some(row) } else { None }).expect("the page has the row");
+            let (words, _) = row.detail.as_ref().expect("the row has a line");
+            (words.to_string(), row.tipped)
+        })
+    })
+    .expect("the window is open")
+}
+
+#[gpui_kit::test]
+fn the_row_says_why_the_hold_is_let_go_only_while_it_is_and_the_line_goes_with_the_reason(cx: &mut TestAppContext) {
+    use crate::this_computer::power::{self, Battery, Reading, Why};
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    let (usual, tipped) = keep_awake_line(cx, handle, &view);
+    assert!(tipped, "the line of what it holds is a tip on the title, as it was");
+
+    // Off, on a battery at 9 percent: nothing is held, so nothing is let go and nothing is said.
+    let low = power::assume(Reading { battery: Battery::OnBattery, charge: Some(9) }, false);
+    assert_eq!(keep_awake_line(cx, handle, &view), (usual.clone(), true), "off says what it always said");
+
+    // On: the line says why, and it is drawn.
+    show(cx, handle, &view, &Config { keep_awake: KeepAwake::WhileWorking, ..Config::default() });
+    assert_eq!(keep_awake_line(cx, handle, &view), (Why::LowBattery.words().to_string(), false), "the reason is drawn under the row");
+
+    // The charger is in: the reason is gone, and the line is what it was.
+    drop(low);
+    let on_power = power::assume(Reading { battery: Battery::OnPower, charge: Some(9) }, false);
+    assert_eq!(keep_awake_line(cx, handle, &view), (usual.clone(), true));
+
+    // Critical heat is a reason of its own, on power as well.
+    drop(on_power);
+    let _hot = power::assume(Reading { battery: Battery::OnPower, charge: Some(80) }, true);
+    assert_eq!(keep_awake_line(cx, handle, &view), (Why::TooHot.words().to_string(), false));
+}
+
 #[gpui_kit::test]
 fn the_search_finds_the_row_by_what_a_person_types_for_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());

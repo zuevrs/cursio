@@ -575,7 +575,7 @@ impl ChatView {
     /// then): it is not drawn, so that the Thread does not show a call that goes on beside the words that say that nothing is going on.
     pub(super) fn half_told_while_down(&self, ix: usize, cx: &App) -> bool {
         let term = self.terminal.read(cx);
-        (term.reconnecting || term.lost) && term.chat().is_some_and(|log| half_told_at(&log.items, ix))
+        term.link_is_said() && term.chat().is_some_and(|log| half_told_at(&log.items, ix))
     }
 }
 
@@ -1180,8 +1180,9 @@ pub(super) fn worked_words(secs: u64) -> String {
 }
 
 /// What the buttons of a message say of the moment `at` it was said, by the 24-hour clock of the person: the time of day, `14:53`, when that moment is of
-/// today, and when it is of an earlier day the day before it, `Nov 8, 14:53` (and the year after the day when it is not this year's, `Nov 8, 2025, 14:53`:
-/// the words of `when::date_words`, which the line between two days says its date in), so that an answer of last week and one of today do not look alike.
+/// today, and when it is of an earlier day the day before it: `Yesterday, 14:53` for the day before today (the word that the line between two days has for it), and
+/// `Nov 8, 14:53` for an older one (the year after the day when it is not this year's, `Nov 8, 2025, 14:53`: the words of `when::date_words`, which that line says its
+/// date in), so that an answer of last week and one of today do not look alike.
 /// A moment that is not yet (a clock that is behind) has its clock alone. `now` is the wall clock of the window (`when::wall`, never read here, so that
 /// a test says what day it is) and `offset_of` says how far ahead of UTC the clock stands at a moment, asked at `at` for its clock and its day and at
 /// `now` for today, so that the day is the person's own and a night in which the clock was set back is two days.
@@ -1190,7 +1191,12 @@ pub(super) fn clock_words(at: SystemTime, now: SystemTime, offset_of: &dyn Fn(Sy
     let into_day = local.rem_euclid(crate::zone::DAY);
     let clock = format!("{:02}:{:02}", into_day / 3600, into_day % 3600 / 60);
     let (day, today) = (local.div_euclid(crate::zone::DAY), when::day_of(now, offset_of));
-    if day < today { format!("{}, {clock}", when::date_words(day, today)) } else { clock }
+    match today - day {
+        // Today, or a moment that is not yet: the clock alone.
+        ..=0 => clock,
+        1 => format!("{}, {clock}", tr!("Yesterday")),
+        _ => format!("{}, {clock}", when::date_words(day, today)),
+    }
 }
 
 /// The steps of the window's one ladder of times (`elapsed::span`), in seconds, which `ago_next` reads to say when the label under an answer changes.

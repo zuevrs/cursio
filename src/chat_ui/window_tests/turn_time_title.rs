@@ -1,6 +1,6 @@
 //! How long a finished turn took is the title of the stamp under its answer (b2499): the lines of the work say what the agent did (`closed_line_words.rs`), and the time of
 //! the whole turn, which the closed line `Worked for 6m 34s` used to say, is said where a person looks for the time of an answer. The stamp is the clock under the answer (`msg-time-N`,
-//! `time_once.rs`); a rest of the pointer on it brings the title up. No agent runs: the Thread is told by hand.
+//! `time_once.rs`); a rest of the pointer on it brings the title up, and a rest on the time in the corner of his own message brings up the date that it was sent. No agent runs: the Thread is told by hand.
 
 use super::message_time::{at, boxes, middle, move_to, pass, said, size_to, tell, user};
 use super::*;
@@ -67,12 +67,14 @@ fn a_rest_on_the_stamp_under_the_answer_of_a_finished_turn_brings_up_a_title(cx:
 }
 
 #[gpui_kit::test]
-fn the_stamp_in_the_corner_of_his_message_has_no_title_for_he_did_not_work(cx: &mut TestAppContext) {
+fn the_stamp_in_the_corner_of_his_message_brings_up_the_date_it_was_sent(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = finished_thread(cx, 394);
     let (x, y) = middle(at(&boxes(cx, handle), "msg-box-0"));
     move_to(cx, handle, x, y);
     pass(cx, handle, &view, 400);
     assert!(boxes(cx, handle).contains_key("msg-time-0"), "the stamp stands in the corner of his box");
-    assert!(!tip_comes_up(cx, handle, "msg-time-0"), "no title: the time of the turn belongs to the answer's stamp");
+    // Mended to the new fact: it had no title, for he did not work and the time of the turn belongs to the answer's stamp. A rest on it says the whole date now (`when::dated_words`),
+    // as the stamp under an answer does, and still not how long the turn took.
+    assert!(tip_comes_up(cx, handle, "msg-time-0"), "a rest on the time of his message brings up the date that it was sent");
 }

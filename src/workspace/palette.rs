@@ -1590,9 +1590,11 @@ impl Workspace {
             }
             // The Thread that a message is in, as the row of a session goes back to it: with ⌥ the agent's own screen, with ⌘ beside this pane.
             Choice::Words(hit) => self.open_found_words(&hit, other, alternate, window, cx),
-            // What the quick find of the Files card does.
-            Choice::File(_) if !self.front_takes_text() => self.say_nothing_takes_it(cx),
-            Choice::File(path) => self.mention_path(&path, window, cx),
+            // Enter opens the file in the viewer, as the quick open of an editor does; the name of the file goes to the pane in front with the other key of the row (`⌘↵`, the act `Add to prompt`
+            // that the quick find of the Files card has on its Enter), and says so where nothing takes it.
+            Choice::File(_) if alternate && !self.front_takes_text() => self.say_nothing_takes_it(cx),
+            Choice::File(path) if alternate => self.mention_path(&path, window, cx),
+            Choice::File(path) => self.preview_open_found(&path, window, cx),
             // A line of a file that says the words (`%`, b1620): the file is opened in the viewer at that line.
             Choice::Text { path, line, .. } => self.preview_open_found_line(&path, line, window, cx),
             // These narrow the search and are not run: the palette did it already.

@@ -55,6 +55,15 @@ pub fn paced(full: f32) -> f32 {
 /// Whether the system said that it is hot, as the platform last told (`watch_thermal`). A bit that is read on every loop's frame, so it is not asked for.
 static HOT: AtomicBool = AtomicBool::new(false);
 
+/// Whether the system said that it is critically hot (`ThermalState::Critical`), as the platform last told: the one state in which the hold that keeps the Mac awake lets go of it.
+static CRITICAL: AtomicBool = AtomicBool::new(false);
+
+/// Whether the system said, by its own notification, that it is critically hot. A test does not ask it: what it says is the machine's and not the test's (`this_computer::power::assume`).
+#[cfg_attr(test, allow(dead_code))]
+pub fn critically_hot() -> bool {
+    CRITICAL.load(Ordering::Relaxed)
+}
+
 /// Takes what the platform says of the heat now, and again whenever it changes. The first call begins the listening; the later ones only read.
 pub fn watch_thermal(cx: &mut App) {
     note_thermal(cx.thermal_state());
@@ -67,6 +76,7 @@ pub fn watch_thermal(cx: &mut App) {
 /// Takes what the platform says of the heat: `Serious` and `Critical` are hot enough to slow the loops, `Nominal` and `Fair` are not.
 pub fn note_thermal(state: ThermalState) {
     HOT.store(matches!(state, ThermalState::Serious | ThermalState::Critical), Ordering::Relaxed);
+    CRITICAL.store(matches!(state, ThermalState::Critical), Ordering::Relaxed);
 }
 
 /// What this machine is, now, from the system: the power source and Low Power Mode are read at most every few seconds, since the loops ask at each of

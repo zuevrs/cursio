@@ -51,3 +51,13 @@ fn the_line_between_two_days_and_the_stamp_of_a_message_say_the_date_in_the_same
     assert_eq!(line.split(' ').collect::<Vec<_>>(), ["25", "ноября"]);
     assert_eq!(clock_words(said, now, &utc), format!("{line}, 14:53"), "the stamp is the same words and the clock after a comma");
 }
+
+#[test]
+fn the_time_of_a_message_says_vchera_for_the_day_before_today_and_the_date_for_an_older_one() {
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
+    let now = utc_at(2026, 11, 28, 9, 22);
+    assert_eq!(clock_words(utc_at(2026, 11, 27, 23, 40), now, &utc), "Вчера, 23:40", "the word that the line between two days has for it, and the clock");
+    assert_eq!(clock_words(utc_at(2026, 11, 28, 8, 5), now, &utc), "08:05", "today is the clock alone in every language");
+    assert_eq!(clock_words(utc_at(2026, 11, 26, 14, 53), now, &utc), "26 ноября, 14:53");
+    assert_eq!(day_words(utc_at(2026, 11, 27, 23, 40), now, &utc), "Вчера", "one word for yesterday, here and in the line between two days");
+}

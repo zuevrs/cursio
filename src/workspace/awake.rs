@@ -1,5 +1,7 @@
 //! Keeping the Mac awake while an agent works (`keep_awake = "while_working"`; Settings, General).
 //!
+//! The hold is let go on a battery below 10 percent and in a critical heat, and comes back by itself when that is over (`keep_awake_at`, `this_computer::power`).
+//!
 //! Three small things, from the inside out. `Standing` is the whole rule as a state machine: it is told how many agents work, what time
 //! it is and whether the person asked for this, and says `Hold`, `Release` or `Keep`. It has no clock of its own, so a test walks it
 //! through minutes in no time. `Awake` owns the guard: it asks `Standing` and takes or drops the hold through a `Door`, the one seam to
@@ -216,6 +218,9 @@ impl Workspace {
         // What works is the one fact the rail's count and the dot of a tab are made of: the `Look::Working` of `agents`. A muted agent
         // works too (the rail counts it as quiet for the person's sake, and the Mac's sleep is not for the person's sake).
         let working = self.agents(cx).iter().filter(|agent| agent.look == rail::Look::Working).count();
+        // The setting is the person's, and a Mac that is nearly out of charge or critically hot is the Mac's: the hold is let go while that lasts, and taken again by itself when it is over
+        // (`this_computer::power`, the line under the row of the setting says why).
+        let wanted = wanted && crate::this_computer::power::letting_go().is_none();
         self.awake.tell_here(working, now, wanted, cx);
     }
 }
@@ -608,6 +613,64 @@ mod window_tests {
         cx.run_until_parked();
         assert_eq!(trail.moves(), [Move::Took, Move::LetGo], "the window went and the hold with it, with an agent still at work");
         drop(guard);
+    }
+
+    #[gpui_kit::test]
+    fn a_low_battery_or_a_critical_heat_lets_the_hold_go_and_it_comes_back_by_itself_when_that_is_over(cx: &mut TestAppContext) {
+        use crate::this_computer::power::{self, Battery, Reading};
+        let (_guard, handle, workspace) = two_agents(cx);
+        let start = Instant::now();
+        choose(cx, handle, &workspace, KeepAwake::WhileWorking);
+        say(cx, &workspace, 1, Some(AgentState::Working));
+        beat(cx, handle, &workspace, start, 0.0);
+        assert_eq!(moves(cx, &workspace), [Move::Took], "an agent at work on a desk computer holds");
+
+        // The battery falls below 10 percent with the agent at work: the next beat lets go, and the beats after it do not ask again.
+        let low = power::assume(Reading { battery: Battery::OnBattery, charge: Some(9) }, false);
+        beat(cx, handle, &workspace, start, 1.0);
+        assert_eq!(moves(cx, &workspace), [Move::Took, Move::LetGo], "9 percent on the battery lets go at once, with the agent still at work");
+        for second in 2..6 {
+            beat(cx, handle, &workspace, start, f64::from(second));
+        }
+        assert_eq!(moves(cx, &workspace), [Move::Took, Move::LetGo], "and it is not held again while that lasts");
+
+        // At 11 percent on the battery nothing is judged low, and the agent that still works holds again.
+        drop(low);
+        let eleven = power::assume(Reading { battery: Battery::OnBattery, charge: Some(11) }, false);
+        beat(cx, handle, &workspace, start, 6.0);
+        assert_eq!(moves(cx, &workspace), [Move::Took, Move::LetGo, Move::Took], "the setting is still on, so the hold comes back by itself");
+
+        // A critical heat lets go on power as well, and a charger does nothing about it.
+        drop(eleven);
+        let hot = power::assume(Reading { battery: Battery::OnPower, charge: Some(100) }, true);
+        beat(cx, handle, &workspace, start, 7.0);
+        assert_eq!(moves(cx, &workspace), [Move::Took, Move::LetGo, Move::Took, Move::LetGo], "critical heat lets go on power");
+        drop(hot);
+        beat(cx, handle, &workspace, start, 8.0);
+        assert_eq!(moves(cx, &workspace).last(), Some(&Move::Took), "cooled, it is held again");
+
+        // With the setting off a low battery is nothing to say or do, and nothing is held.
+        choose(cx, handle, &workspace, KeepAwake::Off);
+        let _low = power::assume(Reading { battery: Battery::OnBattery, charge: Some(1) }, true);
+        beat(cx, handle, &workspace, start, 9.0);
+        let before = moves(cx, &workspace).len();
+        beat(cx, handle, &workspace, start, 10.0);
+        assert_eq!(moves(cx, &workspace).len(), before, "off: the door is not asked");
+        assert!(!workspace.read_with(cx, |ws, _| ws.awake.holds()));
+    }
+
+    #[gpui_kit::test]
+    fn a_desk_computer_and_a_battery_that_is_not_known_are_never_let_go_of_whatever_the_charge_says(cx: &mut TestAppContext) {
+        use crate::this_computer::power::{self, Battery, Reading};
+        let (_guard, handle, workspace) = two_agents(cx);
+        let start = Instant::now();
+        choose(cx, handle, &workspace, KeepAwake::WhileWorking);
+        say(cx, &workspace, 1, Some(AgentState::Working));
+        for (second, reading) in [Reading::DESK, Reading::UNKNOWN, Reading { battery: Battery::OnPower, charge: Some(2) }, Reading { battery: Battery::OnBattery, charge: None }].into_iter().enumerate() {
+            let _computer = power::assume(reading, false);
+            beat(cx, handle, &workspace, start, second as f64);
+        }
+        assert_eq!(moves(cx, &workspace), [Move::Took], "no desk, unknown, power or unread charge lets go: one hold, kept through every beat");
     }
 
     #[gpui_kit::test]

@@ -115,7 +115,7 @@ impl SettingsView {
         ]));
         let icon = vec![self.app_icon_item(cx)];
         items.extend(if mac_only::windows_here() { calm::drawn(icon) } else { calm::calmed_all(icon) });
-        items.extend(calm::calmed_all(vec![self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, keep_awake)]));
+        items.extend(self.keep_awake_items(keep_awake));
         // The updates line and six rows are the seven of the page; what is set once and seldom (the trackpad too) is behind `More`.
         let mut more = vec![self.row(tr!("Trackpad gestures"), tr!(GESTURES_ABOUT), GESTURES_WORDS, gestures), self.app_icon_art_item(cx)];
         // For a screen share (`hide_private`): off until the file says otherwise.
@@ -124,6 +124,16 @@ impl SettingsView {
         more.extend(self.ask_first_rows(cx));
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, calm::drawn(more), cx));
         items
+    }
+
+    /// The row of the sleep of the Mac. Its two words say what it does, and the line of what it holds is a tip. While the hold is let go of a Mac that is nearly out of charge or critically hot
+    /// (`this_computer::power`), that line is drawn in its place: it says why, which no word of the choice can, and it is gone with the reason.
+    fn keep_awake_items(&self, control: impl IntoElement + 'static) -> Vec<Item> {
+        let letting_go = self.config.keep_awake.while_working().then(crate::this_computer::power::letting_go).flatten();
+        match letting_go {
+            Some(why) => calm::drawn(vec![self.row_told(page_words::keep_awake(), Some((SharedString::from(why.words()), self.theme.warn)), page_words::KEEP_AWAKE_WORDS, control)]),
+            None => calm::calmed_all(vec![self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, control)]),
+        }
     }
 
     /// Where Cursio's icon is. On a Mac a choice of three words, the Dock and the menu bar, the Dock alone, or the menu bar alone (b3176, his A1065a): the third takes the Dock icon away

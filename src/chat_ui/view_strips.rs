@@ -563,12 +563,14 @@ impl ChatView {
             return None;
         }
         let term = self.terminal.read(cx);
-        if term.reconnecting || term.lost {
+        // The word of a link that is picked up again comes at `WORD_AT` and stays a moment after the link is back (`Terminal::link_says`): a link that is back at once is no flash of it.
+        if let Some(link) = term.link_says() {
+            let mending = link == crate::terminal::LinkWord::Mending;
             // A link that is picked up again says how long it has been, from ten seconds, and from thirty the pill is the way to try it now (`wait_ladder`).
             let rung = crate::wait_ladder::wait_ladder(crate::wait_ladder::Wait::Reconnecting, term.reconnecting_for().unwrap_or_default());
-            let text = SharedString::from(link_words(term.reconnecting, rung.still));
+            let text = SharedString::from(link_words(mending, rung.still));
             let now_or_later = term.reconnecting && rung.ways.contains(&crate::wait_ladder::Way::ReconnectNow);
-            let dot = if term.reconnecting {
+            let dot = if mending {
                 widgets::spinner(12.0, theme.warn, "chat-reconnect-spin")
             } else {
                 widgets::dot(theme.failed_mark(), 6.0).into_any_element()

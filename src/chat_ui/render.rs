@@ -568,7 +568,7 @@ impl ChatView {
             // The agent at work, or the agent on its way up: one line for both, under the last row (`live_line::start_facts`).
             let facts = term
                 .chat()
-                .and_then(|log| live_line::facts_for_frame(log, term.reconnecting || term.lost, covered, term.chat_command()))
+                .and_then(|log| live_line::facts_for_frame(log, term.link_is_said(), covered, term.chat_command()))
                 .map(|facts| {
                     // Helpers of this chat that are at work are named where the line would only say `Working` (`Facts::helped_by`): the window knows its panes, and
                     // asks for the roster only then.

@@ -34,10 +34,12 @@ use std::time::{Duration, Instant};
 
 mod across;
 mod early;
+mod link_word;
 mod reset;
 mod sends;
 pub(crate) use sends::Sent;
 pub use early::PREVIEW_HOLD;
+pub use link_word::LinkWord;
 
 /// How a quiet carry-on note tells the person where to find another session: in the one search (`⌘⇧S` on a Mac, `Command::GotoSessions`, and the keys that the
 /// window binds for it on a PC, or none where a person took them away) or in the Sessions panel at the left of the window.
@@ -438,6 +440,11 @@ pub struct Terminal {
     pub reconnecting: bool,
     /// When the break that is being picked up began, on the clock of the window's waits (`widgets::now`): the seconds that the Thread says it has been reconnecting (`reconnecting_for`).
     reconnect_began: Option<Instant>,
+    /// The break that was mended last, as the window's clock saw it: when it began and when the link came back. Its word stays a moment after the link is back (`link_pill`,
+    /// `wait_ladder::word_stands`), so that a link that is back at once is no word that flashes.
+    reconnect_mended: Option<(Instant, Instant)>,
+    /// What draws the pane again when the word of a break is due and when its hold is over: the pane is not told of the clock by anything else.
+    _link_timer: Option<Task<()>>,
     pub bell: Option<Instant>,
     /// What an agent in the pane last said about itself.
     pub status: Option<PaneStatus>,
@@ -853,6 +860,8 @@ impl Terminal {
             lost: false,
             reconnecting: false,
             reconnect_began: None,
+            reconnect_mended: None,
+            _link_timer: None,
             bell: None,
             status: None,
             ports: Vec::new(),
@@ -1069,12 +1078,17 @@ impl Terminal {
                         .feed(format!("\r\n\x1b[31m{message}\x1b[0m\r\n").as_bytes());
                 }
                 Incoming::Reconnecting => {
+                    let first = self.reconnect_began.is_none();
                     self.reconnecting = true;
                     // A try that fails and is made again is one break: the clock is of the first.
                     self.reconnect_began.get_or_insert_with(crate::widgets::now);
+                    if first {
+                        self.break_began(cx);
+                    }
                 }
                 Incoming::Reconnected => {
                     self.reconnecting = false;
+                    self.break_mended(cx);
                     self.reconnect_began = None;
                     self.lost = false;
                     // What the server was told about the size may have been
@@ -3742,6 +3756,11 @@ mod worn_name_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_found_tests.rs"]
 mod found_tests;
+
+/// What the Thread says of a link that is picked up again, and when (`link_says`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_link_word_tests.rs"]
+mod link_word_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_cede_tests.rs"]

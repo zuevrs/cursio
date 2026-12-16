@@ -1412,7 +1412,8 @@ impl ChatView {
         let (items_len, link) = {
             let term = self.terminal.read(cx);
             let log = term.chat()?;
-            let link_state = super::strip::LinkState::from_flags(term.lost, term.reconnecting, log.over, log.working.is_some());
+            let mending = term.link_says() == Some(crate::terminal::LinkWord::Mending);
+            let link_state = super::strip::LinkState::from_flags(term.lost, mending, log.over, log.working.is_some());
             (log.items.len(), link_state)
         };
         if self.local && !cwd.is_empty() {

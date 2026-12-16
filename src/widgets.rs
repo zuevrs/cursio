@@ -2112,8 +2112,10 @@ pub use quiet::{quiet, quiet_together};
 // The bead that says how a tab stands: a nine point disc lit from above with a ring and a short shadow (`src/widgets/gloss.rs`, b5276).
 mod gloss;
 pub use gloss::glossy_dot;
-// How often what never ends asks for a frame, by the machine's power and heat (F09).
+// How often what never ends asks for a frame, by the machine's power and heat (F09). The system's word that it is critically hot is also what the hold that keeps the Mac awake reads (`this_computer::power`).
 mod pace;
+#[cfg_attr(test, allow(unused_imports))]
+pub use pace::critically_hot;
 // Where the words of a Shimmer were painted since the last call (a window test counts how many words shimmer in one frame, `workspace::one_working_window_tests`).
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use shimmer::painted as shimmer_painted;

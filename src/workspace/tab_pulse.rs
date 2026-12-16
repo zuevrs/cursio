@@ -69,7 +69,7 @@ impl Workspace {
     pub(super) fn pane_line_up(&self, pane: PaneId, cx: &gpui_kit::App) -> bool {
         self.panes.get(&pane).is_some_and(|view| {
             let terminal = view.terminal.read(cx);
-            view.shows_chat() && terminal.chat().is_some_and(|log| crate::chat_ui::line_stands(log, terminal.reconnecting || terminal.lost))
+            view.shows_chat() && terminal.chat().is_some_and(|log| crate::chat_ui::line_stands(log, terminal.link_is_said()))
         })
     }
 

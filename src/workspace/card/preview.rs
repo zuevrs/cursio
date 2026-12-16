@@ -77,6 +77,8 @@ mod at_line_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod add_key_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod found_file_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod found_line_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod found_line_computer_tests;

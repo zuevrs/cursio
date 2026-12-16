@@ -24,6 +24,9 @@ pub fn on(name: &str) -> String {
 
 mod hardware;
 
+/// What this computer has left to spend, which the hold that keeps the Mac awake reads: the battery, the charge and the heat.
+pub mod power;
+
 /// What kind of machine this computer is, which decides the picture that stands for it where the lists name it (`picture`): a laptop, or a computer for a desk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

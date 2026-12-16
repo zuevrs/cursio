@@ -2858,7 +2858,7 @@ impl RenderOnce for Corner {
     }
 }
 
-/// The corner of his message: the time that he said it, quiet, and the buttons of it (`chat_msgs::actions`), at the right. It lies over the end of the last
+/// The corner of his message: the time that he said it, quiet (a rest on it brings the whole date, `when::dated_words`), and the buttons of it (`chat_msgs::actions`), at the right. It lies over the end of the last
 /// line of his words, with a ground of its own (`Backing`), and takes no room from them: the box is as tall as its words and its padding with or without it. It is
 /// faded in over `COME` (100 ms) while the pointer is over the message (`Pointed`, which `pointer_here` tells) or the keyboard is among its buttons, on every message (his A933g: it was there for good on the
 /// one that began the last turn that is over), out over the same when the pointer goes, and stays while a question is under the message. Where motion is not wanted it is there or not in the frame that the pointer
@@ -2879,9 +2879,12 @@ pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool,
         let lit = action == Action::Copy && facts.copied;
         div().flex_none().shaped(Form::Round).when(lit, |this| this.bg(pointed)).child(button).into_any_element()
     });
-    let time = facts.stamp.clone().map(|stamp| {
-        let at = div().flex_none().mr(px(S1)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(stamp));
-        named(at, move || format!("msg-time-{ix}")).into_any_element()
+    let time = facts.stamped_at.zip(facts.stamp.clone()).map(|(moment, stamp)| {
+        let mut at = div().id(("msg-sent-time", ix)).flex_none().mr(px(S1)).text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(stamp));
+        // Rested on, it says the whole date with its year, as the time under an answer does (`Ago`): the corner is a line of a few letters (`Yesterday, 14:53`), and the card is the day.
+        let anchor = widgets::Anchor::default();
+        anchor.hang(at.interactivity(), widgets::tip_of(when::dated_words(moment, &crate::sessions::utc_offset), None, theme));
+        named(at.child(anchor.mark()), move || format!("msg-time-{ix}")).into_any_element()
     });
     let backing = Backing { fade: user_box::fade(&theme), lit_fade: user_box::fade_lit(&theme), lights: facts.can_edit, group: SharedString::from(format!("msg-card-{ix}")) };
     let corner = div()

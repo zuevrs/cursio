@@ -664,6 +664,10 @@ mod words_at_the_edge;
 mod batch_line;
 // The room of the line of a turn at work stands (b2503), and a call that is only half told is not drawn while the link is down (b2504).
 mod half_told_call;
+// The words that say that the link is picked up again are no flash: they come at 400 ms and stay 400 ms after the link is back.
+mod link_word;
+// The time that his message was sent: in the row of its copy button, and no room taken.
+mod sent_time_corner;
 mod live_line_room;
 // `/ask` of Cursor Agent and `/agents` of OpenCode are the window's words for a mode of the agent's own (b2396, b2397).
 mod slash_mode_words;

@@ -1024,7 +1024,8 @@ impl Workspace {
                 crate::given_folders::head_place(terminal.short_dir(), &terminal.given_folders),
                 terminal.exited,
                 terminal.lost,
-                terminal.reconnecting,
+                // The head says that the link is picked up again by the same rule as the pill over the field (`Terminal::link_says`): not for a link that is back at once.
+                terminal.link_says() == Some(crate::terminal::LinkWord::Mending),
                 terminal.status.clone(),
                 terminal.process.clone(),
                 // The head leaves what a card asks to the card (see `render_pane`), and what the card of a Thread that did not open says.
@@ -1583,7 +1584,8 @@ impl Workspace {
                 crate::given_folders::head_place(terminal.short_dir(), &terminal.given_folders),
                 terminal.exited,
                 terminal.lost,
-                terminal.reconnecting,
+                // The head says that the link is picked up again by the same rule as the pill over the field (`Terminal::link_says`): not for a link that is back at once.
+                terminal.link_says() == Some(crate::terminal::LinkWord::Mending),
                 terminal.status.clone(),
                 terminal.process.clone(),
                 // A card that asks, over the field of the chat, is the one place that says the agent waits for the person: the chip and

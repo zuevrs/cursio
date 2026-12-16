@@ -6665,7 +6665,8 @@ impl Palette {
             Choice::Revision { .. } => vec![(ENTER, tr_const!("show the file"))],
             Choice::Session(_) => vec![(ENTER, tr_const!("resume")), (with_command, tr_const!("split"))],
             Choice::Words(_) => vec![(ENTER, tr_const!("open the Thread")), (with_command, tr_const!("split"))],
-            Choice::File(_) => vec![(ENTER, tr_const!("mention"))],
+            // Enter opens the file, as a quick open does; the name goes to the pane in front with the key that the other rows have for a second act, under the one name of that act.
+            Choice::File(_) => vec![(ENTER, tr_const!("open the file")), (with_command, crate::design::keys_line::ADD_TO_PROMPT.word)],
             Choice::Text { .. } => vec![(ENTER, tr_const!("open the file"))],
             Choice::History(_) => vec![(ENTER, tr_const!("on the line")), (with_command, tr_const!("run"))],
             Choice::Agent(agent) => Forms::of(agent).keys(),
@@ -8481,6 +8482,9 @@ mod ssh_config_row_tests;
 // `⌘↵` on the row of a command whose key can be changed asks for the recorder of that key, and the foot says so (Rex Beta's `⌘↵ Change Keybinding`).
 #[cfg(all(test, feature = "offscreen"))]
 mod rebind_foot_tests;
+// The keys of the row of a file that the one search found: Enter opens it, `⌘↵` adds its name to the prompt, and the foot says both.
+#[cfg(all(test, feature = "offscreen"))]
+mod file_row_keys_tests;
 // A key set on a command where the command stands in the list: `⌘↵`, the chip and the well, Esc, a refused press, and what the window is told (b2510).
 #[cfg(all(test, feature = "offscreen"))]
 mod key_recorder_tests;

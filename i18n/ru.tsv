@@ -4376,6 +4376,8 @@ One banner, with Continue, when a Thread that stopped at its agent’s limit can
 Sends “continue” once at the reset, only in a safe or edit mode and never after a Stop	Отправляет «continue» один раз при сбросе, только в безопасном режиме или режиме правок и не после остановки
 Keep awake	Не давать засыпать
 Stops the Mac’s idle sleep while any agent is working. Closing the lid still sleeps it.	Не даёт Mac уйти в сон при простое, пока работает любой агент. Закрытие крышки всё равно усыпляет его.
+Paused: battery below 10%. Plug in to resume	Пауза: заряд ниже 10%. Подключите питание
+Paused: too hot. Resumes when it has cooled	Пауза: перегрев. Продолжится, когда остынет
 Name this Mac	Назвать этот Mac
 Auto follows Windows	«Авто» следует Windows
 Auto follows your Mac	«Авто» следует вашему Mac
@@ -8876,7 +8878,6 @@ reopen	открыть снова
 show the file	показать файл
 resume	возобновить
 open the Thread	открыть Тред
-mention	упомянуть
 open the file	открыть файл
 on the line	на строку
 go there	перейти туда

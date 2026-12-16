@@ -171,6 +171,23 @@ pub fn wait_ladder(wait: Wait, age: Duration) -> Rung {
     }
 }
 
+/// How long a word that has come stays at least: as long as it took to come (`WORD_AT`). A word that comes and goes in less than that is a flash that nobody can read, and it is taken for a fault;
+/// one that has stood this long has been read. A wait that goes on keeps its word for as long as it goes on, so this only ever cuts a flash (`word_stands`).
+pub const WORD_HOLD: Duration = WORD_AT;
+
+/// How much longer the first word of a wait that was over at the age `over` stays after the wait is over: the rest of `WORD_HOLD` for a wait that ended in the moments after its word came, and nothing for
+/// a wait that ended before the word was due (it never came, and a wait that short says nothing) or one that went on past `WORD_AT + WORD_HOLD` (its word stood as long as it did).
+pub fn word_stays_for(over: Duration) -> Duration {
+    if over <= WORD_AT { Duration::ZERO } else { (WORD_AT + WORD_HOLD).saturating_sub(over) }
+}
+
+/// Whether the first word of a wait is up when the wait is `age` old, and `over` is the age at which it ended (none while it goes on): from `WORD_AT` for as long as the wait goes on, and for a wait
+/// that is over for the rest of `WORD_HOLD` after the end (`word_stays_for`), so that a word is never up for less than `WORD_HOLD` and a wait too short to be read never has one. The ladder keeps no
+/// clock (whoever draws is told the ages), so the caller says when the wait ended, on the clock that it counts the wait's age by.
+pub fn word_stands(age: Duration, over: Option<Duration>) -> bool {
+    age >= WORD_AT && over.is_none_or(|over| age < over.saturating_add(word_stays_for(over)))
+}
+
 /// The clock of the silence of an agent at work. It is begun with a turn, begins again with every sign of life and with everything that excuses a silence (a call that runs, a question that waits for the person),
 /// says once when the time is up, and is doubled by `Keep waiting`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -398,5 +415,62 @@ mod tests {
         assert_eq!(Silence::begins(SECS(0), SECS(1)).within(), SILENT_LEAST);
         assert_eq!(Silence::begins(SECS(0), SECS(24 * 3600)).within(), SILENT_MOST);
         assert_eq!(Silence::begins(SECS(0), SECS(300)).within(), SECS(300));
+    }
+
+    /// The word of a wait on a clock that is walked a millisecond at a time: for each age at which the wait ended (none: it goes on), the ages from which and until which the word is up (none: it is never up).
+    #[test]
+    fn the_word_of_a_wait_comes_at_400_ms_stays_while_the_wait_does_and_a_wait_that_ended_just_after_it_came_keeps_it_for_400_ms() {
+        const FOREVER: u64 = u64::MAX;
+        let table: [(Option<u64>, Option<(u64, u64)>); 13] = [
+            (None, Some((400, FOREVER))),
+            // Over before the word was due, or as it was due: it never came.
+            (Some(0), None),
+            (Some(100), None),
+            (Some(399), None),
+            (Some(400), None),
+            // Over in the moments after it came: it has stood 400 ms before it goes.
+            (Some(401), Some((400, 800))),
+            (Some(500), Some((400, 800))),
+            (Some(799), Some((400, 800))),
+            (Some(800), Some((400, 800))),
+            // Over later: it stood as long as the wait did, and not a moment more.
+            (Some(801), Some((400, 801))),
+            (Some(3_000), Some((400, 3_000))),
+            (Some(60_000), Some((400, 60_000))),
+            (Some(3_600_000), Some((400, 3_600_000))),
+        ];
+        assert_eq!(WORD_HOLD, MS(400));
+        for (over, up) in table {
+            // A wait that goes on is walked to a minute: the word is up at every step of it.
+            let walk = over.map_or(60_000, |over| (over + 2_000).min(3_602_000));
+            let step = if walk > 100_000 { 7 } else { 1 };
+            for age in (0..=walk).step_by(step) {
+                let expected = up.is_some_and(|(from, until)| age >= from && age < until);
+                assert_eq!(word_stands(MS(age), over.map(MS)), expected, "a wait that ended at {over:?} ms, at {age} ms");
+            }
+        }
+    }
+
+    /// The law that the table is made of: whatever age a wait ends at, its word is up for none of the clock or for at least `WORD_HOLD` of it, in one stretch that begins at `WORD_AT`: it never flashes.
+    #[test]
+    fn a_word_is_never_up_for_less_than_the_hold_whatever_age_the_wait_ends_at() {
+        for over in (0..4_000u64).step_by(3) {
+            let ages: Vec<u64> = (0..6_000u64).filter(|age| word_stands(MS(*age), Some(MS(over)))).collect();
+            let Some((first, last)) = ages.first().zip(ages.last()) else {
+                assert!(over <= 400, "a wait that ended at {over} ms, after its word was due, has its word");
+                continue;
+            };
+            assert_eq!(*first, 400, "the word comes at 400 ms (the wait ended at {over} ms)");
+            assert_eq!(ages.len() as u64, last - first + 1, "one stretch and no gap (the wait ended at {over} ms)");
+            assert!(ages.len() as u64 >= 400, "the word stood {} ms (the wait ended at {over} ms)", ages.len());
+            assert_eq!(*last + 1, over.max(800), "it goes when the wait is over, or at the end of its hold (the wait ended at {over} ms)");
+        }
+    }
+
+    #[test]
+    fn what_is_left_of_the_hold_after_a_wait_is_over() {
+        for (over, left) in [(0, 0), (400, 0), (401, 399), (500, 300), (799, 1), (800, 0), (801, 0), (5_000, 0)] {
+            assert_eq!(word_stays_for(MS(over)), MS(left), "a wait that ended at {over} ms");
+        }
     }
 }
