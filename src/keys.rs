@@ -227,6 +227,11 @@ fn kitty(ks: &Keystroke, mode: TermMode, option_as_meta: bool, event: Event) -> 
     if m.alt && !alt && !m.control && !m.platform && ks.key_char.is_some() && !mode.contains(TermMode::REPORT_ASSOCIATED_TEXT) {
         return None;
     }
+    // What a layout types where its key is named by another character is text for a program that asked for every key too, as it is for one that did not: told by the name of its key, the
+    // Russian letter on the key called `a` reaches the program as an English `a`, and the full stop of that layout as the `/` that names its key (`types_beside_its_key`).
+    if !m.control && !m.alt && !m.platform && types_beside_its_key(ks) {
+        return None;
+    }
     let ch = if m.control || m.alt { latin_for_cyrillic(typed).unwrap_or(typed) } else { typed };
     let modified = m.control || alt || m.platform;
     if !modified && !all {
@@ -275,6 +280,18 @@ fn kitty(ks: &Keystroke, mode: TermMode, option_as_meta: bool, event: Event) -> 
 /// and no accented letter could ever be typed. The keys that make a character of their own (Option-B is "∫") stay Meta.
 fn is_dead(ks: &Keystroke) -> bool {
     ks.key_char.as_deref().and_then(single).is_some_and(|accent| DEAD_ACCENTS.contains(accent))
+}
+
+/// Whether a press types a character that its key is not named by, as a Mac names the keys: by the layout of Command (`parse_keystroke` in GPUI's platform for the Mac), with what the layout
+/// types in `key_char`. The Russian layout types `ф` on the key called `a`, a full stop on the one called `/`, and `?` with Shift on the one called `&`; a Latin layout types what its key is
+/// called, the case of a letter apart, so no press of one is such. A system that names a key by what it types (Linux) has no such press, and Windows is not told here.
+fn types_beside_its_key(ks: &Keystroke) -> bool {
+    if !cfg!(target_os = "macos") {
+        return false;
+    }
+    let Some(typed) = ks.key_char.as_deref().and_then(single) else { return false };
+    let named = if ks.key == "space" { Some(' ') } else { single(&ks.key) };
+    named.is_some_and(|named| !named.to_lowercase().eq(typed.to_lowercase()))
 }
 
 /// The accents a dead key types by itself: acute, circumflex, tilde, diaeresis, grave, breve, dot, ring, double acute,
@@ -867,3 +884,7 @@ mod layout_tests;
 // What a Control-C is told as after a program that died with its keyboard flags on: the emulator of `osc` and the encoding of a key here, read together.
 #[cfg(all(test, feature = "gui"))]
 mod keyboard_flags_tests;
+
+// What a Mac says of a press that types a letter of a layout that is not Latin, and what a program that asked for every key is told of it.
+#[cfg(all(test, target_os = "macos"))]
+mod mac_layout_tests;
