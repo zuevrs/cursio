@@ -554,12 +554,18 @@ fn would_remove(library: &Library, folders: &Folders, kind: Kind, name: &str, sa
     };
     said.line("dry run: nothing is removed");
     for line in &lines {
-        said.line(format!("{}{}", if line.bad { "! " } else { "" }, line.text));
+        said.line(marked(line));
     }
     said.line(format!("would take the {} {name} away from the library", kind.word()));
     say_files(said, files.iter());
     // What it says of an agent that it cannot or may not change is said, and the removal goes on, as it does when it is done: the thing leaves the library whatever an agent's file says.
-    Ok(0)
+    // A line that is marked ends it with 1, as it does for `install`, so that a look and the removal after it end alike.
+    Ok(i32::from(lines.iter().any(|line| line.bad)))
+}
+
+/// A line as it is said: a failure is marked with `! `.
+fn marked(line: &Line) -> String {
+    format!("{}{}", if line.bad { "! " } else { "" }, line.text)
 }
 
 fn remove(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> Done {
@@ -568,6 +574,8 @@ fn remove(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) ->
     if opts.has("--dry-run") {
         return would_remove(library, folders, kind, &name, said);
     }
+    // What could not be taken back from an agent: the thing leaves the library all the same, and the command ends with 1 and says so, as `uninstall` does.
+    let mut stuck = false;
     match kind {
         Kind::Prompt => library.remove_prompt(&name).map_err(bad)?,
         Kind::Skill => {
@@ -577,20 +585,26 @@ fn remove(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) ->
                 library.skill(&name).map_err(bad)?;
             }
             for line in library_skills::forget(library, folders, &name) {
-                said.line(line.text);
+                stuck |= line.bad;
+                said.line(marked(&line));
             }
             library.remove_skill(&name).map_err(bad)?;
         }
         Kind::Server => {
             library.server(&name).map_err(bad)?;
             for line in library_mcp::forget(library, folders, &name) {
-                said.line(line.text);
+                stuck |= line.bad;
+                said.line(marked(&line));
             }
             library.remove_server(&name).map_err(bad)?;
         }
     }
-    said.line(format!("removed the {} {name}", kind.word()));
-    Ok(0)
+    if stuck {
+        said.line(format!("removed the {} {name} from the library; what is marked ! above was not taken back from an agent", kind.word()));
+    } else {
+        said.line(format!("removed the {} {name}", kind.word()));
+    }
+    Ok(i32::from(stuck))
 }
 
 // ---- install and uninstall --------------------------------------------------------------------
@@ -695,6 +709,9 @@ mod json_path_tests;
 
 // Each of its tests starts from a skill that was linked into the agents' folders, and a link is made without a privilege only on a Unix.
 #[cfg(all(test, unix))] mod remove_tests;
+
+#[cfg(test)]
+mod remove_problem_tests;
 
 #[cfg(test)]
 mod take_in_tests;

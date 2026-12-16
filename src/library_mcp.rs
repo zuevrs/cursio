@@ -1051,15 +1051,28 @@ pub fn states(library: &Library, folders: &Folders, agent: Agent) -> Result<Vec<
         .collect())
 }
 
+/// Whether the list that `plan` is about cannot be read, in an agent that Cursio put the server `name` in: what Cursio put there may be in it still, and a removal that says nothing of it leaves
+/// the entry where nothing takes it out again. A list that cannot be read in an agent that never had the server from Cursio is the person's own, and not worth a line.
+fn unreadable_where_given(library: &Library, plan: &Plan, name: &str) -> bool {
+    plan.problem.is_some() && load_ledger(library).is_ok_and(|ledger| ledger.owned(&plan.key, name).is_some())
+}
+
+/// Adds the failure `why` once: a fault of the library or of the ledger is the same for every agent that is asked, and one line says it.
+fn say_once(lines: &mut Vec<Line>, why: String) {
+    if !lines.iter().any(|line| line.bad && line.text == why) {
+        lines.push(Line::failed(why));
+    }
+}
+
 /// Takes a server that is going out of the library out of every agent's list that Cursio put it in. What is not
-/// Cursio's is not touched and not worth a line.
+/// Cursio's is not touched and not worth a line; a list that cannot be read where Cursio put the server is said.
 pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
     let mut out = Vec::new();
     for agent in Agent::all().iter().copied().filter(|agent| folders.here(*agent)) {
         match servers_plan(library, folders, agent, &[name.to_string()], true) {
-            Ok(plan) if plan.changes() => out.extend(apply(library, &plan)),
+            Ok(plan) if plan.changes() || unreadable_where_given(library, &plan, name) => out.extend(apply(library, &plan)),
             Ok(_) => {}
-            Err(why) => out.push(Line::failed(why)),
+            Err(why) => say_once(&mut out, why),
         }
     }
     out
@@ -1075,8 +1088,9 @@ pub fn would_forget(library: &Library, folders: &Folders, name: &str) -> (Vec<Li
                 files.extend(plan.touches());
                 lines.extend(plan.text(false));
             }
+            Ok(plan) if unreadable_where_given(library, &plan, name) => lines.extend(plan.text(false)),
             Ok(_) => {}
-            Err(why) => lines.push(Line::failed(why)),
+            Err(why) => say_once(&mut lines, why),
         }
     }
     (lines, files)
