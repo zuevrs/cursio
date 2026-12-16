@@ -59,13 +59,97 @@ pub fn report(language: &str) -> String {
     system::report(language)
 }
 
+/// How macOS stands towards one of the two things that dictation needs, as it says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub enum Grant {
+    /// Allowed.
+    Given,
+    /// Not asked yet.
+    NotAsked,
+    /// Refused when it was asked, or switched off in System Settings.
+    Refused,
+    /// A profile or Screen Time of this Mac keeps the person from changing it.
+    Restricted,
+}
+
+/// What macOS says of the microphone and of the speech recognition, each by itself, and whether this program is one that macOS lets ask at all (an app with a bundle, `Cursio.app`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Standing {
+    pub microphone: Grant,
+    pub speech: Grant,
+    pub can_ask: bool,
+}
+
+impl Standing {
+    /// Both given, and a program that may ask.
+    pub const GIVEN: Standing = Standing { microphone: Grant::Given, speech: Grant::Given, can_ask: true };
+}
+
+/// The two, each by itself: a read of the system's settings, which asks nobody and opens nothing. `access` is what the two say together, with its reason in words.
+pub fn standing() -> Standing {
+    if let Some(state) = pretend_access() {
+        // A stand-in says one thing for both; a refusal that names the speech recognition is the recognition's, and any other is the microphone's.
+        return match state.strip_prefix("refused:") {
+            Some(why) if why.trim().to_lowercase().starts_with("speech") => Standing { speech: Grant::Refused, ..Standing::GIVEN },
+            Some(_) => Standing { microphone: Grant::Refused, ..Standing::GIVEN },
+            None if state == "undecided" && !ASKED.load(std::sync::atomic::Ordering::SeqCst) => {
+                Standing { microphone: Grant::NotAsked, speech: Grant::NotAsked, can_ask: true }
+            }
+            // The two that no refusal says: a profile of the Mac that keeps the microphone off, and a program that is not an app.
+            None if state == "restricted" => Standing { microphone: Grant::Restricted, ..Standing::GIVEN },
+            None if state == "unbundled" => Standing { can_ask: false, ..Standing::GIVEN },
+            None => Standing::GIVEN,
+        };
+    }
+    // A window that is drawn for a test asks the system nothing.
+    if pretend().is_some() || cfg!(feature = "offscreen") {
+        return Standing::GIVEN;
+    }
+    system::standing()
+}
+
+/// Where the words of a test of the voice would be recognized.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub enum Path {
+    /// The recognizer of this Mac hears them, and nothing leaves the computer.
+    OnThisMac,
+    /// Apple's servers hear them. `local_wanted` says that the voice was asked to stay on this Mac and this Mac has no model of the language, so that it goes to the servers all the same
+    /// (which is what `listen` does).
+    Servers { local_wanted: bool },
+    /// Nothing can hear them, and why.
+    Unavailable(String),
+}
+
+/// Where the words of `language` are recognized when `listen` is given `on_device` as it is: a read of what the system knows, with no microphone opened and nobody asked.
+pub fn path(language: &str, on_device: bool) -> Path {
+    // A stand-in for a voice says its words as if they were heard, and nothing goes anywhere.
+    if pretend().is_some() {
+        return Path::OnThisMac;
+    }
+    // A window that is drawn for a test has no recognizer to ask.
+    if cfg!(feature = "offscreen") {
+        return Path::Unavailable(tr!("There is no microphone in a test window").to_string());
+    }
+    system::path(language, on_device)
+}
+
+/// The name of the input that the Mac listens to, where it says: a read of which device is the default, which asks nothing of the person.
+pub fn input_name() -> Option<String> {
+    if pretend().is_some() || cfg!(feature = "offscreen") {
+        return None;
+    }
+    system::input_name()
+}
+
 /// What the tests say instead of the microphone.
 fn pretend() -> Option<String> {
     std::env::var("CURSIO_VOICE_SAY").ok()
 }
 
 /// What the tests say of the system's leave, with `CURSIO_VOICE_ACCESS`:
-/// `undecided` until it is asked, `refused:` and why, or anything else for yes.
+/// `undecided` until it is asked, `refused:` and why, `restricted` or `unbundled` (for the page that tells how each of the two stands), or anything else for yes.
 fn pretend_access() -> Option<String> {
     std::env::var("CURSIO_VOICE_ACCESS").ok()
 }
@@ -106,13 +190,52 @@ pub fn listen(settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
         return Err(why);
     }
     if let Some(words) = pretend() {
-        return Ok(Box::new(Pretending::start(&words, sink)));
+        return Ok(Counted::on(&OPEN, Box::new(Pretending::start(&words, sink))));
     }
     // A window that is drawn for a test has no microphone to open.
     if cfg!(feature = "offscreen") {
         return Err(tr!("There is no microphone in a test window").to_string());
     }
-    system::listen(settings, sink).map(|ear| Box::new(ear) as Box<dyn Ear>)
+    system::listen(settings, sink).map(|ear| Counted::on(&OPEN, Box::new(ear)))
+}
+
+/// How many microphones this program holds open. Dictation, a conversation and the test of the settings each hold one while they listen, and a part of the program that is about to open one looks first
+/// (`listening`), so that no two listen at once.
+static OPEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many microphones are open in this program now, whoever opened them.
+pub fn listening() -> usize {
+    OPEN.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// An open microphone that counts itself while it is held. It is let go of when its holder drops it, and a microphone that was told to stop is held until then: its recognizer still has the last
+/// words to give.
+struct Counted {
+    ear: Box<dyn Ear>,
+    count: &'static std::sync::atomic::AtomicUsize,
+}
+
+impl Counted {
+    fn on(count: &'static std::sync::atomic::AtomicUsize, ear: Box<dyn Ear>) -> Box<dyn Ear> {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Box::new(Counted { ear, count })
+    }
+}
+
+impl Ear for Counted {
+    fn stop(&self) {
+        self.ear.stop();
+    }
+
+    fn cancel(&self) {
+        self.ear.cancel();
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        self.count.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// How long a stand-in for someone talking waits before each word.
@@ -208,6 +331,18 @@ mod system {
 
     pub fn report(_: &str) -> String {
         "Dictation works on macOS only\n".to_string()
+    }
+
+    pub fn standing() -> Standing {
+        Standing { microphone: Grant::NotAsked, speech: Grant::NotAsked, can_ask: false }
+    }
+
+    pub fn path(_: &str, _: bool) -> Path {
+        Path::Unavailable(tr!("Dictation works on macOS only").to_string())
+    }
+
+    pub fn input_name() -> Option<String> {
+        None
     }
 }
 
@@ -417,6 +552,51 @@ mod system {
         }
     }
 
+    /// The leave of the microphone and of the speech recognition, each by itself.
+    pub fn standing() -> Standing {
+        let speech = match speech_status() {
+            SFSpeechRecognizerAuthorizationStatus::Authorized => Grant::Given,
+            SFSpeechRecognizerAuthorizationStatus::Denied => Grant::Refused,
+            SFSpeechRecognizerAuthorizationStatus::Restricted => Grant::Restricted,
+            _ => Grant::NotAsked,
+        };
+        let microphone = match microphone_status() {
+            AVAuthorizationStatus::Authorized => Grant::Given,
+            AVAuthorizationStatus::Denied => Grant::Refused,
+            AVAuthorizationStatus::Restricted => Grant::Restricted,
+            _ => Grant::NotAsked,
+        };
+        Standing { microphone, speech, can_ask: may_ask() }
+    }
+
+    /// Where the voice goes, which is what `listen` does with the same two: the recognizer of this Mac where the voice is to stay and the language is installed, and Apple's servers
+    /// otherwise.
+    pub fn path(language: &str, on_device: bool) -> Path {
+        let recognizer = match recognizer(language) {
+            Ok(recognizer) => recognizer,
+            Err(why) => return Path::Unavailable(why),
+        };
+        // SAFETY: reads of properties.
+        let (available, installed) = unsafe { (recognizer.isAvailable(), recognizer.supportsOnDeviceRecognition()) };
+        if !available {
+            return Path::Unavailable(tr!("Speech recognition is not available just now").to_string());
+        }
+        match (on_device, installed) {
+            (true, true) => Path::OnThisMac,
+            (true, false) => Path::Servers { local_wanted: true },
+            (false, _) => Path::Servers { local_wanted: false },
+        }
+    }
+
+    /// The name of the default input.
+    pub fn input_name() -> Option<String> {
+        // SAFETY: the constant is the system's; the call reads which device is the default and what it is called, and shows nothing to the person.
+        unsafe {
+            let audio = AVMediaTypeAudio?;
+            AVCaptureDevice::defaultDeviceWithMediaType(audio).map(|device| device.localizedName().to_string())
+        }
+    }
+
     pub fn report(language: &str) -> String {
         use std::fmt::Write as _;
         let mut out = String::new();
@@ -620,6 +800,19 @@ mod tests {
             }
         }
         (words, said)
+    }
+
+    #[test]
+    fn an_open_microphone_counts_itself_until_it_is_dropped_and_a_stop_does_not_let_go_of_it() {
+        // A count of its own: other tests open microphones too, and the count of the program moves under them.
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let (sink, _heard) = futures::channel::mpsc::unbounded();
+        let ear = Counted::on(&COUNT, Box::new(Pretending::unpaced("one two", sink)));
+        assert_eq!(COUNT.load(std::sync::atomic::Ordering::SeqCst), 1);
+        ear.stop();
+        assert_eq!(COUNT.load(std::sync::atomic::Ordering::SeqCst), 1, "a microphone that was told to stop is held until its holder lets go");
+        drop(ear);
+        assert_eq!(COUNT.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 
     #[test]

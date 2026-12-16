@@ -97,6 +97,7 @@ mod terminal_page;
 mod page_tiles;
 mod general_page;
 mod dictation_page;
+mod dictation_test;
 mod notifications_page;
 // The card `Ask first` that follows the rows of General: three switches that make a press that takes something away ask first.
 mod ask_first;
@@ -170,7 +171,9 @@ mod pane_rows;
 mod sheet_rows;
 mod new_tab_row;
 mod notify_grid;
-// The card under the grid of the Notifications page that says which sound each state plays, with a Play button for each (`notifications.working_tone` and the three like it, b3507).
+// What the events card says of each way that is on and quiet, and what its Play button does: the rules, with no drawing.
+mod notify_events;
+// The tone of each event at the end of its line in the events card, with a Play button for each (`notifications.working_tone` and the three like it, b3507).
 mod tone_rows;
 // The faint edge under the head of a page while its body is scrolled (pack_zone_s04, S4-SH09).
 mod head_edge;
@@ -1374,6 +1377,12 @@ pub struct SettingsView {
     permissions: permissions_page::Standings,
     /// What that page asks the Mac and has done: the Mac itself, or a stand-in in a test.
     permissions_system: Box<dyn permissions_page::System>,
+    /// What the events card of the Notifications page keeps while it is open: what the Mac said of a Focus, the hold of its Play buttons and the event whose Play was pressed while it was quiet.
+    events: notify_events::Live,
+    /// The test of Dictation that the page of Dictation holds while it is open: its own phase, words and levels, and the microphone that it opened (`dictation_test.rs`). It is told to nobody.
+    voice_test: dictation_test::Live,
+    /// What the page of the permissions asked macOS for while this window lives: each is asked once (macOS shows its question the first time), and a press after that only opens the pane.
+    permissions_asked: Vec<permissions_page::Permission>,
     _screen_back: Subscription,
     /// What each agent has of Cursio's tools.
     tools: Vec<ToolEntry>,
@@ -1590,7 +1599,10 @@ impl SettingsView {
         let screen_back = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.read_screen_access(cx);
-                this.read_permissions(cx);
+                // The permissions and the row of Dictation that says what macOS said of the microphone: the person may have been in System Settings, switching it on.
+                this.refresh_access(cx);
+                // What macOS says of the microphone, and which one it listens to, may have moved while the window was away: a test that goes on is held to it.
+                this.test_look(cx);
                 this.catalogue_back(cx);
                 // Back in front, possibly after a sleep with no network: a page of the updates that has no answer asks the window to look again.
                 this.look_again_if_here(cx);
@@ -1657,6 +1669,9 @@ impl SettingsView {
             },
             permissions: if initial_page == Page::Permissions { permissions_page::Standings::read(&mut permissions_page::Mac) } else { permissions_page::Standings::unread() },
             permissions_system: Box::new(permissions_page::Mac),
+            events: notify_events::Live::default(),
+            voice_test: dictation_test::Live::default(),
+            permissions_asked: Vec::new(),
             _screen_back: screen_back,
             tools: if initial_page == Page::Tools { read_tools() } else { Vec::new() },
             tools_busy: None,
@@ -1797,9 +1812,14 @@ impl SettingsView {
         // What the agent answers depends on which one ssh is given and on the computers (their ssh arguments): either changing asks again.
         let agent_changed = (self.config.ssh_agent, &self.config.ssh_agent_path, &self.config.machines) != (config.ssh_agent, &config.ssh_agent_path, &config.machines);
         let before = self.groups_set(self.page);
+        let voice_before = (self.config.voice.language.clone(), self.config.voice.on_device);
         let machines_before = if agent_changed { self.config.machines.clone() } else { Vec::new() };
         self.config = config.clone();
         self.changes_seen();
+        // What the test of Dictation hears in is what the file says now: a test that went on in the old one is over.
+        if voice_before != (config.voice.language.clone(), config.voice.on_device) {
+            self.test_leave(dictation_test::Leave::Setting, cx);
+        }
         // Words that the file says now are not owed to a draft any more.
         self.typed_kept_later(cx);
         self.absent = row_reset::absent_keys(config);
@@ -1957,6 +1977,7 @@ impl SettingsView {
         self.keys_stop(cx);
         // A row that is gone from under the pointer cannot say that the pointer left it.
         self.keys_page.pointed = None;
+        self.test_page_changes(page, cx);
         self.page = page;
         // A page behind the line `Advanced` is shown with its line open.
         self.pages_advanced = calm::fold_open_for(page, self.pages_advanced);
@@ -2131,7 +2152,7 @@ impl SettingsView {
 
     /// What macOS said about the microphone may have changed.
     pub fn refresh_access(&mut self, cx: &mut Context<Self>) {
-        let access = speech::access();
+        let access = self.permissions_system.microphone();
         if access != self.access {
             self.access = access;
             cx.notify();
@@ -2330,6 +2351,7 @@ impl SettingsView {
             + &self.editor_describe()
             + &self.tools_describe()
             + &self.permissions_describe()
+            + &self.test_describe()
             + &self.login_item_describe()
             + &self.command_line_describe()
             + &self.describe_keyboard()
@@ -4921,8 +4943,6 @@ impl SettingsView {
                 ];
                 // The line that says macOS has refused banners stands under Banners while it does (`banners_refused_row`).
                 entries.splice(1..1, self.banners_refused_searchable());
-                // The four rows of what each state sounds like are behind the fold `Sounds`, as the page has them (`tone_rows.rs`).
-                entries.extend(tone_rows::searchable().into_iter().map(|(title, detail, words, _)| (title, detail, words, Some(notifications_page::SOUNDS_ID))));
                 // Under Banners that are off nothing of theirs stands (`calm::dependents`); the flash of a pane needs no banner and so stands in either case.
                 let (banners, fold) = (self.config.notifications.enabled, Some(notifications_page::TERMINAL_ID));
                 if banners {
@@ -5042,6 +5062,12 @@ impl SettingsView {
                     entries.extend([
                         (tr!(dictation_page::LANGUAGE_TITLE), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None),
                         (tr!(dictation_page::MICROPHONE_TITLE), tr!(INPUT_DETAIL).to_string(), INPUT_WORDS, None),
+                    ]);
+                    // The card that tries the voice stands under the microphone, before the fold.
+                    if dictation_test::offered() {
+                        entries.push(dictation_test::searchable());
+                    }
+                    entries.extend([
                         (tr!(dictation_page::KEY_MODE_TITLE), String::new(), dictation_page::KEY_MODE_WORDS, Some(dictation_page::MORE_ID)),
                         (tr!(dictation_page::SEND_TITLE), tr!(page_words::SENDS_AT_ONCE).to_string(), dictation_page::SEND_WORDS, Some(dictation_page::MORE_ID)),
                         (

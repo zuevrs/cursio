@@ -1,7 +1,8 @@
 # What a person may type in the search of the settings, the page it means and the row, with a tab between them (`window_tests/search_lands.rs`): the typed words find the row, and a press on the hit
 # takes the window to that page and lights that row. The words are the ones that other settings windows call a row by, written in our own.
-completion sound	notifications	Done sound
-ding	notifications	Done sound
+# Mended to the new fact: the tone of a finished agent is picked on the line of that state in the card of the events, there is no row of its own for it.
+completion sound	notifications	Events
+ding	notifications	Events
 system notifications	notifications	Banners
 relaunch	agents	Resume agents
 continue working	agents	Resume agents

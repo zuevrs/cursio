@@ -775,6 +775,9 @@ mod dictation_language_rows;
 mod dictation_input_row;
 // The four rows of what each state sounds like, with a Play button for each, under the grid of the Notifications page (b3507).
 mod sound_tone_rows;
+mod notify_play;
+// The test of the microphone, the language and the recognizer on the page of Dictation: what it does, and what it never does.
+mod dictation_try;
 // The switch `Key sequence hints` of the Keyboard page (b3178): on until the file says `chain_hints = false`, and a press picks the other end.
 mod chain_hints_row;
 // What the Keyboard page says of a key that the system keeps: told once under the row, with who has it, and still given (b3550).
@@ -1032,6 +1035,8 @@ mod agent_page_file_writes;
 mod about_official_row;
 // The icon of Cursio to drag into the list of System Settings, on the rows of Screen Recording and Accessibility (b5210).
 mod permissions_drag;
+// A row for the microphone and one for the speech recognition, and how each stands: refused, kept off by a profile, switched off while Cursio ran, or out of reach of this copy.
+mod permission_states;
 // The page of the updates asks the window to look again when it is opened with no answer on it.
 mod updates_look_again;
 // The page of the updates asks the window to read the versions of the agents again each time it is opened.

@@ -101,10 +101,10 @@ fn a_switch_that_is_off_says_enable_and_a_cell_of_the_grid_is_found_by_its_state
     // The sound of an agent that finished is off at first.
     press(cx, &o, "cmd-p");
     type_words(cx, &o, "set done sound");
-    // MENDED to the new fact (the switch stands first again): the pages have a line for each setting, and the line that picks the sound is named `Done sound`, the words of the switch's own name too, but `set` is for
-    // setting. The switch of the grid's cell is the row that Return does, and the door that only opens the page is the row under it.
+    // MENDED to the new fact (the tone is picked on the line of its state in the card of the events, so no row of its own is named `Done sound` any more): `set` is for setting, and the switch of the
+    // grid's cell is the row that Return does.
     let said = palette_says(cx, &o);
-    assert!(said.contains("> Enable done sound") && said.contains("  Done sound"), "{said}");
+    assert!(said.contains("> Enable done sound"), "{said}");
     assert!(said.contains("[Notifications]"), "{said}");
     press(cx, &o, "enter");
     assert_eq!(*o.heard.borrow(), [Pick::NotifyCell(Told::Done, Way::Sound, true)]);

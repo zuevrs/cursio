@@ -108,15 +108,12 @@ pub(super) fn rail_more_is_set(config: &crate::config::Config) -> bool {
     rail.undo != start.undo || rail.tile_keys != start.tile_keys || rail.haptics != start.haptics || rail.peeks != start.peeks
 }
 
-/// The folds of Notifications that hold something that was set: the tones of the four states, the bell, the notice of a program or of a long command, and what an agent that goes quiet or a
-/// limit that is reset says.
+/// The folds of Notifications that hold something that was set: the bell, the notice of a program or of a long command, and what an agent that goes quiet or a limit that is reset says. The tones
+/// of the four events are on the lines of the events card and behind no fold.
 pub(super) fn notifications_folds_set(config: &crate::config::Config) -> Vec<&'static str> {
     let (told, start) = (&config.notifications, crate::config::Config::default());
     let was = &start.notifications;
     let mut open = Vec::new();
-    if told.working_tone != was.working_tone || told.needs_tone != was.needs_tone || told.error_tone != was.error_tone || told.done_tone != was.done_tone {
-        open.push(notifications_page::SOUNDS_ID);
-    }
     if told.bell != was.bell
         || told.programs != was.programs
         || told.finished_after != was.finished_after

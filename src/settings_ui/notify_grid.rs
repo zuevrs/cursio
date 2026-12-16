@@ -1,10 +1,10 @@
-//! The grid of the Notifications page (`build106`): the four states of an agent down the side, the four ways of being told across the
-//! top, one switch in each of the sixteen cells. The cells are `config::grid`'s; this file draws them and says nothing of what they do.
+//! The events card of the Notifications page: one line for each of the four states of an agent, with the four ways of being told across the top (one switch in each of the sixteen cells)
+//! and the tone of the event at the end of its line, with the button that plays it (`tone_rows.rs`). The cells are `config::grid`'s; this file draws them and says nothing of what they do.
 //!
-//! Banners and Dock badge, the two switches that stood on the page before the grid, are the masters of their columns and stay above it as
-//! they were: a banner cell speaks only while Banners is on, a badge cell only while Dock badge is on, and a column whose master is off
-//! is not drawn at all (`calm::dependents`' rule): what its cells say is kept in the file for when the master comes back.
+//! Banners and Dock badge, the two switches over the card, are the masters of their columns and stay above it. A column whose master is off is not taken away: its cells stay where they
+//! are, faded, and the line of each event that has such a cell on says why it is quiet (`notify_events.rs` holds the rules), so that a switch that is on and does nothing is never left unexplained.
 
+use super::notify_events::{self, Masters, Standing};
 use super::*;
 use crate::config::grid::{STATES, State, WAYS, Way};
 use crate::design::{Form, Lit, Shaped};
@@ -15,7 +15,8 @@ pub(super) const GRID_TITLE: &str = tr_const!("Events");
 /// and nothing else moved. What Badge counts is said by the rows under the grid (`dock-badge`), so this line does not.
 pub(super) const GRID_ABOUT: &str = tr_const!("Dot is the status dot on a tab");
 /// The words that find the grid besides its name.
-pub(super) const GRID_WORDS: &str = "notifications grid states ways working needs you waiting error failed done finished mark tab dot ring banner dock badge number sound tone chime beep quiet";
+pub(super) const GRID_WORDS: &str = "notifications grid events states ways working busy needs you asks waiting blocked permission question error failed failure stopped done finished complete ready mark tab dot ring banner \
+    dock badge number sound tone tones chime beep quiet play preview listen hear muted focus tick rise fall bell drop knock trill completion ding";
 
 /// What the row `Sound volume` says under its title (`notifications.sound_volume`, b2025), and the words that find it: the page's row and the search's table share them.
 pub(super) fn sound_volume_about() -> &'static str {
@@ -38,8 +39,13 @@ impl SettingsView {
     /// in the first card, under the volume that it tries, whether the banners are on or not (the tone plays with them off as well), and writes nothing.
     pub(super) fn test_notification_row(&self, cx: &mut Context<Self>) -> Item {
         let send = named(
-            widgets::button("notify-test", tr!("Send a test"), Kind::Secondary, self.theme)
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::TestNotification))),
+            widgets::button("notify-test", tr!("Send a test"), Kind::Secondary, self.theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                // The test plays a tone of its own, one at a time with the Play buttons of the events card: a press while a tone of this page still sounds is let go of, so that two tones
+                // never sound over one another and a hand that presses twice is not told twice.
+                if this.events.hold.press(std::time::Instant::now(), None) == notify_events::Press::Plays {
+                    cx.emit(SettingsEvent::TestNotification);
+                }
+            })),
             || "notify-test".to_string(),
         );
         self.row(tr!("Test notification"), test_notification_about(self.config.notifications.enabled), TEST_NOTIFICATION_WORDS, send)
@@ -91,10 +97,26 @@ const CELL: f32 = 44.0;
 const CELL_MOST: f32 = 56.0;
 /// The least the name of a state is given before the columns would take it.
 const NAME_LEAST: f32 = 72.0;
-/// How tall a row of a state is: a line of its name and a switch, not the two lines of a row that has words under its title.
+/// How tall a row of a state is at the least: a line of its name and a switch. A row grows by the lines of its reasons and, where the tone does not fit on its line, by the line of the tone.
 const ROW: f32 = 40.0;
 /// How tall the line of the names of the ways is.
 const HEAD: f32 = 26.0;
+/// How wide the tone of an event is where it stands on the line of its event: the Reset that is before the list while the tone is not the one the app starts with, the list (a chip of 96 to
+/// 160, which the names of the eight tones keep at the least in both languages) and the button that plays it. It is the same for every row, so that the switches stand over one another in each.
+const TONE_WIDTH: f32 = 164.0;
+/// The room the button that plays a tone takes at the end of the line, its gap included: the name of the column over the tones stands over the list and not over this.
+const PLAY_ROOM: f32 = controls::ICON_BUTTON + controls::SM;
+/// How wide the card has to be for the tone to stand on the line of its event: the name of the event with room for a reason of a few words, the four columns of ways, the tone and the room
+/// between them. Under it the tone stands on a line of its own under the ways of its event.
+const TONE_INLINE_FROM: f32 = 120.0 + 4.0 * CELL + TONE_WIDTH + 3.0 * controls::SM;
+/// How much is left of a switch that is on and says nothing now, because the switch over the card that is its master is off: the same fade as a control in `This project`.
+const HELD: f32 = 0.55;
+/// How tall the line of an event is, where its name, its switches and its tone stand: the row less the room over and under it. The reasons of an event stand under its name, and the row is as much
+/// taller as they are.
+const LINE: f32 = ROW - 2.0 * controls::XS;
+/// The size of the words that say why a way is quiet, and the height of each of their lines: as the words under the title of a row say what it does.
+const REASON_SIZE: f32 = 11.5;
+const REASON_LINE: f32 = 15.0;
 
 /// One column of the grid, for the name of a way and for its switches alike, so that they stand over one another: `CELL` at the least, and what the card has to spare is shared
 /// between the columns up to `CELL_MOST`.
@@ -113,14 +135,16 @@ fn state_glyph(state: State) -> &'static str {
     }
 }
 impl SettingsView {
-    /// The heading, the line under it and the card of the grid, for the Notifications page.
+    /// The heading, the line under it and the card of the events, for the Notifications page. The tone of each event is on the line of its event in the card, and a search for a tone
+    /// or a state finds the card by the words it has (`GRID_WORDS`): the card is one thing of the page, as the calm shape counts the things of a page.
     pub(super) fn notify_grid_items(&self, told: &config::NotificationConfig, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![Item::Heading(tr!(GRID_TITLE)), Item::About(tr!(GRID_ABOUT))];
         items.push(Item::Card { label: tr!(GRID_TITLE), #[cfg(test)] words: GRID_WORDS, body: self.notify_grid(told, cx).into_any_element() });
         items
     }
 
-    /// What the grid says, for tests and scripts: a state, and the words of the ways whose switch is on in its row.
+    /// What the events card says, for tests and scripts: a state, and the words of the ways whose switch is on in its row; then, where a way that is on says nothing, the states that have one and why,
+    /// what the page knows of a Focus, and the event whose Play was pressed while it was quiet.
     pub(super) fn describe_grid(&self) -> String {
         let told = &self.config.notifications;
         let counts = self.config.dock_badge_counts();
@@ -131,24 +155,65 @@ impl SettingsView {
                 format!("{} [{}]", state.word(), ways.join(" "))
             })
             .collect();
-        format!("  notify grid: {}\n", rows.join(" | "))
-    }
-
-    /// Whether a column has no place now: its master is off, so no cell in it speaks.
-    fn grid_idle(&self, way: Way, told: &config::NotificationConfig) -> bool {
-        match way {
-            Way::Banner => !told.enabled,
-            Way::Badge => !self.config.dock_badge(),
-            Way::Mark | Way::Sound => false,
+        let masters = self.masters();
+        let held: Vec<String> = STATES
+            .iter()
+            .filter_map(|state| {
+                let why: Vec<&str> = notify_events::held(self.ways_of(*state, told), masters).into_iter().map(notify_events::Why::word).collect();
+                (!why.is_empty()).then(|| format!("{} [{}]", state.word(), why.join(" ")))
+            })
+            .collect();
+        let focus = match masters.focus_on {
+            Some(true) => "on",
+            Some(false) => "off",
+            None => "unknown",
+        };
+        let mut lines = format!("  notify grid: {}\n", rows.join(" | "));
+        if !held.is_empty() {
+            lines.push_str(&format!("  notify held: {}\n", held.join(" | ")));
         }
+        lines.push_str(&format!("  notify focus: {focus}\n"));
+        if let Some(state) = self.events.told {
+            lines.push_str(&format!("  notify play muted: {}\n", state.word()));
+        }
+        lines
     }
 
-    /// The card: a line of the names of the ways, and a row for each state.
+    /// What the switches over the card say and what the Mac says of a Focus: the facts that each way of each event is asked against (`notify_events::standing`).
+    pub(super) fn masters(&self) -> Masters {
+        let told = &self.config.notifications;
+        Masters { banners: told.enabled, badge: self.config.dock_badge(), focus_mutes: told.focus_mute, focus_on: self.events.focus }
+    }
+
+    /// The four ways of one event with the switch of each as the file has it.
+    fn ways_of(&self, state: State, told: &config::NotificationConfig) -> [(Way, bool); 4] {
+        let counts = self.config.dock_badge_counts();
+        WAYS.map(|way| (way, told.cell(state, way, counts)))
+    }
+
+    /// The card: a line of the names of the ways (and of the tone, where the tone stands on the line of its event), and a row for each state.
     fn notify_grid(&self, told: &config::NotificationConfig, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
+        let masters = self.masters();
+        let inline = self.page_line.get() >= TONE_INLINE_FROM;
         // Where `This project` is chosen the cells are the same for every project (a project may say five of the notification keys, and none
         // of these): the card is dimmed as a row of such a setting is, and says so once.
         let look = self.in_project().then(|| project_scope::dimmed(&theme, theme.text_dim));
+        let tone_name = inline.then(|| {
+            named(
+                div()
+                    .w(px(TONE_WIDTH))
+                    .flex_none()
+                    .ml(px(controls::SM))
+                    .flex()
+                    .justify_end()
+                    .text_size(px(11.0))
+                    .text_color(theme.text_dim)
+                    .child(div().w(px(controls::SELECT_LEAST)).flex().justify_center().child(tr!("Tone")))
+                    .child(div().flex_none().w(px(PLAY_ROOM))),
+                || "notify-grid-way-tone".to_string(),
+            )
+        });
         let named_ways = div()
             .w_full()
             .flex_none()
@@ -162,7 +227,7 @@ impl SettingsView {
                     || "settings-same-notification-grid".to_string(),
                 ))
             }))
-            .children(WAYS.into_iter().filter(|way| !self.grid_idle(*way, told)).map(|way| {
+            .children(WAYS.into_iter().map(|way| {
                 named(
                     column()
                         .text_size(px(11.0))
@@ -170,21 +235,27 @@ impl SettingsView {
                         .child(tr!(way.title())),
                     move || format!("notify-grid-way-{}", way.word()),
                 )
-            }));
+            }))
+            .children(tone_name);
         let mut card = controls::settings_card(&theme).child(named_ways);
         for (at, state) in STATES.into_iter().enumerate() {
-            card = card.child(self.notify_grid_row(at, state, told, look, cx));
+            card = card.child(self.notify_grid_row(at, state, told, masters, look, inline, cx));
         }
         named(card, || "notify-grid".to_string())
     }
 
-    /// The row of one state: its dot (the bead of its mark, as the tab draws it) with the symbol of the state beside it, its name, and a switch for each way.
+    /// The row of one state: its dot (the bead of its mark, as the tab draws it) with the symbol of the state beside it, its name and, under the name, why a way of it that is on says nothing now; a
+    /// switch for each way, faded where it is held back; and its tone with the button that plays it, on the line of the event where the card is wide enough for it and on a line of its own where it
+    /// is not.
+    #[allow(clippy::too_many_arguments)]
     fn notify_grid_row(
         &self,
         at: usize,
         state: State,
         told: &config::NotificationConfig,
+        masters: Masters,
         look: Option<project_scope::Dimmed>,
+        inline: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let theme = self.theme;
@@ -192,67 +263,96 @@ impl SettingsView {
         let dot = crate::notify::marks::status_for(state).colour(theme);
         let ink = look.map_or((theme.text, 1.0), |look| look.title);
         let control = look.map_or(1.0, |look| look.control);
-        // The place of a way in the four keeps the id of its switch, so a column that stands aside does not renumber the others.
-        let cells = WAYS.into_iter().enumerate().filter(|(_, way)| !self.grid_idle(*way, told)).map(|(way_at, way)| {
-            let switch = self.switch_for(
-                ("notify-grid", at * WAYS.len() + way_at),
-                format!("notify-grid-{}-{}", state.word(), way.word()),
-                told.cell(state, way, self.config.dock_badge_counts()),
-                move |on| Pick::NotifyCell(state, way, on),
-                cx,
-            );
-            column().opacity(control).child(switch)
+        let note_ink = look.map_or(theme.text_dim, |look| look.detail.0);
+        let ways = self.ways_of(state, told);
+        // The place of a way in the four keeps the id of its switch. A way that is on and held back by the switch over the card stays where it is, faded.
+        let cells: Vec<Div> = ways
+            .into_iter()
+            .enumerate()
+            .map(|(way_at, (way, on))| {
+                let held = matches!(notify_events::standing(way, on, masters), Standing::Held(_));
+                let switch = self.switch_for(
+                    ("notify-grid", at * WAYS.len() + way_at),
+                    format!("notify-grid-{}-{}", state.word(), way.word()),
+                    on,
+                    move |on| Pick::NotifyCell(state, way, on),
+                    cx,
+                );
+                column().h(px(LINE)).items_center().opacity(if held { control.min(HELD) } else { control }).child(switch)
+            })
+            .collect();
+        // What keeps the tone of the event quiet, if anything does: the tone and the button that plays it are faded then, and the button says why when it is pressed.
+        let sound_on = ways.iter().any(|(way, on)| *way == Way::Sound && *on);
+        let mute = notify_events::sound_mute(sound_on, masters);
+        let tone = self.tone_block(at, state, mute, cx).opacity(if mute.is_some() { control.min(HELD) } else { control });
+        let reasons = notify_events::lines(ways, masters, self.events.told == Some(state)).into_iter().map(|line| {
+            let why = line.why;
+            named(
+                div()
+                    .text_size(px(REASON_SIZE))
+                    .line_height(px(REASON_LINE))
+                    .text_color(if line.pressed { theme.warn } else { note_ink })
+                    .child(why.words()),
+                move || format!("notify-grid-why-{}-{}", state.word(), why.word()),
+            )
         });
-        named(
+        let marker = div()
+            .flex_none()
+            .h(px(LINE))
+            .flex()
+            .items_center()
+            .gap(px(controls::XS))
+            .child(widgets::glossy_dot(dot, theme.appearance == crate::theme::Appearance::Dark))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(controls::ICON_SMALL))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    // The tick and the ellipsis take less of their own square than the hand and the triangle, so at the same size they read smaller than those do: they are drawn one
+                    // step up the ladder of sizes, and the square (`ICON_SMALL`) is the same for the four, so that the names after them stand in one line.
+                    .child(match state {
+                        State::Done | State::Working => glyph(state_glyph(state), controls::ICON, dot),
+                        State::Needs | State::Error => glyph(state_glyph(state), controls::ICON_SMALL, dot),
+                    }),
+            );
+        let title = div().h(px(LINE)).flex().items_center().child(
             div()
-                .w_full()
-                .flex_none()
-                .flex()
-                .items_center()
-                .h(px(ROW))
-                .px(px(controls::SM))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(NAME_LEAST))
-                        .flex()
-                        .items_center()
-                        .gap(px(controls::SM))
-                        .child(
-                            div()
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .gap(px(controls::XS))
-                                .child(widgets::glossy_dot(dot, theme.appearance == crate::theme::Appearance::Dark))
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .size(px(controls::ICON_SMALL))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        // The tick and the ellipsis take less of their own square than the hand and the triangle, so at the same size they read smaller than those do: they are drawn one
-                                        // step up the ladder of sizes, and the square (`ICON_SMALL`) is the same for the four, so that the names after them stand in one line.
-                                        .child(match state {
-                                            State::Done | State::Working => glyph(state_glyph(state), controls::ICON, dot),
-                                            State::Needs | State::Error => glyph(state_glyph(state), controls::ICON_SMALL, dot),
-                                        }),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(controls::SETTING_TITLE))
-                                .line_height(px(TITLE_LINE))
-                                .font_weight(crate::theme::medium())
-                                .text_color(ink.0)
-                                .opacity(ink.1)
-                                .child(tr!(state.title())),
-                        ),
-                )
-                .children(cells),
-            move || format!("notify-grid-row-{}", state.word()),
-        )
+                .text_size(px(controls::SETTING_TITLE))
+                .line_height(px(TITLE_LINE))
+                .font_weight(crate::theme::medium())
+                .text_color(ink.0)
+                .opacity(ink.1)
+                .child(tr!(state.title())),
+        );
+        let name = div()
+            .flex_1()
+            .min_w(px(NAME_LEAST))
+            .flex()
+            .items_start()
+            .gap(px(controls::SM))
+            .child(marker)
+            .child(div().flex_1().min_w_0().flex().flex_col().child(title).children(reasons));
+        let top = div().w_full().flex().items_start().py(px(controls::XS)).child(name).children(cells);
+        let row = div().w_full().flex_none().relative().flex().flex_col().px(px(controls::SM));
+        let row = if inline {
+            row.child(top.child(div().flex_none().ml(px(controls::SM)).w(px(TONE_WIDTH)).h(px(LINE)).flex().items_center().justify_end().child(tone)))
+        } else {
+            // The tone under the ways: its name at the left, as the column that names it is not over it, and the list and the button at the right.
+            row.child(top).child(
+                div()
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(controls::SM))
+                    .pb(px(controls::SM))
+                    .child(div().flex_none().text_size(px(12.0)).text_color(note_ink).child(tr!("Tone")))
+                    .child(tone),
+            )
+        };
+        named(row, move || format!("notify-grid-row-{}", state.word()))
     }
 }
 

@@ -1,17 +1,15 @@
 //! The Notifications page of the settings, in the calm shape (`calm.rs`): the card of what tells you (Banners, Dock badge, the volume of the sounds, a Focus, where the line of the window stands,
-//! and a test), the grid of events with the ways each is told, and three folds that name what is behind them: the sound of each state, the rows about programs in a terminal, and the rows about
-//! agents and their limits. Under a switch that is off nothing stands: the rows of the banners are left out while Banners is off (`calm::dependents`), and the grid has no column for a way that is off
-//! (`notify_grid.rs`).
+//! and a test), the card of events with the ways each is told and the tone each plays, and two folds that name what is behind them: the rows about programs in a terminal, and the rows about
+//! agents and their limits. Under a switch that is off the rows of the banners are left out (`calm::dependents`); the events card keeps its columns and says on the line of each event why a way
+//! that is on is quiet (`notify_grid.rs`, `notify_events.rs`).
 
 use super::*;
 
-/// The three folds of the page, by the names that the scripts and the search know them by (`settings-advanced-ID`).
-pub(super) const SOUNDS_ID: &str = "notifications-sounds";
+/// The two folds of the page, by the names that the scripts and the search know them by (`settings-advanced-ID`).
 pub(super) const TERMINAL_ID: &str = "notifications-terminal";
 pub(super) const AGENTS_ID: &str = "notifications-agents";
 
 /// What the lines of the folds say.
-pub(super) const SOUNDS_TITLE: &str = tr_const!("Sounds");
 pub(super) const TERMINAL_TITLE: &str = tr_const!("Terminal");
 pub(super) const AGENTS_TITLE: &str = tr_const!("Agents");
 
@@ -30,7 +28,7 @@ pub(super) const DRAWN_ROWS: [&str; 8] = [
 ];
 
 impl SettingsView {
-    /// The page, in the order it is read: the first card, the grid under its head, and the folds.
+    /// The page, in the order it is read: the first card, the events card under its head, and the folds.
     pub(super) fn notification_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         use config::project::Key;
         // What the page shows of the five that a project may say: the project's own where `This project` is chosen.
@@ -76,9 +74,8 @@ impl SettingsView {
         // Banners that macOS has refused: the switch says yes and nothing is shown, so the line that says why, and has the button to the pane where they are switched on, stands under it.
         rows.splice(1..1, self.banners_refused_row(cx));
         let mut items = calm::calmed_all(rows);
-        // The grid of events and ways stands under the two switches that are the masters of its banner and badge columns.
+        // The events card stands under the two switches that are the masters of its banner and badge columns; the tone of each event is on its line.
         items.extend(self.notify_grid_items(told, cx));
-        items.push(self.calm_fold(calm::MoreFold { id: SOUNDS_ID }, SOUNDS_TITLE, calm::calmed_all(self.tone_rows(cx)), cx));
         let programs = self.notification_program_rows(&view, cx);
         items.push(self.calm_fold(calm::MoreFold { id: TERMINAL_ID }, TERMINAL_TITLE, programs, cx));
         let agents = self.notification_agent_rows(&view, cx);

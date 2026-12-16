@@ -1,10 +1,14 @@
-//! The page `macOS permissions` (b2608) without a window: what the system's word about banners is called, what each of the four things stands for, what each button says and
+//! The page `macOS permissions` (b2608) without a window: what the system's word about banners is called, what each of the five things stands for, what each button says and
 //! which pane of System Settings it opens, and where the page stands in the list. macOS is never asked: `Standings` is made by hand.
 
 use super::*;
 use crate::screen::{Access, Need};
 use crate::settings_ui::permissions_page::{banners_standing, button_of, Permission, Standing, Standings};
-use crate::speech;
+use crate::speech::{self, Grant};
+
+fn voice(microphone: Grant, speech: Grant) -> speech::Standing {
+    speech::Standing { microphone, speech, can_ask: true }
+}
 
 const NONE: Access = Access { recording: false, accessibility: false };
 
@@ -22,12 +26,13 @@ fn the_systems_word_about_banners_is_one_of_four_standings_and_a_word_it_does_no
 }
 
 #[test]
-fn each_of_the_four_is_what_its_own_source_says() {
-    let all = Standings { screen: Access::ALL, microphone: speech::Access::Ready, banners: Some(2) };
+fn each_of_the_five_is_what_its_own_source_says() {
+    // MENDED to the NEW fact (a row for the microphone and one for the speech recognition): `Standings` holds the voice as the two grants that macOS gives, and the page has five rows.
+    let all = Standings { screen: Access::ALL, voice: speech::Standing::GIVEN, banners: Some(2), was: Vec::new() };
     for which in Permission::ALL {
         assert_eq!(all.of(which), Standing::Allowed, "{which:?}");
     }
-    let none = Standings { screen: NONE, microphone: speech::Access::Refused("The microphone is off".into()), banners: Some(1) };
+    let none = Standings { screen: NONE, voice: voice(Grant::Refused, Grant::Refused), banners: Some(1), was: Vec::new() };
     for which in Permission::ALL {
         assert_eq!(none.of(which), Standing::NotAllowed, "{which:?}");
     }
@@ -37,8 +42,11 @@ fn each_of_the_four_is_what_its_own_source_says() {
     let mouse_only = Standings { screen: Access { recording: false, accessibility: true }, ..all.clone() };
     assert_eq!((mouse_only.of(Permission::ScreenRecording), mouse_only.of(Permission::Accessibility)), (Standing::NotAllowed, Standing::Allowed));
     // A microphone and banners that were never asked are not a no.
-    let fresh = Standings { microphone: speech::Access::Undecided, banners: Some(0), ..none };
-    assert_eq!((fresh.of(Permission::Microphone), fresh.of(Permission::Notifications)), (Standing::NotAsked, Standing::NotAsked));
+    let fresh = Standings { voice: voice(Grant::NotAsked, Grant::NotAsked), banners: Some(0), ..none };
+    assert_eq!(
+        (fresh.of(Permission::Microphone), fresh.of(Permission::SpeechRecognition), fresh.of(Permission::Notifications)),
+        (Standing::NotAsked, Standing::NotAsked, Standing::NotAsked)
+    );
     // And banners that the system has not told yet are not said to be either.
     assert_eq!(Standings { banners: None, ..all }.of(Permission::Notifications), Standing::Unknown);
 }
@@ -64,7 +72,7 @@ fn a_button_stands_only_where_it_helps_and_says_where_it_goes() {
 }
 
 #[test]
-fn the_four_buttons_open_four_different_panes_of_system_settings_each_the_one_its_title_names() {
+fn the_five_buttons_open_five_different_panes_of_system_settings_each_the_one_its_title_names() {
     let unread = Standings::unread();
     let panes: Vec<&str> = Permission::ALL.iter().map(|which| unread.pane(*which)).collect();
     for (at, pane) in panes.iter().enumerate() {
@@ -75,20 +83,21 @@ fn the_four_buttons_open_four_different_panes_of_system_settings_each_the_one_it
     assert_eq!(panes[1], Need::Accessibility.pane_address());
     assert!(panes[0].ends_with("Privacy_ScreenCapture") && panes[1].ends_with("Privacy_Accessibility"), "{panes:?}");
     assert!(panes[2].ends_with("Privacy_Microphone"), "{panes:?}");
-    assert!(panes[3].contains("Notifications"), "{panes:?}");
-    // Dictation needs Speech Recognition as well: when that is what macOS refused the button opens its pane, and the microphone's otherwise.
-    let speech_refused = Standings { microphone: speech::Access::Refused("Speech Recognition is off for Cursio".into()), ..unread.clone() };
-    assert!(speech_refused.pane(Permission::Microphone).ends_with("Privacy_SpeechRecognition"));
-    let mic_refused = Standings { microphone: speech::Access::Refused("The microphone is off for Cursio".into()), ..unread };
-    assert!(mic_refused.pane(Permission::Microphone).ends_with("Privacy_Microphone"));
+    assert!(panes[3].ends_with("Privacy_SpeechRecognition"), "{panes:?}");
+    assert!(panes[4].contains("Notifications"), "{panes:?}");
+    // MENDED to the NEW fact (a row of its own for each of the two): the button of the microphone opens the microphone's pane and the one of the recognizer its own; the card that tries the voice
+    // has one button for both and picks the pane by which of the two is off.
+    assert!(Standings::pane_for_voice(&voice(Grant::Given, Grant::Refused)).ends_with("Privacy_SpeechRecognition"));
+    assert!(Standings::pane_for_voice(&voice(Grant::Refused, Grant::Given)).ends_with("Privacy_Microphone"));
 }
 
 #[test]
 fn the_dump_names_each_by_a_word_that_is_not_translated_and_says_how_macos_stands() {
-    let standings = Standings { screen: Access { recording: true, accessibility: false }, microphone: speech::Access::Undecided, banners: Some(2) };
+    let standings = Standings { screen: Access { recording: true, accessibility: false }, voice: voice(Grant::NotAsked, Grant::NotAsked), banners: Some(2), was: Vec::new() };
+    // MENDED to the NEW fact: the line has a word for the recognizer, between the microphone and the notifications.
     assert_eq!(
         standings.line(),
-        "  permissions: screen-recording allowed; accessibility not-allowed; microphone not-asked; notifications allowed\n"
+        "  permissions: screen-recording allowed; accessibility not-allowed; microphone not-asked; speech-recognition not-asked; notifications allowed\n"
     );
     assert!(Standings::unread().line().contains("notifications not-known"), "{}", Standings::unread().line());
 }
@@ -110,7 +119,7 @@ fn every_row_has_a_title_what_works_because_of_it_and_the_words_a_search_finds_i
     // The words that a person knows what works by are on the rows: the screen tools and Point at the screen, Dictation, the banners.
     assert!(Permission::ScreenRecording.works().contains("screen tools") && Permission::ScreenRecording.works().contains("Point at the screen"));
     assert!(Permission::Accessibility.works().contains("screen tools"));
-    assert!(Permission::Microphone.works().contains("Dictation"));
+    assert!(Permission::Microphone.works().contains("Dictation") && Permission::SpeechRecognition.works().contains("Dictation"));
     assert!(Permission::Notifications.works().contains("Banners"));
 }
 

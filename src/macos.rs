@@ -944,13 +944,25 @@ static FOCUS_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// before Cursio looked at Focus at all.
 #[cfg(not(feature = "offscreen"))]
 pub fn focus_is_on() -> bool {
-    if MainThreadMarker::new().is_none() {
-        return false;
-    }
+    focus_read(true).unwrap_or(false)
+}
+
+/// Whether a Focus of the Mac is on, read without the question that `focus_is_on` puts to the person the first time: it says so only where the person allowed the program to see
+/// it already, and says nothing (`None`) where the Mac was never asked, where the person said no and where the program has no bundle to say why it asks. A page of the settings reads it
+/// to tell what a switch does now, so that opening a page never raises a card of the system.
+#[cfg(not(feature = "offscreen"))]
+pub fn focus_status() -> Option<bool> {
+    focus_read(false)
+}
+
+/// What both of the above read: the Mac's answer, or none where it gives none. `may_ask` is whether the one question of a run may be put to the person here (it is put once).
+#[cfg(not(feature = "offscreen"))]
+fn focus_read(may_ask: bool) -> Option<bool> {
+    MainThreadMarker::new()?;
     let bundle = objc2_foundation::NSBundle::mainBundle();
     let has = |key: &str| bundle.objectForInfoDictionaryKey(&NSString::from_str(key)).is_some();
     if !has("NSFocusStatusUsageDescription") {
-        return false;
+        return None;
     }
     // The class is in the Intents framework that the program links for it, and the bundle that says why it asks is the only one that reaches this line.
     let center_class = objc2::class!(INFocusStatusCenter);
@@ -960,35 +972,49 @@ pub fn focus_is_on() -> bool {
     unsafe {
         let center: *mut AnyObject = msg_send![center_class, defaultCenter];
         if center.is_null() {
-            return false;
+            return None;
         }
         let authorization: isize = msg_send![center, authorizationStatus];
         if authorization == FOCUS_UNDECIDED {
-            if !FOCUS_ASKED.swap(true, Ordering::Relaxed) {
+            if may_ask && !FOCUS_ASKED.swap(true, Ordering::Relaxed) {
                 let answered = block2::RcBlock::new(|_: isize| {});
                 let _: () = msg_send![center, requestAuthorizationWithCompletionHandler: &*answered];
             }
-            return false;
+            return None;
         }
         if authorization != FOCUS_ALLOWED {
-            return false;
+            return None;
         }
         let status: *mut AnyObject = msg_send![center, focusStatus];
         if status.is_null() {
-            return false;
+            return None;
         }
         let focused: *mut AnyObject = msg_send![status, isFocused];
         if focused.is_null() {
-            return false;
+            return None;
         }
         let on: Bool = msg_send![focused, boolValue];
-        on.as_bool()
+        Some(on.as_bool())
     }
 }
 
 #[cfg(feature = "offscreen")]
 pub fn focus_is_on() -> bool {
     false
+}
+
+/// A window that is drawn for a picture has no Focus to ask: a script says what the Mac would in a file `focus` beside the settings file (`on` or `off`), and with nothing said the
+/// Mac says nothing. A test never reads it.
+#[cfg(feature = "offscreen")]
+pub fn focus_status() -> Option<bool> {
+    if cfg!(test) {
+        return None;
+    }
+    match std::fs::read_to_string(crate::config::config_path().with_file_name("focus")).ok()?.trim() {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
 }
 
 /// What the system said last of banners for Cursio (`UNAuthorizationStatus`: 0 not asked, 1 refused, 2 allowed, 3 provisional, 4 ephemeral), or -1 before it has answered.

@@ -37,6 +37,10 @@ impl SettingsView {
         let mut items = main;
         items.extend(calm::dependents(on, || self.dictation_rows(cx)));
         if on {
+            // A card that tries the microphone, the language and the recognizer before they are trusted in a Thread; a Mac has the recognizer, no other system here has one.
+            if dictation_test::offered() {
+                items.extend(self.dictation_test_items(cx));
+            }
             let more = self.dictation_more(window, cx);
             items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));
         }
@@ -66,7 +70,7 @@ impl SettingsView {
         // The Mac chooses the microphone, in its Sound settings: the row is the way there (nothing is written, and nothing is asked of the Mac).
         let input_door = named(
             widgets::button("voice-input-open", tr!("Open sound settings"), Kind::Secondary, self.theme)
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.permissions_system.open(crate::screen::SOUND_PANE, cx))),
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_pane(crate::screen::SOUND_PANE, cx))),
             || "voice-input-open".to_string(),
         );
         rows.push(self.calm_row(calm::Row::new(LANGUAGE_TITLE).hint(LANGUAGE_DETAIL).words(LANGUAGE_WORDS), languages));

@@ -17,6 +17,9 @@ use crate::speech;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// System Settings itself, for a press whose pane this macOS does not have.
+pub(super) const SETTINGS_ROOT: &str = "x-apple.systempreferences:";
+
 /// What Cursio asks macOS for, in the order the page lists it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Permission {
@@ -24,10 +27,14 @@ pub(super) enum Permission {
     Accessibility,
     Microphone,
     Notifications,
+    /// The recognizer that turns what the microphone hears into words (Dictation): a leave of its own, in its own pane of System Settings, beside the microphone's.
+    SpeechRecognition,
 }
 
 impl Permission {
-    pub(super) const ALL: [Permission; 4] = [Permission::ScreenRecording, Permission::Accessibility, Permission::Microphone, Permission::Notifications];
+    /// In the order of the page: the voice has the microphone and then the recognizer, and the banners come last.
+    pub(super) const ALL: [Permission; 5] =
+        [Permission::ScreenRecording, Permission::Accessibility, Permission::Microphone, Permission::SpeechRecognition, Permission::Notifications];
 
     /// The word that names its row to a script (`permission-screen-recording-open`).
     pub(super) const fn word(self) -> &'static str {
@@ -35,6 +42,7 @@ impl Permission {
             Permission::ScreenRecording => "screen-recording",
             Permission::Accessibility => "accessibility",
             Permission::Microphone => "microphone",
+            Permission::SpeechRecognition => "speech-recognition",
             Permission::Notifications => "notifications",
         }
     }
@@ -45,6 +53,7 @@ impl Permission {
             Permission::ScreenRecording => tr!("Screen Recording"),
             Permission::Accessibility => tr!("Accessibility"),
             Permission::Microphone => tr!("Microphone"),
+            Permission::SpeechRecognition => tr!("Speech Recognition"),
             Permission::Notifications => tr!("Notifications"),
         }
     }
@@ -55,6 +64,7 @@ impl Permission {
             Permission::ScreenRecording => tr!("The screen tools and Point at the screen can see other apps"),
             Permission::Accessibility => tr!("The screen tools can click and type in other apps"),
             Permission::Microphone => tr!("Dictation hears you; it needs Speech Recognition as well"),
+            Permission::SpeechRecognition => tr!("Dictation turns your voice into words; it needs the microphone as well"),
             Permission::Notifications => tr!("Banners when an agent needs you or has finished"),
         }
     }
@@ -65,6 +75,7 @@ impl Permission {
             Permission::ScreenRecording => "permission permissions macos privacy security screen recording record capture picture screenshot point at the screen tools allow",
             Permission::Accessibility => "permission permissions macos privacy security accessibility mouse keyboard click type control screen tools read text window capture allow",
             Permission::Microphone => "permission permissions macos privacy security microphone mic speech recognition dictation voice listen allow",
+            Permission::SpeechRecognition => "permission permissions macos privacy security speech recognition recognizer dictation voice words transcribe allow",
             Permission::Notifications => "permission permissions macos privacy security notifications banners alerts sounds allow",
         }
     }
@@ -75,6 +86,7 @@ impl Permission {
             Permission::ScreenRecording => "permission-screen-recording-drag",
             Permission::Accessibility => "permission-accessibility-drag",
             Permission::Microphone => "permission-microphone-drag",
+            Permission::SpeechRecognition => "permission-speech-recognition-drag",
             Permission::Notifications => "permission-notifications-drag",
         }
     }
@@ -85,6 +97,7 @@ impl Permission {
             Permission::ScreenRecording => "permission-screen-recording",
             Permission::Accessibility => "permission-accessibility",
             Permission::Microphone => "permission-microphone",
+            Permission::SpeechRecognition => "permission-speech-recognition",
             Permission::Notifications => "permission-notifications",
         }
     }
@@ -100,6 +113,12 @@ pub(super) enum Standing {
     NotAsked,
     /// What the system would not say (a run outside an app bundle, or an answer that has not come yet).
     Unknown,
+    /// A profile or Screen Time of this Mac keeps the person from switching it on: nothing in System Settings changes that, and the page only lets the person look.
+    Restricted,
+    /// Allowed when this window last looked and off now: it was switched off while Cursio ran, and what depends on it has stopped.
+    Revoked,
+    /// This copy of Cursio is not one that macOS lets ask (only an app with a bundle may), so there is nothing to ask for and nothing in the pane to switch.
+    Unsupported,
 }
 
 impl Standing {
@@ -110,6 +129,9 @@ impl Standing {
             Standing::NotAllowed => tr!("Not allowed"),
             Standing::NotAsked => tr!("Not asked yet"),
             Standing::Unknown => tr!("Unknown"),
+            Standing::Restricted => tr!("Restricted"),
+            Standing::Revoked => tr!("Switched off"),
+            Standing::Unsupported => tr!("Not available"),
         }
     }
 
@@ -120,8 +142,16 @@ impl Standing {
             Standing::NotAllowed => "not-allowed",
             Standing::NotAsked => "not-asked",
             Standing::Unknown => "not-known",
+            Standing::Restricted => "restricted",
+            Standing::Revoked => "revoked",
+            Standing::Unsupported => "unsupported",
         }
     }
+}
+
+/// What the button that opens a pane of System Settings says: the pages of this window that send a person there say it one way.
+pub(super) fn open_system_settings() -> &'static str {
+    tr!("Open System Settings")
 }
 
 /// The button of a row, where a button helps, and none where it does not: a thing that is allowed has nothing to open, and the banners that were never asked are asked by the first banner,
@@ -129,11 +159,12 @@ impl Standing {
 /// button is the one that asks to be pressed; where the system would not say, the button only opens the pane, to look, and is quiet. The microphone that was never asked has the system's own
 /// question, `Allow...`.
 pub(super) fn button_of(which: Permission, standing: Standing) -> Option<(&'static str, Kind)> {
-    let pane = tr!("Open System Settings");
+    let pane = open_system_settings();
     match (which, standing) {
-        (_, Standing::Allowed) | (Permission::Notifications, Standing::NotAsked) => None,
-        (Permission::Microphone, Standing::NotAsked) => Some((tr!("Allow\u{2026}"), Kind::Secondary)),
-        (_, Standing::Unknown) => Some((pane, Kind::Quiet)),
+        // Nothing to open for what is allowed, and nothing in any pane for what this copy of Cursio cannot ask for.
+        (_, Standing::Allowed | Standing::Unsupported) | (Permission::Notifications, Standing::NotAsked) => None,
+        (Permission::Microphone | Permission::SpeechRecognition, Standing::NotAsked) => Some((tr!("Allow\u{2026}"), Kind::Secondary)),
+        (_, Standing::Unknown | Standing::Restricted) => Some((pane, Kind::Quiet)),
         _ => Some((pane, Kind::Secondary)),
     }
 }
@@ -154,12 +185,29 @@ pub(super) trait System {
     fn screen(&self) -> crate::screen::Access;
     /// The microphone and speech recognition: what Dictation says of its leave.
     fn microphone(&self) -> speech::Access;
+    /// The same, each of the two by itself (`speech::standing`): which of them is off says which pane of System Settings to open.
+    fn voice(&self) -> speech::Standing;
+    /// Where a test of the voice would be recognized (`speech::path`): a read, with no microphone opened and no question put.
+    fn path(&self, language: &str, on_device: bool) -> speech::Path;
+    /// The name of the input that the Mac listens to, where it says (`speech::input_name`).
+    fn input_name(&self) -> Option<String>;
+    /// Whether a microphone of this program is open already (Dictation, a conversation: `speech::listening`): the test of the voice opens no second one.
+    fn mic_busy(&self) -> bool;
+    /// Has macOS put its own questions about the microphone and the speech recognition (`speech::ask`): the answer comes to `sink`.
+    fn ask_voice(&mut self, sink: speech::Sink);
+    /// Opens the microphone for the test of Dictation (`speech::listen`): what it hears comes to `sink`.
+    fn listen(&mut self, settings: &speech::Settings, sink: speech::Sink) -> Result<Box<dyn speech::Ear>, String>;
     /// What the system said of banners (see `banners_standing`), when it has said.
     fn banners(&mut self) -> Option<isize>;
     /// Has macOS ask for one thing (its own question, the first time).
     fn ask(&mut self, need: Need);
-    /// Opens an address: a pane of System Settings.
-    fn open(&mut self, address: &str, cx: &gpui_kit::App);
+    /// Opens an address: a pane of System Settings. Whether the system took it: a pane that this macOS has not is no pane, and `open_pane` then opens System Settings itself.
+    fn open(&mut self, address: &str, cx: &gpui_kit::App) -> bool;
+    /// Whether a Focus of the Mac is on, as the Mac says it to a program that was allowed to see it: read without the question that the first tone of a run asks, so that no card of the
+    /// system comes of a page that looks. None where the Mac does not say (the question was never put, or was refused, or this is not a Mac).
+    fn focus(&self) -> Option<bool> {
+        None
+    }
     /// Whether an answer that is not there yet will be there in a moment, so that the page looks again.
     fn answers_later(&self) -> bool {
         false
@@ -184,6 +232,24 @@ impl System for Mac {
     fn microphone(&self) -> speech::Access {
         speech::access()
     }
+    fn voice(&self) -> speech::Standing {
+        speech::standing()
+    }
+    fn path(&self, language: &str, on_device: bool) -> speech::Path {
+        speech::path(language, on_device)
+    }
+    fn input_name(&self) -> Option<String> {
+        speech::input_name()
+    }
+    fn mic_busy(&self) -> bool {
+        speech::listening() > 0
+    }
+    fn ask_voice(&mut self, sink: speech::Sink) {
+        speech::ask(sink);
+    }
+    fn listen(&mut self, settings: &speech::Settings, sink: speech::Sink) -> Result<Box<dyn speech::Ear>, String> {
+        speech::listen(settings, sink)
+    }
     fn banners(&mut self) -> Option<isize> {
         #[cfg(target_os = "macos")]
         {
@@ -198,12 +264,21 @@ impl System for Mac {
     fn ask(&mut self, need: Need) {
         crate::screen::ask_for(need);
     }
-    fn open(&mut self, address: &str, cx: &gpui_kit::App) {
-        // A test and a run that a script drives (`offscreen`, as `screen::ask_for` has it) never open System Settings: the test that wants to know what would be opened puts `Fake`
-        // in the place of the Mac.
-        if !cfg!(test) && !cfg!(feature = "offscreen") {
-            crate::links::open(address, cx);
+    fn open(&mut self, address: &str, cx: &gpui_kit::App) -> bool {
+        // A test never opens System Settings: the test that wants to know what would be opened puts `Fake` in the place of the Mac. A run that a script drives opens nothing either:
+        // `links` only notes the address for the script.
+        if cfg!(test) {
+            return true;
         }
+        crate::links::open_told(address, cx)
+    }
+    fn focus(&self) -> Option<bool> {
+        #[cfg(target_os = "macos")]
+        {
+            crate::macos::focus_status()
+        }
+        #[cfg(not(target_os = "macos"))]
+        None
     }
     fn answers_later(&self) -> bool {
         cfg!(all(target_os = "macos", not(feature = "offscreen")))
@@ -223,38 +298,78 @@ impl System for Mac {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Standings {
     pub(super) screen: crate::screen::Access,
-    pub(super) microphone: speech::Access,
+    /// The microphone and the speech recognition, each by itself, and whether this copy of Cursio is one that macOS lets ask for them at all (`speech::standing`).
+    pub(super) voice: speech::Standing,
     pub(super) banners: Option<isize>,
+    /// What this window has seen allowed at any look: a thing that is off now and was allowed then was switched off while Cursio ran, and the page says so (`Standing::Revoked`).
+    pub(super) was: Vec<Permission>,
 }
 
 impl Standings {
     /// Before the page has looked: nothing is allowed and nothing is known, and the page is never drawn so.
     pub(super) fn unread() -> Standings {
-        Standings { screen: crate::screen::Access::default(), microphone: speech::Access::Undecided, banners: None }
+        Standings {
+            screen: crate::screen::Access::default(),
+            voice: speech::Standing { microphone: speech::Grant::NotAsked, speech: speech::Grant::NotAsked, can_ask: true },
+            banners: None,
+            was: Vec::new(),
+        }
     }
 
     pub(super) fn read(system: &mut dyn System) -> Standings {
-        Standings { screen: system.screen(), microphone: system.microphone(), banners: system.banners() }
+        let mut now = Standings { screen: system.screen(), voice: system.voice(), banners: system.banners(), was: Vec::new() };
+        now.remember();
+        now
     }
 
-    pub(super) fn of(&self, which: Permission) -> Standing {
+    /// The same look, with what the looks before it saw allowed kept.
+    pub(super) fn after(mut self, before: &Standings) -> Standings {
+        self.was = before.was.clone();
+        self.remember();
+        self
+    }
+
+    /// Notes what is allowed now.
+    pub(super) fn remember(&mut self) {
+        for which in Permission::ALL {
+            if self.said(which) == Standing::Allowed && !self.was.contains(&which) {
+                self.was.push(which);
+            }
+        }
+    }
+
+    /// How macOS stands towards one thing, as it says it now.
+    fn said(&self, which: Permission) -> Standing {
         let yes_no = |yes: bool| if yes { Standing::Allowed } else { Standing::NotAllowed };
+        let grant = |grant: speech::Grant| match grant {
+            speech::Grant::Given => Standing::Allowed,
+            speech::Grant::NotAsked => Standing::NotAsked,
+            speech::Grant::Refused => Standing::NotAllowed,
+            speech::Grant::Restricted => Standing::Restricted,
+        };
         match which {
             Permission::ScreenRecording => yes_no(self.screen.recording),
             Permission::Accessibility => yes_no(self.screen.accessibility),
-            Permission::Microphone => match &self.microphone {
-                speech::Access::Ready => Standing::Allowed,
-                speech::Access::Undecided => Standing::NotAsked,
-                speech::Access::Refused(_) => Standing::NotAllowed,
-            },
+            // Only an app with a bundle may ask for the microphone, the recognizer and banners: a copy that runs from a build folder cannot, and the page says so rather than offer a button that would do nothing.
+            Permission::Microphone | Permission::SpeechRecognition | Permission::Notifications if !self.voice.can_ask => Standing::Unsupported,
+            Permission::Microphone => grant(self.voice.microphone),
+            Permission::SpeechRecognition => grant(self.voice.speech),
             Permission::Notifications => banners_standing(self.banners),
         }
     }
 
-    /// The pane that the button of the microphone opens: the one of Speech Recognition when that is what is refused, and the microphone's otherwise.
-    pub(super) fn microphone_pane(&self) -> &'static str {
-        match &self.microphone {
-            speech::Access::Refused(why) if why.starts_with("Speech") => SPEECH_PANE,
+    /// How macOS stands towards one thing: what it says now, and where that is a no for a thing that this window saw allowed, that it was switched off.
+    pub(super) fn of(&self, which: Permission) -> Standing {
+        match self.said(which) {
+            Standing::NotAllowed if self.was.contains(&which) => Standing::Revoked,
+            standing => standing,
+        }
+    }
+
+    /// The pane to open for the voice: the one of Speech Recognition when that is what is off, and the microphone's otherwise.
+    pub(super) fn pane_for_voice(voice: &speech::Standing) -> &'static str {
+        match voice.speech {
+            speech::Grant::Refused | speech::Grant::Restricted => SPEECH_PANE,
             _ => MICROPHONE_PANE,
         }
     }
@@ -264,7 +379,8 @@ impl Standings {
         match which {
             Permission::ScreenRecording => Need::Recording.pane_address(),
             Permission::Accessibility => Need::Accessibility.pane_address(),
-            Permission::Microphone => self.microphone_pane(),
+            Permission::Microphone => MICROPHONE_PANE,
+            Permission::SpeechRecognition => SPEECH_PANE,
             Permission::Notifications => NOTIFICATIONS_PANE,
         }
     }
@@ -285,26 +401,25 @@ impl SettingsView {
         items
     }
 
-    /// One row: the name macOS gives it, what works because of it in one line, and at the right how macOS stands and, where it helps, the button of the row.
+    /// One row: the name macOS gives it, what works because of it in one line that is drawn under the name, and at the right how macOS stands and, where it helps, the button of the row.
     fn permission_row(&self, which: Permission, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let control = self.standing_and_button(which, which.button_id(), cx);
-        // The icon of Cursio to drag into the list of System Settings stands left of the word that says how macOS stands, for the two whose lists take an app (`permissions_drag`), and the line says what it is for.
+        // The icon of Cursio to drag into the list of System Settings stands left of the word that says how macOS stands, for the two whose lists take an app (`permissions_drag`); its own tip says where it goes.
         let drag = self.drag_icon(which, cx);
-        let works = match &drag {
-            Some(_) => format!("{} \u{b7} {}", which.works(), super::permissions_drag::drag_hint()),
-            None => which.works().to_string(),
-        };
+        let works = which.works().to_string();
         let control = match drag {
             Some(icon) => div().flex_none().flex().items_center().gap(px(controls::MD)).child(icon).child(control),
             None => control,
         };
-        // A microphone that macOS refused says why, as the Dictation page does.
-        let detail = match (&self.permissions.microphone, which) {
-            (speech::Access::Refused(why), Permission::Microphone) => Some((why.clone(), theme.danger)),
+        // A thing that cannot be had says why in the place of what it is for: a profile of this Mac keeps it off, or this copy of Cursio is not one that macOS lets ask.
+        let detail = match self.permissions.of(which) {
+            Standing::Restricted => Some((tr!("A profile or Screen Time keeps it off").to_string(), theme.warn)),
+            Standing::Unsupported => Some((tr!("macOS lets only Cursio.app ask: this copy does not run from it").to_string(), theme.text_dim)),
             _ => Some((works, theme.text_dim)),
         };
-        self.calm_told(which.title(), detail, which.search_words(), control)
+        // The line is drawn for every row, as a person reads why a thing is asked for before deciding on it: what it is for, or why it cannot be had.
+        self.calm_drawn(which.title(), detail, which.search_words(), control)
     }
 
     /// How macOS stands for one thing, in a word, and the button that goes with it where one helps. `id` names the two for a script (`ID-standing`, `ID-open`) and is the button's own:
@@ -314,8 +429,8 @@ impl SettingsView {
         let standing = self.permissions.of(which);
         let tone = match standing {
             Standing::Allowed => theme.ok,
-            Standing::NotAllowed => theme.warn,
-            Standing::NotAsked | Standing::Unknown => theme.text_dim,
+            Standing::NotAllowed | Standing::Revoked | Standing::Restricted => theme.warn,
+            Standing::NotAsked | Standing::Unknown | Standing::Unsupported => theme.text_dim,
         };
         let status = named(div().flex_none().text_size(px(12.0)).text_color(tone).child(standing.shown()), move || format!("{id}-standing"));
         let button = button_of(which, standing).map(|(label, kind)| {
@@ -327,24 +442,33 @@ impl SettingsView {
         div().flex_none().flex().items_center().gap(px(controls::MD)).child(status).children(button)
     }
 
-    /// What a press on the button of a row does: asks macOS for what the button is for (the first time macOS shows its own question) and opens the pane of System
-    /// Settings where it is switched on. The microphone that was never asked is the system's own question, which the window asks (`SettingsEvent::AllowVoice`, as the
-    /// Dictation page's button does) and no pane is opened, for there is nothing in the pane to switch yet.
+    /// What a press on the button of a row does, and no more: asks macOS for what the button is for, and opens the pane of System Settings where it is switched on. macOS shows its own
+    /// question the first time and says nothing to a second ask, so the screen and the mouse are asked once while this window lives, and a press after that only opens the pane. The voice
+    /// that was never asked is the system's own question, which the window asks (`SettingsEvent::AllowVoice`, as the Dictation page's button does) and no pane is opened, for there is nothing in
+    /// the pane to switch yet. What was refused, restricted or switched off is opened and never asked again.
     pub(super) fn permission_pressed(&mut self, which: Permission, cx: &mut Context<Self>) {
         let standing = self.permissions.of(which);
         let pane = self.permissions.pane(which);
         match which {
             Permission::ScreenRecording | Permission::Accessibility => {
                 let need = if which == Permission::ScreenRecording { Need::Recording } else { Need::Accessibility };
-                if standing != Standing::Allowed {
+                if standing != Standing::Allowed && !self.permissions_asked.contains(&which) {
+                    self.permissions_asked.push(which);
                     self.permissions_system.ask(need);
                 }
-                self.permissions_system.open(pane, cx);
+                self.open_pane(pane, cx);
             }
-            Permission::Microphone if standing == Standing::NotAsked => cx.emit(SettingsEvent::AllowVoice),
-            Permission::Microphone | Permission::Notifications => self.permissions_system.open(pane, cx),
+            Permission::Microphone | Permission::SpeechRecognition if standing == Standing::NotAsked => cx.emit(SettingsEvent::AllowVoice),
+            Permission::Microphone | Permission::SpeechRecognition | Permission::Notifications => self.open_pane(pane, cx),
         }
         self.read_permissions(cx);
+    }
+
+    /// Opens a pane of System Settings and, where this macOS has no such pane (the panes are named otherwise from one macOS to the next), System Settings itself, so that a press never ends in nothing.
+    pub(super) fn open_pane(&mut self, pane: &str, cx: &mut Context<Self>) {
+        if !self.permissions_system.open(pane, cx) {
+            self.permissions_system.open(SETTINGS_ROOT, cx);
+        }
     }
 
     /// What macOS has let Cursio do is read again: when the page opens, when the window comes back to the front (the person was in System Settings, switching it on),
@@ -373,7 +497,7 @@ impl SettingsView {
         if self.page != Page::Permissions {
             return;
         }
-        let now = Standings::read(&mut *self.permissions_system);
+        let now = Standings::read(&mut *self.permissions_system).after(&self.permissions);
         if now != self.permissions {
             self.permissions = now;
             cx.notify();
@@ -382,6 +506,8 @@ impl SettingsView {
 
     /// What macOS says of banners, read again for the page `Notifications` and for nothing else: as the page of the permissions looks, and again a moment later where the system answers late.
     fn read_banners(&mut self, cx: &mut Context<Self>) {
+        // The page is looked at again (it was opened, or the window came back to the front): what a press on Play was told is of the look before.
+        self.events.told = None;
         self.read_banners_once(cx);
         if self.permissions.banners.is_none() && self.permissions_system.answers_later() {
             cx.spawn(async move |this, cx| {
@@ -399,13 +525,20 @@ impl SettingsView {
         let now = self.permissions_system.banners();
         if now != self.permissions.banners {
             self.permissions.banners = now;
+            self.permissions.remember();
+            cx.notify();
+        }
+        // The events card tells which ways a Focus holds back: what the Mac says of a Focus is read here, as the banners are, and never with the question that the first tone of a run asks.
+        let focus = self.permissions_system.focus();
+        if focus != self.events.focus {
+            self.events.focus = focus;
             cx.notify();
         }
     }
 
     /// Whether macOS has refused banners: what it says when it was asked and the person said no, or switched them off in System Settings. Not while they are allowed, never asked or not known.
     fn banners_are_refused(&self) -> bool {
-        self.permissions.of(Permission::Notifications) == Standing::NotAllowed
+        matches!(self.permissions.of(Permission::Notifications), Standing::NotAllowed | Standing::Revoked)
     }
 
     /// The line of the page `Notifications` that says macOS has refused banners, and has the button to the pane where they are switched on: the row of the page of the permissions (`permission_row`), with
@@ -456,6 +589,49 @@ pub(super) struct Fake {
     /// The app that the program says it is part of (none, as a test binary is), and the apps whose drag was asked for.
     pub(super) bundle: Option<PathBuf>,
     pub(super) dragged: Vec<PathBuf>,
+    /// What the Mac says of a Focus (none: it does not say), and how many times a page asked.
+    pub(super) focus: Option<bool>,
+    pub(super) focus_looked: std::cell::Cell<usize>,
+    /// What the Mac says of the microphone and the speech recognition each by itself (none: what `microphone` says, with a refusal laid to the microphone).
+    pub(super) voice: Option<speech::Standing>,
+    /// Where the voice would be recognized, and for which language and place of the voice that was asked.
+    pub(super) path: speech::Path,
+    pub(super) paths_asked: Vec<(String, bool)>,
+    /// The input that the Mac says it listens to.
+    pub(super) input: Option<String>,
+    /// Whether another part of the program has a microphone open.
+    pub(super) busy: bool,
+    /// How many microphones were opened, and what the last ones were told to hear in (the language and whether the voice stays on the Mac).
+    pub(super) listened: usize,
+    pub(super) listened_in: Vec<(String, bool)>,
+    /// How many times the Mac was asked for its own questions about the voice.
+    pub(super) voice_asked: usize,
+    /// What the next microphone says instead of opening: an error.
+    pub(super) listen_error: Option<String>,
+    /// The channels that the page gave, in the order it gave them, so that a test can say into them what a microphone or a recognizer would.
+    pub(super) sinks: Vec<speech::Sink>,
+    /// How many times the microphones that were opened were told to stop, and to let go.
+    pub(super) stops: Rc<std::cell::Cell<usize>>,
+    pub(super) cancels: Rc<std::cell::Cell<usize>>,
+    /// The addresses that this Mac does not take: it says no when it is asked to open one, as a macOS that has no such pane does.
+    pub(super) refuses: Vec<String>,
+}
+
+/// A microphone that is no microphone: it counts what it is told.
+#[cfg(test)]
+pub(super) struct FakeEar {
+    stops: Rc<std::cell::Cell<usize>>,
+    cancels: Rc<std::cell::Cell<usize>>,
+}
+
+#[cfg(test)]
+impl speech::Ear for FakeEar {
+    fn stop(&self) {
+        self.stops.set(self.stops.get() + 1);
+    }
+    fn cancel(&self) {
+        self.cancels.set(self.cancels.get() + 1);
+    }
 }
 
 #[cfg(test)]
@@ -470,6 +646,21 @@ impl Fake {
             looked: std::cell::Cell::new(0),
             bundle: None,
             dragged: Vec::new(),
+            focus: None,
+            focus_looked: std::cell::Cell::new(0),
+            voice: None,
+            path: speech::Path::OnThisMac,
+            paths_asked: Vec::new(),
+            input: None,
+            busy: false,
+            listened: 0,
+            listened_in: Vec::new(),
+            voice_asked: 0,
+            listen_error: None,
+            sinks: Vec::new(),
+            stops: Rc::new(std::cell::Cell::new(0)),
+            cancels: Rc::new(std::cell::Cell::new(0)),
+            refuses: Vec::new(),
         }))
     }
 }
@@ -484,14 +675,59 @@ impl System for Rc<RefCell<Fake>> {
     fn microphone(&self) -> speech::Access {
         self.borrow().microphone.clone()
     }
+    fn voice(&self) -> speech::Standing {
+        let fake = self.borrow();
+        fake.voice.unwrap_or(match &fake.microphone {
+            speech::Access::Ready => speech::Standing::GIVEN,
+            speech::Access::Undecided => speech::Standing { microphone: speech::Grant::NotAsked, speech: speech::Grant::NotAsked, can_ask: true },
+            speech::Access::Refused(why) if why.starts_with("Speech") => speech::Standing { speech: speech::Grant::Refused, ..speech::Standing::GIVEN },
+            speech::Access::Refused(_) => speech::Standing { microphone: speech::Grant::Refused, ..speech::Standing::GIVEN },
+        })
+    }
+    fn path(&self, language: &str, on_device: bool) -> speech::Path {
+        let mut fake = self.borrow_mut();
+        fake.paths_asked.push((language.to_string(), on_device));
+        fake.path.clone()
+    }
+    fn input_name(&self) -> Option<String> {
+        self.borrow().input.clone()
+    }
+    fn mic_busy(&self) -> bool {
+        self.borrow().busy
+    }
+    fn ask_voice(&mut self, sink: speech::Sink) {
+        let mut fake = self.borrow_mut();
+        fake.voice_asked += 1;
+        fake.sinks.push(sink);
+    }
+    fn listen(&mut self, settings: &speech::Settings, sink: speech::Sink) -> Result<Box<dyn speech::Ear>, String> {
+        let mut fake = self.borrow_mut();
+        fake.listened += 1;
+        #[cfg(target_os = "macos")]
+        fake.listened_in.push((settings.language.clone(), settings.on_device));
+        #[cfg(not(target_os = "macos"))]
+        let _ = settings;
+        if let Some(why) = fake.listen_error.clone() {
+            return Err(why);
+        }
+        fake.sinks.push(sink);
+        Ok(Box::new(FakeEar { stops: fake.stops.clone(), cancels: fake.cancels.clone() }))
+    }
     fn banners(&mut self) -> Option<isize> {
         self.borrow().banners
+    }
+    fn focus(&self) -> Option<bool> {
+        let fake = self.borrow();
+        fake.focus_looked.set(fake.focus_looked.get() + 1);
+        fake.focus
     }
     fn ask(&mut self, need: Need) {
         self.borrow_mut().asked.push(need);
     }
-    fn open(&mut self, address: &str, _: &gpui_kit::App) {
-        self.borrow_mut().opened.push(address.to_string());
+    fn open(&mut self, address: &str, _: &gpui_kit::App) -> bool {
+        let mut fake = self.borrow_mut();
+        fake.opened.push(address.to_string());
+        !fake.refuses.iter().any(|refused| refused == address)
     }
     fn bundle(&self) -> Option<PathBuf> {
         self.borrow().bundle.clone()

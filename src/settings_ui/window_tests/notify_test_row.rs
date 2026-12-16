@@ -53,8 +53,13 @@ fn the_button_stands_after_the_volume_and_a_press_asks_the_window_for_a_test_and
     assert_eq!(line, super::super::notify_grid::test_notification_about(true), "the test row says what a press does, banners on");
     let (told, _listening) = listen_for_tests(cx, &view);
     touch(cx, handle, &view, "notify-test");
+    // MENDED to the NEW fact (the tones of this page never sound over one another): a second press while the tone of the first still sounds is let go of, so that a hand that presses twice
+    // is not told twice; once the tone is over, a press asks again. Each ask is one test, and nothing is written.
     touch(cx, handle, &view, "notify-test");
-    assert_eq!(*told.borrow(), ["test", "test"], "each press asks for one test, and writes nothing");
+    assert_eq!(*told.borrow(), ["test"], "the second press came while the tone of the first sounded");
+    cx.update(|cx| view.update(cx, |view, _| view.events.hold = Default::default()));
+    touch(cx, handle, &view, "notify-test");
+    assert_eq!(*told.borrow(), ["test", "test"], "each press that is let through asks for one test, and writes nothing");
 }
 
 #[gpui_kit::test]

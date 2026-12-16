@@ -84,23 +84,38 @@ fn a_press_on_a_cell_picks_its_key_the_other_way_round_from_what_it_shows_and_no
 }
 
 #[gpui_kit::test]
-fn a_column_whose_master_is_off_is_not_drawn_and_what_it_said_is_kept_for_when_the_master_comes_back(cx: &mut TestAppContext) {
-    // Mended to the NEW fact (the rule of dependent rows, `calm::dependents`): Banners off and the Dock badge off, the two columns are not drawn at all (they were faded and still pressed);
-    // what their cells say stays in the file and comes back with the switches.
+fn a_column_whose_master_is_off_stays_drawn_and_each_event_that_has_a_way_on_in_it_says_why_it_is_quiet(cx: &mut TestAppContext) {
+    // MENDED to the NEW fact (the events card says why a way is quiet, where the rule of dependent rows, `calm::dependents`, took the column away): Banners off and the Dock badge off, the two columns
+    // stay where they are with their heads, and what each event has on in them is told on its line; what their cells say stays in the file and is what the cells say with the switches back.
     let off = Config::parse("dock_badge = false\n[notifications]\nenabled = false\nneeds_banner = false\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &off);
     let boxes = narrow(cx, handle, 640.0, 1400.0);
     for state in STATES {
-        assert!(!boxes.has(&cell_name(state, Way::Banner)) && !boxes.has(&cell_name(state, Way::Badge)), "{state:?} has no cell in a column whose master is off");
-        assert!(boxes.has(&cell_name(state, Way::Mark)) && boxes.has(&cell_name(state, Way::Sound)), "{state:?} keeps the two columns that have no master");
+        for way in WAYS {
+            assert!(boxes.has(&cell_name(state, way)), "{state:?} keeps its cell of {way:?} while the switch over the card is off");
+        }
     }
-    assert!(!boxes.has("notify-grid-way-banner") && !boxes.has("notify-grid-way-badge") && boxes.has("notify-grid-way-mark"), "the heads of the columns that are gone are gone");
+    for way in WAYS {
+        assert!(boxes.has(&format!("notify-grid-way-{}", way.word())), "the head of the column {way:?} stays");
+    }
+    // The ways that are on and held back: the banners of Error and Done (Needs you has its own banner off, and Working never had one) and the number of Needs you.
+    for line in ["notify-grid-why-error-banners-off", "notify-grid-why-done-banners-off", "notify-grid-why-needs-badge-off"] {
+        assert!(boxes.has(line), "{line} is said: {:?}", boxes.0.keys().filter(|name| name.starts_with("notify-grid-")).collect::<Vec<_>>());
+    }
+    for line in ["notify-grid-why-working-banners-off", "notify-grid-why-needs-banners-off", "notify-grid-why-working-badge-off", "notify-grid-why-error-badge-off"] {
+        assert!(!boxes.has(line), "{line} would say a thing that nobody asked for");
+    }
+    assert!(said(cx, &view).contains("  notify held: needs [badge-off] | error [banners-off] | done [banners-off]\n"), "{}", said(cx, &view));
+    // A cell of a column that is held back is still a switch: a press turns it, as it does anywhere.
+    let (picked, _listening) = listen(cx, &view);
+    press_cell(cx, handle, &cell_name(State::Error, Way::Banner));
+    assert_eq!(picked.borrow().last(), Some(&Pick::NotifyCell(State::Error, Way::Banner, false)));
+    // The switches come back on: nothing is held, nothing is said, and what the file said of a cell is what the cell says again.
     let on = Config::parse("[notifications]\nneeds_banner = false\n").unwrap();
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&on, ThemeChoice::Auto, cx))).unwrap();
     let boxes = narrow(cx, handle, 640.0, 1400.0);
-    for state in STATES {
-        assert!(boxes.has(&cell_name(state, Way::Banner)) && boxes.has(&cell_name(state, Way::Badge)), "{state:?} has its cells back with the masters");
-    }
+    assert!(!boxes.0.keys().any(|name| name.starts_with("notify-grid-why-")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!said(cx, &view).contains("notify held"), "{}", said(cx, &view));
     assert!(said(cx, &view).contains("needs [mark badge]"), "what the file said of a cell is what the cell says again: {}", said(cx, &view));
 }
 

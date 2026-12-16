@@ -73,10 +73,6 @@ notifications	notifications-agents	Buttons on banners
 notifications	notifications-agents	Limit reset banner	limit resets
 notifications	notifications-agents	Continue after reset
 notifications	notifications-agents	Limit warning
-notifications	notifications-sounds	Error sound
-notifications	notifications-sounds	Done sound	completion sound, ding
-notifications	notifications-sounds	Needs you sound
-notifications	notifications-sounds	Working sound
 notifications	-	Test notification	try, preview, test banner, send test, demo
 notifications	-	Notification position	corner, where banners appear, top right, screen edge
 shortcuts	-	Show Cursio	global key, hotkey, summon, bring to front, hide
@@ -107,6 +103,7 @@ dictation	dictation-more	Send with Return
 dictation	dictation-more	On this Mac	on device, offline, local, privacy, private
 dictation	-	Language	speech language, locale, accent, voice language
 dictation	-	Microphone input
+dictation	-	Test dictation
 dictation	dictation-more	Words that send
 projects	-	Your projects	rename project, logo, icon, remove project, hidden
 projects	-	Project folders	roots, code folder, workspace folder, repos, directory, where projects

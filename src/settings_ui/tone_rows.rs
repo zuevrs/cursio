@@ -1,11 +1,16 @@
-//! The sound of each state (`notifications.working_tone` and the three like it; b3507; Rex Beta lets a person choose a sound for each of its states from a list, with a Play button): in the fold
-//! `Sounds` of the Notifications page, four rows, one for each state, each a list of the eight tones (`config::SoundTone`) and a button that plays the one that is chosen. The grid's Sound column
-//! says WHETHER a state is toned and these rows say WITH WHAT. The button plays whatever the switches say, in a Focus too (a person who asks to hear a tone hears it), at the volume of the page.
-//! The keys are one for the window and not keys that a project may say, so the rows are dimmed in `This project` as the rows of such a setting are.
+//! The tone of each event (`notifications.working_tone` and the three like it; Rex Beta lets a person choose a sound for each of its states from a list, with a Play button): at the end of the line
+//! of the event in the events card, a list of the eight tones (`config::SoundTone`) and a button that plays the one that is chosen. The Sound column of the card says WHETHER an event is toned and
+//! this says WITH WHAT.
+//!
+//! The button plays one short tone and nothing else: no banner, no dot, no count. It plays only where the tone would be heard (the Sound switch of the event is on and no Focus holds the tones,
+//! `notify_events::sound_mute`), at the volume of the page, and never over a tone that still sounds (`notify_events::Hold`). Where it would not be heard it plays nothing and the line of the event
+//! says why. The keys are one for the window and not keys that a project may say, so the tone is faded in `This project` as the cells beside it are.
 
+use super::notify_events::{Press, Why};
 use super::*;
 use crate::config::SoundTone;
-use crate::config::grid::{STATES, State};
+use crate::config::grid::{State, Way};
+use std::time::Instant;
 
 /// What a tone is called in the list.
 fn label(tone: SoundTone) -> &'static str {
@@ -21,26 +26,6 @@ fn label(tone: SoundTone) -> &'static str {
     }
 }
 
-/// The title of the row of a state: it says what the row is without the heading over it, since a search lists a row by its title alone.
-pub(super) fn title(state: State) -> &'static str {
-    match state {
-        State::Working => tr!("Working sound"),
-        State::Needs => tr!("Needs you sound"),
-        State::Error => tr!("Error sound"),
-        State::Done => tr!("Done sound"),
-    }
-}
-
-/// The words that find the row of a state besides its title: the sounds, what a person would call the thing, and the state in other words.
-pub(super) fn words(state: State) -> &'static str {
-    match state {
-        State::Working => "sound tone play listen hear tick rise fall bell chime drop knock trill notifications working busy begins starts",
-        State::Needs => "sound tone play listen hear tick rise fall bell chime drop knock trill notifications needs you asks asking waiting blocked permission question",
-        State::Error => "sound tone play listen hear tick rise fall bell chime drop knock trill notifications error failed failure stopped",
-        State::Done => "sound tone play listen hear tick rise fall bell chime drop knock trill notifications done finished complete ready",
-    }
-}
-
 /// The ids that a script clicks for a state: the list (`select-ID`, its rows `ID-WORD`) and the pick that a word of the list is.
 fn list_of(state: State) -> (&'static str, fn(SoundTone) -> Pick) {
     match state {
@@ -51,33 +36,48 @@ fn list_of(state: State) -> (&'static str, fn(SoundTone) -> Pick) {
     }
 }
 
-/// What the search is given of the card: a row for each state, as the page has them.
-pub(super) fn searchable() -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-    STATES.into_iter().map(|state| (title(state), String::new(), words(state), None)).collect()
-}
-
 impl SettingsView {
-    /// The four rows, one for each state, which the fold `Sounds` of the Notifications page holds.
-    pub(super) fn tone_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        STATES.into_iter().enumerate().map(|(at, state)| self.tone_row(at, state, cx)).collect()
-    }
-
-    /// The row of one state: the list of the eight tones, with the one that the file has chosen, and the button that plays it. A word taken from the list is a pick that writes that state's key;
-    /// the button asks the window to play (`SettingsEvent::PlayTone`) the tone that stands in the list when it is pressed.
-    fn tone_row(&self, at: usize, state: State, cx: &mut Context<Self>) -> Item {
+    /// The tone of one event as it stands at the end of its line: the list of the eight tones, with the one that the file has chosen, and the button that plays it. A word taken from the list is a
+    /// pick that writes that state's key; the button plays what stands in the list when it is pressed (`play_pressed`). `mute` is what keeps the tone quiet now, and the button says it when it is rested on.
+    pub(super) fn tone_block(&self, at: usize, state: State, mute: Option<Why>, cx: &mut Context<Self>) -> Div {
         let (id, pick) = list_of(state);
         let options = SoundTone::ALL.map(|tone| (label(tone), tone));
         let list = self.segments(id, &options, self.config.notifications.tone_of(state), pick, cx);
+        // The button is a stop of the Tab key, with the one ring of the app, so that a hand that stays on the keyboard plays a tone as a pointer does (Enter and Space press it).
+        let theme = self.theme;
+        let name = format!("play-sound-{}", state.word());
+        let stop = self.stop(&name, cx);
+        let ring = self.ringed(&stop);
         let play = named(
-            controls::icon_button(("play-sound", at), assets::PLAY, self.theme)
+            controls::icon_button(("play-sound", at), assets::PLAY, theme)
                 .on(Tone::Card)
-                .tip(tr!("Play this sound"), None)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    let tone = this.config.notifications.tone_of(state);
-                    cx.emit(SettingsEvent::PlayTone(tone));
-                })),
-            move || format!("play-sound-{}", state.word()),
+                .tip(mute.map_or(tr!("Play this sound"), Why::words), None)
+                .track_focus(&stop.tab_stop(true))
+                .when(ring, move |button| button.shadow(controls::focus_ring(&theme)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.play_pressed(state, cx))),
+            move || name.clone(),
         );
-        self.row(title(state), "", words(state), div().flex().items_center().gap(px(controls::SM)).child(list).child(play))
+        div().flex_none().flex().items_center().gap(px(controls::SM)).child(list).child(play)
+    }
+
+    /// A press on the button of an event: one tone, and only where nothing keeps it quiet. The tone is the one that stands in the list now; the window plays it at the volume of the page
+    /// (`SettingsEvent::PlayTone`). Where the tone would not be heard, nothing is played and the line of the event says why until the reason is gone; a press while the last tone of the page
+    /// still sounds is let go of.
+    fn play_pressed(&mut self, state: State, cx: &mut Context<Self>) {
+        // A Focus may have begun since the page looked: the Mac is asked again, and it answers without a question to the person.
+        self.events.focus = self.permissions_system.focus();
+        let masters = self.masters();
+        let told = &self.config.notifications;
+        let on = told.cell(state, Way::Sound, self.config.dock_badge_counts());
+        let tone = told.tone_of(state);
+        match self.events.hold.press(Instant::now(), notify_events::sound_mute(on, masters)) {
+            Press::Plays => {
+                self.events.told = None;
+                cx.emit(SettingsEvent::PlayTone(tone));
+            }
+            Press::Muted(_) => self.events.told = Some(state),
+            Press::Sounding => {}
+        }
+        cx.notify();
     }
 }

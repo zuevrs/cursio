@@ -13,15 +13,10 @@ use std::path::{Path, PathBuf};
 /// The side of the tile, in points: a hand wide, as the buttons of the row are.
 const TILE: f32 = 28.0;
 
-/// The sentence that is said after what a permission is for, on the rows that have the icon: where the icon goes. Asked for where it is drawn, as the language may change.
-pub(super) fn drag_hint() -> &'static str {
-    tr!("Not in the list? Drag the icon into it.")
-}
-
 /// Whether the row of a permission has the icon to drag: for the two whose lists take an app that is put in them (the screen and the mouse and keyboard), and only while the thing is not allowed. The
 /// microphone and the banners list the apps that asked, and a person has no way to add one by hand.
 pub(super) fn has_drag_icon(which: Permission, standing: Standing) -> bool {
-    matches!(which, Permission::ScreenRecording | Permission::Accessibility) && matches!(standing, Standing::NotAllowed | Standing::NotAsked)
+    matches!(which, Permission::ScreenRecording | Permission::Accessibility) && matches!(standing, Standing::NotAllowed | Standing::NotAsked | Standing::Revoked)
 }
 
 /// The app that the program at `exe` is part of: the nearest folder above it whose name ends in `.app`, which is what System Settings takes into its lists. None for a program that is not inside one.
@@ -226,8 +221,8 @@ mod tests {
     #[test]
     fn only_the_screen_and_the_mouse_and_keyboard_have_the_icon_and_only_while_they_are_not_allowed() {
         for which in Permission::ALL {
-            for standing in [Standing::Allowed, Standing::NotAllowed, Standing::NotAsked, Standing::Unknown] {
-                let want = matches!(which, Permission::ScreenRecording | Permission::Accessibility) && matches!(standing, Standing::NotAllowed | Standing::NotAsked);
+            for standing in [Standing::Allowed, Standing::NotAllowed, Standing::NotAsked, Standing::Unknown, Standing::Restricted, Standing::Revoked, Standing::Unsupported] {
+                let want = matches!(which, Permission::ScreenRecording | Permission::Accessibility) && matches!(standing, Standing::NotAllowed | Standing::NotAsked | Standing::Revoked);
                 assert_eq!(has_drag_icon(which, standing), want, "{which:?} {standing:?}");
             }
         }

@@ -200,8 +200,9 @@ fn what_a_person_set_is_never_behind_a_line_they_have_to_find() {
     let mut config = Config::default();
     config.notifications.agent_idle += 1;
     assert_eq!(advanced_set(Page::Notifications, &config, false), [notifications_page::AGENTS_ID]);
+    // MENDED to the new fact: the tone of an event is on the line of the event in the events card and no longer behind the fold `Sounds`, so a tone that was set opens no fold.
     config.notifications.working_tone = config::SoundTone::Knock;
-    assert_eq!(advanced_set(Page::Notifications, &config, false), [notifications_page::SOUNDS_ID, notifications_page::AGENTS_ID]);
+    assert_eq!(advanced_set(Page::Notifications, &config, false), [notifications_page::AGENTS_ID]);
 }
 
 #[test]

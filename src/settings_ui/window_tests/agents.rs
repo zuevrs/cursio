@@ -96,6 +96,12 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // its `Use` and `Reset` and the text area itself are held to the rule.
     ("custom-instructions-count", "the line under the text area that says how many of the 4,000 letters it holds (b2751): words, not a control"),
     ("notify-grid-way-*", "the word over a column of the notification grid (Mark, Banner, Badge, Sound): shown, and the switches under it are the controls"),
+    ("notify-grid-why-*", "the line under the name of an event of the events card that says why a way that is on is quiet (Banners are off, Muted while Focus is on): words, not a control"),
+    ("dictation-test", "the card that tries the voice on the page of Dictation: a card, and its buttons are held to the rule"),
+    ("dictation-test-fact-*", "a line of that card that says where the voice goes, in which language and from which microphone: words, not a control"),
+    ("dictation-test-level", "the chart of the microphone's level in that card: a picture, not a control"),
+    ("dictation-test-words", "the field of that card that shows what was heard: words, not a control"),
+    ("dictation-test-note", "the line of that card that says how the test stands: words, not a control"),
     ("shortcut-panel-*", "a shortcut key badge that is shown, not a control"),
     // The page of one agent: the name and the word of how it stands, in its head, named for the tests of the head; the head's own button is held to the rule.
     ("agent-page-name", "the name of the agent in the head of its page, named for the tests of the head: words, not a control"),

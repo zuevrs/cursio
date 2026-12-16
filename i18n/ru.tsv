@@ -794,10 +794,6 @@ Chime	Перезвон
 Drop	Капля
 Knock	Стук
 Trill	Трель
-Working sound	Звук работы
-Needs you sound	Звук «ждёт вас»
-Error sound	Звук ошибки
-Done sound	Звук завершения
 Play this sound	Проиграть этот звук
 {n} problem with the keys in the settings file	{n} проблема с клавишами в файле настроек	{n} проблемы с клавишами в файле настроек	{n} проблем с клавишами в файле настроек
 and {} more	и ещё {}
@@ -9926,7 +9922,6 @@ reconnect	переподключить
 # The icon of Cursio to drag into the list of System Settings, on the page of permissions
 Drag into the list in System Settings	Перетащите в список Системных настроек
 Use it if Cursio is not there.	Пригодится, если Cursio там нет.
-Not in the list? Drag the icon into it.	Нет в списке? Перетащите в него значок.
 
 # The crumbs in the head of a file, and the list of the files beside one
 Files beside {name}	Файлы рядом с {name}
@@ -10205,7 +10200,6 @@ While the agent uses the computer, a card at the top right shows each window it 
 While working	Во время работы
 While you read an answer, a card at the top shows the message it answers.	Пока вы читаете ответ, карточка вверху показывает сообщение, на которое он отвечает.
 Your agents	Ваши агенты
-Sounds	Звуки
 # Two English names of one command stand in the window (the palette's `Point at the screen` and the row `Point at screen`): a Russian text shared by two names would be given back as itself
 # by `i18n::source`, and the row would lose the English name that a script presses it by. The row's text has the non-breaking space that Russian puts after «на» anyway.
 Point at screen	Указать на экран
@@ -10672,3 +10666,26 @@ not stated	не указано
 its manifest does not say	в манифесте этого нет
 Installing it does not turn it on.	Установка не включает плагин.
 Stays off until you turn it on	Остаётся выключенным, пока вы не включите
+Dock badge is off	Значок в Dock выключен
+Sound is off for this event	Звук для этого события выключен
+Muted while Focus is on	Без звука, пока включён Фокус
+Test dictation	Проверка диктовки
+Try your voice here. What you say stays in this field: nothing is typed, sent or saved	Проверьте голос здесь. Сказанное остаётся в этом поле: ничего не вводится, не отправляется и не сохраняется
+macOS does not let Cursio listen any more	macOS больше не разрешает Cursio слушать
+Apple's servers	Серверы Apple
+Apple's servers: no on-device model for this language	Серверы Apple: для этого языка нет модели на устройстве
+Recognition	Распознавание
+What you say appears here	Здесь появится сказанное вами
+Finishing…	Завершает…
+Allowed. Press Start, and talk	Разрешено. Нажмите «Начать» и говорите
+Stopped: the microphone changed	Остановлено: микрофон сменился
+Stopped: the language or the place of the voice changed	Остановлено: изменился язык или место обработки голоса
+macOS asks for the microphone when you press Start	macOS спросит про микрофон, когда вы нажмёте «Начать»
+Speech Recognition	Распознавание речи
+Dictation turns your voice into words; it needs the microphone as well	Диктовка превращает голос в слова; нужен ещё и микрофон
+Restricted	Ограничено
+Switched off	Выключено
+Not available	Недоступно
+A profile or Screen Time keeps it off	Профиль или «Экранное время» не дают это включить
+macOS lets only Cursio.app ask: this copy does not run from it	macOS даёт спрашивать только Cursio.app, а эта копия запущена не из него
+The microphone is in use right now	Микрофон сейчас занят
