@@ -527,4 +527,83 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_server_called_again_and_again_stays_one_entry_in_the_place_of_its_first_call() {
+        let names: Vec<String> = (0..50).map(|at| format!("server-{at:02}")).collect();
+        let titles: Vec<String> = (0..1000).map(|call| if call % 2 == 0 { format!("mcp__{}__go", names[call % 50]) } else { format!("Tool: {}/go", names[call % 50]) }).collect();
+        let rows: Vec<Option<&str>> = titles.iter().map(|title| Some(title.as_str())).collect();
+        let tally = tally_of(&rows);
+        assert_eq!(tally.seen().iter().map(|one| one.server.as_str()).collect::<Vec<_>>(), names.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(tally.seen().iter().all(|one| one.calls == 20), "{:?}", tally.seen());
+    }
+
+    #[test]
+    fn one_title_many_times_is_that_many_calls_and_the_ways_of_wording_a_server_are_one_entry() {
+        let titles = [
+            Some("mcp__github__search_issues"),
+            Some("mcp__github__search_issues"),
+            Some("Tool: github/search_issues"),
+            Some("  mcp__github__search_issues  "),
+            Some("Tool:  github /search_issues"),
+            // What the calls name is what a row says: a name that is spelled otherwise is another server's.
+            Some("mcp__GitHub__search_issues"),
+        ];
+        assert_eq!(tally_of(&titles).seen(), seen(&[("github", 5), ("GitHub", 1)]));
+    }
+
+    #[test]
+    fn rows_that_were_read_are_not_counted_again_by_a_look_that_finds_nothing_new_or_one_that_reads_them_all() {
+        let titles = [Some("mcp__a__x"), None, Some("mcp__b__x"), Some("mcp__a__y")];
+        let mut tally = tally_of(&titles);
+        let once = tally.seen().to_vec();
+        tally.read_from(usize::MAX, titles.len(), |at| titles[at]);
+        assert_eq!(tally.seen(), once, "a look at rows that were not changed");
+        tally.read_from(0, titles.len(), |at| titles[at]);
+        assert_eq!(tally.seen(), once, "a look that begins at the first row replaces what was counted");
+        // The same holds for the rows of a Thread, whatever the look is told.
+        let rows = Rows::new(titles.iter().map(|title| title.map_or_else(|| Item::Said("words".into()), call)).collect());
+        let mut held = Tally::default();
+        for _ in 0..3 {
+            held.read(&rows);
+        }
+        assert_eq!(held.seen(), once);
+        assert_eq!(held.upto(), titles.len());
+    }
+
+    #[test]
+    fn every_name_cursio_is_called_by_is_its_one_row_with_all_of_their_calls() {
+        let calls = [("Cursio", 1), ("github", 2), ("cursio", 3), (" CURSIO ", 4), ("exa", 5)];
+        let total: usize = calls.iter().map(|(_, calls)| calls).sum();
+        for level in [ChatTools::None, ChatTools::Read, ChatTools::Panes, ChatTools::All] {
+            for left_out in [None, Some("It starts only the tools on its own list.")] {
+                let rows = tool_rows(level, &seen(&calls), left_out);
+                assert_eq!(servers(&rows), vec!["cursio", "github", "exa"], "{level:?} {left_out:?}");
+                assert_eq!(rows.iter().filter(|row| is_cursio(&row.server)).count(), 1, "{level:?} {left_out:?}");
+                assert_eq!(rows[0].calls, 8, "the calls of every name it has: {level:?} {left_out:?}");
+                assert_eq!(rows.iter().map(|row| row.calls).sum::<usize>(), total, "no call is lost or counted twice: {level:?} {left_out:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_level_and_what_the_engine_said_change_the_first_row_and_no_other() {
+        let calls = seen(&[("github", 3), ("Cursio", 2), ("exa", 1)]);
+        let others = tool_rows(ChatTools::Panes, &calls, None)[1..].to_vec();
+        for level in [ChatTools::None, ChatTools::Read, ChatTools::Panes, ChatTools::All] {
+            for left_out in [None, Some("It starts only the tools on its own list.")] {
+                let rows = tool_rows(level, &calls, left_out);
+                assert_eq!(rows[1..], others[..], "{level:?} {left_out:?}");
+                let first = match (given_at(level), left_out) {
+                    (None, _) => Kind::Off,
+                    (Some(_), Some(why)) => Kind::LeftOut(why.to_string()),
+                    (Some(given), None) => given,
+                };
+                assert_eq!(rows[0], Row { server: "cursio".into(), kind: first, calls: 2 }, "{level:?} {left_out:?}");
+            }
+        }
+        // A server that was never called is no row, and one that was is a row at every level.
+        assert_eq!(servers(&tool_rows(ChatTools::All, &calls, None)), vec!["cursio", "github", "exa"]);
+        assert_eq!(servers(&tool_rows(ChatTools::None, &[], None)), vec!["cursio"]);
+    }
 }
