@@ -9049,27 +9049,6 @@ pub struct WindowState {
 pub type Screen = (f32, f32, f32, f32);
 
 impl WindowState {
-    /// The window as it can be put back now. A screen may have gone since
-    /// (an unplugged monitor): if no screen shows the window's top left
-    /// corner, with room to grab the bar, there is no place to restore to
-    /// and the window opens in the middle as usual. The size is kept within
-    /// the screen and above the smallest the window works at.
-    pub fn fitted(self, screens: &[Screen], smallest: (f32, f32)) -> Option<WindowState> {
-        if ![self.x, self.y, self.width, self.height].iter().all(|value| value.is_finite()) {
-            return None;
-        }
-        let (corner_x, corner_y) = (self.x + 60.0, self.y + 30.0);
-        let (sx, sy, sw, sh) = screens.iter().copied().find(|(x, y, w, h)| {
-            corner_x >= *x && corner_x < x + w && corner_y >= *y && corner_y < y + h
-        })?;
-        let width = self.width.clamp(smallest.0, sw.max(smallest.0));
-        let height = self.height.clamp(smallest.1, sh.max(smallest.1));
-        // Not hanging off the bottom or the right edge by more than a bar.
-        let x = self.x.min(sx + sw - 120.0).max(sx - width + 120.0);
-        let y = self.y.min(sy + sh - 60.0).max(sy);
-        Some(WindowState { x, y, width, height, maximized: false })
-    }
-
     /// The window as it comes back, against the work area of each screen there is now (what the menu bar, the Dock or the task bar leaves) and the index of
     /// the main one (`main`): the screen is the one that shows most of the window, if it shows enough of it to take it by the bar (`GRAB`), and where two
     /// show it alike the main one, so that the order of the list never decides; the window is then whole inside that screen. (A Mac counts the place of a
@@ -11320,36 +11299,6 @@ mod tests {
         assert!(Config::parse("glass = 1").is_err());
         let _own = OwnWindow::now();
         assert!(!Config::parse("glass = false").unwrap().glass, "a person who turned it off keeps it off");
-    }
-
-    #[test]
-    fn a_saved_window_is_put_back_only_where_it_can_be_seen() {
-        let screens = [(0.0, 0.0, 1512.0, 982.0), (1512.0, 0.0, 1920.0, 1080.0)];
-        let smallest = (560.0, 360.0);
-        let at = |x, y, width, height| WindowState { x, y, width, height, maximized: false };
-
-        // Where it was, as it was.
-        let kept = at(100.0, 80.0, 1180.0, 760.0).fitted(&screens, smallest);
-        assert_eq!(kept, Some(at(100.0, 80.0, 1180.0, 760.0)));
-        // On the second screen too.
-        assert!(at(1700.0, 100.0, 900.0, 600.0).fitted(&screens, smallest).is_some());
-
-        // The screen it was on is gone: nowhere to put it.
-        assert_eq!(at(3500.0, 100.0, 900.0, 600.0).fitted(&screens[..1], smallest), None);
-        assert_eq!(at(-2000.0, 100.0, 900.0, 600.0).fitted(&screens, smallest), None);
-        assert_eq!(at(f32::NAN, 0.0, 900.0, 600.0).fitted(&screens, smallest), None);
-
-        // Too big for the screen, or too small to work: brought into range.
-        let big = at(0.0, 0.0, 9000.0, 9000.0).fitted(&screens, smallest).unwrap();
-        assert_eq!((big.width, big.height), (1512.0, 982.0));
-        let tiny = at(10.0, 10.0, 20.0, 20.0).fitted(&screens, smallest).unwrap();
-        assert_eq!((tiny.width, tiny.height), smallest);
-
-        // Hanging far off the bottom: pulled up so that the bar can be reached.
-        let low = at(200.0, 970.0, 800.0, 600.0).fitted(&screens, smallest);
-        assert_eq!(low, None);
-        let hanging = at(200.0, 900.0, 800.0, 600.0).fitted(&screens, smallest).unwrap();
-        assert!(hanging.y <= 982.0 - 60.0, "{hanging:?}");
     }
 
     #[test]

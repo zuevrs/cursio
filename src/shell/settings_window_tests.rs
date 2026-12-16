@@ -181,14 +181,15 @@ fn the_first_opening_is_in_the_middle_of_the_first_window_and_fits_the_screen(cx
     assert!(dx <= 1.0 && dy <= 1.0, "in the middle of the first window: {dx}, {dy}");
 }
 
-/// Windows checks the place of a new window against the main screen alone unless it is told which screen the place is on (`app::saved_place`), and puts a window that does
-/// not fit there at a default place of the main one: the settings window is asked for on the screen that the first window is on, and where it was left on the screen that place is on.
-/// (The test platform has one screen, so this says what the window is asked for, as the test of a window of an agent does.)
+/// Mended to the new fact (rule 8): this was `the_settings_window_is_asked_for_on_the_screen_that_its_place_is_on_where_windows_has_to_be_told`, which pinned that no screen was named on
+/// any system but Windows. A Mac counts the place of a new window from the corner of the screen it is told to open on and opens it on the main screen where none is named, so a Settings window
+/// that was opened over a first window on another monitor, or left there, came up on the main one at a place worked out for the other. It is asked for on that screen on every system, as the
+/// window of an agent is (`app::saved_place`). (The test platform has one screen, so this says what the window is asked for.)
 #[gpui_kit::test]
-fn the_settings_window_is_asked_for_on_the_screen_that_its_place_is_on_where_windows_has_to_be_told(cx: &mut TestAppContext) {
+fn the_settings_window_is_asked_for_on_the_screen_that_its_place_is_on(cx: &mut TestAppContext) {
     let o = opened(cx);
     let on = cx.update_window(o.handle, |_, first, cx| first.display(cx).map(|display| display.id())).expect("the window is open").expect("the test platform has a display");
-    let wanted = if cfg!(windows) { Some(on) } else { None };
+    let wanted = Some(on);
     let asked = |cx: &mut TestAppContext| cx.update_window(o.handle, |_, first, cx| o.shell.read(cx).settings_bounds(first, cx)).expect("the window is open");
     assert_eq!(asked(cx).1, wanted, "in the middle of the first window, which is on that screen");
     let kept = WindowState { x: 300.0, y: 200.0, width: 900.0, height: 640.0, maximized: false };
@@ -197,6 +198,28 @@ fn the_settings_window_is_asked_for_on_the_screen_that_its_place_is_on_where_win
     assert_eq!(screen, wanted, "where it was left, which is on that screen");
     let placed = (f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height));
     assert_eq!(placed, (kept.x, kept.y, kept.width, kept.height), "and it is where it was left");
+}
+
+/// The monitor that the settings window was left on is unplugged and the system has not yet moved the first window: the window is not put at the place that the other screen gave it, which
+/// this one does not show, but whole on the screen that is left, and that screen is the one the system is told.
+#[gpui_kit::test]
+fn the_settings_window_that_was_left_on_a_screen_that_is_gone_opens_whole_on_the_screen_that_is_left(cx: &mut TestAppContext) {
+    let o = opened(cx);
+    let gone = cx.update_window(o.handle, |_, first, cx| first.display(cx).map(|display| display.id())).expect("the window is open").expect("the test platform has a display");
+    cx.simulate_display_added(gpui_kit::DisplayId::new(2), None);
+    cx.simulate_display_removed(gone);
+    // Left at a place that no screen of this size shows (the one that went was a monitor of another size and place).
+    let kept = WindowState { x: 3000.0, y: 1500.0, width: 900.0, height: 640.0, maximized: false };
+    o.shell.update(cx, |shell, _| shell.settings_frame = Some(kept));
+    let (bounds, screen) = cx.update_window(o.handle, |_, first, cx| o.shell.read(cx).settings_bounds(first, cx)).expect("the window is open");
+    let (main, room) = cx.update(|cx| cx.primary_display().map(|display| (display.id(), display.visible_bounds()))).expect("a screen is left");
+    assert_ne!(main, gone, "the screen that is left is another one");
+    assert_eq!(screen, Some(main), "the screen that the system is told is the one that is there");
+    assert!(
+        bounds.left() >= room.left() && bounds.top() >= room.top() && bounds.right() <= room.right() && bounds.bottom() <= room.bottom(),
+        "whole on that screen: {bounds:?} in {room:?}"
+    );
+    assert_eq!((f32::from(bounds.size.width), f32::from(bounds.size.height)), (kept.width, kept.height), "at the size it had");
 }
 
 #[test]
