@@ -195,6 +195,14 @@ impl Line {
         Ok(self.values(name)?.pop())
     }
 
+    /// For a verb that takes no word: a word that is left is refused, and nothing is done (`push origin main` pushed the branch that the folder is on, and not main).
+    fn none(self, verb: &str) -> Result<(), Told> {
+        match self.rest()?.first() {
+            Some(word) => Err(Told::Usage(format!("{verb}: takes no words, and {} is not wanted", one_line(word)))),
+            None => Ok(()),
+        }
+    }
+
     /// What is left, when none of it is an option that was not known.
     fn rest(self) -> Result<Vec<String>, Told> {
         if let Some(word) = self.words.iter().find(|word| word.starts_with('-') && word.len() > 1) {
@@ -551,13 +559,13 @@ fn execute(args: &[String]) -> Result<Said, Told> {
     let root = root.as_path();
     match verb.as_str() {
         "status" => {
-            line.rest()?;
+            line.none("status")?;
             let status = status(root)?;
             Ok(said(status_text(&status), "status", status))
         }
         "branch-status" => {
             let against = line.value("--against")?;
-            line.rest()?;
+            line.none("branch-status")?;
             let changes = match against {
                 Some(base) => branch_changes_against(root, &base)?,
                 None => branch_changes(root)?,
@@ -620,7 +628,7 @@ fn execute(args: &[String]) -> Result<Said, Told> {
         }
         "push" => {
             let (upstream, lease) = (line.flag("--set-upstream"), line.flag("--force-with-lease"));
-            line.rest()?;
+            line.none("push")?;
             let pushed = match (upstream, lease) {
                 (true, true) => return Err(Told::Usage("push: --set-upstream and --force-with-lease are not asked together".to_string())),
                 (_, true) => push_force_with_lease(root)?,
@@ -634,7 +642,7 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             Ok(said(text, "pushed", pushed))
         }
         "pull" => {
-            line.rest()?;
+            line.none("pull")?;
             let pulled = pull_ff_only(root)?;
             let text = if pulled.up_to_date { "already up to date\n" } else { "pulled, as a fast-forward\n" };
             Ok(said(text, "pulled", pulled))
@@ -668,7 +676,7 @@ fn execute(args: &[String]) -> Result<Said, Told> {
                 }
                 _ => {}
             }
-            line.rest()?;
+            line.none("branches")?;
             if gone || merged {
                 let mut found = branches::cleanup(root)?;
                 found.candidates.retain(|branch| (gone && branch.gone) || (merged && branch.merged));
@@ -699,7 +707,7 @@ fn execute(args: &[String]) -> Result<Said, Told> {
         "halfway" => {
             let old = line.value("--old")?.ok_or_else(|| Told::Usage("halfway: say the branch the folder was on, with --old".to_string()))?;
             let new = line.value("--new")?.ok_or_else(|| Told::Usage("halfway: say the branch that was gone to, with --new".to_string()))?;
-            line.rest()?;
+            line.none("halfway")?;
             let held = halfway(root, &old, &new)?;
             let text = match &held {
                 Some(held) => format!("{}\nTo put the files back: {}\n", halfway_words(&old, held), way_back(&old, held)),
@@ -708,7 +716,7 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             Ok(said(text, "halfway", held))
         }
         "undo-commit" => {
-            line.rest()?;
+            line.none("undo-commit")?;
             let undone = undo_last_commit(root)?;
             let mut said = changed(root, format!("took {} off the branch: what it changed is staged again\n", short(&undone.oid)))?;
             said.json["undone"] = serde_json::to_value(&undone).unwrap_or(Value::Null);
@@ -786,18 +794,18 @@ fn execute(args: &[String]) -> Result<Said, Told> {
         "check-log" => {
             let name = line.value("--name")?.ok_or_else(|| Told::Usage("check-log: say which check, with --name".to_string()))?;
             let link = line.value("--link")?;
-            line.rest()?;
+            line.none("check-log")?;
             let log = check_failure_log(root, &name, link.as_deref())?;
             Ok(said(format!("{log}\n"), "log", log))
         }
         "ci-report" => {
-            line.rest()?;
+            line.none("ci-report")?;
             let report = failed_ci_report(root)?;
             let text = report.as_ref().map_or_else(|| "this branch has no pull request\n".to_string(), |report| report.prompt());
             Ok(said(text, "ci", report))
         }
         "pr-comments" => {
-            line.rest()?;
+            line.none("pr-comments")?;
             let report = pr_review_comments(root)?;
             let text = report.as_ref().map_or_else(|| "this branch has no pull request\n".to_string(), |report| report.prompt());
             Ok(said(text, "comments", report))
@@ -906,7 +914,7 @@ fn execute(args: &[String]) -> Result<Said, Told> {
                     (None, Some(file)) => read_text(&file)?,
                     (None, None) => String::new(),
                 };
-                line.rest()?;
+                line.none("pr create")?;
                 let url = pr_create(root, &title, &body, base.as_deref(), draft)?;
                 Ok(said(format!("{url}\n"), "url", url))
             } else {
@@ -930,7 +938,7 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             }
         }
         "base" => {
-            line.rest()?;
+            line.none("base")?;
             let base = base_standing(root)?;
             let text = match &base {
                 Some(base) if base.behind > 0 => format!("{} ({} ahead of this branch)\n", base.name, crate::figures::counted_en(base.behind, "commit", "commits")),
@@ -949,7 +957,7 @@ fn execute(args: &[String]) -> Result<Said, Told> {
         "checks" => {
             let waits = line.flag("--wait");
             let timeout = line.value("--timeout")?;
-            line.rest()?;
+            line.none("checks")?;
             if !waits {
                 if timeout.is_some() {
                     return Err(Told::Usage("--timeout goes with --wait".to_string()));
@@ -961,12 +969,12 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             Ok(waited_said(&wait::for_checks(root, timeout)?))
         }
         "author" => {
-            line.rest()?;
+            line.none("author")?;
             let who = author(root)?;
             Ok(said(format!("{who}\n"), "author", who))
         }
         "message" => {
-            line.rest()?;
+            line.none("message")?;
             let text = head_message(root)?;
             Ok(said(format!("{text}\n"), "message", text))
         }
