@@ -850,13 +850,18 @@ pub use crate::figures::size_words;
 /// The server and the tool of a call of a tool of a server, as agents word it: `mcp__github__search_issues` (Claude Code, omp),
 /// `Tool: github/search_issues` (Codex).
 pub fn server_of(title: &str) -> Option<(String, String)> {
+    server_and_tool(title).map(|(server, tool)| (server.to_string(), tool.to_string()))
+}
+
+/// `server_of` without copying the two names, which stand in `title` as they were said: for a reader that asks it of every call of a long Thread.
+pub fn server_and_tool(title: &str) -> Option<(&str, &str)> {
     if let Some(rest) = title.trim().strip_prefix("mcp__") {
         let (server, tool) = rest.split_once("__")?;
-        return (!server.is_empty() && !tool.is_empty()).then(|| (server.to_string(), tool.to_string()));
+        return (!server.is_empty() && !tool.is_empty()).then_some((server, tool));
     }
     let rest = title.trim().strip_prefix("Tool: ")?;
     let (server, tool) = rest.split_once('/')?;
-    (!server.is_empty() && !tool.is_empty()).then(|| (server.trim().to_string(), tool.trim().to_string()))
+    (!server.is_empty() && !tool.is_empty()).then(|| (server.trim(), tool.trim()))
 }
 
 /// Whether the title of a call names Cursio's own question tool (the tool `ask_user_question` of the server `cursio`), in the ways that agents word
@@ -2270,6 +2275,27 @@ mod tests {
         // (`bash: cargo test`), so a colon cannot tell a server from a program. What the engine tells for the first is the programmatic name (`acp::dialect::normalize_title`).
         for none in ["mcp__github", "mcp____x", "Tool: nothing", "Read a.rs", "", "github: create_issue", "bash: cargo test"] {
             assert_eq!(server_of(none), None, "{none:?}");
+        }
+    }
+
+    #[test]
+    fn the_names_of_a_server_and_its_tool_are_read_out_of_the_title_without_copying_them() {
+        for (title, want) in [
+            ("mcp__github__search_issues", Some(("github", "search_issues"))),
+            ("  mcp__github__search_issues  ", Some(("github", "search_issues"))),
+            ("mcp__fs__read__file", Some(("fs", "read__file"))),
+            ("Tool: github/get_issue", Some(("github", "get_issue"))),
+            ("Tool:  github /get_issue ", Some(("github", "get_issue"))),
+            ("mcp__github", None),
+            ("Tool: nothing", None),
+            ("bash: cargo test", None),
+        ] {
+            let got = server_and_tool(title);
+            assert_eq!(got, want, "{title:?}");
+            if let Some((server, tool)) = got {
+                let whole = title.as_bytes().as_ptr_range();
+                assert!(whole.contains(&server.as_ptr()) && whole.contains(&tool.as_ptr()), "{title:?}: the names are parts of the title");
+            }
         }
     }
 

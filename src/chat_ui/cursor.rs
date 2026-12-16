@@ -1452,8 +1452,8 @@ pub(super) fn computer_words(machine: Option<&str>) -> String {
 
 /// Where the session works and how it is doing: what the card's bar and the strip under the card say of the session (`strip::strip_items`).
 pub(super) struct Surroundings {
-    /// The servers of tools that the session has used, as the agent's calls name them, with the calls of each, in the order of the first call.
-    pub mcp_servers: Vec<super::tools_list::Seen>,
+    /// How many servers of tools the session has used (`ChatView::tool_calls` has them, as the agent's calls name them).
+    pub servers_called: usize,
     pub link: super::strip::LinkState,
 }
 
@@ -1557,7 +1557,7 @@ impl ChatView {
         if let Some(log) = self.terminal.read(cx).chat() {
             self.tool_calls.read(&log.items);
         }
-        Some(Surroundings { mcp_servers: self.tool_calls.seen().to_vec(), link })
+        Some(Surroundings { servers_called: self.tool_calls.seen().len(), link })
     }
 
     /// The footer of the last turn when that turn was stopped and nothing has been said since: its line (`chat-stopped-line`) is the one
@@ -1703,11 +1703,10 @@ impl ChatView {
         acts
     }
 
-    /// What the strip rule says of this Thread now (`strip::strip_items`), and the servers of tools that the session has used: the chips of the card's bar (`given_entries`) and the strip
-    /// under the card (`footer_bar`) are made from it. None where the Thread has no conversation.
-    fn strip_now(&mut self, cx: &mut Context<Self>) -> Option<(Vec<super::strip::StripItem>, Vec<super::tools_list::Seen>)> {
-        let Surroundings { mcp_servers, link } = self.surroundings(cx)?;
-        let servers_called = mcp_servers.len();
+    /// What the strip rule says of this Thread now (`strip::strip_items`): the chips of the card's bar (`given_entries`) and the strip under the card (`footer_bar`) are made from it.
+    /// None where the Thread has no conversation.
+    fn strip_now(&mut self, cx: &mut Context<Self>) -> Option<Vec<super::strip::StripItem>> {
+        let Surroundings { servers_called, link } = self.surroundings(cx)?;
         let facts = super::strip::StripFacts {
             local: self.local,
             machine: self.machine.clone(),
@@ -1723,14 +1722,14 @@ impl ChatView {
         if let Some(started) = self.started_item(cx) {
             items.insert(0, started);
         }
-        Some((items, mcp_servers))
+        Some(items)
     }
 
     /// The chips of what the Thread was given (`strip::stands`): the Cursio tools, what was allowed for the session and the words of what it has off. Each is a control of the card's row
     /// (`slots::Slot::Given`), in the order of `strip::strip_items`, and a row of the overflow's list where the row has no room for it, so nothing the Thread was given is left unsaid and no
     /// strip hangs under the card for it. Empty where the Thread has nothing of the kind.
     pub(super) fn given_entries(&mut self, cx: &mut Context<Self>) -> Vec<slots::Entry> {
-        let Some((items, servers)) = self.strip_now(cx) else {
+        let Some(items) = self.strip_now(cx) else {
             return Vec::new();
         };
         let mut entries = Vec::new();
@@ -1739,7 +1738,7 @@ impl ChatView {
                 continue;
             };
             match item {
-                super::strip::StripItem::Tools => entries.push(self.tools_entry(place, servers.clone(), cx)),
+                super::strip::StripItem::Tools => entries.push(self.tools_entry(place, cx)),
                 super::strip::StripItem::Allowing(_) => entries.extend(self.allow_entry(place, cx)),
                 super::strip::StripItem::Quiet(key) => entries.extend(self.quiet_entry(place, key, cx)),
                 // A computer is never a chip of the row: the head names it.
@@ -1768,7 +1767,7 @@ impl ChatView {
 
     /// The Tools chip as a control of the card's row: the wrench and its word in the quiet ink, with the tip and the list of servers that it has always had, and the same list as a row of the
     /// overflow's list where the row has no room for it. It is a stop of the Tab key.
-    fn tools_entry(&self, place: usize, seen: Vec<super::tools_list::Seen>, cx: &mut Context<Self>) -> slots::Entry {
+    fn tools_entry(&self, place: usize, cx: &mut Context<Self>) -> slots::Entry {
         let theme = self.theme;
         let ink = dim(theme);
         let words = self.tools.clone().unwrap_or_else(|| tr!("off for this Thread").to_string());
@@ -1776,7 +1775,7 @@ impl ChatView {
         let button = self.given_button("chat-footer-tools-pill", "chat-footer-tools".to_string(), parts, cx);
         // What the engine said of Cursio's tools not reaching the agent, if it did (`chat::QuietKey::Tools`): the list says it on Cursio's row instead of the count of tools it would give.
         let left_out = self.terminal.read(cx).chat().and_then(|log| log.quiet_of(chat::QuietKey::Tools)).map(|quiet| quiet.reason.clone());
-        let rows = super::tools_list::tool_rows(self.tools_level, &seen, left_out.as_deref());
+        let rows = super::tools_list::tool_rows(self.tools_level, self.tool_calls.seen(), left_out.as_deref());
         let view = cx.entity().downgrade();
         let menu = super::tools_list::tools_menu(rows.clone(), self.card_theme.clone(), view.clone());
         let chip = named(
@@ -1791,7 +1790,7 @@ impl ChatView {
     /// came from, and the subscription. Empty where there is nothing of the kind.
     pub(super) fn footer_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        let (items, _) = self.strip_now(cx)?;
+        let items = self.strip_now(cx)?;
         let dim = dim(theme);
         let items: Vec<super::strip::StripItem> = items.into_iter().filter(|item| matches!(super::strip::stands(item), super::strip::Stands::Strip)).collect();
         // The computer is a chip of the strip only while its link is not up: where it is not drawn its name is forgotten, and the one drawn now makes it again.

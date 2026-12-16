@@ -51,6 +51,8 @@ pub(super) fn is_cursio(server: &str) -> bool {
 #[derive(Default)]
 pub(super) struct Tally {
     seen: Vec<Seen>,
+    /// The place in `seen` of each server, by the name its calls carry: a call finds its server without walking the ones before it, which a Thread that called thousands of servers cannot afford for every call.
+    places: HashMap<String, usize>,
     /// The rows that were counted as a call of a server, in order, with the server's place in `seen`: what taking back from a row on needs.
     counted: Vec<(usize, usize)>,
     /// How many rows were read, and the rows they were (none before the first look).
@@ -90,11 +92,12 @@ impl Tally {
         let keep = first.min(self.upto).min(len);
         self.take_back(keep);
         for row in keep..len {
-            let Some((server, _)) = title_at(row).and_then(chat_tools::server_of) else { continue };
-            let at = match self.seen.iter().position(|one| one.server == server) {
-                Some(at) => at,
+            let Some((server, _)) = title_at(row).and_then(chat_tools::server_and_tool) else { continue };
+            let at = match self.places.get(server) {
+                Some(&at) => at,
                 None => {
-                    self.seen.push(Seen { server, calls: 0 });
+                    self.seen.push(Seen { server: server.to_string(), calls: 0 });
+                    self.places.insert(server.to_string(), self.seen.len() - 1);
                     self.seen.len() - 1
                 }
             };
@@ -117,7 +120,9 @@ impl Tally {
             }
         }
         while self.seen.last().is_some_and(|one| one.calls == 0) {
-            self.seen.pop();
+            if let Some(gone) = self.seen.pop() {
+                self.places.remove(&gone.server);
+            }
         }
     }
 }
