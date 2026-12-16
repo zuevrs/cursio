@@ -26,3 +26,21 @@ fn a_frame_of_a_thread_gives_back_the_pictures_drawn_long_ago_that_are_over_the_
     pass(cx, handle, &view, 60_000);
     assert_eq!(noted().len(), ROOM_OF_BYTES.most, "the Thread that draws gives back what is over the room");
 }
+
+#[gpui_kit::test]
+fn the_picture_of_an_answer_that_is_in_view_is_drawn_by_every_frame_and_so_is_never_given_back(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    start_over();
+    let shown = picture(900);
+    let words = format!("Here it is:\n\n![shot](data:image/png;base64,{})", crate::mcp::base64(&shown.bytes));
+    let (_guard, handle, _terminal, view) = live_thread_saying(cx, &words);
+    // More pictures than the room holds, drawn elsewhere before a minute goes by.
+    let more = ROOM_OF_BYTES.most + 10;
+    for n in 0..more {
+        source_of_bytes(&picture(n));
+    }
+    pass(cx, handle, &view, 60_000);
+    assert_eq!(noted().len(), ROOM_OF_BYTES.most, "the pictures over the room were given back");
+    assert!(noted().contains(&shown.id), "the picture in view was drawn by the frames of the minute, so it is not one of them");
+    assert!(cx.update(|cx| shown.is_asset_cached(cx)), "and GPUI still holds it");
+}
