@@ -133,6 +133,10 @@ mod revert_line_ends_tests;
 mod legacy_text_tests;
 #[cfg(test)]
 mod legacy_encodings_tests;
+/// What a window is shown of a diff in GBK, Shift-JIS, Windows-1251 or Latin-1: the letters, where the lines of the file say which encoding it is, and no patch of it is made of that text.
+mod shown;
+#[cfg(test)]
+mod shown_tests;
 #[cfg(test)]
 mod head_file_tests;
 #[cfg(test)]
@@ -1980,11 +1984,11 @@ pub fn diff_against(root: &Path, path: Option<&str>, base: &str, lines: usize) -
 
 /// `diff_in`, with the branch that a person picked as the base for the part that differs from the base (none: the usual one).
 fn diff_from(root: &Path, path: Option<&str>, scope: Scope, lines: usize, picked: Option<&str>) -> Result<String, Error> {
-    diff_ran(root, path, scope, lines, picked).map(|ran| ran.out())
+    diff_ran(root, path, scope, lines, picked).map(|ran| shown::diff(&ran.stdout))
 }
 
-/// What git said for `diff_from`, as it said it. A letter of a file that is not UTF-8 (Windows-1251, Windows-1252, Shift-JIS) is its bytes in it, where the text of `diff_from` has U+FFFD for each
-/// of them: a patch is made of the bytes.
+/// What git said for `diff_from`, as it said it. A letter of a file that is not UTF-8 (Windows-1251, Windows-1252, Shift-JIS) is its bytes in it, where the text of `diff_from` has the letter that the
+/// encoding of the file says (`shown`), and U+FFFD for each of its bytes where the lines of the file do not say: a patch is made of the bytes.
 fn diff_ran(root: &Path, path: Option<&str>, scope: Scope, lines: usize, picked: Option<&str>) -> Result<Ran, Error> {
     let spec = path.map(spec).transpose()?;
     let base_oid = match (scope, picked) {
