@@ -1398,10 +1398,34 @@ impl Host for Live {
 /// The files that a glob matches, with when they were changed and how big they are. Folders that git ignores are not
 /// looked into.
 fn snapshot(glob: &str) -> BTreeMap<String, (u128, u64)> {
+    snapshot_within(glob, MOST_WALKED)
+}
+
+/// The most levels below its folder that a look at the files of a glob goes.
+const MOST_DEEP: usize = 16;
+
+/// The most entries, files and folders, that one look at the files of a glob goes through. A glob in a project of millions of files, or in the home folder, is looked at in part, and not for as long
+/// as it takes at every poll on the thread that starts the runs. The walk goes in the order of the names, so that the part that it looks at is the same part each time and a look that was cut
+/// is not taken for a change.
+const MOST_WALKED: usize = 100_000;
+
+/// How many levels below its folder a glob can name a file: a `*` and a `?` stay inside one name, so a glob without `**` goes as deep as it has names after its folder and no deeper is looked at.
+/// A glob with `**` goes as deep as a look does (`MOST_DEEP`).
+fn glob_depth(glob: &str) -> usize {
+    if glob.contains("**") {
+        return MOST_DEEP;
+    }
+    let folder = schedule::glob_folder(glob);
+    glob[folder.len()..].split('/').filter(|name| !name.is_empty()).count().clamp(1, MOST_DEEP)
+}
+
+/// `snapshot` that goes through at most `most` entries.
+fn snapshot_within(glob: &str, most: usize) -> BTreeMap<String, (u128, u64)> {
     let folder = schedule::glob_folder(glob);
     let folder = if folder.is_empty() { "." } else { folder };
     let mut files = BTreeMap::new();
-    for entry in ignore::WalkBuilder::new(folder).max_depth(Some(16)).build().filter_map(Result::ok) {
+    let walk = ignore::WalkBuilder::new(folder).max_depth(Some(glob_depth(glob))).sort_by_file_name(|first, second| first.cmp(second)).build();
+    for entry in walk.filter_map(Result::ok).take(most) {
         let Some(path) = entry.path().to_str() else {
             continue;
         };
@@ -1669,6 +1693,9 @@ mod slept_run_tests;
 
 #[cfg(test)]
 mod zone_change_tests;
+
+#[cfg(test)]
+mod walk_bound_tests;
 
 #[cfg(test)]
 mod tests {
