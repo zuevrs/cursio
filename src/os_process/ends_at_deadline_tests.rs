@@ -3,9 +3,18 @@
 //! Every helper that the app runs with a time to answer (a probe of an agent, the check of an Automation, the person's own status line, a list of sessions) runs a program that may start programs of its own.
 //! The stand-in here does that and then waits for them for ever: it says its own number and the number of a sleeper that it started, and does not answer. Each helper is called with a short time, and
 //! when it has come back both numbers must be gone, whichever program of the pair the helper ended first. A helper that kills the one that it ran and leaves the sleeper has an orphan for each call.
+//!
+//! The last test is a measurement and no check: it counts the files and the threads that the whole program holds before and after many calls of every helper, which says something only where nothing else
+//! runs. It is made on request and in a program of its own (`testkit::measure`), and in an ordinary run of the tests it ends at once, saying `SKIPPED`; it is not `#[ignore]`d, because the number of tests
+//! that are ignored only goes down. It takes about a minute (it is ended after five, more on a slow machine). Ask for it with:
+//!
+//! `CURSIO_MEASURE_HELPER_CHURN=1 cargo test --locked --release --features offscreen os_process::ends_at_deadline_tests::a_helper_that_gives_up_leaves_no_file_or_thread_of_this_program_behind -- --nocapture`
+//!
+//! It says `HELPER_CHURN` with the number of calls and the files and threads before and after them, and `ENDS_AT_DEADLINE` for each call. It asserts nothing: a helper that leaves a file or a thread for each
+//! call shows as numbers that grow by the number of calls.
 
 use super::*;
-use crate::testkit::{scratch, slack_for, stage};
+use crate::testkit::{measure, scratch, slack_for, stage};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -124,9 +133,14 @@ fn a_helper_that_gives_up_at_its_deadline_ends_the_programs_that_its_program_sta
     assert!(failed.is_empty(), "helpers that left programs running at their deadline:\n{}", failed.join("\n"));
 }
 
+/// The variable that asks for the measurement of the last test.
+const CHURN: &str = "CURSIO_MEASURE_HELPER_CHURN";
+
 #[test]
-#[ignore = "a measurement, made in a program of its own (`--ignored --exact`): it counts the files and threads of this program"]
 fn a_helper_that_gives_up_leaves_no_file_or_thread_of_this_program_behind() {
+    if !measure::alone(CHURN, Duration::from_secs(300)) {
+        return;
+    }
     let calls = helpers();
     // One call of each first, so that what a helper keeps for its first call (a lock, a name) is not counted as growth.
     for (name, call) in &calls {

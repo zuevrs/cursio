@@ -3,8 +3,18 @@
 //! A pane's two ends are made under a lock (`SPAWN`) which only another pane's start takes. A helper that a thread starts without it (`git`, `ssh`, a probe of an agent) can be forked while the
 //! ends are made, and if they are not close-on-exec yet it holds a copy of them for as long as it lives: a copy of the master end keeps a pane's terminal from being hung up when the pane is
 //! closed, and a copy of the other end keeps the pane's reader from seeing its end. `openpty` marks them only after the whole of its work; `open_pair` makes them close-on-exec at once.
+//!
+//! The last test is a measurement and no check: it makes pairs of ends for some seconds, each way in turn, while other threads start helpers, which says something only where nothing else starts programs.
+//! It is made on request and in a program of its own (`testkit::measure`), and in an ordinary run of the tests it ends at once, saying `SKIPPED`, and opens nothing; it is not `#[ignore]`d, because the number
+//! of tests that are ignored only goes down. It takes about ten seconds (it is ended after two minutes, more on a slow machine) and opens pseudo-terminals, so it is for a machine that has them. Ask for it with:
+//!
+//! `CURSIO_MEASURE_FORK_RACE=1 cargo test --locked --release --features offscreen pty::fork_race_tests::a_program_started_while_a_pane_is_made_holds_nothing_of_the_pane -- --nocapture`
+//!
+//! It says `FORK_RACE` for each way, with the pairs made, the helpers started and the helpers that held more than a plain start does. The control, the way that marks the ends after they are made, must show
+//! more than one helper in a hundred that held them, and the way that the app uses at most one in a hundred.
 
 use super::*;
+use crate::testkit::measure;
 use crate::testkit::process_counts::counts_of;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -89,9 +99,14 @@ fn helpers_started_while_pairs_are_made(seconds: u64, make: &dyn Fn() -> (OwnedF
     (pairs, started.load(Ordering::Relaxed), leaked.load(Ordering::Relaxed))
 }
 
+/// The variable that asks for the measurement of the last test.
+const FORK_RACE: &str = "CURSIO_MEASURE_FORK_RACE";
+
 #[test]
-#[ignore = "a measurement, made in a program of its own (`--ignored --exact`): it makes pairs of ends for some seconds while other threads start helpers"]
 fn a_program_started_while_a_pane_is_made_holds_nothing_of_the_pane() {
+    if !measure::alone(FORK_RACE, Duration::from_secs(120)) {
+        return;
+    }
     let size = Size { cols: 80, rows: 24, cell_w: 8, cell_h: 16 };
     let (old_pairs, old_started, old_leaked) = helpers_started_while_pairs_are_made(4, &made_and_marked_after);
     let (pairs, started, leaked) = helpers_started_while_pairs_are_made(4, &|| open_pair(size).expect("a pair is opened"));

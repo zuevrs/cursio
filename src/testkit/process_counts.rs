@@ -1,6 +1,7 @@
 //! What the program holds, from the system's own count: how many files (handles, on Windows) it has open and how many threads it runs. A test that opens and closes
-//! a thing many times asks it before and after, in a process of its own (`--ignored --exact`: nothing else runs there, so the counts are the work's). It says numbers
-//! and no more: what holds them is not listed. (The tests of a thousand sessions of a window, and of the consoles of a pane, ask it.)
+//! a thing many times asks it before and after, in a process of its own (the test runs itself again with `--exact`; `measure::alone` does that for a measurement that is
+//! asked for, and a test is not `#[ignore]`d for it, because the number of tests that are ignored only goes down): nothing else runs there, so the counts are the work's. It
+//! says numbers and no more: what holds them is not listed. (The tests of a thousand sessions of a window, and of the consoles of a pane, ask it.)
 
 /// How many files the program has open and how many threads it runs, from the system's own count.
 #[cfg(unix)]

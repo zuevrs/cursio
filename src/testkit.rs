@@ -29,6 +29,9 @@ pub mod pc_keys;
 /// How many files and threads the program holds, for the tests that open and close a thing many times (the consoles of a pane on Windows, a thousand sessions of a window).
 #[cfg(any(windows, feature = "offscreen"))]
 pub mod process_counts;
+/// A measurement that is made on purpose, in a program of its own, and ends at once in an ordinary run of the tests (a Unix only: the measurements that use it start programs).
+#[cfg(unix)]
+pub mod measure;
 pub mod release_server;
 pub mod script_interpreters;
 /// An agent that answers `session/list` late, never, or ends before it does (the lookup of a switch to a Thread waits on one; a Unix only: the agents are shell scripts).
