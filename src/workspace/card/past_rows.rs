@@ -16,7 +16,7 @@
 //! own (Cursor Agent, OpenCode, dsh) said they had the last time they were asked: that is on the disk as they left it, and is read from there. Asking them is a door's, as it was the open
 //! panel's.
 
-use super::session_note_rows::{run_height, visible_run};
+use super::session_note_rows::{run_height, run_laid, visible_run};
 use super::session_rows::{Sight, SessionsCache, folds_back, list_folds_back, list_more_words, next_batch, scroll_to_show_clear, seen_of_section};
 use super::*;
 use crate::workspace::sessions_door::Door;
@@ -126,9 +126,16 @@ impl PastBlock {
         self
     }
 
-    /// How tall the block is as the list counts it and draws it now: its height, or the share of it that a fold of its heading has left.
-    pub(in crate::workspace) fn drawn_height(&self) -> f32 {
-        self.height * self.share
+    /// How tall the block is as the list counts it and draws it now: each of its parts as the screen holds it (`scale::laid`), for the rows are drawn one under another and a sum of the design
+    /// heights is not where the last of them ends; or the share of that which a fold of its heading has left.
+    pub(in crate::workspace) fn laid_height(&self) -> f32 {
+        let laid = crate::scale::laid;
+        let whole = laid(self.lead)
+            + self.heights.iter().map(|&height| laid(height)).sum::<f32>()
+            + if self.foot == Foot::None { 0.0 } else { laid(super::FOLD_ROW_H) }
+            + if self.cut.is_some() { laid(super::CUT_ROW_H) } else { 0.0 }
+            + if self.reading.is_empty() { 0.0 } else { laid(super::CUT_ROW_H) };
+        whole * self.share
     }
 
     /// How far under the top of the block a stop of the walk is, and how tall it is: a row, or the line at the foot (the one stop after the rows).
@@ -525,7 +532,7 @@ impl Workspace {
             list = list.child(fade.wrap(top, SIGN_H, probe::named(sign_row(words, self.theme), move || name.clone()).into_any_element()));
         }
         if first > 0 {
-            list = list.child(div().h(px(run_height(&past.heights, 0, first))).flex_none());
+            list = list.child(div().h(px(run_laid(&past.heights, 0, first))).flex_none());
         }
         for ix in first..last {
             let at = past.rows[ix];
@@ -533,7 +540,7 @@ impl Workspace {
             list = list.child(fade.wrap(top + past.lead + run_height(&past.heights, 0, ix), past.heights[ix], row));
         }
         if last < count {
-            list = list.child(div().h(px(run_height(&past.heights, last, count))).flex_none());
+            list = list.child(div().h(px(run_laid(&past.heights, last, count))).flex_none());
         }
         if ring_here {
             card.sessions_rows_drawn.set(last - first);

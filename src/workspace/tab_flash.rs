@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::design::motion::Curve;
-use crate::design::{Form, Shaped};
+use crate::design::Shaped;
 use crate::mark::Status;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -103,11 +103,11 @@ impl Flashes {
 
 /// The light of a row, to be a child of it that lies over the whole row under what is in it: the row's own corner, so that the light does not reach outside it. The colour is the one of
 /// the dot that the row has come to (amber for a row that asks, the colour of done for one that finished), and the light is drawn by the clock of the window (`widgets::now`).
-pub(super) fn layer(tab: u64, lit: Option<Lit>, theme: &Theme) -> Option<gpui_kit::AnyElement> {
+pub(super) fn layer(tab: u64, lit: Option<Lit>, corner: crate::design::Corner, theme: &Theme) -> Option<gpui_kit::AnyElement> {
     let (serial, status) = lit?;
     let colour = if status == Status::Needs { theme.waiting } else { theme.done };
     let id = gpui_kit::ElementId::NamedInteger("tab-flash".into(), (tab << 32) | u64::from(serial));
-    let shape = div().absolute().top_0().left_0().right_0().bottom_0().shaped(Form::Control);
+    let shape = div().absolute().top_0().left_0().right_0().bottom_0().rounded_by(corner);
     let rises = widgets::moves();
     Some(widgets::eased(widgets::fades(), shape, id, TOTAL, move |shape, done| shape.bg(gpui_kit::Hsla { a: SHARE * light(done, rises), ..colour })))
 }

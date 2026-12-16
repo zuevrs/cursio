@@ -29,6 +29,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 static PERCENT: AtomicU32 = AtomicU32::new(UiScale::WHOLE);
 #[cfg(not(test))]
 static COMPACT: AtomicBool = AtomicBool::new(false);
+/// How many device pixels a point is on the screen of the window that drew last (GPUI's scale factor, as the bits of an `f32`): 2.0 to begin with, as on a Retina screen.
+#[cfg(not(test))]
+static DEVICE: AtomicU32 = AtomicU32::new(0x4000_0000);
 
 // In the test binary the scale is the test's own, as its window is (the same reason as `SESSION_DRAFT_CLAIMS`: the tests are threads of
 // one process). A test that asks for 140 per cent (`panel_foot_tests`) changed what the window tests beside it measured: `usage_tests`
@@ -37,6 +40,7 @@ static COMPACT: AtomicBool = AtomicBool::new(false);
 thread_local! {
     static PERCENT: std::cell::Cell<u32> = const { std::cell::Cell::new(UiScale::WHOLE) };
     static COMPACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static DEVICE: std::cell::Cell<f32> = const { std::cell::Cell::new(2.0) };
 }
 
 /// What the interface is drawn at from now on, in every window. The caller asks for a new frame.
@@ -116,6 +120,40 @@ pub fn raw(points: f32) -> Pixels {
 /// Real points, as design points: how wide the window is, in the units the chrome lays itself out in.
 pub fn design(real: f32) -> f32 {
     real / factor()
+}
+
+/// The window that draws says how many device pixels a point is on its screen (GPUI's scale factor), so that a length counted here is the one that the screen holds (`on_device`).
+pub fn note_device(factor: f32) {
+    let factor = if factor.is_finite() && factor >= 0.5 { factor } else { 2.0 };
+    #[cfg(not(test))]
+    DEVICE.store(factor.to_bits(), Ordering::Relaxed);
+    #[cfg(test)]
+    DEVICE.set(factor);
+}
+
+fn device() -> f32 {
+    #[cfg(not(test))]
+    {
+        f32::from_bits(DEVICE.load(Ordering::Relaxed))
+    }
+    #[cfg(test)]
+    {
+        DEVICE.get()
+    }
+}
+
+/// A length of real points as the screen holds one that a file wrote down: GPUI keeps every size it is given to a whole device pixel, and a half goes toward zero, so 31.5 points are 31 on a
+/// screen of one pixel to the point and stay 31.5 on a screen of two.
+pub fn on_device(real: f32) -> f32 {
+    let scale = device();
+    let pixels = real * scale;
+    (pixels.abs() - 0.5).ceil().copysign(pixels) / scale
+}
+
+/// A length of design as a layout has it once the screen has held it, back in design points. A list that is counted (where its row in front is, how long it is) counts each length so:
+/// a sum of the design lengths is where nothing is, for each length is held to the half point and then to the device pixel by itself.
+pub fn laid(points: f32) -> f32 {
+    design(on_device(lens(points)))
 }
 
 /// The window's size in design points.
@@ -238,6 +276,40 @@ mod tests {
                 assert!((made - points * percent as f32 / 100.0).abs() <= 0.25 + 1e-4, "{points} at {percent}: {made}");
             }
         }
+    }
+
+    #[test]
+    fn a_length_is_held_to_the_device_pixel_as_gpui_holds_a_size_that_is_written_down() {
+        // A screen of one pixel to the point: a half goes toward zero; a screen of two keeps the half point.
+        note_device(1.0);
+        assert_eq!(on_device(31.5), 31.0);
+        assert_eq!(on_device(32.5), 32.0);
+        assert_eq!(on_device(26.5), 26.0);
+        assert_eq!(on_device(26.0), 26.0);
+        note_device(2.0);
+        assert_eq!(on_device(31.5), 31.5);
+        assert_eq!(on_device(26.5), 26.5);
+        // A screen of 1.25 pixels to the point: 30 points are 37.5 pixels and are held to 37, which are 29.6 points.
+        note_device(1.25);
+        assert!((on_device(30.0) - 29.6).abs() < 1e-4, "{}", on_device(30.0));
+        note_device(2.0);
+    }
+
+    #[test]
+    fn the_sum_of_lengths_that_are_laid_is_the_sum_of_what_the_screen_holds_at_every_scale_of_the_interface_and_of_the_screen() {
+        let lengths = [25.0_f32, 30.0, 30.0, 44.0, 25.0, 30.0, 28.0, 32.0, 30.0, 46.0];
+        for device in [1.0_f32, 1.25, 1.5, 2.0] {
+            for percent in (UiScale::LEAST..=UiScale::MOST).step_by(UiScale::STEP as usize) {
+                set(UiScale(percent), Density::Comfortable);
+                note_device(device);
+                let held: f32 = lengths.iter().map(|&points| on_device(lens(points))).sum();
+                // What a layout that counts by `laid` puts a row at, as GPUI then places it: the sum, in points, held to the device pixel.
+                let counted = on_device(lens(lengths.iter().map(|&points| laid(points)).sum()));
+                assert!((counted - held).abs() < 1e-2, "at {percent} per cent on a screen of {device}: counted {counted}, held {held}");
+            }
+        }
+        set(UiScale(UiScale::WHOLE), Density::Comfortable);
+        note_device(2.0);
     }
 
     #[test]

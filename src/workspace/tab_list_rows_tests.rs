@@ -256,11 +256,9 @@ fn a_row_is_lit_by_one_flat_step_and_nothing_else_in_every_scheme() {
     for scheme in crate::theme::schemes::all() {
         let theme = Theme::from_scheme(scheme);
         let ground = design::fill(&theme, Tone::Ground);
-        let (selected, pointed) = (design::selected(&theme, Tone::Ground), design::hover(&theme, Tone::Ground));
+        let (selected, pointed) = (crate::theme::over(design::selected_row(&theme, Tone::Ground), ground), design::hover(&theme, Tone::Ground));
         assert!(contrast(selected, ground) > contrast(pointed, ground), "{}: the tab in front is further from the list than a tab pointed at", scheme.name);
         assert!(contrast(pointed, ground) > 1.0, "{}: a tab pointed at is seen", scheme.name);
-        assert_eq!(crate::theme::SELECTED_STEP, 0.10, "the selected row of a dark look is a tenth of the ink (a light look is picked by `SELECTED_STEP_LIGHT`, one point over a card, which the contrast line above still holds)");
-        assert_eq!(crate::theme::HOVER_STEP, 0.06, "the row pointed at is six hundredths of it");
     }
 }
 

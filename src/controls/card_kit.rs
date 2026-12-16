@@ -9,7 +9,7 @@
 //! 46, no air between the parts, and no block that holds a window of the plan with its own bar. This file is that content, said once, in the numbers the ladder already has:
 //! a row that begins with a plate or an agent's mark is the page's own row (`scale::Row::Listed`, 44 points, 37 compact) at the least, and a row that begins with a small sign
 //! (an icon or a dot) is as tall as its two lines and the room round them make it (30 with one line, 45 with two); the picture is the set's `ICON` (16 points); the room between
-//! the parts is `design::SM`; a block is a `Card` one `HOVER_STEP` over what it stands on, with the edge of a card (`Surface::edged`) and no shadow of its own.
+//! the parts is `design::SM`; a block is a `Card` one `CARD_STEP` over what it stands on, with the edge of a card (`Surface::edged`) and no shadow of its own.
 //!
 //! The kit does not draw a card's frame (`design::card::frame` does, so that `look_rules` reads one place for the edge), the buttons (the library's), or any colour of
 //! its own: every ink and fill is a token of `Theme`, and the bar of a block is the caller's, in a DOT token (never the accent).
@@ -43,8 +43,8 @@ pub const WELL_X: f32 = design::SM;
 pub const WELL_Y: f32 = design::XS + 1.0;
 /// The size of the reason in a well: 11 points, medium (`0x1006bd0f0`); what stands under it is the quiet line's size.
 const WELL_REASON: f32 = 11.0;
-/// How clear the tint of a well is on what it stands on: the step of a row that is picked (`SELECTED_STEP`), so that the well reads as a fill of its colour and the words in it keep their contrast.
-const WELL_STEP: f32 = crate::theme::SELECTED_STEP;
+/// How clear the tint of a well is on what it stands on: ten per cent, the step that a picked row had before the picked step was made quieter, so that the well reads as a fill of its colour and the words in it keep their contrast.
+const WELL_STEP: f32 = 0.10;
 
 /// What stands in the first column of a row. Every row of one list has the same kind of lead, so that the words of the list stand in one line.
 pub enum Lead {

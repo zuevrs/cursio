@@ -169,6 +169,18 @@ pub fn in_plate() -> Corner {
     Form::Press.within(super::capsule_corner(rhythm::PLATE), 0.0)
 }
 
+/// How much of its height the pill of a row of the tab list rounds: Rex Beta's `min(0.45 x height, 18)` (`SidebarView+Rows`, 0x10063bacc).
+const ROW_CORNER_SHARE: f32 = 0.45;
+/// The most that such a pill rounds, in points.
+const ROW_CORNER_MOST: f32 = 18.0;
+
+/// The corner of the pill of a row of the tab list, whatever it lights (the plate of the one in front, the wash of the one pointed at, the ring of the keyboard, the lit place of a drop): 13.5 on the
+/// 30 point row, 16.2 on the 36, 18 on the two-line row. It is one corner for all of them, worked out from the row's own height, so that a fill, a plate and a ring of one row are concentric and none
+/// stands outside the pill of the row.
+pub fn row_corner(height: f32) -> Corner {
+    Corner::following((height * ROW_CORNER_SHARE).min(ROW_CORNER_MOST))
+}
+
 /// What a call site says of the shape of a frame: its form, and nothing else. The element it is said of takes the corner at all four sides (`shaped`) or at the two of one side
 /// (`shaped_top`, `shaped_bottom`, `shaped_left`, `shaped_right`: a body that a card cuts, a head that stands on one).
 pub trait Shaped: Styled + Sized {

@@ -4,14 +4,14 @@
 //! rule that quietens the colours of the agents' pictures (`tab_icon_colour`) does not take it away.
 
 use super::*;
-use crate::design::{Form, Shaped};
+use crate::design::Shaped;
 
 /// How much of the colour the wash is: enough to be told from a plain pill at a glance, and little enough to leave the title as readable as on one.
 const SHARE: f32 = 0.15;
 
-/// The wash of `rgb` for a pill or a row of the shape `form`, to be the FIRST child of it (it is drawn under the tile and the words that come after it).
-pub(super) fn wash(rgb: u32, form: Form) -> gpui_kit::Div {
-    div().absolute().top_0().left_0().right_0().bottom_0().shaped(form).bg(gpui_kit::Hsla::from(gpui_kit::rgb(rgb)).opacity(SHARE))
+/// The wash of `rgb` for a pill or a row with this corner, to be the FIRST child of it (it is drawn under the tile and the words that come after it).
+pub(super) fn wash(rgb: u32, corner: crate::design::Corner) -> gpui_kit::Div {
+    div().absolute().top_0().left_0().right_0().bottom_0().rounded_by(corner).bg(gpui_kit::Hsla::from(gpui_kit::rgb(rgb)).opacity(SHARE))
 }
 
 impl Workspace {

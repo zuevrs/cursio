@@ -86,8 +86,8 @@ fn drawn(scheme: &Scheme) -> Vec<Pair> {
     // card of a turn's end (`thread_card::Seat::Turn`): a fiftieth of the text over the pane in a dark scheme, the paper in a light one. It was a twentieth over the pane for a block of code and the
     // `Sunken` tone for a well, and this pins the NEW fact.
     let well = if dark { mix(pane, theme.text, 0.02) } else { raised };
-    // `chat_ui::user_box::ground`: the paper lit one `HOVER_STEP` towards the text in a dark scheme, the paper itself in a light one.
-    let user_box = mix(raised, theme.text, if dark { HOVER_STEP } else { 0.0 });
+    // `chat_ui::user_box::ground`: the paper lit one `CARD_STEP` towards the text in a dark scheme, the paper itself in a light one.
+    let user_box = mix(raised, theme.text, if dark { CARD_STEP } else { 0.0 });
     let block = well;
     // `chat_ui::code_blocks::legible`: the ink where it is read on the pane, and the text where it is not.
     let legible = |ink: Hsla| if contrast(over(ink, pane), pane) >= WORDS { ink } else { theme.text };

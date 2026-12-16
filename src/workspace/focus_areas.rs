@@ -62,6 +62,9 @@ pub(super) fn step(shown: &[Area], here: Option<Area>, delta: isize) -> Option<A
 
 /// How long the ring stays where motion is wanted: the first part clear, the end a fade.
 const HOLD: Duration = Duration::from_millis(1200);
+/// How far in from the sides of its column the ring round the list stands, in points: the column's sides are the window's edge and the edge of the panes, and a line that lay on either
+/// was cut by it. The rows are `sidebar::SIDE` in, so the ring is still outside every plate.
+pub(super) const RAIL_RING_IN: f32 = 4.0;
 /// How clear the ring is when `done` of `HOLD` has passed: clear for the first two thirds, then it fades out.
 fn clearness(done: f32) -> f32 {
     ((1.0 - done) / 0.35).clamp(0.0, 1.0)
@@ -292,8 +295,8 @@ impl Workspace {
         let column = (height - top - chip - sidebar::FOOT - list_limits::height(limit_rows.len()) - standing_strip::height(self.standing_lines().len())).max(0.0);
         let rect = match ring.area {
             // The column of the tabs, or the drawer of a hidden list while it is up: at the edge the list stands at (`tabs_side`).
-            Area::Rail if self.list_at_right() => Rect::new(width - list, top + chip, list, column),
-            Area::Rail => Rect::new(0.0, top + chip, list, column),
+            Area::Rail if self.list_at_right() => Rect::new(width - list + RAIL_RING_IN, top + chip, list - 2.0 * RAIL_RING_IN, column),
+            Area::Rail => Rect::new(RAIL_RING_IN, top + chip, list - 2.0 * RAIL_RING_IN, column),
             Area::Panes => panes.iter().find(|(id, _)| *id == focused).map(|(_, rect)| *rect)?,
             Area::Files => cards.files?,
         };

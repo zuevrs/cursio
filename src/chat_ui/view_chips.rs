@@ -23,6 +23,8 @@ const CHIP_MOST: f32 = 200.0;
 const CHIP_AFTER: f32 = 3.0;
 /// The room after a command or a skill, which is the room of the badge of Cursor's own command chip.
 const COMMAND_AFTER: f32 = 4.0;
+/// How much of the text's ink a chip is filled with at rest; its other states are this and a step of the kit over it.
+const CHIP_REST: f32 = 0.10;
 
 /// The lines that a chip says when it is rested on, by the id of its token (the token holds the name that is shown and the words that it stands for, and not what the row of the
 /// list said of it).
@@ -91,8 +93,10 @@ pub(super) fn chip_drawer(theme: Theme, view: WeakEntity<ChatView>, tips: Tips) 
         };
         let start = token.range().start;
         let group = SharedString::from(format!("chat-chip-{start}"));
-        let fill = crate::theme::wash_of(theme.text, if token.is_selected() { 0.22 } else { 0.10 });
-        let pointed = crate::theme::wash_of(theme.text, 0.16);
+        // The chip's own rest fill, and the steps of the kit over it (`HOVER_STEP`, `selected_step`): what the pointer is on is a step more than at rest, what the keys hold is a pick's step more.
+        let held = token.is_selected();
+        let fill = crate::theme::wash_of(theme.text, CHIP_REST + if held { crate::theme::selected_step(theme.appearance) } else { 0.0 });
+        let pointed = crate::theme::wash_of(theme.text, CHIP_REST + crate::theme::HOVER_STEP);
         let id: &str = token.token().id();
         let rows: Option<Vec<widgets::TipRow>> = tips
             .borrow()
@@ -128,14 +132,8 @@ pub(super) fn chip_drawer(theme: Theme, view: WeakEntity<ChatView>, tips: Tips) 
             .mr(px(if matches!(chip.kind, Kind::Command | Kind::Skill) { COMMAND_AFTER } else { CHIP_AFTER }))
             .shaped(Form::Chip)
             .bg(fill)
-            .map(|chip| {
-                if token.is_selected() {
-                    // A chip that the keys hold is already lit more than a pointed one is, and no step goes from it to that; it keeps the plain hover.
-                    chip.hover(move |style| style.bg(pointed))
-                } else {
-                    crate::controls::fade_fill_over(chip, fill, pointed)
-                }
-            })
+            // A chip that the keys hold keeps its fill under the pointer (a picked thing that is pointed at is the picked thing, `Lit::has_pick`); any other fades to the pointed one.
+            .map(|chip| if held { chip } else { crate::controls::fade_fill_over(chip, fill, pointed) })
             .text_size(px(CHIP_TEXT))
             .text_color(theme.text)
             .child(named(mark, move || format!("chat-chip-{start}-x")))

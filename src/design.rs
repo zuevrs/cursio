@@ -85,7 +85,7 @@
 
 use crate::scale::px;
 use crate::theme::{
-    Appearance, Chrome, HOVER_STEP, PRESSED_STEP, Theme, contrast, luminance, mix, over, schemes, selected_step, wash_of,
+    Appearance, CARD_STEP, Chrome, HOVER_STEP, PRESSED_STEP, Theme, contrast, luminance, mix, over, schemes, selected_step, wash_of,
 };
 use gpui_kit::{
     BoxShadow, Div, Hsla, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, black, div, hsla, linear_color_stop, linear_gradient,
@@ -94,7 +94,7 @@ use gpui_kit::{
 
 pub mod gallery;
 pub mod shape;
-pub use shape::{Corner, Form, Shaped, in_plate};
+pub use shape::{Corner, Form, Shaped, in_plate, row_corner};
 
 // ---- the scale --------------------------------------------------------------------------------------------------------
 
@@ -256,7 +256,7 @@ pub enum Tone {
     Sunken,
     /// What comes over everything: a menu, a popover, the palette.
     Floating,
-    /// A group on a page (a card of Settings or of the Library, the boxes of a Thread): the pane's own tone taken one `HOVER_STEP`
+    /// A group on a page (a card of Settings or of the Library, the boxes of a Thread): the pane's own tone taken one `CARD_STEP`
     /// towards the text, so that it is a step the eye finds and no more (1.14 : 1 over its sheet on Cursio Dark, 1.13 on Cursio
     /// Light). It is no rung of the ladder, it stands on a Raised sheet; what stands in it takes its states from it as from any tone,
     /// and the edge (`edge`) tells it from its sheet as well.
@@ -293,7 +293,7 @@ pub fn fill(theme: &Theme, tone: Tone) -> Hsla {
         Tone::Raised => theme.raised,
         Tone::Sunken => theme.sunken,
         Tone::Floating => theme.overlay,
-        Tone::Card => lit(theme, Tone::Raised, HOVER_STEP),
+        Tone::Card => lit(theme, Tone::Raised, CARD_STEP),
         Tone::Panel if theme.glass => theme.glass_fills.panel,
         Tone::Panel => theme.raised,
         Tone::Well if theme.glass => theme.glass_fills.well,
@@ -317,10 +317,23 @@ pub fn hover(theme: &Theme, tone: Tone) -> Hsla {
     lit(theme, tone, HOVER_STEP)
 }
 
-/// What a thing on this tone is filled with when it is the one that is picked: the tone taken `SELECTED_STEP` (10 per cent) towards the text on a dark look and `SELECTED_STEP_LIGHT` (7) on a light one,
-/// where the same ten per cent was a grey that stood out from the cards beside it.
+/// What a thing on this tone is filled with when it is the one that is picked: the tone taken `SELECTED_STEP` (8 per cent) towards the text on a dark look and `SELECTED_STEP_LIGHT` (7) on a light one,
+/// where a dark look's step was a grey that stood out from the cards beside it. A pick is always a fill and never a ring (the ring is the keyboard's, `focus_ring`).
 pub fn selected(theme: &Theme, tone: Tone) -> Hsla {
     lit(theme, tone, selected_step(theme.appearance))
+}
+
+/// What a row that is picked in a list is filled with, `on` being the tone the list stands on: the page that is open in the list of the Settings window, the tab in front in the list at the side.
+/// A dark look lights it as everything that is picked is lit (`selected`). A light look lays the text's own ink over what the list stands on instead, as a wash at the same step (`wash_of`,
+/// `SELECTED_STEP_LIGHT`): the lit tone is solid (or, on a panel of the Glass, has the alpha of the Glass), so over a desktop that has the shade of that tone the plate and the card came to one grey
+/// (1.03 : 1 on Cursio Light in a picture of the window), and it is the neutral grey of the ground where the fill of the list is a little blue, so that a row pointed at (a wash) and the row that is
+/// picked (a solid) were two different greys that the eye could not tell apart. Ink laid over what the list stands on is darker than it whatever is behind it and has its hue, so the plate reads the
+/// same over every desktop and is a step over the row that is only pointed at; on a solid ground that is the very tone, the wash and the lit tone are one colour, so nothing changes there.
+pub fn selected_row(theme: &Theme, on: Tone) -> Hsla {
+    match theme.appearance {
+        Appearance::Light => crate::theme::wash_of(theme.text, crate::theme::SELECTED_STEP_LIGHT),
+        Appearance::Dark => selected(theme, on),
+    }
 }
 
 /// How far the chosen choice of a DARK look is taken towards the text on the glass that macOS 26 tints itself (`Theme::glass` with `tint_counted`), where `PRESSED_STEP` no longer tells it from its
@@ -353,7 +366,7 @@ pub fn pressed(theme: &Theme, tone: Tone) -> Hsla {
     lit(theme, tone, PRESSED_STEP)
 }
 
-/// The wash of what is pointed at, for every thing that is bare at rest: the text's ink at `HOVER_STEP` (6 per cent) of an alpha, laid
+/// The wash of what is pointed at, for every thing that is bare at rest: the text's ink at `HOVER_STEP` (4.5 per cent) of an alpha, laid
 /// over whatever it stands on. It is the ONE hover of the window: `controls::hover_fill` and `controls::fill_on` (the icon buttons, the
 /// chips, the tabs), `Theme::pill_hover` (the buttons of the library and the many that read the field) and the library's menu and list are
 /// this colour, and the fill of a thing that has a fill of its own (`hover`, `Surface::hover_tone`) is this laid over it. Over a tone it is
@@ -367,7 +380,7 @@ pub fn wash(theme: &Theme) -> Hsla {
 
 /// The wash of what the button is down on: the text's ink at `PRESSED_STEP` (15 per cent) of an alpha. A press replaces the hover
 /// (the fill of the thing while it is pressed is this and not the two laid together), a step further on, and well apart from what
-/// is picked (`SELECTED_STEP`, 10). Cursor's is 22 per cent; the smaller is Cursio's own, and 10 would be the colour of a row that is picked.
+/// is picked (`SELECTED_STEP`, 8). Cursor's is 22 per cent; the smaller is Cursio's own, and 8 would be the colour of a row that is picked.
 pub fn press(theme: &Theme) -> Hsla {
     wash_of(theme.text, PRESSED_STEP)
 }
@@ -390,7 +403,7 @@ pub fn pressed_over(theme: &Theme, fill: Hsla) -> Hsla {
 ///
 /// The language is five sentences. The unit that is lit is the ROW, the whole of it, a trailing control included: its fill lies under everything the row holds, and a control in the row
 /// lights a tile of its own only while the pointer is ON that control (a control in a lit row stops the press, so a press on it is not the row's). The fill is the text's ink, see-through, at
-/// `HOVER_STEP` (`wash`), so it reads over any ground (a card, the Glass) and is the same step in Cursor's and in Rex Beta's (6.7 to 8 per cent); a press puts `press` in
+/// `HOVER_STEP` (`wash`), so it reads over any ground (a card, the Glass) and is a little quieter than Cursor's (6.7 to 7.8 per cent) and as quiet as Rex Beta's rows read; a press puts `press` in
 /// its place. It comes and goes on `springs::FADE` where motion is wanted and is the plain hover where it is not (`widgets::moves`), and what is lit never changes its size or its place.
 /// A row inside a card or a popover leaves `room` between its fill and the edge of what holds it, and keeps its words where they were by taking that room off its own padding.
 /// A thing that is picked keeps its fill and the pointer lays nothing over it: a row or a menu row that is picked and pointed at is the picked row (`Lit::has_pick`), never a third look.
@@ -823,7 +836,7 @@ pub fn refused(theme: &Theme) -> Hsla {
 // ---- the strokes that are allowed -------------------------------------------------------------------------------------
 
 /// The ring that says where the keyboard is: the text's own colour at the alpha that reads 3 : 1 (`Theme::focus`); the accent is for
-/// what you can press (the calm rules of the design, rule 5). Two points wide just inside the control's edge, drawn only while it
+/// what you can press (the calm rules of the design, rule 5). `FOCUS_RING_WIDTH` wide just inside the control's edge, drawn only while it
 /// has the keyboard and never for the mouse. It takes no room, and it is a ring and not a fill whether the control has a fill
 /// of its own or none (a shadow that is outside is drawn under the whole of the control).
 pub fn focus_ring(theme: &Theme) -> Vec<BoxShadow> {
@@ -831,10 +844,14 @@ pub fn focus_ring(theme: &Theme) -> Vec<BoxShadow> {
         color: theme.focus,
         offset: point(px(0.0), px(0.0)),
         blur_radius: px(0.0),
-        spread_radius: px(2.0),
+        spread_radius: px(FOCUS_RING_WIDTH),
         inset: true,
     }]
 }
+
+/// How wide the ring of the keyboard is, in points: one and a half, a hair over the edge of a card and under the two it was, which with its 3 : 1 was the loudest line of the window. It is still
+/// a ring that a person who looks for the keyboard finds (the colour is what the contrast floor is asked of), and it is a hair, so it is not made thicker at any interface scale (`scale`).
+pub const FOCUS_RING_WIDTH: f32 = 1.5;
 
 /// How much of the colour of danger the wash and the ring of a refusal's flash start from (b3414): the wash is the lighter, as the edge of a thing is firmer than the thing.
 pub const REFUSAL_FILL: f32 = 0.24;

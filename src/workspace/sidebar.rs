@@ -33,6 +33,8 @@ const WORDS_DOWN: f32 = 2.0;
 const LONG_NAME: usize = 14;
 /// How much of the column is left clear on each side of the rows (from the model).
 pub(super) const SIDE: f32 = model::INSET;
+/// How many real points the plate under the row in front is put past the sum of the rows above it (see `side_plate`): far less than a device pixel at any screen.
+const PLATE_TIE: f32 = 0.001;
 /// How wide the edge is that is taken to make the column wider or narrower.
 const EDGE: f32 = 6.0;
 /// How tall the foot of the column is (the filter's funnel and the way to a new tab), and how much room the list of the tabs keeps under its last row.
@@ -996,6 +998,17 @@ pub(super) fn closed_line(title: &str, detail: &str, theme: Theme) -> gpui_kit::
         .child(div().truncate().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(detail.to_string())))
 }
 
+/// A length of the list as the layout lays it: held to the half point of the interface's scale and then to the device pixel of the screen (`scale::laid`). The plate under the row in front is placed by
+/// the sum of what is above its row, so each length is counted as the screen holds it, and the sum is the row's top at every scale of the interface and on every screen, down a long list.
+fn laid(points: f32) -> f32 {
+    crate::scale::laid(points)
+}
+
+/// How much the heading of a computer takes in the list: its own height and the gap over it, each as the screen holds it.
+fn machine_step(first: bool) -> f32 {
+    laid(MACHINE) + laid(if first { 2.0 } else { 14.0 })
+}
+
 /// How high the row of a tab is: ONE line (32) whatever the tab is, `build130_tab_list_one_list`; the eye's row, a name over how its agent stands and
 /// for how long (`two`: `Row::Agent`, 46); or the two lines of a person who named `tab_facts` and so asked the list for a line of facts under the name
 /// (`with_facts`: `Row::Two`, 36). A row is never three lines, so the facts do not add a height to the eye's row.
@@ -1086,12 +1099,14 @@ impl Workspace {
         probe::named(
             div()
                 .absolute()
-                .top(px(spot.top))
+                // Where the rows above it end, counted as the screen holds each of them (`laid`): the sum is already real, and held to the half point again it would be a hair off its row.
+                // `PLATE_TIE` is for a sum that lies on the half of a device pixel: the layout takes the edges of the rows up there, and a sum of lengths can come out a hair under it.
+                .top(crate::scale::raw(spot.top * crate::scale::factor() + PLATE_TIE))
                 .left(px(SIDE))
                 .right(px(SIDE))
                 .h(px(spot.height))
-                .shaped(Form::Control)
-                .bg(design::selected(&theme, Tone::Ground))
+                .rounded_by(design::row_corner(spot.height))
+                .bg(design::selected_row(&theme, Tone::Ground))
                 .when(clear < 1.0, |plate| plate.opacity(clear)),
             || "side-plate".to_string(),
         )
@@ -1113,7 +1128,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(super::card::calm::ROW_GAP))
-            .shaped(Form::Control)
+            .rounded_by(design::row_corner(height))
             // No fill of its own: the fill of the tab in front is the plate's (`side_plate`), which goes to the tab that takes its place.
             .child(self.side_face_small(row))
             .child(
@@ -2034,24 +2049,24 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(super::card::calm::ROW_GAP))
-            .shaped(Form::Control)
+            .rounded_by(design::row_corner(height))
             .cursor_pointer()
             // The rows chosen with the one in front: one flat step of the ground. The row in front has none of its own: its fill is the plate under the rows
             // (`side_plate`), which glides to it when another tab has come to the front.
-            .when(selected && !picked, |this| this.bg(design::selected(&theme, surface)))
+            .when(selected && !picked, |this| this.bg(design::selected_row(&theme, surface)))
             // The colour the person gave the tab lies over the whole row, under what is in it (`tab_wash`): the first child.
-            .when_some(row.wash, |this, rgb| this.child(super::tab_wash::wash(rgb, Form::Control)))
+            .when_some(row.wash, |this, rgb| this.child(super::tab_wash::wash(rgb, design::row_corner(height))))
             // A row whose agent has just come to ask, or to be done, is lit once and lets the light go (`tab_flash.rs`): only a row of the list itself, and only while it is drawn.
-            .children(super::tab_flash::layer(id, beside.then(|| self.sidebar.flashes.ask(id, status, widgets::now())).flatten(), &theme));
+            .children(super::tab_flash::layer(id, beside.then(|| self.sidebar.flashes.ask(id, status, widgets::now())).flatten(), design::row_corner(height), &theme));
         // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame (it comes before the children, which it is under). The row in front is not
         // lit for it, except while the plate is still on its way to it: the pointer that picked the row is on it, and it keeps the look it had until the plate has come.
         let still = selected || (picked && !self.sidebar.plate.flying());
-        let body = controls::lit_on(body, ElementId::from(("side-tab", id)), still, Form::Control.corner(), surface, &theme, window, cx);
+        let body = controls::lit_on(body, ElementId::from(("side-tab", id)), still, design::row_corner(height), surface, &theme, window, cx);
         let body = body
             // The tab that the question of a close is about stands back while the card is up (`close_ask`, b3322).
             .when(self.close_ask_dims() == Some(id), |this| this.opacity(super::close_ask::DIM))
             // The row that a drop would add the tab under is lit, with its crown full.
-            .when(look.lit, |this| this.bg(design::selected(&theme, surface)))
+            .when(look.lit, |this| this.bg(design::selected_row(&theme, surface)))
             .when_some(look.line, |this, after| this.child(Self::hook_line(ix, after, theme)))
             .when(look.crown != tab_hook::Crown::None, |this| this.child(Self::hook_crown(ix, look.crown, theme)))
             .when(!renaming, |this| {
@@ -2108,7 +2123,7 @@ impl Workspace {
             .on_drag_move::<DraggedPane>(cx.listener(move |this, event: &gpui_kit::DragMoveEvent<DraggedPane>, window, cx| {
                 this.spring_over(id, event.bounds.contains(&event.event.position), window, cx);
             }))
-            .children(self.spring_layer(id, format!("side-spring-{ix}"), Form::Control.corner()))
+            .children(self.spring_layer(id, format!("side-spring-{ix}"), design::row_corner(height)))
             .when(layout::keep_zoom(self.tabs[ix].zoomed, &self.tabs[ix].root).is_some(), |this| this.child(self.zoom_dot(ix)))
             // What a script reads of the choice: a mark with no size, in the row of each chosen tab.
             .when(selected, |this| this.child(probe::named(div().absolute().size(px(0.0)), move || format!("tab-select-{ix}"))))
@@ -2128,7 +2143,10 @@ impl Workspace {
         };
         // The row that the keyboard has picked has the ring: the tab in front when the list has just got the keyboard, another after an arrow key.
         let body = body.when(!renaming && self.rail_ring_on(id, window, cx), |this| {
-            this.child(div().absolute().top_0().left_0().size_full().shaped(Form::Control).shadow(design::focus_ring(&theme)))
+            this.child(probe::named(
+                div().absolute().top_0().left_0().size_full().rounded_by(design::row_corner(height)).shadow(design::focus_ring(&theme)),
+                move || format!("side-ring-{ix}"),
+            ))
         });
         let body = probe::named(body, move || format!("drop-tab-{ix}"));
         // A row that was just let go of (dropped, or sent home) comes into its place by a short fade, which begins again for every let-go (`list_gap.rs`).
@@ -2625,6 +2643,8 @@ impl Workspace {
     /// over the panes (`in_drawer`, his A1018): the same doors in the same places, and the same rows, the past sessions too (his A1089a). Its first button's place is the list's own hide button's:
     /// the pin that holds the drawer out where the list hides itself (`tabs_control`, his A1179a, since his A1212c a hold and no longer a write of `never`), and nothing where a hand put it away. The head has no Sessions clock: that is the strip's.
     pub(super) fn side_column(&self, width: f32, in_drawer: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
+        // The list is counted by what this screen holds each length to (`laid`).
+        crate::scale::note_device(window.scale_factor());
         let theme = self.theme;
         let overview_open = self.overview.is_some();
         let draw_rows = bar::sidebar_rows_drawn(true, overview_open, self.gallery);
@@ -2796,7 +2816,7 @@ impl Workspace {
             // What the glide of each row says of it in this frame, by its place in `rows`: the pass below that counts the list makes it and the pass that draws the rows reads it.
             let mut parts_of: Vec<Option<Parts>> = vec![None; rows.len()];
             // A list of one computer whose first group has no heading begins with a row, which keeps `HEAD_GAP` clear of the head's buttons.
-            let top_gap = if count == 1 && sections.first().and_then(|section| section.groups.first()).is_some_and(|group| !group.headed) { HEAD_GAP } else { 0.0 };
+            let top_gap = if count == 1 && sections.first().and_then(|section| section.groups.first()).is_some_and(|group| !group.headed) { laid(HEAD_GAP) } else { 0.0 };
             // How high the list would be if it showed every row: what the scroll is counted along.
             let mut want = LIST_END + top_gap;
             // Where the row of the tab in front stands, from the top of the list, and how high it is.
@@ -2814,7 +2834,7 @@ impl Workspace {
             for (machine, far) in fars.iter().enumerate() {
                 // A computer that the switch `Only online` leaves out has no heading and no rows (`computers::is_left_out`).
                 if count > 1 && !computers::left_out(far) {
-                    want += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
+                    want += machine_step(machine == 0);
                 }
                 if machine != front {
                     // The rows of a computer that is not in front stand under its heading too, and the list is as long as all of them.
@@ -2822,7 +2842,7 @@ impl Workspace {
                         // The row of this computer that an arrow key picked is one to scroll to (b900).
                         Some(far) if far_picked.is_some_and(|(computer, _)| computer == machine) => {
                             for item in far.items() {
-                                let height = far.height_of(&item);
+                                let height = laid(far.height_of(&item));
                                 if let (computers::FarItem::Row(at), Some((_, tab))) = (&item, far_picked)
                                     && far.tab_at(*at) == tab
                                 {
@@ -2836,12 +2856,12 @@ impl Workspace {
                     continue;
                 }
                 if sections.is_empty() && front_away == 0 {
-                    want += NO_ROWS;
+                    want += laid(NO_ROWS);
                 }
                 for (section_at, section) in sections.iter().enumerate() {
                     for (group_at, group) in section.groups.iter().enumerate() {
                         if group.headed {
-                            want += HEADING;
+                            want += laid(HEADING);
                         }
                         let here = group.key();
                         let narrowing = |above: Option<u64>| -> f32 {
@@ -2849,17 +2869,17 @@ impl Workspace {
                             self.leaving
                                 .iter()
                                 .filter(move |ghost| ghost.group == *here && ghost.above == above)
-                                .map(ghost_height)
+                                .map(|ghost| laid(ghost_height(ghost)))
                                 .sum()
                         };
                         want += narrowing(None);
                         for at in &group.rows {
                             if gap_at == Some(counted_rows) {
-                                want += pane_place::GAP;
+                                want += laid(pane_place::GAP);
                             }
                             // The hole of the tabs that are carried stands over this row, and these rows are not in the list while they are carried (`list_gap.rs`).
                             if let Some(holes) = &holes {
-                                let h = holes.height_at(&list_gap::HoleAt::Before(rows[*at].tab));
+                                let h = laid(holes.height_at(&list_gap::HoleAt::Before(rows[*at].tab)));
                                 if h > 0.0 {
                                     if holes.is_live(&list_gap::HoleAt::Before(rows[*at].tab))
                                         && let Some((tab, own)) = holes.front
@@ -2888,13 +2908,16 @@ impl Workspace {
                                 pick_at = Some((want - LIST_END, height));
                             }
                             // A row that a fold is putting away or bringing back is as tall as the share of it that is listed now.
-                            want += height * shares.get(at).copied().unwrap_or(1.0);
+                            want += match shares.get(at) {
+                                Some(share) => laid(height * share),
+                                None => laid(own) + laid(parts.each_height),
+                            };
                             want += narrowing(Some(rows[*at].tab));
                         }
                         // The hole at the end of the group.
                         if let Some(holes) = &holes {
                             let slot = list_gap::HoleAt::EndOf(here.clone());
-                            let h = holes.height_at(&slot);
+                            let h = laid(holes.height_at(&slot));
                             if h > 0.0 {
                                 if holes.is_live(&slot)
                                     && let Some((tab, own)) = holes.front
@@ -2905,34 +2928,34 @@ impl Workspace {
                                 want += h;
                             }
                         }
-                        // The past sessions of the project stand at the end of its group, as tall as their rows and the `More (N)` row make them (`PastBlock::drawn_height`).
+                        // The past sessions of the project stand at the end of its group, as tall as their rows and the `More (N)` row make them (`PastBlock::laid_height`).
                         if let Some(at) = past_places.iter().position(|place| *place == Some((section_at, group_at))) {
                             let past = &pasts[at];
                             if past.front && past.share >= 1.0 {
                                 past_at = Some((want - LIST_END, past.first_look()));
                             }
-                            want += past.drawn_height();
+                            want += past.laid_height();
                         }
                     }
                 }
                 if gap_at == Some(counted_rows) {
-                    want += pane_place::GAP;
+                    want += laid(pane_place::GAP);
                 }
                 // A project with no group of its own in the list (all its tabs pinned or in a section of the person's) has its past sessions after the last group.
                 for past in pasts.iter().zip(&past_places).filter(|(_, place)| place.is_none()).map(|(past, _)| past) {
                     past_at = Some((want - LIST_END, past.first_look()));
-                    want += past.drawn_height();
+                    want += past.laid_height();
                 }
             }
 
             // The one quiet line that says how many computers were left out, after the last of them.
             let left_out = computers::left_out_count(&fars);
             if left_out > 0 {
-                want += computers::QUIET;
+                want += laid(computers::QUIET);
             }
             // The section `Disconnected` after it: the computers that were disconnected, under their heading, at the foot of the list.
             let disconnected = self.disconnected_section(cx);
-            want += disconnected.height();
+            want += laid(disconnected.height());
 
             // The list alone has all that the first row and the foot leave.
             let view_height = column;
@@ -2982,12 +3005,12 @@ impl Workspace {
                     flush_spacer(&mut list, &mut spacer);
                     let away = if machine == front { front_away } else { far.as_ref().map_or(0, computers::Far::away) };
                     list.push(fade.wrap(y, MACHINE, self.side_machine(machine, machine == 0, away, window, cx)));
-                    y += MACHINE + if machine == 0 { 2.0 } else { 14.0 };
+                    y += machine_step(machine == 0);
                 }
                 if machine != front {
                     if let Some(far) = far {
                         for item in far.items() {
-                            let h = far.height_of(&item);
+                            let h = laid(far.height_of(&item));
                             if row_in_view(y, h, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
                                 list.push(fade.wrap(y, h, self.side_far_item(machine, far, &item, &numbers, window, cx)));
@@ -3008,13 +3031,13 @@ impl Workspace {
                         controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!("No agent is running here"), &theme).icon(assets::BOT).hint(tr!(NO_AGENT_FILLS))
                     };
                     list.push(div().mx(px(SIDE)).child(block.named("side-empty")).into_any_element());
-                    y += NO_ROWS;
+                    y += laid(NO_ROWS);
                 }
                 block.0 = y;
                 for (section_at, section) in sections.iter().enumerate() {
                     for (group_at, group) in section.groups.iter().enumerate() {
                         if group.headed {
-                            let h = HEADING;
+                            let h = laid(HEADING);
                             if row_in_view(y, h, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
                                 list.push(fade.wrap(y, h, self.side_heading(group, heading, &section.machine, window, cx)));
@@ -3031,7 +3054,7 @@ impl Workspace {
                             self.leaving.iter().filter(move |ghost| ghost.group == *here && ghost.above == above)
                         };
                         for ghost in ghosts(None) {
-                            let h = ghost_height(ghost);
+                            let h = laid(ghost_height(ghost));
                             if row_in_view(y, h, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
                                 list.push(fade.wrap(y, h, self.side_leaving(ghost)));
@@ -3045,12 +3068,12 @@ impl Workspace {
                             if gap_at == Some(listed_rows) {
                                 flush_spacer(&mut list, &mut spacer);
                                 list.push(Self::place_gap(&theme));
-                                y += pane_place::GAP;
+                                y += laid(pane_place::GAP);
                             }
                             // The hole of the tabs that are carried stands over this row, and these rows are not in the list while they are carried (`list_gap.rs`).
                             if let Some(holes) = &holes {
                                 let slot = list_gap::HoleAt::Before(rows[*at].tab);
-                                let h = holes.height_at(&slot);
+                                let h = laid(holes.height_at(&slot));
                                 if h > 0.0 {
                                     if row_in_view(y, h, view_top, view_height) {
                                         flush_spacer(&mut list, &mut spacer);
@@ -3075,7 +3098,7 @@ impl Workspace {
                                 // (`list_motion.rs`), so that the rows under it come up as it is cut and go down as it grows. `whole` is as tall as the glide of the row has made it in this
                                 // frame (`parts`): a row that is on its way to another form when its heading folds is cut from the height it has, so the two moves are one.
                                 let under = parts.each_height;
-                                let (whole, shown) = (height + under, (height + under) * share);
+                                let (whole, shown) = (height + under, laid((height + under) * share));
                                 if row_in_view(y, shown, view_top, view_height) {
                                     flush_spacer(&mut list, &mut spacer);
                                     let look = looks.get(rows[*at].place).copied().unwrap_or_default();
@@ -3098,9 +3121,9 @@ impl Workspace {
                                     // The name that is being typed stays clear at an edge too: it is the one thing in the list that a person is reading.
                                     list.push(if renaming { row } else { fade.wrap(top, height, row) });
                                 } else {
-                                    spacer += height;
+                                    spacer += laid(height);
                                 }
-                                y += height;
+                                y += laid(height);
                                 // The lines of its busy panes, as one group under it.
                                 let under = parts.each_height;
                                 if under > 0.0 {
@@ -3108,14 +3131,14 @@ impl Workspace {
                                         flush_spacer(&mut list, &mut spacer);
                                         list.push(fade.wrap(y, under, self.side_each(&rows[*at], &parts, true, window, cx)));
                                     } else {
-                                        spacer += under;
+                                        spacer += laid(under);
                                     }
-                                    y += under;
+                                    y += laid(under);
                                 }
                             }
                             spans.push((rows[*at].place, top, y));
                             for ghost in ghosts(Some(rows[*at].tab)) {
-                                let h = ghost_height(ghost);
+                                let h = laid(ghost_height(ghost));
                                 if row_in_view(y, h, view_top, view_height) {
                                     flush_spacer(&mut list, &mut spacer);
                                     list.push(fade.wrap(y, h, self.side_leaving(ghost)));
@@ -3128,7 +3151,7 @@ impl Workspace {
                         // The hole at the end of the group.
                         if let Some(holes) = &holes {
                             let slot = list_gap::HoleAt::EndOf(here.clone());
-                            let h = holes.height_at(&slot);
+                            let h = laid(holes.height_at(&slot));
                             if h > 0.0 {
                                 if row_in_view(y, h, view_top, view_height) {
                                     flush_spacer(&mut list, &mut spacer);
@@ -3143,7 +3166,7 @@ impl Workspace {
                         // unfolds they are cut to the share of it that the move has now, as its tabs are (`side_folding`).
                         if let Some(at) = past_places.iter().position(|place| *place == Some((section_at, group_at))) {
                             let past = &pasts[at];
-                            let shown = past.drawn_height();
+                            let shown = past.laid_height();
                             if row_in_view(y, shown, view_top, view_height) {
                                 flush_spacer(&mut list, &mut spacer);
                                 let block = self.side_past(past, width, y, view_height, fade, window, cx);
@@ -3159,11 +3182,11 @@ impl Workspace {
                 if gap_at == Some(listed_rows) {
                     flush_spacer(&mut list, &mut spacer);
                     list.push(Self::place_gap(&theme));
-                    y += pane_place::GAP;
+                    y += laid(pane_place::GAP);
                 }
                 // A project with no group of its own in the list has its past sessions after the last group, as the count above has them.
                 for past in pasts.iter().zip(&past_places).filter(|(_, place)| place.is_none()).map(|(past, _)| past) {
-                    let shown = past.drawn_height();
+                    let shown = past.laid_height();
                     if row_in_view(y, shown, view_top, view_height) {
                         flush_spacer(&mut list, &mut spacer);
                         list.push(self.side_past(past, width, y, view_height, fade, window, cx));
@@ -3180,7 +3203,7 @@ impl Workspace {
                     flush_spacer(&mut list, &mut spacer);
                     list.push(self.side_left_out_note(left_out));
                 } else {
-                    spacer += computers::QUIET;
+                    spacer += laid(computers::QUIET);
                 }
             }
             // The section `Disconnected` is a few lines at the foot: it is always drawn, after the spacer that stands for what the lines above it left out of view.
@@ -4432,6 +4455,11 @@ mod empty_words_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "sidebar_plate_tests.rs"]
 mod plate_tests;
+
+// Where the marks of the list stand: the plate under the tab in front and the rings of the keyboard are on their row, and nothing lies on the edge of the column.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sidebar_marks_tests.rs"]
+mod marks_tests;
 
 // The fade at the edges of the list of tabs (b3349): which edges fade, how clear a row is, and what a window draws of it.
 #[cfg(all(test, feature = "offscreen"))]

@@ -20,7 +20,7 @@
 use super::*;
 use crate::machines::Status;
 use std::sync::Arc;
-use crate::design::{Form, Lit, Shaped};
+use crate::design::{Lit, Shaped};
 
 /// How tall the one quiet line of a computer with nothing to list is, and the one under the last computer that says how many were left out.
 pub(super) const QUIET: f32 = 28.0;
@@ -241,9 +241,9 @@ impl Far {
         }
     }
 
-    /// How tall everything under the computer's heading is: what the length of the list counts.
+    /// How tall everything under the computer's heading is, each item as the screen lays it (`laid`): what the length of the list counts.
     pub(super) fn height(&self) -> f32 {
-        self.items().iter().map(|item| self.height_of(item)).sum()
+        self.items().iter().map(|item| super::laid(self.height_of(item))).sum()
     }
 
     /// The tab numbers (the number each has in its own window) of the rows it draws, top to bottom: what the keys of the list step through.
@@ -723,27 +723,28 @@ impl Workspace {
                     move || format!("side-far-model-{ix}-{place}"),
                 ))
             });
+        let far_height = row_height(far.activity || model_line.is_some(), false);
         let body = div()
             .id(("side-far-tab", unique))
             .relative()
             .w_full()
             .pl(px(super::card::calm::ROW_INSET))
             .pr(px(super::card::calm::ROW_INSET))
-            .h(px(row_height(far.activity || model_line.is_some(), false)))
+            .h(px(far_height))
             .flex_none()
             .flex()
             .items_center()
             .gap(px(super::card::calm::ROW_GAP))
-            .shaped(Form::Control)
+            .rounded_by(design::row_corner(far_height))
             .cursor_pointer();
-        let body = controls::lit_on(body, ElementId::from(("side-far-tab", unique)), false, Form::Control.corner(), Tone::Ground, &theme, window, cx);
+        let body = controls::lit_on(body, ElementId::from(("side-far-tab", unique)), false, design::row_corner(far_height), Tone::Ground, &theme, window, cx);
         // The row that the keyboard has picked has the ring, as the rows of this computer do (`rail_ring_on`, b900).
         let ringed = self.rail_far_ring_on(ix, tab, window, cx);
         let body = body
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.far_row_pressed(ix, tab, cx)))
             .when(ringed, |this| {
                 this.child(probe::named(
-                    div().absolute().top_0().left_0().size_full().shaped(Form::Control).shadow(design::focus_ring(&theme)),
+                    div().absolute().top_0().left_0().size_full().rounded_by(design::row_corner(far_height)).shadow(design::focus_ring(&theme)),
                     move || format!("side-far-ring-{ix}-{place}"),
                 ))
             })

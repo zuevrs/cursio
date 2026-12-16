@@ -5829,7 +5829,7 @@ impl SettingsView {
                         .cursor_pointer()
                         .text_size(px(13.0))
                         .text_color(ink)
-                        .when(active, |row| row.bg(controls::picked_page_fill(&theme, on)))
+                        .when(active, |row| row.bg(design::selected_row(&theme, on)))
                         .when(!active, |row| row.lit_shaped(&theme, Lit::Row))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.go(page, window, cx);

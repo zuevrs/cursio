@@ -30,7 +30,8 @@ fn measured() -> Vec<Measured> {
         .map(|scheme| {
             let theme = Theme::from_scheme(scheme);
             let ground = fill(&theme, Tone::Ground);
-            let lit = design::selected(&theme, Tone::Ground);
+            // As the list paints the row in front: a light look lays ink over the list (`design::selected_row`), and what the words stand on is that over the ground.
+            let lit = crate::theme::over(design::selected_row(&theme, Tone::Ground), ground);
             Measured {
                 id: scheme.id,
                 look: theme.appearance,

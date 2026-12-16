@@ -9,7 +9,7 @@
 
 use super::{PROSE, PROSE_LINE_DRAWN, READABLE, S2, S3, column_cap, dim};
 use crate::design::{self, Tone};
-use crate::theme::{Appearance, HOVER_STEP, Theme, contrast, mix, over};
+use crate::theme::{Appearance, CARD_STEP, Theme, contrast, mix, over};
 use gpui_kit::Hsla;
 
 /// How many lines of his words a message shows while it is cut: three and a half, as Cursor's does. The half line, faded into the pane,
@@ -206,7 +206,7 @@ mod pinned_tests;
 // ---- the tone of the box --------------------------------------------------------------------------------------------------------
 
 /// How plainly his box must stand out from the pane by its tone alone, at the desktop that a window is mostly seen over, as the web counts
-/// contrast. The box is the Card tone of the design (`design::Tone::Card`, one `HOVER_STEP` towards the text: 1.14 to 1 of the pane in
+/// contrast. The box is the Card tone of the design (`design::Tone::Card`, one `CARD_STEP` towards the text: 1.14 to 1 of the pane in
 /// Cursio Dark, where the step of 10 per cent that it had was 1.28), and it has the edge (`edge`) to tell it as well, so a step that the eye
 /// finds is all that the tone has to be. In a light scheme the pane is not its paper (the card lets a quarter of the desktop through, under
 /// the shadow of the card), it is darker, and a box that was darker still than the paper was no step from it (measured in the pictures of the
@@ -220,12 +220,12 @@ fn base_of(theme: &Theme) -> Hsla {
 }
 
 /// How far towards the text the box is lit from the scheme's paper. In a dark scheme the paper is the pane's own colour, and the one step
-/// that every card has (`HOVER_STEP`, the Card tone of the design) lifts the box out of it. In a light scheme the pane is the paper
+/// that every card has (`CARD_STEP`, the Card tone of the design) lifts the box out of it. In a light scheme the pane is the paper
 /// darkened, so the box is the paper itself, as light as the field under the chat: lit the other way, a step of the same size towards the
 /// text lay in the grey that the pane already was.
 pub(super) fn step(theme: &Theme) -> f32 {
     match theme.appearance {
-        Appearance::Dark => HOVER_STEP,
+        Appearance::Dark => CARD_STEP,
         Appearance::Light => 0.0,
     }
 }

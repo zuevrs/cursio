@@ -75,6 +75,12 @@ pub(super) fn run_height(heights: &[f32], from: usize, to: usize) -> f32 {
     heights[from.min(heights.len())..to.min(heights.len())].iter().sum()
 }
 
+/// The same, each row counted as the screen holds it (`scale::laid`): the room that stands for the rows of the list at the side that are not built is made of these, so that the rows built
+/// under it are where the list counted them.
+pub(super) fn run_laid(heights: &[f32], from: usize, to: usize) -> f32 {
+    heights[from.min(heights.len())..to.min(heights.len())].iter().map(|&height| crate::scale::laid(height)).sum()
+}
+
 impl Workspace {
     /// The note of a session, when it has one: what this window knows of the file (it is read again every few seconds with the marks,
     /// `card_read_marks`, so a note written in another window comes here too).

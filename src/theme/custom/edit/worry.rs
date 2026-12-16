@@ -10,7 +10,7 @@
 
 use super::Well;
 use crate::design::{self, Tone};
-use crate::theme::{Appearance, FAINT_LEAST, HOVER_STEP, SELECTION_LEAST, Scheme, Theme, contrast, mix, over, to_hsla};
+use crate::theme::{Appearance, CARD_STEP, FAINT_LEAST, SELECTION_LEAST, Scheme, Theme, contrast, mix, over, to_hsla};
 use gpui_kit::Hsla;
 
 /// What words are read at, to 1 (WCAG 1.4.3 AA): the table's own number.
@@ -65,7 +65,7 @@ pub(super) fn grounds_of(theme: &Theme) -> Grounds {
     let pane = to_hsla(theme.term.bg);
     let raised = solid(design::fill(theme, Tone::Raised));
     let well = design::fill(theme, Tone::Sunken);
-    let user_box = mix(raised, theme.text, if dark { HOVER_STEP } else { 0.0 });
+    let user_box = mix(raised, theme.text, if dark { CARD_STEP } else { 0.0 });
     let all = [pane, over(theme.card, pane), theme.overlay, theme.sidebar, over(theme.chip, pane), theme.field_ground(), well, user_box];
     Grounds { pane, raised, well, user_box, all }
 }

@@ -874,7 +874,7 @@ impl Workspace {
                     // The tab that the question of a close is about stands back while the card is up (`close_ask`, b3322).
                     .when(self.close_ask_dims() == Some(tab.id), |this| this.opacity(super::close_ask::DIM))
                     // The colour the person gave the tab lies over the whole pill, under what is in it (`tab_wash`): the first child.
-                    .when_some(self.tab_wash(tab), |this, rgb| this.child(super::tab_wash::wash(rgb, Form::Press)));
+                    .when_some(self.tab_wash(tab), |this, rgb| this.child(super::tab_wash::wash(rgb, Form::Press.corner())));
                 // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame. The chip that the plate is still on its way to keeps the look of one
                 // that is pointed at until the plate has come (as a row of the list does). The tab that is the whole of its capsule wears no plate, so it is not lit already: it takes the wash and the press.
                 let chip = controls::lit_on(

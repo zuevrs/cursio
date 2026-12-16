@@ -1218,11 +1218,11 @@ mod tests {
             let id = scheme.id;
             // `build130_tab_list_one_list`: the row in front is the one flat `SELECTED_STEP` of the ground (no gradient, no shadow), the row pointed at the
             // `HOVER_STEP`, and a row is lit by nothing else.
-            let lit = design::selected(&theme, Tone::Ground);
+            let ground = fill(&theme, Tone::Ground);
+            let lit = crate::theme::over(design::selected_row(&theme, Tone::Ground), ground);
             assert!(contrast(theme.text, lit) >= 4.5, "{id}: the title on the row in front is {}", contrast(theme.text, lit));
             assert!(contrast(theme.text_dim, lit) >= 3.0, "{id}: the second line is {}", contrast(theme.text_dim, lit));
             // It stands off the list by its tone alone, and further than the row that is only pointed at.
-            let ground = fill(&theme, Tone::Ground);
             let apart = contrast(lit, ground);
             assert!(apart > contrast(design::hover(&theme, Tone::Ground), ground), "{id}: the row in front is {apart} from the list, no further than one pointed at");
             assert!(apart > 1.04 || theme.appearance == Appearance::Light, "{id}: the row in front is {apart} from the list");

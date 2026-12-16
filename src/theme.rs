@@ -1010,20 +1010,27 @@ impl Theme {
     }
 }
 
-/// How far a tone is taken towards the text's colour to be pointed at, to be picked, and to be pressed: about 6, 10 and 15 per
+/// How far a tone is taken towards the text's colour to be pointed at, to be picked, and to be pressed: 4.5, 8 and 15 per
 /// cent of it. Each step is one the eye can tell from the last on every scheme (`design::tests`), and none is so far that
-/// the words on it lose their contrast.
-pub const HOVER_STEP: f32 = 0.06;
-pub const SELECTED_STEP: f32 = 0.10;
+/// the words on it lose their contrast. The pointer is 4.5, what Rex Beta's own rows read in a picture of its window (4.4) and under what it
+/// calls for in its code (6 for a card button, 7.5 to 8 for an icon button), and the pick is Cursor's (7.8): the pointer was 6 and a picked row 10,
+/// twice the fill of Rex's picked pill and the loudest fill of the window after the accent. A light look has its pick at 7, so the pointer's step is also what leaves a picked row
+/// there five levels of 255 over a row that is only pointed at.
+pub const HOVER_STEP: f32 = 0.045;
+pub const SELECTED_STEP: f32 = 0.08;
 pub const PRESSED_STEP: f32 = 0.15;
 
-/// How far a tone is taken towards the text to be picked on a LIGHT look: 7 per cent, one point over the step of a card (`HOVER_STEP`, which `Tone::Card` is made with) and no more, so that a picked row
+/// How far a card is lit above what it stands on (`design::Tone::Card`, and the box of a user's message): 6 per cent of the text. It was the pointer's step when the two were one number, and
+/// it stays what it was when the pointer's became quieter, so that no card changes its tone.
+pub const CARD_STEP: f32 = 0.06;
+
+/// How far a tone is taken towards the text to be picked on a LIGHT look: 7 per cent, one point over the step of a card (`CARD_STEP`, which `Tone::Card` is made with) and no more, so that a picked row
 /// and a picked tile are as quiet as the cards beside them and still a step over the row that is only pointed at (`sidebar::steps_tests`). A picked row was 10 per cent of ink, #dddddd on #f1f2f5, 1.21 : 1 over
 /// its list and a picked tile 1.20 over a resting one, where the card of a user is 1.09 and Rex Beta's own picked row a hair over 1 in a picture of it (his word of 2026-12-09: one softer pick for Light). A dark look keeps
-/// `SELECTED_STEP`: on the dark ground ten per cent is what tells a choice from its track (`design::chosen`). Read through `selected_step`, never by the look's name.
+/// `SELECTED_STEP` (8: the tone that tells a choice from its track is `design::chosen`, which has a step of its own). Read through `selected_step`, never by the look's name.
 pub const SELECTED_STEP_LIGHT: f32 = 0.07;
 
-/// The step a picked thing is lit by on a look of this kind (`design::selected`, `controls::picked_page_fill`).
+/// The step a picked thing is lit by on a look of this kind (`design::selected`).
 pub fn selected_step(appearance: Appearance) -> f32 {
     match appearance {
         Appearance::Light => SELECTED_STEP_LIGHT,

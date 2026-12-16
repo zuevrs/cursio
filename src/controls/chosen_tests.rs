@@ -10,8 +10,8 @@
 //! `picture_choice`), so that a change of what the code paints is what the table sees. Every row of choices of the window, the pages of the Settings included, is drawn by that one recipe
 //! (`segmented`, `words_track`; the component library's tab bar was the other drawing of it until it was deleted), so the table reads the one fill. A row of the table is one scheme,
 //! one style and one desktop with the ratio on each surface; the rule is that the chosen fill reads `FLOOR` against its track, the words on it 4.5 to 1, and the words of the choices that are not chosen on the track 4.5 to 1.
-//! The same rule is asked of the other places that tell "this one": the row of a menu or a list that the keys are on, the page that is open in the Settings, and the ring of the
-//! colour that is picked.
+//! The same rule is asked of the other places that tell "this one": the row of a menu or a list that the keys are on and the ring of the colour that is picked; the page that is open in
+//! the Settings is a pick of the quiet kind (`kept` says why) and is read for its words.
 //!
 //! `CURSIO_CHOSEN_TABLE=/path/table.md` `cargo test ... chosen_tests` writes the whole table, so that a change of a
 //! step is read in numbers and not guessed. It is no `#[ignore]` (the Windows lint counts the ignored tests and never lets that count grow): without the variable the test only
@@ -33,11 +33,6 @@ const FLOOR: f32 = 1.15;
 /// say `KEPT`, and a light look on the Glass that gets worse than it is today fails.
 const LIGHT_GLASS_TODAY: f32 = 1.05;
 
-/// What the page that is open in the Settings reads in a dark look on the glass of macOS 26 over a grey or a white desktop, and is KEPT at (1.02 to 1.13): the plate is the card's own tone
-/// taken a tenth of the way to the text, and the glass shows the desktop through the plate and the card alike, so over a desktop of their shade the two come near to one grey. Only the light
-/// looks lift their page (`picked_page_fill`), the dark looks were left as they are; the rows say `KEPT`, and a dark page that gets worse than it is today fails.
-const DARK_TINTED_PAGE_TODAY: f32 = 1.01;
-
 /// What words are asked on a fill, and a ring that says "this one" on what it stands on (WCAG 1.4.11's 3 : 1).
 const WORDS: f32 = 4.5;
 const RING: f32 = 3.0;
@@ -57,7 +52,7 @@ enum Kind {
     Picture,
     /// The row of a menu or of a list that the keys are on and the pointer was last on (`select`, the palette).
     MenuRow,
-    /// The page that is open in the list of the Settings window (`picked_page_fill`), on the card of the list: the window's panel, which the Glass lets the desktop show through. The chip
+    /// The page that is open in the list of the Settings window (`design::selected_row`), on the card of the list: the window's panel, which the Glass lets the desktop show through. The chip
     /// of a page in a narrow window is a `Chip` and is not read here.
     Page,
     /// The ring round the colour that is picked (`mark-tint-*`, `project-colour-*`, `tab-menu-color-*`) on the menu it is in.
@@ -107,17 +102,17 @@ impl Row {
         self.ratios.iter().map(|(_, ratio)| *ratio).fold(f32::MAX, f32::min)
     }
 
-    /// A light look on the Glass, a track and its chosen choice, or the open page of a dark look on the glass of macOS 26, at what it is today: under `FLOOR` and not changed.
+    /// A light look on the Glass, a track and its chosen choice, at what it is today: under `FLOOR` and not changed.
     fn kept(&self) -> bool {
         let light_track = self.light
             && self.style != "Classic"
             && matches!(self.kind, Kind::Segment | Kind::Picture)
             && self.worst() >= LIGHT_GLASS_TODAY - SLACK;
-        let dark_page = !self.light && self.style == "Glass macOS 26" && self.kind == Kind::Page && self.worst() >= DARK_TINTED_PAGE_TODAY - SLACK;
-        // DELETED for the page that is open and the row of a menu on a light look (his word of 2026-12-09, rule 8: one softer pick for Light, `SELECTED_STEP_LIGHT`, the step of a card and one point over): the floor
-        // of 1.15 was a pin of the colour that a deliberate change breaks; the words on these rows are still read, below.
-        let light_pick = self.light && matches!(self.kind, Kind::Page | Kind::MenuRow);
-        (light_track || dark_page || light_pick) && self.worst() < self.kind.least() - SLACK
+        // DELETED for the page that is open and the row of a menu on a light look (his word of 2026-12-09: one softer pick for Light, `SELECTED_STEP_LIGHT`, the step of a card and one point over), and for
+        // the page that is open on a dark look (his order of 2026-12-15: a picked row is quieter, and one step of a few per cent of the text cannot read 1.15 over a card that a white desktop shows through): the
+        // floor of 1.15 was a pin of the colour that these deliberate changes break; the words on these rows are still read, below, and a track of choices keeps the floor it was asked in his words of 2026-11-16.
+        let pick = (self.light && matches!(self.kind, Kind::Page | Kind::MenuRow)) || (!self.light && self.kind == Kind::Page);
+        (light_track || pick) && self.worst() < self.kind.least() - SLACK
     }
 
     fn red(&self) -> bool {
@@ -237,7 +232,7 @@ fn lit_row(kind: Kind, theme: &Theme, style: &'static str, scheme: &'static str,
     }
 }
 
-/// The page that is open in the list of the Settings window, as that window paints it (`SettingsView::sidebar`): the fill of `picked_page_fill` over the card of the list (`Tone::Panel`),
+/// The page that is open in the list of the Settings window, as that window paints it (`SettingsView::sidebar`): the fill of `design::selected_row` over the card of the list (`Tone::Panel`),
 /// which stands on the ground of the window, which stands on the desktop. The Settings were a sheet of the first window once, with a solid ground under the list, and this row read the page over
 /// that ground; in a window of its own the card is the window's panel, and on the Glass the desktop shows through it, so what the plate reads is worked out over each desktop as the track's are.
 fn page_row(theme: &Theme, style: &'static str, desktop: (&'static str, f32), scheme: &'static str, light: bool) -> Row {
@@ -245,7 +240,7 @@ fn page_row(theme: &Theme, style: &'static str, desktop: (&'static str, f32), sc
     let desk = if theme.glass { theme.held_desktop(desk) } else { desk };
     let ground = over(design::fill(theme, Tone::Ground), desk);
     let card = over(design::fill(theme, Tone::Panel), ground);
-    let plate = over(picked_page_fill(theme, Tone::Panel), card);
+    let plate = over(design::selected_row(theme, Tone::Panel), card);
     Row {
         kind: Kind::Page,
         scheme,
