@@ -131,6 +131,13 @@ impl HeadsStill {
     pub(super) fn on_a_button(&self, id: PaneId) -> bool {
         self.tools.contains(&id)
     }
+
+    /// The pane `id` is closed. The press of its own close button is a press on the buttons of its head, and a head that is no longer drawn never says that the pointer left them, so the pane
+    /// would be kept as under the pointer for as long as the window is.
+    pub(super) fn forget(&mut self, id: PaneId) {
+        self.onto.remove(&id);
+        self.tools.remove(&id);
+    }
 }
 
 impl Workspace {
@@ -283,6 +290,21 @@ mod tests {
         // Its own pane moves now.
         still.frame(Sight::of(7, &[(1, rect(30.0)), (2, rect(500.0))], false));
         assert!(!still.lights(1), "its pane moved under a pointer that did not: held, whatever it was");
+    }
+
+    #[test]
+    fn a_head_that_is_closed_is_not_kept_as_under_the_pointer() {
+        let mut still = HeadsStill::default();
+        still.frame(Sight::of(7, &[(1, rect(10.0)), (2, rect(420.0))], false));
+        still.onto(2, true);
+        assert!(still.on_tools(2, true), "the pointer is on the buttons of the second head");
+        // The first pane moves and the second does not: the heads are held, but for the one that the pointer was moved onto.
+        still.frame(Sight::of(7, &[(1, rect(30.0)), (2, rect(420.0))], false));
+        assert!(still.lights(2) && !still.lights(1), "the head that the pointer was moved onto stays, in a pane that did not move");
+        // Its close button is pressed: the head is not drawn again, so it never says that the pointer left it or its buttons.
+        still.forget(2);
+        assert!(!still.lights(2), "nothing is kept of a pane that is gone");
+        assert!(!still.on_a_button(2) && !still.on_tools(2, false), "nor of the pointer on its buttons");
     }
 
     #[test]

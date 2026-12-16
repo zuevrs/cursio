@@ -1289,6 +1289,8 @@ impl Workspace {
         // How long the Thread had been quiet is kept for the look that lets idle Threads sleep (`asleep_watch.rs`): a pane that is gone is not looked at again.
         self.idle_pane_gone(id);
         self.draft_edit_pane_gone(id);
+        // The press that closed the pane was on its head's buttons, and a head that is gone cannot say that the pointer left them (`heads_still.rs`).
+        self.heads_still.forget(id);
         // What the Thread said of its tool servers is kept to put its next words with: a pane that is closed says no more.
         self.notices_list.told.remove(&id);
         // What the pane told goes with it: its notices leave the list, and what is on show for it in the system is taken back (`pane_gone.rs`).
