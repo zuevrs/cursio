@@ -268,6 +268,36 @@ impl ChatView {
         self.states.read(cx).line(cx)
     }
 
+    /// The setup of the typing meter: `text` is put in the field as one edit, the way `type_text` puts it, and the caret is placed after the first `caret` characters (it stays
+    /// at the end where there is none), as a click there would place it.
+    #[cfg(feature = "offscreen")]
+    pub fn bench_draft(&mut self, text: &str, caret: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        self.type_text(text, window, cx);
+        if let Some(at) = caret {
+            let before: String = text.chars().take(at).collect();
+            self.composer.update(cx, |input, cx| input.set_cursor_position(end_of(&before), window, cx));
+        }
+    }
+
+    /// A step of an input method in the field, for the typing meter: the word made up so far (`commit` is false), or the choice that ends it.
+    #[cfg(feature = "offscreen")]
+    pub fn bench_compose(&mut self, text: &str, commit: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let end = text.encode_utf16().count();
+        self.composer.update(cx, |input, cx| {
+            if commit {
+                input.replace_text_in_range(None, text, window, cx);
+            } else {
+                input.replace_and_mark_text_in_range(None, text, Some(end..end), window, cx);
+            }
+        });
+    }
+
+    /// How many characters the message in the field has, for the typing meter.
+    #[cfg(feature = "offscreen")]
+    pub fn bench_draft_chars(&self, cx: &App) -> usize {
+        self.composer.read(cx).value().chars().count()
+    }
+
     pub fn set_holder_source(&mut self, source: chat_states::HolderSource, cx: &mut Context<Self>) {
         let me = cx.entity().downgrade();
         let on_open: chat_states::HolderOpen = std::rc::Rc::new(move |pane, _window, cx| {

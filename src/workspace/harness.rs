@@ -312,6 +312,34 @@ impl Workspace {
         Some((log.ready, log.working.is_some(), log.items.len(), state))
     }
 
+    /// The setup of a key run (`bench keys ... fill=`): the message in the field of the conversation in front is `text`, put there as one edit, and the caret is
+    /// at the character `caret` (the end where there is none). Whether there is a conversation in front is the answer.
+    #[cfg(feature = "offscreen")]
+    pub fn chat_bench_draft(&mut self, text: &str, caret: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(chat) = self.focused_pane().and_then(|pane| pane.chat.clone()) else {
+            return false;
+        };
+        chat.update(cx, |chat, cx| chat.bench_draft(text, caret, window, cx));
+        true
+    }
+
+    /// One step of an input method in the field of the conversation in front, for a key run (`letters=compose`): the word made up so far, or the choice that ends it.
+    #[cfg(feature = "offscreen")]
+    pub fn chat_bench_compose(&mut self, text: &str, commit: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(chat) = self.focused_pane().and_then(|pane| pane.chat.clone()) else {
+            return false;
+        };
+        chat.update(cx, |chat, cx| chat.bench_compose(text, commit, window, cx));
+        true
+    }
+
+    /// How many characters the message in the field of the conversation in front has, for a key run.
+    #[cfg(feature = "offscreen")]
+    pub fn chat_bench_draft_chars(&self, cx: &gpui_kit::App) -> Option<usize> {
+        let chat = self.focused_pane()?.chat.clone()?;
+        Some(chat.read(cx).bench_draft_chars(cx))
+    }
+
     /// Rings the bell in the focused pane, as a program would.
     pub fn ring(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {

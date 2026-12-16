@@ -289,9 +289,10 @@
 //!                     that it copies, and not by a `wait` that guesses how long the copy takes
 //! bench start ...     the long chat's frame-time and resident-memory measurement, a word after `bench` instead of a count
 //!                     (`start`, `draw`, `wait_ready`, `scroll`, `scroll_while_working`, `hover`, `resize`, `fold`, `report LABEL FILE`)
-//!                     `bench keys SECONDS GAP_MIN GAP_MAX FILE` types into the Thread in front at random gaps while frames are drawn at 60 Hz, and times each key from the
-//!                     moment it was due to the end of the frame that shows it; `bench open LIMIT_MS FILE [chatstart LINE]` times a Thread that is started until it is ready
-//!                     (`harness/bench_keys.rs`)
+//!                     `bench keys SECONDS GAP_MIN GAP_MAX FILE [OPTION ...]` types into the Thread in front at random gaps while frames are drawn at 60 Hz, and times each key from the
+//!                     moment it was due to the end of the frame that shows it (the options put a long message in the field first, say where the caret is and what is typed,
+//!                     and the summary counts the lines that the text engine laid out for each key and frame); `bench open LIMIT_MS FILE [chatstart LINE]` times a Thread that
+//!                     is started until it is ready (`harness/bench_keys.rs`)
 //! serve DIR [IDLE_MS]   the last step of a script that is FED while it runs (the monkey): when the steps in hand are done, the run waits for the
 //!                     file DIR/chunk-0001.txt, runs its lines, writes DIR/chunk-0001.done, waits for chunk-0002.txt and so on, so that the one who
 //!                     feeds it reads what the window shows (`describe`, `controls ... fresh`) before it writes the next chunk. No chunk for
@@ -414,13 +415,39 @@ fn flush_terminals(shell: &WeakEntity<Shell>, cx: &mut gpui_kit::AsyncApp) {
 
 /// Builds the GPUI application: in a scripted run (`CURSIO_SCRIPT`), wraps the platform so clipboard reads and writes
 /// stay in process-local memory and never contend on the shared macOS system pasteboard (`NSPasteboard.generalPasteboard`).
+/// On the Mac a window that a person uses is wrapped too, for the sake of its text system (`text_of`); the wrapper of a run that no script
+/// drives hands every call on to the platform as it is made.
 pub fn application(scripted: bool) -> gpui_kit::Application {
     let platform = gpui_kit::platform::current_platform(false);
-    if scripted {
-        gpui_kit::Application::with_platform(std::rc::Rc::new(ScriptedPlatform::new(platform)))
-    } else {
-        gpui_kit::Application::with_platform(platform)
+    let platform: std::rc::Rc<dyn gpui_kit::Platform> =
+        if scripted || cfg!(target_os = "macos") { std::rc::Rc::new(ScriptedPlatform::new(platform, scripted)) } else { platform };
+    gpui_kit::Application::with_platform(platform)
+}
+
+/// The text engine of the Mac with a memory in front of it (`text_memo`). The offscreen build can take the memory away (`CURSIO_TEXT_MEMO=0`), to see what a key costs
+/// without it, or have every answer from it asked of the engine too (`CURSIO_TEXT_MEMO=check`), to see that the two say the same.
+#[cfg(target_os = "macos")]
+fn remembered(engine: std::sync::Arc<dyn gpui_kit::PlatformTextSystem>) -> std::sync::Arc<dyn gpui_kit::PlatformTextSystem> {
+    #[cfg(feature = "offscreen")]
+    {
+        match std::env::var("CURSIO_TEXT_MEMO").as_deref() {
+            Ok("0") => return engine,
+            Ok("check") => return std::sync::Arc::new(crate::text_memo::Remembering::checking(engine)),
+            _ => {}
+        }
     }
+    std::sync::Arc::new(crate::text_memo::Remembering::new(engine))
+}
+
+/// The text system that a window draws with: the platform's own, on the Mac behind the memory above, and in the offscreen build behind the count of the lines laid out
+/// (`text_count`) as well.
+fn text_of(platform: &dyn gpui_kit::Platform) -> std::sync::Arc<dyn gpui_kit::PlatformTextSystem> {
+    let engine = platform.text_system();
+    #[cfg(target_os = "macos")]
+    let engine = remembered(engine);
+    #[cfg(feature = "offscreen")]
+    let engine: std::sync::Arc<dyn gpui_kit::PlatformTextSystem> = std::sync::Arc::new(text_count::Counting(engine));
+    engine
 }
 
 /// What the dialogs for paths that a scripted run asked for wait on, the oldest first: each is answered by a step `answer_paths`.
@@ -511,7 +538,12 @@ impl ScriptedClipboard {
 
 struct ScriptedPlatform {
     inner: std::rc::Rc<dyn gpui_kit::Platform>,
+    /// Whether a script drives the run. If it does, the clipboard, the dialogs for paths and the guard against idle sleep are the script's own; if it does not (a window that a
+    /// person uses, on the Mac), each of them is the platform's, and the only thing that differs from the platform is the text system.
+    scripted: bool,
     clipboard: ScriptedClipboard,
+    /// The text system that the window draws with (`text_of`).
+    text: std::sync::Arc<dyn gpui_kit::PlatformTextSystem>,
 }
 
 /// What a scripted run answers when anything asks the platform to keep the Mac awake: a guard, given at once, that does nothing. The real
@@ -521,11 +553,8 @@ fn no_idle_sleep_guard() -> gpui_kit::Task<gpui_kit::Result<gpui_kit::ActivityGu
 }
 
 impl ScriptedPlatform {
-    fn new(inner: std::rc::Rc<dyn gpui_kit::Platform>) -> Self {
-        Self {
-            inner,
-            clipboard: ScriptedClipboard::default(),
-        }
+    fn new(inner: std::rc::Rc<dyn gpui_kit::Platform>, scripted: bool) -> Self {
+        Self { text: text_of(&*inner), inner, scripted, clipboard: ScriptedClipboard::default() }
     }
 }
 
@@ -539,7 +568,7 @@ impl gpui_kit::Platform for ScriptedPlatform {
     }
 
     fn text_system(&self) -> std::sync::Arc<dyn gpui_kit::PlatformTextSystem> {
-        self.inner.text_system()
+        self.text.clone()
     }
 
     fn platform_info(&self) -> gpui_kit::PlatformInfo {
@@ -652,8 +681,11 @@ impl gpui_kit::Platform for ScriptedPlatform {
     // A script cannot answer a native dialog, and one that opened would stay there: it waits for the step `answer_paths` instead.
     fn prompt_for_paths(
         &self,
-        _options: gpui_kit::PathPromptOptions,
+        options: gpui_kit::PathPromptOptions,
     ) -> futures::channel::oneshot::Receiver<gpui_kit::Result<Option<Vec<std::path::PathBuf>>>> {
+        if !self.scripted {
+            return self.inner.prompt_for_paths(options);
+        }
         let (asked, answer) = futures::channel::oneshot::channel();
         PATH_PROMPTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push_back(asked);
         answer
@@ -662,9 +694,12 @@ impl gpui_kit::Platform for ScriptedPlatform {
     // The panel for a new file would stay on the screen as well: it waits for the step `answer_save`.
     fn prompt_for_new_path(
         &self,
-        _directory: &std::path::Path,
+        directory: &std::path::Path,
         suggested_name: Option<&str>,
     ) -> futures::channel::oneshot::Receiver<gpui_kit::Result<Option<std::path::PathBuf>>> {
+        if !self.scripted {
+            return self.inner.prompt_for_new_path(directory, suggested_name);
+        }
         ask_for_a_new_path(suggested_name)
     }
 
@@ -736,7 +771,10 @@ impl gpui_kit::Platform for ScriptedPlatform {
         self.inner.on_thermal_state_change(callback)
     }
 
-    fn prevent_idle_sleep(&self, _reason: &str) -> gpui_kit::Task<gpui_kit::Result<gpui_kit::ActivityGuard>> {
+    fn prevent_idle_sleep(&self, reason: &str) -> gpui_kit::Task<gpui_kit::Result<gpui_kit::ActivityGuard>> {
+        if !self.scripted {
+            return self.inner.prevent_idle_sleep(reason);
+        }
         no_idle_sleep_guard()
     }
 
@@ -789,20 +827,32 @@ impl gpui_kit::Platform for ScriptedPlatform {
     }
 
     fn read_from_clipboard(&self) -> Option<gpui_kit::ClipboardItem> {
+        if !self.scripted {
+            return self.inner.read_from_clipboard();
+        }
         self.clipboard.read()
     }
 
     fn write_to_clipboard(&self, item: gpui_kit::ClipboardItem) {
+        if !self.scripted {
+            return self.inner.write_to_clipboard(item);
+        }
         self.clipboard.write(item);
     }
 
     #[cfg(target_os = "macos")]
     fn read_from_find_pasteboard(&self) -> Option<gpui_kit::ClipboardItem> {
+        if !self.scripted {
+            return self.inner.read_from_find_pasteboard();
+        }
         self.clipboard.read_find()
     }
 
     #[cfg(target_os = "macos")]
     fn write_to_find_pasteboard(&self, item: gpui_kit::ClipboardItem) {
+        if !self.scripted {
+            return self.inner.write_to_find_pasteboard(item);
+        }
         self.clipboard.write_find(item);
     }
 
@@ -816,6 +866,17 @@ impl gpui_kit::Platform for ScriptedPlatform {
 
     fn delete_credentials(&self, url: &str) -> gpui_kit::Task<gpui_kit::Result<()>> {
         self.inner.delete_credentials(url)
+    }
+
+    /// The Mac's own answer, not the trait's refusal, for the call that writes only where nothing is kept yet.
+    #[cfg(target_os = "macos")]
+    fn write_credentials_if_not_exists(
+        &self,
+        url: &str,
+        username: &str,
+        password: &[u8],
+    ) -> gpui_kit::Task<gpui_kit::Result<bool>> {
+        self.inner.write_credentials_if_not_exists(url, username, password)
     }
 
     fn keyboard_layout(&self) -> Box<dyn gpui_kit::PlatformKeyboardLayout> {
@@ -3837,7 +3898,7 @@ async fn run_bench(
                 }
             }
         }
-        "keys" => bench_keys::keys(args, window, cx).await,
+        "keys" => bench_keys::keys(args, window, shell, cx).await,
         "open" => bench_keys::open(args, window, shell, cx).await,
         other => eprintln!("cursio: unknown bench command {other:?}"),
     }
@@ -4759,3 +4820,7 @@ mod route_tests;
 mod hold_step_tests;
 #[cfg(feature = "offscreen")]
 mod bench_keys;
+#[cfg(feature = "offscreen")]
+mod text_count;
+#[cfg(test)]
+mod plain_platform_tests;

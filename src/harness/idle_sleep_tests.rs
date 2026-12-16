@@ -1,6 +1,7 @@
 //! A scripted run never holds the real Mac awake (`build56`'s loose end, `fix113` p5): `ScriptedPlatform` answers the platform's door for an
 //! idle-sleep assertion with a guard that does nothing, and does not hand the call on to the real platform, whose guard is a real assertion
-//! (`NSProcessInfo.beginActivity`). `workspace/awake.rs` takes no door of the platform in a scripted run (its `replaced()` is true for
+//! (`NSProcessInfo.beginActivity`). A run that no script drives (the Mac's window, which has the wrapper for its text system) hands the call on, and
+//! `plain_platform_tests` pins that this is all that it does. `workspace/awake.rs` takes no door of the platform in a scripted run (its `replaced()` is true for
 //! `cfg!(test)`, the `offscreen` feature and `CURSIO_SCRIPT`), and this is what stops the next caller that is not it.
 //!
 //! The platform that the scripted one wraps cannot be made in a test (the Mac's is made on the main thread, and GPUI's own test platform is
@@ -18,9 +19,12 @@ fn the_door() -> String {
 
 #[test]
 fn the_door_for_an_assertion_of_a_scripted_platform_does_not_go_to_the_real_platform() {
+    // This pin said that the door never names the real platform. The wrapper now stands in front of the Mac's window as well, and in a run that no script drives the door must be
+    // the real one: so what is pinned is that the real platform is named only before the guard that does nothing, in the branch of a run that is not scripted.
     let door = the_door();
-    assert!(!door.contains("inner"), "a scripted run that used the platform's door would hold the real Mac awake: {door}");
-    assert!(door.contains("no_idle_sleep_guard()"), "the door answers with the guard that does nothing: {door}");
+    let (plain_run, scripted_run) = door.split_once("no_idle_sleep_guard()").expect("the door answers a scripted run with the guard that does nothing");
+    assert!(plain_run.contains("if !self.scripted"), "the real platform's door is taken only by a run that no script drives: {door}");
+    assert!(!scripted_run.contains("inner"), "a scripted run that used the platform's door would hold the real Mac awake: {door}");
 }
 
 #[test]

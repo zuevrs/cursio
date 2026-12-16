@@ -407,6 +407,10 @@ mod hang_watchdog;
 mod pressure;
 #[cfg(feature = "gui")]
 mod harness;
+// A memory of how lines of text were laid out, in front of the text engine (a long message is wrapped again from its first row at each key).
+#[cfg(feature = "gui")]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod text_memo;
 #[cfg(feature = "gui")]
 mod hotkey;
 #[cfg(all(feature = "gui", any(not(windows), test)))]
