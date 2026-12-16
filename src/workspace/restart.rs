@@ -126,6 +126,8 @@ impl Workspace {
         // The old one goes first, as when a pane is replaced: its children stay running under the pane that takes its place.
         super::panes::forget_pane_hud(&self.hud_key(old));
         self.idle_pane_gone(old);
+        // What was typed in the prompt bar of the old pane in the last moments is written before its view goes (`keep_prompt_words_of`): the new shell stands in the same folder.
+        self.keep_prompt_words_of(old, cx);
         self.panes.remove(&old);
         let new = self.attach_pane(info, window, cx);
         if let Some(created) = self.panes.get_mut(&new) {

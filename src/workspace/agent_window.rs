@@ -541,6 +541,8 @@ impl Workspace {
             return None;
         }
         self.keep_thread_for_the_move(id, cx);
+        // The window that takes the pane makes its views again over the same terminal, and the pause of a prompt bar of this window does not go along: the words are written now (`keep_prompt_words_of`).
+        self.keep_prompt_words_of(id, cx);
         let tab_id = self.tabs[ix].id;
         let (tab_name, kept_with, pinned) = (self.tabs[ix].name.clone(), self.tabs[ix].kept_with.clone(), self.tabs[ix].pinned);
         if let Some(float) = self.float.get(tab_id, id).copied() {

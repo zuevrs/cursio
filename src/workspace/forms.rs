@@ -1275,6 +1275,8 @@ impl Workspace {
         self.idle_pane_gone(id);
         // The Thread that goes may have asked its agent to be signed in: the window remembers it, as it does for a tab that is closed (`sign_in_memory.rs`).
         self.look_for_sign_in(id, cx);
+        // The prompt bar of the old pane goes with its view, and the pause that was to write its last words goes with the bar (`keep_prompt_words_of`).
+        self.keep_prompt_words_of(id, cx);
         if let Some(old_pane) = self.panes.remove(&id)
             && let Some(chat) = &old_pane.chat
         {

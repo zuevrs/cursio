@@ -921,3 +921,6 @@ mod draft_end_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_close_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_replace_tests;

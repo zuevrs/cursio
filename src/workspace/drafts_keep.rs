@@ -16,6 +16,16 @@ impl Workspace {
             pane.view.update(cx, |view, cx| view.keep_prompt_words(cx));
         }
     }
+
+    /// Writes the words of the prompt bar of the pane `id` that its pause in the typing has not written yet, for a pane that the window lets go of without closing it: its shell started
+    /// again, its agent switched to the other form, made again after its server was replaced, or taken out into a window of its own. The view goes with the bar and the pause goes with it,
+    /// so what was typed in the last moments is written now, under the keys of that pane only (`PromptBar::draft_keys`), where the pane that takes its place and the next bar of the
+    /// folder look for it. A pane with no bar, or with a bar whose pause is over, writes nothing.
+    pub(super) fn keep_prompt_words_of(&self, id: PaneId, cx: &mut Context<Self>) {
+        if let Some(pane) = self.panes.get(&id) {
+            pane.view.update(cx, |view, cx| view.keep_prompt_words(cx));
+        }
+    }
 }
 
 /// What the tests of the shell need of a window to leave words in the fields of its panes (`shell/draft_close_tests.rs`).

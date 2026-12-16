@@ -1394,6 +1394,8 @@ impl Workspace {
         self.idle_pane_gone(id);
         // The Thread that goes may have asked its agent to be signed in: the window remembers it, as it does for a tab that is closed (`sign_in_memory.rs`).
         self.look_for_sign_in(id, cx);
+        // The words that the prompt bar of the old pane had not written yet are written before its view goes (`keep_prompt_words_of`); the bar of the new pane finds them by `Terminal::revive`.
+        self.keep_prompt_words_of(id, cx);
         if let Some(old_pane) = self.panes.remove(&id)
             && let Some(chat) = &old_pane.chat
         {
